@@ -63,7 +63,7 @@
   {"module": "ensemble", "name": "StackingClassifier", "source": "core"},
   {"module": "ensemble", "name": "StackingRegressor", "source": "core"},
   {"module": "ensemble", "name": "VotingClassifier", "source": "ferrolearn"},
-  {"module": "ensemble", "name": "VotingRegressor", "source": "ferrolearn"},
+  {"module": "ensemble", "name": "VotingRegressor", "source": "core"},
   {"module": "feature_extraction", "name": "CountVectorizer", "source": "core", "python": true},
   {"module": "feature_extraction", "name": "DictVectorizer", "source": "core"},
   {"module": "feature_extraction", "name": "FeatureHasher", "source": "core"},

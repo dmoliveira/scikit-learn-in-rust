@@ -1038,8 +1038,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 163 | All 35 linear model, 19 preprocessing, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 44 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 164 | All 35 linear model, 19 preprocessing, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, weighted voting, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 43 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

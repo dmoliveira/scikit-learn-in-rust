@@ -1,4 +1,4 @@
-//! Parallel tree ensembles and stacking with out-of-fold predictions.
+//! Parallel tree ensembles, weighted voting and stacking with out-of-fold predictions.
 pub use crate::tree::{
     ClassificationCriterion, MaxFeatures,
     boosting::{
@@ -18,6 +18,74 @@ pub use ferrolearn_tree::*;
 
 pub type Predictor<T> = Box<dyn Fn(&Matrix) -> Result<Array1<T>> + Send + Sync>;
 pub type Trainer<T> = Box<dyn Fn(&Matrix, &Array1<T>) -> Result<Predictor<T>>>;
+
+/// Average the predictions of independently fitted regressors.
+pub struct VotingRegressor {
+    pub estimators: Vec<Trainer<f64>>,
+    /// One weight per estimator; `None` averages uniformly. Like `np.average`,
+    /// negative weights are allowed but the sum must be nonzero.
+    pub weights: Option<Vec<f64>>,
+}
+
+pub struct FittedVotingRegressor {
+    models: Vec<Predictor<f64>>,
+    weights: Vector,
+    total: f64,
+    width: usize,
+}
+
+impl VotingRegressor {
+    pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<FittedVotingRegressor> {
+        supervised(x, y)?;
+        let k = self.estimators.len();
+        if k == 0 {
+            return Err("empty ensemble");
+        }
+        let weights = match &self.weights {
+            None => Vector::from_elem(k, 1.),
+            Some(w) if w.len() != k => return Err("expected one weight per estimator"),
+            Some(w) => Vector::from(w.clone()),
+        };
+        if weights.iter().any(|w| !w.is_finite()) {
+            return Err("weights must be finite");
+        }
+        let total = weights.sum();
+        if total == 0. || !total.is_finite() {
+            return Err("weights must have a finite nonzero sum");
+        }
+        let models = self
+            .estimators
+            .iter()
+            .map(|train| train(x, y))
+            .collect::<Result<_>>()?;
+        Ok(FittedVotingRegressor {
+            models,
+            weights,
+            total,
+            width: x.ncols(),
+        })
+    }
+}
+
+impl FittedVotingRegressor {
+    /// Each estimator's predictions as one column, in the order given.
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        check(x, self.width)?;
+        let mut out = Matrix::zeros((x.nrows(), self.models.len()));
+        for (mut col, model) in out.columns_mut().into_iter().zip(&self.models) {
+            let pred = model(x)?;
+            if pred.len() != x.nrows() {
+                return Err("base estimator returned wrong row count");
+            }
+            col.assign(&pred);
+        }
+        Ok(out)
+    }
+
+    pub fn predict(&self, x: &Matrix) -> Result<Vector> {
+        Ok(self.transform(x)?.dot(&self.weights) / self.total)
+    }
+}
 
 pub struct StackingRegressor {
     pub folds: usize,
