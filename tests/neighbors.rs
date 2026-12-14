@@ -53,32 +53,35 @@ fn top_k_matches_full_sort_across_many_cutoffs() -> Result<()> {
 
 #[test]
 fn wide_query_panels_match_individual_searches_including_ties_and_extreme_norms() -> Result<()> {
-    let mut x = Matrix::from_shape_fn((83, 19), |(i, j)| ((i % 17) * (j + 3) % 13) as f64);
-    for (i, value) in [1e-200, 2e-200, 1e200, -1e200].into_iter().enumerate() {
-        x.row_mut(i).fill(value);
-    }
-    let index = NearestNeighbors::new().fit(&x)?;
-    let queries = x.t().as_standard_layout().into_owned().reversed_axes();
-    assert!(queries.as_slice().is_none());
-    for k in [1, 5, 32] {
-        let batched = index.kneighbors(Some(&queries), Some(k))?;
-        let without_self = index.kneighbors(None, Some(k))?;
-        for (i, row) in queries.rows().into_iter().enumerate() {
-            let q = row.to_owned().insert_axis(Axis(0));
-            let mut expected = index.kneighbors(Some(&q), Some(k + 1))?.remove(0);
-            assert_eq!(batched[i], expected[..k]);
-            expected.retain(|&(id, _)| id != i);
-            assert_eq!(without_self[i], expected[..k]);
+    // 1,031 columns put more than 64 KiB of query values in one panel.
+    for width in [19, 1031] {
+        let mut x = Matrix::from_shape_fn((83, width), |(i, j)| ((i % 17) * (j + 3) % 13) as f64);
+        for (i, value) in [1e-200, 2e-200, 1e200, -1e200].into_iter().enumerate() {
+            x.row_mut(i).fill(value);
         }
+        let index = NearestNeighbors::new().fit(&x)?;
+        let queries = x.t().as_standard_layout().into_owned().reversed_axes();
+        assert!(queries.as_slice().is_none());
+        for k in [1, 5, 32] {
+            let batched = index.kneighbors(Some(&queries), Some(k))?;
+            let without_self = index.kneighbors(None, Some(k))?;
+            for (i, row) in queries.rows().into_iter().enumerate() {
+                let q = row.to_owned().insert_axis(Axis(0));
+                let mut expected = index.kneighbors(Some(&q), Some(k + 1))?.remove(0);
+                assert_eq!(batched[i], expected[..k]);
+                expected.retain(|&(id, _)| id != i);
+                assert_eq!(without_self[i], expected[..k]);
+            }
+        }
+        // An unrepresentable distance must still be reported after the top-k fills.
+        x.row_mut(82).fill(f64::MAX);
+        assert!(
+            NearestNeighbors::new()
+                .fit(&x)?
+                .kneighbors(Some(&queries), Some(1))
+                .is_err()
+        );
     }
-    // An unrepresentable distance must still be reported after the top-k fills.
-    x.row_mut(82).fill(f64::MAX);
-    assert!(
-        NearestNeighbors::new()
-            .fit(&x)?
-            .kneighbors(Some(&queries), Some(1))
-            .is_err()
-    );
     Ok(())
 }
 

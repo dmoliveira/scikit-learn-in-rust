@@ -335,10 +335,13 @@ impl Index {
         let width = out.len() / queries.nrows();
         debug_assert_eq!(width * queries.nrows(), out.len());
         let (k, cutoff) = limits;
-        // Limit each worker to 64 KiB of query values and small top-k buffers.
-        // Radius, tree and strided training queries retain the scalar search.
+        // Each worker holds eight query rows (64 bytes per feature) and small
+        // top-k buffers. Even when the panel outgrows L1, reading every
+        // training row once per eight queries beats streaming it per query,
+        // so wide images take this path too. Radius, tree and strided
+        // training queries retain the scalar search.
         if self.order.is_empty()
-            && (13..=1024).contains(&queries.ncols())
+            && queries.ncols() >= 13
             && queries.nrows() >= LANES
             && k <= 128
             && cutoff == f64::INFINITY
