@@ -140,3 +140,11 @@ def test_incremental_pca_shifted_batches_and_tiny_tail(whiten):
     for fit in [ref, model]:
         fit.partial_fit(x[-1:])
     assert_allclose(model.transform(query), ref.transform(query), atol=1e-9)
+
+
+def test_truncated_svd_accepts_none_random_state():
+    x = np.arange(20., dtype=float).reshape(5, 4)
+    z = rust.TruncatedSVD(n_components=2, random_state=None).fit_transform(x)
+    assert z.shape == (5, 2)
+    with pytest.raises(ValueError):
+        rust.TruncatedSVD(n_components=2, random_state=-1).fit(x)

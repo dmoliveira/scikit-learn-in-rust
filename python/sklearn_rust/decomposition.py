@@ -551,5 +551,5 @@ class TruncatedSVD(_Projection):
         x = _features(X)
         model = _native.Axes.svd(x, _integer(self.n_components, "n_components", 1),
                                  _integer(self.n_iter, "n_iter", 0),
-                                 _integer(self.random_state, "random_state", 0))
+                                 _seed(self.random_state))
         return self._projection(model, x)

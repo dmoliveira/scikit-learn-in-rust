@@ -87,3 +87,17 @@ def test_seeded_random_splits_preserve_leaf_means(estimator):
     for i in np.unique(leaf):
         assert_allclose(pred[leaf == i], y[leaf == i].mean())
     assert not np.array_equal(leaf, clone(model).set_params(random_state=45).fit(x, y).apply(x))
+
+
+@pytest.mark.parametrize("estimator", [
+    rust.DecisionTreeClassifier,
+    rust.RandomForestClassifier,
+    rust.GradientBoostingClassifier,
+])
+def test_tree_estimators_accept_none_random_state(estimator):
+    x = np.array([[0., 0.], [0., 1.], [1., 0.], [1., 1.]])
+    y = np.array([0, 0, 1, 1])
+    model = estimator(random_state=None).fit(x, y)
+    assert model.predict(x).shape == (4,)
+    with pytest.raises(ValueError):
+        estimator(random_state=-1).fit(x, y)

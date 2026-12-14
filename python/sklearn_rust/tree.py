@@ -3,7 +3,7 @@ import math
 import numpy as np
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _integer, _Regressor
+from ._base import _array, _Classifier, _Estimator, _integer, _Regressor, _seed
 
 
 def _feature_count(value, p):
@@ -65,7 +65,7 @@ class _TreeSettings(_Estimator):
         return (depth, _minimum(self.min_samples_split, "min_samples_split", 2, len(x)),
                 _minimum(self.min_samples_leaf, "min_samples_leaf", 1, len(x)),
                 self.min_impurity_decrease, _feature_count(self.max_features, x.shape[1]),
-                _integer(self.random_state, "random_state", 0))
+                _seed(self.random_state))
 
     def apply(self, X):
         return self._fitted().apply(_array(X)).astype(np.intp, copy=False)

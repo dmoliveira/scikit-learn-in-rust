@@ -93,3 +93,11 @@ def test_iterative_newly_missing_features_and_fixed_indicators(skip, keep, round
     assert ours.n_iter_ == ref.n_iter_
     assert_array_equal(ours.indicator_.features_, ref.indicator_.features_)
     assert_allclose(ours.transform(q), ref.transform(q), atol=1e-8)
+
+
+def test_iterative_imputer_accepts_none_random_state():
+    x = np.array([[1., np.nan], [2., 3.], [3., 5.]])
+    z = rust.IterativeImputer(random_state=None).fit_transform(x)
+    assert z.shape == x.shape and np.isfinite(z).all()
+    with pytest.raises(ValueError):
+        rust.IterativeImputer(random_state=-1).fit(x)

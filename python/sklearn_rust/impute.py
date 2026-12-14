@@ -4,7 +4,7 @@ from collections import namedtuple
 import numpy as np
 
 from . import _native
-from ._base import _array, _integer, _Transformer
+from ._base import _array, _integer, _seed, _Transformer
 from .linear_model import LinearRegression
 
 
@@ -83,7 +83,7 @@ class IterativeImputer(_Transformer):
         k = self.n_nearest_features
         if k is not None:
             k = _integer(k, "n_nearest_features", 1)
-        seed = _integer(self.random_state, "random_state", 0)
+        seed = _seed(self.random_state)
         settings = (_integer(self.max_iter, "max_iter", 0), self.tol, k, seed)
         flags = (self.skip_complete, self.keep_empty_features, self.add_indicator)
         model, z = _native.Chain.fit(x, self.initial_strategy, self.imputation_order,

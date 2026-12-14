@@ -16,7 +16,7 @@ def _integer(value, name, minimum):
 
 def _seed(value):
     if value is None:
-        return int(np.random.randint(2**32))
+        return int(np.random.randint(2**32, dtype=np.int64))
     seed = _integer(value, "random_state", 0)
     if seed >= 2**32:
         raise ValueError("Expected a 32-bit seed")
