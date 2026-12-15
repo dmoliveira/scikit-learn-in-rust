@@ -449,7 +449,7 @@ class _Projection(_Transformer):
 
 
 class PCA(_Projection):
-    """Centered dense SVD. Select all axes, an integer count, or a variance fraction."""
+    """Centered PCA for dense or sparse features; sparse counts must be below min(X.shape)."""
     _params = ("n_components", "whiten")
 
     def __init__(self, n_components=None, *, whiten=False):
@@ -457,9 +457,7 @@ class PCA(_Projection):
         self.whiten = whiten
 
     def fit(self, X, y=None):
-        if hasattr(X, "tocsr"):
-            raise ValueError("PCA fitting requires dense data; use TruncatedSVD for sparse data")
-        x = _array(X)
+        x = _features(X)
         k = self.n_components
         count = fraction = None
         if isinstance(k, (float, np.floating)):
@@ -469,7 +467,7 @@ class PCA(_Projection):
         model = _native.Axes.pca(x, count, fraction, self.whiten)
         self.mean_ = np.asarray(model.mean())
         self.noise_variance_ = model.noise()
-        self.n_samples_ = len(x)
+        self.n_samples_ = x.shape[0]
         return self._projection(model, x)
 
 

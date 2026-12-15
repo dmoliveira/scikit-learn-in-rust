@@ -2,11 +2,12 @@ use crate::{Axis, Matrix, Result, Vector, check, csr::Features};
 use nalgebra::DMatrix;
 
 mod incremental;
+mod sparse;
 mod truncated;
 pub use incremental::{IncrementalPCA, StreamingPCA};
 pub use truncated::TruncatedSVD;
 
-/// Dense principal component analysis using a full, centered SVD.
+/// Centered PCA using a full dense SVD or a matrix-free CSR eigensolver.
 ///
 /// ```
 /// use sklearn_rust::{array, decomposition::PCA};
@@ -100,7 +101,15 @@ impl PCA {
         self.fit_matrix(x)
     }
 
-    pub fn fit_matrix(&self, x: &Matrix) -> Result<Projection> {
+    /// CSR fitting uses centered scatter products with O(features × (k + 10))
+    /// workspace, without a dense training or covariance matrix. Sparse counts
+    /// must be strictly below min(rows, features); `auto` keeps that limit minus
+    /// one. Variance fractions are available for dense input only.
+    pub fn fit_matrix<'a>(&self, x: impl Into<Features<'a>>) -> Result<Projection> {
+        let x = match x.into() {
+            Features::Sparse(x) => return self.fit_sparse(x),
+            Features::Dense(x) => x,
+        };
         let (n, p) = x.dim();
         check(x, p)?;
         if n < 2 {

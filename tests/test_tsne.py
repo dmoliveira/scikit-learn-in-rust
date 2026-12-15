@@ -16,6 +16,24 @@ from sklearn_rust.manifold import trustworthiness
 
 
 @pytest.mark.parametrize("method", ["exact", "barnes_hut"])
+def test_sparse_tsne_default_pca_initialization(method):
+    x = np.random.default_rng(16).normal(size=(40, 6))
+    x[np.abs(x) < .8] = 0
+    data = csr_matrix(x)
+    params = dict(perplexity=5, random_state=16, method=method)
+    model = rust.TSNE(**params)
+    z = model.fit_transform(data)
+    ref = manifold.TSNE(**params).fit_transform(data)
+    quality = manifold.trustworthiness(x, z, n_neighbors=5)
+    reference_quality = manifold.trustworthiness(x, ref, n_neighbors=5)
+    assert z.shape == (40, 2)
+    assert np.isfinite(z).all()
+    assert np.isfinite(model.kl_divergence_)
+    assert quality > .8
+    assert quality > reference_quality - .1
+
+
+@pytest.mark.parametrize("method", ["exact", "barnes_hut"])
 def test_affinities_match_sklearn_binary_search(method):
     x = np.random.default_rng(582).normal(size=(105, 7))
     model = rust.TSNE(method=method, perplexity=10, init="random")

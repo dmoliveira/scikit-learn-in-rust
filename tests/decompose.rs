@@ -44,6 +44,60 @@ fn uncentered_svd_follows_offset_not_centered_variation() -> Result<()> {
 }
 
 #[test]
+fn sparse_pca_centers_shifted_rows_and_whitens() -> Result<()> {
+    let x = array![[10., -2., 0.], [10., 0., 1.], [10., 2., 0.], [10., 0., -1.]];
+    let csr = csr::Features::from(&x).to_csr()?;
+    for whiten in [false, true] {
+        let sparse = PCA::new(2).with_whiten(whiten).fit_matrix(&csr)?;
+        let dense = PCA::new(2).with_whiten(whiten).fit_matrix(&x)?;
+        assert!((sparse.mean() - dense.mean()).mapv(f64::abs).sum() < 1e-12);
+        assert!(
+            (sparse.explained_variance() - dense.explained_variance())
+                .mapv(f64::abs)
+                .sum()
+                < 1e-10
+        );
+        let query = array![[17., 4., 2.], [-3., 1., 5.]];
+        assert!(
+            (sparse.transform(&query)? - dense.transform(&query)?)
+                .mapv(f64::abs)
+                .sum()
+                < 1e-9
+        );
+        assert!(
+            (sparse.inverse_transform(&sparse.transform(&csr)?)? - &x)
+                .mapv(f64::abs)
+                .sum()
+                < 1e-9
+        );
+    }
+    assert!(PCA::new(3).fit_matrix(&csr).is_err());
+    assert_eq!(PCA::auto().fit_matrix(&csr)?.components().nrows(), 2);
+    Ok(())
+}
+
+#[test]
+fn sparse_pca_training_does_not_materialize_observations() -> Result<()> {
+    // A dense copy would require 20 GB. Only three columns are stored.
+    let n = 50_000;
+    let mut offsets = vec![0];
+    let mut indices = Vec::new();
+    let mut values = Vec::new();
+    for i in 0..n {
+        indices.extend([0, 1, 2]);
+        values.extend([10., (i % 5) as f64, (i % 3) as f64]);
+        offsets.push(indices.len());
+    }
+    let x = csr::CsrMatrix::new((n, n), offsets, indices, values)?;
+    let fit = PCA::new(2).fit_matrix(&x)?;
+    assert_eq!(fit.components().dim(), (2, n));
+    assert!((fit.mean()[0] - 10.).abs() < 1e-12);
+    assert!(fit.components().column(0).mapv(f64::abs).sum() < 1e-8);
+    assert!((fit.explained_variance_ratio().sum() - 1.).abs() < 1e-8);
+    Ok(())
+}
+
+#[test]
 fn incremental_full_rank_captures_between_batch_variance() -> Result<()> {
     let mut state = IncrementalPCA::new(2).fit_matrix(&array![[10., 0.], [10., 1.], [10., 2.]])?;
     state.partial_fit(&array![[-10., 0.], [-10., 1.], [-10., 2.]])?;

@@ -86,6 +86,48 @@ def test_pca_wide_low_rank_matrix_and_invalid_fit():
     assert model.n_samples_ == len(x)
 
 
+@pytest.mark.parametrize("whiten", [False, True])
+@pytest.mark.parametrize("shape", [(40, 6), (12, 30), (100, 45)])
+def test_sparse_pca_centered_spectrum_and_held_out(shape, whiten):
+    rng = np.random.default_rng(16)
+    train = rng.normal(size=shape)
+    train[np.abs(train) < .8] = 0
+    # A mean offset distinguishes centered PCA from TruncatedSVD.
+    train[:, 0] += 7
+    query = rng.normal(size=(9, shape[1])) + 2
+    x = sparse.csr_matrix(train)
+    k = min(5, min(shape) - 1)
+    model = rust.PCA(k, whiten=whiten).fit(x)
+    ref = decomposition.PCA(k, whiten=whiten, random_state=16).fit(x)
+    for attr in ["mean_", "explained_variance_", "explained_variance_ratio_",
+                 "singular_values_", "noise_variance_"]:
+        assert_allclose(getattr(model, attr), getattr(ref, attr), atol=1e-8)
+    assert_allclose(model.components_.T @ model.components_,
+                    ref.components_.T @ ref.components_, atol=1e-8)
+    # Compare scores after resolving the arbitrary signs of eigenvectors.
+    signs = np.sign(np.sum(model.components_ * ref.components_, axis=1))
+    expected = ref.transform(query) * signs
+    assert_allclose(model.transform(query), expected, atol=1e-8)
+    assert_allclose(model.transform(sparse.csr_array(query)), expected, atol=1e-8)
+    assert_allclose(model.inverse_transform(model.transform(x)),
+                    ref.inverse_transform(ref.transform(x)), atol=1e-8)
+    assert model.n_samples_ == shape[0]
+    if whiten:
+        assert_allclose(np.cov(model.transform(x).T), np.eye(k), atol=1e-8)
+
+
+@pytest.mark.parametrize("shape", [(40, 6), (6, 40)])
+def test_sparse_pca_component_boundary(shape):
+    x = sparse.csr_array(np.random.default_rng(16).normal(size=shape))
+    limit = min(shape)
+    assert rust.PCA().fit(x).n_components_ == limit - 1
+    assert rust.PCA(limit - 1).fit(x).n_components_ == limit - 1
+    for k in [0, limit, limit + 1, .9]:
+        for cls in [rust.PCA, decomposition.PCA]:
+            with pytest.raises(ValueError):
+                cls(k).fit(x)
+
+
 @pytest.mark.parametrize("compressed", [False, True])
 def test_uncentered_svd_rotated_signal_and_offset(compressed):
     rng = np.random.default_rng(9)

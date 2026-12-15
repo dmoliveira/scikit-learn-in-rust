@@ -26,7 +26,7 @@ impl Axes {
     #[staticmethod]
     fn pca(
         py: Python<'_>,
-        x: X<'_>,
+        x: &Input,
         count: Option<usize>,
         fraction: Option<f64>,
         whiten: bool,
@@ -38,8 +38,7 @@ impl Axes {
             _ => return Err(invalid("choose a count or a variance fraction")),
         }
         .with_whiten(whiten);
-        let x = x.as_array().to_owned();
-        py.detach(|| cfg.fit_matrix(&x))
+        py.detach(|| cfg.fit_matrix(x.view()))
             .map(Model::Fixed)
             .map(Self)
             .map_err(invalid)
