@@ -36,7 +36,7 @@ class _Covariance(_Estimator):
 
 class EmpiricalCovariance(_Covariance):
     """Maximum likelihood covariance. partial_fit merges batch statistics."""
-    _params = ("store_precision", "assume_centered")
+    _params: tuple[str, ...] = ("store_precision", "assume_centered")
     _method = "fixed"
     shrinkage = 0.
     block_size = 4096
@@ -89,7 +89,7 @@ class OAS(EmpiricalCovariance):
 
 class MinCovDet(_Covariance):
     """Fast minimum covariance determinant with Gaussian consistency corrections."""
-    _params = ("store_precision", "assume_centered", "support_fraction", "random_state")
+    _params: tuple[str, ...] = ("store_precision", "assume_centered", "support_fraction", "random_state")
     contamination = None
 
     def __init__(self, *, store_precision=True, assume_centered=False, support_fraction=None,
@@ -147,7 +147,7 @@ class EllipticEnvelope(MinCovDet):
 
 
 class _Graphical(_Covariance):
-    _params = ("mode", "tol", "enet_tol", "max_iter", "assume_centered")
+    _params: tuple[str, ...] = ("mode", "tol", "enet_tol", "max_iter", "assume_centered")
 
     def __init__(self, mode, tol, enet_tol, max_iter, assume_centered):
         self.mode = mode

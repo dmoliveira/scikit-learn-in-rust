@@ -83,7 +83,7 @@ class GenericUnivariateSelect(_Selector):
     """Rank or test columns once, then reuse the learned mask on held-out rows."""
     _sparse_input = True
     _requires_y = True
-    _params = ("score_func", "mode", "param")
+    _params: tuple[str, ...] = ("score_func", "mode", "param")
     _parameter = "param"
 
     def __init__(self, score_func=f_classif, *, mode="percentile", param=1e-5):
@@ -259,7 +259,7 @@ class RFE(_MaskSelector):
     """Feature ranking with recursive feature elimination."""
     _estimator_type = property(lambda self: _estimator_type_of(self.estimator))
     _requires_y = True
-    _params = ("estimator", "n_features_to_select", "step")
+    _params: tuple[str, ...] = ("estimator", "n_features_to_select", "step")
 
     def __init__(self, estimator, *, n_features_to_select=None, step=1):
         self.estimator = estimator

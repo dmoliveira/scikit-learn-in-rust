@@ -22,7 +22,7 @@ def _output(model, x, sparse):
 
 class _Text(_Transformer):
     _transformer = False
-    _params = ("sparse_output",)
+    _params: tuple[str, ...] = ("sparse_output",)
 
     def __init__(self, *, sparse_output=False):
         self.sparse_output = sparse_output
@@ -53,7 +53,7 @@ class CountVectorizer(_Text):
 
 
 class _Tfidf:
-    _params = ("norm", "use_idf", "smooth_idf", "sublinear_tf", "sparse_output")
+    _params: tuple[str, ...] = ("norm", "use_idf", "smooth_idf", "sublinear_tf", "sparse_output")
 
     def __init__(self, *, norm="l2", use_idf=True, smooth_idf=True, sublinear_tf=False,
                  sparse_output=False):

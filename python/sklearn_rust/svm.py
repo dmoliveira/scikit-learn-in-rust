@@ -32,7 +32,7 @@ def _one_vs_one_coef(dual_coef, n_support, support_vectors):
 
 
 class _KernelSvm(_Estimator):
-    _params = ("C", "kernel", "degree", "gamma", "coef0", "shrinking", "tol", "max_iter")
+    _params: tuple[str, ...] = ("C", "kernel", "degree", "gamma", "coef0", "shrinking", "tol", "max_iter")
 
     def _max_iter(self):
         return 0 if self.max_iter < 0 else _integer(self.max_iter, "max_iter", 0)

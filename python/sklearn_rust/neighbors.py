@@ -186,7 +186,7 @@ class _KNeighbors(_KQuery):
 
 
 class _RadiusNeighbors(_RadiusQuery):
-    _params = ("radius", "weights")
+    _params: tuple[str, ...] = ("radius", "weights")
 
     def __init__(self, radius=1., *, weights="uniform"):
         self.radius = radius

@@ -113,8 +113,10 @@ def _dictionary_options(model, method, left, right):
 
 
 class _Coding(_Transformer):
-    _params = ("transform_algorithm", "transform_n_nonzero_coefs", "transform_alpha",
-               "split_sign", "positive_code", "transform_max_iter")
+    _params: tuple[str, ...] = (
+        "transform_algorithm", "transform_n_nonzero_coefs", "transform_alpha",
+        "split_sign", "positive_code", "transform_max_iter",
+    )
 
     def _options(self):
         budget = self.transform_n_nonzero_coefs
@@ -328,8 +330,10 @@ class LatentDirichletAllocation(_ComponentNames):
 
 
 class _Nmf(_Components):
-    _params = ("n_components", "init", "beta_loss", "tol", "max_iter", "alpha_W",
-               "alpha_H", "l1_ratio", "random_state")
+    _params: tuple[str, ...] = (
+        "n_components", "init", "beta_loss", "tol", "max_iter", "alpha_W",
+        "alpha_H", "l1_ratio", "random_state",
+    )
 
     def _finish(self, model, x):
         attrs = model.attributes()

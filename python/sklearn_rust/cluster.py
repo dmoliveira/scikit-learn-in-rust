@@ -12,7 +12,7 @@ def _clusters(k):
 
 class _Centroids(_Estimator):
     _estimator_type = "clusterer"
-    _params = ("n_clusters", "init", "max_iter", "random_state", "n_init", "tol")
+    _params: tuple[str, ...] = ("n_clusters", "init", "max_iter", "random_state", "n_init", "tol")
 
     def _train(self, X, sample_weight, online):
         x = _features(X)
@@ -69,7 +69,7 @@ class _Centroids(_Estimator):
 class KMeans(_Centroids):
     """Weighted Lloyd iterations with greedy k-means++, random or explicit centers."""
     _sparse_input = True
-    _params = _Centroids._params + ("algorithm",)
+    _params: tuple[str, ...] = _Centroids._params + ("algorithm",)
 
     def __init__(self, n_clusters=8, max_iter=300, random_state=None, *, init="k-means++",
                  n_init="auto", tol=1e-4, algorithm="lloyd"):
@@ -473,7 +473,7 @@ class SpectralClustering(_Estimator):
 
 
 class _Biclusters(_Estimator):
-    _params = ("n_clusters", "mini_batch", "init", "n_init", "random_state")
+    _params: tuple[str, ...] = ("n_clusters", "mini_batch", "init", "n_init", "random_state")
 
     def __init__(self, n_clusters=3, *, mini_batch=False, init="k-means++", n_init=10, random_state=None):
         self.n_clusters, self.mini_batch = n_clusters, mini_batch

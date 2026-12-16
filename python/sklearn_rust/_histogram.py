@@ -24,10 +24,12 @@ def _target(y: ArrayLike, rows: int) -> NDArray[Any]:
 
 class _Histogram(_Estimator):
     _allow_nan = True
-    _params = ("loss", "learning_rate", "max_iter", "max_leaf_nodes", "max_depth",
-               "min_samples_leaf", "l2_regularization", "max_features", "max_bins",
-               "early_stopping", "scoring", "validation_fraction", "n_iter_no_change",
-               "tol", "random_state")
+    _params: tuple[str, ...] = (
+        "loss", "learning_rate", "max_iter", "max_leaf_nodes", "max_depth",
+        "min_samples_leaf", "l2_regularization", "max_features", "max_bins",
+        "early_stopping", "scoring", "validation_fraction", "n_iter_no_change",
+        "tol", "random_state",
+    )
     _loss = "squared_error"
 
     def __init__(self, *, loss: str = "squared_error", learning_rate: float = 0.1,
