@@ -79,6 +79,25 @@ def test_output_dtype_does_not_change_category_keys_or_names(sparse, dtype, x):
     assert_array_equal(actual, expected, strict=True)
 
 
+def test_older_checkpoint_uses_the_fitted_drop_policy_and_default_output_options(restore):
+    x = np.array([[True, b"b"], [False, b"a"], [True, b"c"]], dtype=object)
+    model = OneHotEncoder(drop="if_binary").fit(x)
+    model.set_params(drop="first")
+    # Earlier wrappers stored neither option. The fitted drop policy is in the native state.
+    del model.dtype, model.feature_name_combiner
+    saved = restore(model)
+    template = clone(saved)
+    assert template.dtype == np.float64 and template.feature_name_combiner == "concat"
+    indices = saved.drop_idx_
+    assert_array_equal(indices, np.array([0, None], dtype=object), strict=True)
+    indices[1] = 0
+    assert_array_equal(saved.get_feature_names_out(), ["x0_True", "x1_b'a'", "x1_b'b'", "x1_b'c'"])
+    assert_array_equal(saved.transform(x).toarray(), model.transform(x).toarray(), strict=True)
+    saved.fit(x)
+    assert_array_equal(saved.drop_idx_, [0, 0])
+    assert_array_equal(model.drop_idx_, [0, None])
+
+
 @pytest.mark.parametrize("sparse", [True, False])
 def test_dropping_all_constants_keeps_rows_and_checks_unknown_values(sparse):
     x = [[1, 2], [1, 2], [1, 2]]
