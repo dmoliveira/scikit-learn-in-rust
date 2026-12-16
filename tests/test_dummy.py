@@ -61,6 +61,29 @@ def test_stratified_integer_seed_and_failed_constant_refit():
     assert_array_equal(model.predict(QUERY), before)
 
 
+@pytest.mark.parametrize("second", ["b", np.uint64(1)])
+def test_constant_and_exact_matches_use_each_outputs_keys(second, restore):
+    low = 2**62
+    high = np.int64(low + 1)
+    y = [[low, second], [high, second]] * 3
+    model = rust.DummyClassifier(strategy="constant", constant=[high, second]).fit(X, y)
+    assert model.classes_[0].tolist() == [low, low + 1]
+    assert model.predict(X).tolist() == [[low + 1, second]] * 6
+    assert_array_equal(model.predict_proba(X)[0], np.tile([0., 1.], (6, 1)))
+    assert restore(model).score(None, y, sample_weight=WEIGHTS) == 6. / 8.
+    with pytest.raises(ValueError, match="known labels"):
+        model.set_params(constant=[np.int64(low + 2), second]).fit(X, y)
+    assert model.predict(X).tolist() == [[low + 1, second]] * 6
+
+
+def test_score_cannot_flatten_several_outputs_into_one():
+    x = np.zeros((2, 1))
+    model = rust.DummyClassifier().fit(x, [2**53, 2**53 + 1])
+    assert model.score(x, [[float(2**53)], [2**53 + 1]]) == .5
+    with pytest.raises(ValueError, match="shape"):
+        model.score(x, [[2**53, 2**53]])
+
+
 @pytest.mark.parametrize("seed", [3, np.random.RandomState(3)])
 def test_sparse_stratified_targets_keep_per_column_counts_and_positions(seed):
     y = sparse.csc_matrix([[1, 0], [0, 1], [0, 1], [1, 0], [0, 1], [0, 0]])
