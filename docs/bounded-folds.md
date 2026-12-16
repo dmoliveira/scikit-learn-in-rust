@@ -170,6 +170,21 @@ active members, `n` samples and `k` classes:
 | Soft, `flatten_transform=False` | `m × n × k` | The same numbers with a member axis |
 | Regression | `n × m` | Individual predictions |
 
+Suppose the training labels are `ant, bear, cat`. A soft voter reports
+`classes_ = [2, 0, 1]` and probabilities `[0.7, 0.2, 0.1]`. Its strongest
+vote is for **cat**. The [Python wrapper](../python/sklearn_rust/_voting.py)
+puts `[0.2, 0.1, 0.7]` in **both** layouts before applying any weights.
+The value for code `c` from active member `j` is in flat column `j*k + c`.
+A one-label binary link contributes just `[1]`. Unlike a held-out
+[stack member](#which-class-owns-a-probability-column), each soft voter
+must report the entire encoded vocabulary. Scikit-learn 1.10.0 averages
+positions directly, which gives different results for reordered voters.
+
+Hard voters and regressors supply one value per query. The wrapper checks
+each member's shape before combining the outputs. Hard class codes are
+checked and converted to a common integer type first, so mixing signed
+and unsigned predictions cannot turn them into floating-point values.
+
 `get_feature_names_out` describes the two-dimensional outputs. Python
 `n_jobs` bounds simultaneous member fits, with one by default. Sparse and
 missing inputs depend on the active estimators. `sample_weight` goes to
@@ -189,7 +204,11 @@ indices and reuses one row of totals. A positive winner must be among
 the visited bins. Otherwise check for a first zero in the eligible range.
 Clearing only visited bins prepares the next row. For a small class space
 and nonnegative weights the dense table can be smaller, so it stays in use.
-[Lean checks the winner rule](../proofs/Baselines.lean) in integer weight units.
+[Lean](../proofs/Voting.lean) shows why both paths choose the same label
+for nonnegative totals. The signed path agrees with a fresh count over
+the eligible bins on every query, assuming the same order of additions
+and comparable totals. [Tests](../src/ensemble/voting_classifier.rs)
+cover every four-voter row over six codes with weights from −2 to 2.
 
 | Classes | Median predict ms, before → after | Median peak RSS MiB | Extra RSS MiB |
 |---:|---:|---:|---:|
@@ -250,7 +269,10 @@ rows. The mean is now 4 for every row.
 their shares in order of first appearance. Both halves of each split
 preserve input order. The native classifier records hard votes in one-hot
 columns in **sorted label order**. This column order is independent of
-the order used to allocate folds.
+the order used to allocate folds. The [allocation proof](../proofs/Stratified.lean)
+follows the labels through the per-class assignments and back to the
+original row positions. It supplies the unique holdout needed to place
+each vote, including when a small class wraps back to fold zero.
 
 The [reference](../benchmarks/tests/stacking_reference.rs) passes `cv=3`
 to scikit-learn and lets it choose both splitters. It selects hard votes
@@ -258,10 +280,74 @@ and puts `OneHotEncoder` before the final classifier. Before
 [Will Evonosky’s correction](https://github.com/dmoliveira/scikit-learn-in-rust/pull/149),
 22 of 22 regression values and 34 of 66 one-hot entries differed. The
 [new check](reliability/runs/stacking-kfold-2026-12-15.txt) also compares
-refits and predictions on unseen inputs. [Lean](../proofs/Baselines.lean)
-checks interval coverage, exclusion, placement and block exchange;
-[Rust tests](../tests/stacking.rs) exercise the trainers with strided
-inputs and uneven folds.
+refits and predictions on unseen inputs. The [split proofs](../proofs/Baselines.lean)
+cover intervals and block exchange. The [scatter proof](../proofs/CrossFit.lean)
+follows the predictions into the final training matrix. For either loop
+order, every cell is written once, from the matching row of a held-out
+block with the expected shape. With fixed splits, features, class encoding
+and independent pure trainers, changing a target cannot change that row's
+held-out features. Recomputing stratification can change the split.
+
+The [Rust tests](../tests/stacking.rs) encode the training rows and query
+index in six hard votes. Decoding them checks every training cell for
+both schedules across 1,080 six-row, three-class plans. A regression
+test changes each answer in turn: the held-out block stays fixed while
+the full-data refit changes.
+
+### Which class owns a probability column?
+
+Suppose the labels are **10, 20, 30**. A Python stacking member sees only
+10 and 30 in one training fold and reports `[0.8, 0.2]` in order `[30, 10]`.
+The final estimator must see **`[0.2, 0, 0.8]`** for this row. On a new
+query the refitted member has all three columns. During both fitting and
+prediction, the [Python stack](../python/sklearn_rust/ensemble.py) places
+probabilities in `classes_` order. That includes `predict_proba` from a
+final estimator that reports its own classes in a different order.
+
+Only a shorter list matching the actual training labels gets zero padding.
+A one-label MLP or histogram fit still reports two binary probabilities.
+The stack assigns all their mass to the sole fitted label. With just 30
+observed, the result is `[0, 0, 1]`. [Calibration](model_selection.md#which-rows-teach-the-probability-curve)
+instead requires all classes in training.
+
+An insertion point alone cannot identify a class: 19 would go into 20's
+column. The [position check](../python/sklearn_rust/_base.py) compares the
+label there and rejects repeated destinations. With mixed signed and
+unsigned integers, it compares the original values to avoid merging
+adjacent labels above 2⁵³. Wrong response shapes are rejected before
+NumPy can copy one row or column across several destinations.
+
+Explicit splits must also hold out each row **once**, without training
+on it in the same fold. The stack marks validation rows with the current
+fold number and checks the training rows against that mark. If every row
+has a mark at the end and there were exactly as many writes as rows, no
+row could have appeared twice. [Lean](../proofs/ClassColumns.lean) connects
+this check to the location and label of each held-out probability.
+[Python tests](../tests/test_class_columns.py) cover permutations, missing
+classes, overlapping splits and failed refits.
+
+### Can the next fold see a stale target?
+
+In the seven-reading example, the first split copies four training
+targets. The second needs five, so it rebuilds. The third can reuse
+the first three entries and load just `4, 5` from the original targets.
+That's **11 copies instead of 14**. The split keeps test row IDs, so
+it can restore targets even though it never buffered the test answers.
+
+The [buffer proof](../proofs/FoldBuffers.lean) follows the whole visit,
+including the first callback error. Each step agrees with gathering the
+training and test rows afresh. For `n` rows, `k` folds and `q = floor(n/k)`,
+one complete contiguous pass copies `2(n − q)` training targets if the
+blocks are equal and `3n − 4q − 2` otherwise. Both are below `3n` and
+never exceed the fresh count `(k − 1)n`. These counts exclude feature
+traffic, work inside the trainer and the final refit.
+
+The [Rust test](../src/folds/rows/tests.rs) counts actual clones on all
+496 choices of `2 ≤ k ≤ n ≤ 32` with four matrix layouts and reversed,
+strided targets. It measured 104,468 copies against 534,688 for fresh
+gathers on the same inputs. The stratified path fills new arrays in input
+order; its check covers 5,856 plans. Both checks compare feature bits,
+including signed zero and distinct NaN payloads.
 
 ### Does the extra work pay off on music data?
 

@@ -32,7 +32,14 @@ pipeline's `predict`. Fit must construct a fresh estimator on every call and
 must not read validation data or retain state across calls. Preprocessing
 belongs inside that closure, not before splitting.
 
-Scores must be finite. Specify `Direction::Minimize` or `Maximize` explicitly;
+`stratified_k_fold` requires at least one class with as many rows as
+folds, and at least two rows in every observed class. The second rule
+ensures that [every training fold retains every class](../proofs/Stratified.lean).
+A class can still be absent from a **test** fold. The automatic splits
+in stacking, classifier chains and target encoding allow singletons;
+holding out the only example then removes that class from training.
+
+Native Rust scores must be finite. Specify `Direction::Minimize` or `Maximize` explicitly;
 scores are not negated. Means weight folds equally, not by test-set size.
 Exact ties select the first candidate. Search returns all per-fold scores and
 refits the winning configuration on the entire supplied dataset. It propagates
@@ -50,14 +57,25 @@ power-of-two units. The original fold scores stay in caller order.
 [Rust exercises all six orders](../tests/grid_search.rs). Compensation
 reduces rounding error but cannot guarantee exact sums for every input.
 
-Stratification uses seeded MT19937 and the crate's class allocation. Group folds
-shuffle equal-sized groups with the seed and greedily balance sample counts;
-groups never cross a fold. Time splits require finite strictly increasing
+Stratification uses seeded MT19937 and the crate's class allocation.
+`group_k_fold` places whole groups from largest to smallest, using the seed
+to order groups of equal size. The fold with the fewest rows wins, with the
+lowest fold index breaking ties. [Lean checks](../proofs/Selection.lean)
+that every row is held out once with its entire group, for any processing
+order of the distinct groups. The difference between the largest and smallest
+test sets is at most the size of the largest group. [Rust tests](../tests/grid_search.rs)
+reconstruct both sides from group membership and check a late load tie.
+
+Time splits require finite strictly increasing
 timestamps, use expanding training windows and optionally exclude a gap of rows.
 Equal timestamps are rejected, rather than potentially leaking simultaneous
 observations. Split generators need not match other libraries' group allocation.
 Custom `Split` values are checked for nonempty, disjoint, unique, in-range rows,
 but their group and temporal semantics are the caller's responsibility.
+[Lean checks the index scan and time-window arithmetic](../proofs/Selection.lean).
+Clearing the visited indices after a valid split permits a later fold to reuse
+those rows. [The held-out tests](../tests/validation_plans.rs) exercise both
+reuse across folds and rejection of overlap within a fold.
 
 Search is sequential (one fit at a time); an estimator may itself use threads.
 Each fold copies selected training and validation rows, and fitted preprocessing
@@ -81,9 +99,66 @@ the same seeded sampler for finite grids. Pass an integer seed to compare
 draws with scikit-learn. Python sorts parameter names and decodes only
 the selected positions: with `alpha` first and `fit_intercept` last,
 position 3 selects the second penalty and second intercept choice.
-For small budgets the sampler tracks the positions already drawn instead
-of shuffling the whole grid. If any Python parameter supplies `rvs`, the
-search draws with replacement and spends the full budget.
+For a list of dictionaries each contributes a contiguous block. Even
+`{}` contributes one position. If any Python parameter supplies `rvs`,
+the search draws with replacement and spends the full budget.
+
+**Which `1` won?** Suppose the penalties are `[1, 1, 10]` and the
+draws are positions `[2, 1]`. If the second draw wins, Rust reports
+`best_index = 1` and refits `sampled_indices[1] = 1`. Looking up the
+winning value in the original grid would incorrectly give position 0,
+which was never tried. An exact tie favors the first **draw**, here
+position 2. A budget covering the grid preserves its original order.
+
+The [sampler](../src/mt19937/sampling.rs) chooses a strategy by the
+capped fraction requested. At most 1% uses rejection, keeping each
+position on its first appearance. At least 99% starts with the requested
+number of slots and replaces individual entries. In between, it shuffles
+all positions before truncating. A small sample can therefore work on a
+virtual grid too large to permute. If the required storage cannot be
+reserved, the sampler returns an error (`ValueError` in Python).
+
+[Lean checks](../proofs/Sampling.lean) the three strategies, the refit
+index and the Cartesian decoding with bounded draws. Rejection needs
+enough distinct draws to finish. [Rust checks](../src/model_selection/randomized.rs)
+the original candidate reference on refit. [Python checks](../tests/test_cv_splits.py)
+compare decoded positions with explicit products and exercise a virtual grid.
+
+## Which Python search result gets refitted?
+
+`GridSearchCV` and `RandomizedSearchCV` use the first **rank-one row**
+of `cv_results_`. A rank is one plus the number of strictly better means.
+For example:
+
+| Candidate index | 0 | 1 | 2 | 3 |
+|---|---:|---:|---:|---:|
+| `mean_test_score` | NaN | 0.8 | 0.6 | 0.8 |
+| `rank_test_score` | 4 | 1 | 3 | 1 |
+
+Here `best_index_` is **1**. `best_params_` and `best_score_` come from
+that row, even if another draw used the same parameters. With `refit=False`
+the three attributes are still available. With `refit=True` the selected
+parameters train a fresh model on all rows. A failed refit leaves the
+previous fitted result in place.
+
+An exhaustive search visits dictionaries in list order and sorts the
+names inside each dictionary, just like a full-budget finite draw. For
+`{"b": [0, 1], "a": [0, 1]}`, the order of `(a, b)` is `(0, 0)`,
+`(0, 1)`, `(1, 0)`, `(1, 1)`. If the two middle rows tie for first,
+`(0, 1)` wins. An empty dictionary contributes one candidate with the
+estimator defaults. An empty list of dictionaries or values is rejected.
+
+**NaN always ranks last.** If every mean is NaN, all ranks are one,
+the first row wins and `best_score_` is NaN. Even negative infinity
+outranks a missing mean. The [Python code](../python/sklearn_rust/model_selection.py)
+groups NaNs directly. Replacing them by the smallest mean minus one
+can fail: `−2⁵⁴ − 1` rounds back to `−2⁵⁴`. On `[NaN, +∞]`, scikit-learn
+1.10.0 with NumPy 2.5.5 reported `[1, 2]`; this wrapper reports `[2, 1]`.
+
+The [rank proofs](../proofs/SearchRanks.lean) assume the ordering of the
+computed means and a stable sort. They connect the running group starts
+to the reported ranks and the refit row. [Python tests](../tests/test_cv_splits.py)
+count better scores directly and check which parameters received all rows.
 
 ## When a fold leaves rows out
 
@@ -135,9 +210,9 @@ fresh generator on refit. A splitter receives `X`, `y` and, if provided,
 `groups` before native label encoding. For example, keep each store in
 one fold with `RidgeCV(cv=GroupKFold(4)).fit(X, y, groups=store_ids)`,
 using `GroupKFold` from scikit-learn. `groups` goes to the splitter,
-not to the underlying estimator. Stacking still needs exactly one
-validation prediction per row; cross-fitted target encoding also
-requires complementary training sets.
+not to the underlying estimator. [Stacking](bounded-folds.md#sharing-a-fold-across-models)
+still needs exactly one validation prediction per row and member;
+cross-fitted target encoding also requires complementary training sets.
 
 **When does a fold become fixed?** A splitter can fill the same two work
 arrays on each iteration. We snapshot both sides before requesting the
@@ -152,12 +227,43 @@ Try the [native checks](../tests/validation_plans.rs), [Python comparisons](../t
 and `cargo xtask reference selection_reference`. The reference compares
 weighted sparse Lasso paths with scikit-learn on grouped and gapped rows.
 
+## Which targets can change an encoding?
+
+Suppose two red rows are held out together. The remaining rows are blue
+with targets `2` and `8`. Both red rows get `5`, even if their own targets
+are `100` and `200`: red is absent from the training set. An explicit
+vocabulary that excludes red gives the same fallback. The returned
+`TargetEncoder` map fits **all** rows for future queries. With automatic
+categories and `smooth: Some(0.)`, it would encode a new red row as `150`.
+
+The [fold-exclusion proof](../proofs/TargetEncoding.lean) fixes the fold
+IDs, categories, target type and class order. Under those conditions,
+changing an entire held-out fold's targets leaves its training features
+unchanged whenever both fits succeed. Recomputing a stratified split or
+redetecting the classes can change those conditions. A class present
+only in the held fold keeps its column in a multiclass encoding, with
+training probability zero.
+
+The [Rust implementation](../src/preprocessing/target.rs) combines summaries
+before and after the held fold, both for the prior and within each category.
+This avoids subtracting rounded totals. A direct refit can round differently.
+For adaptive smoothing, a positive scatter whose variance rounds to zero
+still supplies a weight. If a required scatter overflows, fitting reports
+`target moments overflow`. The [tests](../tests/target_encoding.rs) exercise
+both limits alongside independent refits.
+
 ## Can reversing a threshold list change the winner?
 
 Suppose the validation probabilities are 0.2 and 0.8, and only the
 second row is positive. Cutoffs `[0.99, 0.5, 0.01]` give accuracies
 `[0.5, 1, 0.5]` using `probability >= cutoff`. Reversing the list
 must still select 0.5. For an exact tie, the first maximum wins.
+
+For fixed scores, [Lean proves the first-best rule](../proofs/Selection.lean)
+and that two inclusive cutoffs `lo ≤ hi` give identical predictions exactly
+when no response falls in `[lo, hi)`. Raising the cutoff changes the label
+at `lo` but keeps `hi` positive. [The Rust test](../tests/grid_search.rs)
+tries all six orders in both scoring directions with the smaller label positive.
 
 Python `TunedThresholdClassifierCV` averages scores at each supplied
 cutoff, giving each fold equal weight. This deliberately differs from
@@ -186,8 +292,20 @@ prefers `predict_proba`, as in scikit-learn 1.10, and falls back to
 uses probabilities directly. The wrapper defaults to logistic regression;
 pass the same base classifier on both sides for a paired comparison.
 
+For example, if the global classes are `[11, 37]` and the classifier
+reports `[37, 11]`, the first of two probability columns belongs to 37.
+A single binary response instead describes the second local label, 11.
+For the curve for 37, use `1 − p` for a probability or `−s` for a margin.
+The [column proof](../proofs/ClassColumns.lean) checks this reversal in
+exact arithmetic and the placement of full response rows. With three
+classes and only two on the holdout, all three response columns still
+go to their respective curves. A missing **training** label rejects
+the split before fitting that base classifier. [Stacking](bounded-folds.md#which-class-owns-a-probability-column)
+can instead fill the absent column with zeros.
+
 The [wrapper checks](../tests/test_calibration.py) exercise the example,
-reversed class columns, probabilities and margins. Rust's
+probabilities and margins. [Class-order tests](../tests/test_class_columns.py)
+also check permutations, binary reversal and incomplete holdouts. Rust's
 [`CalibrationMap`](../src/calibration.rs) also accepts precomputed holdout
 responses. [Lean checks the signed correction](../proofs/Coordinate.lean)
 used to evaluate the smoothed loss. Run `cargo xtask reference calibration_reference`
