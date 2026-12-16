@@ -241,7 +241,7 @@ def _linear_labels(y):
     labels = np.asarray(y)
     if labels.ndim == 2 and labels.shape[1] == 1:
         try:
-            from sklearn.exceptions import DataConversionWarning
+            from sklearn.exceptions import DataConversionWarning  # type: ignore[import-untyped]
         except ImportError:
             DataConversionWarning = UserWarning
         warnings.warn("A column-vector y was passed when a 1d array was expected; "
