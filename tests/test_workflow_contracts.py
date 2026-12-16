@@ -1,0 +1,128 @@
+"""Cross-step contracts with deliberately different training and inference rows."""
+import copy
+import json
+import pickle
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+import sklearn_rust as rust
+
+
+def test_pipeline_capabilities_follow_replacement_and_fitted_column_order():
+    clone = pytest.importorskip("sklearn.base").clone
+    source = rust.Pipeline([("encode", rust.OrdinalEncoder()), ("end", "passthrough")])
+    assert not hasattr(source, "predict")
+    assert not hasattr(source, "score")
+    model = clone(source).set_params(encode__handle_unknown="use_encoded_value",
+                                     encode__unknown_value=-1)
+    assert source.get_params()["encode__handle_unknown"] == "error"
+    train = [["Oslo", "wet"], ["Espoo", "wet"], ["Oslo", "dry"]]
+    assert model.fit(train) is model
+    np.testing.assert_array_equal(model.transform([["New York", "wet"]]), [[-1, 1]])
+    np.testing.assert_array_equal(model.get_feature_names_out(["city", "weather"]),
+                                  ["city", "weather"])
+    with pytest.raises(ValueError):
+        model.get_feature_names_out(["city"])
+    model.set_params(end=rust.RidgeClassifier())
+    assert hasattr(model, "predict") and hasattr(model, "decision_function")
+    assert not hasattr(model, "predict_proba")
+    assert not hasattr(model, "transform") and not hasattr(model, "fit_transform")
+    assert model.__sklearn_tags__().transformer_tags is None
+    with pytest.raises(AttributeError, match="end"):
+        model.get_feature_names_out(["city", "weather"])
+
+
+def test_stored_zero_is_not_missing_and_sparse_paths_have_explicit_limits():
+    csr = pytest.importorskip("scipy.sparse").csr_matrix
+    x = np.array([[0., 2.], [2., 0.], [4., 2.], [8., 0.]])
+    # Store every entry, including zeros. Eliminating them must preserve the fit.
+    stored = csr((x.ravel(), np.tile([0, 1], 4), np.arange(0, 9, 2)), shape=x.shape)
+    assert stored.nnz > csr(x).nnz
+    y = [7, 7, 9, 9]
+    for cls in (rust.RidgeClassifier, rust.LogisticRegression):
+        dense = cls().fit(x, y)
+        for features in (stored, csr(x)):
+            sparse = cls().fit(features, y)
+            np.testing.assert_allclose(sparse.decision_function(features),
+                                       dense.decision_function(x), atol=1e-9)
+        missing = x.copy()
+        missing[0, 0] = np.nan
+        for features in (missing, csr(missing)):
+            with pytest.raises(ValueError):
+                cls().fit(features, y)
+        filled = rust.SimpleImputer().fit_transform(missing)
+        assert filled[0, 0] == pytest.approx(14 / 3)
+        assert filled[1, 1] == 0.
+    with pytest.raises((TypeError, ValueError)):
+        rust.SimpleImputer().fit(stored)
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+def test_weight_domains_across_classification_and_robust_regression(sparse):
+    x = np.array([[0., 1.], [1., 2.], [2., 0.], [3., 1.]])
+    if sparse:
+        x = pytest.importorskip("scipy.sparse").csr_matrix(x)
+    for cls in (rust.RidgeClassifier, rust.LogisticRegression):
+        with pytest.raises(ValueError, match="positive mass"):
+            cls(class_weight={7: 0., 9: 0.}).fit(x, [7, 7, 9, 9])
+        with pytest.raises(ValueError, match="nonnegative"):
+            cls().fit(x, [7, 7, 9, 9], sample_weight=[1., 1., -1., 1.])
+    weights = [0., 1., 0., 0.]
+    # With a single positive row a random subset may have no effective data.
+    with pytest.raises(ValueError, match="zero mass"):
+        rust.RANSACRegressor(random_state=42).fit(x, [1., 2., 3., 4.], sample_weight=weights)
+    fit = rust.RANSACRegressor(random_state=42, min_samples=4).fit(
+        x, [1., 2., 3., 4.], sample_weight=weights)
+    np.testing.assert_allclose(fit.predict(x), [2.] * 4)
+
+
+def test_fresh_process_preserves_preprocessing_and_next_random_center_draw():
+    # Fixed starting centers; the first batch replaces the empty center.
+    # The next batch triggers a second permutation after the saved RNG position.
+    x = np.arange(20.).reshape(-1, 1)
+    scale = rust.StandardScaler().fit(x)
+    km = rust.MiniBatchKMeans(n_clusters=2, init=[[-1.], [100.]], n_init=1,
+                              random_state=42, batch_size=20, reassignment_ratio=.95)
+    km.partial_fit(scale.transform(x))
+    pipeline = rust.Pipeline([("scale", scale), ("km", km)])
+    restore, (version, cls, state) = km._model.__reduce__()
+    assert version == 1
+    with pytest.raises(ValueError, match="version"):
+        restore(version + 1, cls, state)
+    with pytest.raises(ValueError):
+        restore(version, cls, state[:-1])
+    q = [[-10.], [6.], [20.]]
+    before = pipeline.predict(q)
+    saved = pickle.dumps(pipeline)
+    independent = copy.deepcopy(pipeline)
+    update = np.arange(30., 50.).reshape(-1, 1)
+    independent.named_steps["km"].partial_fit(independent.named_steps["scale"].transform(update))
+    after = independent.named_steps["km"].cluster_centers_
+    assert not np.array_equal(km.cluster_centers_, after)
+    # Independent MT19937 check: the replacement rows are 0, then 19.
+    draws = np.random.RandomState(42)
+    first, second = (draws.permutation(20)[0] for _ in range(2))
+    np.testing.assert_allclose(scale.inverse_transform(km.cluster_centers_)[1], x[first])
+    np.testing.assert_allclose(scale.inverse_transform(after)[1], update[second])
+    np.testing.assert_array_equal(pipeline.predict(q), before)
+    assert km.n_steps_ == 1
+    code = """
+import json, pickle, sys
+import numpy as np
+model = pickle.loads(sys.stdin.buffer.read())
+scale, km = model.named_steps['scale'], model.named_steps['km']
+q = [[-10.], [6.], [20.]]
+before = model.predict(q).tolist()
+km.partial_fit(scale.transform(np.arange(30., 50.).reshape(-1, 1)))
+print(json.dumps([before, model.predict(q).tolist(), km.cluster_centers_.tolist(), km.n_steps_]))
+"""
+    child = subprocess.run([sys.executable, "-c", code], input=saved, capture_output=True,
+                           timeout=30, check=True)
+    old, new, centers, steps = json.loads(child.stdout)
+    np.testing.assert_array_equal(before, old)
+    np.testing.assert_array_equal(independent.predict(q), new)
+    np.testing.assert_array_equal(after, centers)
+    assert steps == 2
