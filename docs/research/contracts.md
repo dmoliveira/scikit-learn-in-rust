@@ -12,6 +12,10 @@ exercise the following boundaries.
   needs explicit names. The typing pilot checks subclass-preserving
   `set_params(...).fit(...)` and the names array; it makes no promise about
   statically inferring optional responses from an arbitrary step list.
+  A [nested column exercise](lineage.md) also compares names and transforms
+  against scikit-learn for one-hot categories, an empty selection and a
+  fitted scaler on the remaining columns. The output order there follows
+  the fitted layout; the inverse restores the original order.
 * **Data and weights:** explicit and implicit CSR zeros give the same scores
   as dense zeros for RidgeClassifier and logistic regression. NaNs are
   rejected by these fits. Dense numeric SimpleImputer fills a missing
@@ -56,7 +60,7 @@ After the [binding setup](performance.md#reproduce):
 
 ```sh
 python -m pip install pytest mypy==2.4.1
-python -m pytest -q tests/test_workflow_contracts.py tests/test_estimator_protocol.py tests/test_fitted_state.py
+python -m pytest -q tests/test_workflow_contracts.py tests/test_estimator_protocol.py tests/test_fitted_state.py tests/test_column_recovery.py
 python -m mypy --follow-imports=silent benchmarks/pipeline_types.py
 python benchmarks/pipeline_checks.py
 # On the separate adapter revision 8babf23:

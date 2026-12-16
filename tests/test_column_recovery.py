@@ -17,6 +17,52 @@ def test_restore_reordered_scaled_and_remainder_columns():
         model.inverse_transform([[1., 2.]])
 
 
+def test_nested_names_match_fitted_slices_with_empty_branch_and_scaled_remainder():
+    from sklearn import preprocessing
+    from sklearn.base import clone
+    from sklearn.compose import ColumnTransformer
+
+    def branches(lib):
+        return [("empty", "passthrough", []),
+                ("place", lib.OneHotEncoder(drop="if_binary"), [2, 0])]
+
+    x = np.array([[4, 0, 8], [5, 2, 9], [6, 4, 8]])
+    q = np.array([[6, 6, 9], [7, 8, 9]])
+    names = ["area", "count", "city"]
+    source = rust.Pipeline([("columns", rust.ColumnTransformer(
+        branches(rust), remainder=rust.StandardScaler()))])
+    fitted = clone(source).set_params(columns__place__handle_unknown="ignore").fit(x)
+    reference = ColumnTransformer(branches(preprocessing), remainder=preprocessing.StandardScaler())
+    reference.set_params(place__handle_unknown="ignore").fit(x)
+    np.testing.assert_array_equal(fitted.get_feature_names_out(names), reference.get_feature_names_out(names))
+    np.testing.assert_array_equal(fitted.get_feature_names_out(), reference.get_feature_names_out())
+    with pytest.warns(UserWarning, match="unknown categories"):
+        expected = reference.transform(q)
+    values = fitted.transform(q)
+    np.testing.assert_allclose(values, expected)
+    columns = fitted.named_steps["columns"]
+    assert [b.output for b in columns.lineage_] == [slice(0, 0), slice(0, 4), slice(4, 5)]
+    columns.set_params(remainder="drop")
+    columns.transformers_[1][1].set_params(drop=None, handle_unknown="error")
+    np.testing.assert_array_equal(fitted.get_feature_names_out(names), reference.get_feature_names_out(names))
+    decoded = columns.inverse_transform(values, partial=True)
+    np.testing.assert_array_equal(decoded.missing, [[False, False, False], [True, False, False]])
+    np.testing.assert_allclose(decoded.values[0].astype(float), q[0])
+    np.testing.assert_allclose(decoded.values[:, 1].astype(float), q[:, 1])
+    assert source.get_params()["columns__place__handle_unknown"] == "error"
+
+
+def test_zero_width_one_hot_remainder_is_not_an_empty_input_selection():
+    m = rust.ColumnTransformer([("keep", "passthrough", [0])], remainder=rust.OneHotEncoder(
+        drop="first", handle_unknown="ignore", sparse_output=False))
+    z = m.fit_transform([[10, 3], [11, 3]])
+    assert m.get_feature_names_out().tolist() == ["keep__x0"]
+    assert m.lineage_[-1].output == slice(1, 1)
+    with pytest.raises(ValueError, match="ambiguous"):
+        m.inverse_transform(z)
+    assert m.inverse_transform(z, partial=True).missing.tolist() == [[False, True]] * 2
+
+
 @pytest.mark.parametrize("drop", [None, "first", "if_binary"])
 def test_sparse_unknown_or_dropped_category_keeps_other_rows_and_fields(drop):
     pytest.importorskip("scipy")

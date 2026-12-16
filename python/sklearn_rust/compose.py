@@ -94,7 +94,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
             total = sum(b.shape[0] * b.shape[1] for b in blocks)
             sparse = total > 0 and stored / total < self.sparse_threshold
         result = _stack_blocks(blocks, len(arr), sparse=sparse)
-        self.lineage_ = self._column_lineage(fitted, blocks, arr.shape[1])
+        self.lineage_ = self._column_lineage(fitted, blocks)
         self.sparse_output_ = sparse
         self.transformers_ = fitted
         self.n_features_in_ = arr.shape[1]

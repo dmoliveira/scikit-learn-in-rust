@@ -8,6 +8,8 @@ model = r.ColumnTransformer([("scaled", r.StandardScaler(), [2, 0])],
 model.fit([[1., 3., 10.], [3., 2., 20.]])
 z = model.transform([[5., 4., 35.]])
 print(model.lineage_)             # inputs (2, 0) → [0:2], (1,) → [2:3]
+print(model.get_feature_names_out(["a", "b", "c"]))
+# ['scaled__c' 'scaled__a' 'remainder__b']
 print(model.inverse_transform(z)) # [[5.0 4.0 35.0]]
 ```
 
@@ -33,6 +35,13 @@ reasons. In Python request `inverse_transform(z, partial=True)` for `values`,
 `missing` and `reasons`. Inspect the mask: `None` can itself be a category.
 The Python allowlist comprises passthrough, the four native affine scalers
 and OneHotEncoder. This is a conservative capability check.
+
+`get_feature_names_out` follows the fitted branches, including a fitted
+remainder, through nested pipelines. It skips empty selections and
+dropped levels. A one-level category with `drop="first"` contributes
+zero names but still has an input to recover. With unknowns ignored there
+is no way to distinguish a new level. A branch can supply names without
+providing an inverse; an unnamed branch raises rather than guessing.
 
 ## What if a step changes rows?
 

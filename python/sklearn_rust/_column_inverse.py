@@ -1,4 +1,4 @@
-"""Invert only fitted branches with known loss semantics."""
+"""Describe fitted column order and invert branches with known loss semantics."""
 from typing import NamedTuple
 
 import numpy as np
@@ -35,32 +35,49 @@ def _capability(branch):
 def _ambiguous_zeros(encoder, block):
     """An ignored unknown is indistinguishable from a dropped reference."""
     start = 0
-    for categories in encoder.categories_:
-        dropped = encoder.drop == "first" or (encoder.drop == "if_binary" and len(categories) == 2)
-        end = start + len(categories) - int(dropped)
+    for categories in encoder._output_categories():
+        end = start + len(categories)
         yield np.all(block[:, start:end] == 0, axis=1)
         start = end
 
 
 class _ColumnInverse:
-    def _column_lineage(self, fitted, blocks, width):
+    @staticmethod
+    def _column_lineage(fitted, blocks):
         # Use actual training output widths. Recalling transform on this data
         # would be incorrect for cross-fitted target encoders.
-        branches = list(fitted)
-        used = {i for _, _, cols in branches for i in cols}
-        rest = [i for i in range(width) if i not in used]
-        if rest:
-            action = "passthrough" if self.remainder == "passthrough" else "drop"
-            branches.append(("remainder", action, rest))
         start = 0
         widths = iter(block.shape[1] for block in blocks)
         layout = []
-        for name, step, cols in branches:
+        for name, step, cols in fitted:
             kind = _capability(step)
             end = start if kind == "drop" or not cols else start + next(widths)
             layout.append(ColumnLineage(name, tuple(cols), slice(start, end), kind))
             start = end
         return tuple(layout)
+
+    def get_feature_names_out(self, input_features=None):
+        """Name the fitted output in concatenation order, prefixed by branch."""
+        if not hasattr(self, "lineage_"):
+            raise _not_fitted()
+        if input_features is None:
+            input_features = [f"x{i}" for i in range(self.n_features_in_)]
+        names = np.asarray(input_features, dtype=object)
+        if names.shape != (self.n_features_in_,):
+            raise ValueError("Expected one name per input feature")
+        result = []
+        for branch, (_, step, _) in zip(self.lineage_, self.transformers_):
+            if not branch.inputs or branch.capability == "drop":
+                continue
+            labels = names[list(branch.inputs)]
+            if branch.capability not in ("passthrough", "scale"):
+                if not hasattr(step, "get_feature_names_out"):
+                    raise AttributeError(f"Branch {branch.name!r} does not provide get_feature_names_out")
+                labels = step.get_feature_names_out(labels)
+            if np.shape(labels) != (branch.output.stop - branch.output.start,):
+                raise ValueError(f"Branch {branch.name!r} names do not match the fitted output width")
+            result.extend(f"{branch.name}__{label}" for label in labels)
+        return np.asarray(result, dtype=object)
 
     def inverse_transform(self, X, *, partial=False):
         """Restore original input order, raising on information loss by default.
@@ -97,9 +114,9 @@ class _ColumnInverse:
             ambiguous = None
             if kind != "passthrough":
                 step = self.transformers_[i][1]
-                if kind == "onehot" and step.handle_unknown == "ignore":
+                if kind == "onehot" and step._ignore_unknown:
                     ambiguous = list(_ambiguous_zeros(step, block))
-                block = step.inverse_transform(block)
+                block = step.inverse_transform(block.copy())
             for j, col in enumerate(branch.inputs):
                 if counts[col] != 1:
                     continue

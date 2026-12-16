@@ -596,8 +596,21 @@ class OneHotEncoder(_Transformer):
         dtype = _category_dtype(X, values)
         self.categories_ = [np.asarray(c, dtype=dtype) for c in values]
         self._model = model
+        self._ignore_unknown = ignore
         self.n_features_in_ = len(self.categories_)
         return self
+
+    def _output_categories(self):
+        dropped = self._fitted().drop_indices() or [None] * self.n_features_in_
+        for categories, index in zip(self.categories_, dropped):
+            yield categories if index is None else np.delete(categories, index)
+
+    def get_feature_names_out(self, input_features=None):
+        """Name only fitted indicators, omitting the dropped baseline."""
+        names = _names(self, input_features)
+        return np.asarray([f"{name}_{category}"
+                           for name, levels in zip(names, self._output_categories())
+                           for category in levels], dtype=object)
 
     def transform(self, X):
         table = _to_table_list(X)
