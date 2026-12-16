@@ -127,6 +127,29 @@ def test_restored_votes_and_means_use_the_saved_neighborhood(restore, family, we
             assert_allclose(saved.predict(q), expected.predict(q))
 
 
+@pytest.mark.parametrize("a,b,fallback", [
+    (2**63, 2**63 + 1, -1),
+    (2**62, 2**62 + 1, np.uint64(2**63 + 1)),
+    (1, 2, "other"),
+    ("a", "b", 5),
+    (2**62, 2**62 + 1, np.uint64(2**62 + 1)),
+    (2**62 + 1, 2**62 + 2, float(2**62)),
+])
+def test_fitted_outlier_never_changes_a_training_label_or_probability_column(a, b, fallback):
+    x = [[0.], [1.]]
+    query = [*x, [3.]]
+    model = rust.RadiusNeighborsClassifier(.25, outlier_label=fallback).fit(x, [a, b])
+    value = fallback.item() if isinstance(fallback, np.generic) else fallback
+    for fit in (model, pickle.loads(pickle.dumps(model))):
+        assert fit.classes_.tolist() == [a, b]
+        assert fit.predict(query).tolist() == [a, b, value]
+        if value == b:
+            assert_array_equal(fit.predict_proba(query), [[1., 0.], [0., 1.], [0., 1.]])
+        else:
+            with pytest.warns(UserWarning, match="zero probabilities"):
+                assert_array_equal(fit.predict_proba(query), [[1., 0.], [0., 1.], [0., 0.]])
+
+
 def test_restored_empty_radius_respects_the_fitted_fallback(restore):
     x, y, q = [[0.], [1.], [2.]], ["wet", "dry", "wet"], [[99.]]
     cls = rust.RadiusNeighborsClassifier(.2, outlier_label="unknown").fit(x, y)

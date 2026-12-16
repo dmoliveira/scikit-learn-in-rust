@@ -5,7 +5,8 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _integer, _Regressor, _seed, _Transformer
+from ._base import (_array, _Classifier, _Estimator, _integer, _label_array, _label_pair,
+                    _Regressor, _seed, _Transformer)
 
 
 def _rows(values, ptr):
@@ -205,16 +206,21 @@ class _Votes(_Classifier):
         labels = classes
         outlier = self.outlier_label
         fallback = None
-        if outlier == "most_frequent" and len(classes):
+        if isinstance(outlier, str) and outlier == "most_frequent" and len(classes):
             fallback = int(np.bincount(encoded.view(np.intp)).argmax())
             outlier = classes[fallback]
         elif outlier is not None:
             if not np.isscalar(outlier):
                 raise ValueError("Expected a scalar outlier label")
-            lookup = {label: i for i, label in enumerate(classes)}
-            fallback = lookup.get(outlier, len(classes))
-            if fallback == len(classes):
-                labels = np.append(classes, outlier)
+            # An extra prediction slot must not cast the training vocabulary
+            # to float or text. Probability columns still cover only classes.
+            keys, extra = _label_pair(classes, _label_array([outlier]))
+            matches = np.flatnonzero(keys == extra[0])
+            if matches.size:
+                fallback = int(matches[0])
+            else:
+                fallback = len(classes)
+                labels = np.concatenate((keys, extra))
         model = _native.NeighborIndex.classifier(x, encoded, self._settings(), self.weights, fallback)
         self.classes_, self._labels_with_outlier = classes, labels
         if isinstance(self, _RadiusQuery):
