@@ -1,4 +1,5 @@
 """Compare the individual binary responses as well as the decoded labels."""
+import inspect
 from itertools import count
 import pickle
 from threading import Barrier, get_ident
@@ -57,6 +58,30 @@ def test_invalid_worker_count_does_not_draw_an_output_code_book():
     with pytest.raises(ValueError, match="n_jobs"):
         model.fit(X, Y)
     assert stream.uniform() == np.random.RandomState(17).uniform()
+
+
+def test_one_vs_rest_progress_keeps_the_reference_stream_and_clone_settings(capsys):
+    base = sr.RidgeClassifier()
+    model = sr.OneVsRestClassifier(base)
+    ref = OneVsRestClassifier(base)
+    assert inspect.signature(type(model)) == inspect.signature(type(ref))
+    assert model.get_params() == ref.get_params()
+    expected = model.fit(X, Y).predict(X)
+    assert capsys.readouterr() == ("", "")
+    for level in (True, 10, 50):
+        ref.set_params(verbose=level).fit(X, Y)
+        reference = capsys.readouterr()
+        fitted = clone(model.set_params(n_jobs=2, verbose=level)).fit(X, Y)
+        output = capsys.readouterr()
+        assert tuple(map(bool, output)) == tuple(map(bool, reference))
+        report = output.out or output.err
+        assert "Done 3 of 3" in report
+        assert report.count("Fitted class index") == (3 if level >= 10 else 0)
+        assert_array_equal(fitted.predict(X), expected)
+    for invalid in (-1, "1", 1.5):
+        with pytest.raises(ValueError, match="verbose"):
+            model.set_params(verbose=invalid).fit(X, Y + 1)
+        assert_array_equal(model.predict(X), expected)
 
 
 @pytest.mark.parametrize("storage", [sparse.coo_matrix, sparse.csc_array, sparse.csr_matrix])

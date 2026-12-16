@@ -2,6 +2,8 @@
 import itertools
 from math import comb
 import numbers
+import sys
+from time import perf_counter
 import warnings
 
 import numpy as np
@@ -62,9 +64,25 @@ class _OneVs(_Multiclass):
 
 
 class OneVsRestClassifier(_OneVs):
-    """Use one positive-class model for two labels, or one per class for more."""
+    """Use one positive-class model for two labels, or one per class for more.
+
+    Positive ``verbose`` reports fit time. Levels 10 and above also report
+    each trained class, and levels 50 and above use stdout instead of stderr.
+    """
+    _params = ("estimator", "n_jobs", "verbose")
+    verbose = 0  # Older checkpoints are quiet.
+
+    def __init__(self, estimator, *, n_jobs=None, verbose=0):
+        super().__init__(estimator, n_jobs=n_jobs)
+        self.verbose = verbose
 
     def fit(self, X, y):
+        verbose = self.verbose
+        if not isinstance(verbose, (numbers.Integral, np.bool_)) or verbose < 0:
+            raise ValueError("verbose must be a nonnegative integer")
+        if verbose:
+            start = perf_counter()
+            stream = sys.stdout if verbose >= 50 else sys.stderr
         x, classes, codes = self._training_data(X, y)
         binarizer = LabelBinarizer(sparse_output=True).fit(classes)
         estimator = self.estimator
@@ -77,9 +95,15 @@ class OneVsRestClassifier(_OneVs):
             columns = (1,) if len(classes) == 2 else range(len(classes))
 
             def train(k):
-                return _fresh_estimator(estimator).fit(x, (codes == k).astype(np.intp))
+                model = _fresh_estimator(estimator).fit(x, (codes == k).astype(np.intp))
+                if verbose >= 10:
+                    stream.write(f"[OneVsRestClassifier] Fitted class index {k}\n")
+                return model
 
             estimators = _ordered_map(train, columns, jobs)
+        if verbose:
+            stream.write(f"[OneVsRestClassifier] Done {len(estimators)} of {len(estimators)} "
+                         f"in {perf_counter() - start:.3f}s\n")
         self.label_binarizer_ = binarizer
         self.classes_, self.estimators_ = classes, estimators
         self.n_features_in_ = x.shape[1]
