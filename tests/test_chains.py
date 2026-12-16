@@ -332,6 +332,54 @@ def test_chain_aligns_a_missing_positive_or_negative_class_before_appending():
         np.testing.assert_array_equal(model.estimators_[1].inputs_[:, 1], [1, 1, 1, 0, 0, 0])
 
 
+@pytest.mark.parametrize("cv", [None, 3])
+@pytest.mark.parametrize("method", ["predict_proba", "predict_log_proba", "decision_function"])
+def test_reversing_binary_class_order_keeps_chain_feedback_and_readout(cv, method):
+    class Reverse(rust.LogisticRegression):
+        def fit(self, X, y):
+            super().fit(X, y)
+            self.classes_ = self.classes_[::-1]
+            return self
+
+        def predict_proba(self, X):
+            return super().predict_proba(X)[:, ::-1]
+
+        def predict_log_proba(self, X):
+            return super().predict_log_proba(X)[:, ::-1]
+
+        def decision_function(self, X):
+            return -super().decision_function(X)
+
+        def predict(self, X):
+            return self.classes_[self.predict_proba(X).argmax(axis=1)]
+
+    rows = np.arange(18)
+    x = sparse.csr_array(rows[:, None] / 4.)
+    y = np.c_[np.where(rows > 7, 8, 3), np.where(rows % 3 == 0, 70, -2)]
+    opts = dict(order=[1, 0], chain_method=method, cv=cv)
+    ref = rust.ClassifierChain(rust.LogisticRegression(), **opts).fit(x, y)
+    model = rust.ClassifierChain(Reverse(), **opts).fit(x, y)
+    np.testing.assert_array_equal(model.classes_, [[-2, 70], [3, 8]])
+    np.testing.assert_array_equal(model.estimators_[1].coef_, ref.estimators_[1].coef_)
+    for name in ("predict", "predict_proba", "predict_log_proba", "decision_function"):
+        np.testing.assert_array_equal(getattr(model, name)(x), getattr(ref, name)(x))
+
+
+def test_bad_link_vocabulary_cannot_replace_a_complete_classifier_chain():
+    class Duplicate(rust.RidgeClassifier):
+        def fit(self, X, y):
+            super().fit(X, y)
+            if X.shape[1] > 1:
+                self.classes_[:] = self.classes_[0]
+            return self
+
+    model = rust.ClassifierChain(rust.RidgeClassifier()).fit(X, LABELS)
+    before = model.predict(X)
+    with pytest.raises(ValueError, match="distinct fitted classes"):
+        model.set_params(estimator=Duplicate()).fit(X, LABELS + 1)
+    np.testing.assert_array_equal(model.predict(X), before)
+
+
 @pytest.mark.parametrize("cv", [
     1, 7, [([2, 3, 4, 5], [0, 1])],
     [([3, 4, 5], [0, 0, 2]), ([0, 1, 2], [3, 4, 5])],

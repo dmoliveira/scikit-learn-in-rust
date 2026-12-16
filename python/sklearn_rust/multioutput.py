@@ -167,25 +167,32 @@ def _chain_response(model, x, method, classes, *, fold_y=None):
     """Return class indices, regression predictions or one score per sample."""
     if method == "predict":
         return _column(model, x, classes)
+    if len(classes) != 2:
+        raise ValueError("Expected two classes per target for binary responses")
+    if method == "predict_proba":
+        return _class_probabilities(model, x, classes, fold_y)[:, 1]
+
+    labels = _label_array(model.classes_)
+    positions = _class_positions(labels, classes, allow_missing=fold_y is not None)
     response = np.asarray(getattr(model, method)(x))
-    if fold_y is not None and len(model.classes_) != 2:
+    if fold_y is not None and labels.size == 1:
         # Fold targets are encoded against the complete binary vocabulary.
-        # A one-column probability block can describe either class.
+        # A one-column log probability can describe either class.
         if (method == "decision_function" or response.shape != (x.shape[0], 1)
-                or not np.array_equal(model.classes_, np.unique(fold_y))):
+                or not np.array_equal(labels, np.unique(fold_y))):
             raise ValueError("Cannot align binary responses from a fold with missing classes")
         warnings.warn("Training fold is missing one of the two classes.", RuntimeWarning, stacklevel=3)
-        if model.classes_[0] == 1:
+        if labels[0] == 1:
             return response[:, 0]
-        fill = 0. if method == "predict_proba" else np.finfo(response.dtype).min
-        return np.full(x.shape[0], fill)
-    if method in ("predict_proba", "predict_log_proba"):
+        return np.full(x.shape[0], np.finfo(response.dtype).min)
+    # With two distinct classes the only nonidentity order is a reversal.
+    if method == "predict_log_proba":
         if response.shape != (x.shape[0], 2):
             raise ValueError("Expected probabilities for two classes per target")
-        return response[:, 1]
+        return response[:, 1 if positions is None else 0]
     if response.shape != (x.shape[0],):
         raise ValueError(f"Expected one {method} value per row")
-    return response
+    return response if positions is None else -response.astype(float, copy=False)
 
 
 def _chain_folds(cv, x, y, classifier):
@@ -214,6 +221,7 @@ def _held_out_feature(estimator, x, y, splits, method, classes):
         labels, y = np.unique(y, return_inverse=True)
         if len(labels) != 2:
             raise ValueError("Expected two classes per target for held-out binary responses")
+        classes = np.arange(2)  # Fold classifiers see the codes, not the original labels.
     feature = np.empty(len(y), dtype=np.float64)
     for train, test in splits:
         fit_idx, query_idx = _fold_indices(estimator, x, train, test)
@@ -319,7 +327,10 @@ class _ChainBase(_MultiOutput):
                 classes.append(keys)
             if verbose:
                 start = perf_counter()
-            estimators.append(_fresh_estimator(estimator).fit(aug, target))
+            model = _fresh_estimator(estimator).fit(aug, target)
+            if classifier:
+                _class_positions(_label_array(getattr(model, "classes_", None)), keys)
+            estimators.append(model)
             if verbose:
                 print(f"[Chain] ({len(estimators)} of {len(order)}) Processing order {j}, "
                       f"total={perf_counter() - start:.3f}s")

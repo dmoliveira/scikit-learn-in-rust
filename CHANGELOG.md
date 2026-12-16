@@ -29,6 +29,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [`ClassifierChain`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
+  follows each binary classifier's label order when reading probabilities
+  and margins, including when training later links on held-out rows.
 - Python `MultiOutputClassifier` and `ClassifierChain` keep [adjacent integer labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
   distinct above `2**53`, including in parallel predictions, held-out
   chain features and whole-row scores.
