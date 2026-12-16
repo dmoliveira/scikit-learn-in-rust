@@ -182,6 +182,38 @@ fn press_keeps_the_shared_and_per_target_winners_when_only_totals_overflow() -> 
 }
 
 #[test]
+fn a_shared_press_winner_can_differ_from_every_independent_winner() -> Result<()> {
+    let x = array![[1.], [1.], [-1.], [-1.], [1.], [1.], [-1.], [-1.]];
+    let cfg = RidgeCV {
+        fit_intercept: false,
+        ..RidgeCV::new([16., 4., 1.])
+    };
+    for (amplitude, shared) in [(1.5, 4.), (0., 1.)] {
+        let targets = Matrix::from_shape_fn((8, 2), |(i, t)| {
+            if t == 0 {
+                x[[i, 0]]
+            } else {
+                [amplitude, -amplitude][i % 2]
+            }
+        });
+        let joint = cfg.fit_multiple(&x, &targets)?;
+        let separate = RidgeCV {
+            alpha_per_target: true,
+            ..cfg.clone()
+        }
+        .fit_multiple(&x, &targets)?;
+        assert_eq!(joint.alpha, array![shared]);
+        assert_eq!(separate.alpha, array![1., 16.]);
+        // With a constant zero second target, every penalty minimizes its
+        // loss. First-index selection differs but the optimum cost agrees.
+        let gain = separate.best_score.mean().unwrap() - joint.best_score[0];
+        assert_eq!(gain > 0., amplitude > 0.);
+        assert!(gain >= 0.);
+    }
+    Ok(())
+}
+
+#[test]
 fn stratified_folds_keep_class_blocks_and_ties_use_first_penalty() -> Result<()> {
     let y = array![19, 19, 19, 19, 19, 19, 1, 1, 1, 1, 1, 1, 7, 7, 7, 7, 7, 7];
     let x = Matrix::from_shape_fn((y.len(), 3), |(i, j)| f64::from(i / 6 == j));
