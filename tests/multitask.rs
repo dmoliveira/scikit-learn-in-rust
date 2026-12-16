@@ -295,6 +295,66 @@ fn reversed_sparse_window_preserves_local_zero_weights_and_implicit_rows() -> Re
 }
 
 #[test]
+fn indexed_tiles_and_warm_starts_match_gathering_each_window_and_ratio() -> Result<()> {
+    // At width 256 a tile contains 64 rows. Read a full run, then a
+    // reversed, gapped tail. Y has a different tile size. Two columns
+    // are empty and the first is present in every contributing row.
+    let mut w = Vector::from_shape_fn(159, |i| (i % 5) as f64 * 1e-200);
+    w[158] = 1e250; // outside both windows
+    let x = Matrix::from_shape_fn((159, 256), |(i, j)| match j {
+        0 if w[i] > 0. => 20. + (i % 7) as f64,
+        0..=2 => 0.,
+        _ if (i + j) % 5 == 0 => ((i + 1) * j % 13) as f64 / 8.,
+        _ => 0.,
+    });
+    let y = Matrix::from_shape_fn((159, 2), |(i, j)| x[[i, 5 + j]] - 0.25 * x[[i, 0]]);
+    let splits = [0, 4].map(|start| Split {
+        train: (start..start + 64)
+            .chain((70..140).rev().step_by(2))
+            .collect(),
+        test: (140 + start..158).rev().collect(),
+    });
+    let cfg = MultiTaskElasticNetCV {
+        options: PathOptions {
+            alphas: AlphaGrid::Fixed(vec![0.02, 0.1, 0.02]),
+            max_iter: 1, // make continuing a path observably different from restarting it
+            ..Default::default()
+        },
+        l1_ratios: vec![0.4, 1., 0.4],
+    };
+    let csr = Features::from(&x).to_csr()?;
+    for input in [Features::from(&x), Features::from(&csr)] {
+        let fit = cfg.fit_with_splits(input, &y, &splits, Some(&w))?;
+        assert_eq!(fit.paths[0].mse, fit.paths[2].mse);
+        assert_ne!(fit.paths[0].mse.row(1), fit.paths[0].mse.row(2));
+        for (fold, split) in splits.iter().enumerate() {
+            let ids = [split.train.as_slice(), split.test.as_slice()].concat();
+            let rows = [Split {
+                train: (0..split.train.len()).collect(),
+                test: (split.train.len()..ids.len()).collect(),
+            }];
+            let gathered = x.select(Axis(0), &ids);
+            let targets = y.select(Axis(0), &ids);
+            let weights = w.select(Axis(0), &ids);
+            let packed = Features::from(&gathered).to_csr()?;
+            let design = match input {
+                Features::Sparse(_) => Features::from(&packed),
+                Features::Dense(_) => Features::from(&gathered),
+            };
+            for path in &fit.paths[..2] {
+                let isolated = MultiTaskElasticNetCV {
+                    options: cfg.options.clone(),
+                    l1_ratios: vec![path.l1_ratio],
+                }
+                .fit_with_splits(design, &targets, &rows, Some(&weights))?;
+                assert_eq!(path.mse.column(fold), isolated.paths[0].mse.column(0));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn automatic_paths_begin_at_joint_zero_bound_and_ignore_worker_order() -> Result<()> {
     let (x, y, w) = data();
     let csr = Features::from(&x).to_csr()?;
