@@ -78,6 +78,51 @@ fn leave_one_out(order: &[usize]) -> Vec<Split> {
 }
 
 #[test]
+fn permuting_cutoffs_preserves_the_unique_winner_and_moves_the_first_tie() {
+    // Both holdouts have the same two responses. A cutoff of 0.25 predicts
+    // both positive, 0.75 gets both right, and 1.0 predicts both negative.
+    let x = array![[0.25], [0.75], [0.25], [0.75]];
+    let y = array![9, 2, 9, 2];
+    let splits = vec![
+        Split {
+            train: vec![0, 1],
+            test: vec![2, 3],
+        },
+        Split {
+            train: vec![2, 3],
+            test: vec![0, 1],
+        },
+    ];
+    for order in ORDERS {
+        let grid = order.map(|i| [0.25, 0.75, 1.][i]);
+        let first_tied = if grid[0] == 0.75 { grid[1] } else { grid[0] };
+        for (direction, expected) in [
+            (Direction::Maximize, 0.75),
+            (Direction::Minimize, first_tied),
+        ] {
+            let mut search =
+                TunedThresholdClassifierCV::new(grid.to_vec(), direction, splits.clone());
+            search.pos_label = Some(2);
+            let result = search
+                .fit(
+                    &x,
+                    &y,
+                    |_, _| Ok(()),
+                    |_, test| Ok(test.column(0).to_owned()),
+                    sklearn_rust::metrics::native::accuracy_score,
+                )
+                .unwrap();
+            assert_eq!(result.best_threshold(), expected);
+            assert_eq!(grid[result.best_index], expected);
+            assert_eq!(result.candidates.len(), grid.len());
+            for (candidate, i) in result.candidates.iter().zip(order) {
+                assert_eq!(candidate.mean_score, [0.5, 1., 0.5][i]);
+            }
+        }
+    }
+}
+
+#[test]
 fn cancellation_cannot_flip_the_refit_when_folds_move() {
     let x = array![0usize, 1, 2];
     let y = array![0., 0., 0.];
@@ -233,6 +278,59 @@ fn seeded_split_invariants_and_invalid_inputs() {
             )
             .is_err()
     );
+}
+
+#[test]
+fn group_folds_hold_out_each_whole_group_once() {
+    let labels = [0, 7, usize::MAX];
+    for mut code in 0..labels.len().pow(6) {
+        let groups: [usize; 6] = std::array::from_fn(|_| {
+            let label = labels[code % labels.len()];
+            code /= labels.len();
+            label
+        });
+        let sizes = labels.map(|g| groups.iter().filter(|&&x| x == g).count());
+        let distinct = sizes.iter().filter(|&&n| n > 0).count();
+        let largest = sizes.into_iter().max().unwrap();
+        for count in [2, 3] {
+            for seed in [0, u32::MAX] {
+                let result = group_k_fold(&groups, count, seed);
+                if count > distinct {
+                    assert!(result.is_err());
+                    continue;
+                }
+                let splits = result.unwrap();
+                assert_eq!(splits.len(), count);
+                let mut visits = [0; 6];
+                for split in &splits {
+                    // Reconstruct both ordered lists from group membership alone.
+                    let (test, train): (Vec<_>, Vec<_>) = (0..groups.len())
+                        .partition(|&i| split.test.iter().any(|&j| groups[i] == groups[j]));
+                    assert!(!test.is_empty() && !train.is_empty());
+                    assert_eq!(split.test, test);
+                    assert_eq!(split.train, train);
+                    for i in test {
+                        visits[i] += 1;
+                    }
+                }
+                assert_eq!(visits, [1; 6]);
+                let loads = splits.iter().map(|s| s.test.len());
+                assert!(loads.clone().max().unwrap() - loads.min().unwrap() <= largest);
+            }
+        }
+    }
+}
+
+#[test]
+fn group_folds_break_load_ties_by_fold_index() {
+    // Distinct sizes fix the processing order regardless of the shuffle.
+    // After 5 + 2 and 4 + 3, the last singleton must join fold zero.
+    let groups = [5, 5, 5, 5, 5, 4, 4, 4, 4, 3, 3, 3, 2, 2, 1];
+    for seed in [0, u32::MAX] {
+        let splits = group_k_fold(&groups, 2, seed).unwrap();
+        assert_eq!(splits[0].test, [0, 1, 2, 3, 4, 12, 13, 14]);
+        assert_eq!(splits[1].test, [5, 6, 7, 8, 9, 10, 11]);
+    }
 }
 
 #[test]
