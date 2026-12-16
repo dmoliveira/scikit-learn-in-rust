@@ -182,12 +182,14 @@ class Normalizer(_Stateless):
 
 
 class StandardScaler(_OneToOne):
-    """Center and scale finite dense data using mergeable population moments.
+    """Center and scale observed readings using mergeable population moments.
 
-    Set ``with_mean=False`` to keep zero fixed. With ``copy=False``, writable
-    floating-point arrays receive the result after successful validation.
+    NaNs are skipped per feature and preserved on output. With ``with_mean=False``
+    sparse inputs keep implicit zeros and produce CSR. ``copy=False`` permits
+    writeback to writable floating arrays and canonical CSR after validation.
     """
     _params = ("copy", "with_mean", "with_std")
+    _allow_nan = True
     # Fitted wrappers saved before these settings existed have no instance keys.
     copy = with_mean = with_std = True
 
@@ -196,17 +198,32 @@ class StandardScaler(_OneToOne):
         self.with_mean = with_mean
         self.with_std = with_std
 
-    def _training_data(self, X):
+    @property
+    def _sparse_input(self):
+        return not self.with_mean
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
+    def _input(self, X, width=None):
+        x = self._checked_matrix(X, width)
+        if self.with_mean and hasattr(x, "tocsr"):
+            raise ValueError("Cannot center sparse matrices: pass with_mean=False instead")
+        return x
+
+    def _training_data(self, X, width=None):
         for key in self._params:
             if not isinstance(getattr(self, key), (bool, np.bool_)):
                 raise ValueError(f"{key} must be boolean")
-        if hasattr(X, "tocsr"):
-            raise ValueError("StandardScaler requires dense input")
-        return _array(X)
+        return self._input(X, width)
 
-    def _stats(self):
+    def _stats(self, x):
         moments = self.with_mean or self.with_std
-        self.n_samples_seen_ = (np.float64 if moments else np.int64)(self._model.count())
+        dtype = np.float32 if hasattr(x, "tocsr") and x.dtype == np.float32 else np.float64
+        counts = np.asarray(self._model.counts(), dtype=dtype if moments else np.int64)
+        self.n_samples_seen_ = counts[0] if np.all(counts == counts[0]) else counts
         self.mean_ = np.asarray(self._model.mean()) if moments else None
         self.scale_ = np.asarray(self._model.scale()) if self.with_std else None
         self.var_ = np.asarray(self._model.variance()) if self.with_std else None
@@ -214,28 +231,48 @@ class StandardScaler(_OneToOne):
 
     def fit(self, X, y=None):
         x = self._training_data(X)
-        return self._store(_native.Scale(x), x)._stats()
+        return self._store(_native.Scale(_features(x, allow_nan=True)), x)._stats(x)
 
     def partial_fit(self, X, y=None):
         if not hasattr(self, "_model"):
             return self.fit(X)
-        self._model.update(self._training_data(X))
-        return self._stats()
+        x = self._training_data(X, self.n_features_in_)
+        self._model.update(_features(x, allow_nan=True))
+        return self._stats(x)
+
+    def _sparse(self, x, copy, inverse):
+        from scipy.sparse import csr_array, sparray
+
+        parts = self._model.transform_sparse(_features(x, allow_nan=True), bool(self.with_std), inverse)
+        out = _unpack(parts)
+        if x.dtype == np.float32:
+            try:
+                with np.errstate(over="raise"):
+                    out.data = out.data.astype(np.float32)
+            except FloatingPointError as exc:
+                raise ValueError("standardization overflow") from exc
+        # Canonicalization can reorder and combine entries. Only write back
+        # when output values correspond one-to-one with the original storage.
+        if (not copy and x.format == "csr" and x.has_canonical_format
+                and x.dtype == out.dtype and x.data.flags.writeable):
+            x.data[...] = out.data
+            return x
+        return csr_array(out) if isinstance(x, sparray) else out
 
     def _apply(self, X, copy, inverse):
         model = self._fitted()
         if (self.with_mean and self.mean_ is None) or (self.with_std and self.scale_ is None):
             raise ValueError("Refit StandardScaler to enable a missing statistic")
-        if hasattr(X, "tocsr"):
-            raise ValueError("StandardScaler requires dense input")
         if copy is None:
             copy = self.copy
-        x = np.asarray(X)
+        x = self._input(X, self.n_features_in_)
+        if hasattr(x, "tocsr"):
+            return self._sparse(x, copy, inverse)
         if x.dtype in (np.float16, np.float32):
             # The reference rounds the fitted vectors and each operation to
             # the query dtype. A final cast of the f64 result is different.
-            if x.ndim != 2 or not x.size or x.shape[1] != self.n_features_in_ or not np.isfinite(x).all():
-                raise ValueError("Expected a nonempty finite matrix with matching feature count")
+            if np.isinf(x).any():
+                raise ValueError("X must not contain infinity")
             out = x.copy(order="K")
             try:
                 with np.errstate(over="raise", invalid="raise", divide="raise"):
@@ -249,8 +286,7 @@ class StandardScaler(_OneToOne):
             except FloatingPointError as exc:
                 raise ValueError("standardization overflow") from exc
         else:
-            op = model.inverse_transform if inverse else model.transform
-            out = op(_array(x), bool(self.with_mean), bool(self.with_std))
+            out = model.transform(_array(x), bool(self.with_mean), bool(self.with_std), inverse)
         if not copy and x.dtype == out.dtype and x.flags.writeable:
             x[...] = out
             return x

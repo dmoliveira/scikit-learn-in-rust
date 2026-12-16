@@ -3,7 +3,7 @@ use crate::{Axis, Matrix, Result, Vector, check};
 use rayon::prelude::*;
 
 mod standard;
-pub use standard::StandardScaler;
+pub use standard::{ObservedStandardScaler, StandardScaler};
 mod scaling;
 pub use scaling::{MaxAbsScaler, MinMaxScaler, RobustScaler};
 pub(crate) mod quantiles;

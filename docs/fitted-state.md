@@ -50,6 +50,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   Python `GaussianNB` keeps class weights, means, smoothed variances
   and any fixed priors. Changing `var_smoothing` before `partial_fit`
   affects the incoming batch, including after a reload.
+- Python `StandardScaler` stores separate counts for [missing and sparse
+  inputs](scaling.md#is-an-empty-sparse-cell-a-missing-reading). A finite
+  dense fit still writes its original v1 single-count record. It can receive
+  a missing or sparse batch after loading, without replaying earlier rows.
 - The [dummy estimators](../tests/test_dummy.py) keep fitted class priors
   or constants as arrays. A saved `RandomState` continues from its next
   draw; an integer seed restarts the sequence at each prediction call.

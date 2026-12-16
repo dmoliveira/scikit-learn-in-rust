@@ -6,8 +6,8 @@ use sklearn_rust::{
     linear_model::{ElasticNet, LinearModel, RidgeStats},
     naive_bayes::{GaussianBatch, GaussianNB},
     neighbors::KernelDensity,
-    preprocessing::StandardScaler,
 };
+use standard::Scale;
 
 mod active;
 mod baselines;
@@ -58,6 +58,7 @@ mod robust;
 mod selection;
 mod semi_supervised;
 mod spectral;
+mod standard;
 mod state;
 mod stochastic;
 #[cfg(feature = "full")]
@@ -74,73 +75,6 @@ type Classes<'a> = PyReadonlyArray1<'a, usize>;
 
 fn invalid(reason: &'static str) -> PyErr {
     PyValueError::new_err(reason)
-}
-
-#[pyclass(module = "sklearn_rust._native")]
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Scale(StandardScaler);
-#[pymethods]
-impl Scale {
-    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
-        py.detach(|| Self(self.0.clone()))
-    }
-
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
-        state::reduce(py, self)
-    }
-
-    #[new]
-    fn new(py: Python<'_>, x: X<'_>) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
-        py.detach(|| StandardScaler::fit(&x))
-            .map(Self)
-            .map_err(invalid)
-    }
-    fn update(&mut self, py: Python<'_>, x: X<'_>) -> PyResult<()> {
-        let x = x.as_array().to_owned();
-        py.detach(|| self.0.partial_fit(&x)).map_err(invalid)
-    }
-    #[pyo3(signature = (x, with_mean=true, with_std=true))]
-    fn transform<'py>(
-        &self,
-        py: Python<'py>,
-        x: X<'_>,
-        with_mean: bool,
-        with_std: bool,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let mut x = x.as_array().to_owned();
-        py.detach(|| self.0.transform_inplace_with(&mut x, with_mean, with_std))
-            .map_err(invalid)?;
-        Ok(x.into_pyarray(py))
-    }
-    #[pyo3(signature = (x, with_mean=true, with_std=true))]
-    fn inverse_transform<'py>(
-        &self,
-        py: Python<'py>,
-        x: X<'_>,
-        with_mean: bool,
-        with_std: bool,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let mut x = x.as_array().to_owned();
-        py.detach(|| {
-            self.0
-                .inverse_transform_inplace_with(&mut x, with_mean, with_std)
-        })
-        .map_err(invalid)?;
-        Ok(x.into_pyarray(py))
-    }
-    fn count(&self) -> usize {
-        self.0.count()
-    }
-    fn mean(&self) -> Vec<f64> {
-        self.0.mean().to_vec()
-    }
-    fn scale(&self) -> Vec<f64> {
-        self.0.scale().to_vec()
-    }
-    fn variance(&self) -> Vec<f64> {
-        self.0.variance().to_vec()
-    }
 }
 
 #[pyclass(module = "sklearn_rust._native")]

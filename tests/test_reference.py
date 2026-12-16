@@ -163,7 +163,7 @@ def test_standard_scaler_copy_fallbacks_and_rejected_writes():
             model.transform(x)
         assert_array_equal(x, before)
     with pytest.raises(ValueError):
-        model.fit([[0., np.nan]])
+        model.fit([[0., -np.inf]])
     assert_array_equal(model.transform(integers), [[1., 3.]])
 
 
