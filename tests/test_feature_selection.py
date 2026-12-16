@@ -301,6 +301,73 @@ def test_rfe_squared_multioutput_weights_and_stable_ties():
     assert_array_equal(actual.get_support(True), [21])
 
 
+class _Weighted:
+    def __init__(self, weights, score=1.):
+        self.weights = weights
+        self.value = score
+
+    def fit(self, X, y):
+        self.n_features_in_ = X.shape[1]
+        self.coef_ = self.weights if X.shape[1] == 4 else np.ones(X.shape[1])
+        return self
+
+    def score(self, X, y):
+        assert X.shape[1] == self.n_features_in_
+        return self.value if self.n_features_in_ == 1 else 1.
+
+
+@pytest.mark.parametrize("weights", [
+    1., [], [1.], np.ones(5), np.ones((0, 4)), np.ones((2, 3)), np.ones((2, 2, 4)),
+    [1., 2., np.nan, 4.], [[1., 2., 3., -np.inf]], np.ones(4, dtype=complex),
+])
+def test_bad_importances_cannot_publish_an_inconsistent_mask(weights):
+    x, y = np.arange(32).reshape(8, 4), np.arange(8)
+    for selector in [rust.RFE(_Weighted(np.ones(4)), n_features_to_select=1, step=3),
+                     rust.RFECV(_Weighted(np.ones(4)), step=3, cv=2),
+                     rust.SelectFromModel(_Weighted(np.ones(4)), threshold=.5)]:
+        selector.fit(x, y)
+        old = selector.estimator_
+        support = selector.get_support()
+        selector.estimator.weights = weights
+        with pytest.raises(ValueError, match="current feature"):
+            selector.fit(x, y)
+        assert selector.estimator_ is old
+        assert_array_equal(selector.get_support(), support)
+        assert selector.transform(x).shape[1] == support.sum()
+
+
+@pytest.mark.parametrize("weights", [
+    np.array([50000, 2, 3, 4], dtype=np.int32),
+    [2e200, -1e200, 1., 0.],
+    [[-2e-200, 1e-200, 0., -0.]],
+    np.array([[5., 3., 1., 0.], [0., -3., 1., 0.]]) * 1e200,
+    np.array([[5., 3., 1., 0.], [0., -3., 1., 0.]]) * 1e-200,
+])
+def test_rfe_does_not_create_ties_by_squaring_out_of_range(weights):
+    x, y = np.arange(32).reshape(8, 4), np.arange(8)
+    # First column has the largest magnitude (or Euclidean norm).
+    # The second wins under L1 in the multi-output cases.
+    for selector in [rust.RFE(_Weighted(weights), n_features_to_select=1, step=3),
+                     rust.RFECV(_Weighted(weights), step=3, cv=2)]:
+        with np.errstate(all="raise"):
+            selector.fit(x, y)
+        assert_array_equal(selector.ranking_, [1, 2, 2, 2])
+        assert_array_equal(selector.transform(x), x[:, :1])
+        assert selector.n_features_ == selector.estimator_.n_features_in_ == 1
+
+
+@pytest.mark.parametrize("invalid", [np.nan, np.inf, -np.inf, np.finfo(float).max])
+def test_rfecv_rejects_nonfinite_scores_and_totals_before_refitting(invalid):
+    x, y = np.arange(32).reshape(8, 4), np.arange(8)
+    selector = rust.RFECV(_Weighted(np.ones(4), score=0.), step=3, cv=2).fit(x, y)
+    results = selector.cv_results_
+    selector.estimator.value = invalid
+    with pytest.raises(ValueError, match="validation score"):
+        selector.fit(x, y)
+    assert selector.cv_results_ is results
+    assert selector.n_features_ == selector.estimator_.n_features_in_ == 4
+
+
 @pytest.mark.parametrize("step", [0, -1, -.1, 1., np.nan])
 def test_rfecv_rejects_invalid_step(step):
     for cls in [ref.RFECV, rust.RFECV]:

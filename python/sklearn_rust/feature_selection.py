@@ -166,16 +166,39 @@ class SelectFdr(SelectFpr):
     mode = "fdr"
 
 
-def _feature_importance(est, *, square=False):
+def _feature_importance(est, width, *, for_rfe=False):
     if hasattr(est, "coef_"):
         values = np.asarray(est.coef_)
     elif hasattr(est, "feature_importances_"):
         values = np.asarray(est.feature_importances_)
     else:
         raise ValueError("Estimator must expose coef_ or feature_importances_")
-    # RFE ranks by squared magnitude across outputs. SelectFromModel uses L1.
-    weights = np.square(values) if square else np.abs(values)
-    return weights.sum(axis=0) if weights.ndim > 1 else weights
+    if (values.ndim not in (1, 2) or not values.size or values.shape[-1] != width
+            or values.dtype.kind not in "biuf"):
+        raise ValueError("Expected one importance per current feature and output")
+    with np.errstate(over="ignore"):
+        values = _array(values)
+    if not np.isfinite(values).all():
+        raise ValueError("Expected finite importances for each current feature")
+    # Single-output RFE needs only magnitude order. Squaring can turn
+    # distinct values into a tie at zero or infinity, or wrap an integer.
+    if values.ndim == 1 or values.shape[0] == 1:
+        return np.abs(values.reshape(-1))
+    with np.errstate(over="ignore", under="ignore"):
+        if for_rfe:
+            # Keep the usual squared sums and their ties on ordinary data.
+            # If a square goes out of range, compare norms in the same units
+            # for every column, including those that did not overflow.
+            try:
+                with np.errstate(over="raise", under="raise"):
+                    return np.square(values).sum(axis=0)
+            except FloatingPointError:
+                weights = np.hypot.reduce(values, axis=0)
+        else:
+            weights = np.abs(values).sum(axis=0)
+    if not np.isfinite(weights).all():
+        raise ValueError("Feature importance overflow")
+    return weights
 
 
 def _rfe_widths(x, y, target, step, *, cv=False):
@@ -211,7 +234,7 @@ def _eliminate(estimator, x, y, widths, record=None):
             record(i, model, columns, support, ranking)
         if i == 0:
             return model, support, ranking
-        importance = _feature_importance(model, square=True)
+        importance = _feature_importance(model, len(columns), for_rfe=True)
         drop = widths[i] - widths[i - 1]
         worst = np.argsort(importance, kind="stable")[:drop]
         support[columns[worst]] = False
@@ -226,6 +249,8 @@ def _rfe_fold(estimator, x, y, widths, train, test):
 
     def record(i, model, columns, support, ranking):
         scores[i] = model.score(held_x[:, columns], held_y)
+        if not np.isfinite(scores[i]):
+            raise ValueError("Expected a finite validation score")
         masks[i] = support
         ranks[i] = ranking
 
@@ -304,10 +329,14 @@ class RFECV(RFE):
             results[f"split{i}_test_score"] = scores[i]
             results[f"split{i}_support"] = masks
             results[f"split{i}_ranking"] = ranks
-        results["mean_test_score"] = scores.mean(axis=0)
+        with np.errstate(over="ignore"):
+            totals = scores.sum(axis=0)
+        if not np.isfinite(totals).all():
+            raise ValueError("Expected finite validation score totals")
+        results["mean_test_score"] = totals / len(splits)
         results["std_test_score"] = scores.std(axis=0)
         # First maximum in ascending width order keeps the smaller subset on ties.
-        best = np.argmax(scores.sum(axis=0))
+        best = np.argmax(totals)
         self._refit(x, y, widths[best:])
         self.cv_results_ = results
         return self
@@ -324,8 +353,9 @@ class SelectFromModel(_MaskSelector):
 
     def fit(self, X, y=None):
         x = _array(X)
-        self.estimator_ = copy.deepcopy(self.estimator).fit(x, y) if y is not None else copy.deepcopy(self.estimator).fit(x)
-        imp = _feature_importance(self.estimator_)
+        model = copy.deepcopy(self.estimator)
+        fitted = model.fit(x, y) if y is not None else model.fit(x)
+        imp = _feature_importance(fitted, x.shape[1])
         thresh = float(np.mean(imp)) if self.threshold in (None, "mean") else (
             float(np.median(imp)) if self.threshold == "median" else float(self.threshold)
         )
@@ -334,6 +364,7 @@ class SelectFromModel(_MaskSelector):
             keep = np.argsort(-imp)[:int(self.max_features)]
             mask = np.zeros_like(mask)
             mask[keep] = True
+        self.estimator_ = fitted
         self.threshold_ = thresh
         return self._store(mask, x)
 

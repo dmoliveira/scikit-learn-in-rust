@@ -55,6 +55,19 @@ step for nondecreasing cutoffs. A carefully spaced staircase can lose
 just one candidate per pass. After eight passes, Rust sorts only those
 still eligible, bounding worst-case work by `O(m log m)` for `m` tests.
 
+The [complete search proof](../proofs/StepUp.lean) shows that any number
+of recounts followed by this smaller sort gives the same last passing rank
+as sorting all defined values. With a positive rank, using the computed
+cutoff or the last passing p-value returns identical columns. In the
+four-test example, no value lies above 0.02 and at or below 0.025.
+The returned indices stay in input order, and their count equals the
+winning rank, even when it is zero.
+
+The proof assumes ordered values and nondecreasing cutoffs. [Rust tests](../tests/feature_selection.rs)
+compare FDR, FPR and FWE against a full sort on 76,832 four-column families
+at and immediately beside the cutoffs. Another 1,066 staircases test both
+sides of the eight-pass limit, including a fallback with no discoveries.
+
 **Order matters in floating point.** With `[0.01, 0.02, 0.05000000000000001]`,
 `(0.05 × 3) / 3` admits the final value. The pinned rule divides first:
 `(0.05 / 3) × 3` gives 0.05. Equality passes, but the next representable
@@ -108,6 +121,15 @@ identifies the better sensor. The [score-only checks](../benchmarks/tests/rank_r
 also test equal signed zeros and NaNs, which rank like the smallest
 finite `f64` without rewriting the fitted scores.
 
+At a block boundary, imagine the tied columns are `30, 31, 32, 33, 64`
+and only two ties fit. The packed percentile scan takes `30, 31`.
+The packed k-best scan starts in the one-column tail, takes `64` and
+then `33`, and returns `33, 64` in input order. The [bit-mask proof](../proofs/BitMasks.lean)
+checks that each block spends only its share of the remaining tie budget,
+given the masks. [Rust tests](../tests/feature_selection.rs) compare both
+directions with stable full rankings at widths 64 through 95, including
+signed zeros, missing scores and every possible tail length.
+
 **Percentages can surprise you.** At 25% of `[1, 2]` the cutoff is 1.75.
 One feature lies above it. Replace 2 with the next representable number
 after 1. Interpolation now rounds onto that number. There are no scores
@@ -148,6 +170,38 @@ scores at a time. Two bit masks record scores above and equal to the
 boundary, so the same loop can visit ties from either end. Noncontiguous
 score vectors may need an extra packed copy. [Run the comparison](../BENCHMARKS.md).
 
+## Which column did the second fit remove?
+
+Start with five columns, request two, and remove up to two per round.
+Suppose the first fit returns coefficients `[4, -1, 3, 1, -5]`. The
+smallest magnitudes belong to columns 1 and 3. The next fit sees only
+`[0, 2, 4]`. If it returns `[3, -2, 2]`, the last step removes just
+one column. Local positions 1 and 2 tie, so the earlier one goes:
+**original column 2**. The result is `[0, 4]`, with ranks `[1, 3, 2, 3, 1]`.
+
+In [Rust](../src/feature_selection/selectors.rs), the importance callback
+must return one finite value per current column. In [Python](../python/sklearn_rust/feature_selection.py),
+`coef_` or `feature_importances_` must be a finite vector or an
+outputs-by-current-features matrix. A short vector could previously leave
+three columns selected while `n_features_` reported one. Invalid
+importances now raise `ValueError` before publishing a new selection.
+
+For one output, compare magnitudes directly. Squaring `[2e-200, 1e-200]`
+rounds both values to zero, which would wrongly discard the first column
+on a tie. This is a case where the wrapper differs from scikit-learn
+1.10.0. With several outputs, RFE orders by sums of squares, comparing
+Euclidean norms instead if the calculation overflows or underflows.
+`SelectFromModel` uses sums of absolute values.
+
+The [Lean results](../proofs/Elimination.lean) assume the computed
+importance order at each round. A column is removed exactly when fewer
+than the requested number of other columns precede it by magnitude and
+original index. Survivors have rank one; a removed column has rank two
+plus the number of later rounds. [Rust checks](../tests/selectors.rs)
+use pairwise counts and removal dates, including subnormals, opposite
+signs and `usize::MAX` steps. [Python tests](../tests/test_feature_selection.py)
+exercise invalid callbacks, overflow and failed refits.
+
 ## Which rows should a selector hold out?
 
 Imagine ten dry readings followed by ten wet ones. With five contiguous
@@ -182,13 +236,23 @@ but dividing each contribution by five first can change the last bit.
 
 ### What does a fold cost?
 
-The [Rust split builder](../src/folds/rows.rs) copies each row directly
+For classification the [Rust split builder](../src/folds/rows.rs) copies each row directly
 to one of two buffers, keeping only validation indices and training
 targets. It previously allocated one array view per row and a second
 list of indices. Class allocation resumes where the last class stopped.
-[Lean](../proofs/Baselines.lean) checks that adding another class leaves
-each fold with exactly the capacity predicted by ordinary KFold, even
-when the extra rows wrap back around to fold zero.
+With class sizes `2, 2, 3` and three folds, the second class gets folds
+`2, 0`. In an unshuffled split its rows receive those IDs in sorted order:
+`0, 2`. All three test sizes are therefore `3, 2, 2`, just as in ordinary KFold.
+The [quota identity](../proofs/Baselines.lean) and [assignment proof](../proofs/Stratified.lean)
+show why those capacities are exact. The [Rust tests](../src/folds.rs)
+compare both assignment branches with dealing one row at a time.
+
+For regression, adjacent equal-size folds [reuse the previous split](bounded-folds.md#can-the-next-fold-see-a-stale-target).
+`RFECV` selects columns within each fold; sequential selection picks the
+trial columns first and then splits. For a fixed column set, [both orders](../proofs/FoldBuffers.lean)
+give the same feature and target pairs. The [selector checks](../tests/selectors.rs)
+use reversed strides and encode row and column IDs in every value. They
+check 22,848 scoring calls, including leave-one-out and uneven splits.
 
 The [native experiment](../benchmarks/examples/selector_folds.rs) fits
 nearest-centroid classifiers on **100,000 ordered rows**, eight features,
@@ -241,6 +305,14 @@ actually tested. `split0_support` and `split0_ranking` show how fold
 zero reached each width. Each fold now fits one model per visited width,
 then the selected path is fitted once on all rows. The returned
 `estimator_` handles `predict` and `score` after column selection.
+
+For initial width `p`, minimum `m` and positive integer step `s`, each
+fold scores `1 + ceil((p − m) / s)` widths. [Lean checks](../proofs/Elimination.lean)
+that at any **visited** width, the stored mask and ranks match a fresh
+run to that width on the same training rows with the same importance
+decisions. The full-data fit can choose different columns. The winning
+width maximizes the finite score total, preferring fewer columns on a
+tie. Nonfinite fold scores or totals are rejected before refitting.
 
 For [32,768 training rows and 16 features](profiles/rfecv-steps.json),
 step one visits 15 widths down to two. Repeating the path for each width

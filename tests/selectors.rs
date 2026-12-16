@@ -46,6 +46,151 @@ fn elimination_ranking_ties_and_transform() -> Result<()> {
 }
 
 #[test]
+fn repeated_elimination_matches_pairwise_counts_and_removal_dates() -> Result<()> {
+    // A column is discarded if fewer than `drop` others precede it.
+    // Date its removal once instead of incrementing a mutable rank array.
+    let x = Matrix::from_shape_fn((2, 5), |(i, j)| (10 * i + j) as f64);
+    let query = array![[17., -3., 12., 0., 41.]];
+    let y = array![0., 1.];
+    for code in 0..3_usize.pow(5) {
+        // All three-level assignments, with a new order at each width.
+        let level =
+            |j: usize, width: usize| (code / 3_usize.pow(j as u32) + (5 - width) * (j + 1)) % 3;
+        for target in 1..=5_usize {
+            for step in [1, 2, 3, 4, 5, usize::MAX] {
+                let rounds = (5 - target).div_ceil(step);
+                let mut expected = vec![1; 5];
+                let mut ids: Vec<_> = (0..5).collect();
+                let mut path = Vec::new();
+                for round in 0..rounds {
+                    path.push(ids.clone());
+                    let width = ids.len();
+                    let key = |j| (level(j, width), j);
+                    for &j in &ids {
+                        let before = ids.iter().filter(|&&i| key(i) < key(j)).count();
+                        if before < step.min(width - target) {
+                            expected[j] = rounds - round + 1;
+                        }
+                    }
+                    ids.retain(|&j| expected[j] == 1);
+                }
+                let calls = std::cell::Cell::new(0);
+                let result = RFE {
+                    n_features: Some(target),
+                    step,
+                }
+                .fit(
+                    &x,
+                    &y,
+                    |subset, _| {
+                        let round = calls.get();
+                        calls.set(round + 1);
+                        assert_eq!(subset, &x.select(Axis(1), &path[round]));
+                        // A local slot may denote a different original column
+                        // on every round. Include signed zeros and extremes.
+                        Ok(subset.row(0).mapv(|v| {
+                            let j = v as usize;
+                            let value = [0., f64::from_bits(1), f64::MAX][level(j, subset.ncols())];
+                            if j.is_multiple_of(2) { value } else { -value }
+                        }))
+                    },
+                    |m| Ok(m.clone()),
+                )?;
+                assert_eq!(calls.get(), rounds);
+                assert_eq!(result.ranking, expected);
+                assert_eq!(result.indices, ids);
+                assert_eq!(result.transform(&query)?, query.select(Axis(1), &ids));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn rfecv_scores_fold_specific_paths_then_restarts_on_all_rows() -> Result<()> {
+    let x = Matrix::from_shape_fn((6, 6), |(i, j)| (10 * i + j) as f64);
+    let y = Vector::from_iter((0..6).map(f64::from));
+    // Each fold has its own cyclic priority. On all rows the first
+    // column to remove differs from the first removal in every fold.
+    let priority = |start: usize, j: usize| (6 + j - start) % 6;
+    let support = |start, width| {
+        (0..6)
+            .filter(|&j| priority(start, j) >= 6 - width)
+            .collect::<Vec<_>>()
+    };
+    for step in [1, 2, 3, 4, 5, usize::MAX] {
+        for min_features in 1..=6_usize {
+            let widths: Vec<_> = (min_features..=6)
+                .filter(|&w| w == min_features || (6 - w).is_multiple_of(step))
+                .collect();
+            for goal in 1..=6 {
+                let winner = *widths.iter().min_by_key(|&&w| w.abs_diff(goal)).unwrap();
+                let calls = std::cell::RefCell::new(Vec::new());
+                let result = RFECV {
+                    min_features,
+                    step,
+                    folds: 3,
+                }
+                .fit(
+                    &x,
+                    &y,
+                    |train, targets| {
+                        let start = if targets.len() == 6 {
+                            5
+                        } else {
+                            (0..3)
+                                .find(|&fold| !targets.iter().any(|&v| v == (2 * fold) as f64))
+                                .unwrap()
+                        };
+                        let ids = support(start, train.ncols());
+                        for (row, &i) in train.outer_iter().zip(targets) {
+                            assert_eq!(row, x.row(i as usize).select(Axis(0), &ids));
+                        }
+                        calls.borrow_mut().push((start, ids.len()));
+                        Ok((start, ids))
+                    },
+                    |(start, ids)| {
+                        Ok(Vector::from_iter(
+                            ids.iter().map(|&j| priority(*start, j) as f64),
+                        ))
+                    },
+                    |(start, ids), test, held| {
+                        assert_eq!(held, &array![(2 * start) as f64, (2 * start + 1) as f64]);
+                        assert_eq!(
+                            test,
+                            &x.select(Axis(0), &[2 * start, 2 * start + 1])
+                                .select(Axis(1), ids)
+                        );
+                        Ok(-(ids.len().abs_diff(goal) as f64))
+                    },
+                )?;
+                let mut expected = Vec::new();
+                for start in 0..3 {
+                    expected.extend(widths.iter().rev().map(|&w| (start, w)));
+                }
+                expected.extend(
+                    widths
+                        .iter()
+                        .rev()
+                        .filter(|&&w| w > winner)
+                        .map(|&w| (5, w)),
+                );
+                assert_eq!(calls.into_inner(), expected);
+                assert_eq!(result.indices, support(5, winner));
+                assert_eq!(
+                    result.cv_scores,
+                    widths
+                        .iter()
+                        .map(|w| -(w.abs_diff(goal) as f64))
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn cv_is_deterministic_and_fits_only_training_rows() -> Result<()> {
     let x = array![
         [0., 10., 1.],
