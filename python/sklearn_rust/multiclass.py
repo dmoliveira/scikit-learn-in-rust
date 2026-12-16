@@ -116,7 +116,9 @@ class OneVsRestClassifier(_OneVs):
     @_member_response("estimator")
     def predict_proba(self, X):
         x = self._query(X)
-        probs = np.column_stack([m.predict_proba(x)[:, 1] for m in self.estimators_])
+        # A later callback can reuse the same scratch matrix. Keep only
+        # the positive column before asking the next member for its scores.
+        probs = np.column_stack([m.predict_proba(x)[:, 1].copy() for m in self.estimators_])
         if probs.shape[1] == 1:
             return np.hstack((1. - probs, probs))
         denom = probs.sum(axis=1, keepdims=True)
@@ -128,8 +130,8 @@ class OneVsRestClassifier(_OneVs):
         """Return one signed margin for two classes, or a column per class."""
         x = self._query(X)
         if len(self.estimators_) == 1:
-            return self.estimators_[0].decision_function(x)
-        return np.column_stack([np.ravel(m.decision_function(x)) for m in self.estimators_])
+            return np.array(self.estimators_[0].decision_function(x), copy=True)
+        return np.column_stack([np.asarray(m.decision_function(x)).flatten() for m in self.estimators_])
 
     def predict(self, X):
         x = self._query(X)

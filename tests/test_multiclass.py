@@ -232,6 +232,25 @@ def test_one_vs_rest_uses_margins_even_when_probabilities_disagree():
     assert_allclose(model.predict_proba(X), 1 / 3)
 
 
+@pytest.mark.parametrize("method", ["predict_proba", "decision_function"])
+def test_one_vs_rest_captures_each_column_before_the_next_member_reuses_it(method):
+    scratch = np.empty((len(X), 2), order="F")
+
+    class Shared(sr.LogisticRegression):
+        def predict_proba(self, X):
+            scratch[:] = super().predict_proba(X)
+            return scratch
+
+        def decision_function(self, X):
+            scratch[:, 0] = super().decision_function(X)
+            return scratch[:, 0]
+
+    x = sparse.csr_array(X)
+    ref = sr.OneVsRestClassifier(sr.LogisticRegression()).fit(x, Y)
+    model = sr.OneVsRestClassifier(Shared()).fit(x, Y)
+    assert_array_equal(getattr(model, method)(x), getattr(ref, method)(x))
+
+
 def test_single_observed_label_uses_a_constant_model():
     x = sparse.csr_array(X)
     model = sr.OneVsRestClassifier(sr.RidgeClassifier())
