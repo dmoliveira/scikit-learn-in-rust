@@ -88,8 +88,20 @@ def _append_column(x, column):
     return np.column_stack([x, column])
 
 
+def _chain_response(model, x, method):
+    """One numeric feature per link, using the positive class for probabilities."""
+    response = np.asarray(getattr(model, method)(x))
+    if method in ("predict_proba", "predict_log_proba"):
+        if response.shape != (x.shape[0], 2):
+            raise ValueError("Expected probabilities for two classes per target")
+        return response[:, 1]
+    if response.shape != (x.shape[0],):
+        raise ValueError(f"Expected one {method} value per row")
+    return response
+
+
 class _ChainBase(_MultiOutput):
-    _params = ("base_estimator", "order", "random_state")
+    _params: tuple[str, ...] = ("base_estimator", "order", "random_state")
     _sparse_input = property(lambda self: _tags_of(self.base_estimator).input_tags.sparse)
 
     def __init__(self, base_estimator, *, order=None, random_state=None):
@@ -122,6 +134,7 @@ class _ChainBase(_MultiOutput):
         y_arr = np.asarray(Y)
         x = _training_rows(X, y_arr)
         order = self._order(y_arr.shape[1])
+        method = self._chain_method() if isinstance(self, ClassifierChain) else "predict"
         estimators = []
         aug = x
         for j in order:
@@ -132,25 +145,22 @@ class _ChainBase(_MultiOutput):
         # A fitted prefix cannot predict the remaining target columns.
         if self._estimator_type == "classifier":
             self.classes_ = [m.classes_ for m in estimators]
-            self.chain_method_ = "predict"
+            self.chain_method_ = method
         self.order_, self.estimators_, self.n_features_in_ = order, estimators, x.shape[1]
         return self
 
     def _responses(self, X, method):
         x = self._query(X)
         out = np.zeros((x.shape[0], len(self.order_)), dtype=np.float64)
+        feature_method = getattr(self, "chain_method_", "predict")
         aug = x
         for step, (j, m) in enumerate(zip(self.order_, self.estimators_, strict=True)):
-            response = np.asarray(getattr(m, method)(aug))
-            if method == "predict_proba":
-                if response.shape != (x.shape[0], 2):
-                    raise ValueError("Expected probabilities for two classes per target")
-                response = response[:, 1]
+            response = _chain_response(m, aug, method)
             out[:, j] = response
             if step + 1 < len(self.order_):
-                # Later links were fitted on target labels, even when a caller
-                # asks for the positive-class probability or margin.
-                feature = response if method == "predict" else m.predict(aug)
+                # The requested output and the feature sent to the next link
+                # need not be the same response.
+                feature = response if method == feature_method else _chain_response(m, aug, feature_method)
                 aug = _append_column(aug, feature)
         return out
 
@@ -159,9 +169,32 @@ class _ChainBase(_MultiOutput):
 
 
 class ClassifierChain(_ChainBase):
-    """A multi-label model that arranges binary classifiers into a chain."""
+    """A chain of binary classifiers, feeding earlier responses to later links.
+
+    ``chain_method`` selects the feature appended at prediction time. A list
+    or tuple selects the first supported method in order of preference.
+    """
+    _params = ("base_estimator", "order", "chain_method", "random_state")
     _estimator_type = "classifier"
     _requires_y = True
+
+    def __init__(self, base_estimator, *, order=None, chain_method="predict", random_state=None):
+        super().__init__(base_estimator, order=order, random_state=random_state)
+        self.chain_method = chain_method
+
+    def _chain_method(self):
+        methods = self.chain_method
+        if isinstance(methods, str):
+            methods = (methods,)
+        allowed = ("predict", "predict_proba", "predict_log_proba", "decision_function")
+        if not isinstance(methods, (tuple, list)) or not methods or any(
+            not isinstance(m, str) or m not in allowed for m in methods
+        ):
+            raise ValueError(f"Expected chain_method to be one or more of {allowed}")
+        for method in methods:
+            if callable(getattr(self.base_estimator, method, None)):
+                return method
+        raise AttributeError(f"Base estimator supports none of the requested methods: {methods}")
 
     @_member_response("base_estimator")
     def predict_proba(self, X):

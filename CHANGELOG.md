@@ -11,6 +11,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 - Python `ClassifierChain` exposes [fitted class labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
   in chain order and returns probabilities and decision scores in target order.
+- Python `ClassifierChain` accepts [`chain_method`](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)
+  to pass labels, probabilities, log probabilities or margins to later classifiers.
 
 ### Fixed
 

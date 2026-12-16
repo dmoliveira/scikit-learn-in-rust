@@ -107,7 +107,7 @@ model_selection.TunedThresholdClassifierCV n_jobs random_state
 multiclass.OneVsOneClassifier n_jobs
 multiclass.OneVsRestClassifier n_jobs verbose
 multiclass.OutputCodeClassifier n_jobs
-multioutput.ClassifierChain chain_method cv estimator verbose
+multioutput.ClassifierChain cv estimator verbose
 multioutput.MultiOutputClassifier n_jobs
 multioutput.MultiOutputRegressor n_jobs
 multioutput.RegressorChain cv estimator verbose

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from scipy import sparse
-from sklearn import linear_model, multioutput
+from sklearn import linear_model, multioutput, neighbors
 from sklearn.exceptions import NotFittedError
 
 import sklearn_rust as rust
@@ -95,6 +95,39 @@ def test_chain_rejects_an_ambiguous_probability_column():
     assert not hasattr(model, "decision_function")
     with pytest.raises(ValueError, match="two classes"):
         model.predict_proba(X)
+
+
+def test_probability_feature_changes_the_last_neighbor_and_the_predicted_label():
+    # With a hard 1 the third neighbor is row 3. With p=2/3 it is row 2.
+    x = np.array([[0.], [.1], [.2], [.65]])
+    y = np.array([[1, 1], [0, 1], [0, 0], [1, 1]])
+    model = rust.ClassifierChain(rust.KNeighborsClassifier(3), order=[1, 0]).fit(x, y)
+    np.testing.assert_array_equal(model.predict([[0.]]), [[1, 1]])
+    methods = ["decision_function", "predict_proba", "predict"]
+    model.set_params(chain_method=methods).fit(x, y)
+    ref = multioutput.ClassifierChain(neighbors.KNeighborsClassifier(3), order=[1, 0],
+                                     chain_method=methods).fit(x, y)
+    assert model.chain_method_ == ref.chain_method_ == "predict_proba"
+    np.testing.assert_array_equal(model.predict([[0.]]), [[0, 1]])
+    np.testing.assert_array_equal(model.predict_proba([[0.]]), [[1 / 3, 2 / 3]])
+    np.testing.assert_array_equal(model.predict_proba(x), ref.predict_proba(x))
+
+
+@pytest.mark.parametrize("method", ["predict_log_proba", "decision_function"])
+def test_classifier_chain_uses_the_fitted_feature_method_even_after_rejected_refit(method):
+    x = sparse.csr_array(X)
+    model = rust.ClassifierChain(rust.LogisticRegression(), chain_method=method).fit(x, LABELS)
+    ref = multioutput.ClassifierChain(rust.LogisticRegression(), chain_method=method).fit(x, LABELS)
+    for bad in ("fit", [], None, [method, 42]):
+        with pytest.raises(ValueError, match="chain_method"):
+            model.set_params(chain_method=bad).fit(x, LABELS)
+    with pytest.raises(AttributeError, match="predict_proba"):
+        model.set_params(base_estimator=rust.RidgeClassifier(), chain_method="predict_proba").fit(x, LABELS)
+    assert model.chain_method_ == ref.chain_method_ == method
+    for response in ("predict", "predict_proba", "decision_function"):
+        # Both wrappers fit the same solver. Allow roundoff in the appended sparse column.
+        np.testing.assert_allclose(getattr(model, response)(x), getattr(ref, response)(x),
+                                   atol=1e-13, rtol=0)
 
 
 @pytest.mark.parametrize("order", [None, [1, 0], np.array([1, 0]), "random"])
