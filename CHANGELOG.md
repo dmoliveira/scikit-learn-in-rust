@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Fixed
+
+- Python type checkers retain the `Ridge` type through `fit` and `partial_fit`,
+  and infer NumPy floating-point predictions for single and multiple targets
+  ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).
+
 ### Added
 
 - Check [which forecasts cross midnight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#which-day-gets-the-answer)
