@@ -167,6 +167,145 @@ fn hard_votes_use_one_block_per_member_in_sorted_class_order() -> Result<()> {
     Ok(())
 }
 
+const CLASSES: [usize; 3] = [2, 13, 47];
+
+// Encode the training set (six bits) and query index (three bits) in
+// six hard votes. Six base-three digits distinguish all 512 codes.
+fn digit_voter(place: usize, targets: [usize; 6]) -> SyncTrainer<usize> {
+    Box::new(move |x, y| {
+        let mut mask = 0;
+        for (&id, &label) in x.column(0).iter().zip(y) {
+            let i = id as usize;
+            assert_eq!(label, targets[i]);
+            assert_eq!(mask & (1 << i), 0);
+            mask |= 1 << i;
+        }
+        Ok(Box::new(move |q| {
+            Ok(q.column(0).mapv(|id| {
+                let code = 8 * mask + id as usize;
+                CLASSES[code / place % 3]
+            }))
+        }))
+    })
+}
+
+// Independently deal the class groups round-robin in first-seen order.
+// Within each class, assign the resulting fold numbers in ascending order.
+fn dealt_folds(y: &[usize; 6], k: usize) -> [usize; 6] {
+    let mut next = (0..k).cycle();
+    let mut ids = [0; 6];
+    for (i, label) in y.iter().enumerate() {
+        if y[..i].contains(label) {
+            continue;
+        }
+        let rows: Vec<_> = (i..6).filter(|&j| y[j] == *label).collect();
+        let mut dealt: Vec<_> = next.by_ref().take(rows.len()).collect();
+        dealt.sort_unstable();
+        for (j, fold) in rows.into_iter().zip(dealt) {
+            ids[j] = fold;
+        }
+    }
+    ids
+}
+
+#[test]
+fn every_stratified_vote_identifies_its_training_rows_and_original_query() -> Result<()> {
+    let x = Matrix::from_shape_fn((2, 6), |(j, i)| (10 * j + i) as f64).reversed_axes();
+    let mut plans = 0;
+    for code in 0..3_usize.pow(6) {
+        let targets = std::array::from_fn(|i| CLASSES[code / 3_usize.pow(i as u32) % 3]);
+        if !CLASSES.iter().all(|label| targets.contains(label)) {
+            continue;
+        }
+        let y = Labels::from_vec(targets.to_vec());
+        let largest = CLASSES
+            .iter()
+            .map(|c| y.iter().filter(|&v| v == c).count())
+            .max()
+            .unwrap();
+        for folds in 2..=largest {
+            let ids = dealt_folds(&targets, folds);
+            let check: Trainer<usize> = Box::new(move |z, y| {
+                assert_eq!(y.to_vec(), targets);
+                assert_eq!(z.dim(), (6, 18));
+                for (i, row) in z.rows().into_iter().enumerate() {
+                    let mut tag = 0;
+                    for (j, block) in row.exact_chunks(3).into_iter().enumerate() {
+                        let digit = block.iter().position(|&v| v == 1.).unwrap();
+                        assert_eq!(block.sum(), 1.);
+                        tag += 3_usize.pow(j as u32) * digit;
+                    }
+                    assert_eq!(tag % 8, i);
+                    for h in 0..6 {
+                        assert_eq!(
+                            tag & (8 << h) != 0,
+                            ids[h] != ids[i],
+                            "{targets:?} k={folds}"
+                        );
+                    }
+                }
+                Ok(Box::new(|_| panic!("only checking training features")))
+            });
+            let voters = || [1, 3, 9, 27, 81, 243].map(|p| digit_voter(p, targets));
+            StackingClassifier::fit_bounded(folds, &voters(), &check, cap(4), &x, &y)?;
+            StackingClassifier {
+                folds,
+                base: voters()
+                    .into_iter()
+                    .map(|v| -> Trainer<usize> { v })
+                    .collect(),
+                final_estimator: check,
+            }
+            .fit(&x, &y)?;
+            plans += 1;
+        }
+    }
+    assert_eq!(plans, 1080);
+    Ok(())
+}
+
+#[test]
+fn changing_one_answer_affects_only_folds_that_trained_on_it() -> Result<()> {
+    let x = Matrix::from_shape_fn((7, 1), |(i, _)| i as f64);
+    let train = || -> SyncTrainer<f64> {
+        Box::new(|_, y| {
+            let sum = y.sum();
+            Ok(Box::new(move |q| Ok(&q.column(0) + sum)))
+        })
+    };
+    let features = Rc::new(RefCell::new(Vector::zeros(0)));
+    let observed = features.clone();
+    let meta: Trainer<f64> = Box::new(move |z, _| {
+        *observed.borrow_mut() = z.column(0).to_owned();
+        Ok(Box::new(|q| Ok(q.column(0).to_owned())))
+    });
+    let y = array![1., 2., 4., 8., 16., 32., 64.];
+    let fit = StackingRegressor {
+        folds: 3,
+        base: vec![train()],
+        final_estimator: meta,
+    };
+    let refit = fit.fit(&x, &y)?.predict(&x)?;
+    let baseline = features.borrow().clone();
+    let ids = [0, 0, 0, 1, 1, 2, 2];
+    for i in 0..7 {
+        let mut changed = y.clone();
+        changed[i] += 128.;
+        let model = StackingRegressor::fit_bounded(
+            3,
+            &[train()],
+            &fit.final_estimator,
+            cap(2),
+            &x,
+            &changed,
+        )?;
+        let delta = Vector::from_shape_fn(7, |r| if ids[r] == ids[i] { 0. } else { 128. });
+        assert_eq!(*features.borrow(), &baseline + delta);
+        assert_eq!(model.predict(&x)?, &refit + 128.);
+    }
+    Ok(())
+}
+
 #[test]
 fn invalid_splits_and_earliest_member_error_stop_before_the_final_fit() {
     let x = array![[1.], [2.], [3.]];

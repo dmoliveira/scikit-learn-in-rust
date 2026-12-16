@@ -1,11 +1,16 @@
 name = "sklearnProofs"
 defaultTargets = [
     "Streaming", "Neighbors", "Baselines", "NaiveBayes", "Coordinate", "Kernels",
-    "Selection", "Sparse", "Continuation", "Pending",
+    "Selection", "Sparse", "Continuation", "CrossFit", "Pending",
 ]
 
 [[lean_lib]]
 name = "Pending"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
+
+[[lean_lib]]
+name = "CrossFit"
 srcDir = "proofs"
 leanOptions = { warningAsError = true }
 

@@ -1,8 +1,8 @@
 use sklearn_rust::{
-    Matrix, Result, array,
+    Matrix, Result, Vector, array,
     linear_model::{Ridge, RidgeClassifier},
     multiclass::BinaryModel,
-    multioutput::{ChainMethod, ChainOrder, ClassifierChain, RegressorChain},
+    multioutput::{ChainMethod, ChainOrder, ClassifierChain, RegressorChain, RegressorModel},
     neighbors::KNeighborsClassifier,
 };
 
@@ -39,6 +39,79 @@ fn contiguous_held_out_regression_has_opposite_slope() -> Result<()> {
     assert!((second.coef[1] + 0.5).abs() < 1e-14);
     assert!((second.intercept - 1.5).abs() < 1e-14);
     assert_eq!(fit.predict(&array![[1.]])?, array![[1., 1.]]);
+    Ok(())
+}
+
+#[test]
+fn explicit_orders_expose_only_previous_columns_and_restore_output_positions() -> Result<()> {
+    // Encode each prediction with its original target, training-row mask
+    // and query index. The full-data models must use different features
+    // at inference from the held-out ones supplied during fitting.
+    struct Probe {
+        order: [usize; 4],
+        step: usize,
+        mask: usize,
+    }
+    fn tag(target: usize, mask: usize, row: usize) -> f64 {
+        (10_000 * target + 10 * mask + row) as f64
+    }
+    fn check_prefix(x: &Matrix, prior: &[usize], refitted: bool) {
+        assert_eq!(x.ncols(), prior.len() + 1);
+        for row in x.rows() {
+            let i = row[0] as usize;
+            // Three contiguous holdouts of sizes 3, 2, 2.
+            let mask = if refitted {
+                127
+            } else {
+                [120, 120, 120, 103, 103, 31, 31][i]
+            };
+            for (s, &target) in prior.iter().enumerate() {
+                assert_eq!(row[s + 1], tag(target, mask, i));
+            }
+        }
+    }
+    impl RegressorModel for Probe {
+        fn predict(&self, x: &Matrix) -> Result<Vector> {
+            check_prefix(x, &self.order[..self.step], self.mask == 127);
+            Ok(x.column(0)
+                .mapv(|i| tag(self.order[self.step], self.mask, i as usize)))
+        }
+    }
+    let x = Matrix::from_shape_fn((7, 1), |(i, _)| i as f64);
+    let y = Matrix::from_shape_fn((7, 4), |(i, j)| (10 * j + i) as f64);
+    let query = array![[6.], [0.], [3.], [0.]];
+    let mut accepted = 0;
+    for code in 0..256 {
+        let order: [usize; 4] = std::array::from_fn(|s| (code >> (2 * s)) & 3);
+        let mut chain = RegressorChain::new(move |z: &Matrix, y: &Vector| {
+            let step = z.ncols() - 1;
+            check_prefix(z, &order[..step], false);
+            let mut mask = 0;
+            for (row, &label) in z.rows().into_iter().zip(y) {
+                let i = row[0] as usize;
+                mask |= 1 << i;
+                assert_eq!(label, (10 * order[step] + i) as f64);
+            }
+            Ok(Probe { order, step, mask })
+        });
+        chain.order = ChainOrder::Explicit(order.to_vec());
+        chain.cv = Some(3);
+        let result = chain.fit(&x, &y);
+        let mut sorted = order;
+        sorted.sort_unstable();
+        if sorted != [0, 1, 2, 3] {
+            assert!(result.is_err());
+            continue;
+        }
+        let fit = result?;
+        assert_eq!(fit.order(), order);
+        assert_eq!(
+            fit.predict(&query)?,
+            Matrix::from_shape_fn((4, 4), |(i, j)| tag(j, 127, query[[i, 0]] as usize))
+        );
+        accepted += 1;
+    }
+    assert_eq!(accepted, 24);
     Ok(())
 }
 
