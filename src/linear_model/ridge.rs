@@ -143,7 +143,7 @@ impl Signed {
         classes.dedup();
         let k = classes.len();
         if k < 2 {
-            return Err("ridge classification requires at least two classes");
+            return Err("ridge classification requires at least two classes; got only one class");
         }
         let mut targets = Matrix::from_elem((n, if k == 2 { 1 } else { k }), -1.);
         let mut weights = weights.cloned().unwrap_or_else(|| Vector::ones(n));

@@ -430,7 +430,7 @@ impl LogisticRegression {
         classes.dedup();
         classes.shrink_to_fit();
         if classes.len() < 2 {
-            return Err("logistic regression requires at least two classes");
+            return Err("logistic regression requires at least two classes; got only one class");
         }
         let codes: Vec<_> = y
             .iter()

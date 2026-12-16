@@ -17,7 +17,23 @@ _E = TypeVar("_E", bound="_Estimator")
 
 
 def _array(x: ArrayLike) -> NDArray[np.float64]:
-    return np.asarray(x, dtype=np.float64)
+    if hasattr(x, "tocsr"):
+        raise ValueError("Sparse input is not supported here; expected a dense array")
+    values = np.asarray(x)
+    if values.dtype.kind == "c" or (
+        values.dtype.kind == "O" and any(isinstance(v, (complex, np.complexfloating)) for v in values.flat)
+    ):
+        raise ValueError("Complex data not supported")
+    return np.asarray(values, dtype=np.float64)
+
+
+def _dense_matrix(x: ArrayLike) -> NDArray[np.float64]:
+    values = _array(x)
+    if values.ndim != 2:
+        raise ValueError("Reshape your data into a matrix of samples by features")
+    if not values.shape[1]:
+        raise ValueError(f"Found 0 feature(s) (shape={values.shape}) while a minimum of 1 is required.")
+    return values
 
 
 def _responses(y: ArrayLike) -> tuple[NDArray[np.float64], bool]:
@@ -157,6 +173,8 @@ def _features(x: Any, *, allow_nan: bool = False) -> Any:
         return storage(_array(x))
     if x.ndim != 2:
         raise ValueError("Expected a two-dimensional sparse input")
+    if x.dtype.kind == "c":
+        raise ValueError("Complex data not supported")
     csr = x.astype(np.float64, copy=False).tocsr()
     if not csr.has_canonical_format:
         csr = csr.copy()
@@ -356,10 +374,21 @@ class _Estimator:
 
 class _Transformer(_Estimator):
     def fit_transform(self, X: Any, y: Any = None) -> Any:
+        # The default transform consumes a native float matrix. Check its
+        # shape before fit mutates the step, and reuse the converted array.
+        # Custom transforms may instead accept documents, labels or CSR.
+        if type(self).transform is _Transformer.transform:
+            X = _dense_matrix(X)
         return self.fit(X, y).transform(X)
 
     def transform(self, X: ArrayLike) -> NDArray[np.float64]:
-        return self._fitted().transform(_array(X))
+        model = self._fitted()
+        x = _dense_matrix(X)
+        width = self.n_features_in_
+        if x.shape[1] != width:
+            raise ValueError(f"X has {x.shape[1]} features, but {type(self).__name__} "
+                             f"is expecting {width} features as input")
+        return model.transform(x)
 
 
 class _Regressor(_Estimator):
@@ -380,10 +409,12 @@ class _Classifier(_Estimator):
         labels = np.asarray(y)
         if labels.ndim != 1:
             raise ValueError("Expected one label per row")
+        if labels.dtype.kind == "c":
+            raise ValueError("Complex data not supported")
         if labels.dtype.kind == "f" and (
             not np.isfinite(labels).all() or not np.equal(labels, np.floor(labels)).all()
         ):
-            raise ValueError("Expected finite, discrete class labels")
+            raise ValueError("Expected finite, discrete class labels, not continuous or nonfinite values")
         classes, encoded = np.unique(labels, return_inverse=True)
         return classes, encoded.astype(np.uintp, copy=False)
 

@@ -11,6 +11,59 @@ import pytest
 import sklearn_rust as rust
 
 
+def test_pipeline_input_tags_describe_raw_data_and_follow_replacements():
+    get_tags = pytest.importorskip("sklearn.utils").get_tags
+    model = rust.Pipeline([("skip", "passthrough"),
+                           ("first", rust.TfidfVectorizer(sparse_output=True)),
+                           ("end", rust.TruncatedSVD(random_state=42))])
+    raw = get_tags(model).input_tags
+    assert raw.string and not raw.two_d_array and not raw.sparse
+    model.set_params(first=rust.SimpleImputer(), end=rust.RidgeClassifier())
+    raw = get_tags(model).input_tags
+    assert raw.two_d_array and raw.allow_nan and not raw.string
+    assert model.fit([[0.], [np.nan], [2.]], [5, 5, 7]).predict([[np.nan]]).item() == 5
+    model.set_params(first=rust.StandardScaler())
+    assert not get_tags(model).input_tags.allow_nan
+    model.set_params(first="passthrough")
+    assert get_tags(model).input_tags.sparse
+
+
+@pytest.mark.parametrize("classifier", [rust.RidgeClassifier, rust.LogisticRegression])
+def test_dense_and_sparse_complex_features_never_silently_lose_the_imaginary_part(classifier):
+    csr = pytest.importorskip("scipy.sparse").csr_matrix
+    x = np.array([[0., 3.], [1., 2.], [3., 4.], [5., 6.]])
+    y = np.array([1, 1, 3, 3])
+    model = classifier().fit(x, y)
+    for values in (x + 2j, np.asarray(x + 2j, dtype=object), csr(x + 2j)):
+        with pytest.raises(ValueError, match="Complex"):
+            model.fit(values, y)
+        with pytest.raises(ValueError, match="Complex"):
+            model.predict(values)
+    with pytest.raises(ValueError, match="Complex"):
+        model.fit(x, y + 1j)
+    with pytest.raises(ValueError, match="continuous"):
+        model.fit(x, y + .5)
+    with pytest.raises(ValueError, match="one label"):
+        model.fit(x, np.c_[y, y])
+    with pytest.warns(pytest.importorskip("sklearn.exceptions").DataConversionWarning):
+        observed = classifier().fit(x, y[:, None]).predict(x)
+    np.testing.assert_array_equal(observed, model.predict(x))
+
+
+@pytest.mark.parametrize("first", [rust.SimpleImputer, rust.StandardScaler])
+def test_dense_prefix_rejects_invalid_shapes_before_replacing_training_state(first):
+    model = rust.Pipeline([("inputs", first()), ("ridge", rust.RidgeClassifier())])
+    x, y = np.array([[0., 3.], [1., 2.], [3., 4.], [5., 6.]]), [3, 3, 7, 7]
+    predictions = model.fit(x, y).predict(x)
+    for bad, message in [(x[:, 0], "Reshape"), (x[:, :0], "0 feature"),
+                         (x + 2j, "Complex"), (np.full_like(x, np.inf), "inf|finite")]:
+        with pytest.raises(ValueError, match=message):
+            model.fit(bad, y)
+    np.testing.assert_array_equal(model.predict(x), predictions)
+    with pytest.raises(ValueError, match="expecting 2 features"):
+        model.decision_function(x[:, :1])
+
+
 def test_pipeline_capabilities_follow_replacement_and_fitted_column_order():
     clone = pytest.importorskip("sklearn.base").clone
     source = rust.Pipeline([("encode", rust.OrdinalEncoder()), ("end", "passthrough")])

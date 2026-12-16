@@ -8,6 +8,8 @@ from ._base import _features, _Transformer, _unpack
 
 
 def _documents(docs):
+    if hasattr(docs, "tocsr"):
+        raise ValueError("Expected an iterable of documents, not a sparse matrix")
     if isinstance(docs, (str, bytes)):
         raise ValueError("Pass an iterable of documents, not a single string")
     return docs if isinstance(docs, list) else list(docs)
@@ -23,6 +25,12 @@ class _Text(_Transformer):
 
     def __init__(self, *, sparse_output=False):
         self.sparse_output = sparse_output
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.two_d_array = False
+        tags.input_tags.string = True
+        return tags
 
     def fit(self, raw_documents, y=None):
         model = _native.Vocabulary(_documents(raw_documents), self._weighted)

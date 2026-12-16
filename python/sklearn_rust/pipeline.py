@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 
 from ._base import (_Estimator, _estimator_type_of, _feature_block, _fit_transform, _pairwise_input_of,
                     _stack_blocks, _tags_of, _Transformer, _wrapped_is_fitted)
+from .impute import IterativeImputer, KNNImputer, MissingIndicator, SimpleImputer
 
 
 _PipelineT = TypeVar("_PipelineT", bound="Pipeline")
@@ -30,7 +31,18 @@ class Pipeline(_Estimator):
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
         steps = [step for _, step in self.steps if step is not None and step != "passthrough"]
-        tags.input_tags.sparse = all(_tags_of(step).input_tags.sparse for step in steps)
+        inputs = [_tags_of(step).input_tags for step in steps]
+        tags.input_tags.sparse = all(t.sparse for t in inputs)
+        if inputs:
+            # A sparse *output* from a text vectorizer says nothing about raw documents.
+            tags.input_tags.string = inputs[0].string
+            tags.input_tags.two_d_array = inputs[0].two_d_array
+            # Only require support through the step which removes missing values.
+            imputers = (SimpleImputer, IterativeImputer, KNNImputer, MissingIndicator)
+            for step, capabilities in zip(steps, inputs):
+                tags.input_tags.allow_nan = capabilities.allow_nan
+                if not capabilities.allow_nan or isinstance(step, imputers):
+                    break
         final = self.steps[-1][1] if self.steps else None
         if final is not None and final != "passthrough":
             last = _tags_of(final)

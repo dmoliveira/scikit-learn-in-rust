@@ -71,7 +71,12 @@ type Y<'a> = PyReadonlyArray1<'a, f64>;
 type Classes<'a> = PyReadonlyArray1<'a, usize>;
 
 fn invalid(reason: &'static str) -> PyErr {
-    PyValueError::new_err(reason)
+    // Keep the native diagnostic; spell out both invalid inputs for NumPy
+    // callers without rescanning every valid matrix on the Python side.
+    PyValueError::new_err(match reason {
+        "X must be finite" => "X must be finite (NaN and infinity are not supported)",
+        other => other,
+    })
 }
 
 #[pyclass(module = "sklearn_rust._native")]

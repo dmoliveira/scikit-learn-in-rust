@@ -225,6 +225,20 @@ class RidgeCV(_RidgeGrid, _Linear):
         return self._linear(model, x)
 
 
+def _linear_labels(y):
+    """A single-column table is a label vector, never a multi-target fit."""
+    labels = np.asarray(y)
+    if labels.ndim == 2 and labels.shape[1] == 1:
+        try:
+            from sklearn.exceptions import DataConversionWarning
+        except ImportError:
+            DataConversionWarning = UserWarning
+        warnings.warn("A column-vector y was passed when a 1d array was expected; "
+                      "use y.ravel() for a single target.", DataConversionWarning, stacklevel=3)
+        labels = labels[:, 0]
+    return _Classifier._labels(labels)
+
+
 def _linear_weights(classes, codes, class_weight, sample_weight):
     w = None if sample_weight is None else _array(sample_weight)
     if w is not None and w.shape != codes.shape:
@@ -240,7 +254,7 @@ def _linear_weights(classes, codes, class_weight, sample_weight):
 class _RidgeLabels(_Classifier, _Estimator):
     def _fit(self, X, y, sample_weight, grid=None):
         x = _features(X)
-        classes, codes = self._labels(y)
+        classes, codes = _linear_labels(y)
         w = _linear_weights(classes, codes, self.class_weight, sample_weight)
         balanced = self.class_weight == "balanced"
         if grid is None:
@@ -793,7 +807,7 @@ class LogisticRegression(_Classifier, _Estimator):
                 raise ValueError("Specify either alpha or positive C")
             alpha = 1.0 / self.C
         x = _features(X)
-        classes, codes = self._labels(y)
+        classes, codes = _linear_labels(y)
         settings = (alpha, self.fit_intercept, _integer(self.max_iter, "max_iter", 1),
                     self.tol, self.class_weight == "balanced")
         weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
