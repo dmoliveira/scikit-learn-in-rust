@@ -1,0 +1,154 @@
+{
+  "revision": "d23b84d8340a8860db5a01a2d3e2373928602f6d",
+  "runner_sha256": "1d4c46fb78140f40193a597fbea2d1d90b732b03562a44c4f9125400bedea2f9",
+  "extension_sha256": "839be0323f16106b3bff47e636a36ac22c04ffe913ae600d187fd89ca4514964",
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "scipy": "1.18.1",
+  "host": "macOS-26.4.1-arm64-arm-64bit",
+  "challenge": {
+    "ids": [
+      12,
+      0,
+      1,
+      2,
+      3
+    ],
+    "distances": [
+      "0x1.0306ff0716b77p-1",
+      "0x1.0306ff0716b78p-1",
+      "0x1.0306ff0716b78p-1",
+      "0x1.0306ff0716b78p-1",
+      "0x1.0306ff0716b78p-1"
+    ],
+    "queries": 32,
+    "boundary_ties": 32,
+    "reordered": 32,
+    "changed_set": 32,
+    "changed_vote": 32,
+    "different_distances": 128,
+    "max_distance_gap": 1.1102230246251565e-16
+  },
+  "cases": [
+    {
+      "dataset": "mnist",
+      "train": 1437,
+      "distinct_queries": {
+        "queries": 360,
+        "boundary_ties": 0,
+        "reordered": 0,
+        "changed_set": 0,
+        "changed_vote": 0,
+        "different_distances": 1319,
+        "max_distance_gap": 1.7763568394002505e-14
+      },
+      "batches": {
+        "1": {
+          "inputs_sha256": "f347e1a346c23dac9454a90fa20fce703315e4019bc65c96338c66f9e514508c",
+          "graph_and_labels_sha256": "0629f9467b7f3fc90bf525676bb5a437af640b68feebd9879b54874d261f30a2",
+          "correct": 1
+        },
+        "32": {
+          "inputs_sha256": "81234fc7303157bee5784238cccbd8883d1fed1a6a629a5d1bc8748940defa7c",
+          "graph_and_labels_sha256": "4aa0dcd71b4e3917af6fa6e202225394553aaf05b587b43137aabfa8d29a84cd",
+          "correct": 29
+        },
+        "360": {
+          "inputs_sha256": "4dddbfc006b2fce450cfc70c29c554a9bff3e497043d036668a287beaa0db318",
+          "graph_and_labels_sha256": "95e8b54ca9515ef076cb09f8a67c7aa1654c1a334c16a6d4ffc0ca17e2213145",
+          "correct": 306
+        },
+        "4096": {
+          "inputs_sha256": "4128d20ec104deee0442b3db1ba9812753923e216bcacf1e05401f401b18a14d",
+          "graph_and_labels_sha256": "1c4d8bdaa0e231203cce9450b793fd4fca2d420b13f30cfec810e18f6417a549",
+          "correct": 3484
+        }
+      }
+    },
+    {
+      "dataset": "mnist",
+      "train": 60000,
+      "distinct_queries": {
+        "queries": 256,
+        "boundary_ties": 0,
+        "reordered": 0,
+        "changed_set": 0,
+        "changed_vote": 0,
+        "different_distances": 881,
+        "max_distance_gap": 7.105427357601002e-15
+      },
+      "batches": {
+        "32": {
+          "inputs_sha256": "113658802ed96741559cf5d169b7721def73c5060e219f3673837e5e2cca3fb6",
+          "graph_and_labels_sha256": "85a1ed52dc3924328c8c436a5aa10bc62d94090e70be24a064ce4345a16fb59e",
+          "correct": 32
+        },
+        "256": {
+          "inputs_sha256": "1522f84b4135a7fbaa35e034fa043434d9b40f2553ca59a3dc45f41d8c729f4a",
+          "graph_and_labels_sha256": "784cdf0cd542d6ca0c6a8703f07e89fa5f7e5357c68c70f025a2f17d9b70479a",
+          "correct": 251
+        }
+      }
+    },
+    {
+      "dataset": "fashion-mnist",
+      "train": 1437,
+      "distinct_queries": {
+        "queries": 360,
+        "boundary_ties": 0,
+        "reordered": 0,
+        "changed_set": 0,
+        "changed_vote": 0,
+        "different_distances": 1475,
+        "max_distance_gap": 2.042810365310288e-14
+      },
+      "batches": {
+        "1": {
+          "inputs_sha256": "9da541dc38b0fcce27ff58f25218a2bc3c34228e8cfbcf6d6eea462bd937bafd",
+          "graph_and_labels_sha256": "ef1c4d955767cbb40452caf5a0018bb58d1e48c24566f6db77484b751527ca17",
+          "correct": 1
+        },
+        "32": {
+          "inputs_sha256": "9d57c5db8e43c2759abbe99c55f4aa9d766f4b657e4eed99c05a859ed76af0a4",
+          "graph_and_labels_sha256": "99f01de409893b42dc34d36c049c0ea8aeb159cf14c18ec991ec0e82b20cd3c7",
+          "correct": 22
+        },
+        "360": {
+          "inputs_sha256": "3f982787bb1b4c9ac353d86fe6f39ef8296114296a0c4b4607dd26084cbdd066",
+          "graph_and_labels_sha256": "86fc8255635348f8d04a5fb01baae29f5947b3b3994e8b5237ddcb13421d9136",
+          "correct": 282
+        },
+        "4096": {
+          "inputs_sha256": "46a5b54b5128482a749667dbdbc63e28af372a0c7eec4bf404073dc3525f6b02",
+          "graph_and_labels_sha256": "f7a868b80707688ed132ddd29e6fdd0285eca251afe0ffc235154ad16f8c1a98",
+          "correct": 3210
+        }
+      }
+    },
+    {
+      "dataset": "fashion-mnist",
+      "train": 60000,
+      "distinct_queries": {
+        "queries": 256,
+        "boundary_ties": 0,
+        "reordered": 0,
+        "changed_set": 0,
+        "changed_vote": 0,
+        "different_distances": 1057,
+        "max_distance_gap": 1.1546319456101628e-14
+      },
+      "batches": {
+        "32": {
+          "inputs_sha256": "f112abedf40b56cee86bb4b1c96b1b311d17e1aecec0e9b762c569db53c198b7",
+          "graph_and_labels_sha256": "c4b9c9de5a7ea986e22ecd6fe5666f98c9cb1d123514f94d2ef56caea0b71f29",
+          "correct": 28
+        },
+        "256": {
+          "inputs_sha256": "4be1f4ce034fee8b305ebf8dd5062ae3375bf81ee30677370979148c9f33770e",
+          "graph_and_labels_sha256": "8e2dd8ae37e433dc23aff42ed399e63a4dbf5906cf2885e53370519c7827cca8",
+          "correct": 228
+        }
+      }
+    }
+  ]
+}

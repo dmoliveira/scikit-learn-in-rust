@@ -131,6 +131,43 @@ identify the tested builds and missing thermal data. Run
 `python benchmarks/digits_transfer.py --revised` with `f363c29` in
 the local Git history or `--profiles` pointing to its `docs/profiles`.
 
+### Does it matter if the nearest pixels tie?
+
+The [image audit at d23b84d](pixel-transfer-d23b84d.json) ranks every row
+twice: by exact squared distance in byte units, and by Euclidean distance
+after dividing every coordinate by 255. It uses two SciPy full sorts,
+breaking ties by training index. The Rust binding matched all five IDs,
+all returned floating-point distances and all votes of the second sort.
+
+| Test prefix | Train | Queries | Changed distances out of five per query | Changed votes |
+|---|---:|---:|---:|---:|
+| MNIST | 1,437 | 360 | 1,319 / 1,800 | 0 |
+| MNIST | 60,000 | 256 | 881 / 1,280 | 0 |
+| Fashion-MNIST | 1,437 | 360 | 1,475 / 1,800 | 0 |
+| Fashion-MNIST | 60,000 | 256 | 1,057 / 1,280 | 0 |
+
+Computing `sqrt(integer sum) / 255` changed **4,732 of 6,160** distance
+values by at most `2.05e-14`, with no ID changes. But none of these
+prefixes tied at the fifth neighbor. They cannot test the decision that
+matters most: which tied rows qualify for a floating-point rerank?
+
+Try [the one-step tie](../../benchmarks/pixel_transfer.py) with an all-black
+query. Rows 0–11 start with `[129,1,1]`; row 12 has `[1,1,129]`. Zero-pad
+them to 64 pixels and add 1,011 white images. Only rows 0, 1 and 12 have
+label 1. The integer sort takes 0–4 and votes **0**. After normalization
+row 12 wins by one floating-point step. The order becomes 12, 0, 1, 2, 3
+and the vote is **1**. This extends the
+[integer-shell counterexample](https://github.com/dmoliveira/scikit-learn-in-rust/blob/ba7922e3adfe5a440db2b833cec199632f747bf9/tests/byte_neighbors.rs#L61-L85)
+to a label change. The batch repeats one query 32 times; that is one
+counterexample. A shortcut that keeps only the first five tied IDs cannot
+recover the missing row.
+
+After the binding and image setup below, run `python benchmarks/pixel_transfer.py`.
+The [input and graph fingerprints](../../benchmarks/digits_transfer.py)
+cover every matched batch, including cycled queries. The larger reference
+checks use the first 256 official queries and the same first 360 labels in
+the input digest. These are correctness checks, independent of timing.
+
 ## How many batches repay a more expensive fit?
 
 For native vs scikit-learn take the median paired fit difference (native
