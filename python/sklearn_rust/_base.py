@@ -241,8 +241,8 @@ class _Estimator:
     _params: tuple[str, ...] = ()
 
     if TYPE_CHECKING:
-        # Type-only: a runtime `fit` would make hasattr(est, "fit") true on incomplete subclasses.
-        def fit(self: _E, X: Any, y: Any = None, **kwargs: Any) -> _E: ...
+        # Only the concrete estimator knows which arguments follow X (including whether y is required).
+        def fit(self: _E, X: Any, *args: Any, **kwargs: Any) -> _E: ...
 
     def __sklearn_tags__(self) -> Tags:
         # Lazy: scikit-learn is not a runtime dependency.
