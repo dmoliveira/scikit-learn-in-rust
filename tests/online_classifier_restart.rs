@@ -65,13 +65,13 @@ fn restore_before_and_after_averaging_with_late_classes_and_mixed_storage() -> T
             assert!(loaded.partial_fit_one(&[1.], 5).is_err());
             assert!(
                 loaded
-                    .partial_fit(&sparse, &y, Some(&array![1., -1., 1.]))
+                    .partial_fit(&sparse, &y, Some(&array![1., f64::NAN, 1.]))
                     .is_err()
             );
             assert_eq!(to_vec(&loaded)?, saved);
             for fit in [&mut reference, &mut loaded] {
                 match step % 3 {
-                    0 => fit.partial_fit(&sparse, &y, Some(&array![1., 0.25, 2.]))?,
+                    0 => fit.partial_fit(&sparse, &y, Some(&array![1., -0.25, 2.]))?,
                     1 => fit.partial_fit_one(rows.row(2), *classes.last().unwrap())?,
                     _ => fit.partial_fit(&rows, &y, None)?,
                 }

@@ -34,6 +34,7 @@ def test_reloaded_text_projection_keeps_training_coordinates_in_a_new_process():
     # A new fit may flip a singular vector. Reloading must not.
     assert_allclose(test @ test.T, expected @ expected.T, atol=1e-12)
     assert_array_equal(test[2:], np.zeros((2, 2)))
+    assert_array_equal(pipeline.get_feature_names_out(), reference.get_feature_names_out())
 
     def project(model, query):
         words = model.named_steps["vector"]

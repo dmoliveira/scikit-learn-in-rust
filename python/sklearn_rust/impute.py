@@ -2,49 +2,123 @@
 from collections import namedtuple
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import _array, _integer, _seed, _Transformer
 from .linear_model import LinearRegression
+from .preprocessing import _names
 
 
-class MissingIndicator(_Transformer):
+class _ImputationNames(_Transformer):
+    _removes_nan = True
+
+    def _input(self, X, width=None):
+        if hasattr(X, "tocsr"):
+            raise ValueError(f"{type(self).__name__} requires dense input; sparse matrices are unsupported")
+        return _array(self._checked_matrix(X, width))
+
+    def transform(self, X: ArrayLike) -> NDArray[np.float64]:
+        return self._fitted().transform(self._input(X, self.n_features_in_))
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Name retained values followed by missingness flags in fitted column order."""
+        values, flags = self._fitted().output_columns()
+        # A dropped column can still contribute an indicator. Both index the original input.
+        if input_features is None:
+            output = [f"x{i}" for i in values]
+            output.extend(f"missingindicator_x{i}" for i in flags)
+        else:
+            names = _names(self, input_features)
+            output = names[values].tolist()
+            output.extend(f"missingindicator_{name}" for name in names[flags])
+        return np.asarray(output, dtype=object)
+
+
+class MissingIndicator(_ImputationNames):
     """Boolean flags for all columns or just those missing values at fit time."""
     _allow_nan = True
+    _precomputed = False
     _params = ("features", "error_on_new")
 
     def __init__(self, *, features="missing-only", error_on_new=True):
         self.features = features
         self.error_on_new = error_on_new
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        # Both the native and the precomputed paths emit Boolean flags.
+        tags.transformer_tags.preserves_dtype = []
+        return tags
+
     def fit(self, X, y=None):
         if self.features not in ("all", "missing-only"):
             raise ValueError("features must be 'all' or 'missing-only'")
-        x = _array(X)
+        x = self._input(X)
         model = _native.Indicator(x, self.features == "all", self.error_on_new)
+        return self._finish(model, x)
+
+    def _finish(self, model, x, *, precomputed=False):
         self.features_ = np.asarray(model.features(), dtype=np.intp)
+        self._precomputed = precomputed
         return self._store(model, x)
 
+    def transform(self, X):
+        """Select flags from a Boolean mask when fitted as an imputer's indicator_."""
+        if not self._precomputed:
+            return super().transform(X)
+        if not isinstance(X, np.ndarray) or X.dtype != np.bool_:
+            raise ValueError("Expected a Boolean missing-value mask")
+        if X.ndim != 2 or X.shape[1] != self.n_features_in_:
+            raise ValueError("Expected one mask column per input feature")
+        return X[:, self.features_]
 
-class SimpleImputer(_Transformer):
-    """Fill numeric NaNs with training means or medians."""
+
+class _Imputer(_ImputationNames):
     _allow_nan = True
-    _params = ("strategy", "keep_empty_features")
 
-    def __init__(self, *, strategy="mean", keep_empty_features=False):
+    def __setstate__(self, state):
+        # Older SimpleImputer snapshots have no flag settings. Attached
+        # indicators on older KNN and iterative fits lack the mask marker.
+        self.__dict__.update(state)
+        if "add_indicator" not in state:
+            self.add_indicator = False
+            if "_model" in state:
+                self.indicator_ = None
+        indicator = state.get("indicator_")
+        if indicator is not None and "_precomputed" not in vars(indicator):
+            indicator._precomputed = True
+
+    def _store(self, model, x):
+        flags = model.indicator()
+        self.indicator_ = None if flags is None else MissingIndicator(error_on_new=False)._finish(
+            flags, x, precomputed=True
+        )
+        return super()._store(model, x)
+
+
+class SimpleImputer(_Imputer):
+    """Fill numeric NaNs with training means or medians.
+
+    With ``add_indicator=True``, append a flag for each feature that was
+    missing in at least one training row, even if the value column was dropped.
+    """
+    _params = ("strategy", "add_indicator", "keep_empty_features")
+
+    def __init__(self, *, strategy="mean", add_indicator=False, keep_empty_features=False):
         self.strategy = strategy
+        self.add_indicator = add_indicator
         self.keep_empty_features = keep_empty_features
 
     def fit(self, X, y=None):
-        x = _array(X)
-        model = _native.Impute(x, self.strategy, self.keep_empty_features)
+        x = self._input(X)
+        model = _native.Impute(x, self.strategy, self.keep_empty_features, self.add_indicator)
         self.statistics_ = np.asarray(model.statistics())
         return self._store(model, x)
 
 
-class KNNImputer(_Transformer):
+class KNNImputer(_Imputer):
     """Impute each feature from neighbors with a known value for that feature."""
-    _allow_nan = True
     _params = ("n_neighbors", "weights", "keep_empty_features", "add_indicator")
 
     def __init__(self, *, n_neighbors=5, weights="uniform", keep_empty_features=False,
@@ -55,19 +129,17 @@ class KNNImputer(_Transformer):
         self.add_indicator = add_indicator
 
     def fit(self, X, y=None):
-        x = _array(X)
+        x = self._input(X)
         k = _integer(self.n_neighbors, "n_neighbors", 1)
         model = _native.NeighborFill(x, k, self.weights, self.keep_empty_features, self.add_indicator)
-        self.indicator_ = MissingIndicator(error_on_new=False).fit(x) if self.add_indicator else None
         return self._store(model, x)
 
 
 _Step = namedtuple("_Step", "feat_idx neighbor_feat_idx estimator")
 
 
-class IterativeImputer(_Transformer):
+class IterativeImputer(_Imputer):
     """Chained Bayesian ridge means with a reproducible order and predictor sampling."""
-    _allow_nan = True
     _params = ("max_iter", "tol", "n_nearest_features", "initial_strategy", "imputation_order",
                "skip_complete", "min_value", "max_value", "random_state", "add_indicator",
                "keep_empty_features")
@@ -83,7 +155,7 @@ class IterativeImputer(_Transformer):
         self.add_indicator, self.keep_empty_features = add_indicator, keep_empty_features
 
     def fit_transform(self, X, y=None):
-        x = _array(X)
+        x = self._input(X)
         k = self.n_nearest_features
         if k is not None:
             k = _integer(k, "n_nearest_features", 1)
@@ -95,7 +167,6 @@ class IterativeImputer(_Transformer):
         self.n_iter_, self.converged_, count, stats = model.diagnostics()
         self.n_features_with_missing_ = count // max(self.n_iter_, 1)
         self.initial_statistics_ = np.asarray(stats)
-        self.indicator_ = MissingIndicator(error_on_new=False).fit(x) if self.add_indicator else None
         self._store(model, x)
         return z
 

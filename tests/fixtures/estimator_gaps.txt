@@ -12,7 +12,7 @@ cluster.OPTICS algorithm leaf_size memory metric_params n_jobs
 cluster.SpectralBiclustering n_svd_vecs svd_method
 cluster.SpectralClustering eigen_solver eigen_tol kernel_params n_jobs verbose
 cluster.SpectralCoclustering n_svd_vecs svd_method
-compose.ColumnTransformer n_jobs transformer_weights verbose verbose_feature_names_out get_feature_names_out()
+compose.ColumnTransformer n_jobs transformer_weights verbose
 compose.TransformedTargetRegressor check_inverse
 covariance.GraphicalLasso eps verbose
 covariance.GraphicalLassoCV eps n_jobs verbose
@@ -29,8 +29,6 @@ decomposition.PCA copy iterated_power n_oversamples power_iteration_normalizer s
 decomposition.SparseCoder n_jobs
 decomposition.SparsePCA n_jobs verbose
 decomposition.TruncatedSVD algorithm n_oversamples power_iteration_normalizer tol
-dummy.DummyClassifier constant random_state strategy
-dummy.DummyRegressor constant quantile
 ensemble.AdaBoostClassifier estimator
 ensemble.AdaBoostRegressor estimator
 ensemble.BaggingClassifier estimator n_jobs oob_score verbose warm_start
@@ -54,10 +52,10 @@ feature_selection.RFE importance_getter verbose
 feature_selection.RFECV importance_getter n_jobs scoring verbose
 feature_selection.SelectFromModel importance_getter norm_order prefit
 feature_selection.SequentialFeatureSelector n_jobs scoring tol
-impute.IterativeImputer estimator fill_value missing_values sample_posterior verbose get_feature_names_out()
-impute.KNNImputer copy metric missing_values get_feature_names_out()
-impute.MissingIndicator missing_values sparse get_feature_names_out()
-impute.SimpleImputer add_indicator copy fill_value missing_values get_feature_names_out()
+impute.IterativeImputer estimator fill_value missing_values sample_posterior verbose
+impute.KNNImputer copy metric missing_values
+impute.MissingIndicator missing_values sparse
+impute.SimpleImputer copy fill_value missing_values
 kernel_approximation.Nystroem kernel_params n_jobs
 kernel_ridge.KernelRidge kernel_params
 linear_model.ARDRegression copy_X verbose
@@ -72,7 +70,7 @@ linear_model.LassoCV copy_X precompute random_state selection verbose
 linear_model.LassoLars copy_X eps jitter precompute random_state verbose
 linear_model.LassoLarsCV copy_X eps n_jobs precompute verbose
 linear_model.LassoLarsIC copy_X eps precompute verbose
-linear_model.LinearRegression copy_X n_jobs positive
+linear_model.LinearRegression copy_X n_jobs
 linear_model.LogisticRegression dual intercept_scaling l1_ratio random_state solver verbose warm_start
 linear_model.LogisticRegressionCV Cs dual intercept_scaling random_state solver use_legacy_attributes verbose
 linear_model.MultiTaskElasticNet copy_X random_state selection warm_start
@@ -114,7 +112,6 @@ multioutput.RegressorChain cv estimator verbose
 naive_bayes.BernoulliNB class_prior force_alpha
 naive_bayes.CategoricalNB class_prior force_alpha
 naive_bayes.ComplementNB class_prior fit_prior force_alpha
-naive_bayes.GaussianNB priors var_smoothing
 naive_bayes.MultinomialNB class_prior force_alpha
 neighbors.KNeighborsClassifier algorithm leaf_size metric metric_params n_jobs p
 neighbors.KNeighborsRegressor algorithm leaf_size metric metric_params n_jobs p
@@ -130,27 +127,25 @@ neighbors.RadiusNeighborsTransformer algorithm leaf_size metric metric_params n_
 neural_network.BernoulliRBM verbose
 neural_network.MLPClassifier max_fun
 neural_network.MLPRegressor loss max_fun
-pipeline.FeatureUnion n_jobs verbose verbose_feature_names_out get_feature_names_out()
-pipeline.Pipeline memory transform_input verbose get_feature_names_out()
+pipeline.FeatureUnion n_jobs verbose
+pipeline.Pipeline memory transform_input verbose
 preprocessing.Binarizer copy
-preprocessing.FunctionTransformer accept_sparse check_inverse feature_names_out inv_kw_args kw_args
 preprocessing.MaxAbsScaler clip copy
 preprocessing.MinMaxScaler clip copy feature_range
 preprocessing.MultiLabelBinarizer classes
 preprocessing.Normalizer copy
-preprocessing.OneHotEncoder categories dtype feature_name_combiner max_categories min_frequency get_feature_names_out()
+preprocessing.OneHotEncoder categories max_categories min_frequency
 preprocessing.OrdinalEncoder categories max_categories min_frequency
 preprocessing.RobustScaler copy quantile_range unit_variance with_centering with_scaling
-preprocessing.StandardScaler copy with_mean with_std
 semi_supervised.LabelPropagation n_jobs
 semi_supervised.LabelSpreading n_jobs
 semi_supervised.SelfTrainingClassifier verbose
-svm.LinearSVC class_weight dual multi_class random_state verbose
+svm.LinearSVC random_state verbose
 svm.LinearSVR dual random_state verbose
-svm.NuSVC break_ties cache_size class_weight decision_function_shape random_state shrinking verbose
+svm.NuSVC cache_size random_state shrinking verbose
 svm.NuSVR cache_size shrinking verbose
 svm.OneClassSVM cache_size verbose
-svm.SVC cache_size class_weight random_state verbose
+svm.SVC cache_size random_state verbose
 svm.SVR cache_size verbose
 tree.DecisionTreeClassifier categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
 tree.DecisionTreeRegressor categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst

@@ -1,4 +1,29 @@
 {
+  "operation_reports": [
+    "docs/reliability/runs/operations-d4599b3.json",
+    "docs/reliability/runs/operations-ab7a597.json",
+    "docs/reliability/runs/operations-dc69065.json",
+    "docs/reliability/runs/operations-ab9c0a3.json",
+    "docs/reliability/runs/operations-d5a4ec1.json",
+    "docs/reliability/runs/operations-69aa35b.json",
+    "docs/reliability/runs/operations-e91f7e1.json",
+    "docs/reliability/runs/operations-f9bf942.json"
+  ],
+  "forest_replay": {
+    "revision": "17c5f355b98d85678710a723c7c01be61be653fc",
+    "report": "docs/profiles/forest-votes.json",
+    "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3",
+    "compare_with": [
+      "d4599b3db829132a697833c20eff1318a5bdd713",
+      "ab7a597c6d4076a5ef7693f9497e3b550036cbb2",
+      "dc690657623c59dff0b0d4eb027859b69b3f4697",
+      "ab9c0a3ac2d02b77472eb2f8c7d42f262de38682",
+      "d5a4ec1ab57f975635ae519a71b9c8d58b39be4a",
+      "69aa35bc795b72db9ed54843d2be8f37c4cf933f",
+      "e91f7e1fec83c6ac0247df476a764fdf5f07e6fa",
+      "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e"
+    ]
+  },
   "estimators": [
     {
       "checks": [
@@ -2186,7 +2211,7 @@
     {
       "module": "ensemble",
       "name": "RandomForestClassifier",
-      "tests": ["tests/forest.rs"],
+      "tests": ["tests/forest.rs", "benchmarks/tests/forest_reference/classification.rs"],
       "theorems": [
         {
           "name": "gini_gain_nonneg",
@@ -5608,18 +5633,6 @@
     },
     {
       "module": "linear_model",
-      "name": "RidgeClassifier",
-      "tests": ["tests/ridge.rs"],
-      "theorems": [
-        {
-          "name": "first_best",
-          "path": "proofs/Selection.lean",
-          "scope": "For finite multiclass scores the strict scan selects the first maximum in class order."
-        }
-      ]
-    },
-    {
-      "module": "linear_model",
       "name": "RidgeClassifierCV",
       "source": ["src/linear_model/ridge/cv.rs", "python/sklearn_rust/linear_model.py"],
       "tests": ["tests/ridge.rs", "tests/test_native_cv.py", "tests/validation_plans.rs"],
@@ -5678,6 +5691,35 @@
           "name": "partition_scan",
           "path": "proofs/Selection.lean",
           "scope": "The shared explicit-fold scan enforces in-range and jointly unique row indices and clears its marks after a valid split."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "RidgeClassifier",
+      "tests": [
+        "tests/ridge.rs",
+        "benchmarks/tests/multi_reference.rs",
+        "benchmarks/tests/ridge_classifier_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "For finite multiclass scores the strict scan selects the first maximum in class order."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference multi_reference",
+          "date": "2026-12-16",
+          "options": "Composition only: VarianceThreshold → RidgeClassifier inside MultiOutputClassifier. Checks class spaces and 12,291 labels, not standalone margins.",
+          "scope": "pipeline",
+          "report": "docs/reliability/runs/classifier-pipeline-2026-12-16.txt",
+          "samples": 32768,
+          "status": "passed",
+          "test": "classifier_pipeline_preserves_per_output_labels",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ]
     },
@@ -9437,7 +9479,7 @@
       "name": "OneClassSVM",
       "source": [
         "src/svm/kernel.rs",
-        "src/svm/smo/sigmoid.rs",
+        "src/svm/smo/reference.rs",
         "bindings/src/svm.rs",
         "python/sklearn_rust/svm.py"
       ],

@@ -40,8 +40,37 @@ class _Latent(_Components):
         return self._store(model, x)
 
 
+def _ica_contrast(fun, args, algorithm):
+    def evaluate(projected):
+        # Rust always passes directions by samples. scikit-learn gives a
+        # deflation callable one direction as a vector, even for the first step.
+        deflate = algorithm == "deflation"
+        x = projected[0] if deflate else projected
+        values, derivative = fun(x, **args)
+        values = np.asarray(values, dtype=np.float64)
+        derivative = np.asarray(derivative, dtype=np.float64)
+        if values.shape != x.shape:
+            raise ValueError("Expected ICA contrast values with the same shape as the input")
+        if deflate:
+            # Accept either the mean or the per-sample derivatives that
+            # the reference deflation update averages itself.
+            if derivative.shape not in ((), (1,), x.shape):
+                raise ValueError("Expected a mean ICA contrast derivative or one per sample")
+            return values[None, :], np.array([derivative.mean()])
+        if derivative.ndim != 1:
+            raise ValueError("Expected one mean ICA contrast derivative per component")
+        return values, derivative
+
+    return evaluate
+
+
 class FastICA(_Latent):
-    """Separate independent sources by symmetric or deflationary fixed-point updates."""
+    """Separate independent sources by symmetric or deflationary fixed-point updates.
+
+    A callable ``fun(x, **fun_args)`` returns the contrast values and the
+    derivative averaged over the last axis. ``x`` holds one row per component
+    in parallel mode and a single vector in deflation mode.
+    """
     _params = ("n_components", "algorithm", "whiten", "fun", "fun_args", "max_iter",
                "tol", "w_init", "whiten_solver", "random_state")
 
@@ -61,13 +90,12 @@ class FastICA(_Latent):
         elif self.whiten not in ("unit-variance", "arbitrary-variance"):
             raise ValueError("Expected whiten='unit-variance', 'arbitrary-variance' or False")
         args = {} if self.fun_args is None else self.fun_args
-        if not isinstance(args, dict) or set(args) - {"alpha"} or not 1 <= args.get("alpha", 1.) <= 2:
+        if not isinstance(args, dict) or not 1 <= args.get("alpha", 1.) <= 2:
             raise ValueError("Expected fun_args with alpha in [1, 2]")
-        if self.fun not in ("logcosh", "exp", "cube"):
-            raise ValueError("Expected logcosh, exp or cube")
+        fun = _ica_contrast(self.fun, args, self.algorithm) if callable(self.fun) else self.fun
         init = None if self.w_init is None else _array(self.w_init)
         settings = (k, _integer(self.max_iter, "max_iter", 1), self.tol, _seed(self.random_state))
-        opts = (self.algorithm, self.whiten or None, self.fun, args.get("alpha", 1.), self.whiten_solver)
+        opts = (self.algorithm, self.whiten or None, fun, args.get("alpha", 1.), self.whiten_solver)
         return self._finish(_native.Latent.ica(x, settings, opts, init), x)
 
 

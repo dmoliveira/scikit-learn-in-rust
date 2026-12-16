@@ -63,6 +63,21 @@ def test_sparse_linear_prediction_after_dense_fit(regression):
         assert_allclose(estimator.predict(sparse.csr_matrix(test)), estimator.predict(test), atol=1e-11)
 
 
+@pytest.mark.parametrize("classifier", [rust.LogisticRegression, rust.RidgeClassifier])
+def test_linear_class_columns_survive_mixed_integer_ranges(classifier):
+    # A float64 conversion of this Python sequence would collapse the last two classes.
+    x = [[-2., 0.], [-1., 0.], [0., 1.], [0., 2.], [1., 0.], [2., 0.]]
+    y = [0, 0, 2**63, 2**63, 2**63 + 1, 2**63 + 1]
+    model = classifier().fit(x, y)
+    assert model.classes_.tolist() == y[::2]
+    assert model.predict(x).tolist() == y
+    assert model.score(x, y) == 1.
+    # Joining signed predictions to unsigned answers must not round either.
+    labels = np.array([2**53, 2**53, 2**53 + 1, 2**53 + 1])
+    model.fit(x[:4], labels)
+    assert model.score(x[:4], labels[::-1].astype(np.uint64)) == 0.
+
+
 @pytest.mark.parametrize("balanced,intercept", [(True, True), (False, True), (False, False)])
 def test_logistic_weighted_binary(balanced, intercept):
     rng = np.random.default_rng(9)

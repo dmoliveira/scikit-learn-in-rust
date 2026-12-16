@@ -4,12 +4,16 @@ use ferrolearn_linear::{
     FittedLinearSVC, FittedLinearSVR, FittedNuSVC, FittedNuSVR, FittedOneClassSVM, FittedSVC,
     FittedSVR, LinearKernel, LinearSVC, LinearSVCLoss, LinearSVR, LinearSVRLoss, NuSVC, NuSVR,
     OneClassSVM, PolynomialKernel, RbfKernel, SVC, SVR, SigmoidKernel,
-    linear_svc::{DecisionScores, LinearSVCPenalty},
-    svm::{Gamma, SvmDecisionShape, SvmScores},
+    linear_svc::{
+        ClassWeight as LinearWeight, DecisionScores, DualMode, LinearSVCPenalty, MultiClass,
+    },
+    svm::{ClassWeight, Gamma, SvmDecisionShape, SvmScores},
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{Array2, Axis, svm as native};
+
+mod weighted;
 
 fn ferro<E: std::fmt::Display>(e: E) -> PyErr {
     PyValueError::new_err(e.to_string())
@@ -24,6 +28,22 @@ fn gamma(g: Option<f64>, mode: &str) -> PyResult<Gamma<f64>> {
             _ => Err(invalid("expected 'scale', 'auto', or float gamma")),
         },
     }
+}
+
+fn decision_shape(shape: &str) -> PyResult<SvmDecisionShape> {
+    match shape {
+        "ovr" => Ok(SvmDecisionShape::Ovr),
+        "ovo" => Ok(SvmDecisionShape::Ovo),
+        _ => Err(invalid("expected 'ovr' or 'ovo'")),
+    }
+}
+
+fn penalties(c: f64, weights: Y<'_>) -> PyResult<Vec<(usize, f64)>> {
+    let weights = weights.as_array();
+    if weights.iter().any(|&w| !(w * c).is_finite() || w * c <= 0.) {
+        return Err(invalid("expected finite positive C * class_weight"));
+    }
+    Ok(weights.iter().copied().enumerate().collect())
 }
 
 fn scores_to_py<'py>(py: Python<'py>, s: SvmScores<f64>) -> PyResult<Bound<'py, PyAny>> {
@@ -56,6 +76,74 @@ macro_rules! svc_dispatch {
 
 #[pymethods]
 impl FerroSvc {
+    #[staticmethod]
+    fn weighted<'py>(
+        py: Python<'py>,
+        x: X<'_>,
+        y: Classes<'_>,
+        weights: Y<'_>,
+        kernel: (&str, usize, Option<f64>, &str, f64),
+        settings: (f64, f64, usize, bool, &str, bool),
+        squared_norms: Option<Y<'_>>,
+    ) -> PyResult<weighted::Fit<'py>> {
+        let (name, degree, value, mode, offset) = kernel;
+        let (c, tol, limit, shrinking, shape, ties) = settings;
+        let g = gamma(value, mode)?;
+        let shape = decision_shape(shape)?;
+        let x = x.as_array().to_owned();
+        let y = y.as_array().to_owned();
+        let weights = weights.as_array().to_vec();
+        let mut diagonal = squared_norms.map(|a| a.as_array().to_owned());
+        let model = py.detach(|| {
+            let mut solver = native::SVC::new(c);
+            solver.options.tol = tol;
+            if limit > 0 {
+                solver.options.max_iter = limit;
+            }
+            solver.class_weight = native::ClassWeight::Values(weights);
+            let gamma = || match g {
+                Gamma::Scale => native::KernelOptions::scaled_gamma(&x),
+                Gamma::Auto => Ok(1. / x.ncols() as f64),
+                Gamma::Value(value) => Ok(value),
+            };
+            let kernel = match name {
+                "linear" => native::Kernel::Linear,
+                "rbf" => native::Kernel::Rbf(gamma()?),
+                "sigmoid" => native::Kernel::Sigmoid {
+                    gamma: gamma()?,
+                    coef0: offset,
+                },
+                "poly" => native::Kernel::Polynomial {
+                    gamma: gamma()?,
+                    degree: degree.try_into().map_err(|_| "invalid degree")?,
+                    coef0: offset,
+                },
+                _ => return Err("unknown weighted kernel"),
+            };
+            if let Some(d) = &mut diagonal {
+                match kernel {
+                    native::Kernel::Linear => {}
+                    native::Kernel::Polynomial {
+                        gamma,
+                        degree,
+                        coef0,
+                    } => d.mapv_inplace(|v| (gamma * v + coef0).powi(degree as i32)),
+                    native::Kernel::Sigmoid { gamma, coef0 } => {
+                        d.mapv_inplace(|v| (gamma * v + coef0).tanh())
+                    }
+                    _ => return Err("unexpected norms for kernel"),
+                }
+            }
+            solver.with_kernel(kernel).fit_with_reference_updates(
+                &x,
+                &y,
+                shrinking,
+                diagonal.as_ref(),
+            )
+        });
+        weighted::parameters(py, model.map_err(invalid)?, &y, shape, ties)
+    }
+
     #[new]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -74,12 +162,13 @@ impl FerroSvc {
         max_iter: usize,
         decision_function_shape: &str,
         break_ties: bool,
+        weights: Option<Y<'_>>,
     ) -> PyResult<Self> {
         let g = gamma(gamma_val, gamma_mode)?;
-        let shape = match decision_function_shape {
-            "ovr" => SvmDecisionShape::Ovr,
-            "ovo" => SvmDecisionShape::Ovo,
-            _ => return Err(invalid("expected 'ovr' or 'ovo'")),
+        let shape = decision_shape(decision_function_shape)?;
+        let weight = match weights {
+            Some(w) => ClassWeight::Explicit(penalties(c, w)?),
+            None => ClassWeight::None,
         };
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
@@ -88,6 +177,7 @@ impl FerroSvc {
                 .detach(|| {
                     SVC::new(LinearKernel)
                         .with_c(c)
+                        .with_class_weight(weight)
                         .with_shrinking(shrinking)
                         .with_probability(probability)
                         .with_tol(tol)
@@ -101,6 +191,7 @@ impl FerroSvc {
                 .detach(|| {
                     SVC::new(RbfKernel { gamma: g })
                         .with_c(c)
+                        .with_class_weight(weight)
                         .with_shrinking(shrinking)
                         .with_probability(probability)
                         .with_tol(tol)
@@ -118,6 +209,7 @@ impl FerroSvc {
                         coef0,
                     })
                     .with_c(c)
+                    .with_class_weight(weight)
                     .with_shrinking(shrinking)
                     .with_probability(probability)
                     .with_tol(tol)
@@ -131,6 +223,7 @@ impl FerroSvc {
                 .detach(|| {
                     SVC::new(SigmoidKernel { gamma: g, coef0 })
                         .with_c(c)
+                        .with_class_weight(weight)
                         .with_shrinking(shrinking)
                         .with_probability(probability)
                         .with_tol(tol)
@@ -314,6 +407,9 @@ impl FerroLinearSvc {
         intercept_scaling: f64,
         tol: f64,
         max_iter: usize,
+        weights: Option<Y<'_>>,
+        dual: Option<bool>,
+        multi_class: &str,
     ) -> PyResult<Self> {
         let loss = match loss {
             "hinge" => LinearSVCLoss::Hinge,
@@ -325,6 +421,20 @@ impl FerroLinearSvc {
             "l2" => LinearSVCPenalty::L2,
             _ => return Err(invalid("expected 'l1' or 'l2'")),
         };
+        let weight = match weights {
+            Some(w) => LinearWeight::Explicit(penalties(c, w)?),
+            None => LinearWeight::None,
+        };
+        let dual = match dual {
+            Some(true) => DualMode::True,
+            Some(false) => DualMode::False,
+            None => DualMode::Auto,
+        };
+        let multi_class = match multi_class {
+            "ovr" => MultiClass::Ovr,
+            "crammer_singer" => MultiClass::CrammerSinger,
+            _ => return Err(invalid("expected multi_class='ovr' or 'crammer_singer'")),
+        };
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         py.detach(|| {
@@ -332,6 +442,9 @@ impl FerroLinearSvc {
                 .with_c(c)
                 .with_loss(loss)
                 .with_penalty(penalty)
+                .with_class_weight(weight)
+                .with_dual(dual)
+                .with_multi_class(multi_class)
                 .with_fit_intercept(fit_intercept)
                 .with_intercept_scaling(intercept_scaling)
                 .with_tol(tol)
@@ -372,6 +485,10 @@ impl FerroLinearSvc {
 
     fn intercept<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
         self.0.intercepts().to_vec().into_pyarray(py)
+    }
+
+    fn n_iter(&self) -> usize {
+        self.0.n_iter()
     }
 }
 
@@ -460,8 +577,11 @@ impl FerroNuSvc {
         probability: bool,
         tol: f64,
         max_iter: usize,
+        decision_function_shape: &str,
+        break_ties: bool,
     ) -> PyResult<Self> {
         let g = gamma(gamma_val, gamma_mode)?;
+        let shape = decision_shape(decision_function_shape)?;
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let kind = match kernel {
@@ -469,6 +589,8 @@ impl FerroNuSvc {
                 .detach(|| {
                     NuSVC::new(LinearKernel)
                         .with_nu(nu)
+                        .with_decision_function_shape(shape)
+                        .with_break_ties(break_ties)
                         .with_probability(probability)
                         .with_tol(tol)
                         .with_max_iter(max_iter)
@@ -479,6 +601,8 @@ impl FerroNuSvc {
                 .detach(|| {
                     NuSVC::new(RbfKernel { gamma: g })
                         .with_nu(nu)
+                        .with_decision_function_shape(shape)
+                        .with_break_ties(break_ties)
                         .with_probability(probability)
                         .with_tol(tol)
                         .with_max_iter(max_iter)
@@ -493,6 +617,8 @@ impl FerroNuSvc {
                         coef0,
                     })
                     .with_nu(nu)
+                    .with_decision_function_shape(shape)
+                    .with_break_ties(break_ties)
                     .with_probability(probability)
                     .with_tol(tol)
                     .with_max_iter(max_iter)
@@ -503,6 +629,8 @@ impl FerroNuSvc {
                 .detach(|| {
                     NuSVC::new(SigmoidKernel { gamma: g, coef0 })
                         .with_nu(nu)
+                        .with_decision_function_shape(shape)
+                        .with_break_ties(break_ties)
                         .with_probability(probability)
                         .with_tol(tol)
                         .with_max_iter(max_iter)

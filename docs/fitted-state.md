@@ -47,9 +47,21 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 
 - `Ridge`, `StandardScaler` and `GaussianNB` can resume a stream. Class
   labels declared before their first observation survive the restart.
+  Python `GaussianNB` keeps class weights, means, smoothed variances
+  and any fixed priors. Changing `var_smoothing` before `partial_fit`
+  affects the incoming batch, including after a reload.
+- Python `StandardScaler` stores separate counts for [missing and sparse
+  inputs](scaling.md#is-an-empty-sparse-cell-a-missing-reading). A finite
+  dense fit still writes its original v1 single-count record. It can receive
+  a missing or sparse batch after loading, without replaying earlier rows.
+- The [dummy estimators](../tests/test_dummy.py) keep fitted class priors
+  or constants as arrays. A saved `RandomState` continues from its next
+  draw; an integer seed restarts the sequence at each prediction call.
 - `MinMaxScaler` and `MaxAbsScaler` can resume too. `RobustScaler`,
   `VarianceThreshold`, `SimpleImputer`, `MissingIndicator`, `KNNImputer`
   and `IterativeImputer` keep their fitted transforms.
+- `QuantileTransformer` and `PowerTransformer` keep the [fitted mapping](#which-rank-does-a-tie-get)
+  in both directions, even after a change to the constructor settings.
 - `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
   class order. `OrdinalEncoder` remembers which columns saw a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
@@ -77,6 +89,11 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and `FactorAnalysis` keep their
   transforms and inverses. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).
+- `KernelPCA`, `Nystroem` and `SparsePCA` keep their
+  [fitted coordinates and names](#how-many-coordinates-should-a-worker-return).
+- `RBFSampler`, `SkewedChi2Sampler` and `PolynomialCountSketch` keep
+  their sampled columns. `KernelCenterer` keeps the
+  [training center](#where-is-zero-for-a-new-query).
 - `EmpiricalCovariance`, `ShrunkCovariance`, `LedoitWolf` and `OAS`
   can [resume a stream](#what-can-a-covariance-matrix-hide). `MinCovDet`,
   `EllipticEnvelope`, `GraphicalLasso` and `GraphicalLassoCV` retain
@@ -281,6 +298,74 @@ left and every missing reading goes right.
   and five unbagged regression trees. At two chronological cutoffs, it
   checks the leaf IDs on later readings against scikit-learn.
 
+## How many coordinates should a worker return?
+
+A centered linear kernel on these five rows has rank two. Asking for
+three axes keeps an all-zero third coordinate unless `remove_zero_eig`
+is set. Changing the request after fitting affects the **next fit**.
+
+```python
+import pickle
+from sklearn_rust import KernelPCA
+
+x = [[1., 2.], [2., 5.], [3., 1.], [7., 4.], [9., 1.]]
+model = KernelPCA(3, remove_zero_eig=True).fit(x)
+model.set_params(n_components=1)
+saved = pickle.loads(pickle.dumps(model))
+print(saved.get_feature_names_out())       # ['kernelpca0' 'kernelpca1']
+print(saved.transform([[4., 5.]]).shape)  # (1, 2)
+```
+
+`Nystroem(n_components=8)` on the same rows uses five landmarks. The
+worker gets those rows, their original indices and the normalization
+matrix in fitted order. It never draws another sample. `SparsePCA`
+uses the saved ridge encoder to score new rows and the loadings to
+reconstruct them. `KernelPCA` only has an inverse if it learned one;
+that reconstruction is approximate.
+
+The [restart checks](../tests/test_decomposition_state.py) require exact
+coordinates on the same build. For independent fits, the small kernel
+examples allow `1e-10` absolute error for rounding and sparse PCA allows
+`3e-6` for differences in the iterative dictionary solver. Equal nonzero
+eigenvalues can give different bases for the same subspace on a fresh fit.
+On a larger holdout, `cargo xtask reference projection_restart_reference`
+checks all 97 sampled row IDs and projects 521 new rows. The centered RBF
+case checks the learned inverse too.
+
+## Where is zero for a new query?
+
+Train on `1` and `3`. Their mean is `2`. A query at `4` is two units
+above that center, even if it arrives alone. Its centered dot products
+with the training points are `2 × (−1)` and `2 × 1`.
+
+```python
+import pickle
+from sklearn_rust import KernelCenterer
+
+model = KernelCenterer().fit([[1., 3.], [3., 9.]])
+worker = pickle.loads(pickle.dumps(model))
+print(worker.transform([[4., 12.]]))  # [[-2.  2.]]
+```
+
+The worker receives the two training column means `[2, 6]`. Subtract
+them from `[4, 12]`, then subtract the query row mean `8` and add the
+training grand mean `4`. The [Lean proof](../proofs/Baselines.lean)
+`centered_cross_kernel` shows why this gives the centered dot product
+for each coordinate, without storing the training rows.
+
+For random features, the worker needs the sampled weights and offsets
+or the sketch's bucket and sign for each coordinate. A zero in a sparse
+row still contributes `log(skewedness)` to a skewed chi-square map.
+The [worker test](../tests/test_kernel_map_state.py) includes a completely
+empty row and checks that changing the seed affects only the next fit.
+
+Run `cargo xtask reference kernel_restart_reference` for a larger check.
+Three maps project 521 sparse queries into 97 columns each. The centerer
+returns one column for each of the 257 training points. The
+[comparison](../benchmarks/tests/kernel_restart_reference.rs) requires
+identical output after reloading and checks all 285,508 entries against
+independent dense scikit-learn transforms within `1e-10`.
+
 ## Can identical dictionaries learn differently?
 
 Give two `MiniBatchNMF` models the same starting dictionary `[1, 1]`.
@@ -376,11 +461,64 @@ modes. `sort_results` orders radius **distances**; connectivity rows
 keep training-column order. With exact ties, the reference can return
 different IDs depending on its search method.
 
-This choice applies to dense `NearestNeighbors`. Extending it to
+This choice applies to dense and sparse `NearestNeighbors`. Extending it to
 k and radius classifiers, regressors and graph transformers needs
 checks of votes, weighting and graph columns. LOF and DBSCAN also need
 density and cluster checks. Backend selection, leaf size and job counts
 are separate controls.
+
+## What is the nearest document to an unseen word?
+
+Train on two documents and an empty string. The word *green* is outside
+the saved vocabulary. How many entries does its feature row have? How
+many edges does a graph with radius zero store?
+
+```python
+import pickle
+from sklearn_rust import CountVectorizer, NearestNeighbors
+
+words = CountVectorizer(sparse_output=True)
+x = words.fit_transform(["red red red", "red red blue blue", ""])
+search = NearestNeighbors(n_neighbors=3, p=1, radius=0.).fit(x)
+encoder, saved = pickle.loads(pickle.dumps((words, search)))
+q = encoder.transform(["green"])
+print(q.nnz, saved.kneighbors(q)[1].tolist())  # 0 [[2, 0, 1]]
+graph = saved.radius_neighbors_graph(q, mode="distance")
+print(graph.nnz, graph.indices.tolist(), graph.data.tolist())  # 1 [2] [0.0]
+```
+
+An absent feature means **zero occurrences**. The query and document 2
+both have no known words, so they are at distance zero. In the graph,
+that zero is a **stored edge**. Removing it would discard the closest
+document. Change `p` to 2 and rerun: rows 0 and 1 swap places.
+
+SciPy inputs are converted to CSR, summing duplicate coordinates.
+Values must be finite. In Rust, `NearestNeighbors::fit_sparse` and
+`fit_sparse_with_metric` return a `SparseIndex` that takes dense or CSR
+queries. A dense `Index` accepts CSR via `kneighbors_sparse` and
+`radius_neighbors_sparse`. A sparse operand selects an exact scan, even
+if a dense fit has a KD-tree. The v1 record stores the compressed rows,
+their shape, the metric and defaults. The [Rust checks](../tests/sparse_neighbors.rs)
+fit four rows wider than any dense allocation and reject damaged records.
+
+### Can shifting every point change a radius-zero graph?
+
+Query `(a, 0)` against `(a, 2)`, `(a, 1)` and `(a, 0)`. Only row 2
+coincides with the query. Change **only** the common coordinate:
+
+| `a` | Spacing above `a²` in `f64` | Rust IDs at radius 0 | scikit-learn 1.10.0 Euclidean brute-force IDs |
+|---:|---:|---|---|
+| 2²⁶ | 1 | 2 | 2 |
+| 2²⁷ | 4 | 2 | 1, 2 |
+| 2²⁸ | 16 | 2 | 0, 1, 2 |
+
+With squared norms and a dot product, `a² + 1` can round to `a²`
+before the common term cancels. At the next scale even `a² + 4` rounds
+away. Subtracting coordinates first keeps the gaps 2, 1 and 0 in this
+example. Manhattan distance also keeps all three gaps in both libraries.
+Run `python -m pytest -q tests/test_sparse_neighbors.py` with the
+[benchmark pins](../benchmarks/requirements.txt) to reproduce the dense
+and CSR cases and compare ordinary mixed inputs.
 
 ## Which neighbor is me?
 
@@ -463,6 +601,38 @@ occurred only in the first column, a pair of NaNs in a new row can
 encode as `[-2, -1]`: one learned missing value and one unknown.
 `cargo xtask reference ordinal_reference` checks the restored codes
 and sparse one-hot columns against scikit-learn on 4,097 held-out rows.
+
+## Which rank does a tie get?
+
+Fit nine landmarks to eight readings. Two adjacent landmarks equal `2`,
+at ranks `2/8` and `3/8`. The fitted transformer uses their midpoint,
+`0.3125`. A reading above the largest landmark gets rank `1`.
+
+Why the midpoint? Count in sixteenths. The extreme ranks are `4` and `6`.
+Picking `5` is at most one step from either end. Picking either end puts
+you two steps from the other. The [Lean proof](../proofs/Baselines.lean)
+`tied_rank_center` shows this for any interior tie interval.
+
+```python
+import pickle
+from sklearn_rust import QuantileTransformer
+
+rank = QuantileTransformer(n_quantiles=9).fit([[1.], [2.], [2.], [2.], [3.], [4.], [6.], [10.]])
+rank.set_params(n_quantiles=2)  # for the next fit
+saved = pickle.loads(pickle.dumps(rank))
+z = saved.transform([[2.], [20.]])
+print(z.ravel())                            # [0.3125 1.    ]
+print(saved.inverse_transform(z).ravel())   # [ 2. 10.]
+```
+
+The inverse recovers the upper landmark `10`, not the out-of-range
+reading `20`. The saved columns determine the rank grid. Sparse queries
+keep their implicit zeros. A fitted `PowerTransformer` instead saves
+one exponent per feature and, when standardized, its log origin, mean
+and scale. The [restart checks](../tests/test_marginals.py) include a
+worker that applies a power fitted on negatives to a positive reading.
+The [larger comparison](../benchmarks/tests/projection_restart_reference.rs)
+checks both directions on 17 columns with continuous and rounded readings.
 
 ## What does a scale of one mean?
 
@@ -563,9 +733,12 @@ missing reading gets a zero instead. In a JSON checkpoint, `null` means
 
 The choice of imputer also affects what travels with the model:
 
-- `SimpleImputer` needs one statistic per input column. `VarianceThreshold`
-  saves its training statistics and cutoff, keeping only values **strictly**
-  above that cutoff.
+- `SimpleImputer` saves one statistic per input column. With `add_indicator=True`
+  it also saves the original positions of columns with missing readings.
+  A dropped sensor still gets a flag. Older checkpoints without indicators
+  retain their original output width.
+- `VarianceThreshold` saves its training statistics and cutoff, keeping only
+  values **strictly** above that cutoff.
 - `KNNImputer` needs the training rows, in order, to choose donors for
   each missing value. The file grows with the number of training rows.
 - `IterativeImputer` saves the initial fills, bounds and fitted linear

@@ -1,16 +1,16 @@
 const $ = id => document.getElementById(id);
-const sitePath = path => {
+const sitePath = (path, revision = "main") => {
   if (path.startsWith("docs/reliability/")) {
     return path.slice("docs/reliability/".length).split("/").map(encodeURIComponent).join("/");
   }
   if (path.startsWith("docs/")) {
     return `../${path.slice("docs/".length).split("/").map(encodeURIComponent).join("/")}`;
   }
-  return `https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/${path.split("/").map(encodeURIComponent).join("/")}`;
+  return `https://github.com/dmoliveira/scikit-learn-in-rust/blob/${encodeURIComponent(revision)}/${path.split("/").map(encodeURIComponent).join("/")}`;
 };
-const link = (path, label) => {
+const link = (path, label, revision) => {
   const a = document.createElement("a");
-  a.href = sitePath(path);
+  a.href = sitePath(path, revision);
   if (a.host !== location.host) {
     a.rel = "noreferrer";
   }
@@ -25,7 +25,7 @@ const text = (tag, value, className) => {
 };
 const number = value => Number(value.toPrecision(6)).toString();
 
-function comparisonTable(title, columns, rows) {
+function comparisonTable(title, columns, rows, format = number) {
   const table = document.createElement("table");
   table.className = "quality";
   table.append(text("caption", title));
@@ -43,7 +43,7 @@ function comparisonTable(title, columns, rows) {
     const row = document.createElement("tr");
     const label = text("th", name);
     label.scope = "row";
-    row.append(label, ...values.map(value => text("td", value == null ? "Not reported" : number(value))));
+    row.append(label, ...values.map(value => text("td", value == null ? "Not reported" : format(value))));
     body.append(row);
   }
   table.append(body);
@@ -55,13 +55,307 @@ function comparisonTable(title, columns, rows) {
   return region;
 }
 
-function render(row, runs) {
+// Fetch the original report only on demand. Never substitute a newer run
+// for a stale index entry, even if it used the same fixture.
+const reports = new Map();
+async function verifiedReport(item) {
+  if (!reports.has(item.report)) {
+    reports.set(item.report, fetch(sitePath(item.report)).then(async response => {
+      if (!response.ok) throw Error(`Report unavailable (${response.status}).`);
+      const bytes = await response.arrayBuffer();
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,"0")).join("");
+      return {sha256, report: JSON.parse(new TextDecoder().decode(bytes))};
+    }));
+  }
+  const {sha256, report} = await reports.get(item.report);
+  if (sha256 !== item.report_sha256) throw Error("Report SHA-256 differs from the index.");
+  return report;
+}
+
+async function inspectVotes(panel, item, model) {
+  const replay = item.forest_replay;
+  const report = await verifiedReport(replay);
+  if (report.fixture_sha256 !== item.fixture_sha256 || report.sklearn !== item.reference_version)
+    throw Error("These trees belong to another fixture or reference.");
+  const params = new URLSearchParams(location.search);
+  const target = params.get("model") === model && params.get("revision") === item.revision &&
+    params.get("fixture") === item.fixture_sha256 && params.has("trace");
+  const comparisons = new Map([
+    ["own", ["Original draws", 0, 3]],
+    ["sklearn", ["Both use Python draws", 1, 3]],
+    ["rust", ["Both use Rust draws", 0, 2]]
+  ]);
+  const counts = document.createElement("select");
+  const query = document.createElement("select");
+  for (const [id, [title]] of comparisons) counts.add(new Option(title, id));
+  report.fixture.query.forEach((x, i) => query.add(new Option(`[${x.join(", ")}]`, String(i+1))));
+  if (target) {
+    counts.value = params.get("counts");
+    query.value = params.get("query");
+    if (params.get("trace") !== replay.revision || !counts.value || !query.value)
+      throw Error("The requested vote experiment is unavailable.");
+  }
+  const controls = text("div", "", "vote-controls");
+  for (const [label, input] of [["Query", query], ["Training row counts", counts]]) {
+    const field = text("label", label);
+    field.append(input);
+    controls.append(field);
+  }
+  const summary = text("p", "");
+  summary.setAttribute("role", "status");
+  const rows = text("div", "");
+  const share = text("a", "Link to these votes");
+  function update() {
+    const q = Number(query.value) - 1;
+    const [, a, b] = comparisons.get(counts.value);
+    const pairs = report.trees.map(({index, votes}) =>
+      [`Tree ${index}`, report.classes[votes[a][q]], report.classes[votes[b][q]]]);
+    const n = pairs.length;
+    const different = pairs.filter(([, x, y]) => x !== y).length;
+    const [rust, python] = [a, b].map(i => report.positive_votes[i][q]);
+    summary.textContent = `Class ${report.positive}: Rust ${rust}/${n}, Python ${python}/${n}. ` +
+      `Different votes: ${different} of ${n}. ` +
+      (rust === python && different ? "The differences cancel in the average." : "");
+    const table = comparisonTable("Predicted class in each pure leaf",
+      ["Tree ID", "Rust", "Python"], pairs);
+    table.querySelectorAll("tbody tr").forEach((tr, i) => {
+      if (pairs[i][1] !== pairs[i][2]) tr.className = "changed-vote";
+    });
+    rows.replaceChildren(table);
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256,
+      trace:replay.revision, counts:counts.value, query:query.value})}`;
+  }
+  counts.addEventListener("change", update);
+  query.addEventListener("change", update);
+  update();
+  const trace = document.createElement("details");
+  trace.open = target;
+  trace.append(text("summary", "Which trees voted differently?"),
+    text("p", `Separate replay at ${replay.revision}. Each leaf here predicts one class with ` +
+      "certainty. Keep each splitter’s seed and change only the bootstrap counts. " +
+      "Only the original draws reproduce the two fitted forests.", "detail"),
+    controls, summary, rows, share, " · ", link(replay.report, "Raw tree records"), " · ",
+    link("benchmarks/tests/forest_reference/classification.rs", "Replay code", replay.revision),
+    text("pre", "SKLEARN_FOREST_VOTES_REPORT=target/votes.json cargo xtask reference forest_reference"));
+  panel.replaceChildren(trace);
+}
+
+function outputTable(outputs, tolerance, format) {
+  const table = comparisonTable("Recorded outputs in operation order",
+    ["Output", "Rust", "Python", "Absolute gap"], outputs, format);
+  for (const [i, tr] of [...table.querySelectorAll("tbody tr")].entries()) {
+    if (outputs[i][3] > tolerance) tr.className = "outside";
+  }
+  return table;
+}
+
+function inspectWeights(model, item, fixture, outputs) {
+  const weights = fixture.last_row_weights;
+  const size = 3 + fixture.query.length * 4;
+  if (outputs.length !== size * weights.length || !weights.includes("0"))
+    throw Error("Unexpected weight path.");
+  const panel = text("div", "", "votes weights");
+  const controls = text("div", "", "vote-controls");
+  const weight = document.createElement("select"), query = document.createElement("select");
+  for (const w of weights) weight.add(new Option(w === "drop" ? "Drop row" : w, w));
+  fixture.query.forEach((x, i) => query.add(new Option(`${i+1}: [${x.join(", ")}]`, String(i+1))));
+  const params = new URLSearchParams(location.search);
+  const pinned = params.get("model") === model && params.get("revision") === item.revision &&
+    params.get("fixture") === item.fixture_sha256 && (params.has("weight") || params.has("query"));
+  weight.value = pinned ? params.get("weight") : "0";
+  query.value = pinned ? params.get("query") : "4";
+  if (!weight.value || !query.value) throw Error("The requested weight or query is unavailable.");
+  for (const [label, input] of [["Last row weight", weight], ["Query", query]]) {
+    const field = text("label", label);
+    field.append(input);
+    controls.append(field);
+  }
+  const status = text("p", "");
+  status.setAttribute("role", "status");
+  const scores = text("div", ""), values = document.createElement("details");
+  const raw = text("div", "");
+  values.append(text("summary", "All outputs for this fit"), raw);
+  const share = text("a", "Link to this weight and query");
+  function draw() {
+    const q = Number(query.value) - 1, base = weights.indexOf("0") * size;
+    const start = weight.selectedIndex * size, label = 3 + q;
+    const offset = 3 + fixture.query.length + 3*q;
+    const [before, rust, python] = [outputs[base+label][1], ...outputs[start+label].slice(1,3)];
+    status.textContent = `Masked prediction: ${before}. Selected fit: Rust ${rust}, Python ${python}. ` +
+      (rust === python && before !== rust ? "Both changed their answer." : "");
+    const margins = [0,1,2].map(i => [`Class ${outputs[start+i][1]}`, outputs[base+offset+i][1],
+      outputs[start+offset+i][1], outputs[start+offset+i][2]]);
+    scores.replaceChildren(comparisonTable("Largest signed margin wins. These are not probabilities.",
+      ["Class", "Rust at 0", "Rust", "Python"], margins));
+    raw.replaceChildren(outputTable(outputs.slice(start, start + size), item.tolerance));
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256,
+      weight:weight.value, query:query.value})}`;
+  }
+  query.onchange = weight.onchange = draw;
+  draw();
+  panel.append(text("strong", "How small is a negligible weight?"),
+    text("p", `The last row [${fixture.x.at(-1).join(", ")}] has class ${fixture.y.at(-1)}. ` +
+      "Try 0.000010 and 0.000011 on query 4. Which margin wins? These are eight recorded refits."),
+    controls, status, scores, values, share, " · ",
+    link("benchmarks/ridge_weights.py", "Exact calculation", item.revision),
+    text("pre", "python benchmarks/ridge_weights.py"));
+  return panel;
+}
+
+function inspectCrossFit(model, item, fixture, outputs, pin) {
+  const panel = text("div", "", "votes crossfit");
+  const controls = text("div", "", "vote-controls");
+  const training = document.createElement("select"), alpha = document.createElement("select");
+  training.add(new Option("Cross-fit by fold", "Cross-fit"));
+  training.add(new Option("Use all labels (leakage)", "Full"));
+  for (const key of fixture.alphas) alpha.add(new Option(key, key));
+  training.value = pin ? pin.get("training") : "Cross-fit";
+  alpha.value = pin ? pin.get("alpha") : "1";
+  if (!training.value || !alpha.value) throw Error("The requested fit or penalty is unavailable.");
+  for (const [name, input] of [["Training means", training], ["Ridge penalty α", alpha]]) {
+    const field = text("label", name);
+    field.append(input);
+    controls.append(field);
+  }
+  const status = text("p", ""), results = text("div", ""), raw = text("div", "");
+  status.setAttribute("role", "status");
+  const details = document.createElement("details");
+  details.append(text("summary", "Training values and full precision outputs"), raw);
+  const share = text("a", "Link to this fit");
+  const rows = new Map(outputs.map(row => [row[0], row]));
+  function draw() {
+    const mode = training.value, key = alpha.value;
+    const prefix = `α ${key} · ${mode} · `;
+    const encoded = fixture.x.map((_, i) => rows.get(`${mode} training · row ${i+1}`)[1]);
+    const data = fixture.query.map(([level], i) => {
+      const [, rust, python] = rows.get(prefix + `Predict 41 · query ${i+1}`);
+      // For this fixture, the unseen level always scores -1/3. Among seen
+      // levels only those with encoding zero can win in the cross-fitted line.
+      const positive = mode === "Cross-fit" ? level !== 4 && level !== 2 && +key < 1
+        : level === 2 && +key < 4;
+      return [`${level}${level === 4 ? " (new)" : ""}`, positive ? 41 : 3, rust ? 41 : 3, python ? 41 : 3];
+    });
+    const table = comparisonTable("Predicted label · a positive margin selects 41, otherwise 3",
+      ["Level", "Exact", "Rust", "Python"], data);
+    const differences = data.filter(([, , r, p]) => r !== p).length;
+    table.querySelectorAll("tbody tr").forEach((tr, i) => {
+      if (data[i][2] !== data[i][3]) tr.className = "changed-vote";
+    });
+    const [, r, p] = rows.get(prefix + "Intercept");
+    status.textContent = `Training column: [${encoded.join(", ")}]. ` +
+      `At levels 1 and 3 the margin equals the intercept: Rust ${r}, Python ${p}. ` +
+      `${differences} of 4 labels differ between engines.`;
+    results.replaceChildren(table);
+    const fit = outputs.filter(([label]) => label.startsWith(prefix));
+    const common = outputs.filter(([label]) => label.startsWith(`${mode} training`) || label.startsWith("Query"));
+    raw.replaceChildren(outputTable([...common, ...fit], item.tolerance, String));
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256,
+      training:mode, alpha:key})}`;
+  }
+  training.onchange = alpha.onchange = draw;
+  draw();
+  panel.append(text("strong", "Does a tiny margin change the label?"),
+    text("p", "Each pair of training rows forms a fold. Try α = 1, then the next larger float. " +
+      "Compare with the shortcut that lets each row help encode its own label. These are recorded fits."),
+    controls, status, results, details, share, " · ",
+    link("benchmarks/ridge_crossfit.py", "Exact calculation", item.revision),
+    text("pre", "python benchmarks/ridge_crossfit.py"));
+  return panel;
+}
+
+async function inspectOperation(panel, model, item) {
+  const report = await verifiedReport(item);
+  const record = report.records.find(r => r.models.includes(model) && r.case === item.case &&
+    r.operation === item.operation && r.fixture_sha256 === item.fixture_sha256);
+  if ((report.format ?? 1) !== item.format ||
+      report.revision !== item.revision || report.reference_version !== item.reference_version ||
+      !record || record.observed !== item.observed || record.tolerance !== item.tolerance ||
+      record.reason !== item.reason || record.representation !== item.representation)
+    throw Error("Report and index disagree. Reload before interpreting this comparison.");
+  const fixture = JSON.parse(record.fixture);
+  const params = new URLSearchParams(location.search);
+  const pinned = params.get("model") === model && params.get("revision") === item.revision &&
+    params.get("fixture") === item.fixture_sha256;
+  const crossFitPin = pinned && (params.has("alpha") || params.has("training"));
+  if (crossFitPin && (!fixture.folds || params.has("weight") || params.has("trace") || params.has("query")))
+    throw Error("The requested fit or penalty is unavailable.");
+  if (pinned && params.has("weight") && (!fixture.last_row_weights || params.has("trace")))
+    throw Error("The requested weight or query is unavailable.");
+  const outputs = record.rust.map((v, i) => [
+    record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
+  ]);
+  const estimator = record.models.at(-1).split(".").at(-1);
+  const classes = new Set(fixture.y).size;
+  if (item.format >= 2) {
+    if (record.outputs.length !== outputs.length) throw Error("Unexpected output width.");
+  } else if (item.case === "invalid") {
+    outputs[0][0] = "Rejected (1 = yes)";
+  } else if (["RidgeClassifier","LogisticRegression","RandomForestClassifier"].includes(estimator)) {
+    const queries = fixture.query.length;
+    const margins = estimator === "RidgeClassifier";
+    const width = margins && classes === 2 ? 1 : classes;
+    if (classes + queries*(1+width) !== outputs.length) throw Error("Unexpected output width.");
+    outputs.forEach((row, i) => {
+      if (i < classes) row[0] = `Class ${i+1}`;
+      else if (i < classes+queries) row[0] = `Label · query ${i+1-classes}`;
+      else {
+        const j = i-classes-queries;
+        const label = record.reference[width === 1 ? 1 : j%width];
+        row[0] = `${margins ? "Margin" : "Probability"} · query ${1+Math.floor(j/width)}, class ${label}`;
+      }
+    });
+  }
+  const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs)
+    : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, crossFitPin && params)
+    : outputTable(outputs, item.tolerance);
+  const input = document.createElement("details");
+  input.append(text("summary", "Training and query inputs"),
+    text("pre", JSON.stringify(fixture, null, 2)));
+  panel.replaceChildren(table, input);
+  if (item.case === "invalid") {
+    const error = record.rejection;
+    panel.prepend(text("pre", error ?
+      `Checked call: ${error.stage}\nRust: ${error.rust ?? "Accepted"}\nPython: ${error.reference}` :
+      "Earlier archive: rejection stage and messages were not recorded."));
+  }
+  if (item.forest_replay) {
+    const votes = text("div", "Checking the separate tree replay…", "votes");
+    panel.prepend(votes);
+    inspectVotes(votes, item, model).catch(error => {
+      votes.textContent = `Vote replay unavailable: ${error.message}`;
+    });
+  }
+}
+
+// An earlier operation report cannot borrow a later pipeline, discrepancy
+// or pass. Legacy logs do not identify a revision and stay in the full view.
+function atRevision(row, revision) {
+  if (!revision) return row;
+  const operations = row.operations?.filter(item => item.revision === revision);
+  if (!operations?.length) return null;
+  const evidence = [];
+  if (row.python) evidence.push("exported");
+  if (operations.some(item => item.case === "pipeline")) evidence.push("tested in a pipeline");
+  if (operations.some(item => item.case !== "pipeline")) evidence.push("directly compared");
+  if (operations.some(item => item.outcome === "known difference")) evidence.push("known difference");
+  const status = operations.some(item => item.outcome === "failed") ? "failed"
+    : operations.some(item => item.outcome === "passed") ? "passed" : "untested";
+  return {...row, operations, status, evidence, checks: [], benchmarks: [], theorems: []};
+}
+
+function render(row, runs, operations, revision) {
   const card = text("article", "", "card");
   const head = text("div", "", "card-head");
   const identity = document.createElement("div");
   identity.append(text("h3", row.name), text("div", `${row.module} · ${row.implementation === "core" ? "Rust core" : "FerroLearn"}${row.python ? " · Python binding" : ""}`, "path"));
   head.append(identity, text("span", row.status, `badge ${row.status}`));
   card.append(head);
+  const scopes = text("div", "", "scopes");
+  for (const scope of row.evidence) {
+    scopes.append(text("span", scope, scope === "known difference" ? "difference" : ""));
+  }
+  card.append(scopes);
   const refs = text("div", "", "refs");
   row.source.forEach(path => {
     const label = row.source.length === 1 ? "Source" : path.split("/").at(-1);
@@ -73,12 +367,47 @@ function render(row, runs) {
     refs.append(link(path, label));
   });
   if (!refs.childElementCount) refs.append(text("span", "No imported references"));
-  card.append(refs);
+  if (!revision) card.append(refs);
 
+  for (const item of operations) {
+    const details = document.createElement("details");
+    const model = `${row.module}.${row.name}`;
+    details.dataset.revision = item.revision;
+    details.dataset.fixture = item.fixture_sha256;
+    details.dataset.model = model;
+    const scope = item.case === "pipeline" ? "Pipeline" : `Direct · ${item.case}`;
+    details.append(text("summary", `${scope} · ${item.outcome} · ${item.revision.slice(0, 8)} · ${item.operation}`));
+    for (const [label, value] of [
+      ["Input", item.representation],
+      ["Max absolute difference", `${number(item.observed)} (tolerance ${number(item.tolerance)})`],
+      ["Reference", `scikit-learn ${item.reference_version}`],
+      ["Runtime", item.runtime],
+      ["Recorded", `${item.date} at ${item.revision}`],
+      ["Fixture SHA-256", item.fixture_sha256],
+      ["At this revision", "python benchmarks/operations.py" +
+         (item.format >= 2 ? ` --fixture ${item.fixture_sha256}` : "")],
+    ]) details.append(text("p", `${label}: ${value}`, "detail"));
+    if (item.reason) details.append(text("p", item.reason, "detail difference"));
+    const panel = text("div", "Loading recorded outputs…", "record");
+    const share = text("a", "Link to this result");
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256})}`;
+    details.append(panel, share, " · ", link(item.report, "Raw report"), " · ",
+      link("benchmarks/operations.py", "Runner at this revision", item.revision));
+    details.addEventListener("toggle", function show() {
+      if (!details.open) return;
+      details.removeEventListener("toggle", show);
+      inspectOperation(panel, model, item).catch(error => {
+        panel.textContent = error.message;
+      });
+    });
+    card.append(details);
+  }
   for (const item of row.checks) {
     const details = document.createElement("details");
-    details.append(text("summary", `${item.test} · ${item.status} · ${item.date}`));
+    const scope = item.scope === "pipeline" ? "Pipeline" : "Archived check";
+    details.append(text("summary", `${scope} · ${item.test} · ${item.status} · ${item.date}`));
     for (const [label, value] of [
+      ["Source revision", "Not recorded in this log"],
       ["Test", item.test], ["Version", item.version], ["Training rows", String(item.samples)],
       ["Options", item.options], ["Command", item.command],
     ]) details.append(text("p", `${label}: ${value}`, "detail"));
@@ -122,7 +451,7 @@ function render(row, runs) {
       ["Options", item.options],
       ["Rust runtime", item.system],
       ["Reference runtime", item.reference],
-      ...(item.revision ? [["Run at commit", item.revision]] : []),
+      ["Run at commit", item.revision || "Not recorded"],
       ...(item.fetch ? [["Download", item.fetch]] : []),
       ["Reproduce", item.command],
     ];
@@ -150,6 +479,17 @@ fetch("evidence.json").then(response => {
     $(id).textContent = data[key].toLocaleString();
   }
   const modules = [...new Set(data.estimators.map(row => row.module))].sort();
+  $("coverage").textContent = `Across all records: ${data.direct_count} paths directly compared · ${data.pipeline_count} tested in a pipeline · ${data.difference_count} with a known difference. These counts overlap. Choose a revision to see only its operation results.`;
+  const params = new URLSearchParams(location.search);
+  const model = params.get("model");
+  const revisions = new Set(data.estimators.flatMap(row => (row.operations ?? []).map(op => op.revision)));
+  for (const revision of revisions) {
+    $("revision").add(new Option(`Run ${revision.slice(0, 8)}`, revision));
+  }
+  if (revisions.has(params.get("revision"))) $("revision").value = params.get("revision");
+  if (model && data.estimators.some(row => `${row.module}.${row.name}` === model)) {
+    $("search").value = model;
+  }
   for (const module of modules) {
     const option = document.createElement("option");
     option.value = module;
@@ -160,20 +500,41 @@ fetch("evidence.json").then(response => {
   const update = () => {
     const query = $("search").value.trim().toLowerCase();
     const status = $("status").value;
+    const scope = $("scope").value;
     const module = $("module").value;
+    const revision = $("revision").value;
     const rows = [];
-    for (const row of estimators) {
+    for (const entry of estimators) {
+      const row = atRevision(entry, revision);
+      if (!row) continue;
       if ((status && row.status !== status) || (module && row.module !== module)) continue;
-      const modelMatches = `${row.module}.${row.name}`.toLowerCase().includes(query);
+      if (scope && !row.evidence.includes(scope)) continue;
+      const path = `${row.module}.${row.name}`.toLowerCase();
+      const modelMatches = query === model?.toLowerCase() ? path === query : path.includes(query);
       const runs = modelMatches ? row.benchmarks : row.benchmarks.filter(item =>
         `${item.dataset} ${item.case}`.toLowerCase().includes(query));
-      if (modelMatches || runs.length) rows.push(render(row, runs));
+      const recorded = row.operations || [];
+      const operations = modelMatches ? recorded : recorded.filter(item =>
+        `${item.operation} ${item.representation} ${item.fixture_sha256} ${item.revision}`.toLowerCase().includes(query));
+      if (modelMatches || runs.length || operations.length) rows.push(render(row, runs, operations, revision));
     }
     $("cards").replaceChildren(...rows);
-    $("matches").textContent = `${rows.length} of ${data.inventory_count} paths`;
+    $("matches").textContent = `${rows.length} of ${data.inventory_count} paths` +
+      (revision ? ` · operations at ${revision.slice(0, 8)} only` : "");
   };
-  ["search", "status", "module"].forEach(id => $(id).addEventListener("input", update));
+  ["search", "status", "module", "scope", "revision"].forEach(id => $(id).addEventListener("input", update));
   update();
+  if (params.has("fixture") || (params.has("revision") && !revisions.has(params.get("revision")))) {
+    const result = [...$("cards").querySelectorAll("details[data-fixture]")].find(node =>
+      node.dataset.model === model && node.dataset.fixture === params.get("fixture") &&
+      node.dataset.revision === params.get("revision"));
+    if (result) {
+      result.open = true;
+      result.querySelector("summary").focus();
+    } else {
+      $("matches").textContent = "This exact archived result is unavailable. Other records are shown below.";
+    }
+  }
 }).catch(error => {
   $("matches").textContent = error.message;
 });

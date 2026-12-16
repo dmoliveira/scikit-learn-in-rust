@@ -395,6 +395,17 @@ matrix and its transpose without materializing either one. The
 [wide-input test](tests/least_squares.rs) fits a 20,000 × 100,000
 design with 20,000 stored entries.
 
+For nonnegative slopes on dense data, use `LinearRegression.solve_positive`
+in Rust or `LinearRegression(positive=True)` in Python. The solver refits
+the remaining columns whenever a slope reaches zero. In the
+[correlated example](tests/test_robust.py), this takes the slopes from
+`[3, −1]` to `[2, 0]` and the intercept from `0` to `−0.5`. Both training
+weights and multiple responses are supported. The `tol` setting applies
+only to the unconstrained solvers. When fitting an intercept, a constant
+feature gets slope zero. A rounded weighted mean in scikit-learn 1.10.0
+can instead give it a nonzero slope that offsets part of the intercept.
+Predictions can then differ if that feature changes at inference.
+
 `Ridge::new(alpha).solve` uses the same weighted design for one or many
 targets. A sparse fit applies the extra diagonal penalty rows implicitly.
 For streaming data, `RidgeStats` keeps just the centered cross-products.
@@ -566,8 +577,10 @@ or inspect the [weighted fits and optimality checks](tests/glm.rs).
 
 `NearestNeighbors` defaults to Euclidean distance. Try [changing the closest
 row](docs/fitted-state.md#can-one-setting-reverse-the-nearest-neighbor)
-with `metric="manhattan"`. For low-dimensional data it builds a KD-tree over
-row IDs. Omit `X` in `kneighbors` or `radius_neighbors`
+with `metric="manhattan"`. Low-dimensional dense rows can use a KD-tree.
+If either input is sparse, the search scans rows without expanding them.
+Try [an unseen word and an empty document](docs/fitted-state.md#what-is-the-nearest-document-to-an-unseen-word).
+Omit `X` in `kneighbors` or `radius_neighbors`
 to exclude each training row from its own neighborhood. The graph methods
 and both neighbor transformers return SciPy CSR matrices, including explicit
 zero distances for duplicates. [Reference checks](tests/test_neighbors.py)
@@ -958,6 +971,13 @@ accept dense training data and transform new dense or CSR rows. Component
 order and signs can change across fits, so [check source correlations and
 held-out reconstruction](tests/ica.rs) rather than comparing labels.
 
+To supply a custom contrast, use Rust `fit_with_contrast` or Python
+`FastICA(fun=contrast, fun_args=options)`. The Python function receives
+all projected samples at once: a row per direction in parallel mode,
+or a vector in deflation mode. Return the values and the derivative
+averaged over the last axis. The [whole-projection comparison](tests/test_latent.py)
+uses the fourth moment of each direction to set its cubic coefficient.
+
 `FactorAnalysis::new(2)` returns the posterior mean of two latent variables
 for each row. `inverse_transform` reconstructs the shared signal. Varimax
 and quartimax rotate the loadings without changing the fitted covariance.
@@ -1087,8 +1107,21 @@ need the full targets-by-features matrix. [Wide-input checks](tests/cross_decomp
 uses a different donor set for each missing column. It compares the
 coordinates both rows observed, falling back to the training mean if none
 overlap. Each worker keeps at most twice `k` candidates per missing column.
-Use `add_indicator` to flag columns that had missing values during training.
+Use `add_indicator=True` on any of the three imputers to append flags for
+columns that had missing values during training. A missing value in a new
+column at prediction time doesn't change the number of flags. In Python,
+inspect `indicator_.features_` for the corresponding input positions.
+To get just the flags, use `model.indicator_.transform(np.isnan(query))`.
+An independently fitted `MissingIndicator` takes the raw `query` instead.
 [Missing-data checks →](tests/imputation.rs)
+
+In Python, call `get_feature_names_out()` on a fitted imputer or
+`MissingIndicator`. Pass the original column names to label the output.
+For example, if only `age` was missing and its entire training column was
+empty, `KNNImputer(add_indicator=True)` maps `["age", "height"]` to
+`["height", "missingindicator_age"]`. With `keep_empty_features=True`,
+`age` stays first. Unlike scikit-learn 1.10, the wrapper names that retained
+zero column too. [Column order checks →](tests/test_imputation.py)
 
 `IterativeImputer` starts with means or medians. Each round estimates one
 column at a time from the current values of the others, using Bayesian ridge
@@ -1140,6 +1173,12 @@ row as a set. For input features, use `OrdinalEncoder` for integer codes
 or `OneHotEncoder` for one indicator block per column. These Rust types
 accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
 include a sparse round trip with 10,000 categories.
+
+In Python, `OneHotEncoder(drop="if_binary").fit([["tea"], ["coffee"]])`
+keeps just the tea indicator. Call `get_feature_names_out(["drink"])` for
+`["drink_tea"]` and inspect `drop_idx_` for the omitted category index.
+For custom names, pass `feature_name_combiner=lambda field, value: f"{field}={value}"`.
+[Check names against encoded columns →](tests/test_one_hot.py)
 
 Python's `LabelEncoder` and `LabelBinarizer` also accept one-shot
 iterators. `fit_transform` reads each target once and reuses the labels

@@ -1,12 +1,12 @@
 # Reading linear solver results
 
 `Err` means the fit failed. Check the input dimensions, finite values,
-weights and solver settings first. Sample weights must be nonnegative with
-positive mass. Ordinary logistic regression retains classes with zero
-weight. Balancing by class frequency requires positive mass in every class.
-scikit-learn accepts negative weights in several of these estimators, but
-only `DBSCAN` accepts them here. See [which weights count](sample-weights.md)
-for signed neighborhoods and streaming batches with zero mass.
+weights and solver settings first. Ridge and logistic regression require
+nonnegative sample weights with positive mass. Logistic regression retains
+classes with zero weight. Balancing by class frequency requires positive
+mass in every class.
+SGD allows [opposite sample weights](sample-weights.md#do-opposite-sgd-steps-cancel)
+in a batch, provided at least one weight is nonzero.
 An error can also indicate numerical overflow or a failed factorization.
 
 An iterative fit can return `Ok` with a useful last iterate before reaching
@@ -107,6 +107,8 @@ as follows:
   tolerance). At a gap of 1,000 use the upstream score difference because
   taking the log of an underflowed probability loses the finite log score.
 - **SGD:** compare weighted predictions and epochs with fixed row order.
+  Two identical rows with weights `+1, −1` test the stopping clock and
+  the exact contraction of the prediction error on dense and CSR inputs.
   With tolerance enabled, upstream warns whenever `n_iter_ == max_iter`,
   even if patience was satisfied on that epoch. Raising the budget from
   two to three confirms the same two-epoch fit without the warning. For

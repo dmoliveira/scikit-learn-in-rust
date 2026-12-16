@@ -29,6 +29,8 @@ pub struct Imputation {
     statistics: Vector,
     #[cfg_attr(feature = "serde", serde(skip))]
     retained: Vec<usize>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    indicator: Option<MissingIndicator>,
 }
 
 fn validate(x: &Matrix) -> Result<()> {
@@ -47,25 +49,42 @@ impl SimpleImputer {
     }
 
     pub fn fit(&self, x: &Matrix) -> Result<Imputation> {
+        self.fit_with_options(x, false)
+    }
+
+    /// Optionally append flags for training columns with missing values,
+    /// even when their imputed values are dropped.
+    pub fn fit_with_options(&self, x: &Matrix, add_indicator: bool) -> Result<Imputation> {
         validate(x)?;
         let mut statistics = Vector::from_elem(x.ncols(), f64::NAN);
         let mut retained = Vec::new();
+        let mut indicator = add_indicator.then(|| MissingIndicator {
+            width: x.ncols(),
+            columns: Vec::new(),
+            error_on_new: false,
+        });
         for (j, col) in x.columns().into_iter().enumerate() {
             let present = col.iter().copied().filter(|v| !v.is_nan());
-            let value = match self.strategy {
+            let (count, value) = match self.strategy {
                 Strategy::Mean => {
                     let (n, mean) = present.fold((0_usize, 0.), |(n, m), v| {
                         let k = (n + 1) as f64;
                         (n + 1, m * (n as f64 / k) + v / k)
                     });
-                    (n > 0).then_some(mean)
+                    (n, (n > 0).then_some(mean))
                 }
                 Strategy::Median => {
                     let mut values: Vec<_> = present.collect();
                     values.sort_unstable_by(f64::total_cmp);
-                    (!values.is_empty()).then(|| quantile(&values, 0.5))
+                    let median = (!values.is_empty()).then(|| quantile(&values, 0.5));
+                    (values.len(), median)
                 }
             };
+            if count < x.nrows()
+                && let Some(flags) = &mut indicator
+            {
+                flags.columns.push(j);
+            }
             if let Some(v) = value.or(self.keep_empty_features.then_some(0.)) {
                 if !v.is_finite() {
                     return Err("invalid imputation statistic");
@@ -77,11 +96,24 @@ impl SimpleImputer {
         Ok(Imputation {
             statistics,
             retained,
+            indicator,
         })
     }
 }
 
 impl Imputation {
+    /// Input column indices of the imputed values, before any indicators.
+    pub fn retained_features(&self) -> &[usize] {
+        &self.retained
+    }
+    /// Fitted flag columns, including an empty set when training had no gaps.
+    pub fn indicator(&self) -> Option<&MissingIndicator> {
+        self.indicator.as_ref()
+    }
+    /// Original input indices of flags appended by `transform`.
+    pub fn indicator_features(&self) -> &[usize] {
+        self.indicator().map_or(&[], MissingIndicator::features)
+    }
     pub fn statistics(&self) -> &Vector {
         &self.statistics
     }
@@ -90,9 +122,14 @@ impl Imputation {
         if x.ncols() != self.statistics.len() {
             return Err("feature count mismatch");
         }
+        let flags = self.indicator_features();
+        let width = self.retained.len();
         Ok(Matrix::from_shape_fn(
-            (x.nrows(), self.retained.len()),
+            (x.nrows(), width + flags.len()),
             |(i, j)| {
+                if j >= width {
+                    return f64::from(x[[i, flags[j - width]]].is_nan());
+                }
                 let c = self.retained[j];
                 let v = x[[i, c]];
                 if v.is_nan() { self.statistics[c] } else { v }

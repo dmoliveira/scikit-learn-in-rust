@@ -1,0 +1,199 @@
+# What survives the next pipeline step?
+
+Two rows that were ignored during training are both mistakes. Should the
+score be **4/6**, **1** or **0.4**? [Try the six-row example](#which-rows-count-toward-the-score)
+with three evaluation policies, then [check the three pipelines](#which-scikit-learn-checks-still-fail).
+
+The [workflow tests](../../tests/test_workflow_contracts.py) at
+[`d4599b3`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/d4599b3db829132a697833c20eff1318a5bdd713)
+exercise these boundaries:
+
+* **Parameters and names:** clone an ordinal encoder, set its nested unknown
+  code to −1, and query a new city. `city, weather` stay in input order.
+  Each fitted stage must support `get_feature_names_out`. If any does not,
+  the exception identifies the first such step. A passthrough-only pipeline
+  needs explicit names. The typing pilot checks subclass-preserving
+  `set_params(...).fit(...)` and the names array; it makes no promise about
+  statically inferring optional responses from an arbitrary step list.
+   [Nested column tests](../../tests/test_composed_names.py) follow the
+   fitted layout through parallel branches.
+* **Data and weights:** explicit and implicit CSR zeros give the same scores
+  as dense zeros for RidgeClassifier and logistic regression. NaNs are
+  rejected by these fits. Dense numeric SimpleImputer fills a missing
+  reading with 14/3, keeping observed zeros. Sparse imputation is unsupported.
+  Negative weights and zero total class mass are errors in these solvers.
+  A one-positive-weight RANSAC sample may draw a subset of zero mass (seed
+  42). Selecting all four rows predicts the sole positive-weight target.
+* **Restart:** a scaler and two mini-batch centers use a version-1 native
+  payload. Fixed initialization leaves one empty center. The first two
+  MT19937 permutations of 20 rows, seed 42, choose replacement rows 0 then
+  19. A deep copy and a fresh Python process must agree on the next centers,
+  step count and predictions. A reset seed would instead pick row 0 again.
+  Reject truncated payloads and unknown versions. See the separate
+  [fitted-state inventory](../fitted-state.md) for other models.
+* **Rust adapter:** the same training-fitted scaler serves
+   one-vs-rest and voting; hard labels, signed margins and positive-class
+   probabilities have distinct contracts. The [adapter](../model_selection.md#when-is-a-label-not-enough)
+   landed in [#352](https://github.com/dmoliveira/scikit-learn-in-rust/pull/352).
+
+## Why does a direct prediction work when a scorer fails?
+
+`Pipeline` now exposes only responses the final step supports. Replace
+an encoder with a Ridge classifier: `decision_function` appears and
+`transform` disappears. A logistic classifier also exposes `predict_proba`.
+The pinned scikit-learn scorers look up a response **by its method name**
+and use that name to select the probability column or sign. An anonymous
+function failed lookup; returning a private `_predict_proba` could send
+both columns to a scorer expecting just one.
+
+For classes `[3, 41]` and positive class **3**, use column zero or the
+negated binary margin. In the [four-row check](../../tests/test_workflow_contracts.py)
+the two positives rank first and third. Average precision is therefore
+`(1 + 2/3) / 2 = 5/6`. The test also checks ROC AUC `3/4` and negative
+log loss against the observed class columns. Search, threshold, stacking,
+soft voting, logistic SGD and probability-enabled SVC have separate checks
+against their direct responses. SVC requires the full build.
+
+## Did a training row see its own label?
+
+In the [binary target-encoding exercise](../reliability/README.md#is-that-label-change-leakage-or-rounding),
+separate `fit` and `transform` on the training rows change the ridge slope
+from −1 to +8/7. Both pipelines use the cross-fitted column, yet disagree
+on two labels when the exact intercept is zero.
+
+## What can a search clone?
+
+A subclass that defines `__init__(self, alpha=1., *, threshold=0.)`
+can expose just those two settings. Previously, cloning such a subclass
+of `RidgeClassifier` passed the parent's `fit_intercept` and `class_weight`
+instead of preserving `threshold`. If the constructor forwards `**kwargs`
+to its parent, the wrapper also includes the inherited settings. This is a
+local convention for the [forwarding problem](https://github.com/scikit-learn/scikit-learn/issues/13555).
+Store each setting under its own name. For a constructor that consumes
+or rewrites arbitrary keywords, declare the `_params` tuple explicitly.
+Positional-only arguments and `*args` do not supply a keyword layout.
+
+In the [search example](../../tests/test_workflow_contracts.py) the
+thresholds 2 and 0 give mean accuracies **0.5 and 1** over three folds.
+Both search implementations refit threshold 0 without changing the original
+model. When a candidate replaces the step list, a named member and a
+member setting together, the list is installed first. A leading `None`
+or `"passthrough"` no longer hides the actual input width or a precomputed
+kernel. The fold then uses only training columns, verified against a bare
+scikit-learn `KernelRidge` on the same Gram matrix.
+
+## Which rows count toward the score?
+
+Fit a scaled classifier. Ignore two rows **only** when fitting the ridge
+coefficients. Predict all six. Before running this, which rows would you
+expect to be wrong?
+
+```python
+from sklearn_rust import Pipeline, RidgeClassifier, StandardScaler
+
+x = [[-2, 0], [-1, 1], [-1, 0], [1, 1], [2, 0], [3, 1]]
+y = [3, 3, 3, 41, 41, 3]
+train = [1, 0, 1, 2, 3, 0]
+model = Pipeline([("scale", StandardScaler()), ("ridge", RidgeClassifier())])
+model.fit(x, y, ridge__sample_weight=train)
+print(model.predict(x))                                     # 3 41 3 41 41 41
+print(model.score(x, y))                                    # 4/6
+print(model.score(x, y, sample_weight=train))               # 7/7
+print(model.score(x, y, sample_weight=[1, 1, 1, 1, 1, 5]))  # 4/10
+```
+
+The scaler saw **every** row; its first mean is 1/3. Both mistakes have
+zero training weight. Reusing those weights hides both mistakes. Counting
+the last row five times makes them cost six units out of ten. This is a
+check on the meaning of weights, not a validation score.
+
+Use `step__parameter` for `fit` or `fit_transform`, repeating the prefix
+for nested pipelines. Each step must accept the specified argument.
+Duplicate names, unknown destinations and arguments directed at a skipped
+step are errors. This supports explicit destinations, not automatic
+metadata routing. `score` passes evaluation weights only to the final
+estimator. For single-label accuracy supply a vector of finite nonnegative
+weights with finite positive sum. This also applies to Rust
+`accuracy_score_with_sample_weight`. The
+[paired test](../../tests/test_workflow_contracts.py) checks all six margins
+against scikit-learn and separately tests two weighted distance transforms.
+Keep labels distinct before adding up the mass: signed and unsigned arrays
+can promote to a common floating type. For example, exchanging integer
+classes `2**53` and `2**53 + 1` then looks like a perfect prediction.
+The [linear checks](../../tests/test_linear_model.py) require zero accuracy
+for those reversed answers, and the weighted check reverses strided
+weights independently of the labels.
+
+## Can a text pipeline keep its coordinates?
+
+`TfidfVectorizer → TruncatedSVD` needs the fitted vocabulary, term
+weights and projection. A different vocabulary order would silently
+attach the weights to different words.
+
+In the [seven-document check](../../tests/test_text_restart.py), `blue 東京`
+has nonzero columns 0 and 6; `green café` has 1 and 2. A blank document and
+one with no known words leave the last two rows empty. The resulting CSR
+offsets are `[0, 2, 4, 4, 4]`. **Across fits** we compare the Gram matrices
+because a singular vector can flip sign. **After reload** we require exact
+coordinates, even in a fresh Python process. Copying the pipeline preserves
+shared references within the copy, while refitting the original vocabulary
+cannot change the copy. Counts followed by a separate IDF transform give
+the same rows. For dictionary records, the test also checks a signed stored
+zero and a non-alphabetic column order.
+
+## Which scikit-learn checks still fail?
+
+Counts are **passed / failed / skipped**, including repeated parameterizations.
+The [baseline](pipeline-checks-c7df33e.json) and [new audit](pipeline-checks-d4599b3.json)
+use the same runner, Python 3.12.16, NumPy 2.3.5 and scikit-learn 1.10.0.
+Every control uses scikit-learn's own pipeline and steps. The control
+records, including check names and exception messages, agree across runs.
+
+| Pipeline | Rust bindings `c7df33e` | Rust bindings `d4599b3` | scikit-learn control |
+|---|---:|---:|---:|
+| SimpleImputer → OneHotEncoder → LogisticRegression | 24 / 15 / 2 · interrupted | 50 / 1 / 2 | 49 / 3 / 2 |
+| TfidfVectorizer → TruncatedSVD | 15 / 31 / 1 | 1 / 0 / 0 | 13 / 33 / 1 |
+| StandardScaler → RidgeClassifier | 30 / 9 / 2 · interrupted | 51 / 1 / 2 | 53 / 2 / 3 |
+
+* The baseline classifier pipelines offered `transform` but lacked
+  `transformer_tags`. Enumeration stopped after 41 checks for each.
+  The runner saves those prefixes and exits unsuccessfully. The new run
+  finished all six suites. The earlier research experiments
+  [20a2c6c](pipeline-checks-20a2c6c.json) and [a127bce](pipeline-checks-a127bce.json)
+  are separate snapshots.
+* Both native classifiers now reject complex inputs before casting, including
+  complex CSR data. A one-column label matrix gives a conversion warning;
+  a two-column target remains invalid. Dense prefixes explain unsupported
+  sparse data, missing dimensions and incorrect query widths. The tabular
+  pipeline accepts NaNs because its imputer fills them. Scaling alone
+  passes NaNs to Ridge, which rejects them. Infinity is rejected at the
+  scaler, even when it occurs alongside a missing reading.
+* Both retain `check_estimators_overwrite_params`: calling `fit` updates
+  the supplied step objects. The pinned controls also fail that check.
+  Use `clone(template).fit(...)` to isolate a template. Pandas was absent
+  and SciPy's array API was disabled.
+* **One check is not a clean bill of health for text.** The raw input is
+  an iterable of strings, even though the second step consumes CSR. The
+  suite now runs only the clone check and emits a recorded applicability
+  warning. The pinned control still advertises a matrix. See the document
+  exercises above and the [paired projection](../reliability/README.md).
+  These counts have different denominators and are not a leaderboard.
+
+## Reproduce
+
+Check out `d4599b3` and use Python 3.12 in a fresh virtual environment.
+Use `c7df33e` with the final command to reproduce the interrupted audit.
+The [runner](../../benchmarks/pipeline_checks.py) builds the default release
+binding and records the source revision and both runner and extension
+digests. The independent workflow tests can also use `--features full`
+with Maturin.
+
+```sh
+python -m pip install -r benchmarks/requirements.txt pytest mypy==2.4.1 maturin==1.16.0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 RAYON_NUM_THREADS=1
+maturin develop --release --locked
+python -m pytest -q tests/test_workflow_contracts.py tests/test_estimator_protocol.py tests/test_fitted_state.py tests/test_composed_names.py tests/test_text_restart.py
+cargo test --locked --features serde --test csr --test features --test classifier_pipeline --test compose --test classification_metrics
+python -m mypy --follow-imports=silent benchmarks/pipeline_types.py
+python benchmarks/pipeline_checks.py --record target/my-pipeline-checks.json
+```

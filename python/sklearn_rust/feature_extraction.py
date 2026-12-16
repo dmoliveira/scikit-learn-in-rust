@@ -27,6 +27,12 @@ class _Text(_Transformer):
     def __init__(self, *, sparse_output=False):
         self.sparse_output = sparse_output
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.two_d_array = False
+        tags.input_tags.string = True
+        return tags
+
     def fit(self, raw_documents, y=None):
         options = self._weighting() if self._weighted else None
         model = _native.Vocabulary(_documents(raw_documents), options)

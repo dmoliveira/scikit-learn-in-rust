@@ -24,6 +24,13 @@ duplicates and points exactly on the boundary.
 - **DBSCAN** accepts negative weights. Reject an all-zero vector, but
   allow nonzero entries to cancel. In exact units, when the global sum is
   zero, the mass inside a neighborhood is the negative of the mass outside.
+- **SGD** takes a step for each row. Two opposite weights can sum to zero
+  and [still move the model](#do-opposite-sgd-steps-cancel).
+- **Lasso and ElasticNet** divide by total weight. All nonzero weights
+  must [share a sign](#what-if-every-weight-changes-sign).
+- **Huber regression** adds weighted errors to a fixed penalty. Even
+  [doubling every weight](#does-a-uniform-weight-change-a-huber-fit)
+  can change the prediction.
 - **KernelRidge** takes square roots of nonnegative weights. A weight of
   zero removes that row's contribution to the solve. A vector with no
   contributor is invalid. The reference test compares two targets with
@@ -56,6 +63,125 @@ the inputs and returns zero duals without forming a square kernel.
 `fit_targets` takes an optional weight vector and requires positive mass
 if supplied. Both paths check the query shape and values on prediction.
 
+## Do opposite SGD steps cancel?
+
+Show `SGDRegressor` the same row twice: `x = 1`, `y = 1`. Start at
+slope zero, use squared error and a constant learning rate of ½, with
+no intercept, penalty or shuffling. Give the rows weights `+1` and `−1`.
+
+| Visit | Prediction before | Residual | Change in slope | Slope after |
+|---|---:|---:|---:|---:|
+| First | 0 | 1 | +½ | ½ |
+| Second | ½ | ½ | −¼ | ¼ |
+
+The second visit sees a smaller error. For this example, a pair of
+steps at rates `+a` and `−a` moves the slope by `a²` times the original
+residual. At `a = ½` each pair leaves **¾** of the preceding error.
+Compare the [exact identity](../proofs/Coordinate.lean) `sgd_opposite_steps`
+with the [dense and sparse check](../tests/solver_stress.rs). The two
+weighted losses cancel at a *fixed* slope, so these iterates describe
+the order of updates, not minimization of a signed batch objective.
+
+`SGDRegressor`, `SGDClassifier`, `SGDOneClassSVM` and Python `Perceptron`
+accept finite signed sample weights in `fit` and `partial_fit`. Python
+also broadcasts a scalar across the batch. A negative weight reverses
+the row's loss update. Regularization, the one-class offset drift and
+the learning clock keep their usual direction. Class multipliers must
+still be nonnegative. An all-zero batch is invalid.
+
+Run `cargo xtask reference solver_reference` to compare the stopping epoch,
+clock and slope against scikit-learn 1.10.0. The
+[binding tests](../tests/test_stochastic.py) resume a saved fit with a
+zero-sum pair, a negative scalar and then ordinary weights.
+
+## What if every weight changes sign?
+
+Fit one slope `b` with no intercept on `(x, y) = (0, 0), (1, 2), (3, 0)`.
+Set `alpha = 1/4` and ask for a prediction at **x = 2**. Both Lasso
+and ElasticNet add a penalty to the weighted mean squared error divided
+by two. The data term is
+
+```text
+             w₁ (2 − b)² + w₂ (3b)²
+error(b) = ──────────────────────────
+                2 (w₀ + w₁ + w₂)
+```
+
+| Weights | Error term | Lasso prediction | ElasticNet prediction (`l1_ratio = ½`) |
+|---|---|---:|---:|
+| `1, 1, 0` | `(2 − b)² / 4` | 3 | 2.8 |
+| `−1, −1, 0` | `(2 − b)² / 4` | 3 | 2.8 |
+| `2, 1, −1` | `((2 − b)² − 9b²) / 4` | No minimum | No minimum |
+
+Changing every sign reverses both numerator and denominator. For the first
+two rows the slopes are 1.5 and 1.4. In the last row the total is still
+positive, but the coefficient of `b²` is −2. Lasso adds `|b| / 4`;
+ElasticNet adds `|b| / 8 + b² / 16`. Neither stops the loss falling
+without bound. Multiply each objective by 16 and drop the constant:
+the [Lean proof](../proofs/Coordinate.lean) `negative_curvature_step`
+applies to `loss (−32) 8 2 b` and `loss (−31) 8 1 b`, respectively.
+
+Run `cargo xtask reference solver_reference` for the [paired check](../benchmarks/tests/solver_reference.rs).
+On the mixed row scikit-learn 1.10.0 warns after 20 sweeps, with a NaN
+dual gap for dense input and a positive gap for CSR. Rust rejects mixed
+signs before scaling. Otherwise it divides by the signed entry of largest
+magnitude first, keeping the sum finite before scaling to mean one.
+The same rule applies to joint fits and validation paths. Each training
+and validation set needs a nonzero weight. In Python a finite scalar,
+including zero, selects an unweighted fit; a vector of zeros is invalid.
+
+## Does a uniform weight change a Huber fit?
+
+Try three rows: `(0, 1), (0, −1), (1, 8)`. Fit one slope `b` without
+an intercept. Set `epsilon = 1.5`, `alpha = 1` and give each row the
+same weight `c`. Huber regression learns a noise scale `s` along with
+the slope. A residual `r` costs `r²/s` up to `|r| = 1.5s` and
+`3|r| − 2.25s` beyond that point.
+
+The first two rows have errors of magnitude one. Suppose only the
+last row is clipped and `b < 8`. Including the scale and penalty gives
+
+```text
+L(b, s) = c [3s + 2/s + 3(8 − b) − 2.25s] + b²
+```
+
+Setting the two derivatives to zero gives `s = √(8/3)` and `b = 1.5c`.
+The clipping threshold is `√6 ≈ 2.45`, so both fits below satisfy the
+assumption. Doubling `c` increases the cost of missing the data while
+the penalty `b²` stays fixed.
+
+| Python `sample_weight` | Last error | Slope | Prediction at `x = 2` |
+|---|---:|---:|---:|
+| `1` | 6.5 | 1.5 | 3 |
+| `2` or `[2, 2, 2]` | 5 | 3 | 6 |
+
+### Can a solver stop at the wrong point?
+
+Keep the feature column. Change the targets to `(1, 0, 0)`, set
+`epsilon = 2` and turn off the penalty. Both weight vectors below
+sum to two. With `(1, ½, ½)` the slope is zero and the best scale is
+`1/√2`. With `(2, 1, −1)` the loss near zero slope and unit scale is
+`2s + (2 − b²)/s`. Both derivatives vanish at `(0, 1)`, but moving
+the slope in **either** direction lowers the loss.
+
+| Slope at scale 1 | 0 | 1 | 2 | 3 | 4 |
+|---|---:|---:|---:|---:|---:|
+| Signed loss | 4 | 3 | 0 | −4 | −8 |
+
+For `b ≥ 2` the last residual is clipped. The loss is `8 − 4b`,
+so [even integer slopes](../proofs/Coordinate.lean) beat any proposed
+lower bound (`signed_huber_unbounded`). Scikit-learn 1.10.0 stops at
+the initial saddle point without a warning. With `(−1, −1, −1)` at
+zero slope and `s ≥ 1`, the loss is `−3s − 1/s`; increasing the scale
+drives it down without bound. This time the solver warns after 12 steps.
+
+Run `cargo xtask reference solver_reference` for the [dense and CSR
+comparison](../benchmarks/tests/solver_reference.rs), including the
+upstream loss and gradient. Rust requires nonnegative weights with finite
+positive mass. The [binding tests](../tests/test_robust.py) also check
+that an interrupted warm restart keeps the previous outlier flags,
+scale and predictions together.
+
 ## Can a positive total hide an unbounded loss?
 
 Give three rows the same feature value, **0**, and labels **7, 7, 42**.
@@ -84,7 +210,7 @@ above **1/3**. Driving `b` toward negative infinity drives the loss there
 too. A larger iteration budget cannot produce a finite minimum, and L2
 on the slope cannot help an unpenalized intercept.
 
-Rust checks each sample weight before solving, so even the harmless
+Rust logistic regression checks each weight before solving, so even the harmless
 cancellation is outside its contract. DBSCAN's signed neighborhood sums
 do not minimize this loss. Run `cargo xtask reference solver_reference`
 for the [dense and CSR comparison](../benchmarks/tests/solver_reference.rs)
@@ -112,6 +238,67 @@ readings `{29: 3}` gives the other classes weight one. `{"29": 3}` is an
 error: a string key does not match a number. An extra key is harmless
 when all labels already have weights. The [binding checks](../tests/test_estimator_protocol.py)
 cover ten classifiers and first batches with a declared but absent label.
+
+## Can a zero-weight row change the winning class?
+
+Yes, even if all classes are still represented. Try `RidgeClassifier`
+with one feature. Predict at **0.5**, first with all four rows, then
+after deleting the last one. Which label wins?
+
+```python
+from sklearn_rust import RidgeClassifier
+
+x, y, w = [[0.], [1.], [2.], [500.]], [3, 41, 97, 3], [1., 1., 1., 0.]
+for n in (4, 3):
+    model = RidgeClassifier(class_weight="balanced")
+    model.fit(x[:n], y[:n], sample_weight=w[:n])
+    print(model.classes_.tolist(), model.predict([[.5]]).tolist())
+```
+
+| Fit | Effective weights on the first three rows | Margins in class order `[3, 41, 97]` | Winner |
+|---|---|---|---:|
+| Keep the fourth row | 2/3, 4/3, 4/3 | (−9, −3, −31) / 43 | 41 |
+| Delete it | 1, 1, 1 | (0, −1, −2) / 3 | 3 |
+
+The class factor is `n_rows / (n_classes × rows_in_class)`. It counts
+**rows before multiplying by sample weight**. The fourth row contributes
+no squared error but increases the count for class 3 from one to two.
+Change 500 to −500: the result stays the same. Turn balancing off:
+both fits predict 3. This differs from the [weighted class totals used by
+logistic regression](#is-zero-weight-the-same-as-deleting-a-row).
+
+To check the first line by hand, give a class's own rows target +1 and
+the others −1. With slope penalty 1 and a free intercept, the normal
+equations for all three columns, multiplied by 3, are
+
+```text
+[10 12] [intercepts]   [ −6 −2 −2]
+[12 23] [slopes    ] = [−12 −4  4]
+```
+
+The determinant is 86. Add half of each slope to its intercept to get
+the three margins. The largest margin wins even if all are negative.
+
+### What was directly checked?
+
+- [Native tests](../tests/ridge.rs) check label order and binary ties.
+  [One-vs-rest and pairwise tests](../benchmarks/tests/multi_reference.rs)
+  check **composition** with a RidgeClassifier base.
+- `cargo xtask reference ridge_classifier_reference` compares the
+  **standalone** [eight-row fixture](../benchmarks/fixtures/ridge-classifier.json)
+  to scikit-learn 1.10.0. The [test](../benchmarks/tests/ridge_classifier_reference.rs)
+  requires identical classes and predictions and absolute error ≤ `1e-10`
+  on all 12 margins. Swapping two class names must fail the comparison.
+- `python -m pytest -q tests/test_ridge.py` adds dense and CSR fits,
+  independent copies, reloads, and short or all-zero weight vectors.
+  At the extra query `(0.75, 0.75)` the same 41 → 3 reversal occurs.
+  The [checks at c5d2c53](https://github.com/dmoliveira/scikit-learn-in-rust/blob/c5d2c53448eebc6b3d4720599694ccd8e352895a/tests/test_ridge.py)
+  with the [9fadd63 binding](https://github.com/dmoliveira/scikit-learn-in-rust/tree/9fadd635e6d56aaddba1d33356255ff256e9355c)
+  gave 40/40 matching labels after pickle reload. The largest absolute
+  difference over 120 margins was `7.77e-16` (rounded). Fixture SHA-256:
+  `0751b27758e7fd1f3b72d95bbb56e9ed75d1239e429e9a4f2207241164acac32`.
+
+## Is one positive weight enough for RANSAC?
 
 **RANSAC** fits on a random subset, then fits again on the winning
 inliers. Both sets need a contributor. One positive weight can be enough

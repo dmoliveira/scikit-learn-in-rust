@@ -1,11 +1,11 @@
 use super::{mean, polar, project};
 use crate::{
-    Axis, Matrix, Result, Vector, check, covariance::symmetric_eigen, csr::Features,
+    Axis, Error, Matrix, Result, Vector, check, covariance::symmetric_eigen, csr::Features,
     decomposition::decompose, mt19937::Mt19937,
 };
 use nalgebra::DMatrix;
 use ndarray::{linalg::general_mat_mul, s};
-use std::borrow::Cow;
+use std::{borrow::Cow, convert::identity};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum IcaAlgorithm {
@@ -52,6 +52,13 @@ pub struct FastICA {
     pub seed: u32,
     pub max_iter: usize,
     pub tol: f64,
+}
+
+struct Prepared<'a> {
+    center: Vector,
+    maps: Option<(Matrix, Matrix)>,
+    data: Cow<'a, Matrix>,
+    init: Matrix,
 }
 
 impl Default for FastICA {
@@ -220,14 +227,45 @@ impl FastICA {
     }
 
     pub fn fit_with_init(&self, x: &Matrix, init: Option<&Matrix>) -> Result<IndependentSources> {
+        if matches!(self.contrast, IcaContrast::LogCosh(a) if !(1.0..=2.).contains(&a)) {
+            return Err("expected logcosh alpha in [1, 2]");
+        }
+        self.fit_steps(x, init, |data, w| self.step(data, w), identity)
+    }
+
+    /// Replace the built-in contrast with a function of all projected samples.
+    /// Each row is one direction (one row total for deflation). Return the
+    /// elementwise values and one mean derivative per row. `invalid` converts
+    /// validation and solver failures to the callback's error type.
+    pub fn fit_with_contrast<E>(
+        &self,
+        x: &Matrix,
+        init: Option<&Matrix>,
+        mut contrast: impl FnMut(Matrix) -> std::result::Result<(Matrix, Vector), E>,
+        invalid: fn(Error) -> E,
+    ) -> std::result::Result<IndependentSources, E> {
+        let step = |data: &Matrix, w: &Matrix| {
+            let (g, derivative) = contrast(w.dot(&data.t()))?;
+            if g.dim() != (w.nrows(), data.nrows())
+                || derivative.len() != w.nrows()
+                || g.iter().chain(&derivative).any(|v| !v.is_finite())
+            {
+                return Err(invalid("invalid ICA contrast values or mean derivatives"));
+            }
+            let mut next = g.dot(data) / data.nrows() as f64;
+            for ((mut dst, src), d) in next.rows_mut().into_iter().zip(w.rows()).zip(derivative) {
+                dst.scaled_add(-d, &src);
+            }
+            check(&next, w.ncols()).map_err(invalid)?;
+            Ok(next)
+        };
+        self.fit_steps(x, init, step, invalid)
+    }
+
+    fn prepare<'a>(&self, x: &'a Matrix, init: Option<&Matrix>) -> Result<Prepared<'a>> {
         let (n, p) = x.dim();
-        if n < 2
-            || self.max_iter == 0
-            || !self.tol.is_finite()
-            || self.tol < 0.
-            || matches!(self.contrast, IcaContrast::LogCosh(a) if !(1.0..=2.).contains(&a))
-        {
-            return Err("invalid FastICA sample count, contrast or stopping options");
+        if n < 2 || self.max_iter == 0 || !self.tol.is_finite() || self.tol < 0. {
+            return Err("invalid FastICA sample count or stopping options");
         }
         let (center, maps, data) = if self.whiten == IcaWhiten::None {
             check(x, p)?;
@@ -262,13 +300,35 @@ impl FastICA {
             let mut rng = Mt19937::new(self.seed);
             Matrix::from_shape_fn((k, k), |_| rng.normal())
         };
+        Ok(Prepared {
+            center,
+            maps,
+            data,
+            init: w,
+        })
+    }
+
+    fn fit_steps<E>(
+        &self,
+        x: &Matrix,
+        init: Option<&Matrix>,
+        mut step: impl FnMut(&Matrix, &Matrix) -> std::result::Result<Matrix, E>,
+        invalid: fn(Error) -> E,
+    ) -> std::result::Result<IndependentSources, E> {
+        let Prepared {
+            center,
+            maps,
+            data,
+            init,
+        } = self.prepare(x, init).map_err(invalid)?;
+        let update = |w: &Matrix| step(&data, w);
         let (w, n_iter, converged) = match self.algorithm {
-            IcaAlgorithm::Parallel => self.parallel(&data, w)?,
-            IcaAlgorithm::Deflation => self.deflation(&data, w)?,
+            IcaAlgorithm::Parallel => self.parallel(init, update, invalid)?,
+            IcaAlgorithm::Deflation => self.deflation(init, update, invalid)?,
         };
         let (whitening, components, mixing) = if let Some((white, unwhite)) = maps {
             let scale = if self.whiten == IcaWhiten::UnitVariance {
-                (n as f64).sqrt()
+                (x.nrows() as f64).sqrt()
             } else {
                 1.
             };
@@ -278,8 +338,8 @@ impl FastICA {
         } else {
             (None, w.clone(), w.reversed_axes())
         };
-        check(&components, p)?;
-        check(&mixing, k)?;
+        check(&components, x.ncols()).map_err(invalid)?;
+        check(&mixing, data.ncols()).map_err(invalid)?;
         Ok(IndependentSources {
             components,
             mixing,
@@ -314,12 +374,17 @@ impl FastICA {
         Ok(next)
     }
 
-    fn parallel(&self, x: &Matrix, init: Matrix) -> Result<(Matrix, usize, bool)> {
-        let mut w = polar(&init)?.0;
+    fn parallel<E>(
+        &self,
+        init: Matrix,
+        mut update: impl FnMut(&Matrix) -> std::result::Result<Matrix, E>,
+        invalid: fn(Error) -> E,
+    ) -> std::result::Result<(Matrix, usize, bool), E> {
+        let mut w = polar(&init).map_err(invalid)?.0;
         for i in 1..=self.max_iter {
-            let (next, norm) = polar(&self.step(x, &w)?)?;
+            let (next, norm) = polar(&update(&w)?).map_err(invalid)?;
             if norm == 0. {
-                return Err("no independent ICA direction");
+                return Err(invalid("no independent ICA direction"));
             }
             let done = next
                 .rows()
@@ -334,22 +399,27 @@ impl FastICA {
         Ok((w, self.max_iter, false))
     }
 
-    fn deflation(&self, x: &Matrix, mut directions: Matrix) -> Result<(Matrix, usize, bool)> {
+    fn deflation<E>(
+        &self,
+        mut directions: Matrix,
+        mut update: impl FnMut(&Matrix) -> std::result::Result<Matrix, E>,
+        invalid: fn(Error) -> E,
+    ) -> std::result::Result<(Matrix, usize, bool), E> {
         let mut iterations = 0;
         let mut converged = true;
         for j in 0..directions.nrows() {
             let mut w = directions.slice(s![j..j + 1, ..]).to_owned();
-            normalize(&mut w)?;
+            normalize(&mut w).map_err(invalid)?;
             let mut done = false;
             for i in 1..=self.max_iter {
-                let mut next = self.step(x, &w)?;
+                let mut next = update(&w)?;
                 for _ in 0..2 {
                     for prev in directions.rows().into_iter().take(j) {
                         let proj = next.row(0).dot(&prev);
                         next.row_mut(0).scaled_add(-proj, &prev);
                     }
                 }
-                normalize(&mut next)?;
+                normalize(&mut next).map_err(invalid)?;
                 done = (w.row(0).dot(&next.row(0)).abs() - 1.).abs() < self.tol;
                 w = next;
                 iterations = iterations.max(i);

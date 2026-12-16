@@ -118,7 +118,7 @@ impl Browser {
     pub fn launch() -> Result<Self> {
         let profile = tempfile::Builder::new()
             .prefix("chrome-")
-            .tempdir_in(fs::canonicalize("target")?)?;
+            .tempdir_in(super::root()?.join("target"))?;
         let mut chrome = Command::new(executable());
         // Hosted Linux runners have no hardware GPU.
         if cfg!(target_os = "linux") && env::var_os("CI").is_some() {

@@ -4,7 +4,7 @@ import warnings
 import numpy as np
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _integer, _Regressor, _require_full
+from ._base import _array, _class_multipliers, _Classifier, _Estimator, _integer, _Regressor, _require_full
 
 
 def _gamma_args(gamma):
@@ -39,6 +39,20 @@ class _KernelSvm(_Estimator):
 
 
 class _ClassificationSvm(_Classifier, _KernelSvm):
+    def _voting(self):
+        if not isinstance(self.break_ties, (bool, np.bool_)):
+            raise ValueError("break_ties must be boolean")
+        return self.decision_function_shape, bool(self.break_ties)
+
+    def _store_classifier(self, model, x, classes, weights):
+        self.classes_, self.class_weight_ = classes, weights
+        self.support_ = model.support()
+        self.support_vectors_ = model.support_vectors()
+        self.dual_coef_ = model.dual_coef()
+        self.intercept_ = model.intercept()
+        self.n_support_ = model.n_support()
+        return self._store(model, x)
+
     def _probability_enabled(self):
         if self.probability == "deprecated":
             return False
@@ -46,8 +60,10 @@ class _ClassificationSvm(_Classifier, _KernelSvm):
             raise ValueError("Expected probability to be a boolean")
         return bool(self.probability)
 
+    @_Classifier._response_name("predict_proba")
     def _predict_proba(self, X):
-        return self._fitted().predict_proba(_array(X))
+        model = self._fitted()
+        return (getattr(self, "_calibrator", None) or model).predict_proba(_array(X))
 
     @property
     def predict_proba(self):
@@ -68,36 +84,60 @@ class _ClassificationSvm(_Classifier, _KernelSvm):
 
 class SVC(_ClassificationSvm):
     """C-Support Vector Classification."""
-    _params = _KernelSvm._params + ("probability", "decision_function_shape", "break_ties")
+    _params = _KernelSvm._params + ("probability", "class_weight", "decision_function_shape", "break_ties")
 
     def __init__(self, *, C=1.0, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
-                 shrinking=True, probability="deprecated", tol=1e-3, max_iter=-1,
+                 shrinking=True, probability="deprecated", tol=1e-3, class_weight=None, max_iter=-1,
                  decision_function_shape="ovr", break_ties=False):
         self.C, self.kernel, self.degree, self.gamma, self.coef0 = C, kernel, degree, gamma, coef0
         self.shrinking, self.probability, self.tol, self.max_iter = shrinking, probability, tol, max_iter
+        self.class_weight = class_weight
         self.decision_function_shape, self.break_ties = decision_function_shape, break_ties
 
     def fit(self, X, y):
         _require_full("SVC")
-        if self.kernel == "sigmoid" and self.max_iter <= 0:
+        if self.kernel == "sigmoid" and self.class_weight is None and self.max_iter <= 0:
             raise ValueError(
                 "SVC(kernel='sigmoid') requires a positive max_iter "
                 "(upstream solver can stall with max_iter <= 0)"
             )
         x = _array(X)
         classes, codes = self._labels(y)
+        weights = _class_multipliers(classes, codes, self.class_weight)
         g_val, g_mode = _gamma_args(self.gamma)
-        model = _native.FerroSvc(
-            x, codes, self.kernel, float(self.C), _integer(self.degree, "degree", 1),
-            g_val, g_mode, float(self.coef0), bool(self.shrinking), self._probability_enabled(),
-            float(self.tol), self._max_iter(), self.decision_function_shape, bool(self.break_ties),
+        kernel = _integer(self.degree, "degree", 1), g_val, g_mode, float(self.coef0)
+        c, tol, limit = float(self.C), float(self.tol), self._max_iter()
+        voting = self._voting()
+        probability = self._probability_enabled()
+        # Use the native pair solver for weighted penalties, including
+        # coincident samples and pairs with no free support vector.
+        weighted = self.class_weight is not None
+        backend = None
+        if not weighted or probability:
+            # A calibration fold can contain coincident opposite labels.
+            # The backend skips zero-curvature updates, so bound its work.
+            budget = 100_000 if weighted and not limit else limit
+            backend = _native.FerroSvc(
+                x, codes, self.kernel, c, *kernel, bool(self.shrinking), probability, tol, budget,
+                *voting, weights if weighted else None,
+            )
+        if not weighted:
+            self._calibrator = None
+            return self._store_classifier(backend, x, classes, weights)
+        # The reference keeps full-precision self dots even though kernel
+        # rows are cached as float32. A one-ulp difference can change which
+        # supports are free. Batched row dots avoid an n-by-n Gram matrix.
+        norms = None
+        if self.kernel in ("linear", "poly", "sigmoid") and x.ndim == 2:
+            x = np.ascontiguousarray(x)
+            norms = (x[:, None, :] @ x[:, :, None]).ravel()
+        model, support, counts, dual, bias = _native.FerroSvc.weighted(
+            x, codes, weights, (self.kernel, *kernel), (c, tol, limit, bool(self.shrinking), *voting), norms,
         )
-        self.classes_ = classes
-        self.support_ = model.support()
-        self.support_vectors_ = model.support_vectors()
-        self.dual_coef_ = model.dual_coef()
-        self.intercept_ = model.intercept()
-        self.n_support_ = model.n_support()
+        self._calibrator = backend
+        self.classes_, self.class_weight_ = classes, weights
+        self.support_, self.n_support_, self.support_vectors_ = support, counts, x[support]
+        self.dual_coef_, self.intercept_ = dual, bias
         return self._store(model, x)
 
 
@@ -129,25 +169,33 @@ class SVR(_Regressor, _KernelSvm):
 
 class LinearSVC(_Classifier, _Estimator):
     """Linear Support Vector Classification."""
-    _params = ("penalty", "loss", "tol", "C", "fit_intercept", "intercept_scaling", "max_iter")
+    _params = ("penalty", "loss", "dual", "tol", "C", "multi_class", "fit_intercept",
+               "intercept_scaling", "class_weight", "max_iter")
 
-    def __init__(self, *, penalty="l2", loss="squared_hinge", tol=1e-4, C=1.0,
-                 fit_intercept=True, intercept_scaling=1.0, max_iter=1000):
+    def __init__(self, penalty="l2", loss="squared_hinge", *, dual="auto", tol=1e-4, C=1.0,
+                 multi_class="ovr", fit_intercept=True, intercept_scaling=1, class_weight=None,
+                 max_iter=1000):
         self.penalty, self.loss, self.tol, self.C = penalty, loss, tol, C
+        self.dual, self.multi_class, self.class_weight = dual, multi_class, class_weight
         self.fit_intercept, self.intercept_scaling, self.max_iter = fit_intercept, intercept_scaling, max_iter
 
     def fit(self, X, y):
         _require_full("LinearSVC")
         x = _array(X)
         classes, codes = self._labels(y)
+        weights = None if self.class_weight is None else _class_multipliers(classes, codes, self.class_weight)
+        if not isinstance(self.dual, (bool, np.bool_)) and self.dual != "auto":
+            raise ValueError("dual must be a boolean or 'auto'")
         model = _native.FerroLinearSvc(
             x, codes, float(self.C), self.loss, self.penalty,
             bool(self.fit_intercept), float(self.intercept_scaling),
             float(self.tol), _integer(self.max_iter, "max_iter", 1),
+            weights, None if self.dual == "auto" else bool(self.dual), self.multi_class,
         )
         self.classes_ = classes
         self.coef_ = model.coef()
         self.intercept_ = model.intercept()
+        self.n_iter_ = model.n_iter()
         return self._store(model, x)
 
     def decision_function(self, X):
@@ -178,30 +226,31 @@ class LinearSVR(_Regressor, _Estimator):
 
 class NuSVC(_ClassificationSvm):
     """Nu-Support Vector Classification."""
-    _params = ("nu", "kernel", "degree", "gamma", "coef0", "probability", "tol", "max_iter")
+    _params = ("nu", "kernel", "degree", "gamma", "coef0", "probability", "tol", "class_weight",
+               "max_iter", "decision_function_shape", "break_ties")
 
     def __init__(self, *, nu=0.5, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
-                 probability="deprecated", tol=1e-3, max_iter=-1):
+                 probability="deprecated", tol=1e-3, class_weight=None, max_iter=-1,
+                 decision_function_shape="ovr", break_ties=False):
         self.nu, self.kernel, self.degree, self.gamma, self.coef0 = nu, kernel, degree, gamma, coef0
         self.probability, self.tol, self.max_iter = probability, tol, max_iter
+        self.class_weight = class_weight
+        self.decision_function_shape, self.break_ties = decision_function_shape, break_ties
 
     def fit(self, X, y):
         _require_full("NuSVC")
         x = _array(X)
         classes, codes = self._labels(y)
+        # As in libsvm, NU_SVC exposes the validated multipliers but has
+        # fixed per-class mass constraints, not C-SVC's weighted penalties.
+        weights = _class_multipliers(classes, codes, self.class_weight)
         g_val, g_mode = _gamma_args(self.gamma)
         model = _native.FerroNuSvc(
             x, codes, self.kernel, float(self.nu), _integer(self.degree, "degree", 1),
             g_val, g_mode, float(self.coef0), self._probability_enabled(),
-            float(self.tol), self._max_iter(),
+            float(self.tol), self._max_iter(), *self._voting(),
         )
-        self.classes_ = classes
-        self.support_ = model.support()
-        self.support_vectors_ = model.support_vectors()
-        self.dual_coef_ = model.dual_coef()
-        self.intercept_ = model.intercept()
-        self.n_support_ = model.n_support()
-        return self._store(model, x)
+        return self._store_classifier(model, x, classes, weights)
 
 
 class NuSVR(_Regressor, _KernelSvm):

@@ -4,6 +4,7 @@ use ndarray::ArrayView1;
 use rayon::prelude::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PowerMethod {
     #[default]
     YeoJohnson,
@@ -36,12 +37,65 @@ impl Default for PowerTransformer {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct PowerMap {
     method: PowerMethod,
     lambdas: Vector,
-    shifts: Vector,
-    means: Vector,
-    scales: Vector,
+    scaling: Scaling,
+}
+
+// A raw power has no fitted log origin, location or scale. A tagged
+// representation cannot pair a raw transform with stale statistics.
+#[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+enum Scaling {
+    Raw,
+    Standardized {
+        shifts: Vector,
+        means: Vector,
+        scales: Vector,
+    },
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for PowerMap {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "PowerMap", deny_unknown_fields)]
+        struct State {
+            method: PowerMethod,
+            lambdas: Vector,
+            scaling: Scaling,
+        }
+        let state = State::deserialize(d)?;
+        let width = state.lambdas.len();
+        if width == 0 || state.lambdas.iter().any(|v| !v.is_finite()) {
+            return Err(D::Error::custom("invalid power exponents"));
+        }
+        if let Scaling::Standardized {
+            shifts,
+            means,
+            scales,
+        } = &state.scaling
+            && ([shifts, means, scales]
+                .iter()
+                .any(|v| v.len() != width || v.iter().any(|x| !x.is_finite()))
+                || scales.iter().any(|&s| s <= 0.))
+        {
+            return Err(D::Error::custom("invalid power standardization"));
+        }
+        Ok(Self {
+            method: state.method,
+            lambdas: state.lambdas,
+            scaling: state.scaling,
+        })
+    }
 }
 
 // Both families integrate exp(k u) from 0 to t. For negative Yeo–Johnson
@@ -232,9 +286,15 @@ impl PowerTransformer {
         Ok(PowerMap {
             method: self.method,
             lambdas: Vector::from_iter(cols.iter().map(|c| c.0)),
-            shifts: Vector::from_iter(cols.iter().map(|c| c.1)),
-            means: Vector::from_iter(cols.iter().map(|c| c.2)),
-            scales: Vector::from_iter(cols.iter().map(|c| c.3)),
+            scaling: if self.standardize {
+                Scaling::Standardized {
+                    shifts: Vector::from_iter(cols.iter().map(|c| c.1)),
+                    means: Vector::from_iter(cols.iter().map(|c| c.2)),
+                    scales: Vector::from_iter(cols.iter().map(|c| c.3)),
+                }
+            } else {
+                Scaling::Raw
+            },
         })
     }
 }
@@ -249,8 +309,14 @@ impl PowerMap {
             return Ok(x);
         }
         let lambda = self.lambdas[j];
-        let (mean, scale) = (self.means[j], self.scales[j]);
-        let shift = self.shifts[j];
+        let (shift, mean, scale) = match &self.scaling {
+            Scaling::Raw => (0., 0., 1.),
+            Scaling::Standardized {
+                shifts,
+                means,
+                scales,
+            } => (shifts[j], means[j], scales[j]),
+        };
         let signed = self.method == PowerMethod::YeoJohnson;
         let base = if signed && shift < 0. {
             lambda - 2.

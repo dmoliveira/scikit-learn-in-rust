@@ -61,6 +61,59 @@ def test_prewhitened_input_and_rank_checks():
             rust.FastICA(**kw).fit(redundant)
 
 
+@pytest.mark.parametrize("algorithm, per_sample", [
+    ("parallel", False), ("deflation", False), ("deflation", True),
+])
+def test_callable_contrast_sees_every_projected_sample(algorithm, per_sample):
+    train = np.tile(sensors()[:1500], (15, 1))  # larger than one native parallel block
+    query = sensors()[1500:]
+    observed = []
+
+    def contrast(x, *, alpha, cubic):
+        # The cubic coefficient depends on the entire direction. Giving
+        # the callable smaller parallel blocks changes the update.
+        kurtosis = np.mean(x**4, axis=-1, keepdims=True)
+        tanh = np.tanh(alpha * x)
+        slope = alpha * (1 - tanh**2) + cubic * (3 * kurtosis * x**2 + 4 * x**6 / x.shape[-1])
+        derivative = slope if per_sample else slope.mean(axis=-1)
+        observed.append((x.shape, derivative.shape))
+        return tanh + cubic * kurtosis * x**3, derivative
+
+    options = dict(n_components=3, algorithm=algorithm, fun=contrast,
+                   w_init=np.random.RandomState(52).normal(size=(3, 3)),
+                   fun_args={"alpha": 1.35, "cubic": .003}, tol=1e-7)
+    model = clone(rust.FastICA(**options)).fit(train)
+    shape = (len(train),) if algorithm == "deflation" else (3, len(train))
+    assert observed and set(observed) == {(shape, shape if per_sample else shape[:-1])}
+    calls = observed.copy()
+    observed.clear()
+    expected = ref.FastICA(**options).fit(train)
+    assert calls == observed
+    assert model.n_iter_ == expected.n_iter_
+    assert_allclose(model.transform(query), expected.transform(query), atol=1e-8)
+    assert_allclose(model.mixing_, expected.mixing_, atol=1e-8)
+
+
+def test_contrast_errors_preserve_the_previous_fit_and_original_exception():
+    x = sensors()
+    model = rust.FastICA(3, random_state=52).fit(x)
+    before = model.transform(x)
+    error = RuntimeError("custom contrast failed")
+
+    def fail(x):
+        raise error
+
+    with pytest.raises(RuntimeError) as caught:
+        model.set_params(fun=fail).fit(x)
+    assert caught.value is error
+    for mode in ("parallel", "deflation"):
+        for fun in (lambda u: (u[..., :-1], np.ones(3)), lambda u: (u, np.ones(2)),
+                    lambda u: (u, np.full(u.shape[:-1], np.nan))):
+            with pytest.raises(ValueError, match="contrast"):
+                model.set_params(algorithm=mode, fun=fun).fit(x)
+    assert_allclose(model.transform(x), before, rtol=0, atol=0)
+
+
 @pytest.mark.parametrize("shape", [(571, 7), (203, 29), (38, 81)])
 @pytest.mark.parametrize("method", ["lapack", "randomized"])
 @pytest.mark.parametrize("rotation", [None, "varimax", "quartimax"])

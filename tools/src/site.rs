@@ -198,7 +198,7 @@ pub fn serve(port: u16) -> Result<String> {
     preview(root, port)
 }
 
-fn preview(root: PathBuf, port: u16) -> Result<String> {
+pub(super) fn preview(root: PathBuf, port: u16) -> Result<String> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     let addr = format!("http://{}/", listener.local_addr()?);
     // Accept directly on each worker. Queuing persistent connections in a

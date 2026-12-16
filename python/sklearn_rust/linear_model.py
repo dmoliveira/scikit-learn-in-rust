@@ -6,7 +6,7 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _class_factors, _Classifier, _Estimator, _features, _integer,
-                    _parallel_limit, _Regressor, _responses, _seed)
+                    _label_array, _parallel_limit, _Regressor, _responses, _seed, _weight_vector)
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
 from .model_selection import _native_cv
 
@@ -22,22 +22,37 @@ class _Linear(_Regressor, _Estimator):
 
 
 class LinearRegression(_Linear):
-    """Weighted least squares via thin SVD for arrays or matrix-free LSQR for CSR."""
-    _sparse_input = True
-    _params = ("fit_intercept", "tol")
+    """Weighted least squares via dense SVD, nonnegative QR or sparse LSQR.
 
-    def __init__(self, *, fit_intercept=True, tol=1e-6):
+    ``positive=True`` constrains the slopes only and requires dense training
+    data. ``tol`` controls the unconstrained SVD and LSQR solvers.
+    """
+    positive = False  # Wrappers saved before the option was introduced.
+    _sparse_input = property(lambda self: not self.positive)
+    _params = ("fit_intercept", "tol", "positive")
+
+    def __init__(self, *, fit_intercept=True, tol=1e-6, positive=False):
         self.fit_intercept, self.tol = fit_intercept, tol
+        self.positive = positive
 
     def fit(self, X, y, sample_weight=None):
+        if not isinstance(self.positive, (bool, np.bool_)):
+            raise ValueError("positive must be boolean")
+        if self.positive and hasattr(X, "tocsr"):
+            raise TypeError("positive=True requires dense training data")
         x = _features(X)
         targets, single = _responses(y)
-        w = None if sample_weight is None else _array(sample_weight)
-        return self._linear(_native.least_squares(x, targets, single, self.fit_intercept, self.tol, w), x)
+        w = _weight_vector(sample_weight, len(targets))
+        settings = self.fit_intercept, self.tol, bool(self.positive)
+        return self._linear(_native.least_squares(x, targets, single, settings, w), x)
 
 
 class HuberRegressor(_Linear):
-    """Huber regression with an estimated noise scale and bounded residual influence."""
+    """Huber regression with an estimated noise scale and bounded residual influence.
+
+    Positive scalar weights multiply the data loss, leaving ``alpha``
+    unchanged. A weight vector must be nonnegative with positive mass.
+    """
     _sparse_input = True
     _params = ("epsilon", "max_iter", "alpha", "warm_start", "fit_intercept", "tol")
 
@@ -50,12 +65,13 @@ class HuberRegressor(_Linear):
         x = _features(X)
         previous = getattr(self, "_model", None) if self.warm_start else None
         settings = (self.epsilon, self.alpha, self.fit_intercept, _integer(self.max_iter, "max_iter", 1), self.tol)
-        w = None if sample_weight is None else _array(sample_weight)
+        w = _weight_vector(sample_weight, x.shape[0])
         result = _native.huber(x, _targets(y, single=True)[0], settings, w, previous)
+        # Warnings can raise. Keep the diagnostics with the accepted model.
+        if not result[4] and result[3] == self.max_iter:
+            warnings.warn("Huber regression reached max_iter", RuntimeWarning, stacklevel=2)
         (model, self.scale_, self.outliers_, self.n_iter_, self.converged_,
          self.gradient_norm_, self.loss_) = result
-        if not self.converged_ and self.n_iter_ == self.max_iter:
-            warnings.warn("Huber regression reached max_iter", RuntimeWarning, stacklevel=2)
         return self._linear(model, x)
 
 
@@ -225,8 +241,26 @@ class RidgeCV(_RidgeGrid, _Linear):
         return self._linear(model, x)
 
 
+def _linear_labels(y):
+    """A single-column table is a label vector, never a multi-target fit."""
+    labels = _label_array(y)
+    if labels.ndim == 2 and labels.shape[1] == 1:
+        try:
+            from sklearn.exceptions import DataConversionWarning
+        except ImportError:
+            DataConversionWarning = UserWarning
+        warnings.warn("A column-vector y was passed when a 1d array was expected; "
+                      "use y.ravel() for a single target.", DataConversionWarning, stacklevel=3)
+        labels = labels[:, 0]
+    return _Classifier._labels(labels)
+
+
 def _linear_weights(classes, codes, class_weight, sample_weight):
-    w = None if sample_weight is None else _array(sample_weight)
+    if sample_weight is not None and not isinstance(sample_weight, Real):
+        sample_weight = np.asarray(sample_weight)
+        if np.iscomplexobj(sample_weight):
+            raise ValueError("Complex data not supported")
+    w = _weight_vector(sample_weight, len(codes))
     if w is not None and w.shape != codes.shape:
         raise ValueError("Expected one sample weight per row")
     if isinstance(class_weight, dict):
@@ -239,8 +273,11 @@ def _linear_weights(classes, codes, class_weight, sample_weight):
 
 class _RidgeLabels(_Classifier, _Estimator):
     def _fit(self, X, y, sample_weight, grid=None):
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
+        X = self._checked_matrix(X)
         x = _features(X)
-        classes, codes = self._labels(y)
+        classes, codes = _linear_labels(y)
         w = _linear_weights(classes, codes, self.class_weight, sample_weight)
         balanced = self.class_weight == "balanced"
         if grid is None:
@@ -253,11 +290,11 @@ class _RidgeLabels(_Classifier, _Estimator):
         return self._store(model, x)
 
     def decision_function(self, X):
-        scores = self._fitted().decision(_features(X))
+        scores = self._fitted().decision(_features(self._checked_matrix(X, self.n_features_in_)))
         return scores[:, 0] if scores.shape[1] == 1 else scores
 
     def predict(self, X):
-        codes = self._fitted().predict(_features(X))
+        codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
         return self.classes_[codes]
 
 
@@ -421,6 +458,12 @@ class _Coordinate(_Linear):
             y = y[:, 0]
         if y.ndim != (2 if self._joint else 1):
             raise ValueError("Expected a target matrix" if self._joint else "Expected a target vector")
+        # Coordinate descent ignores a scalar (even 0); a vector must
+        # normalize to mean one, so a vector of zeros is still invalid.
+        if isinstance(sample_weight, Real):
+            if not np.isfinite(float(sample_weight)):
+                raise ValueError("Expected a finite sample weight")
+            sample_weight = None
         w = None if sample_weight is None else _array(sample_weight)
         if w is not None and w.ndim != 1:
             raise ValueError("Expected one sample weight per row")
@@ -787,13 +830,15 @@ class LogisticRegression(_Classifier, _Estimator):
         self.class_weight = class_weight
 
     def fit(self, X, y, sample_weight=None):
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
         alpha = self.alpha
         if self.C != "deprecated":
             if alpha != 1.0 or not isinstance(self.C, Real) or not self.C > 0:
                 raise ValueError("Specify either alpha or positive C")
             alpha = 1.0 / self.C
-        x = _features(X)
-        classes, codes = self._labels(y)
+        x = _features(self._checked_matrix(X))
+        classes, codes = _linear_labels(y)
         settings = (alpha, self.fit_intercept, _integer(self.max_iter, "max_iter", 1),
                     self.tol, self.class_weight == "balanced")
         weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
@@ -809,18 +854,18 @@ class LogisticRegression(_Classifier, _Estimator):
         return self._store(model, x)
 
     def decision_function(self, X):
-        scores = self._fitted().scores(_features(X), "decision")
+        scores = self._fitted().scores(_features(self._checked_matrix(X, self.n_features_in_)), "decision")
         return scores[:, 0] if scores.shape[1] == 1 else scores
 
     def predict(self, X):
-        codes = self._fitted().predict(_features(X))
+        codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
         return self.classes_[codes]
 
     def predict_log_proba(self, X):
-        return self._fitted().scores(_features(X), "log")
+        return self._fitted().scores(_features(self._checked_matrix(X, self.n_features_in_)), "log")
 
     def predict_proba(self, X):
-        return self._fitted().scores(_features(X), "probability")
+        return self._fitted().scores(_features(self._checked_matrix(X, self.n_features_in_)), "probability")
 
 
 class LogisticRegressionCV(LogisticRegression):

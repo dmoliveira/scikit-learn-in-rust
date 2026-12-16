@@ -3,6 +3,7 @@ use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::{
     Axis,
+    csr::Features,
     linear_model::{
         HuberRegressor, LinearModel, LinearRegression, MultiLinearModel, QuantileRegressor,
         RANSACRegressor, RansacLoss, TheilSenOptions, TheilSenRegressor,
@@ -63,14 +64,26 @@ pub fn least_squares<'py>(
     x: &Input,
     y: X<'_>,
     single: bool,
-    intercept: bool,
-    tol: f64,
+    settings: (bool, f64, bool),
     w: Option<Y<'_>>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let (intercept, tol, positive) = settings;
     let y = y.as_array().to_owned();
     let w = w.map(|w| w.as_array().to_owned());
     let model = py
-        .detach(|| LinearRegression.solve(x.view(), y.view(), w.as_ref(), intercept, tol))
+        .detach(|| {
+            if positive {
+                let Features::Dense(x) = x.view() else {
+                    return Err("positive least squares requires dense input");
+                };
+                if !tol.is_finite() || tol < 0. {
+                    return Err("expected finite nonnegative tolerance");
+                }
+                LinearRegression.solve_positive(x, y.view(), w.as_ref(), intercept)
+            } else {
+                LinearRegression.solve(x.view(), y.view(), w.as_ref(), intercept, tol)
+            }
+        })
         .map_err(invalid)?;
     response(py, model, single)
 }

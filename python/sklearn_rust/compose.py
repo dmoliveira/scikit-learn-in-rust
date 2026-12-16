@@ -1,9 +1,11 @@
 """Meta-estimators for column-wise transformations and target transformations."""
 import numbers
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
-from ._base import (_Estimator, _feature_block, _fit_transform, _fresh_estimator, _not_fitted,
-                    _Regressor, _responses, _stack_blocks, _tags_of, _Transformer)
+from ._base import (_Estimator, _feature_block, _fit_transform, _fresh_estimator, _input_names,
+                    _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
+                    _Transformer, _transform_names)
 from .preprocessing import FunctionTransformer
 
 
@@ -17,12 +19,15 @@ class ColumnTransformer(_Transformer):
     With a sparse branch, training density strictly below ``sparse_threshold``
     selects CSR for training and later queries. Dense branches count as full.
     """
-    _params = ("transformers", "remainder", "sparse_threshold")
+    _params = ("transformers", "remainder", "sparse_threshold", "verbose_feature_names_out")
+    verbose_feature_names_out = True
 
-    def __init__(self, transformers, *, remainder="drop", sparse_threshold=0.3):
+    def __init__(self, transformers, *, remainder="drop", sparse_threshold=0.3,
+                 verbose_feature_names_out=True):
         self.transformers = transformers
         self.remainder = remainder
         self.sparse_threshold = sparse_threshold
+        self.verbose_feature_names_out = verbose_feature_names_out
 
     @staticmethod
     def _col_indices(arr, cols):
@@ -74,6 +79,9 @@ class ColumnTransformer(_Transformer):
     def fit_transform(self, X, y=None):
         if not isinstance(self.sparse_threshold, numbers.Real) or not 0 <= self.sparse_threshold <= 1:
             raise ValueError("sparse_threshold must be between 0 and 1")
+        verbose = self.verbose_feature_names_out
+        if not isinstance(verbose, (bool, np.bool_, str)) and not callable(verbose):
+            raise ValueError("verbose_feature_names_out must be a Boolean, format string or callable")
         arr = np.asarray(X)
         if arr.ndim != 2:
             raise ValueError("Expected a feature matrix")
@@ -98,16 +106,29 @@ class ColumnTransformer(_Transformer):
         self.n_features_in_ = arr.shape[1]
         return result
 
-    def transform(self, X):
+    def _active_branches(self):
         if not hasattr(self, "transformers_"):
             raise _not_fitted()
+        return ((name, trans, idx) for name, trans, idx in self.transformers_ if idx and trans != "drop")
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Name each fitted branch using its original input positions."""
+        branches = self._active_branches()
+        names = _input_names(self.n_features_in_, input_features)
+        blocks = []
+        for name, trans, idx in branches:
+            selected = names[idx]
+            out = selected if trans == "passthrough" else _transform_names(name, trans, selected)
+            blocks.append((name, out))
+        return _stack_names(blocks, self.verbose_feature_names_out)
+
+    def transform(self, X):
+        branches = self._active_branches()
         arr = np.asarray(X)
         if arr.ndim != 2 or arr.shape[1] != self.n_features_in_:
             raise ValueError("Expected a matrix with matching feature count")
         blocks = []
-        for _, trans, idx in self.transformers_:
-            if not idx or trans == "drop":
-                continue
+        for _, trans, idx in branches:
             sub = arr[:, idx]
             blocks.append(sub if trans == "passthrough" else _feature_block(trans.transform(sub)))
         return _stack_blocks(blocks, len(arr), sparse=self.sparse_output_)

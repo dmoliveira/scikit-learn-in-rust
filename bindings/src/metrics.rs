@@ -87,17 +87,22 @@ pub fn tweedie(
 }
 
 #[pyfunction]
+#[pyo3(signature = (metric, a, b, sample_weight=None))]
 pub fn classification_score(
     py: Python<'_>,
     metric: &str,
     a: Classes<'_>,
     b: Classes<'_>,
+    sample_weight: Option<Y<'_>>,
 ) -> PyResult<f64> {
     let (a, b) = (a.as_array().to_owned(), b.as_array().to_owned());
-    py.detach(|| match metric {
-        "accuracy" => accuracy_score(&a, &b),
-        "balanced_accuracy" => balanced_accuracy_score(&a, &b),
-        "f1" => f1_score(&a, &b, 1),
+    let w = sample_weight.map(|v| v.as_array().to_owned());
+    py.detach(|| match (metric, w.as_ref()) {
+        ("accuracy", Some(w)) => accuracy_score_with_sample_weight(&a, &b, w),
+        ("accuracy", None) => accuracy_score(&a, &b),
+        ("balanced_accuracy", None) => balanced_accuracy_score(&a, &b),
+        ("f1", None) => f1_score(&a, &b, 1),
+        (_, Some(_)) => Err("only accuracy supports sample weights"),
         _ => Err("unknown classification score"),
     })
     .map_err(invalid)

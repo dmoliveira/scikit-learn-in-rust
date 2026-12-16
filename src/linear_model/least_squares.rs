@@ -10,6 +10,17 @@ use crate::{
 use nalgebra::DMatrix;
 use ndarray::ArrayView2;
 
+mod positive;
+
+fn weighted_delta(root: f64, value: f64, mean: f64) -> f64 {
+    // An excluded row must not overflow even when value - mean would.
+    if root == 0. {
+        0.
+    } else {
+        root * (value - mean)
+    }
+}
+
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MultiLinearModel {
@@ -19,6 +30,14 @@ pub struct MultiLinearModel {
 }
 
 impl MultiLinearModel {
+    fn from_centered(coef: Matrix, mx: &Vector, my: Vector) -> Result<Self> {
+        let intercept = my - coef.dot(mx);
+        if coef.iter().chain(&intercept).any(|v| !v.is_finite()) {
+            return Err("nonfinite least-squares fit");
+        }
+        Ok(Self { coef, intercept })
+    }
+
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         predict(x.into(), &self.coef, &self.intercept)
     }
@@ -239,23 +258,12 @@ impl<'a> RegressionData<'a> {
         if !damp.is_finite() {
             return Err("ridge penalty overflow; rescale weights");
         }
-        let centered = |i: usize, j: usize| {
-            if root[i] == 0. {
-                0.
-            } else {
-                root[i] * (self.y[[rows[i], j]] - my[j])
-            }
-        };
+        let centered = |i: usize, j: usize| weighted_delta(root[i], self.y[[rows[i], j]], my[j]);
         let mut reports = Vec::new();
         let coef = match self.x {
             Features::Dense(x) => {
-                let a = DMatrix::from_fn(n, p, |i, j| {
-                    if root[i] == 0. {
-                        0.
-                    } else {
-                        root[i] * (x[[rows[i], j]] - mx[j])
-                    }
-                });
+                let a =
+                    DMatrix::from_fn(n, p, |i, j| weighted_delta(root[i], x[[rows[i], j]], mx[j]));
                 let b = DMatrix::from_fn(n, k, centered);
                 if a.iter().chain(b.iter()).any(|v| !v.is_finite()) {
                     return Err("weighted centering overflow");
@@ -324,11 +332,7 @@ impl<'a> RegressionData<'a> {
                 coef
             }
         };
-        let intercept = my - coef.dot(&mx);
-        if coef.iter().chain(&intercept).any(|v| !v.is_finite()) {
-            return Err("nonfinite least-squares fit");
-        }
-        Ok((MultiLinearModel { coef, intercept }, reports))
+        Ok((MultiLinearModel::from_centered(coef, &mx, my)?, reports))
     }
 }
 

@@ -1,10 +1,98 @@
 """A saved basis should still score new rows and learn from the next batch."""
+import os
+
+import joblib
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy.sparse import csr_matrix
+from sklearn import decomposition, kernel_approximation
 
 import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("drop", [False, True])
+def test_a_rank_two_kernel_can_have_three_named_coordinates(restore, drop):
+    x = np.array([[1., 2.], [2., 5.], [3., 1.], [7., 4.], [9., 1.]])
+    q = np.array([[-2., 0.], [4., 5.]])
+    opts = dict(n_components=3, remove_zero_eig=drop, fit_inverse_transform=not drop, alpha=.4)
+    train = csr_matrix(x) if drop else x
+    model = rust.KernelPCA(**opts).fit(train)
+    ref = decomposition.KernelPCA(**opts).fit(train)
+    z = model.transform(q)
+    assert_allclose(z, ref.transform(q), atol=1e-10, rtol=0.)
+    model.set_params(kernel="rbf", n_components=1, fit_inverse_transform=drop)
+    saved = restore(model)
+    assert_array_equal(saved.get_feature_names_out(), ref.get_feature_names_out())
+    assert_array_equal(saved.transform(q), z)
+    assert_array_equal(saved.transform(csr_matrix(q)), model.transform(csr_matrix(q)))
+    if drop:
+        with pytest.raises(ValueError):
+            saved.inverse_transform(z)
+    else:
+        assert_array_equal(z[:, 2], 0.)
+        assert_array_equal(saved.inverse_transform(z), model.inverse_transform(z))
+        assert_allclose(saved.inverse_transform(z), ref.inverse_transform(z), atol=1e-10, rtol=0.)
+    with pytest.raises(ValueError):
+        saved.transform(q[:, :1])
+
+
+def test_an_oversized_landmark_request_keeps_the_sampled_rows(restore):
+    x = csr_matrix([[1., 2.], [2., 5.], [3., 1.], [7., 4.], [9., 1.]])
+    q = csr_matrix([[-2., 0.], [4., 5.]])
+    with pytest.warns(UserWarning, match="n_components"):
+        model = rust.Nystroem(n_components=8, random_state=17).fit(x)
+    ref = kernel_approximation.Nystroem(n_components=5, random_state=17).fit(x)
+    z = model.transform(q)
+    assert_allclose(z, ref.transform(q), atol=1e-10, rtol=0.)
+    model.set_params(n_components=1, kernel="linear", random_state=42)
+    saved = restore(model)
+    assert_array_equal(saved.component_indices_, ref.component_indices_)
+    assert_array_equal(saved.get_feature_names_out(), ref.get_feature_names_out())
+    assert_array_equal(saved.components_.toarray(), ref.components_.toarray())
+    assert_array_equal(saved.transform(q), z)
+    assert_array_equal(saved.transform(q.toarray()), model.transform(q.toarray()))
+    with pytest.raises(ValueError):
+        saved.transform(q[:, :1])
+
+
+def test_refitting_sparse_axes_on_a_copy_leaves_the_original_encoder_intact(restore):
+    rng = np.random.default_rng(161)
+    x = rng.integers(1, 11, (72, 4)).astype(float)
+    q = rng.integers(1, 11, (17, 4)).astype(float)
+    opts = dict(n_components=2, max_iter=10, random_state=17)
+    model = rust.SparsePCA(**opts).fit(x)
+    ref = decomposition.SparsePCA(**opts).fit(x)
+    z = model.transform(q)
+    # Independent sparse dictionary solvers can stop at slightly different loadings.
+    assert_allclose(z, ref.transform(q), atol=3e-6, rtol=0.)
+    model.set_params(n_components=1, ridge_alpha=3.)
+    saved = restore(model)
+    assert saved._model is not model._model
+    assert not np.shares_memory(saved.components_, model.components_)
+    assert_array_equal(saved.get_feature_names_out(), ref.get_feature_names_out())
+    assert_array_equal(saved.transform(q), z)
+    assert_array_equal(saved.inverse_transform(z), model.inverse_transform(z))
+    assert_allclose(saved.inverse_transform(z), ref.inverse_transform(z), atol=3e-6, rtol=0.)
+    assert saved.fit(x[:, :3]).transform(q[:, :3]).shape == (17, 1)
+    assert_array_equal(model.transform(q), z)
+
+
+def test_worker_projects_new_rows_in_the_saved_coordinate_system():
+    def project(models, query):
+        return os.getpid(), [(m.transform(query), m.get_feature_names_out()) for m in models]
+
+    rng = np.random.default_rng(161)
+    x = rng.integers(1, 11, (72, 4)).astype(float)
+    q = rng.integers(1, 11, (17, 4)).astype(float)
+    models = [rust.KernelPCA(2).fit(x), rust.Nystroem(n_components=5, random_state=17).fit(x),
+              rust.SparsePCA(2, max_iter=10, random_state=17).fit(x)]
+    with joblib.parallel_config(backend="loky", inner_max_num_threads=1):
+        (pid, outputs), = joblib.Parallel(n_jobs=2)([joblib.delayed(project)(models, q)])
+    assert pid != os.getpid()
+    for model, (z, names) in zip(models, outputs, strict=True):
+        assert_array_equal(z, model.transform(q))
+        assert_array_equal(names, model.get_feature_names_out())
 
 
 @pytest.mark.parametrize("model", [

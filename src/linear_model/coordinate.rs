@@ -13,6 +13,10 @@ use solver::Solver;
 
 /// Cyclic coordinate descent for
 /// `||y-Xw||²/(2n) + alpha * (l1_ratio * ||w||₁ + (1-l1_ratio) * ||w||²/2)`.
+///
+/// Lasso and ElasticNet, including joint fits and cross-validation, normalize
+/// sample weights to mean one before taking square roots. All nonzero entries
+/// must share a sign, and each training and validation set needs a contributor.
 #[derive(Clone, Copy, Debug)]
 pub struct ElasticNet {
     pub alpha: f64,
@@ -167,7 +171,7 @@ impl ElasticNet {
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<CoordinateFit> {
         self.single(x.into(), y, None)
     }
-    /// Nonnegative weights are normalized to sum to the sample count.
+    /// A common nonzero factor, including −1, cancels during normalization.
     pub fn fit_with_sample_weight<'a>(
         &self,
         x: impl Into<Features<'a>>,

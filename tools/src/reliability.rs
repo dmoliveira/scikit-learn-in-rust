@@ -6,6 +6,8 @@ use std::{
     fs,
     path::Path,
 };
+mod operations;
+use operations::Operation;
 
 const CURATED: &str = "docs/reliability/curated.json";
 const REPORT: &str = "docs/benchmarks/report.json";
@@ -14,6 +16,8 @@ const DASHBOARD: &str = "docs/reliability/evidence.json";
 #[derive(Clone, Debug, Deserialize)]
 struct CuratedFile {
     estimators: Vec<CuratedEstimator>,
+    operation_reports: Vec<String>,
+    forest_replay: operations::ForestReplay,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -49,6 +53,8 @@ struct BenchmarkRef {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct CheckRecord {
     test: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<String>,
     status: String,
     date: String,
     version: String,
@@ -149,6 +155,9 @@ struct Comparison {
 #[derive(Clone, Debug, Serialize)]
 struct Dashboard {
     inventory_count: usize,
+    direct_count: usize,
+    pipeline_count: usize,
+    difference_count: usize,
     imported_count: usize,
     unknown_count: usize,
     untested_count: usize,
@@ -164,6 +173,9 @@ struct DashboardEstimator {
     implementation: String,
     python: bool,
     status: &'static str,
+    evidence: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    operations: Vec<Operation>,
     imported: bool,
     source: Vec<String>,
     tests: Vec<String>,
@@ -347,6 +359,7 @@ fn build() -> Result<Dashboard> {
     let inventory = super::catalog::entries()?;
     let definitions = super::catalog::definitions()?;
     let curated: CuratedFile = read_json(CURATED)?;
+    let mut measured = operations::load(&curated.operation_reports, &curated.forest_replay)?;
     let report: BenchmarkReport = read_json(REPORT)?;
     ensure!(
         inventory.len() == 207,
@@ -390,7 +403,10 @@ fn build() -> Result<Dashboard> {
     for entry in inventory {
         let key = (entry.module.clone(), entry.name.clone());
         let curated = curated_by_name.remove(&key);
-        let imported = curated.is_some();
+        let operations = measured
+            .remove(&format!("{}.{}", entry.module, entry.name))
+            .unwrap_or_default();
+        let imported = curated.is_some() || !operations.is_empty();
         let mut source = curated
             .as_ref()
             .map_or_else(Vec::new, |row| row.source.clone());
@@ -442,6 +458,10 @@ fn build() -> Result<Dashboard> {
         }
         let mut recorded = BTreeSet::new();
         for check in &checks {
+            ensure!(
+                check.scope.as_deref().is_none_or(|s| s == "pipeline"),
+                "unknown legacy reference scope"
+            );
             ensure!(
                 recorded.insert((&check.command, &check.test, &check.date)),
                 "ambiguous result for {} on {}",
@@ -592,13 +612,48 @@ fn build() -> Result<Dashboard> {
                 });
             }
         }
-        let current_status = curated.as_ref().map_or("unknown", status);
+        let mut evidence = Vec::new();
+        if entry.python {
+            evidence.push("exported");
+        }
+        if checks
+            .iter()
+            .any(|c| c.scope.as_deref() == Some("pipeline"))
+            || operations.iter().any(|op| op.case == "pipeline")
+        {
+            evidence.push("tested in a pipeline");
+        }
+        if operations.iter().any(|op| op.case != "pipeline") {
+            evidence.push("directly compared");
+        }
+        if operations.iter().any(|op| op.outcome == "known difference") {
+            evidence.push("known difference");
+        }
+        if checks.iter().any(|c| c.scope.is_none()) {
+            evidence.push("archived check");
+        }
+        if operations.is_empty() && checks.is_empty() {
+            evidence.push("not assessed");
+        }
+        let legacy = curated.as_ref().map_or("unknown", status);
+        let current_status =
+            if legacy == "failed" || operations.iter().any(|op| op.outcome == "failed") {
+                "failed"
+            } else if operations.iter().any(|op| op.outcome == "passed") {
+                "passed"
+            } else if imported && legacy == "unknown" {
+                "untested"
+            } else {
+                legacy
+            };
         rows.push(DashboardEstimator {
             module: entry.module,
             name: entry.name,
             implementation: entry.source,
             python: entry.python,
             status: current_status,
+            evidence,
+            operations,
             imported,
             source,
             tests,
@@ -611,9 +666,18 @@ fn build() -> Result<Dashboard> {
         curated_by_name.is_empty(),
         "curated evidence was not consumed"
     );
+    ensure!(
+        measured.is_empty(),
+        "unknown operation report estimator: {:?}",
+        measured.keys()
+    );
     let count = |value: &str| rows.iter().filter(|row| row.status == value).count();
+    let paths = |scope: &str| rows.iter().filter(|r| r.evidence.contains(&scope)).count();
     Ok(Dashboard {
         inventory_count: rows.len(),
+        direct_count: paths("directly compared"),
+        pipeline_count: paths("tested in a pipeline"),
+        difference_count: paths("known difference"),
         imported_count: rows.iter().filter(|row| row.imported).count(),
         unknown_count: count("unknown"),
         untested_count: count("untested"),
@@ -664,6 +728,56 @@ mod tests {
     fn checked_in_evidence_is_complete_and_referenceable() {
         let mut dashboard = build().unwrap();
         assert_eq!(dashboard.inventory_count, 207);
+        assert!(
+            dashboard
+                .estimators
+                .iter()
+                .all(|row| row.evidence.iter().any(|s| *s != "exported"))
+        );
+        for name in [
+            "RidgeClassifier",
+            "SimpleImputer",
+            "OneHotEncoder",
+            "LogisticRegression",
+            "TfidfVectorizer",
+            "TruncatedSVD",
+            "RandomForestClassifier",
+            "RidgeCV",
+            "TargetEncoder",
+            "MiniBatchKMeans",
+        ] {
+            let row = dashboard
+                .estimators
+                .iter()
+                .find(|e| e.name == name)
+                .unwrap();
+            for report in [
+                "docs/reliability/runs/operations-f9bf942.json",
+                "docs/reliability/runs/operations-e91f7e1.json",
+                "docs/reliability/runs/operations-69aa35b.json",
+                "docs/reliability/runs/operations-d5a4ec1.json",
+                "docs/reliability/runs/operations-ab9c0a3.json",
+                "docs/reliability/runs/operations-dc69065.json",
+                "docs/reliability/runs/operations-ab7a597.json",
+                "docs/reliability/runs/operations-d4599b3.json",
+            ] {
+                for case in ["ordinary", "difficult", "invalid"] {
+                    assert!(
+                        row.operations
+                            .iter()
+                            .any(|op| op.report == report && op.case == case),
+                        "{name}: missing {case} in {report}"
+                    );
+                }
+            }
+        }
+        let ridge = dashboard
+            .estimators
+            .iter()
+            .find(|e| e.name == "RidgeClassifier")
+            .unwrap();
+        assert!(ridge.evidence.contains(&"tested in a pipeline"));
+        assert!(ridge.evidence.contains(&"directly compared"));
         assert_eq!(dashboard.unknown_count + dashboard.imported_count, 207);
         assert_eq!(
             dashboard.passed_count + dashboard.failed_count + dashboard.untested_count,
@@ -714,6 +828,7 @@ mod tests {
         let mut with_result = CuratedEstimator {
             checks: vec![CheckRecord {
                 test: "test".into(),
+                scope: None,
                 status: "passed".into(),
                 date: "2026-12-14".into(),
                 version: "1".into(),

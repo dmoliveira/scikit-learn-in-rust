@@ -17,6 +17,12 @@ impl Rules {
         finite_total: true,
         ..Self::POSITIVE
     };
+    /// Each weight must be finite and at least one must be nonzero.
+    /// The algorithm uses individual entries, never their global sum.
+    pub const SIGNED: Self = Self {
+        negative: true,
+        ..Self::POSITIVE
+    };
 }
 
 // Specialize at each call site. A caller that ignores the total and does
@@ -50,7 +56,7 @@ pub(crate) fn check(w: Option<&Vector>, n: usize, rules: Rules) -> Result<f64> {
         return Err(if rules.negative {
             "sample weights must not all be zero"
         } else {
-            "sample weights must have positive mass"
+            "sample weights must have positive mass; all weights are zero"
         });
     }
     Ok(total)
@@ -63,10 +69,7 @@ mod tests {
 
     #[test]
     fn signed_cancellation_differs_from_all_zero_even_in_strided_inputs() {
-        let signed = Rules {
-            negative: true,
-            ..Rules::POSITIVE
-        };
+        let signed = Rules::SIGNED;
         let mut w = Vector::from_elem(1031, f64::NAN);
         w.slice_mut(ndarray::s![..;2]).fill(-0.);
         w[0] = 2.;
@@ -87,10 +90,7 @@ mod tests {
 
     #[test]
     fn rules_select_which_weights_are_rejected() {
-        let signed = Rules {
-            negative: true,
-            ..Rules::POSITIVE
-        };
+        let signed = Rules::SIGNED;
         let streaming = Rules {
             zero_mass: true,
             ..Rules::POSITIVE
@@ -110,7 +110,7 @@ mod tests {
         let zeros = array![0., 0., 0.];
         assert_eq!(
             check(Some(&zeros), 3, Rules::POSITIVE),
-            Err("sample weights must have positive mass")
+            Err("sample weights must have positive mass; all weights are zero")
         );
         assert_eq!(check(Some(&zeros), 3, streaming), Ok(0.));
         assert_eq!(

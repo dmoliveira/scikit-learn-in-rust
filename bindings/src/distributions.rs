@@ -1,7 +1,7 @@
 use super::{
     Y,
     features::{Input, output},
-    invalid,
+    invalid, state,
 };
 use numpy::{IntoPyArray, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
@@ -12,9 +12,11 @@ use sklearn_rust::{
     },
 };
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Marginals(Map);
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Map {
     Ranks(QuantileMap),
     Powers(PowerMap),
@@ -22,6 +24,14 @@ enum Map {
 
 #[pymethods]
 impl Marginals {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn quantile(
         py: Python<'_>,

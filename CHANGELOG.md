@@ -7,6 +7,147 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Route training arguments to a Python `Pipeline` step with
+  `ridge__sample_weight` and choose evaluation weights separately with
+  `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
+
+### Fixed
+
+- Python `Pipeline` exposes the final step's supported responses by name.
+  Scikit-learn scorers can select the right binary probability or margin.
+  Cloning also preserves subclass constructor settings
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
+- Python `RidgeClassifier`, `LogisticRegression` and `accuracy_score`
+  preserve distinct integer labels beyond `2**53`, including comparisons
+  between signed and unsigned arrays.
+- `Lasso` and `ElasticNet`, including joint fits and cross-validation,
+  now accept [weights of either common sign](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#what-if-every-weight-changes-sign).
+  Reversing every weight leaves predictions unchanged. Python treats a
+  finite scalar as unweighted. A vector of zeros or mixed signs still
+  raises an error ([#154](https://github.com/dmoliveira/scikit-learn-in-rust/issues/154)).
+- Python `HuberRegressor` accepts a [positive scalar weight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#does-a-uniform-weight-change-a-huber-fit)
+  like a constant vector. If a convergence warning stops a refit, the
+  previous scale, outlier flags and diagnostics stay with the fitted
+  model ([#415](https://github.com/dmoliveira/scikit-learn-in-rust/issues/415)).
+
+## 0.6.0 — 2026-12-17
+
+If you train on sparse or incomplete data, try
+`StandardScaler(with_mean=False)`. An absent entry counts as zero,
+a stored NaN stays missing, and you can resume with a dense batch.
+Nine more fitted transforms can travel to another Python worker.
+See [what a worker needs to remember](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/fitted-state.md#where-is-zero-for-a-new-query)
+to center a single query correctly.
+
+**Upgrading:** `StandardScaler.n_samples_seen_` can be a vector when
+columns have different numbers of observations. Use the count for the
+column you're inspecting. To reject negative SGD weights, check them
+before calling `fit` or `partial_fit`.
+
+### Added
+
+- Python `StandardScaler` accepts `copy`, `with_mean` and `with_std`.
+  Scale dense columns while keeping zero fixed, or center without changing
+  units ([#335](https://github.com/dmoliveira/scikit-learn-in-rust/issues/335)).
+- Python `StandardScaler` and Rust `ObservedStandardScaler` skip NaNs per
+  feature and keep [sparse zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/scaling.md#is-an-empty-sparse-cell-a-missing-reading)
+  with centering disabled. Resume mixed dense and sparse batches after reload
+  ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
+- Use Python `LinearRegression(positive=True)` or Rust `solve_positive`
+  for dense least squares with nonnegative slopes and a free intercept.
+  Each target can use different columns. See the [constant-column comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/tests/test_robust.py)
+  for a case where the intercept can differ ([#337](https://github.com/dmoliveira/scikit-learn-in-rust/issues/337)).
+- Python `DummyClassifier` supports all five prediction strategies.
+  `DummyRegressor` adds quantiles, fixed constants and `return_std`.
+  Both accept sample weights, multiple targets and sparse features
+  ([#338](https://github.com/dmoliveira/scikit-learn-in-rust/issues/338)).
+- Python `GaussianNB` accepts `priors`, `var_smoothing` and sample weights.
+  `partial_fit` smooths each incoming batch as in the
+  [reference comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/tests/test_gaussian_nb.py).
+  Predictions keep a positive variance floor for constant features
+  ([#339](https://github.com/dmoliveira/scikit-learn-in-rust/issues/339)).
+- Use [signed sample weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/sample-weights.md#do-opposite-sgd-steps-cancel)
+  in dense and sparse `SGDRegressor`, `SGDClassifier`, `SGDOneClassSVM`
+  and Python `Perceptron` updates. Python also accepts a single weight
+  for the batch ([#154](https://github.com/dmoliveira/scikit-learn-in-rust/issues/154)).
+- With `full`, Python `SVC` and `LinearSVC` accept `class_weight="balanced"`
+  or a dictionary keyed by the original labels. As in scikit-learn, `NuSVC`
+  exposes `class_weight_` without changing its fixed-mass fit. It also accepts
+  `decision_function_shape` and `break_ties`. `LinearSVC` adds `dual` and
+  `multi_class` ([#340](https://github.com/dmoliveira/scikit-learn-in-rust/issues/340)).
+- Python `FastICA` passes the full projection and `fun_args` to a callable
+  `fun` in both parallel and deflation modes
+  ([#341](https://github.com/dmoliveira/scikit-learn-in-rust/issues/341)).
+- Inspect [paired outputs for ten estimators](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/reliability/README.md)
+  in the evidence viewer. Compare direct and pipeline checks, swap forest
+  bootstrap counts, or change one row's weight or the Ridge penalty. Share
+  the recorded inputs, settings and source revision with a link.
+- Follow column names through a fitted [Python pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/model_selection.md)
+  with `get_feature_names_out()`. Names follow the fitted remainder,
+  dropped categories, retained imputer values and missing-value flags.
+  Use `feature_name_combiner` to name one-hot indicators and
+  `feature_names_out` to name the results of a `FunctionTransformer`.
+- Fit `NearestNeighbors` on [sparse documents](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/fitted-state.md#what-is-the-nearest-document-to-an-unseen-word)
+  and query with sparse or dense rows. Exact Euclidean and Manhattan
+  scans keep zero-distance edges, including after a reload.
+- Compare four [forecast methods](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/streams/replication.md)
+  on the same answered questions in three recordings. Explore both horizons
+  and transitions, replay delayed labels with River and verify the paired
+  errors offline with `cargo xtask streams verify`.
+- Start a [daily recorder](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/streams/README.md#how-do-i-record-a-utc-day)
+  before midnight with `cargo xtask streams capture --utc-day YYYY-MM-DD --output DIR`. It keeps
+  polls in their UTC slots and reports counts during collection.
+- Append missing-value flags in training column order with Python
+  `SimpleImputer(add_indicator=True)` or Rust `SimpleImputer::fit_with_options`.
+  A column dropped because every training value was missing still gets a flag.
+
+### Changed
+
+- Dense quantile transforms reuse each feature's landmarks across a block
+  of rows. The inverse checks the fitted ranks before using a direct lookup.
+  In a four-thread run on one million rows at 1,000 uniform landmarks,
+  median inverse time fell from 119.48 to 63.64 ms. The selected build
+  was slower in five of the 80 paired measurements across that run.
+  See the [timings and rounding example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/BENCHMARKS.md#how-much-does-the-quantile-grid-matter).
+
+### Fixed
+
+- Python `KernelPCA`, `Nystroem` and `SparsePCA` keep their
+  [fitted coordinates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/fitted-state.md#how-many-coordinates-should-a-worker-return)
+  and feature names through `deepcopy`, pickle and joblib.
+- `RBFSampler`, `SkewedChi2Sampler`, `PolynomialCountSketch` and
+  `KernelCenterer` now preserve sampled features and
+  [training means](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/fitted-state.md#where-is-zero-for-a-new-query)
+  across Python copies and worker restarts ([#400](https://github.com/dmoliveira/scikit-learn-in-rust/issues/400)).
+- The fitted `indicator_` on `KNNImputer` and `IterativeImputer` now selects
+  flags from `np.isnan(query)` instead of returning all false. A standalone
+  `MissingIndicator` still takes the raw `query`.
+- Python `RidgeClassifier` and `RidgeClassifierCV` now reject complex
+  inputs before casting, warn on single-column targets and accept
+  [scalar sample weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/tests/test_ridge.py).
+- The evidence guide on GitHub now opens the
+  [interactive results](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifier)
+  with the example's settings selected
+  ([#408](https://github.com/dmoliveira/scikit-learn-in-rust/issues/408)).
+- Python `QuantileTransformer` and `PowerTransformer` now keep their
+  [fitted mappings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.6.0/docs/fitted-state.md#which-rank-does-a-tie-get)
+  through `deepcopy`, pickle and joblib, including inverse transforms.
+
+### Known limits
+
+Use the same package version in every worker. Each fitted step needs its
+own save support. The [evidence viewer](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/)
+distinguishes a direct comparison from a check of a larger pipeline.
+For the remaining constructor options, run `cargo xtask api-gaps`.
+
+Thanks to @wevonosky for the weight, persistence, input and parameter
+reports in [#154](https://github.com/dmoliveira/scikit-learn-in-rust/issues/154),
+[#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161),
+[#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162) and
+[#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+
 ## 0.5.0 — 2026-12-16
 
 If you save a pipeline, you can now recover the same vocabulary, tree

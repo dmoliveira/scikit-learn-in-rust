@@ -1,7 +1,10 @@
 """Weighted ranks, sparse storage and likelihood exponents against scikit-learn."""
+import os
+
+import joblib
 import numpy as np
 import pytest
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import preprocessing as sk
 from sklearn.base import clone
@@ -90,3 +93,67 @@ def test_distribution_controls_and_copy_policy():
         QuantileTransformer().fit(sparse.csr_array(x), sample_weight=np.ones(len(x)))
     with pytest.raises(ValueError):
         PowerTransformer("box-cox").fit(-x)
+
+
+@pytest.mark.parametrize("cls,options,changed", [
+    (QuantileTransformer, dict(n_quantiles=6), dict(n_quantiles=2, output_distribution="normal")),
+    (QuantileTransformer, dict(n_quantiles=9, output_distribution="normal"), dict(output_distribution="uniform")),
+    (PowerTransformer, dict(method="box-cox", standardize=False), dict(method="yeo-johnson", standardize=True)),
+    (PowerTransformer, dict(method="yeo-johnson"), dict(method="box-cox", standardize=False)),
+])
+def test_marginal_restart_uses_fitted_settings_in_both_directions(restore, cls, options, changed):
+    rng = np.random.default_rng(161)
+    x = rng.integers(1, 11, (72, 4)).astype(float)
+    query = rng.integers(1, 11, (17, 4)).astype(float)
+    x[::6, 2] = np.nan
+    query[:2] = [[1., 10., np.nan, 7.], [.25, 17., 5., 1.]]
+    model = cls(**options).fit(x)
+    ref = getattr(sk, cls.__name__)(**options).fit(x)
+    before = model.transform(query)
+    inverse = model.inverse_transform(before)
+    # Independent power optimizers can stop at slightly different exponents.
+    # Gaussian quantile inversion also involves two normal CDF implementations.
+    expected = ref.transform(query)
+    assert_allclose(before, expected, atol=1e-6 if cls is PowerTransformer else 1e-9, rtol=0)
+    assert_allclose(inverse, ref.inverse_transform(expected), atol=1e-8, rtol=0)
+
+    model.set_params(**changed)
+    saved = restore(model)
+    assert saved.get_params() == model.get_params()
+    assert saved._model is not model._model
+    assert_array_equal(saved.get_feature_names_out(), ref.get_feature_names_out())
+    assert_array_equal(saved.transform(query), before)
+    assert_array_equal(saved.inverse_transform(before), inverse)
+    for name, values in model._model.attributes().items():
+        assert_array_equal(getattr(saved, name), values)
+        if isinstance(values, np.ndarray):
+            assert not np.shares_memory(getattr(model, name), getattr(saved, name))
+    saved.fit(x[:, :2])
+    assert saved.n_features_in_ == 2
+    assert_array_equal(model.transform(query), before)
+
+
+def test_worker_keeps_implicit_zeros_and_the_negative_power_branch():
+    x = sparse.csr_array([[-4., 1.], [0., 2.], [0., 3.], [7., 4.]])
+    ranks = QuantileTransformer(n_quantiles=5, ignore_implicit_zeros=True).fit(x)
+    ranks.set_params(ignore_implicit_zeros=False)
+    powers = PowerTransformer().fit([[-10.], [-7.], [-3.], [-1.]])
+    query = np.array([[1.], [-2.], [np.nan]])
+
+    def apply(model, rows):
+        z = model.transform(rows)
+        return os.getpid(), z, model.inverse_transform(z)
+
+    pairs = [(ranks, x), (powers, query)]
+    with joblib.parallel_config(backend="loky", inner_max_num_threads=1):
+        results = joblib.Parallel(n_jobs=2)(joblib.delayed(apply)(m, q) for m, q in pairs)
+    for (model, rows), (pid, z, back) in zip(pairs, results, strict=True):
+        assert pid != os.getpid()
+        _, expected, original = apply(model, rows)
+        for actual, wanted in [(z, expected), (back, original)]:
+            if sparse.issparse(wanted):
+                assert_array_equal(actual.indptr, wanted.indptr)
+                assert_array_equal(actual.indices, wanted.indices)
+                assert_array_equal(actual.data, wanted.data)
+            else:
+                assert_array_equal(actual, wanted)

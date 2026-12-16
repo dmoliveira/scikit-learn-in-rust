@@ -104,11 +104,20 @@ impl DualRidge {
     }
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct KernelAxes(KernelProjection);
 
 #[pymethods]
 impl KernelAxes {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,
@@ -167,36 +176,75 @@ impl KernelAxes {
     }
 }
 
-enum Map {
-    Landmarks(LandmarkMap),
-    Fourier(RandomFeatures),
-    Polynomial(TensorSketch),
-    Histogram(AdditiveChi2Sampler),
-    Center(KernelCenterer),
-}
-
-#[pyclass(frozen)]
-pub struct FeatureMap(Map);
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Landmarks(LandmarkMap);
 
 #[pymethods]
-impl FeatureMap {
-    #[staticmethod]
-    fn landmarks(
-        py: Python<'_>,
-        x: &Input,
-        m: usize,
-        seed: u32,
-        options: Options,
-    ) -> PyResult<Self> {
+impl Landmarks {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
+    #[new]
+    fn new(py: Python<'_>, x: &Input, m: usize, seed: u32, options: Options) -> PyResult<Self> {
         let cfg = Nystroem {
             components: m,
             seed,
             kernel: kernel(options, x.view().shape().1)?,
         };
-        py.detach(|| cfg.fit(x.view()))
-            .map(|fit| Self(Map::Landmarks(fit)))
-            .map_err(invalid)
+        py.detach(|| cfg.fit(x.view())).map(Self).map_err(invalid)
     }
+
+    fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let attrs = PyDict::new(py);
+        attrs.set_item(
+            "normalization_",
+            self.0.normalization.clone().into_pyarray(py),
+        )?;
+        attrs.set_item(
+            "component_indices_",
+            self.0.component_indices.clone().into_pyarray(py),
+        )?;
+        Ok(attrs)
+    }
+
+    fn transform<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        Ok(py
+            .detach(|| self.0.transform(x.view()))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+enum Map {
+    Fourier(RandomFeatures),
+    Polynomial(TensorSketch),
+    // Stateless: AdditiveChi2Sampler builds this temporary from live settings.
+    #[serde(skip)]
+    Histogram(AdditiveChi2Sampler),
+    Center(KernelCenterer),
+}
+
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct FeatureMap(Map);
+
+#[pymethods]
+impl FeatureMap {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn sample(
         py: Python<'_>,
@@ -266,13 +314,6 @@ impl FeatureMap {
     fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let attrs = PyDict::new(py);
         match &self.0 {
-            Map::Landmarks(fit) => {
-                attrs.set_item("normalization_", fit.normalization.clone().into_pyarray(py))?;
-                attrs.set_item(
-                    "component_indices_",
-                    fit.component_indices.clone().into_pyarray(py),
-                )?;
-            }
             Map::Fourier(m) => {
                 attrs.set_item("random_weights_", m.weights.clone().into_pyarray(py))?;
                 attrs.set_item("random_offset_", m.offsets.clone().into_pyarray(py))?;
@@ -303,7 +344,6 @@ impl FeatureMap {
         }
         let z = py
             .detach(|| match (&self.0, view) {
-                (Map::Landmarks(fit), _) => fit.transform(view),
                 (Map::Fourier(m), _) => m.transform(view),
                 (Map::Polynomial(m), _) => m.transform(view),
                 (Map::Histogram(m), Features::Dense(a)) => m.transform(a),

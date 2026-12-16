@@ -117,7 +117,7 @@ def test_unsupported_search_settings_do_not_replace_a_fitted_metric(options):
 def test_dense_search_rejects_invalid_rows_before_casting_or_copying():
     model = rust.NearestNeighbors(n_neighbors=1, metric="manhattan").fit([[1.], [2.]])
     for bad in ([[1j]], [[np.nan]], [[np.inf]], [1.], np.empty((0, 1)), np.empty((3, 0)),
-                sparse.csr_matrix([[1.]]), sparse.csc_array([[1.]])):
+                sparse.csr_matrix([[np.nan]]), sparse.csc_array([[1j]])):
         for method in (model.fit, model.kneighbors, model.radius_neighbors):
             with pytest.raises(ValueError):
                 method(bad)

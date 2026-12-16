@@ -149,12 +149,44 @@ fn single_output_weight_scale_and_nonconvergence() -> Result<()> {
         .with_max_iter(1)
         .fit(&x, &y)?;
     assert!(!stopped.converged && stopped.dual_gap > 0.);
-    assert!(cfg.fit_with_sample_weight(&x, &target, &(-&w)).is_err());
+    let reversed = cfg.fit_with_sample_weight(&x, &target, &(-&w))?;
+    assert_eq!(a.coef, reversed.coef);
+    assert_eq!(a.intercept, reversed.intercept);
+    assert_eq!(a.dual_gap, reversed.dual_gap);
     assert!(
         cfg.fit_with_sample_weight(&x, &target, &Vector::zeros(x.nrows()))
             .is_err()
     );
     assert!(stopped.predict(&y).is_err());
+    Ok(())
+}
+
+#[test]
+fn coordinate_weights_check_signs_before_scaling() -> Result<()> {
+    let x = array![[0.], [1.], [3.]];
+    let y = array![0., 2., 0.];
+    let csr = Features::from(&x).to_csr()?;
+    let lasso = Lasso::new().with_fit_intercept(false).with_alpha(0.25);
+    let tiny = f64::from_bits(1);
+    for input in [Features::from(&x), Features::from(&csr)] {
+        // Normalizing the raw sum would overflow; dividing n by it can
+        // also overflow at the other end of the exponent range.
+        for k in [f64::MAX, -f64::MAX, tiny, -tiny] {
+            let w = array![-0., k, k].slice_move(ndarray::s![..;-1]);
+            let fit = lasso.fit_with_sample_weight(input, &y, &w)?;
+            assert!(fit.converged && (fit.coef[0] - 1.5).abs() < 1e-14);
+        }
+        for w in [
+            array![2., 1., -1.],
+            array![-1., 1., 0.],
+            array![tiny, -f64::MAX, -0.],
+            array![f64::MAX, -tiny, 0.],
+            array![f64::NAN, -1., -1.],
+            array![-1., -1., f64::NEG_INFINITY],
+        ] {
+            assert!(lasso.fit_with_sample_weight(input, &y, &w).is_err());
+        }
+    }
     Ok(())
 }
 
@@ -281,7 +313,7 @@ fn automatic_paths_begin_at_joint_zero_bound_and_ignore_worker_order() -> Result
     };
     let a = cfg.fit_with_sample_weight(&csr, &y, &w)?;
     cfg.options.parallel_folds = 2;
-    let b = cfg.fit_with_sample_weight(&csr, &y, &w)?;
+    let b = cfg.fit_with_sample_weight(&csr, &y, &(-&w))?;
     assert_eq!((a.alpha, a.l1_ratio), (b.alpha, b.l1_ratio));
     assert_eq!(a.coef, b.coef);
     for (u, v) in a.paths.iter().zip(&b.paths) {
@@ -334,7 +366,7 @@ fn penalty_path_ties_invalid_grids_and_empty_folds() -> Result<()> {
     assert_eq!(
         cfg.fit_with_sample_weight(&x, &y, &array![1., 1., 1., 0., 0.])
             .unwrap_err(),
-        "sample weights must have positive mass"
+        "sample weights must not all be zero"
     );
     cfg.options.alphas = AlphaGrid::Fixed(vec![0.01, f64::NAN]);
     assert!(cfg.fit(&x, &y).is_err());

@@ -108,6 +108,35 @@
           <p class="note">“Here” is one forecast. MAE averages absolute misses over all shared targets. RMSE gives large misses more weight. Lower is better for both.</p>
         </div>
       </div>
+      <details id="replication-panel" hidden>
+        <summary>What if we ask five readings ahead, just after a change?</summary>
+        <p>Will learning help more after a jump? Choose a horizon and use only information available when the forecast was made. The horizon counts accepted readings, not minutes.</p>
+        <div class="controls">
+          <label>Recording for this table
+            <select id="pilot-recording"></select>
+          </label>
+          <label>Readings ahead
+            <select id="pilot-horizon"></select>
+          </label>
+          <label>Which forecasts?
+            <select id="pilot-group"></select>
+          </label>
+        </div>
+        <p id="pilot-rule"></p>
+        <table>
+          <caption id="pilot-caption"></caption>
+          <thead><tr><th>Forecast</th><th>MAE</th><th>Δ vs last</th></tr></thead>
+          <tbody id="pilot-scores"></tbody>
+        </table>
+        <p id="pilot-answer" aria-live="polite"></p>
+        <ul id="pilot-other" aria-label="Same selection in other recordings"></ul>
+        <p id="pilot-coverage" class="note"></p>
+        <p class="note">Each pilot starts fresh. The two 16 December recordings overlap, sharing 23 weather and 91 traffic readings. Keep their scores separate. None covers a full day for seasonal comparisons or uncertainty intervals. The frozen study requires at least 12 complete evaluation days. The player above uses the original recording.</p>
+        <p class="files"><a id="pilot-link">Link to this comparison</a><a href="replication.json" download>Frozen plan ↓</a><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md">Reproduce the pilots ↗</a></p>
+        <p class="files">14–15 Dec · <a href="capture/replay-72d8c14.json" download>Paired scores ↓</a><a href="capture/calendar.json" download>Issue clocks ↓</a></p>
+        <p class="files">16 Dec · 140 min · <a href="pilot-2026-12-16/replay.json" download>Paired scores ↓</a><a href="pilot-2026-12-16/calendar.json" download>Issue clocks ↓</a><a href="pilot-2026-12-16/events.jsonl" download>Raw polls ↓</a><a href="pilot-2026-12-16/manifest.json" download>Manifest ↓</a><a href="pilot-2026-12-16/report.json" download>Recorder scores ↓</a></p>
+        <p class="files">16 Dec · 600 min · <a href="pilot-2026-12-16-long/replay.json" download>Paired scores ↓</a><a href="pilot-2026-12-16-long/calendar.json" download>Issue clocks ↓</a><a href="pilot-2026-12-16-long/events.jsonl" download>Raw polls ↓</a><a href="pilot-2026-12-16-long/manifest.json" download>Manifest ↓</a><a href="pilot-2026-12-16-long/report.json" download>Recorder scores ↓</a></p>
+      </details>
       <details id="sensitivity-panel" hidden>
         <summary>Could one half hour change the result?</summary>
         <p>Leave one group of forecasts out of the score. Keep every prediction and every training update. A negative difference means the model beat the last reading on mean absolute error.</p>

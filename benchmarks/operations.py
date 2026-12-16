@@ -1,0 +1,442 @@
+"""Record small, direct checks of the Rust bindings against the pinned Python models.
+
+Run from the repository root. The output includes the actual inputs and both
+response vectors, so a reviewer can audit the reported max absolute differences.
+"""
+import argparse
+import hashlib
+import importlib
+import importlib.machinery
+import importlib.metadata
+import importlib.util
+import json
+import os
+from pathlib import Path
+import pickle
+import platform
+import subprocess
+import sys
+from datetime import datetime, timezone
+from functools import partial
+
+import numpy as np
+from scipy.sparse import csr_matrix
+from threadpoolctl import threadpool_limits
+
+import ridge_crossfit
+import ridge_weights
+
+ROOT = Path(__file__).resolve().parents[1]
+PIN = ROOT / "benchmarks/requirements.txt"
+
+
+def git(*args):
+    return subprocess.check_output(["git", "--no-pager", *args], cwd=ROOT, text=True).strip()
+
+
+def load_bindings():
+    """Use the build from this checkout, even if another wheel is installed."""
+    subprocess.run(["cargo", "build", "--locked", "--release", "-p", "sklearn-rust-python"],
+                   cwd=ROOT, env={**os.environ, "PYO3_PYTHON": sys.executable}, check=True)
+    target = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
+    library = target / "release" / {"darwin": "lib_native.dylib", "win32": "_native.dll"}.get(
+        sys.platform, "lib_native.so")
+    name = "sklearn_rust._native"
+    loader = importlib.machinery.ExtensionFileLoader(name, str(library.resolve()))
+    spec = importlib.util.spec_from_loader(name, loader)
+    native = importlib.util.module_from_spec(spec)
+    sys.modules[name] = native
+    loader.exec_module(native)
+    sys.path.insert(0, str(ROOT / "python"))
+    return importlib.import_module("sklearn_rust")
+
+
+def array(x):
+    # JSON null is a missing numeric value, never an implicit sparse zero.
+    return np.asarray(x, dtype=float)
+
+
+def sparse_response(model, query, *learned):
+    # A dense equality alone can hide an explicit zero or a lost row.
+    result = model.transform(query)
+    if getattr(result, "format", None) != "csr":
+        raise AssertionError("expected CSR output")
+    return [model.get_feature_names_out(), *learned, result.indptr, result.indices, result.toarray()]
+
+
+INVALID = {
+    "RidgeClassifier": ("fit", "two weights for six rows"),
+    "SimpleImputer": ("transform", "one column after fitting two"),
+    "OneHotEncoder": ("transform", "unseen categories with handle_unknown=error"),
+    "LogisticRegression": ("fit", "only one class"),
+    "TfidfVectorizer": ("fit", "empty vocabulary"),
+    "TruncatedSVD": ("fit", "four components from three columns"),
+    "RandomForestClassifier": ("fit", "five labels for six rows"),
+    "RidgeCV": ("fit", "zero penalty in leave-one-out"),
+    "TargetEncoder": ("fit_transform", "two targets for six rows"),
+    "MiniBatchKMeans": ("partial_fit", "one initial row for two clusters"),
+}
+
+
+def invalid_call(api, name, data):
+    """Resolve the operation and complete every prerequisite outside the exception handler."""
+    stage, _ = INVALID[name]
+    if name == "TfidfVectorizer":
+        model = api(name, sparse_output=True) if api.rust else api(name)
+        return partial(model.fit, data["x"])
+    model = api(name, **data.get("options", {}))
+    x = array(data["x"])
+    if stage == "transform":
+        model.fit(x)
+        return partial(model.transform, array(data["query"]))
+    method = getattr(model, stage)
+    if "y" not in data:
+        return partial(method, x)
+    options = {"sample_weight": data["weights"]} if "weights" in data else {}
+    return partial(method, x, np.asarray(data["y"]), **options)
+
+
+def rejection(api, name, data):
+    call = invalid_call(api, name, data)
+    try:
+        call()
+    except ValueError as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
+def responses(api, name, data):
+    x, q = data["x"], data.get("query")
+    options = data.get("options", {})
+    if "last_row_weights" in data:
+        fits = []
+        for weight in data.pop("last_row_weights"):
+            if weight == "drop":
+                changes = {key: data[key][:-1] for key in ("x", "y", "weights")}
+            else:
+                changes = {"weights": [*data["weights"][:-1], float(weight)]}
+            fits.extend(responses(api, name, {**data, **changes}))
+        return fits
+    if name == "TfidfVectorizer":
+        model = api(name, sparse_output=True) if api.rust else api(name)
+        model.fit(x)
+        return sparse_response(model, q, model.idf_)
+    x = array(x)
+    q = array(q) if q is not None else None
+    if data.get("csr"):
+        x, q = csr_matrix(x), csr_matrix(q)
+    if name == "tabular":
+        model = api("Pipeline", steps=[
+            ("fill", api("SimpleImputer", strategy="median")),
+            ("encode", api("OneHotEncoder", handle_unknown="ignore")),
+            ("predict", api("LogisticRegression", tol=1e-10, max_iter=500)),
+        ]).fit(x, data["y"])
+        return [model.classes_, model.predict(q), model.predict_proba(q)]
+    model = api(name, **options)
+    if name == "OneHotEncoder":
+        return sparse_response(model.fit(x), q)
+    if name == "SimpleImputer":
+        return [model.fit(x).transform(q)]
+    if name == "TruncatedSVD":
+        model.fit(x)
+        # Removing the arbitrary sign also handles a rotated basis of the same subspace.
+        z = model.transform(q)
+        return [model.singular_values_, z @ z.T]
+    if name == "TargetEncoder":
+        train = model.fit_transform(x, array(data["y"]))
+        return [train, model.transform(q)]
+    if name == "MiniBatchKMeans":
+        model.partial_fit(x)
+        if "next" in data:
+            restored = pickle.loads(pickle.dumps(model))
+            np.testing.assert_array_equal(restored.predict(q), model.predict(q))
+            for fit in (model, restored):
+                fit.partial_fit(csr_matrix(data["next"], dtype=float), sample_weight=data["weights"])
+            np.testing.assert_array_equal(restored.cluster_centers_, model.cluster_centers_)
+            np.testing.assert_array_equal(restored.predict(q), model.predict(q))
+            model = restored
+        return [model.n_steps_, model.predict(q), model.cluster_centers_]
+    model.fit(x, np.asarray(data["y"]), sample_weight=data.get("weights"))
+    if name == "RidgeCV":
+        return [model.alpha_, model.predict(q), model.cv_results_]
+    if name == "RidgeClassifier":
+        return [model.classes_, model.predict(q), model.decision_function(q)]
+    return [model.classes_, model.predict(q), model.predict_proba(q)]
+
+
+MODULES = {
+    "RidgeClassifier": "linear_model", "RidgeCV": "linear_model",
+    "SimpleImputer": "impute", "OneHotEncoder": "preprocessing",
+    "LogisticRegression": "linear_model", "TfidfVectorizer": "feature_extraction",
+    "TruncatedSVD": "decomposition", "RandomForestClassifier": "ensemble",
+    "TargetEncoder": "preprocessing", "MiniBatchKMeans": "cluster",
+    "Pipeline": "pipeline",
+}
+
+
+class API:
+    def __init__(self, rust=None):
+        self.rust = rust
+
+    def __call__(self, name, **options):
+        module = "feature_extraction.text" if name == "TfidfVectorizer" else MODULES[name]
+        source = self.rust or importlib.import_module(f"sklearn.{module}")
+        return getattr(source, name)(**options)
+
+
+def cases():
+    x = [[-2, 0], [-1, 1], [-1, 0], [1, 1], [2, 0], [3, 1]]
+    y = [3, 3, 3, 41, 41, 41]
+    query = [[-2, 0], [1, 1], [2, 1]]
+    xy = dict(x=x, y=y, query=query)
+    margins = "fit → classes, predict, decision_function"
+    yield "RidgeClassifier", margins, 1e-10, xy, ridge_weights.fixture(), {**xy, "weights": [1, 2]}
+    missing = [[None, 0], [2, 1], [1, 1], [0, None], [0, 0], [3, 1]]
+    fill = dict(x=missing, query=[[None, 1], [0, None]], options={"strategy": "median"})
+    yield "SimpleImputer", "fit → transform", 1e-14, fill, {
+        **fill, "x": [[None, None], [0, None], [2, None]],
+        "options": {"keep_empty_features": True}}, {**fill, "query": [[1]]}
+    encoded = dict(x=x, query=query)
+    unseen = dict(x=x, query=[[99, 0], [2, 5]], options={"handle_unknown": "ignore"})
+    yield "OneHotEncoder", "fit → names, CSR offsets, indices and transform", 0, encoded, unseen, {
+        **unseen, "options": {"handle_unknown": "error"}}
+    logistic = dict(**xy, options=dict(tol=1e-10, max_iter=500))
+    predict = "fit → classes, predict, predict_proba"
+    yield "LogisticRegression", predict, 1e-6, logistic, {
+        **logistic, "csr": True, "weights": [1, 0, 1, 2, 3, 1]}, {**logistic, "y": [3] * 6}
+    text = dict(x=["red sky", "blue sky", "red rain", "rain"], query=["blue sky", "red"])
+    yield "TfidfVectorizer", "fit → vocabulary, IDF, CSR offsets, indices and transform", 1e-12, text, {
+        **text, "query": ["rain rain sky", "", "unknown"]}, {**text, "x": ["", "a"]}
+    svd = dict(x=[[1, 0, 3], [0, 1, 0], [2, 0, 1], [0, 2, 4]],
+               query=[[1, 1, 0], [2, 1, 1]], options=dict(n_components=2, random_state=42))
+    yield "TruncatedSVD", "fit → singular values, transformed Gram matrix", 1e-9, svd, {
+        **svd, "csr": True}, {**svd, "options": {"n_components": 4}}
+    forest = dict(**xy, options=dict(bootstrap=False, n_estimators=5, max_features=1.0,
+                                     random_state=42))
+    yield "RandomForestClassifier", predict, 1e-12, forest, {
+        **forest, "x": [[-2, 0], [None, 1], [-1, 0], [1, 1], [2, 0], [3, 1]],
+        "query": [[None, 0], [2, 1]]}, {**forest, "y": y[:-1]}
+    cv = dict(x=x, y=[1., 4., 2., 3., 7., 8.], query=query,
+              options=dict(alphas=[.1, 1., 10.], store_cv_results=True))
+    yield "RidgeCV", "leave-one-out → alpha, predict, deleted losses", 1e-9, cv, {
+        **cv, "weights": [1, 2, 1, 0.5, 2, 1]}, {**cv, "options": {"alphas": [0.]}}
+    target = dict(x=[[1], [2], [1], [2], [1], [2]], y=cv["y"], query=[[1], [2]],
+                  options=dict(cv=3, smooth=0., shuffle=False, target_type="continuous"))
+    yield "TargetEncoder", "cross-fit training rows → transform", 1e-12, target, {
+        **target, "x": [[1], [1], [2], [2], [3], [3]], "query": [[4], [2]]}, {
+        **target, "y": [1., 2.]}
+    batches = dict(x=x, query=query, options=dict(n_clusters=2, init=[[-2., 0.], [2., 0.]],
+                                                n_init=1, random_state=42, reassignment_ratio=0.))
+    yield "MiniBatchKMeans", "partial_fit → steps, predict, centers", 1e-12, batches, {
+        **batches, "csr": True, "next": [[0, 0], [-3, 1], [3, 2]], "weights": [0., 2., 1.]}, {
+        **batches, "x": [[1, 1]]}
+
+
+def vector(parts):
+    return np.concatenate([np.atleast_1d(part).astype(float).ravel() for part in parts])
+
+
+def output_labels(name, case, parts, features):
+    """Attach units and indices to the flattened rows while their shapes are known."""
+    def matrix(title, values, rows="query", columns=None, first=1):
+        return [f"{title} · {rows} {i+first}, {columns[j] if columns is not None else f'feature {j+1}'}"
+                for i, j in np.ndindex(values.shape)]
+
+    if case == "invalid":
+        return [f"ValueError at {INVALID[name][0]} (1 = yes)"]
+    if name in ("TfidfVectorizer", "OneHotEncoder"):
+        offsets, indices, values = parts[-3:]
+        return ([f"IDF · {word}" for word in features] if name == "TfidfVectorizer" else []) + [
+            *[f"CSR offset {i}" for i in range(len(offsets))],
+            *[f"Stored column · entry {i+1}" for i in range(len(indices))],
+            *matrix("Transform", values, columns=features)]
+    if name == "SimpleImputer":
+        return matrix("Imputed", parts[0])
+    if name in ("TruncatedSVD", "text"):
+        z = parts[-1]
+        values = [f"Singular value {i+1}" for i in range(len(parts[0]))] if len(parts) == 2 else []
+        return values + matrix("Gram", z, columns=[f"query {i+1}" for i in range(len(z))])
+    if name == "RidgeCV":
+        return ["Selected α", *[f"Prediction · query {i+1}" for i in range(len(parts[1]))],
+                *matrix("Deleted loss", parts[2], "training row", ["α 0.1", "α 1", "α 10"])]
+    if name == "TargetEncoder":
+        return matrix("Cross-fit", parts[0], "training row") + matrix("Full fit", parts[1])
+    if name == "MiniBatchKMeans":
+        return ["Steps", *[f"Cluster · query {i+1}" for i in range(len(parts[1]))],
+                *matrix("Center", parts[2], "cluster", first=0)]
+    classes, labels, scores = parts
+    ids = classes[-1:] if scores.ndim == 1 else classes
+    title = "Margin" if name == "RidgeClassifier" else "Probability"
+    return [*[f"Class {i+1}" for i in range(len(classes))],
+            *[f"Label · query {i+1}" for i in range(len(labels))],
+            *matrix(title, scores.reshape(len(labels), -1), columns=[f"class {c}" for c in ids])]
+
+
+def encode_fixture(data):
+    inputs = json.dumps(data, allow_nan=False, sort_keys=True, separators=(",", ":"))
+    return inputs, hashlib.sha256(inputs.encode()).hexdigest()
+
+
+def measure(rust, name, case, data, operation, tolerance, *, reason=None):
+    inputs, digest = encode_fixture(data)
+    representation = "CSR" if data.get("csr") else "dense"
+    if name == "TfidfVectorizer" or name == "text":
+        representation = "documents → CSR"
+    if name == "tabular":
+        representation = "dense → CSR"
+    models = {"tabular": ["SimpleImputer", "OneHotEncoder", "LogisticRegression"],
+              "text": ["TfidfVectorizer", "TruncatedSVD"],
+              "crossfit": ["TargetEncoder", "RidgeClassifier"]}.get(name, [name])
+    details = {}
+    if case == "invalid":
+        stage, condition = INVALID[name]
+        tolerance = 0
+        operation = f"{stage} → reject {condition} (ValueError)"
+        details["rejection"] = dict(stage=stage, condition=condition)
+    pairs = []
+    for api in (API(rust), API()):
+        # Each call receives an independent copy, including initializer arrays.
+        fixture = json.loads(inputs)
+        if case == "invalid":
+            message = rejection(api, name, fixture)
+            details["rejection"]["rust" if api.rust else "reference"] = message
+            values = [int(message is not None)]
+        elif name == "crossfit":
+            labels, values = ridge_crossfit.responses(api, fixture, tolerance)
+        elif name == "text":
+            tfidf = api("TfidfVectorizer", sparse_output=True) if api.rust else api("TfidfVectorizer")
+            model = api("Pipeline", steps=[("tfidf", tfidf), ("svd", api(
+                "TruncatedSVD", n_components=2, random_state=42))])
+            z = model.fit(fixture["x"]).transform(fixture["query"])
+            values = [z @ z.T]
+        else:
+            values = responses(api, name, fixture)
+        pairs.append(values)
+    a, b = pairs
+    features = None
+    if name in ("TfidfVectorizer", "OneHotEncoder") and case != "invalid":
+        features = b.pop(0)
+        np.testing.assert_array_equal(a.pop(0), features)
+    if case == "invalid" and b != [1]:
+        raise ValueError(f"invalid fixture accepted by the reference: {name}")
+    if [np.shape(v) for v in a] != [np.shape(v) for v in b]:
+        raise ValueError(f"output shape mismatch: {name} {case}")
+    if case == "stochastic":
+        np.testing.assert_array_equal(a[0], b[0])
+        np.testing.assert_array_equal(a[1], b[1])
+        for classes, labels, probabilities in (a, b):
+            if not np.isin(labels, classes).all() or np.any(probabilities < 0):
+                raise ValueError("invalid forest votes")
+            np.testing.assert_allclose(probabilities.sum(axis=1), 1., atol=1e-12, rtol=0)
+    actual, reference = vector(a), vector(b)
+    if "last_row_weights" in data:
+        # Compare each estimator independently with rational arithmetic.
+        _, exact = ridge_weights.exact(data)
+        labels = []
+        for i, weight in enumerate(data["last_row_weights"]):
+            for values in a, b:
+                for j in (3*i, 3*i+1):
+                    np.testing.assert_array_equal(values[j], exact[j])
+            names = output_labels(name, case, b[3*i:3*i+3], features)
+            labels.extend(f"{weight} · {label}" for label in names)
+        for result in actual, reference:
+            np.testing.assert_allclose(result, vector(exact), atol=tolerance, rtol=0)
+    elif name != "crossfit":
+        labels = output_labels(name, case, b, features)
+    if len(set(labels)) != len(labels) or len(labels) != len(reference):
+        raise ValueError(f"ambiguous output labels: {name} {case}")
+    if name == "crossfit":
+        continuous = np.array(["Predict 41" not in label for label in labels])
+        np.testing.assert_allclose(actual[continuous], reference[continuous], rtol=0, atol=tolerance)
+    gap = float(np.max(np.abs(actual - reference)))
+    return dict(models=[f"{MODULES[m]}.{m}" for m in models], case=case,
+                operation=operation, **details,
+                representation=representation, fixture=inputs,
+                fixture_sha256=digest, outputs=labels,
+                tolerance=tolerance, observed=gap,
+                reason=reason if gap > tolerance else None,
+                rust=actual.tolist(), reference=reference.tolist())
+
+
+def run(rust, selected=None):
+    def compare(name, case, data, operation, tolerance, **kwargs):
+        if selected is None or selected == encode_fixture(data)[1]:
+            yield measure(rust, name, case, data, operation, tolerance, **kwargs)
+
+    for name, operation, tolerance, *fixtures in cases():
+        for case, data in zip(("ordinary", "difficult", "invalid"), fixtures, strict=True):
+            label = operation
+            if name == "MiniBatchKMeans" and "next" in data:
+                label = "partial_fit → reload → weighted update → steps, predict, centers"
+            yield from compare(name, case, data, label, tolerance)
+    yield from compare("tabular", "pipeline", dict(
+        x=[[None, 1], [0, 1], [1, 1], [2, 0], [2, None], [2, 1]],
+        y=[3, 3, 3, 41, 41, 41], query=[[2, 0], [0, None], [99, 1]]),
+        "median → ignore unknowns → logistic labels and probabilities", 1e-6)
+    yield from compare("text", "pipeline", dict(
+        x=["red sky", "blue sky", "red rain", "rain", "blue sky blue"],
+        query=["blue sky", "red rain", "unknown"]),
+        "TF-IDF → rank-2 SVD → transformed Gram matrix", 1e-9)
+    yield from compare("RandomForestClassifier", "stochastic", dict(
+        x=[[i, i % 3] for i in range(12)], y=[3, 3, 41, 3, 3, 41, 41, 3, 41, 3, 41, 41],
+        query=[[2, 1], [5, 1], [8, 2]], options=dict(n_estimators=7, random_state=42)),
+        "bootstrap fit → classes, labels, probabilities", 1e-12,
+        reason="Seed 42 controls each implementation separately; bootstrap and feature draws are not aligned.")
+    yield from compare("RidgeClassifier", "difficult", dict(
+        **ridge_weights.fixture(), last_row_weights=ridge_weights.WEIGHTS),
+        "drop or reweight the last row → classes, labels, margins vs exact arithmetic", 1e-10)
+    yield from compare("crossfit", "pipeline", ridge_crossfit.fixture(),
+        "binary target means → ridge margins and positive decisions around α = 1", 1e-12,
+        reason="Cross-fitted training values agree exactly. At the zero boundary a rounded ridge "
+               "intercept can change the strict margin > 0 decision. A gap of 1 means a changed label.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--record", type=Path, help="new archive path; requires committed sources")
+    mode.add_argument("--fixture", help="replay one exact fixture SHA-256 and print both outputs")
+    args = parser.parse_args()
+    for pin in PIN.read_text().splitlines():
+        package, expected = pin.split("==")
+        if importlib.metadata.version(package) != expected:
+            raise SystemExit(f"install benchmarks/requirements.txt: expected {pin}")
+    paths = ["src", "bindings", "python", "Cargo.toml", "Cargo.lock", "benchmarks/fixtures",
+             "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
+             "benchmarks/requirements.txt"]
+    revision = git("rev-parse", "HEAD")
+    if args.record and git("status", "--porcelain", "--", *paths):
+        raise SystemExit("commit the tested sources before recording a revision")
+    with threadpool_limits(limits=1):
+        records = list(run(load_bindings(), args.fixture))
+    if args.fixture is not None:
+        if len(records) != 1:
+            raise SystemExit("expected exactly one matching fixture at this revision")
+        row, = records
+        if "rejection" in row:
+            print(row["rejection"])
+        for label, actual, expected in zip(row["outputs"], row["rust"], row["reference"], strict=True):
+            print(f"{label}: Rust {actual!r} · Python {expected!r}")
+    failures = 0
+    for row in records:
+        failed = row["observed"] > row["tolerance"] and not row["reason"]
+        failures += failed
+        print(", ".join(row["models"]), row["case"], f'{row["observed"]:.5g}',
+              "FAIL" if failed else row["reason"] or "ok")
+    if args.record:
+        if git("rev-parse", "HEAD") != revision or git("status", "--porcelain", "--", *paths):
+            raise SystemExit("tested sources changed during recording")
+        compiler = subprocess.check_output(["rustc", "--version"], text=True).strip()
+        report = dict(format=3, revision=revision, date=datetime.now(timezone.utc).date().isoformat(),
+                      reference_version=importlib.metadata.version("scikit-learn"),
+                      runtime=f"{compiler} · Python {platform.python_version()} · numpy {np.__version__} · "
+                              f"{platform.system()} {platform.machine()} · release, serde",
+                      records=records)
+        with args.record.open("x") as output:
+            output.write(json.dumps(report, allow_nan=False, indent=2) + "\n")
+    if failures:
+        raise SystemExit(f"{failures} unexpected differences")
+
+
+if __name__ == "__main__":
+    main()

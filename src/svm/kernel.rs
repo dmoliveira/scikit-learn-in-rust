@@ -1,6 +1,6 @@
 use super::{
     ClassWeight, Kernel, SolverStatus, classification, penalties, regression,
-    smo::{Solution, Variable, fill, solve},
+    smo::{Solution, Variable, fill, solve, solve_reference},
     stopping,
 };
 use crate::{
@@ -14,7 +14,7 @@ pub struct KernelOptions {
     /// None selects RBF with gamma = 1 / (n_features * variance(X)).
     /// Also accepts linear, RBF, Laplacian and nonnegative polynomial
     /// kernels, or a caller-supplied positive semidefinite Gram matrix.
-    /// OneClassSVM also accepts a potentially indefinite sigmoid kernel.
+    /// OneClassSVM and SVC with reference updates also accept sigmoid.
     pub kernel: Option<Kernel>,
     /// Maximum cached kernel values in bytes, excluding linear workspace.
     /// A budget smaller than a row streams entries without caching.
@@ -299,6 +299,16 @@ pub struct SVCFit {
     /// Lexicographically ordered class pairs. Positive favors the larger label.
     pub models: Vec<SupportModel>,
     vectors: Vectors,
+    reference_votes: bool,
+}
+
+pub(super) enum Classification<'a> {
+    C,
+    ReferenceC {
+        shrinking: bool,
+        diagonal: Option<&'a Vector>,
+    },
+    Nu(f64),
 }
 
 impl SVC {
@@ -315,7 +325,38 @@ impl SVC {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Labels) -> Result<SVCFit> {
-        self.train(x.into(), y, None, None)
+        self.train(x.into(), y, None, Classification::C)
+    }
+
+    /// Use the LIBSVM working-set order, rounded kernel cache and exact
+    /// per-class bounds. In particular a coefficient just inside its bound
+    /// determines the bias, while a fully bounded pair uses a KKT midpoint.
+    /// Supports sigmoid and negative-offset polynomial kernels, for which
+    /// convergence need not imply a global minimum. As in LIBSVM, a pair
+    /// with a zero margin votes for the larger label during prediction.
+    ///
+    /// `shrinking` periodically sets aside variables at their bounds.
+    /// Supply the training kernel diagonal in original row order to retain
+    /// the caller's dot-product rounding, or `None` to compute it here.
+    pub fn fit_with_reference_updates<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        shrinking: bool,
+        diagonal: Option<&Vector>,
+    ) -> Result<SVCFit> {
+        if diagonal.is_some_and(|d| d.len() != y.len() || d.iter().any(|v| !v.is_finite())) {
+            return Err("expected one finite kernel diagonal value per training row");
+        }
+        self.train(
+            x.into(),
+            y,
+            None,
+            Classification::ReferenceC {
+                shrinking,
+                diagonal,
+            },
+        )
     }
 
     pub fn fit_with_sample_weight<'a>(
@@ -324,7 +365,7 @@ impl SVC {
         y: &Labels,
         w: &Vector,
     ) -> Result<SVCFit> {
-        self.train(x.into(), y, Some(w), None)
+        self.train(x.into(), y, Some(w), Classification::C)
     }
 
     pub(super) fn train(
@@ -332,30 +373,56 @@ impl SVC {
         x: Features<'_>,
         y: &Labels,
         w: Option<&Vector>,
-        nu: Option<f64>,
+        problem: Classification<'_>,
     ) -> Result<SVCFit> {
-        if let Some(nu) = nu {
-            validate_nu(nu)?;
-        }
+        let reference = matches!(problem, Classification::ReferenceC { .. });
+        let nu = match problem {
+            Classification::Nu(nu) => {
+                validate_nu(nu)?;
+                Some(nu)
+            }
+            _ => None,
+        };
         let (classes, costs) = classification(x, y, self.c, w, &self.class_weight)?;
-        let kernel = self.options.resolve(x)?;
+        let kernel = match self.options.kernel {
+            Some(k @ (Kernel::Sigmoid { .. } | Kernel::Polynomial { .. })) if reference => {
+                stopping(self.options.max_iter, self.options.tol)?;
+                k.validate(x)?;
+                k
+            }
+            _ => self.options.resolve(x)?,
+        };
         let mut models = Vec::new();
         for (a, &first) in classes.iter().enumerate() {
             for &second in &classes[a + 1..] {
                 let ids: Vec<_> = (0..y.len())
                     .filter(|&i| costs[i] > 0. && (y[i] == first || y[i] == second))
                     .collect();
+                // LIBSVM trains with the first class positive.
+                let positive = if reference { first } else { second };
                 let vars = ids
                     .iter()
                     .enumerate()
                     .map(|(row, &i)| {
-                        let sign = if y[i] == second { 1. } else { -1. };
+                        let sign = if y[i] == positive { 1. } else { -1. };
                         let target = if nu.is_some() { 0. } else { sign };
                         Variable::new(row, target, sign, costs[i])
                     })
                     .collect();
                 let mass = nu.map(|v| v * ids.iter().map(|&i| costs[i]).sum::<f64>() / 2.);
-                let solution = solve(x, &ids, kernel, self.options, vars, mass)?;
+                let solution = if let Classification::ReferenceC {
+                    shrinking,
+                    diagonal,
+                } = problem
+                {
+                    let mut fit =
+                        solve_reference(x, &ids, kernel, self.options, vars, shrinking, diagonal)?;
+                    fit.intercept = -fit.intercept;
+                    fit.coef = -fit.coef;
+                    fit
+                } else {
+                    solve(x, &ids, kernel, self.options, vars, mass)?
+                };
                 let margin = -solution.half_difference;
                 let mut model = SupportModel::new(&ids, solution);
                 if nu.is_some() {
@@ -379,6 +446,7 @@ impl SVC {
             classes,
             models,
             vectors,
+            reference_votes: reference,
         })
     }
 }
@@ -394,6 +462,9 @@ impl SVCFit {
 
     fn votes(&self, pairs: &Matrix, break_ties: bool) -> Result<Matrix> {
         let k = self.classes.len();
+        // LIBSVM prediction gives zero to the second class. The OVR
+        // decision function instead uses the first before adding confidence.
+        let zero_to_second = self.reference_votes && !break_ties;
         let mut votes = Matrix::zeros((pairs.nrows(), k));
         let mut confidence = Vector::zeros(k);
         for (row, mut out) in pairs.rows().into_iter().zip(votes.rows_mut()) {
@@ -402,7 +473,8 @@ impl SVCFit {
             for a in 0..k {
                 for b in a + 1..k {
                     let v = row[j];
-                    out[if v > 0. { b } else { a }] += 1.;
+                    let second = v > 0. || (zero_to_second && v == 0.);
+                    out[if second { b } else { a }] += 1.;
                     confidence[a] -= v;
                     confidence[b] += v;
                     j += 1;

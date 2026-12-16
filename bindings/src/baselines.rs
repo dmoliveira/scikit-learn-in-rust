@@ -1,63 +1,42 @@
-use super::{Classes, X, Y, invalid};
-use numpy::{IntoPyArray, PyArray1, PyArray2};
+//! Only the label probabilities or constant predictions need to cross the
+//! language boundary. Feature values are irrelevant, including sparse ones.
+use super::{Classes, Y, invalid};
+use numpy::{IntoPyArray, PyArray1};
 use pyo3::prelude::*;
-use sklearn_rust::dummy::{DummyClassifier, DummyRegressor, Statistic};
+use sklearn_rust::dummy::{DummyClassifier, Statistic};
 
-#[pyclass]
-pub struct Prior(DummyClassifier);
-
-#[pymethods]
-impl Prior {
-    #[new]
-    fn new(py: Python<'_>, x: X<'_>, y: Classes<'_>) -> PyResult<Self> {
-        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
-        py.detach(|| DummyClassifier::fit(&x, &y))
-            .map(Self)
-            .map_err(invalid)
-    }
-    fn priors(&self) -> Vec<f64> {
-        self.0.priors().to_vec()
-    }
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.predict(&x))
-            .map_err(invalid)?
-            .into_pyarray(py))
-    }
-    fn probabilities<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.predict_proba(&x))
-            .map_err(invalid)?
-            .into_pyarray(py))
-    }
+#[pyfunction]
+pub fn dummy_priors<'py>(
+    py: Python<'py>,
+    y: Classes<'_>,
+    weights: Option<Y<'_>>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let y = y.as_array().to_owned();
+    let weights = weights.map(|w| w.as_array().to_owned());
+    let (_, priors) = py
+        .detach(|| DummyClassifier::distribution(&y, weights.as_ref()))
+        .map_err(invalid)?;
+    Ok(priors.into_pyarray(py))
 }
 
-#[pyclass]
-pub struct Constant(DummyRegressor);
-#[pymethods]
-impl Constant {
-    #[new]
-    fn new(py: Python<'_>, x: X<'_>, y: Y<'_>, strategy: &str) -> PyResult<Self> {
-        let stat = match strategy {
-            "mean" => Statistic::Mean,
-            "median" => Statistic::Median,
-            _ => return Err(invalid("expected 'mean' or 'median'")),
-        };
-        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
-        py.detach(|| DummyRegressor::fit(&x, &y, stat))
-            .map(Self)
-            .map_err(invalid)
-    }
-    fn constant(&self) -> f64 {
-        self.0.constant()
-    }
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.predict(&x))
-            .map_err(invalid)?
-            .into_pyarray(py))
-    }
+#[pyfunction]
+pub fn dummy_constant(
+    py: Python<'_>,
+    y: Y<'_>,
+    strategy: &str,
+    quantile: Option<f64>,
+    constant: Option<f64>,
+    weights: Option<Y<'_>>,
+) -> PyResult<f64> {
+    let stat = match strategy {
+        "mean" => Statistic::Mean,
+        "median" => Statistic::Median,
+        "quantile" => Statistic::Quantile(quantile.ok_or_else(|| invalid("specify a quantile"))?),
+        "constant" => Statistic::Constant(constant.ok_or_else(|| invalid("specify a constant"))?),
+        _ => return Err(invalid("expected mean, median, quantile or constant")),
+    };
+    let y = y.as_array().to_owned();
+    let weights = weights.map(|w| w.as_array().to_owned());
+    py.detach(|| stat.estimate(&y, weights.as_ref()))
+        .map_err(invalid)
 }

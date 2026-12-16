@@ -3,7 +3,7 @@ use crate::{Axis, Matrix, Result, Vector, check};
 use rayon::prelude::*;
 
 mod standard;
-pub use standard::StandardScaler;
+pub use standard::{ObservedStandardScaler, StandardScaler};
 mod scaling;
 pub use scaling::{MaxAbsScaler, MinMaxScaler, RobustScaler};
 pub(crate) mod quantiles;
@@ -125,8 +125,22 @@ pub(crate) fn quantile(sorted: &[f64], q: f64) -> f64 {
 }
 
 /// Center a train Gram matrix or a test-by-train cross kernel in feature space.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct KernelCenterer {
     column_mean: Vector,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for KernelCenterer {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "KernelCenterer", deny_unknown_fields)]
+        struct State {
+            column_mean: Vector,
+        }
+        Self::from_means(State::deserialize(d)?.column_mean).map_err(serde::de::Error::custom)
+    }
 }
 
 impl KernelCenterer {
@@ -135,9 +149,13 @@ impl KernelCenterer {
     }
     pub fn fit(k: &Matrix) -> Result<Self> {
         check(k, k.nrows())?;
-        Ok(Self {
-            column_mean: k.mean_axis(Axis(0)).unwrap(),
-        })
+        Self::from_means(k.mean_axis(Axis(0)).unwrap())
+    }
+    fn from_means(column_mean: Vector) -> Result<Self> {
+        if column_mean.mean().is_none_or(|mean| !mean.is_finite()) {
+            return Err("expected finite kernel means");
+        }
+        Ok(Self { column_mean })
     }
     pub fn transform(&self, k: &Matrix) -> Result<Matrix> {
         let mut centered = k.clone();

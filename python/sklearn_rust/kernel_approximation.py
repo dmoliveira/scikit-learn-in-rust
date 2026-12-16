@@ -57,7 +57,7 @@ class Nystroem(_Map):
         m = _integer(self.n_components, "n_components", 1)
         degree = 3 if self.degree is None else _integer(self.degree, "degree", 0)
         opts = (self.kernel, self.gamma, degree, 1. if self.coef0 is None else self.coef0)
-        return _native.FeatureMap.landmarks(x, m, _seed(self.random_state), opts)
+        return _native.Landmarks(x, m, _seed(self.random_state), opts)
 
 
 class RBFSampler(_Map):

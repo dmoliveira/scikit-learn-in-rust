@@ -1,6 +1,7 @@
 # Can you beat the last reading?
 
 [Interactive lesson](https://dmoliveira.github.io/scikit-learn-in-rust/streams/) ·
+[Paired replay and frozen replication](replication.md) ·
 [Introductory Rust exercise](../streaming-lesson.html) ·
 [One-row Rust benchmarks](online.md) ·
 [Rust code](../../benchmarks/src/streams/) · [Tracker #40](https://github.com/dmoliveira/scikit-learn-in-rust/issues/40)
@@ -10,6 +11,19 @@ predictions while public observations arrived, changed one known relationship
 in a synthetic stream, and timed a synthetic workload in separate processes.
 The browser shows a fixed archive. No public feed is called by the page, tests,
 default benchmarks or offline replay.
+
+In [What if we ask five readings ahead?](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#replication-panel)
+select traffic and compare **All scored** with **Transitions**. Decide which
+way the error difference will move before switching. Does the direction
+repeat in the 140-minute recording on 16 December? Now switch to the
+[ten-hour recording](replication.md#what-changed-over-ten-hours-on-16-december).
+It includes the same hours, so compare the scores without pooling them.
+Use **Link to this
+comparison** to save the recording, replay revision, feed, horizon and
+cohort. Try a UTC issue day in the earlier recording
+to see why an answer arriving tomorrow can still count today. The
+[pilot replay](replication.md) checks every scored clock against a Rust
+calendar and both fits against scikit-learn.
 
 The [replay](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#replay)
 starts with three files: the capture manifest, feed reports and timeline.
@@ -2278,7 +2292,34 @@ cargo xtask streams soak --seconds 21600 --rate 1000 --window-seconds 300 --outp
 cargo xtask streams soak --seconds 30 --rate 0 --window-seconds 5 --output target/streams/unpaced
 ```
 
-The recorder used [baa128d](https://github.com/dmoliveira/scikit-learn-in-rust/commit/baa128dc540b16f4f37dada699cbdd3fbe91e47f)
+### How do I record a UTC day?
+
+Build before the collection window. For the [replication](replication.md)
+use a new directory for each date. Start the second command from 23:45 UTC
+the previous evening through 00:00:30 UTC on the requested date. For example:
+
+```sh
+cargo build --release --locked -p sklearn-bench --bin sklearn-bench
+target/release/sklearn-bench streams capture --utc-day 2026-12-17 --output target/study/2026-12-17
+```
+
+The first requests wait for midnight UTC. The manifest records the actual
+start, including setup time. A late start cannot be backdated. Each of
+the 1,440 slots belongs to its **UTC minute**: even a start at 00:00:20
+leaves the next slot at 00:01:00 and the last at 23:59:00. A slot over
+30 seconds late is skipped. A small backward clock correction can delay
+a poll; it cannot move it into the previous minute. After a suspension
+check the end time before starting another recording. Keep the original
+files, including failures.
+
+The hourly progress line shows counts only. Keep `report.json` closed
+during collection. For an interrupted day, follow [the restart procedure](#what-if-the-recorder-stops)
+with `--minutes 1440` and the checked prefix. `--utc-day` starts a new
+day and cannot be combined with `--minutes` or `--resume`.
+
+### Which builds made the original recordings?
+
+The original 600-minute recorder used [baa128d](https://github.com/dmoliveira/scikit-learn-in-rust/commit/baa128dc540b16f4f37dada699cbdd3fbe91e47f)
 through minute 583 and [c42e86f](https://github.com/dmoliveira/scikit-learn-in-rust/commit/c42e86f)
 after the [interruption](#what-if-the-recorder-stops). The final polls
 used an optimized build, so individual service times and RSS samples
@@ -2333,6 +2374,12 @@ such repeats or older ticks separately from rejections within each file.
 - `meets_daily_minima` requires **80% of a full day's** polls attempted
   and at least **12 scored answers per horizon**, after the 12-update
   warm-up. Even a complete day on its own cannot establish a model win.
+
+The [frozen comparison](replication.md) starts at **00:00 UTC on 17
+December 2026**. Earlier recordings are pilots. The [calendar checks](../../benchmarks/src/streams/replay/calendar/tests.rs)
+pin the original [manifest](replication.json) and compare the recorder's
+schedule, source gaps, feature scales and learning rate with it. This
+keeps a later change to the recorder from silently changing the question.
 
 To check whether another replay used exactly the same scored questions,
 group its answers by feed, UTC issue date and horizon. In issue order,

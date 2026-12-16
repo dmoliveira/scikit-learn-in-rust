@@ -15,6 +15,11 @@ and the order of the columns in each branch determine the feature order.
 With `full`, earlier integrations are available via `compose::backend`,
 `pipeline::backend` and `model_selection::backend`.
 
+**Which rows count toward a Python pipeline score?** Compare
+[three scores for the same six predictions](research/contracts.md#which-rows-count-toward-the-score).
+`ridge__sample_weight` trains the named step; `score(..., sample_weight=...)`
+chooses how much each prediction counts at evaluation.
+
 **Does a sparse branch make the whole result sparse?** In Python, four
 different IDs give four one-hot columns with four stored entries in 16
 cells. At the default `sparse_threshold=0.3`, `ColumnTransformer` chooses
@@ -31,6 +36,17 @@ explicit branches select column 3 and drop column 1, the scaler learns
 columns 0 and 2, in that order. The fitted branch lives in `transformers_`;
 changing `remainder` takes effect on the next successful fit.
 [Check sparse and supervised remainders](../tests/test_column_transformer.py).
+
+**Which output column is which?** Call `get_feature_names_out()` on a
+fitted Python `Pipeline` of transformers. Each step receives the previous
+step's names. For example, `ColumnTransformer([("keep", "passthrough", [1])],
+remainder="passthrough")` maps `["age", "height"]` to `["keep__height",
+"remainder__age"]`. `FeatureUnion` uses the same branch prefixes. Set
+`verbose_feature_names_out=False` to omit them when names are unique.
+`ColumnTransformer` also accepts a format string such as
+`"{feature_name}@{transformer_name}"` or a callable taking those two names
+in **transformer, feature** order.
+[Follow the labels through a sparse union](../tests/test_composed_names.py).
 
 **What does freezing a scaler preserve?** A scaler trained on `0, …, 5`
 subtracts **2.5**. Feed a pipeline `100, …, 105`. An ordinary scaler

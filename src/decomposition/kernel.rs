@@ -8,6 +8,9 @@ use crate::{
 };
 use ndarray::s;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 /// Principal coordinates of a centered training kernel. Fitting uses a
 /// full eigendecomposition. Transforming new rows uses bounded kernel blocks.
 #[derive(Clone, Copy)]
@@ -30,14 +33,27 @@ impl Default for KernelPCA {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct KernelProjection {
     eigenvalues: Vector,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     eigenvectors: Matrix,
     kernel: Kernel,
     basis: Basis,
+    #[cfg_attr(feature = "serde", serde(skip))]
     coef: Matrix,
     offset: Vector,
+    #[cfg_attr(feature = "serde", serde(serialize_with = "checkpoint::inverse"))]
     inverse: Option<KernelFit>,
+}
+
+// (K_test − 1 cᵀ) H V Λ^(-1/2): push the centering operator H onto
+// the coefficients so that each future block needs only K_test.
+fn coefficients(vectors: &Matrix, values: &Vector) -> Matrix {
+    let mut coef = vectors * &values.mapv(|v| if v == 0. { 0. } else { v.sqrt().recip() });
+    coef -= &coef.mean_axis(Axis(0)).unwrap();
+    coef
 }
 
 impl KernelPCA {
@@ -98,11 +114,7 @@ impl KernelPCA {
                 col *= -1.;
             }
         }
-        // (K_test − 1 cᵀ) H V Λ^(-1/2): push the centering operator H
-        // onto the coefficients so that each future block needs only K_test.
-        let mut coef =
-            &eigenvectors * &eigenvalues.mapv(|v| if v == 0. { 0. } else { v.sqrt().recip() });
-        coef -= &coef.mean_axis(Axis(0)).unwrap();
+        let coef = coefficients(&eigenvectors, &eigenvalues);
         let offset = center.column_mean().dot(&coef);
         let inverse = match (self.inverse_alpha, x) {
             (Some(alpha), Features::Dense(features)) => {

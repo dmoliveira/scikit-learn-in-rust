@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
+  "minutes": 600,
+  "start_ms": 1797403281018,
+  "end_ms": 1797439222305,
+  "polls": 1400,
+  "sha256": "ad1570ac4d032a0ce9e7c62d143f5c9057de4b5c993053a733e8544874a1ccbe"
+}

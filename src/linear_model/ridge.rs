@@ -134,8 +134,8 @@ struct Signed {
 
 impl Signed {
     fn new(n: usize, y: &Labels, weights: Option<&Vector>, balanced: bool) -> Result<Self> {
-        if y.len() != n {
-            return Err("expected one label per row");
+        if n == 0 || y.len() != n {
+            return Err("expected at least one training row and one label per row");
         }
         sample_weight::check(weights, n, Rules::POSITIVE)?;
         let mut classes = y.to_vec();
@@ -143,7 +143,7 @@ impl Signed {
         classes.dedup();
         let k = classes.len();
         if k < 2 {
-            return Err("ridge classification requires at least two classes");
+            return Err("ridge classification requires at least two classes; got only one class");
         }
         let mut targets = Matrix::from_elem((n, if k == 2 { 1 } else { k }), -1.);
         let mut weights = weights.cloned().unwrap_or_else(|| Vector::ones(n));

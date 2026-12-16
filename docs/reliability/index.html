@@ -19,7 +19,12 @@
     <section class="hero" aria-labelledby="title">
       <p class="eyebrow"><i></i> Estimator reliability</p>
       <h1 id="title">What did we <em>test?</em></h1>
-      <p class="intro">Find a model or dataset. Open a comparison to see its sample size, settings and results. A pass applies to the named test. Lean checks the stated mathematics, not the Rust implementation or floating-point rounding.</p>
+      <p class="intro">Find a model or dataset. Open an operation for inputs, tolerance, observed difference and revision. Results describe archived runs only. Lean checks the stated mathematics, not the Rust implementation or floating-point rounding.</p>
+      <p><a href="?model=linear_model.RidgeClassifier">RidgeClassifier: direct vs pipeline</a> ·
+        <a id="crossfit-example" href="?model=preprocessing.TargetEncoder&amp;revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&amp;fixture=82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6&amp;training=Cross-fit&amp;alpha=1">Rounding or leaked labels?</a> ·
+        <a id="weight-example" href="?model=linear_model.RidgeClassifier&amp;revision=69aa35bc795b72db9ed54843d2be8f37c4cf933f&amp;fixture=98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7&amp;weight=0.000010&amp;query=4">Can a tiny weight change the winner?</a> ·
+        <a href="?model=ensemble.RandomForestClassifier&amp;revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&amp;fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&amp;trace=17c5f355b98d85678710a723c7c01be61be653fc&amp;counts=own&amp;query=1">Which trees voted differently?</a> ·
+        <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/reliability/README.md">Reproduce these results</a></p>
       <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/coverage.md">Options, formats and persistence</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md">Scaling lessons</a> · <a href="../benchmarks/">Benchmark charts</a> · <a href="../streams/">Streaming lesson</a></p>
     </section>
     <section class="summary" aria-label="Inventory evidence summary">
@@ -27,22 +32,35 @@
       <div><strong id="imported">—</strong><span>mapped paths</span></div>
       <div><strong id="unknown">—</strong><span>unknown mappings</span></div>
       <div><strong id="untested">—</strong><span>mapped, no result</span></div>
-      <div><strong id="passed">—</strong><span>explicit passes</span></div>
+      <div><strong id="passed">—</strong><span>paths with passing checks</span></div>
       <div><strong id="failed">—</strong><span>explicit failures</span></div>
     </section>
     <section class="guide" aria-label="Status definitions">
       <p><b>Unknown</b> No checks have been mapped here yet. The source may still have tests.</p>
       <p><b>Untested</b> Evidence is linked, but no explicit reference result is recorded here.</p>
-      <p><b>Passed / failed</b> The latest result for each mapped test counts. Any failure makes the path fail. Several paths may share a test.</p>
+      <p><b>Passed / failed</b> A passing check covers its named fixture. Any unresolved failure takes precedence. A known difference is shown separately, even alongside a pass.</p>
     </section>
     <section id="results" aria-labelledby="list-title">
       <div class="list-heading">
         <div><p class="eyebrow">207 paths · searchable</p><h2 id="list-title">Estimator evidence</h2></div>
       </div>
       <p class="key">Higher ↑ or lower ↓ is better. Benchmark results describe one run and never set the test status.</p>
+      <p class="key" id="coverage"></p>
       <form class="filters" role="search" onsubmit="return false">
-        <label class="sr-only" for="search">Filter by estimator, module or dataset</label>
-        <input id="search" type="search" placeholder="Try Ridge, MNIST or svm…" autocomplete="off">
+        <label class="sr-only" for="search">Filter by estimator, operation, representation, revision, fixture or dataset</label>
+        <input id="search" type="search" placeholder="Try Ridge, CSR or MNIST…" autocomplete="off">
+        <label class="sr-only" for="revision">Filter by operation revision</label>
+        <select id="revision"><option value="">All revisions</option></select>
+        <label class="sr-only" for="scope">Filter by evidence scope</label>
+        <select id="scope">
+          <option value="">All evidence</option>
+          <option value="exported">Exported</option>
+          <option value="tested in a pipeline">Tested in a pipeline</option>
+          <option value="directly compared">Directly compared</option>
+          <option value="known difference">Known difference</option>
+          <option value="archived check">Archived check</option>
+          <option value="not assessed">Not assessed</option>
+        </select>
         <label class="sr-only" for="status">Filter by evidence status</label>
         <select id="status">
           <option value="">All statuses</option>

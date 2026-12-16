@@ -7,7 +7,13 @@ const JOBS: [&str; 5] = ["native", "python", "benchmarks", "lean", "playbook"];
 const REFERENCES: &[(&str, &[&str])] = &[
     (
         "svm_reference",
-        &["src/svm.", "src/svm/", "bindings/src/svm.rs", "tests/svm_"],
+        &[
+            "src/svm.",
+            "src/svm/",
+            "bindings/src/svm.rs",
+            "bindings/src/svm/",
+            "tests/svm_",
+        ],
     ),
     (
         "seed_reference",
@@ -20,6 +26,13 @@ const REFERENCES: &[(&str, &[&str])] = &[
     (
         "selection_reference",
         &["src/compose.", "src/compose/", "src/model_selection"],
+    ),
+    (
+        "ridge_classifier_reference",
+        &[
+            "src/linear_model/ridge.rs",
+            "benchmarks/fixtures/ridge-classifier.json",
+        ],
     ),
 ];
 
@@ -44,6 +57,7 @@ fn checks(path: &str) -> &'static [&'static str] {
         "CHANGELOG.md" | "README.md" | "CONTRIBUTING.md" => &["playbook"],
         _ if single_file(path, "python/sklearn_rust/", ".py", false)
             || single_file(path, "tests/test_", ".py", false)
+            || single_file(path, "bindings/src/svm/", ".rs", false)
             || single_file(path, "bindings/src/", ".rs", false) =>
         {
             &["python"]

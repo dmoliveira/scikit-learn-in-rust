@@ -1,4 +1,6 @@
 """Compare whole stochastic trajectories, including state across batches."""
+import pickle
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -103,9 +105,45 @@ def test_partial_fit_keeps_average_clock_and_late_classes(samples, name):
         compare(model, expected, x)
     before = model.predict(x)
     with pytest.raises(ValueError):
-        model.partial_fit(x, y, sample_weight=-w)
+        model.partial_fit(x, y, sample_weight=np.full_like(w, np.nan))
     assert_array_equal(model.predict(x), before)
     assert model.t_ == 86.
+
+
+@pytest.mark.parametrize("name,extra", [
+    ("SGDRegressor", dict(average=3)),
+    ("SGDClassifier", dict(loss="log_loss", average=3, class_weight={1: 1.5})),
+    ("SGDClassifier", dict(loss="hinge", class_weight={2: .5})),
+    ("Perceptron", {}),
+    ("SGDOneClassSVM", dict(nu=.25, average=3)),
+])
+def test_signed_steps_and_scalar_batches_after_reload(samples, name, extra):
+    x, signal, weights = samples
+    settings = dict(eta0=.015625, shuffle=False, random_state=17, max_iter=3, tol=None, **extra)
+    if name != "Perceptron":
+        settings["learning_rate"] = "constant"
+    y = signal
+    if name in ("SGDClassifier", "Perceptron"):
+        y = np.digitize(signal, [-.5, .5] if extra.get("loss") == "hinge" else [0.])
+    elif name == "SGDOneClassSVM":
+        y = None
+    weights[1::4] *= -1
+    model, expected = getattr(rust, name)(**settings), getattr(ref, name)(**settings)
+    expected.fit(x, y, sample_weight=weights)
+    compare(model.fit(x, y, sample_weight=weights), expected, x)
+
+    # A zero sum still gives two ordered updates. Check scalar broadcasting,
+    # averaging and a subsequent ordinary batch after rejected updates.
+    for rows, weight in [(slice(0, 2), [1., -1.]), (slice(2, 25), -.25), (slice(25, 36), 1.)]:
+        target = None if y is None else y[rows]
+        model = pickle.loads(pickle.dumps(model))
+        for bad in (0., np.full(x[rows].shape[0], np.inf)):
+            with pytest.raises(ValueError):
+                model.partial_fit(x[rows], target, sample_weight=bad)
+        compare(model, expected, x)
+        for estimator in (expected, model):
+            estimator.partial_fit(x[rows], target, sample_weight=weight)
+        compare(model, expected, x)
 
 
 def test_average_multiclass_bias_matches_mean_of_individual_updates(samples):
@@ -158,7 +196,7 @@ def test_adaptive_plateaus_and_parameters():
         rust.SGDClassifier(loss="log_loss", learning_rate="pa1").fit(x, [0, 1])
     with pytest.raises(ValueError):
         rust.SGDOneClassSVM(nu=0.).fit(x)
-    with pytest.raises(ValueError, match="positive"):
+    with pytest.raises(ValueError, match="zero"):
         rust.SGDRegressor().fit(x, y, sample_weight=[0., 0.])
 
 

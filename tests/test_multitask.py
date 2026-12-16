@@ -72,6 +72,36 @@ def test_validation_paths_and_final_refit(blocks, name, kw, alphas):
         assert_allclose(model.predict(x), ref.predict(x), atol=2e-8)
 
 
+@pytest.mark.parametrize("name", [
+    "Lasso", "ElasticNet", "MultiTaskLasso", "MultiTaskElasticNet",
+    "LassoCV", "ElasticNetCV", "MultiTaskLassoCV", "MultiTaskElasticNetCV",
+])
+def test_common_weight_sign_and_scalar_shortcut(blocks, name):
+    x, y, w = blocks
+    if not name.startswith("Multi"):
+        y = y[:, 1]
+    cv = name.endswith("CV")
+    opts = dict(cv=3, alphas=[.08, .025, .01]) if cv else dict(alpha=.025)
+    opts["tol"] = 1e-10
+    x, q, y, w = x[:-28], x[-28:], y[:-28], w[:-28]
+    for weight in (-w, -.5, 0.):
+        ref = getattr(linear_model, name)(**opts).fit(x, y, sample_weight=weight)
+        for a in (x, sparse.csr_array(x)):
+            model = getattr(rust, name)(**opts).fit(a, y, sample_weight=weight)
+            assert model.converged_
+            assert_allclose(model.predict(q), ref.predict(q), atol=2e-8)
+            if cv:
+                assert model.alpha_ == ref.alpha_
+                assert_allclose(model.mse_path_, ref.mse_path_, rtol=3e-8, atol=1e-9)
+    previous = model.predict(q)
+    mixed = -w.copy()
+    mixed[0] = 1
+    for invalid in (mixed, np.zeros_like(w), np.nan, -np.inf):
+        with pytest.raises(ValueError):
+            model.fit(x, y, sample_weight=invalid)
+        np.testing.assert_array_equal(model.predict(q), previous)
+
+
 def test_joint_target_shape_and_failed_refit(blocks):
     x, y, w = blocks
     model = rust.MultiTaskLassoCV(cv=3, alphas=[.1]).fit(x, y[:, :1])
@@ -79,7 +109,7 @@ def test_joint_target_shape_and_failed_refit(blocks):
     assert model.mse_path_.shape == (3,)
     pred = model.predict(x)
     assert pred.shape == (len(x), 1)
-    for bad_y, bad_w in [(y[:, 0], w), (y, -w), (y, w[:-1])]:
+    for bad_y, bad_w in [(y[:, 0], w), (y, w - 1), (y, w[:-1])]:
         with pytest.raises(ValueError):
             model.fit(x, bad_y, sample_weight=bad_w)
         assert_allclose(model.predict(x), pred)

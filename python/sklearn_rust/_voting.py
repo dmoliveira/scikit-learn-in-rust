@@ -123,6 +123,7 @@ class VotingClassifier(_Classifier, _Voting):
             raise AttributeError("predict_proba requires soft voting")
         return self._predict_proba
 
+    @_Classifier._response_name("predict_proba")
     def _predict_proba(self, X):
         return np.average(self._probabilities(X), axis=0, weights=self._active_weights(self.named_estimators_))
 

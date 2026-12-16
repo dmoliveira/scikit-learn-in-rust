@@ -9,13 +9,19 @@ use crate::{
 use ndarray::{ArrayView2, s};
 
 pub(super) fn weights(w: Option<&Vector>, n: usize) -> Result<Option<Vector>> {
-    sample_weight::check(w, n, Rules::POSITIVE)?;
-    Ok(w.map(|w| {
-        let largest = w.iter().copied().fold(0., f64::max);
-        let mut scaled = w / largest;
-        scaled *= n as f64 / scaled.sum();
-        scaled
-    }))
+    let Some(w) = w else { return Ok(None) };
+    sample_weight::check(Some(w), n, Rules::SIGNED)?;
+    // A common sign cancels in w_i / sum(w). Check the original signs:
+    // dividing by the largest magnitude could hide a tiny opposite weight.
+    let (lo, hi) = w
+        .iter()
+        .fold((0_f64, 0_f64), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    if lo < 0. && hi > 0. {
+        return Err("nonzero sample weights must all have the same sign");
+    }
+    let mut scaled = w / if hi > 0. { hi } else { lo };
+    scaled *= n as f64 / scaled.sum();
+    Ok(Some(scaled))
 }
 
 pub(super) fn anchor(weights: Option<&Vector>) -> usize {

@@ -24,6 +24,7 @@ mod sparse;
 mod timings;
 #[path = "../../../examples/online_profile/trials.rs"]
 mod trials;
+mod utc;
 mod verify;
 mod view;
 use feeds::{FEEDS, Failure, Feed, Reading};
@@ -228,8 +229,12 @@ enum Command {
     /// Sample NOAA, Fintraffic and Oslo City Bike once per minute (NOAA every third minute).
     Capture {
         /// Collection window in minutes (1–1440). One poll per source for a one-minute window.
-        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=1440))]
-        minutes: u32,
+        #[arg(long, required_unless_present = "utc_day", conflicts_with = "utc_day",
+              value_parser = clap::value_parser!(u32).range(1..=1440))]
+        minutes: Option<u32>,
+        /// One full UTC day. Start the recorder up to 15 minutes before midnight.
+        #[arg(long, value_name = "YYYY-MM-DD", conflicts_with = "resume")]
+        utc_day: Option<chrono::NaiveDate>,
         /// Continue an interrupted schedule from a checked preview. Minutes is the original total.
         #[arg(long)]
         resume: Option<PathBuf>,
@@ -422,9 +427,15 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         },
         Command::Capture {
             minutes,
+            utc_day,
             output,
             resume,
-        } => capture(minutes, &output, resume.as_deref()),
+        } => capture(
+            minutes.unwrap_or(MAX_MINUTES),
+            &output,
+            resume.as_deref(),
+            utc_day,
+        ),
         Command::Calendar {
             directories,
             output,
@@ -554,8 +565,17 @@ fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn capture(minutes: u32, out: &Path, resume: Option<&Path>) -> Result<()> {
+fn capture(
+    minutes: u32,
+    out: &Path,
+    resume: Option<&Path>,
+    utc_day: Option<chrono::NaiveDate>,
+) -> Result<()> {
     let system = crate::report::system()?;
+    if let Some(day) = utc_day {
+        ensure!(!out.try_exists()?, "choose a new output directory");
+        utc::begin(day, now_ms, thread::sleep)?;
+    }
     let recovery::Session {
         mut tracks,
         prefix,
@@ -575,6 +595,10 @@ fn capture(minutes: u32, out: &Path, resume: Option<&Path>) -> Result<()> {
     log.write_all(&prefix)?;
     log.flush()?;
     let now = now_ms()?;
+    if let Some(day) = utc_day {
+        // Include setup time in the deadline check. Never backdate a late start.
+        utc::check_start(day, now)?;
+    }
     let start_ms = origin.unwrap_or(now);
     let offset = Duration::from_millis((now - start_ms).max(0) as u64);
     let start = Instant::now();
@@ -585,11 +609,20 @@ fn capture(minutes: u32, out: &Path, resume: Option<&Path>) -> Result<()> {
         Ok((offset + start.elapsed()).max(wall))
     };
     for minute in initial..minutes {
-        let due = Duration::from_secs(60 * u64::from(minute));
-        // Don't send catch-up bursts if the client is suspended or a request stalls.
-        thread::sleep(due.saturating_sub(elapsed()?));
-        if elapsed()? > due + Duration::from_secs(30) {
-            continue;
+        if let Some(day) = utc_day {
+            if !utc::poll(day, minute, now_ms, thread::sleep)? {
+                continue;
+            }
+            if minute.is_multiple_of(60) {
+                eprintln!("{day} UTC · minute {minute} · {polls} polls recorded");
+            }
+        } else {
+            let due = Duration::from_secs(60 * u64::from(minute));
+            // Don't send catch-up bursts if the client is suspended or a request stalls.
+            thread::sleep(due.saturating_sub(elapsed()?));
+            if elapsed()? > due + Duration::from_secs(30) {
+                continue;
+            }
         }
         for (track, feed) in tracks.iter_mut().zip(FEEDS) {
             if !feed.due(minute) {
@@ -613,7 +646,7 @@ fn capture(minutes: u32, out: &Path, resume: Option<&Path>) -> Result<()> {
             writeln!(log)?;
             log.flush()?;
             polls += 1;
-            if minute == 0 || minute.is_multiple_of(60) {
+            if utc_day.is_none() && minute.is_multiple_of(60) {
                 eprintln!(
                     "minute {minute} · {feed:?} · {:?} · {reading:?}",
                     step.status

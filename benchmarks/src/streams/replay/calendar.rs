@@ -16,6 +16,8 @@ const DAY: i64 = 1440 * MINUTE;
 const MIN_SCORED: usize = 12;
 const MIN_POLL_FRACTION: f64 = 0.8;
 
+mod pilot;
+
 #[derive(Default, Serialize)]
 struct Horizon {
     issued: usize,
@@ -262,6 +264,84 @@ pub(in crate::streams) fn run(paths: &[PathBuf], output: Option<&Path>) -> Resul
         println!("{}", serde_json::to_string_pretty(&report)?);
         Ok(())
     }
+}
+
+/// Reconstruct the pilot calendar and all four forecast scores offline.
+pub(in crate::streams) fn verify_pilot(
+    root: &Path,
+    name: &str,
+    replay_file: &str,
+    input: &Snapshot,
+) -> Result<()> {
+    use crate::streams::{read_bounded, verify::agrees};
+    use serde_json::{Value, from_slice, to_value};
+
+    let dir = root.join(name);
+    let saved = |file: &str| read_bounded(&dir.join(file), 128 * 1024);
+    let calendar = saved("calendar.json")?;
+    let reports = from_slice(&saved("report.json")?)?;
+    let audit = audit(std::slice::from_ref(&dir))?;
+    ensure!(
+        agrees(&to_value(&input.reports)?, &reports)
+            && agrees(&to_value(&audit)?, &from_slice(&calendar)?),
+        "stale pilot recorder or calendar"
+    );
+    let summary: Value = from_slice(&saved(replay_file)?)?;
+    let legacy = name == "capture" && replay_file == "replay.json";
+    ensure!(
+        summary["mode"] == "pilot"
+            && summary["captures"].as_array().is_some_and(|v| v.len() == 1)
+            && summary["captures"][0]["sha256"] == input.hash
+            && audit.captures[0].sha256 == input.hash
+            && summary["calendar"]["sha256"] == digest(&calendar)
+            && summary["protocol_sha256"]
+                == digest(&read_bounded(&root.join("replication.json"), 8192)?),
+        "pilot replay does not match the recording, calendar or protocol"
+    );
+    pilot::check(input, &summary, legacy)?;
+    for record in &input.reports {
+        let name = to_value(record.feed)?;
+        let run = &summary["feeds"][name.as_str().context("invalid feed name")?];
+        let before = &run["horizons"][record.horizon_readings.to_string()];
+        let scores = &before["descriptive"];
+        ensure!(
+            run["full_window"] == false
+                && run["accepted"] == record.accepted
+                && before["issues_all_periods"]["checked_online"] == record.accepted
+                && scores["n"] == record.scored,
+            "different pilot cohort for {name}"
+        );
+        for (date, day) in &audit.feeds[&record.feed].days {
+            for (h, counts) in &day.by_issue_horizon {
+                let horizon = &run["horizons"][h.to_string()];
+                let daily = &horizon["daily"][date];
+                let n = |subset: &str| horizon[subset]["n"].as_u64().context("missing pilot count");
+                ensure!(
+                    horizon["improvement"] == false
+                        && n("transitions")?.checked_add(n("steady")?) == Some(n("descriptive")?)
+                        && horizon["issues_all_periods"]["scored"] == n("descriptive")?
+                        && daily["planned"] == day.planned
+                        && daily["polls"] == day.attempted
+                        && daily["missed"] == day.skipped
+                        && daily["complete"] == day.meets_daily_minima
+                        && daily["scored_received_later_day"] == counts.scored_received_later_day
+                        && daily["n"] == counts.scored
+                        && daily["scored_clocks_sha256"] == to_value(&counts.scored_clocks_sha256)?
+                        && agrees(&daily["mae"]["last"], &to_value(counts.persistence_mae)?),
+                    "different pilot questions for {name} on {date} at horizon {h}"
+                );
+            }
+        }
+        if record.scored > 0 {
+            for (key, baseline) in [("last", "persistence"), ("residual", "online")] {
+                ensure!(
+                    agrees(&scores["mae"][key], &to_value(record.errors[baseline].mae)?),
+                    "different pilot {key} MAE for {name}"
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

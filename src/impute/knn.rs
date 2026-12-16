@@ -37,7 +37,7 @@ pub struct NeighborImputation {
     train: Matrix,
     means: Vector,
     columns: Vec<usize>,
-    indicators: Vec<usize>,
+    indicator: Option<MissingIndicator>,
 }
 
 impl KNNImputer {
@@ -54,23 +54,19 @@ impl KNNImputer {
         if self.n_neighbors == 0 {
             return Err("expected a positive number of neighbors");
         }
-        let stats = SimpleImputer::new(Strategy::Mean).fit(&train)?;
+        let stats =
+            SimpleImputer::new(Strategy::Mean).fit_with_options(&train, self.add_indicator)?;
         let columns = if self.keep_empty_features {
             (0..train.ncols()).collect()
         } else {
             stats.retained
-        };
-        let indicators = if self.add_indicator {
-            MissingIndicator::fit(&train)?.columns
-        } else {
-            vec![]
         };
         Ok(NeighborImputation {
             config: *self,
             train,
             means: stats.statistics,
             columns,
-            indicators,
+            indicator: stats.indicator,
         })
     }
 }
@@ -85,8 +81,11 @@ impl NeighborImputation {
     pub fn retained_features(&self) -> &[usize] {
         &self.columns
     }
+    pub fn indicator(&self) -> Option<&MissingIndicator> {
+        self.indicator.as_ref()
+    }
     pub fn indicator_features(&self) -> &[usize] {
-        &self.indicators
+        self.indicator().map_or(&[], MissingIndicator::features)
     }
 
     /// One pass over the training rows per incomplete query. Each worker
@@ -99,7 +98,8 @@ impl NeighborImputation {
         }
         let k = self.config.n_neighbors;
         let width = self.columns.len();
-        let mut out = Matrix::zeros((n, width + self.indicators.len()));
+        let flags = self.indicator_features();
+        let mut out = Matrix::zeros((n, width + flags.len()));
         out.axis_iter_mut(Axis(0))
             .into_par_iter()
             .enumerate()
@@ -118,7 +118,7 @@ impl NeighborImputation {
                         row[j] = query[col];
                     }
                 }
-                for (j, &col) in self.indicators.iter().enumerate() {
+                for (j, &col) in flags.iter().enumerate() {
                     row[width + j] = f64::from(query[col].is_nan());
                 }
                 if scratch.missing.is_empty() || query.iter().all(|v| v.is_nan()) {

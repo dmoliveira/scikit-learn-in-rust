@@ -26,7 +26,7 @@ h1 em{font-style:normal;color:var(--orange)}
 .guide b{color:var(--mint);display:block;margin-bottom:4px}
 .list-heading{display:flex;justify-content:space-between;align-items:end}
 h2{font-size:clamp(28px,4vw,42px);line-height:1.1;letter-spacing:-.04em;margin:0}
-.filters{display:flex;gap:10px;margin:25px 0 12px}
+.filters{display:flex;flex-wrap:wrap;gap:10px;margin:25px 0 12px}
 input,select{font:inherit;color:var(--text);background:var(--card);border:1px solid #465258;border-radius:7px;min-height:46px;padding:9px 13px}
 input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--mint);outline-offset:3px}
 input{flex:1;min-width:130px}
@@ -43,6 +43,8 @@ select{max-width:230px}
 .refs{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .refs a,.refs span{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:4px 8px;overflow-wrap:anywhere}
 .refs span{color:var(--muted)}
+.scopes{display:flex;gap:5px 12px;flex-wrap:wrap;font:12px var(--mono);margin-top:12px;color:var(--mint)}
+.scopes .difference,.detail.difference{color:var(--orange)}
 details{border-top:1px solid var(--line);margin-top:15px;padding-top:11px}
 summary{cursor:pointer;color:var(--mint);font-size:14px;overflow-wrap:anywhere}
 details a{font-size:13px}
@@ -50,6 +52,18 @@ details a{font-size:13px}
 .detail strong{color:var(--text)}
 .detail code{font:11px var(--mono);color:var(--orange)}
 .table-wrap{overflow-x:auto;margin:14px 0}
+.record{font-size:13px;margin:12px 0}
+.record details{border:0;margin:0;padding:0}
+.record pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font:12px/1.55 var(--mono)}
+.record .outside,.record .changed-vote{background:#ffa76e12;color:var(--orange)}
+.record .outside th::after{content:" · outside tolerance"}
+.record .changed-vote th::after{content:" · differs"}
+.record .votes{margin:12px 0;padding:12px;border-left:2px solid var(--mint);background:#64d7b407}
+.vote-controls{display:flex;flex-wrap:wrap;gap:12px}
+.vote-controls label{display:grid;gap:4px;min-width:0}
+.vote-controls select{width:100%;min-height:40px}
+.votes table.quality{min-width:0;overflow-wrap:anywhere}
+summary:focus-visible,.table-wrap:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 table.quality{width:100%;min-width:365px;border-collapse:collapse;text-align:left;font-size:12px}
 table.quality caption{text-align:left;color:var(--muted);padding:0 0 8px}
 table.quality th,table.quality td{padding:8px 9px;border:1px solid var(--line);white-space:normal;vertical-align:top}

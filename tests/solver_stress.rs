@@ -238,14 +238,58 @@ fn sgd_log_loss_retains_both_binary_tails() -> Result<()> {
 }
 
 #[test]
+fn opposite_sgd_weights_do_not_undo_an_update() -> Result<()> {
+    let x = array![[1.], [1.]];
+    let sparse = Features::from(&x).to_csr()?;
+    let model = SGDRegressor {
+        options: SgdOptions {
+            penalty: SgdPenalty::None,
+            learning_rate: SgdRate::Constant(0.5),
+            fit_intercept: false,
+            shuffle: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    for design in [Features::from(&x), Features::from(&sparse)] {
+        let target = array![1., 1.];
+        let weights = array![1., -1.];
+        let mut fit = model.partial_fit(design, &target, Some(&weights))?;
+        // The second residual is 1/2, so the negative step removes only 1/4.
+        assert_eq!(fit.coef[0], 0.25);
+        fit.partial_fit(design, &target, Some(&weights))?;
+        assert_eq!(fit.coef[0], 7. / 16.);
+        assert_eq!(fit.samples_seen(), 4);
+        let before = fit.coef.clone();
+        assert!(
+            fit.partial_fit(design, &target, Some(&array![1., -f64::MAX]))
+                .is_err()
+        );
+        assert_eq!(fit.samples_seen(), 4);
+        assert_eq!(fit.coef, before);
+    }
+    Ok(())
+}
+
+#[test]
 fn invalid_weights_and_zero_budgets_are_errors() {
     let x = array![[-1.], [1.]];
     let y = array![-1., 1.];
     let labels = array![0, 1];
+    let signed = array![-1., 2.];
+    assert!(
+        Ridge::new(1.)
+            .fit_with_sample_weight(&x, &y, &signed)
+            .is_err()
+    );
+    assert!(
+        LogisticRegression::new()
+            .fit_with_sample_weight(&x, &labels, &signed)
+            .is_err()
+    );
     for w in [
         array![1.],
         array![0., 0.],
-        array![-1., 2.],
         array![f64::NAN, 1.],
         array![1., f64::INFINITY],
     ] {

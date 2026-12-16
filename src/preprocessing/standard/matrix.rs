@@ -25,6 +25,22 @@ impl StandardScaler {
         self.map_matrix_inplace(x, standardize)
     }
 
+    /// Select centering and scaling independently, without altering the
+    /// accumulated moments. Scaling alone leaves zero fixed.
+    pub fn transform_inplace_with(
+        &self,
+        x: &mut Matrix,
+        with_mean: bool,
+        with_std: bool,
+    ) -> Result<()> {
+        match (with_mean, with_std) {
+            (true, true) => self.transform_inplace(x),
+            (true, false) => self.map_matrix_inplace(x, |v, m, _| v - m),
+            (false, true) => self.map_matrix_inplace(x, |v, _, s| v / s),
+            (false, false) => check(x, self.mean.len()),
+        }
+    }
+
     /// Return standardized values to the units of the training data.
     /// Use the same fitted snapshot for both directions: an update can
     /// change the mean and scale used to interpret the scores.
@@ -44,6 +60,21 @@ impl StandardScaler {
     /// overflow leaves `scores` unchanged.
     pub fn inverse_transform_inplace(&self, scores: &mut Matrix) -> Result<()> {
         self.map_matrix_inplace(scores, restore)
+    }
+
+    /// Undo the operations selected in [`Self::transform_inplace_with`].
+    pub fn inverse_transform_inplace_with(
+        &self,
+        scores: &mut Matrix,
+        with_mean: bool,
+        with_std: bool,
+    ) -> Result<()> {
+        match (with_mean, with_std) {
+            (true, true) => self.inverse_transform_inplace(scores),
+            (true, false) => self.map_matrix_inplace(scores, |v, m, _| v + m),
+            (false, true) => self.map_matrix_inplace(scores, |v, _, s| v * s),
+            (false, false) => check(scores, self.mean.len()),
+        }
     }
 
     fn check_matrix(&self, x: &Matrix, op: impl Fn(f64, f64, f64) -> f64) -> Result<()> {

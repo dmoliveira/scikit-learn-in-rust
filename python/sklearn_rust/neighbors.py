@@ -5,7 +5,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _Classifier, _Estimator, _integer, _label_array, _label_pair,
+from ._base import (_array, _Classifier, _Estimator, _features, _integer, _label_array, _label_pair,
                     _Regressor, _seed, _Transformer)
 
 
@@ -15,27 +15,28 @@ def _rows(values, ptr):
     return result
 
 
-def _search_rows(X):
-    if hasattr(X, "tocsr"):
+def _search_rows(X, allow_sparse):
+    sparse = hasattr(X, "tocsr")
+    if sparse and not allow_sparse:
         raise ValueError("Sparse input is not supported for neighbor search")
-    x = np.asarray(X)
+    x = X if sparse else np.asarray(X)
     if np.iscomplexobj(x):
         raise ValueError("Complex data not supported")
     if x.ndim != 2:
         raise ValueError("Reshape your data into a matrix of samples by features")
     if not x.shape[1]:
         raise ValueError(f"Found 0 feature(s) (shape={x.shape}) while a minimum of 1 is required.")
-    return _array(x)
+    return _features(x) if sparse else _array(x)
 
 
 class _Neighbors(_Estimator):
     def _store(self, model, x, metric="euclidean"):
-        self.n_samples_fit_ = len(x)
+        self.n_samples_fit_ = x.shape[0]
         self.effective_metric_ = metric
         return super()._store(model, x)
 
     def _query(self, X, *, k=None, radius=None, sort=True):
-        x = None if X is None else _search_rows(X)
+        x = None if X is None else _search_rows(X, self._sparse_input)
         d, j, ptr = self._fitted().query(x, k, radius, sort)
         return d, j.view(np.intp), ptr.view(np.intp)
 
@@ -79,11 +80,13 @@ class _RadiusQuery(_Neighbors):
 
 
 class NearestNeighbors(_KQuery, _RadiusQuery):
-    """Exact k or closed-radius search on dense rows.
+    """Exact k or closed-radius search on dense or sparse rows.
 
     Minkowski powers 1 and 2 give Manhattan and Euclidean distance.
     A power in metric_params takes precedence over the constructor's p.
+    A sparse operand selects a scan without expanding compressed rows.
     """
+    _sparse_input = True
     _params = ("n_neighbors", "radius", "metric", "p", "metric_params")
 
     def __init__(self, *, n_neighbors=5, radius=1., metric="minkowski", p=2, metric_params=None):
@@ -128,7 +131,7 @@ class NearestNeighbors(_KQuery, _RadiusQuery):
 
     def fit(self, X, y=None):
         metric = self._distance()
-        x = _search_rows(X)
+        x = _search_rows(X, self._sparse_input)
         model = _native.NeighborIndex(x, self._k(), self.radius, metric)
         self.effective_metric_params_ = {}
         return self._store(model, x, metric)

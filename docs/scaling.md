@@ -32,6 +32,19 @@ variance would have given the wrong result. Snapshots retain the count,
 mean and sum of squared deviations; a restored scaler computes the
 divisor from those moments.
 
+In Python, `StandardScaler(with_mean=False)` divides by the same fitted
+scale but keeps zero fixed. For `[1, 5]` the mean is 3 and the divisor is
+2. The next reading `0` gives `0` instead of `−1.5`. Set `with_std=False`
+to skip division; `var_` and `scale_` are then `None`. The mean is `None`
+only when both operations are off. All four choices can resume after a
+[reload](fitted-state.md).
+
+For a writable floating-point array, `copy=False` writes the result back
+to that array, including strided views. Validation and arithmetic can still
+use temporary storage. Integer and read-only inputs get a new floating-point
+array. The same rule applies to the values in canonical CSR. Other sparse
+formats and CSR with repeated indices may need a new CSR result.
+
 Try **Spot a tiny signal** in the
 [playbook](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook).
 The [reference check](../benchmarks/tests/scaler_precision_reference.rs)
@@ -45,6 +58,44 @@ cargo xtask reference scaler_precision_reference
 cargo xtask benchmark scale --train-rows 2000000 --threads 4 --repeats 11
 RAYON_NUM_THREADS=1 cargo run --release --locked --example online_scaler
 ```
+
+### Is an empty sparse cell a missing reading?
+
+No. For `[0, NaN, 4]`, the observed readings are **0 and 4**. Their mean
+is 2 and the population variance is 4, even when the zero takes no storage.
+Replacing that zero with another NaN would leave just 4, with variance 0.
+
+```python
+import numpy as np
+from scipy.sparse import csc_matrix
+from sklearn_rust import StandardScaler
+
+x = csc_matrix([[0., 1.], [np.nan, 1.], [4., 1.]])
+model = StandardScaler(with_mean=False).fit(x)
+np.testing.assert_array_equal(model.n_samples_seen_, [2, 3])
+z = model.transform(x)
+assert z.format == "csr" and z.nnz == x.nnz
+np.testing.assert_array_equal(z.toarray()[:, 0], [0., np.nan, 2.])
+np.testing.assert_array_equal(model.inverse_transform(z).toarray(), x.toarray())
+```
+
+Sparse scaling touches stored values only. Centering would turn every absent
+zero in that first column into −1, so sparse input requires `with_mean=False`.
+Dense and sparse batches can alternate. Counts collapse to a scalar when all
+columns have the same count. Infinity is rejected before writeback.
+
+An **entirely missing** column starts with zero observations and undefined
+moments. In scikit-learn 1.10.0, adding an all-missing column to a previous
+fit keeps its old mean but makes its variance undefined for a dense batch;
+a sparse batch keeps both. Starting with a missing column can leave the
+mean undefined even after the count rises. The
+[mixed-batch checks](../tests/test_standard_observed.py) compare these paths
+through reloads. Avoid relying on the next batch to repair undefined moments.
+
+In Rust, use [`ObservedStandardScaler`](../src/preprocessing/standard/observed.rs)
+for these inputs. `StandardScaler` retains its finite, single-count row,
+merge and rebasing operations. The Python binding promotes a complete fit
+on the first sparse or incomplete update, preserving the stored scatter.
 
 ### How much does the precision check cost?
 

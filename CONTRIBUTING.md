@@ -44,6 +44,10 @@ link the comparison and say when results can still differ.
 2. Move the bullets below a new `## X.Y.Z — YYYY-MM-DD` heading, newest
    first. Keep `## Unreleased` empty above it. Start with who benefits and
    one way to try it. Omit empty categories and credit contributors.
+   Pin links to source and examples in this release to `blob/vX.Y.Z/`
+   instead of `blob/main/`. For interactive examples, use the published
+   [Pages site](https://dmoliveira.github.io/scikit-learn-in-rust/) and
+   keep the query settings in the link.
 3. Set `workspace.package.version` in the root [Cargo.toml](Cargo.toml).
    All six crates inherit it, and Maturin reads the bindings version for
    the wheel. Run `cargo check -p xtask` to refresh `Cargo.lock`, then

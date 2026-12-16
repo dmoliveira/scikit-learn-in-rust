@@ -293,6 +293,13 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
     Ok(())
 }
 
+#[test]
+#[ignore = "requires Chrome; runs directly against docs without staging the full site"]
+fn evidence_viewer() -> Result<()> {
+    let url = site::preview(super::root()?.join("docs"), 0)?;
+    check_evidence(&mut Browser::launch()?, &url)
+}
+
 fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     browser.open(&format!("{url}reliability/"))?;
     let links = browser.eval(r#"
@@ -305,15 +312,16 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const u = new URL(path);
             if (u.origin === location.origin) {
                 if (!(await fetch(u, {method:'HEAD'})).ok) throw Error('missing '+path);
-            } else if (!path.startsWith('https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/')) {
+            } else if (!/^https:\/\/github\.com\/dmoliveira\/scikit-learn-in-rust\/blob\/(main\/|[a-f0-9]{40}\/benchmarks\/operations\.py$)/.test(path)) {
                 throw Error('unexpected evidence link '+path);
             }
         }
         return paths.size;
     "#)?;
-    for width in [1280, 390] {
+    let mut coverage = Value::Null;
+    for width in [1280, 390, 320] {
         browser.resize(width, 900, 1.)?;
-        let ok = browser.eval(r#"
+        let counts = browser.eval(r#"
             const filter = (id, value) => {el(id).value=value; el(id).dispatchEvent(new Event('input'))};
             filter('module',''); filter('status',''); filter('search','MNIST');
             const cards=el('cards');
@@ -339,12 +347,313 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             filter('module','');filter('status','');filter('search','higgs');
             if(cards.querySelectorAll('a[href^="runs/higgs"]').length!==6 || cards.textContent.includes('SUSY'))
                 throw Error('scaling series filter');
+            filter('search','RidgeClassifier'); filter('scope','directly compared');
+            if(cards.children.length !== 1 || !['Pipeline','Direct · difficult','Fixture SHA-256',
+                'decision_function','scikit-learn 1.10.0'].every(s=>cards.textContent.includes(s)))
+                throw Error('missing standalone or composition evidence');
+            for(const detail of cards.querySelectorAll('details')) detail.open=true;
+            await frame();
+            if(document.documentElement.scrollWidth>innerWidth) throw Error('operation evidence overflow');
+            filter('scope','known difference'); filter('search','RandomForestClassifier');
+            if(!cards.textContent.includes('bootstrap')) throw Error('missing seeded discrepancy');
+            const stochastic=[...cards.querySelectorAll('details[data-fixture]')].find(
+                node=>node.querySelector('summary').textContent.includes('stochastic'));
+            stochastic.open=true;
+            const end=performance.now()+5000;
+            while(!stochastic.querySelector('.record table') && performance.now()<end) await frame();
+            if(stochastic.querySelectorAll('tr.outside').length!==4 ||
+               !stochastic.textContent.includes('Probability · query 2, class 3') ||
+               !stochastic.textContent.includes('n_estimators') ||
+               document.documentElement.scrollWidth>innerWidth) throw Error('incorrect forest detail');
+            while(!stochastic.querySelector('.vote-controls') && performance.now()<end) await frame();
+            const votes=stochastic.querySelector('.votes');
+            if(!votes?.querySelector('details')) throw Error('missing recorded trees: '+votes?.textContent);
+            votes.querySelector('details').open=true;
+            const [query,counts]=votes.querySelectorAll('select');
+            const controls=[
+                ['own', [[1,1,2],[2,3,3],[7,6,1]]],
+                ['sklearn', [[0,1,1],[3,3,2],[6,6,2]]],
+                ['rust', [[1,2,1],[2,2,0],[7,7,0]]]
+            ];
+            for(const [source,results] of controls) {
+                counts.value=source; counts.dispatchEvent(new Event('change'));
+                for(const [q,[a,b,changed]] of results.entries()) {
+                    query.value=String(q+1);query.dispatchEvent(new Event('change'));
+                    const rows=[...votes.querySelectorAll('tbody tr')];
+                    const positive=i=>rows.filter(tr=>tr.cells[i].textContent==='41').length;
+                    if(rows.length!==7 || positive(1)!==a || positive(2)!==b ||
+                       votes.querySelectorAll('tr.changed-vote').length!==changed ||
+                       !votes.textContent.includes(`Rust ${a}/7, Python ${b}/7`) ||
+                       document.documentElement.scrollWidth>innerWidth)
+                        throw Error(`incorrect votes: ${source}, query ${q+1}`);
+                }
+            }
+            filter('scope','');
+            filter('search','decision_function');
+            if(cards.children.length!==1 || !cards.textContent.includes('RidgeClassifier'))
+                throw Error('operation filter');
+            filter('search','TfidfVectorizer');
+            const tfidf = [...cards.querySelectorAll('details[data-fixture]')].find(node=>
+                node.textContent.includes('--fixture') && node.querySelector('summary').textContent.includes('difficult'));
+            tfidf.open=true;
+            const deadline=performance.now()+5000;
+            while (!tfidf.querySelector('.record table') && performance.now()<deadline) await frame();
+            if (!tfidf.textContent.includes('IDF · sky') || !tfidf.textContent.includes('CSR offset 3')
+                || !tfidf.textContent.includes('Transform · query 3, rain') ||
+                tfidf.querySelector('.outside') || document.documentElement.scrollWidth>innerWidth)
+                throw Error('missing sparse output details');
+            filter('search','reject ');
+            const invalid=[...cards.querySelectorAll('details[data-fixture]')];
+            for(const node of invalid) node.open=true;
+            const limit=performance.now()+5000;
+            while(!invalid.every(d=>d.querySelector('.record table')) && performance.now()<limit) await frame();
+            const checks=invalid.filter(d=>d.textContent.includes('Checked call:'));
+            const revisions=[...el('revision').options].slice(1).map(o=>o.value);
+            const legacy=['f9bf942','e91f7e1','69aa35b','d5a4ec1'];
+            if(revisions.length<8 || !legacy.every(id=>revisions.some(r=>r.startsWith(id))))
+                throw Error('missing operation revisions');
+            if(cards.children.length!==10 || invalid.length!==10*revisions.length ||
+               !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
+                throw Error('invalid fixtures lost their revision-specific scope');
+            for(const row of checks) {
+                const stage=row.querySelector('summary').textContent.split(' →')[0].split(' · ').at(-1);
+                if(!row.textContent.includes(`Checked call: ${stage}`) ||
+                   !row.textContent.includes(`ValueError at ${stage} (1 = yes)`) ||
+                   !row.textContent.includes('Rust: ValueError:') || !row.textContent.includes('Python: ValueError:') ||
+                   row.querySelector('.outside') || document.documentElement.scrollWidth>innerWidth)
+                    throw Error('incorrect rejection stage: '+row.dataset.model);
+            }
+            const diagnostic=prefix=>checks.find(row=>row.dataset.model==='impute.SimpleImputer' &&
+                row.dataset.revision.startsWith(prefix)).querySelector('.record pre').textContent;
+            if(!diagnostic('ab7a597').includes('Rust: ValueError: feature count mismatch') ||
+               !['dc69065','d4599b3'].every(id=>diagnostic(id).includes('Rust: ValueError: X has 1 features')))
+                throw Error('reused the same diagnostics across revisions');
+            filter('search','');
+            for(const rev of revisions) {
+                filter('scope',''); filter('revision',rev);
+                const records=[...cards.querySelectorAll('details[data-fixture]')];
+                const current=!legacy.some(id=>rev.startsWith(id));
+                const rejected=invalid.filter(node=>node.dataset.revision===rev);
+                if(new Set(rejected.map(node=>node.dataset.model)).size!==10 ||
+                   rejected.some(node=>checks.includes(node)!==current))
+                    throw Error('wrong rejection coverage at '+rev);
+                if(cards.children.length!==10 || records.some(node=>node.dataset.revision!==rev) ||
+                   cards.querySelectorAll('details').length!==records.length ||
+                   cards.textContent.includes('Not recorded in this log'))
+                    throw Error('mixed historical results at '+rev);
+                filter('scope','tested in a pipeline');
+                if(cards.children.length!==(current ? 7 : 5)) throw Error('wrong pipeline scope at '+rev);
+                filter('scope','known difference');
+                if(cards.children.length!==(current ? 3 : 1) || !cards.textContent.includes('RandomForestClassifier'))
+                    throw Error('wrong known differences at '+rev);
+            }
+            filter('revision',''); filter('scope','');
             filter('search','KNeighborsClassifier');
-            return cards.textContent.includes('panel_distance') && cards.querySelector('a[href^="https://github.com/"]').href.includes('/blob/main/');
+            if(!cards.textContent.includes('panel_distance') ||
+               !cards.querySelector('a[href^="https://github.com/"]').href.includes('/blob/main/'))
+                throw Error('missing neighbor proof or source');
+            return {revisions:revisions.length, staged:checks.length};
         "#)?;
-        ensure!(ok == true, "estimator evidence check failed at {width}px");
+        ensure!(
+            coverage.is_null() || coverage == counts,
+            "evidence coverage changed at {width}px"
+        );
+        coverage = counts;
     }
-    println!("Checked {links} evidence links and desktop/mobile filters");
+    let trace = browser.eval("return document.querySelector('a[href*=\"trace=\"]').href")?;
+    let trace = trace.as_str().context("missing tree replay link")?;
+    browser.open(trace)?;
+    let shared = browser.eval(
+        r#"
+        const end=performance.now()+5000;
+        while(!document.querySelector('.votes details[open]') && performance.now()<end) await frame();
+        const votes=document.querySelector('.votes details[open]');
+        if(!votes?.textContent.includes('differences cancel') ||
+           !votes.querySelector('a[href*="/17c5f355b98d85678710a723c7c01be61be653fc/"]'))
+            throw Error('missing independent replay revision or cancelled votes');
+        const [query,counts]=votes.querySelectorAll('select');
+        query.value='2';counts.value='sklearn';counts.dispatchEvent(new Event('change'));
+        return votes.querySelector('a[href*="trace="]').href;
+    "#,
+    )?;
+    browser.open(shared.as_str().context("missing changed vote link")?)?;
+    ensure!(
+        browser.eval(
+            r#"
+            const end=performance.now()+5000;
+            while(!document.querySelector('.votes details[open]') && performance.now()<end) await frame();
+            const votes=document.querySelector('.votes details[open]');
+            if(!votes?.textContent.includes('Rust 3/7, Python 3/7')) return false;
+            // A cached report is still bound to its digest. A different
+            // index entry must not borrow the first entry's verification.
+            try {
+                await verifiedReport({report:'docs/profiles/forest-votes.json',report_sha256:'0'.repeat(64)});
+                throw Error('reused a vote report despite a different digest');
+            } catch(error) {
+                if(!error.message.includes('SHA-256 differs')) throw error;
+            }
+            return true;
+        "#,
+        )? == true,
+        "bootstrap intervention lost from permalink"
+    );
+    browser.open(&trace.replace("17c5f355b98d85678710a723c7c01be61be653fc", &"0".repeat(40)))?;
+    ensure!(
+        browser.eval(
+            r#"
+            const end=performance.now()+5000;
+            const missing=()=>document.querySelector('.votes')?.textContent.includes('experiment is unavailable');
+            while(!missing() && performance.now()<end) await frame();
+            return missing() && !document.querySelector('.vote-controls') &&
+                document.querySelectorAll('.record tr.outside').length===4;
+        "#,
+        )? == true,
+        "stale tree replay silently fell back or hid the original comparison"
+    );
+    let permalink = browser.eval(
+        r#"
+        el('revision').value='';
+        el('search').value='RidgeClassifier';el('search').dispatchEvent(new Event('input'));
+        const rows=[...document.querySelectorAll('details[data-fixture]')].filter(
+            node=>node.querySelector('summary').textContent.includes('difficult'));
+        if (new Set(rows.map(n=>n.dataset.revision)).size !== el('revision').options.length-1)
+            throw Error('lost the earlier comparison');
+        return rows.find(n=>n.textContent.includes('--fixture')).querySelector('a[href*="fixture="]').href;
+    "#,
+    )?;
+    browser.open(permalink.as_str().context("missing fixture permalink")?)?;
+    ensure!(browser.eval(r#"
+        const end=performance.now()+5000;
+        while(!document.querySelector('details[open] .record table') && performance.now()<end) await frame();
+        const panel=document.querySelector('details[open]');
+        return panel.querySelectorAll('.record tbody tr').length===19 &&
+          panel.dataset.revision===new URLSearchParams(location.search).get('revision') &&
+          el('revision').value===panel.dataset.revision &&
+          [...document.querySelectorAll('details[data-fixture]')].every(n=>n.dataset.revision===panel.dataset.revision) &&
+          panel.textContent.includes('Margin · query 4, class 97') &&
+          !panel.querySelector('.outside') && el('cards').children.length===1;
+    "#)? == true, "RidgeClassifier permalink did not preserve the result");
+    let permalink = permalink.as_str().context("missing fixture permalink")?;
+    browser.open(&permalink.replace("linear_model.RidgeClassifier", "linear_model.Unavailable"))?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+5000;
+             while(!el('cards').children.length && performance.now()<end) await frame();
+             return !document.querySelector('details[open]') &&
+                 el('matches').textContent.includes('exact archived result is unavailable')"
+        )? == true,
+        "missing estimator opened a different model's comparison"
+    );
+    let link = browser.eval("return el('weight-example').href")?;
+    browser.open(link.as_str().context("missing weight example")?)?;
+    let share = browser.eval(r#"
+        const end=performance.now()+5000;
+        while(!document.querySelector('.weights select') && performance.now()<end) await frame();
+        const panel=document.querySelector('.weights');
+        if(!panel) throw Error('missing recorded weight path');
+        const [weight, query]=panel.querySelectorAll('select');
+        if(weight.value!=='0.000010' || query.value!=='4') throw Error('wrong initial setting');
+        const expected=[
+            [3,97,41,41], [3,97,41,41], [3,97,41,41], [3,97,41,97],
+            [3,97,41,97], [3,97,3,97], [3,97,3,3], [3,97,3,3]
+        ];
+        panel.querySelector('details').open=true;
+        for(const [i, labels] of expected.entries()) {
+            weight.selectedIndex=i;
+            weight.dispatchEvent(new Event('change'));
+            for(const [j, answer] of labels.entries()) {
+                query.selectedIndex=j;
+                query.dispatchEvent(new Event('change'));
+                const rows=[...panel.querySelector('table').tBodies[0].rows];
+                for(const [col, winner] of [[1,expected[0][j]],[2,answer],[3,answer]]) {
+                    const best=rows.reduce((a,b)=>+a.cells[col].textContent>=+b.cells[col].textContent ? a : b);
+                    if(best.cells[0].textContent!==`Class ${winner}`) throw Error('wrong margin order');
+                }
+                if(!panel.textContent.includes(`Rust ${answer}, Python ${answer}`) ||
+                   panel.querySelector('details').querySelectorAll('tbody tr').length!==19 ||
+                   document.documentElement.scrollWidth>innerWidth)
+                    throw Error(`wrong weight ${weight.value}, query ${query.value}`);
+            }
+        }
+        weight.value='0.000011';weight.dispatchEvent(new Event('change'));
+        return panel.querySelector('a').href;
+    "#)?;
+    let share = share.as_str().context("missing weight path link")?;
+    for (address, expected) in [
+        (share.to_owned(), "Rust 97, Python 97"),
+        (
+            share.replace("0.000011", "0.000012"),
+            "requested weight or query is unavailable",
+        ),
+    ] {
+        browser.open(&address)?;
+        let result = browser.eval(
+            "const end=performance.now()+5000;
+             const response=()=>document.querySelector('details[open] .record')?.textContent;
+             while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
+             return response()",
+        )?;
+        ensure!(
+            result.as_str().is_some_and(|s| s.contains(expected)),
+            "weight permalink did not preserve the requested setting"
+        );
+    }
+    let crossfit = browser.eval("return el('crossfit-example').href")?;
+    browser.open(crossfit.as_str().context("missing cross-fit example")?)?;
+    let selected = browser.eval(r#"
+        const end=performance.now()+5000;
+        while(!document.querySelector('.crossfit select') && performance.now()<end) await frame();
+        const panel=document.querySelector('.crossfit');
+        if(!panel?.textContent.includes('Rust 5.551115123125783e-17, Python 0.'))
+            throw Error('lost the rounded ridge intercept');
+        const [mode, alpha]=panel.querySelectorAll('select');
+        const raw=panel.querySelector('details');
+        raw.open=true;
+        let link;
+        for(const branch of ['Cross-fit','Full']) {
+            mode.value=branch;
+            for(const [i, expected] of [41,41,41,3,3,3,3].entries()) {
+                alpha.selectedIndex=i;
+                alpha.dispatchEvent(new Event('change'));
+                const rows=panel.querySelector('table').tBodies[0].rows;
+                const labels=j=>[...rows].map(row=>row.cells[j].textContent).join(',');
+                const changed=branch==='Cross-fit' && [3,4].includes(i);
+                const exact=branch==='Full'?'3,41,3,3':`${expected},3,${expected},3`;
+                if(labels(1)!==exact || labels(2)!==(changed?'41,3,41,3':exact) || labels(3)!==exact ||
+                   panel.querySelectorAll('.changed-vote').length!==(changed?2:0) ||
+                   raw.querySelectorAll('.outside').length!==(changed?2:0) ||
+                   raw.querySelectorAll('tbody tr').length!==20 ||
+                   !panel.textContent.includes('0.33333333333333337') || document.documentElement.scrollWidth>innerWidth)
+                    throw Error('wrong binary decision: '+branch+' '+alpha.value);
+                if(branch==='Full' && i===4) link=panel.querySelector('a').href;
+            }
+        }
+        return link;
+    "#)?;
+    let selected = selected.as_str().context("missing fit link")?;
+    for (url, expected) in [
+        (selected.to_owned(), "Training column: [0, 0, 1, 1, 0, 0]"),
+        (
+            selected.replace("1.0000000000000002", "1.0000000000000004"),
+            "requested fit or penalty is unavailable",
+        ),
+    ] {
+        browser.open(&url)?;
+        let result = browser.eval(
+            "const end=performance.now()+5000;
+             const response=()=>document.querySelector('details[open] .record')?.textContent;
+             while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
+             return response()",
+        )?;
+        ensure!(
+            result.as_str().is_some_and(|s| s.contains(expected)),
+            "cross-fit permalink did not preserve the requested setting"
+        );
+    }
+    println!(
+        "Checked {links} evidence links, {} revisions, 32 weight and 14 cross-fit settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        coverage["revisions"], coverage["staged"]
+    );
     Ok(())
 }
 
@@ -418,7 +727,16 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         await frame();
         selectFeed('traffic');
         if(attempts!==2) throw Error('successful study fetched again');
+        const pilot=el('replication-panel');
+        window.fetch = async (path,...args) => path==='capture/replay-72d8c14.json'
+            ? new Response('{"mode":"pilot"}') : original(path,...args);
+        pilot.open=true;
+        await until(()=>pilot.dataset.study==='error','mismatched replay digest');
+        if(!pilot.querySelector('[role=status]').textContent.includes('different SHA-256'))
+            throw Error('unexpected error for a replaced replay');
         window.fetch = original;
+        pilot.querySelector('[role=status] button').click();
+        await until(()=>ready(pilot),'verified replay retry');
         location.hash = 'match-panel';
         await until(()=>el('match-panel').open && ready(el('load-pairs')), 'nested link to paired windows');
         const panels = [...document.querySelectorAll('[data-study]')];
@@ -429,7 +747,8 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         }
         await until(()=>panels.every(ready),'load all studies');
         const once = file=>fetched().filter(r=>r.name.endsWith('/streams/'+file)).length===1;
-        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl'].every(once))
+        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json',
+             'capture/replay-72d8c14.json','pilot-2026-12-16/replay.json','pilot-2026-12-16-long/replay.json'].every(once))
             throw Error('repeated shared study fetch');
         window.scrollTo({top:0,behavior:'instant'});
         return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length];
@@ -439,6 +758,18 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         sizes[0], sizes[1], sizes[2]
     );
     Ok(())
+}
+
+#[test]
+#[ignore = "requires Chrome; uses the archived streams directly from docs"]
+fn stream_studies() -> Result<()> {
+    let root = super::root()?.join("docs");
+    let url = site::preview(root.clone(), 0)?;
+    check_streams(
+        &mut Browser::launch()?,
+        &url,
+        root.to_str().context("non-UTF-8 docs path")?,
+    )
 }
 
 fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
@@ -480,8 +811,60 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             const recent = await json('recent.json');
             const gaussian = await json('gaussian.json');
             const blend = await json('blend.json');
+            const pilots = [await json('capture/replay-72d8c14.json'),await json('pilot-2026-12-16/replay.json'),
+                            await json('pilot-2026-12-16-long/replay.json')];
+            const checkPilot = (pilot, feed) => {
+                const capture = pilot.captures[0];
+                select('pilot-recording', capture.sha256);
+                const run = pilot.feeds[feed];
+                for(const [h, scores] of Object.entries(run.horizons)) {
+                    select('pilot-horizon', h);
+                    if(el('pilot-group').length!==3+Object.keys(scores.daily).length)
+                        throw Error('stale UTC dates after switching pilot');
+                    for(const key of ['descriptive','steady','transitions', ...Object.keys(scores.daily)]) {
+                        select('pilot-group',key);
+                        const expected = scores.daily[key] ?? scores[key];
+                        const rows = el('pilot-scores').rows;
+                        const link = new URL(el('pilot-link').href).searchParams;
+                         const others = pilots.filter(p=>p!==pilot && p.feeds[feed].horizons[h][key]);
+                         const comparisons = el('pilot-other').children;
+                         if(link.get('pilot')!==capture.sha256 || link.get('revision')!==pilot.revision ||
+                            link.get('feed')!==feed || link.get('horizon')!==h || link.get('group')!==key ||
+                            comparisons.length!==others.length)
+                             throw Error('incorrect pilot link or comparison');
+                         for(const [i, other] of others.entries()) {
+                             const target = other.captures[0], cell = other.feeds[feed].horizons[h][key];
+                             const entry = comparisons[i], comparison = entry.textContent;
+                             const href = new URL(entry.querySelector('a').href).searchParams;
+                             if(href.get('pilot')!==target.sha256 || href.get('revision')!==other.revision ||
+                                href.get('feed')!==feed || href.get('horizon')!==h || href.get('group')!==key ||
+                                comparison.includes('overlapping recording')!==(other!==pilots[0] && pilot!==pilots[0]) ||
+                                !comparison.includes(cell.n ? `${cell.n} targets` : 'no shared targets'))
+                                 throw Error('wrong cross-recording comparison');
+                         }
+                        if(!el('pilot-caption').textContent.includes(`${expected.n} shared targets · ${run.unit}`) ||
+                           !el('pilot-coverage').textContent.includes(`${scores.descriptive.n} were scored`) ||
+                           rows.length!==(expected.n ? 4 : 0) ||
+                           (!expected.n && !el('pilot-answer').textContent.includes('No shared targets')) ||
+                           document.documentElement.scrollWidth>innerWidth)
+                            throw Error(`wrong pilot cohort ${feed} ${h} ${key}`);
+                        if(!expected.n) continue;
+                        for(const [i, method] of ['last','ewma','level','residual'].entries()) {
+                            const cells=rows[i].cells;
+                            const matches=(cell, number)=>Math.abs(Number(cell.textContent.replaceAll(',',''))-number)<.000051;
+                            if(!matches(cells[1],expected.mae[method]) ||
+                               (i && !matches(cells[2],expected.mae[method]-expected.mae.last)))
+                                throw Error(`wrong ${method} pilot loss ${feed} ${h} ${key}`);
+                        }
+                        if(expected.scored_received_later_day &&
+                           !el('pilot-answer').textContent.includes(`${expected.scored_received_later_day} answers arrived`))
+                            throw Error('lost issues across midnight');
+                    }
+                }
+            };
             for (const feed of ['weather','traffic','bikes']) {
                 select('feed', feed);
+                for(const pilot of pilots) checkPilot(pilot, feed);
                 el('sensitivity-panel').open = true;
                 const omissions = sensitivity.feeds[feed];
                 if (+el('sensitivity-index').max !== omissions.blocks.length)
@@ -1182,6 +1565,19 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
     )?;
     let downloads = [
         "SCORES.md",
+        "replication.json",
+        "capture/replay-72d8c14.json",
+        "capture/calendar.json",
+        "pilot-2026-12-16/replay.json",
+        "pilot-2026-12-16/calendar.json",
+        "pilot-2026-12-16/manifest.json",
+        "pilot-2026-12-16/report.json",
+        "pilot-2026-12-16/events.jsonl",
+        "pilot-2026-12-16-long/replay.json",
+        "pilot-2026-12-16-long/calendar.json",
+        "pilot-2026-12-16-long/manifest.json",
+        "pilot-2026-12-16-long/report.json",
+        "pilot-2026-12-16-long/events.jsonl",
         "sensitivity.json",
         "traffic.json",
         "horizon.json",
@@ -1252,8 +1648,37 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             "wrong stream download: {path}"
         );
     }
+    let link = browser.eval(
+        "el('pilot-horizon').value='5';
+         el('pilot-group').value='transitions';
+         el('pilot-group').dispatchEvent(new Event('change'));
+         return el('pilot-link').href",
+    )?;
+    let link = link.as_str().context("missing pilot link")?;
+    for (address, expected) in [
+        (link.to_string(), "ready"),
+        (
+            link.replace("group=transitions", "group=2026-12-14"),
+            "error",
+        ),
+    ] {
+        browser.open(&address)?;
+        let state = browser.eval(
+            "const panel=el('replication-panel'),end=performance.now()+6000;
+             while(!['ready','error'].includes(panel.dataset.study) && performance.now()<end) await frame();
+             if(!panel.open) throw Error('missing pilot link target');
+             if(panel.dataset.study==='ready' && (!el('pilot-caption').textContent.includes('184 shared targets') ||
+                !el('pilot-answer').textContent.includes('0.4980 vehicles/h higher') ||
+                !el('pilot-other').textContent.includes('26 targets') ||
+                !el('pilot-other').textContent.includes('67 targets'))) throw Error('stale pilot selection');
+             if(panel.dataset.study==='error' && (!panel.textContent.includes('cohort is unavailable') ||
+                el('pilot-scores').rows.length)) throw Error('unexpected pilot fallback');
+             return panel.dataset.study",
+        )?;
+        ensure!(state == expected, "pilot permalink did not preserve cohort");
+    }
     println!(
-        "Verified three replays, half-hour omissions, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, Ridge blend, drift, deliveries, alarms, load, window pairs, simultaneous control, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
+        "Verified three replays, three pilots, half-hour omissions, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, Ridge blend, drift, deliveries, alarms, load, window pairs, simultaneous control, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
         downloads.len()
     );
     Ok(())

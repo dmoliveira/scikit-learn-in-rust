@@ -10,6 +10,9 @@ use rayon::prelude::*;
 use rustfft::{FftPlanner, num_complex::Complex};
 use std::f64::consts::{PI, TAU};
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 #[cfg(feature = "full")]
 pub use ferrolearn_kernel as backend;
 
@@ -20,11 +23,64 @@ pub struct Nystroem {
     pub seed: u32,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct LandmarkMap {
     pub component_indices: Vec<usize>,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub normalization: Matrix,
     kernel: Kernel,
     basis: Basis,
+    // Landmark IDs refer to the original sample, not to rows of `basis`.
+    #[cfg(feature = "serde")]
+    n_samples: usize,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for LandmarkMap {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "LandmarkMap", deny_unknown_fields)]
+        struct State {
+            component_indices: Vec<usize>,
+            #[serde(with = "crate::matrix_state::layout")]
+            normalization: Matrix,
+            kernel: Kernel,
+            basis: Basis,
+            n_samples: usize,
+        }
+        let State {
+            component_indices,
+            normalization,
+            kernel,
+            basis,
+            n_samples,
+        } = State::deserialize(d)?;
+        let (k, _) = basis.checked_shape(kernel).map_err(D::Error::custom)?;
+        if kernel == Kernel::Precomputed
+            || normalization.dim() != (k, k)
+            || component_indices.len() != k
+            || n_samples > isize::MAX as usize / size_of::<usize>()
+        {
+            return Err(D::Error::custom("invalid landmark dimensions"));
+        }
+        check(&normalization, k).map_err(D::Error::custom)?;
+        // Bound scratch space by the saved landmarks, even for a huge sample.
+        let mut seen = std::collections::HashSet::with_capacity(k);
+        for &id in &component_indices {
+            if id >= n_samples || !seen.insert(id) {
+                return Err(D::Error::custom("invalid or repeated landmark index"));
+            }
+        }
+        Ok(Self {
+            component_indices,
+            normalization,
+            kernel,
+            basis,
+            n_samples,
+        })
+    }
 }
 
 impl Nystroem {
@@ -55,6 +111,8 @@ impl Nystroem {
             normalization,
             kernel: self.kernel,
             basis,
+            #[cfg(feature = "serde")]
+            n_samples: x.shape().0,
         })
     }
 }
@@ -142,6 +200,8 @@ impl Default for RBFSampler {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct RandomFeatures {
     pub weights: Matrix,
     pub offsets: Vector,
@@ -157,7 +217,7 @@ impl RandomFeatures {
         gamma: Option<f64>,
         skew: Option<f64>,
     ) -> Result<Self> {
-        if m == 0 || p == 0 || p.checked_mul(m).is_none() {
+        if m == 0 || p == 0 || p > isize::MAX as usize / size_of::<f64>() / m {
             return Err("invalid random feature count");
         }
         let mut rng = Mt19937::new(seed);
@@ -166,6 +226,7 @@ impl RandomFeatures {
             None => (rng.uniform() * PI / 2.).tan().ln() / PI,
         });
         let offsets = Vector::from_shape_fn(m, |_| rng.uniform() * TAU);
+        check(&weights, m)?;
         Ok(Self {
             weights,
             offsets,
@@ -298,23 +359,35 @@ pub struct PolynomialCountSketch {
     pub seed: u64,
 }
 
+// Each factor includes a hash of the constant coordinate only for nonzero
+// bias. The FFT buffers use complex entries, independently of the input width.
+fn sketch_shape(p: usize, degree: usize, components: usize, bias: f64) -> Result<(usize, usize)> {
+    let width = p
+        .checked_add(usize::from(bias != 0.))
+        .ok_or("sketch width overflow")?;
+    if p == 0
+        || degree == 0
+        || components == 0
+        || components > isize::MAX as usize / size_of::<Complex<f64>>()
+        || width > isize::MAX as usize / size_of::<f64>() / degree
+    {
+        return Err("invalid sketch dimensions");
+    }
+    Ok((degree, width))
+}
+
 impl PolynomialCountSketch {
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<TensorSketch> {
         let x = x.into();
         x.validate(|_| true)?;
         let m = self.components;
-        if self.degree == 0
-            || m == 0
-            || !self.gamma.is_finite()
-            || self.gamma < 0.
-            || !self.coef0.is_finite()
-            || self.coef0 < 0.
+        if !self.gamma.is_finite() || self.gamma < 0. || !self.coef0.is_finite() || self.coef0 < 0.
         {
             return Err("invalid polynomial sketch parameters");
         }
         let mut rng = Mt19937::new(self.seed.try_into().map_err(|_| "expected 32-bit seed")?);
         let p = x.shape().1;
-        let dim = (self.degree, p + usize::from(self.coef0 != 0.));
+        let dim = sketch_shape(p, self.degree, m, self.coef0)?;
         let indices = Array2::from_shape_fn(dim, |_| rng.interval(m - 1));
         let signs = Matrix::from_shape_fn(dim, |_| if rng.interval(1) == 0 { -1. } else { 1. });
         Ok(TensorSketch {
@@ -331,6 +404,8 @@ impl PolynomialCountSketch {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct TensorSketch {
     pub indices: Array2<usize>,
     pub signs: Matrix,

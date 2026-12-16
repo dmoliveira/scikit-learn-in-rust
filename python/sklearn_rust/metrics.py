@@ -39,20 +39,27 @@ def _classification(metric, y_true, y_pred, pos_label=None):
     else:
         _, codes = np.unique(labels, return_inverse=True)
         codes = codes.astype(np.uintp, copy=False)
-    return _native.classification_score(metric, codes[:len(a)], codes[len(a):])
+    return metric, codes[:len(a)], codes[len(a):]
 
 
-def accuracy_score(y_true, y_pred):
-    return _classification("accuracy", y_true, y_pred)
+def accuracy_score(y_true, y_pred, *, sample_weight=None):
+    """Correct fraction of the evaluation mass, using nonnegative row weights."""
+    args = _classification("accuracy", y_true, y_pred)
+    if sample_weight is None:
+        return _native.classification_score(*args)
+    weights = np.asarray(sample_weight)
+    if np.iscomplexobj(weights) or weights.shape != args[1].shape:
+        raise ValueError("Expected one real weight per observation")
+    return _native.classification_score(*args, weights.astype(np.float64, copy=False))
 
 
 def balanced_accuracy_score(y_true, y_pred):
-    return _classification("balanced_accuracy", y_true, y_pred)
+    return _native.classification_score(*_classification("balanced_accuracy", y_true, y_pred))
 
 
 def f1_score(y_true, y_pred, *, pos_label=1):
     """F1 for one label versus all remaining labels."""
-    return _classification("f1", y_true, y_pred, pos_label)
+    return _native.classification_score(*_classification("f1", y_true, y_pred, pos_label))
 
 
 def _regression(metric, y_true, y_pred, sample_weight, multioutput, force_finite=True, quantile=.5):

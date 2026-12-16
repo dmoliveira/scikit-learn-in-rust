@@ -165,27 +165,29 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 731 across 37 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+to 736 across 37 Lean files. The [dashboard data](../docs/reliability/evidence.json)
 now links **185 paths** (previously 55) to **674 distinct declarations**
 (previously 143) through 1148 scoped links. Of the 975 added links, 148 point
 to existing declarations and 827 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
-The [reference results](../docs/reliability/README.md) are independent: 90 paths
-have recorded passes (87 also have a theorem link), 98 have mappings without
-dated outcomes, and 19 are uncurated. Adding a proof or a test link does not
-record a new reference pass.
+The [reference results](../docs/reliability/README.md) are independent: 99 paths
+have a recorded pass (95 also have a theorem link), 90 have mappings without
+outcomes, and 18 are uncurated. The operation archives distinguish 10 directly
+compared paths, seven exercised in pipelines and three with known differences.
+These counts overlap: passing one comparison does not settle the others.
+Adding a proof or a test link does not record a new reference pass.
 Metrics and other shared code can have proofs without a corresponding estimator.
 
 | Source | Public theorems | Examples of scope |
 |---|---:|---|
-| [Baselines](Baselines.lean) | 51 | Split gains, signed votes, fold coverage, fixed windows, binary stacking penalties and exact margins |
+| [Baselines](Baselines.lean) | 53 | Split gains, signed votes, fold coverage, tied ranks, kernel centering, binary stacking penalties and exact margins |
 | [BitMasks](BitMasks.lean) | 6 | Lowest set bit, bounded traversal, reversal, strict winners and cross-block tie budgets |
 | [Bounded](Bounded.lean) | 8 | Saturating batch ends, indexed completions, arbitrary ordered updates, first errors and exact work counts |
 | [ClassColumns](ClassColumns.lean) | 22 | Stack partitions, class positions, zero padding, calibration coverage, binary reversal and soft voting layouts |
 | [Continuation](Continuation.lean) | 7 | Epoch limits, per-class sample counts, PA-I skips, paused averages and staged updates |
-| [Coordinate](Coordinate.lean) | 47 | Conditional minima, residuals, regularization and block inversion |
+| [Coordinate](Coordinate.lean) | 50 | Conditional minima, residuals, regularization, block inversion and signed-weight counterexamples |
 | [CrossFit](CrossFit.lean) | 6 | Unique holdouts, member columns, prediction placement, target exclusion and chain order |
 | [DeletedScores](DeletedScores.lean) | 10 | Masked deletion losses, shared and per-target optima, equality cases and Ridge refit lookup |
 | [Elimination](Elimination.lean) | 14 | Original IDs, magnitude ties, removal dates, reachable widths, fold snapshots and first-best refitting |

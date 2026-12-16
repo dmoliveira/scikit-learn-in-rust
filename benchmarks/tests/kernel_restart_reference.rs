@@ -9,7 +9,11 @@ use sklearn_rust::{
     Axis, Matrix, Vector,
     covariance::{CovarianceStats, Shrinkage},
     csr::Features,
+    kernel_approximation::{
+        PolynomialCountSketch, RBFSampler, RandomFeatures, SkewedChi2Sampler, TensorSketch,
+    },
     kernel_ridge::{Kernel, KernelFit, KernelRidge},
+    preprocessing::KernelCenterer,
 };
 
 fn readings(n: usize, seed: u64) -> Matrix {
@@ -23,6 +27,102 @@ fn readings(n: usize, seed: u64) -> Matrix {
         }
     })
     .reversed_axes()
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn sampled_columns_and_centered_cross_kernels_survive_a_restart() -> Result<()> {
+    let x = readings(257, 400).mapv_into(f64::abs);
+    let q = readings(521, 401).mapv_into(f64::abs);
+    let sparse = Features::from(&q).to_csr().map_err(Error::msg)?;
+    let rbf = RBFSampler {
+        gamma: None,
+        components: 97,
+        seed: 17,
+    }
+    .fit(&x)
+    .map_err(Error::msg)?;
+    let log = SkewedChi2Sampler {
+        skew: 0.35,
+        components: 97,
+        seed: 17,
+    }
+    .fit(&x)
+    .map_err(Error::msg)?;
+    let sketch = PolynomialCountSketch {
+        degree: 3,
+        gamma: 0.5,
+        coef0: 1.5,
+        components: 97,
+        seed: 17,
+    }
+    .fit(&x)
+    .map_err(Error::msg)?;
+    let gram = x.dot(&x.t());
+    let cross = q.dot(&x.t());
+    let center = KernelCenterer::fit(&gram).map_err(Error::msg)?;
+    Python::initialize();
+    Python::attach(|py| -> Result<()> {
+        let check = |model: Bound<'_, PyAny>,
+                     train: &Matrix,
+                     test: &Matrix,
+                     actual: Matrix|
+         -> Result<()> {
+            model.call_method1("fit", (train.to_pyarray(py),))?;
+            let expected = model
+                .call_method1("transform", (test.to_pyarray(py),))?
+                .extract::<PyReadonlyArray2<f64>>()
+                .map_err(PyErr::from)?;
+            let expected = expected.as_array();
+            assert_eq!(actual.dim(), expected.dim());
+            for (ij, &v) in actual.indexed_iter() {
+                let r = expected[ij];
+                assert!((v - r).abs() < 1e-10, "{ij:?}: {v} vs {r}");
+            }
+            Ok(())
+        };
+        let maps = py.import("sklearn.kernel_approximation")?;
+        let opts = PyDict::new(py);
+        opts.set_item("random_state", 17)?;
+        opts.set_item("n_components", 97)?;
+        for (name, fit) in [("RBFSampler", rbf), ("SkewedChi2Sampler", log)] {
+            let settings = opts.copy()?;
+            if fit.gamma.is_some() {
+                settings.set_item("gamma", "scale")?;
+            } else {
+                settings.set_item("skewedness", 0.35)?;
+            }
+            let saved: RandomFeatures = serde_json::from_slice(&serde_json::to_vec(&fit)?)?;
+            let z = saved.transform(&sparse).map_err(Error::msg)?;
+            assert_eq!(z, fit.transform(&sparse).map_err(Error::msg)?);
+            check(maps.getattr(name)?.call((), Some(&settings))?, &x, &q, z)?;
+        }
+        opts.set_item("degree", 3)?;
+        opts.set_item("gamma", 0.5)?;
+        opts.set_item("coef0", 1.5)?;
+        let saved: TensorSketch = serde_json::from_slice(&serde_json::to_vec(&sketch)?)?;
+        let z = saved.transform(&sparse).map_err(Error::msg)?;
+        assert_eq!(z, sketch.transform(&sparse).map_err(Error::msg)?);
+        check(
+            maps.getattr("PolynomialCountSketch")?
+                .call((), Some(&opts))?,
+            &x,
+            &q,
+            z,
+        )?;
+
+        let saved: KernelCenterer = serde_json::from_slice(&serde_json::to_vec(&center)?)?;
+        let z = saved.transform(&cross).map_err(Error::msg)?;
+        assert_eq!(z, center.transform(&cross).map_err(Error::msg)?);
+        check(
+            py.import("sklearn.preprocessing")?
+                .getattr("KernelCenterer")?
+                .call0()?,
+            &gram,
+            &cross,
+            z,
+        )
+    })
 }
 
 #[test]

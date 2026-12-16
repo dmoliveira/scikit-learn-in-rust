@@ -42,6 +42,20 @@ theorem zero_below_threshold (a b t x : Int)
   · simpa using hi
   · simp [magnitude]
 
+-- A negative weighted column norm can break the assumption a ≥ 0
+-- in coordinate_minimum. If the initial correlation also covers the
+-- threshold, every unit step to the right loses at least one more unit.
+theorem negative_curvature_step (a b t x : Int)
+    (ha : a < 0) (ht : t ≤ b) (hx : 0 ≤ x) :
+    loss a b t (x+1) ≤ loss a b t x - 1 := by
+  have step : loss a b t (x+1) - loss a b t x =
+      2*(a*x) + a + 2*(t-b) := by
+    simp only [loss, magnitude, ite_eq_right (show ¬x < 0 by omega),
+      ite_eq_right (show ¬x+1 < 0 by omega)]
+    grind
+  have := Int.mul_nonpos_of_nonpos_of_nonneg (show a ≤ 0 by omega) hx
+  omega
+
 -- Dictionary learning: for a unit-ball atom w, a ≥ 0 is its code
 -- energy and b its partial correlation. Projection gives b=(a+t)w
 -- with t≥0 only on the boundary. Compare any feasible replacement v.
@@ -308,6 +322,18 @@ theorem huber_clipped (s r z u : Int) (scale : 0 ≤ s)
 theorem huber_scale_excess (a b s t : Int) (stationary : b = a*s^2) :
     a*t^2 + b - 2*a*s*t = a*(t-s)^2 := by grind
 
+-- At scale 1 and epsilon 2 the first two rows contribute a constant
+-- together with the scale term. The last row has weight -1 and residual
+-- b ≥ 0. Even on integer slopes it beats any proposed lower bound.
+theorem signed_huber_unbounded (bound : Int) :
+    ∃ b : Int, 2 ≤ b ∧ 4 - (2 * min b 2 * b - (min b 2)^2) < bound := by
+  let b := max 2 (3 - bound)
+  have large : 2 ≤ b := by unfold b; omega
+  refine ⟨b, large, ?_⟩
+  rw [show min b 2 = 2 by omega]
+  unfold b
+  omega
+
 -- In a sparse centered design the two matrix-vector products must be
 -- adjoints. For one feature, push the common offset outside the dot
 -- product and through the row scaling (the square root of the weight).
@@ -441,6 +467,16 @@ theorem sgd_prediction_step (score next optimum y m lambda eta d : Int)
     (update : d*next = (d-eta*lambda)*score + eta*m*(y-score)) :
     d*(next-optimum) = (d-eta*(lambda+m))*(score-optimum) := by
   have := congrArg (fun a => eta*a) stationary
+  grind
+
+-- Two visits to the same squared-error example, with effective steps
+-- a/d and -a/d, no clipping, penalty or intercept. The second visit
+-- acts on the updated residual, leaving a quadratic rather than zero change.
+theorem sgd_opposite_steps (score middle next y a d : Int)
+    (first : d*(middle-score) = a*(y-score))
+    (second : d*(next-middle) = -a*(y-middle)) :
+    d*d*(next-score) = a*a*(y-score) := by
+  have := congrArg (fun v => a*v) first
   grind
 
 -- A CSR prediction skips implicit zeros. Removing zero-valued terms

@@ -61,6 +61,17 @@ pub(super) fn agrees(a: &Value, b: &Value) -> bool {
 
 pub(super) fn archive(root: &Path) -> Result<()> {
     let input = replay::Snapshot::complete(&root.join("capture"))?;
+    for file in ["replay.json", "replay-72d8c14.json"] {
+        replay::calendar::verify_pilot(root, "capture", file, &input)?;
+    }
+    // Both December 16 recordings start new learners. They overlap in time,
+    // so never join the two sets of observations into a single study.
+    let mut hashes = std::collections::HashSet::from([input.hash.clone()]);
+    for name in ["pilot-2026-12-16", "pilot-2026-12-16-long"] {
+        let pilot = replay::Snapshot::complete(&root.join(name))?;
+        replay::calendar::verify_pilot(root, name, "replay.json", &pilot)?;
+        ensure!(hashes.insert(pilot.hash), "duplicate pilot recording");
+    }
     ensure!(
         input.reports.iter().all(|r| !r.timeline.is_empty()),
         "need held-out forecasts for every feed"

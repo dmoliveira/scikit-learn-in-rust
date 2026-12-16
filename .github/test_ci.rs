@@ -80,15 +80,27 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
         &["svm_reference"],
     );
     route(
+        &["bindings/src/svm/weighted.rs"],
+        &["python", "benchmarks"],
+        &["svm_reference"],
+    );
+    route(
         &["CHANGELOG.md", "tests/svm_kernel.rs"],
         &["native", "benchmarks", "playbook"],
         &["svm_reference"],
     );
     route(&["src/mt19937/sampling.rs"], &JOBS, &["seed_reference"]);
+    for path in [
+        "src/linear_model/ridge.rs",
+        "benchmarks/fixtures/ridge-classifier.json",
+        "benchmarks/tests/ridge_classifier_reference.rs",
+    ] {
+        route(&[path], &JOBS, &["ridge_classifier_reference"]);
+    }
     route(
         &[
             "Cargo.toml",
-            "src/svm/smo/sigmoid.rs",
+            "src/svm/smo/reference.rs",
             "tests/svm_one_class.rs",
             "src/cluster/centroid.rs",
             "benchmarks/tests/selection_reference.rs",

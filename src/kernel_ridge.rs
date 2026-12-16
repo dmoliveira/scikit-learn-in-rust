@@ -54,23 +54,16 @@ impl<'de> serde::Deserialize<'de> for KernelFit {
             kernel,
             basis,
         } = State::deserialize(d)?;
-        check(&dual_coef, dual_coef.ncols()).map_err(D::Error::custom)?;
-        let n = match (kernel, &basis) {
-            (Kernel::Precomputed, Basis::Precomputed(n)) => *n,
-            (Kernel::Precomputed, _) | (_, Basis::Precomputed(_)) => {
-                return Err(D::Error::custom("kernel and training basis disagree"));
-            }
-            (_, Basis::Dense(x)) => {
-                kernel.validate(x.into()).map_err(D::Error::custom)?;
-                x.nrows()
-            }
-            (_, Basis::Sparse(x)) => {
-                kernel.validate(x.into()).map_err(D::Error::custom)?;
-                x.shape().0
-            }
-        };
-        if n != dual_coef.nrows() {
-            return Err(D::Error::custom("kernel basis and coefficient rows differ"));
+        Self::from_parts(dual_coef, kernel, basis).map_err(D::Error::custom)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl KernelFit {
+    pub(crate) fn from_parts(dual_coef: Matrix, kernel: Kernel, basis: Basis) -> Result<Self> {
+        check(&dual_coef, dual_coef.ncols())?;
+        if basis.checked_shape(kernel)?.0 != dual_coef.nrows() {
+            return Err("kernel basis and coefficient rows differ");
         }
         Ok(Self {
             dual_coef,

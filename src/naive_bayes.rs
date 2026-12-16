@@ -1,15 +1,15 @@
 //! Incremental Gaussian and discrete likelihoods in log space.
-use crate::{
-    Axis, Labels, Matrix, Result, Vector, argmax, check, classes, preprocessing::StandardScaler,
-};
+use crate::{Axis, Labels, Matrix, Result, argmax, check, classes, preprocessing::StandardScaler};
 use ndarray::{ArrayView1, ArrayViewMut1};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
 mod categorical;
 mod discrete;
+mod gaussian;
 pub use categorical::{CategoricalModel, CategoricalNB};
 pub use discrete::{BernoulliNB, ComplementNB, DiscreteModel, DiscreteOptions, MultinomialNB};
+pub use gaussian::GaussianBatch;
 
 #[cfg(feature = "full")]
 pub use ferrolearn_bayes as backend;
@@ -26,7 +26,7 @@ fn declared_classes(ids: &[usize]) -> Result<Vec<usize>> {
 }
 
 #[cfg(feature = "serde")]
-fn valid_class_counts(labels: &[usize], counts: &Vector) -> bool {
+fn valid_class_counts(labels: &[usize], counts: &crate::Vector) -> bool {
     // Training increments the counts one row at a time. Declared classes
     // may still be absent, but at least one class has to have been seen.
     labels.len() == counts.len()
@@ -194,7 +194,7 @@ impl GaussianNB {
     #[inline]
     fn distance(
         x: ArrayView1<'_, f64>,
-        mean: &Vector,
+        mean: ArrayView1<'_, f64>,
         variance: impl Iterator<Item = f64>,
         constant: Option<&impl Fn(usize) -> bool>,
         mut include_variance: impl FnMut(f64),
@@ -256,7 +256,7 @@ impl GaussianNB {
                 let mut log_var = 0.;
                 let d = Self::distance(
                     x,
-                    g.mean(),
+                    g.mean().view(),
                     g.variances().map(|v| v + epsilon),
                     Some(&constant),
                     |v| log_var += v.ln(),
@@ -340,7 +340,7 @@ impl GaussianNB {
             .try_for_each(|(i, mut scores)| {
                 let row = x.row(i);
                 for (j, (mu, var, base)) in params.iter().enumerate() {
-                    let d = Self::distance(row, mu, var.iter().copied(), constant, |_| {});
+                    let d = Self::distance(row, mu.view(), var.iter().copied(), constant, |_| {});
                     scores[j] = base - 0.5 * d;
                     if !scores[j].is_finite() {
                         return Err("likelihood overflow; scale X");

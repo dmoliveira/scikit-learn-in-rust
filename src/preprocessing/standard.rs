@@ -4,6 +4,8 @@ use ndarray::{ArrayView1, ArrayViewMut1, Zip};
 
 mod matrix;
 mod moments;
+mod observed;
+pub use observed::ObservedStandardScaler;
 
 // The smallest possible divisor is sqrt(the least positive f64) = 2^-537.
 // Multiplication by that power of two is exact.

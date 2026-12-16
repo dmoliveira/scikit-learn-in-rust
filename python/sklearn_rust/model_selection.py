@@ -311,7 +311,11 @@ class _BaseSearchCV(_Estimator):
         if not self.refit:
             raise AttributeError(f"{name} is unavailable with refit=False")
         getattr(getattr(self, "best_estimator_", self.estimator), name)
-        return lambda X: getattr(self._refitted(), name)(X)
+
+        @self._response_name(name)
+        def response(X):
+            return getattr(self._refitted(), name)(X)
+        return response
 
     @property
     def predict(self):
@@ -482,7 +486,11 @@ class _ThresholdClassifier(_Classifier):
 
     def _response(self, name):
         getattr(getattr(self, "estimator_", self.estimator), name)
-        return lambda X: getattr(self._delegate, name)(X)
+
+        @self._response_name(name)
+        def response(X):
+            return getattr(self._delegate, name)(X)
+        return response
 
     @property
     def predict_proba(self):

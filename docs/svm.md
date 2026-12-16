@@ -38,6 +38,32 @@ regularize the synthetic intercept feature. All seven accept dense and
 CSR input. Kernel probability calibration and the full libsvm/liblinear
 option sets are outside this implementation.
 
+## What if every support vector reaches its limit?
+
+With `class_weight="balanced"` the penalty for each class is `C` times
+the number of rows divided by the product of class count and class
+frequency. Use the whole training set for that calculation, even when
+fitting a single pair. A dictionary instead uses the original labels.
+
+In the [eight-row example](../tests/svm_kernel.rs), six rows have label
+10 and two have label 30. At `C=0.15` their limits are `0.1` and `0.3`.
+The slope is `0.6` and every support vector reaches its limit. None
+can fix the intercept by itself. The margin inequalities give the
+interval `[−1.6, −1.4]`, so the solver takes its midpoint, `−1.5`.
+Taking the average residual over all support vectors gives `−2`,
+outside that interval. At `C=0.01`, one coefficient instead stops
+one rounding unit short of its bound. That free support vector fixes
+the intercept at `0.2`. Rounding it to the bound changes the answer.
+
+With `full`, [Python SVC](../tests/test_full_parity.py) uses Rust
+`SVC::fit_with_reference_updates` for weighted linear, RBF, polynomial
+and sigmoid kernels. With `shrinking=True`, it periodically sets aside
+coefficients at a bound and rechecks the full set before declaring
+convergence. For an indefinite kernel this can change the stationary
+point, as in the [negative-offset example](../tests/test_full_parity.py).
+Optional probability calibration uses FerroLearn. `NuSVC` reports
+`class_weight_` but its class masses remain fixed by `nu`.
+
 ## What if the curve bends down?
 
 [Play the two-row notebook](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/sigmoid-step.html)
@@ -67,7 +93,7 @@ and reaches its minimum after moving about 47.4% of the weight.
 decrease for nonpositive curvature and a positive gap in exact integer
 arithmetic. It does not cover floating-point rounding or global optimality.
 
-The [sigmoid solver](../src/svm/smo/sigmoid.rs) ranks candidates by predicted
+The [pair solver](../src/svm/smo/reference.rs) ranks candidates by predicted
 decrease. Training rows use `f32` values, while the diagonal for choosing a
 step, the running gradient and predictions use `f64`. Near a joint bound,
 even a rounding residue can turn a zero coefficient into a free one and

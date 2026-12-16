@@ -28,6 +28,20 @@ fn averaged_jumps_ties_and_clipped_tails() -> Result<()> {
 }
 
 #[test]
+fn inverse_uses_the_fitted_knots_when_a_product_rounds_up() -> Result<()> {
+    let x = Matrix::from_shape_fn((11, 1), |(i, _)| if i < 3 { -1e15 } else { 0. });
+    let model = QuantileTransformer::new(11).fit(&x)?;
+    // The third knot is 3 * 0.1, one ULP above 0.3. But 0.3 * 10 rounds
+    // to 3, so taking floor alone would put this query in the zero plateau.
+    let knot = model.references()[3];
+    assert_eq!(knot.next_down(), 0.3);
+    let query = array![[0.3], [knot], [knot.next_up()]];
+    let values = model.inverse_transform(&query)?;
+    assert_eq!(values.column(0), array![-0.5551115123125783, 0., 0.]);
+    Ok(())
+}
+
+#[test]
 fn weighted_landmarks_equal_integer_replication() -> Result<()> {
     let x = array![[-99., 1.], [1., 5.], [3., 6.], [9., 5.], [55., 55.]];
     let repeated = array![[1., 5.], [1., 5.], [3., 6.], [9., 5.]];

@@ -4,6 +4,8 @@ use ndarray::ArrayView1;
 use rayon::prelude::*;
 
 mod bytes;
+mod sparse;
+pub use sparse::SparseIndex;
 
 type Edge = (usize, f64);
 const LEAF: usize = 32;
@@ -56,15 +58,34 @@ impl NearestNeighbors {
     }
     /// Take ownership of the training rows. See [`Self::fit_with_metric`].
     pub fn fit_owned_with_metric(&self, train: Matrix, metric: DistanceMetric) -> Result<Index> {
-        let metric = match metric {
-            DistanceMetric::Euclidean | DistanceMetric::Minkowski(2.) => Metric::Euclidean,
-            DistanceMetric::Manhattan | DistanceMetric::Minkowski(1.) => Metric::Manhattan,
-            _ => return Err("expected euclidean, manhattan or minkowski with p=1 or p=2"),
-        };
+        let metric = Metric::resolve(metric)?;
         if !crate::finite_matrix(train.view()) {
             return Err("X must be finite; found NaN or infinity");
         }
         Index::build(train, *self, false, metric)
+    }
+
+    fn validate(&self) -> Result<()> {
+        if self.n_neighbors == 0 || self.radius < 0. || !self.radius.is_finite() {
+            return Err("require positive k and finite nonnegative radius");
+        }
+        Ok(())
+    }
+
+    fn count(&self, k: Option<usize>, available: usize) -> Result<usize> {
+        let k = k.unwrap_or(self.n_neighbors);
+        if k == 0 || k > available {
+            return Err("n_neighbors must be positive and cannot exceed available neighbors");
+        }
+        Ok(k)
+    }
+
+    fn cutoff(&self, radius: Option<f64>) -> Result<f64> {
+        let r = radius.unwrap_or(self.radius);
+        if r < 0. || !r.is_finite() {
+            return Err("radius must be finite and nonnegative");
+        }
+        Ok(r)
     }
 }
 
@@ -79,6 +100,19 @@ enum Metric {
 }
 
 impl Metric {
+    fn resolve(metric: DistanceMetric) -> Result<Self> {
+        match metric {
+            DistanceMetric::Euclidean | DistanceMetric::Minkowski(2.) => Ok(Self::Euclidean),
+            DistanceMetric::Manhattan | DistanceMetric::Minkowski(1.) => Ok(Self::Manhattan),
+            _ => Err("expected euclidean, manhattan or minkowski with p=1 or p=2"),
+        }
+    }
+    fn distance(self) -> DistanceMetric {
+        match self {
+            Self::Euclidean => DistanceMetric::Euclidean,
+            Self::Manhattan => DistanceMetric::Manhattan,
+        }
+    }
     fn is_euclidean(&self) -> bool {
         *self == Self::Euclidean
     }
@@ -315,9 +349,7 @@ impl Index {
         if train.is_empty() {
             return Err("expected nonempty training matrix");
         }
-        if defaults.n_neighbors == 0 || defaults.radius < 0. || !defaults.radius.is_finite() {
-            return Err("require positive k and finite nonnegative radius");
-        }
+        defaults.validate()?;
         if by_radius && !metric.is_euclidean() {
             return Err("radius transformers require Euclidean distance");
         }
@@ -355,10 +387,7 @@ impl Index {
     }
     /// The distance actually used, after resolving equivalent Minkowski powers.
     pub fn effective_metric(&self) -> DistanceMetric {
-        match self.metric {
-            Metric::Euclidean => DistanceMetric::Euclidean,
-            Metric::Manhattan => DistanceMetric::Manhattan,
-        }
+        self.metric.distance()
     }
     pub fn n_samples_fit(&self) -> usize {
         self.train.nrows()
@@ -524,19 +553,15 @@ impl Index {
     }
     /// Pass `None` to query all training rows with their own IDs excluded.
     pub fn kneighbors(&self, x: Option<&Matrix>, k: Option<usize>) -> Result<Graph> {
-        let k = k.unwrap_or(self.defaults.n_neighbors);
-        if k == 0 || k > self.n_samples_fit() - usize::from(x.is_none()) {
-            return Err("n_neighbors must be positive and cannot exceed available neighbors");
-        }
+        let k = self
+            .defaults
+            .count(k, self.n_samples_fit() - usize::from(x.is_none()))?;
         self.map(x, (k, f64::INFINITY), |edges| Ok(edges.to_vec()))
     }
     /// Sorted neighbors at distance ≤ radius. As for `kneighbors`, implicit
     /// training queries exclude the row itself but keep all its duplicates.
     pub fn radius_neighbors(&self, x: Option<&Matrix>, radius: Option<f64>) -> Result<Graph> {
-        let r = radius.unwrap_or(self.defaults.radius);
-        if r < 0. || !r.is_finite() {
-            return Err("radius must be finite and nonnegative");
-        }
+        let r = self.defaults.cutoff(radius)?;
         self.map(x, (self.n_samples_fit(), r), |edges| Ok(edges.to_vec()))
     }
     pub fn transform(&self, x: &Matrix) -> Result<Graph> {

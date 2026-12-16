@@ -42,11 +42,7 @@ impl DBSCAN {
     /// Count neighborhood mass instead of rows. Negative weights may inhibit
     /// nearby points from becoming core samples.
     pub fn fit_with_sample_weight(&self, x: &Matrix, weights: &Vector) -> Result<DensityClusters> {
-        let signed = Rules {
-            negative: true,
-            ..Rules::POSITIVE
-        };
-        sample_weight::check(Some(weights), x.nrows(), signed)?;
+        sample_weight::check(Some(weights), x.nrows(), Rules::SIGNED)?;
         self.cluster(x, Some(weights))
     }
 

@@ -8,10 +8,26 @@ impl<'de> Deserialize<'de> for Imputation {
         struct Snapshot {
             #[serde(deserialize_with = "crate::nullable::vector")]
             statistics: Vector,
+            #[serde(default)]
+            indicator: Option<MissingIndicator>,
         }
-        let Snapshot { statistics } = Snapshot::deserialize(d)?;
+        let Snapshot {
+            statistics,
+            indicator,
+        } = Snapshot::deserialize(d)?;
         if statistics.is_empty() {
             return Err(D::Error::custom("empty imputation statistics"));
+        }
+        // Every dropped value column was entirely missing during training.
+        if let Some(flags) = &indicator
+            && (flags.width != statistics.len()
+                || flags.error_on_new
+                || statistics
+                    .iter()
+                    .enumerate()
+                    .any(|(j, v)| v.is_nan() && flags.columns.binary_search(&j).is_err()))
+        {
+            return Err(D::Error::custom("inconsistent imputation indicators"));
         }
         // Dropped columns have no statistic. A kept all-missing column
         // has an explicit zero and must still occupy an output column.
@@ -23,6 +39,7 @@ impl<'de> Deserialize<'de> for Imputation {
         Ok(Self {
             statistics,
             retained,
+            indicator,
         })
     }
 }

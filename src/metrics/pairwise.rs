@@ -95,6 +95,22 @@ pub(crate) enum Basis {
 }
 
 impl Basis {
+    /// Validate a saved basis before projection can treat it as trusted.
+    #[cfg(feature = "serde")]
+    pub(crate) fn checked_shape(&self, kernel: Kernel) -> Result<(usize, usize)> {
+        match (kernel, self) {
+            (Kernel::Precomputed, Self::Precomputed(n)) if *n > 0 => Ok((*n, *n)),
+            (Kernel::Precomputed, _) | (_, Self::Precomputed(_)) => {
+                Err("kernel and training basis disagree")
+            }
+            _ => {
+                let x = self.view().unwrap();
+                kernel.validate(x)?;
+                Ok(x.shape())
+            }
+        }
+    }
+
     pub(crate) fn training(kernel: Kernel, x: Features<'_>) -> Result<Self> {
         if kernel == Kernel::Precomputed {
             Ok(Self::Precomputed(x.shape().0))
