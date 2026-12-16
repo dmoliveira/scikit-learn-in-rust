@@ -204,6 +204,12 @@ using `sqrt(integer sum) / 255` was `1.78e-14`. This predates the optimized
 normalized scan on this branch. The constructed one-step tie above remains
 necessary even after checking all 20,000 real queries.
 
+After integrating the optimization, a [fresh check at `8c3ad23`](pixel-check-8c3ad23.json)
+matched **all 100,000 ordered neighbor IDs and binary64 distances**, all
+votes and both label-reversal counts against those saved fingerprints.
+It used one thread and the default release binding. Each dataset includes
+39 batches of 256 and a 16-query tail.
+
 ### Does the faster scan beat scikit-learn?
 
 **No on these full MNIST or Fashion-MNIST passes.** The timing archive
