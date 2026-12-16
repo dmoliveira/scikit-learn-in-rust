@@ -7,6 +7,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Fixed
+
+- `PCA`, `TruncatedSVD` and SVD-based `LinearDiscriminantAnalysis` now
+  preserve leading directions when rows or columns are nearly dependent.
+  Previously this could [change the predicted class](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/discriminant.rs)
+  or [lose information during reconstruction](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/decompose.rs).
+  Signs and axes within tied subspaces can still differ.
+
 ## 0.5.0 — 2026-12-16
 
 If you save a pipeline, you can now recover the same vocabulary, tree

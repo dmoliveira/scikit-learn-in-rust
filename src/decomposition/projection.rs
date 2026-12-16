@@ -1,5 +1,6 @@
 use crate::{Axis, Matrix, Result, Vector, check, csr::Features};
-use nalgebra::DMatrix;
+use nalgebra::{DMatrix, DMatrixView, linalg::givens::GivensRotation};
+use std::cmp::Ordering;
 use std::sync::OnceLock;
 
 #[cfg(feature = "serde")]
@@ -57,20 +58,91 @@ pub struct Projection {
     centering: Option<OnceLock<sparse::Centering>>,
 }
 
-// Request right vectors only. No n_samples × n_samples covariance matrix.
-pub(crate) fn decompose(a: DMatrix<f64>) -> Result<(Vector, DMatrix<f64>)> {
+// Request right vectors only. No covariance matrix or squared condition number.
+pub(crate) fn decompose(mut a: DMatrix<f64>) -> Result<(Vector, DMatrix<f64>)> {
     if a.iter().any(|v| !v.is_finite()) {
         return Err("non-finite SVD input; rescale features");
     }
-    let svd = a
-        .try_svd(false, true, 5. * f64::EPSILON, 10_000)
-        .ok_or("SVD failed to converge")?;
-    let s = Vector::from_iter(svd.singular_values.iter().copied());
-    let vt = svd.v_t.ok_or("missing right singular vectors")?;
+    // Scale before the Householder steps, which take squared norms.
+    let scale = a.amax();
+    if scale > 0. {
+        a.unscale_mut(scale);
+    }
+    // Work on a square core of the smaller dimension. For tall A = QR
+    // the right vectors are those of R. For wide A = RᵀQᵀ we must also
+    // map the right vectors of Rᵀ back through the thin Q.
+    let (core, basis) = match a.nrows().cmp(&a.ncols()) {
+        Ordering::Greater => (a.qr().unpack_r(), None),
+        Ordering::Equal => (a, None),
+        Ordering::Less => {
+            let transpose = a.transpose();
+            drop(a);
+            let (q, mut r) = transpose.qr().unpack();
+            r.transpose_mut();
+            (r, Some(q))
+        }
+    };
+    let (mut s, mut vt) = square_svd(core)?;
+    s *= scale;
+    if let Some(q) = basis {
+        // View the column-major thin Q as Qᵀ without a second wide allocation.
+        let qt =
+            DMatrixView::from_slice_with_strides(q.as_slice(), q.ncols(), q.nrows(), q.nrows(), 1);
+        vt *= qt;
+    }
     if s.iter().chain(vt.iter()).any(|v| !v.is_finite()) {
         return Err("SVD overflow; rescale features");
     }
     Ok((s, vt))
+}
+
+// Bidiagonal SVD can mix a nearly null direction into a leading one,
+// even when V itself is orthogonal. Check the columns of Z = AV and
+// repair nonorthogonal pairs by one-sided Jacobi rotations of both Z
+// and V. Usually the first sweep needs no rotations.
+fn square_svd(a: DMatrix<f64>) -> Result<(Vector, DMatrix<f64>)> {
+    let n = a.ncols();
+    let svd = a
+        .clone()
+        .try_svd(false, true, 5. * f64::EPSILON, 10_000)
+        .ok_or("SVD failed to converge")?;
+    let mut v = svd.v_t.ok_or("missing right singular vectors")?;
+    v.transpose_mut();
+    let mut z = a * &v;
+    let mut norms = Vector::from_iter(z.column_iter().map(|c| c.norm()));
+    // Ignore projections at the roundoff scale of the largest column,
+    // including noise in the numerical null space.
+    let tol = 8. * f64::EPSILON * (n as f64).sqrt() * norms.iter().copied().fold(0., f64::max);
+    for _ in 0..32 {
+        let mut changed = false;
+        for j in 1..n {
+            for i in 0..j {
+                let dot = z.column(i).dot(&z.column(j));
+                if dot.abs() <= tol * norms[i].max(norms[j]) {
+                    continue;
+                }
+                // Choose the smaller rotation (|tan| <= 1) without subtracting
+                // nearly equal roots of the Jacobi quadratic.
+                let t = (norms[j].powi(2) - norms[i].powi(2)) / (2. * dot);
+                let tan = t.signum() / (t.abs() + t.hypot(1.));
+                let (rotation, _) = GivensRotation::new(1., -tan);
+                for m in [&mut z, &mut v] {
+                    rotation.rotate_rows(&mut m.fixed_columns_with_step_mut::<2>(i, j - i - 1));
+                }
+                norms[i] = z.column(i).norm();
+                norms[j] = z.column(j).norm();
+                changed = true;
+            }
+        }
+        if !changed {
+            let mut order: Vec<_> = (0..n).collect();
+            order.sort_by(|&i, &j| norms[j].total_cmp(&norms[i]));
+            let s = Vector::from_iter(order.iter().map(|&i| norms[i]));
+            let vt = DMatrix::from_fn(n, n, |i, j| v[(j, order[i])]);
+            return Ok((s, vt));
+        }
+    }
+    Err("SVD refinement failed to converge")
 }
 
 fn axes(vt: &DMatrix<f64>, k: usize) -> Matrix {

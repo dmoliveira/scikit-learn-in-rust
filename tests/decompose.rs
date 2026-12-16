@@ -20,6 +20,52 @@ fn pca_variance_selection_and_whitening() -> Result<()> {
 }
 
 #[test]
+fn two_axes_reconstruct_three_centered_rows() -> Result<()> {
+    let x = array![
+        [5., -1., 2., 3., -4.],
+        [-4., 0., 5., -5., 4.],
+        [-4., -5., -4., -4., -3.]
+    ];
+    // Centering makes the third row dependent on the first two.
+    let model = PCA::new(2).fit_matrix(&x)?;
+    let z = model.transform(&x)?;
+    let restored = model.inverse_transform(&z)?;
+    assert!((&restored - &x).iter().all(|e| e.abs() < 1e-12));
+    for (axis, &s) in z.columns().into_iter().zip(model.singular_values()) {
+        assert!((axis.dot(&axis) - s * s).abs() < 1e-11);
+    }
+    Ok(())
+}
+
+#[test]
+fn nearly_proportional_columns_preserve_uncentered_energy() -> Result<()> {
+    let x = array![[0., 0.], [-1., -2.], [-5., -10. + 1e-13]];
+    let model = TruncatedSVD::new(2).fit_matrix(&x)?;
+    let s = model.singular_values();
+    // A tiny second singular value must not inflate the leading one.
+    let energy = x.mapv(|v| v * v).sum();
+    assert!((s.dot(s) - energy).abs() < 1e-12 * energy);
+    let z = model.transform(&x)?;
+    assert!((z.column(0).dot(&z.column(0)) - s[0] * s[0]).abs() < 1e-12 * energy);
+    Ok(())
+}
+
+#[test]
+fn a_small_shear_still_needs_a_rotation() -> Result<()> {
+    // The squared shear rounds away in 1 + h², but the off-diagonal
+    // inner product h must vanish after projection at every scale.
+    let x = array![[1., 1e-9], [0., 3.]];
+    for scale in [1e-90, 1., 1e90] {
+        let model = TruncatedSVD::new(2).fit_matrix(&(&x * scale))?;
+        let z = model.transform(&x)?;
+        assert!(z.column(0).dot(&z.column(1)).abs() < 1e-13);
+        assert!((model.singular_values()[0] / scale - 3.).abs() < 1e-13);
+        assert!((model.singular_values()[1] / scale - 1.).abs() < 1e-13);
+    }
+    Ok(())
+}
+
+#[test]
 fn uncentered_svd_follows_offset_not_centered_variation() -> Result<()> {
     let x = array![[10., -2.], [10., 0.], [10., 2.]];
     let csr = csr::Features::from(&x).to_csr()?;
