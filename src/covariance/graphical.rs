@@ -348,6 +348,56 @@ fn grid(hi: f64, lo: f64, count: usize, interior: bool) -> Vec<f64> {
         .collect()
 }
 
+struct PathRow {
+    alpha: f64,
+    scores: Vector,
+    mean: f64,
+}
+
+impl PathRow {
+    fn new(alpha: f64, scores: Vector) -> Self {
+        Self {
+            alpha,
+            mean: score_mean(scores.view()),
+            scores,
+        }
+    }
+}
+
+// Sort the complete records stably: equal penalties can have different
+// warm starts. Tied finite means favor the lower penalty, then the latest
+// evaluation. Keep failed rows in place as potential grid boundaries.
+fn select_path(path: &mut [PathRow]) -> Result<(usize, usize)> {
+    path.sort_by(|a, b| b.alpha.total_cmp(&a.alpha));
+    let mut best = None;
+    let mut best_score = f64::NEG_INFINITY;
+    let mut last_finite = 0;
+    for (i, row) in path.iter().enumerate() {
+        if row.mean.is_finite() {
+            last_finite = i;
+            if row.mean >= best_score {
+                best = Some(i);
+                best_score = row.mean;
+            }
+        }
+    }
+    Ok((
+        best.ok_or("no alpha produced finite validation scores")?,
+        last_finite,
+    ))
+}
+
+fn bracket(path: &[PathRow], best: usize, last_finite: usize) -> (f64, f64) {
+    let left = if best == 0 || best == last_finite {
+        best
+    } else {
+        best - 1
+    };
+    let hi = path[left].alpha;
+    let lo = path.get(best + 1).map_or(0.01 * hi, |row| row.alpha);
+    (hi, lo)
+}
+
 impl GraphicalLassoCV {
     pub fn fit(&self, x: &Matrix) -> Result<GraphicalSelection> {
         self.select(x, None)
@@ -372,16 +422,16 @@ impl GraphicalLassoCV {
             AlphaGrid::Refine { count, rounds } if *count >= 2 && *rounds > 0 => (*count, *rounds),
             _ => return Err("expected positive alphas or a grid with at least two values"),
         };
-        // Reserve all rounds plus the nonselectable row before constructing
-        // even the first grid. The final dense table also needs one column per fold.
+        // Reserve every candidate before constructing even the first grid.
+        // The dense report needs one more row and one column per fold.
         let too_large = "graphical validation path is too large";
         let rows = count
             .checked_mul(rounds)
             .and_then(|n| n.checked_add(1))
             .filter(|&n| n <= isize::MAX as usize / size_of::<f64>() / plan.count)
             .ok_or(too_large)?;
-        let mut path: Vec<(f64, Vector)> = Vec::new();
-        path.try_reserve_exact(rows).map_err(|_| too_large)?;
+        let mut path = Vec::new();
+        path.try_reserve_exact(rows - 1).map_err(|_| too_large)?;
         let (location, s) = empirical(&[x.view()], self.solver.assume_centered);
         check(&s, p)?;
         let mut alphas = if let AlphaGrid::Fixed(v) = &self.alphas {
@@ -444,40 +494,17 @@ impl GraphicalLassoCV {
                 })
                 .collect();
             for (i, &alpha) in alphas.iter().enumerate() {
-                path.push((alpha, Vector::from_iter(scores.iter().map(|v| v[i]))));
+                let row = Vector::from_iter(scores.iter().map(|v| v[i]));
+                path.push(PathRow::new(alpha, row));
             }
-            path.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let mut best_score = f64::NEG_INFINITY;
-            let mut last_finite = 0;
-            for (i, (_, row)) in path.iter().enumerate() {
-                let score = score_mean(row.view());
-                if score.is_finite() {
-                    last_finite = i;
-                    if score >= best_score {
-                        best = i;
-                        best_score = score;
-                    }
-                }
-            }
-            if !best_score.is_finite() {
-                return Err("no alpha produced finite validation scores");
-            }
+            let last_finite;
+            (best, last_finite) = select_path(&mut path)?;
             if round + 1 < rounds {
-                let (hi, lo) = if best + 1 == path.len() {
-                    (path[best].0, 0.01 * path[best].0)
-                } else {
-                    let left = if best == 0 || best == last_finite {
-                        best
-                    } else {
-                        best - 1
-                    };
-                    (path[left].0, path[best + 1].0)
-                };
-                alphas = grid(hi, lo, alphas.len(), true);
+                let (hi, lo) = bracket(&path, best, last_finite);
+                alphas = grid(hi, lo, count, true);
             }
         }
-        let alpha = path[best].0;
-        path.push((0., Vector::from_iter(folds.iter().map(|row| row.2))));
+        let alpha = path[best].alpha;
         let fit = GraphicalLasso {
             alpha,
             ..self.solver
@@ -486,8 +513,17 @@ impl GraphicalLassoCV {
         Ok(GraphicalSelection {
             fit,
             alpha,
-            alphas: Vector::from_iter(path.iter().map(|row| row.0)),
-            scores: Matrix::from_shape_fn((path.len(), plan.count), |(i, j)| path[i].1[j]),
+            alphas: Vector::from_iter(path.iter().map(|row| row.alpha).chain([0.])),
+            scores: Matrix::from_shape_fn((rows, plan.count), |(i, j)| {
+                if i == path.len() {
+                    folds[j].2
+                } else {
+                    path[i].scores[j]
+                }
+            }),
         })
     }
 }
+
+#[cfg(test)]
+mod tests;
