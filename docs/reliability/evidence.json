@@ -3459,6 +3459,41 @@
       ],
       "theorems": [
         {
+          "path": "proofs/Bounded.lean",
+          "name": "indexed_batch",
+          "scope": "Given one completion per native member in a batch, reading by submitted index reconstructs the ordered block, even with repeated hard votes or failures."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "workspace_bound",
+          "scope": "Each native fit or query batch holds at most the requested positive width of member jobs, including blocks waiting for collection. Shared and output matrices are separate."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "first_failure",
+          "scope": "Within one held-out fold, refit pass or prediction call with fixed outcomes, native collection finishes the first failing batch and merges only members before the lowest error index."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "ordered_refits",
+          "scope": "A successful native full-data pass appends the independent classifier refits in declaration order for every positive width."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "stack_address",
+          "scope": "Given a unique holdout and shaped native blocks, the training and query writes at a feature address use the same member and class position, even with different fit and query widths."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "one_hot_cell",
+          "scope": "For a known hard vote and a strictly sorted native vocabulary, the query feature for a key is set exactly when that refitted member predicts the key."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "final_classes",
+          "scope": "The native final response check returns the original labels exactly when its length matches the query and every label belongs to the sorted training vocabulary."
+        },
+        {
           "path": "proofs/OutputColumns.lean",
           "name": "feature_identity",
           "scope": "For a prefit hard-prediction feature, choosing numeric values only on a vocabulary-wide round trip, and sorted slots otherwise, keeps distinct known classes distinct."
@@ -3735,6 +3770,41 @@
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "batch_range",
+          "scope": "For representable member counts, positive widths and saturated end arithmetic, native stack batches select the exact member interval, including a short final batch."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "workspace_bound",
+          "scope": "Each native batch bounds pending regression blocks by both the independent width for this pass and the member count. Final storage is separate."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "first_failure",
+          "scope": "For fixed member outcomes within one native batch sequence, the first failing index determines the error, the merged prefix and the last started batch. The serial training schedule visits folds differently."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "slice_owner",
+          "scope": "A native prediction slice contains exactly those columns whose quotient by the positive block width is its member index. For regression this width is one."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "stack_inference",
+          "scope": "For fixed successful refits and predictions, every query row receives exactly one value from each original regressor at its own column, independent of the two batch widths."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "stack_address",
+          "scope": "For shaped native blocks and a unique holdout, either training schedule and the refitted prediction pass address the same member column. The values may differ."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "response_domain",
+          "scope": "Given a per-value finiteness predicate, a native base or final regression response passes unchanged exactly when every query has one accepted value."
+        },
         {
           "path": "proofs/MemberOrder.lean",
           "name": "task_index",
@@ -4177,6 +4247,31 @@
         "tests/test_voting.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "batch_order",
+          "scope": "Concatenating the consecutive positive-width native batches recovers the declared list of independent fitting jobs without omissions or repeats."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "indexed_batch",
+          "scope": "A permutation of completed native regressor fits restores the submitted batch exactly when read by member index."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "first_failure",
+          "scope": "For fixed native trainer results, only models before the first failed member are appended and no later batch starts. Other jobs in its batch still finish."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "ordered_refits",
+          "scope": "Appending all successful native regressor fits in bounded merge order produces precisely the serial model sequence for independent trainers."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "weighted_models",
+          "scope": "Given one weight per fitted native regressor, each query term pairs the prediction with the original weight at its declaration index. Dot-product rounding is separate."
+        },
         {
           "path": "proofs/MemberOrder.lean",
           "name": "cpu_relative",
@@ -6091,6 +6186,31 @@
       ],
       "theorems": [
         {
+          "path": "proofs/Bounded.lean",
+          "name": "batch_range",
+          "scope": "With representable fold counts, the saturated batch end and the positive step give consecutive fold intervals, with only the final interval possibly shorter."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "workspace_bound",
+          "scope": "Each batch contains at most the lesser of the positive fold cap and the plan length, including pending path results."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "indexed_batch",
+          "scope": "Reading a full permutation of finished coordinate paths by submitted fold index reconstructs their planned order."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "first_failure",
+          "scope": "At fixed per-fold outcomes, validation merges precisely the successful prefix, reports the least failing fold and starts no subsequent batch."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "path_column",
+          "scope": "With one error per scheduled penalty, decoding the ratio-major stream in the original path lengths writes each fold's complete loss column once."
+        },
+        {
           "path": "proofs/SplitSnapshots.lean",
           "name": "native_fold",
           "scope": "With representable indices and stable borrowed views, each explicit split stored for the penalty paths retains both ordered row lists as yielded."
@@ -6279,6 +6399,31 @@
         "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "batch_at",
+          "scope": "At positive width, batch b of the validation plan is the slice beginning at b times the width, or absent exactly when the start exceeds the final fold index."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "workspace_bound",
+          "scope": "The number of Lasso fold jobs in a batch, including paths waiting for merge, is bounded by both the plan length and the positive fold cap."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "serial_merge",
+          "scope": "At fixed per-fold outcomes the native bounded merge agrees with a sequential scan of the Lasso paths, including the state at an error."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "first_failure",
+          "scope": "For a first failed validation fold after a successful prefix, the batch containing that fold is the last one evaluated, including when several folds fail."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "path_column",
+          "scope": "A complete Lasso penalty path at the fixed ratio contributes its ordered errors exactly once to its original validation column."
+        },
         {
           "path": "proofs/SplitSnapshots.lean",
           "name": "native_fold",
@@ -6724,6 +6869,36 @@
       ],
       "theorems": [
         {
+          "path": "proofs/Bounded.lean",
+          "name": "batch_order",
+          "scope": "Partitioning an explicit or stratified plan into positive-width native batches preserves every fold in order."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "workspace_bound",
+          "scope": "The batch limits simultaneous fold jobs, including completed paths awaiting merge. The retained coefficient tensor is separate."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "indexed_batch",
+          "scope": "At the collection barrier, reading one completion per fold by its original index recovers the submitted logistic path sequence."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "first_failure",
+          "scope": "With fixed outcomes the lowest failing fold determines the error. Only preceding scores and winners reach the merge, and the failing batch is the last started."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "complete_merge",
+          "scope": "On fixed successful folds, even an order-sensitive update such as averaging winner coefficients uses the sequential fold order at every positive width."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "indexed_write",
+          "scope": "After all folds succeed, each position on the fold axis receives exactly its submitted score matrix, iteration counts and optional coefficient block."
+        },
+        {
           "path": "proofs/LabelIdentity.lean",
           "name": "checked_lookup",
           "scope": "A checked lower bound in strictly ordered classes returns the target's actual score column, rejecting both interior gaps and past-end positions."
@@ -6845,6 +7020,26 @@
       ],
       "theorems": [
         {
+          "path": "proofs/Bounded.lean",
+          "name": "workspace_bound",
+          "scope": "Each positive-width batch bounds the number of joint-response fold jobs including temporary results waiting for merge, independently of the number of targets."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "first_failure",
+          "scope": "For fixed path outcomes the lowest failing joint-response fold determines the error and only the preceding folds contribute columns."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "penalty_rows",
+          "scope": "Reading a flat error stream by the original per-ratio penalty counts consumes it exactly, recovering the ordered loss rows even with equal errors."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "path_column",
+          "scope": "When each fold reports the scheduled path sizes, each joint-response error block reaches its original fold column once at every positive width."
+        },
+        {
           "path": "proofs/SplitSnapshots.lean",
           "name": "native_fold",
           "scope": "For representable indices and stable borrowed views, each explicit training and validation window retains its original order for the joint response path."
@@ -6915,6 +7110,26 @@
         "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "workspace_bound",
+          "scope": "The positive fold cap bounds each batch of multitask Lasso jobs, including completed paths awaiting assignment."
+        },
+        {
+          "path": "proofs/Bounded.lean",
+          "name": "first_failure",
+          "scope": "At fixed fold outcomes a failed joint Lasso fit stops later batches and returns the first error in plan order, after merging only the successful prefix."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "penalty_rows",
+          "scope": "Reading the packed joint losses with the fixed Lasso path length restores every penalty's error in evaluation order."
+        },
+        {
+          "path": "proofs/NativeColumns.lean",
+          "name": "path_column",
+          "scope": "With one complete joint loss path per fold, bounded execution places the entire decoded path once at the submitted fold index."
+        },
         {
           "path": "proofs/SplitSnapshots.lean",
           "name": "native_fold",

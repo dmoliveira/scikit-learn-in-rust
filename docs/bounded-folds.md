@@ -15,6 +15,30 @@ The cap includes temporary fold results waiting to merge. Shared inputs,
 full-data solver state and final outputs such as `store_paths` still need
 separate memory. Concurrent fits each have their own cap.
 
+### What happens when two folds fail?
+
+Take eight folds numbered from zero. Folds 4 and 5 both have invalid
+inputs. Even if fold 5 fails sooner, the caller sees the error from **fold 4**.
+Changing the width changes how much work finishes:
+
+| Width | Batches evaluated | Folds merged |
+|---:|---|---|
+| 1 | `0`, `1`, `2`, `3`, `4` | `0–3` |
+| 3 | `0–2`, `3–5` | `0–3` |
+| 4 | `0–3`, `4–7` | `0–3` |
+
+At width one, fold 5 never runs. In general, for a first failure at
+index `i`, width `w` and `n` jobs, `min(n, (i // w + 1) * w)` jobs
+finish. Only the first `i` results reach the merge. A fit returning an
+error does not publish those partial results.
+
+The [Lean model](../proofs/Bounded.lean) assumes fixed outcomes and one
+completion per started job. It shows why reading indexed results in order
+works even when updates depend on earlier values, as in logistic coefficient
+averaging. The [column proof](../proofs/NativeColumns.lean) also tracks
+where a coordinate path goes: the errors for each ratio are unpacked in
+penalty order into the **original fold's column**.
+
 ## Python job limits
 
 `n_jobs` counts different things depending on where you set it. For
@@ -177,7 +201,7 @@ Apple M5 Pro, macOS 26.4.1 arm64, Rust 1.100.1 release, four Rayon threads,
 ## Native buffer check
 
 ```sh
-CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked -j 2 --offline --lib parallel::tests::bounded_buffers_merge_in_order
+CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked -j 2 --offline --lib parallel::tests::
 ```
 
 Seven jobs on three Rayon workers each return a 64 KiB buffer. The test
@@ -185,6 +209,11 @@ counts live payload bytes from allocation through ordered merge, including
 the last partial batch. It checks peaks of 64 KiB at width 1 and 128 KiB
 at width 2, and zero bytes after merging. This measures buffer payloads,
 not process RSS.
+
+The [same suite](../src/parallel.rs) forces a later failure to arrive
+first and checks all success/failure masks through eight jobs on one and
+three workers. Across eight widths, including `usize::MAX`, the 8,176
+plans checked 38,404 job calls and 8,032 merges against a sequential scan.
 
 ## Does fitting more members at once help?
 
@@ -372,6 +401,15 @@ the order used to allocate folds. The [allocation proof](../proofs/Stratified.le
 follows the labels through the per-class assignments and back to the
 original row positions. It supplies the unique holdout needed to place
 each vote, including when a small class wraps back to fold zero.
+
+For keys `[7, 11, 40]`, if the second member predicts `11`, its three
+columns are `[0, 1, 0]` and the one goes at zero-based column **4**.
+The [address proof](../proofs/NativeColumns.lean) follows that column
+from training to prediction even if you change the query width. The
+final classifier must return an original key such as `11`; returning its
+position `1` is an error here. Native regressors must return one finite
+value per query. Invalid base outputs stop before the final estimator
+receives the features.
 
 The [reference](../benchmarks/tests/stacking_reference.rs) passes `cv=3`
 to scikit-learn and lets it choose both splitters. It selects hard votes
