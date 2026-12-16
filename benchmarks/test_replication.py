@@ -67,6 +67,26 @@ class ReplicationTests(unittest.TestCase):
                     daily = result["horizons"][h]["daily"]["2026-12-14"]
                     self.assertEqual(daily["scored_received_later_day"], expected_cross)
 
+    def test_transition_at_three_tenths_depends_on_recorded_levels_not_binary_rounding(self):
+        # The first pair rounds down and the second rounds up in binary64.
+        # A real value just below the boundary must not be rounded up.
+        values = [15.3, 15.6, 15.9, 15.6, 15.3, 15.599999999999998, 16., 16., 16.]
+        rows = [Reading(i*360000, i*360000 + 1, i*360000 + 2, x) for i, x in enumerate(values)]
+        pairs, _, _ = replay("weather", 3, rows)
+        self.assertEqual([p["transition"] for p in pairs], [False, True, True, True, True, False])
+        self.assertEqual(pairs[1]["features"][1], 15.6-15.3)
+
+        # On the original thermometer's one-decimal grid use integer ticks
+        # as the oracle for both horizons, including the warm-up questions.
+        readings = captures([ROOT / "docs/streams/capture"])[0]["weather"]
+        expected = {readings[0].issued: False}
+        for before, after in zip(readings, readings[1:]):
+            expected[after.issued] = (after.measured - before.measured == 360000 and
+                                      abs(round(10 * after.value) - round(10 * before.value)) >= 3)
+        for horizon in (3, 5):
+            pairs, _, _ = replay("weather", horizon, readings)
+            self.assertEqual([p["transition"] for p in pairs], [expected[p["issued_ms"]] for p in pairs])
+
     def test_matching_count_and_loss_do_not_prove_matching_questions(self):
         daily = dict(planned=20, polls=20, n=2, complete=False, scored_received_later_day=0,
                      scored_clocks_sha256="a"*64, mae={"last": .5})

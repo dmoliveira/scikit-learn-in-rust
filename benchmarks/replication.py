@@ -4,6 +4,7 @@ from bisect import bisect_right
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal
 from hashlib import sha256
 import importlib.metadata
 import json
@@ -133,6 +134,7 @@ class Delayed:
 
 def replay(feed, horizon, readings):
     config = PLAN["feeds"][feed]
+    threshold = Decimal(str(config["transition"]))
     learner, queue, counts = Delayed(), deque(), Counter()
     times, pairs, elapsed = [], [], []
     previous, mean = None, 0.
@@ -159,7 +161,12 @@ def replay(feed, horizon, readings):
         wanted = row.measured - 1000 * (PLAN["season_seconds"] - horizon * (360 if feed == "weather" else 60))
         i = bisect_right(times, wanted) - 1
         seasonal = readings[i].value if i >= 0 and wanted - times[i] <= 1000 * config["gap_s"] else None
-        predicted = learner.issue(row, features, mean, seasonal, abs(change) >= config["transition"])
+        # Compare the recorded decimal levels, not their rounded binary
+        # difference: 15.6 - 15.3 is just below 0.3 in binary64. Keep the
+        # model's inputs identical to the original recorder.
+        transition = previous is not None and abs(
+            Decimal(str(row.value)) - Decimal(str(previous.value))) >= threshold
+        predicted = learner.issue(row, features, mean, seasonal, transition)
         queue.append(row.issued)
         times.append(row.measured)
         previous = row
@@ -432,6 +439,7 @@ def evaluate(args, output):
                    python=sys.version.split()[0], numpy=np.__version__,
                    river=importlib.metadata.version("river"),
                    protocol_sha256=sha256(PROTOCOL_BYTES).hexdigest(),
+                   transition_rule="absolute difference of recorded decimal levels >= threshold; false on reset",
                    captures=manifests, feeds={})
     for feed, cfg in PLAN["feeds"].items():
         runs = {h: replay(feed, h, readings[feed]) for h in cfg["horizons"]}
