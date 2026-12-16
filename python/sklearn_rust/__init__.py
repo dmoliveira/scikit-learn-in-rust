@@ -241,7 +241,7 @@ class StandardScaler(_OneToOne):
         return self._stats(x)
 
     def _sparse(self, x, copy, inverse):
-        from scipy.sparse import csr_array, sparray
+        from scipy.sparse import csr_array, sparray  # type: ignore[import-untyped]
 
         parts = self._model.transform_sparse(_features(x, allow_nan=True), bool(self.with_std), inverse)
         out = _unpack(parts)
