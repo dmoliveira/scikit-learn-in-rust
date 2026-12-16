@@ -115,6 +115,36 @@ units for powers 1, 1.5, 3 and 7. At scales `1e-240`, 1 and `1e240` both
 Rust layouts reproduce the 255 merges, their rescaled heights and the
 seven-cluster labels.
 
+## When can HDBSCAN skip an edge?
+
+Suppose a point already has an incoming edge of weight 3. A new neighbor
+is only 2 units away. Is it a better parent? At `alpha = 1`, HDBSCAN uses
+the largest of the distance and **both** core radii. A core radius is the
+distance to the `min_samples`-th nearest point, counting the point itself.
+
+| Source radius | Target radius | Distance | Proposed weight | Replace 3? |
+|---:|---:|---:|---:|---|
+| 1 | 1 | 2 | 2 | Yes |
+| 3 | 1 | 2 | 3 | No, the first parent wins a tie |
+| 1 | 3 | 2 | 3 | No future parent can improve it |
+
+Now draw a box around 32 unvisited points. Suppose every edge that can
+still improve has weight at most 3. If the new source has core radius 4,
+or is 4 units from the nearest face of the box, none of those edges can
+improve. The block can return its previous winner. When that winner
+leaves the block, the next visit must find a new one.
+
+The [Lean argument](../proofs/Streaming.lean) checks this inequality.
+The [Rust scan](../src/cluster/hdbscan/frontier.rs) also has to account
+for rounding. It adds squared gaps in feature order and stops only past
+the square of the next representable distance. A tiny sum can hide a
+nonzero separation, so it falls back to `hypot`. Inputs large enough to
+risk overflow keep the exhaustive scan and its error checks.
+
+Try `cargo test --locked --test reachability hdbscan`. The tests compare
+every merge against a full distance table. Why check the order of the
+children too? A tie can change [which points count as noise](../BENCHMARKS.md#when-does-hdbscan-disagree).
+
 ## Why compare a t-SNE map before drawing it?
 
 Two questions need different checks. Are the **inputs** to the optimizer

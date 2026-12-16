@@ -30,6 +30,21 @@ def test_column_statistics_match_scipy_tails(data, name, sparse):
     assert_allclose(actual, expected, rtol=1e-9, atol=1e-12)
 
 
+def _check_selected_names(model, expected, width):
+    from sklearn.exceptions import NotFittedError
+
+    names = [f"測定_{i}" for i in range(model.n_features_in_)]
+    for supplied in (None, names):
+        actual = model.get_feature_names_out(supplied)
+        assert actual.shape == (width,) and actual.dtype == object
+        assert_array_equal(actual, expected.get_feature_names_out(supplied))
+    for selector in (model, expected):
+        with pytest.raises(NotFittedError):
+            clone(selector).get_feature_names_out()
+        with pytest.raises(ValueError):
+            selector.get_feature_names_out(names[:-1])
+
+
 @pytest.mark.parametrize("name,options", [
     ("SelectKBest", dict(k=7)), ("SelectKBest", dict(k="all")),
     ("SelectPercentile", dict(percentile=11)), ("SelectFpr", dict(alpha=.1)),
@@ -45,10 +60,37 @@ def test_sparse_held_out_selection_and_inverse(data, name, options):
     assert_array_equal(model.get_support(True), expected.get_support(True))
     z = model.transform(test)
     assert issparse(z)
+    _check_selected_names(model, expected, z.shape[1])
     assert_array_equal(z.toarray(), expected.transform(test).toarray())
     assert_array_equal(model.inverse_transform(z).toarray(),
                        expected.inverse_transform(z).toarray())
     assert_array_equal(model.transform(test.toarray()), z.toarray())
+
+
+@pytest.mark.parametrize("name,options", [
+    ("RFE", {}), ("RFECV", dict(cv=3)), ("SelectFromModel", {}),
+    ("SequentialFeatureSelector", dict(cv=3)),
+])
+def test_model_based_names_keep_original_column_positions(name, options):
+    x = np.tile(np.indices((2,) * 4).reshape(4, -1).T * 2. - 1., (3, 1))
+    y = 5 * x[:, 1] + 9 * x[:, 3]
+    model = getattr(rust, name)(RustRidge(), **options).fit(x, y)
+    expected = getattr(ref, name)(Ridge(), **options).fit(x, y)
+    _check_selected_names(model, expected, model.transform(x).shape[1])
+    assert_array_equal(model.get_feature_names_out(), ["x1", "x3"])
+    assert_array_equal(model.get_feature_names_out(["a", "b", "c", "b"]), ["b", "b"])
+
+
+def test_selected_names_follow_refits_and_empty_support():
+    model = rust.SelectKBest(lambda X, y: np.arange(X.shape[1]), k=1).fit(np.eye(3))
+    assert_array_equal(model.get_feature_names_out(), ["x2"])
+    model.set_params(k=0).fit(np.eye(5))
+    empty = model.get_feature_names_out()
+    assert empty.shape == (0,) and empty.dtype == object
+    with pytest.raises(ValueError):
+        model.get_feature_names_out(["a", "b", "c"])
+    model.set_params(k=2).fit(np.eye(4))
+    assert_array_equal(model.get_feature_names_out(), ["x2", "x3"])
 
 
 def test_invalid_counts_constants_and_score_only_callbacks():
@@ -107,6 +149,7 @@ def test_variance_threshold_reuses_the_training_mask(layout):
     control = ref.VarianceThreshold()
     z = model.fit_transform(x)
     expected = control.fit_transform(x)
+    _check_selected_names(model, control, z.shape[1])
     assert issparse(z) == (layout != "dense")
     if issparse(z):
         z, expected = z.toarray(), expected.toarray()

@@ -62,6 +62,16 @@ checks [stored values and row boundaries](runs/dictionary-2026-12-16.txt)
 on 16,385 new records. A dense comparison alone cannot distinguish an
 absent key from a stored zero.
 
+For `HDBSCAN`, `cargo xtask reference hdbscan_reference` checks
+[four pairs on a line](runs/hdbscan-2026-12-16.txt). Rust receives a
+NaN and an infinity between the eight observations. Compare each finite
+point's group, membership, centroid and medoid to scikit-learn fitted
+only on the finite rows. The pin can raise `IndexError` when asked for
+both centers on the mixed input. The second check isolates edge ordering
+on three two-feature inputs. The [original comparisons](../../BENCHMARKS.md#when-does-hdbscan-disagree)
+retain the two disagreements with the public estimator. Passing the
+stable-order replay does not imply identical default behavior.
+
 For coordinate descent, `cargo xtask reference coordinate_reference`
 checks [five change-of-origin cases](runs/coordinate-2026-12-16.txt)
 across four estimators. See [the three-reading example](../scaling.md#should-moving-the-zero-change-a-slope)

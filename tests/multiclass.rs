@@ -4,7 +4,7 @@ use sklearn_rust::{
     linear_model::{LogisticRegression, RidgeClassifier},
     multiclass::{
         BinaryModel, ClassifierModel, OneVsOneClassifier, OneVsRestClassifier,
-        OutputCodeClassifier, PairwiseVotes,
+        OutputCodeClassifier, PairwiseVotes, decode_output_codes, output_code_book,
     },
     neighbors::KNeighborsClassifier,
 };
@@ -155,6 +155,20 @@ fn random_state_zero_codes_constant_bits_and_euclidean_ties() -> Result<()> {
     assert_eq!(signed.code_book(), &(book * 2. - 1.));
     assert_eq!(signed.code_scores(&q)?, array![[0.5, 0., 0.5, 1.]]);
     assert_eq!(signed.score(&x, &y)?, 0.25);
+    Ok(())
+}
+
+#[test]
+fn nearest_words_keep_continuous_magnitudes_and_reject_invalid_tables() -> Result<()> {
+    // Both signs are positive on the first two rows. Discarding the
+    // magnitudes makes them indistinguishable and creates a false tie.
+    let book = array![[1., -1.], [-1., 1.], [-1., 1.]];
+    let scores = array![[0.1, 2.], [2., 0.1], [0., 0.]];
+    assert_eq!(decode_output_codes(&scores, &book)?, array![1, 0, 0]);
+    assert!(decode_output_codes(&array![[1.]], &book).is_err());
+    assert!(decode_output_codes(&array![[f64::NAN, 1.]], &book).is_err());
+    assert!(decode_output_codes(&scores, &Matrix::zeros((0, 2))).is_err());
+    assert!(output_code_book(0, 1., true, 0).is_err());
     Ok(())
 }
 

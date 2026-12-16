@@ -4,6 +4,8 @@ use super::{Dendrogram, DistanceMetric, agglomerative::spanning_tree, distance::
 use crate::{Array1, Axis, Matrix, Result, Vector, csr::Features};
 use std::collections::VecDeque;
 
+mod frontier;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ClusterSelection {
     /// Select the most stable disjoint branches (excess of mass).
@@ -131,10 +133,19 @@ impl HDBSCAN {
             return Err("HDBSCAN requires two or more finite samples");
         }
         let k = self.min_samples.unwrap_or(self.min_cluster_size);
-        let (core, _) = d.core(k, f64::INFINITY)?;
-        let edges = spanning_tree(d.len(), |i, j| {
-            Ok(core[i].max(core[j]).max(d.get(i, j)? / self.alpha))
-        })?;
+        let (core, index) = d.core(k, f64::INFINITY)?;
+        // Only narrow dense Euclidean inputs build a neighbor index.
+        let edges = if self.alpha == 1.
+            && let Features::Dense(rows) = x
+            && let Some(order) = index.and_then(|tree| tree.into_partition())
+            && frontier::can_prune(rows)
+        {
+            frontier::tree(rows, &core, order)
+        } else {
+            spanning_tree(d.len(), |i, j| {
+                Ok(core[i].max(core[j]).max(d.get(i, j)? / self.alpha))
+            })?
+        };
         let tree = Dendrogram::from_edges(edges, true);
         let (branches, exits) = condense(&tree, self.min_cluster_size);
         let (labels, probabilities) = self.select(branches, exits);

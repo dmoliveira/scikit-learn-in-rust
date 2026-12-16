@@ -1,4 +1,4 @@
-use super::{Classes, Y, features::Input, invalid};
+use super::{Classes, Y, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::linear_model::{
@@ -13,6 +13,7 @@ type ClassesSpec = (usize, bool, Option<Vec<f64>>);
 type Config<'a> = (Objective<'a>, Rate<'a>, Schedule, Option<ClassesSpec>);
 type Parameters<'py> = (Bound<'py, PyAny>, Bound<'py, PyArray1<f64>>, usize, usize);
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Regression(SgdRegressorFit),
     Classification(SgdClassifierFit),
@@ -93,11 +94,20 @@ fn settings(config: Config<'_>) -> PyResult<Estimator> {
     })
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Online(Model);
 
 #[pymethods]
 impl Online {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,

@@ -5,9 +5,11 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import kernel_approximation as maps
 from sklearn.base import clone
+from sklearn.exceptions import NotFittedError
 from sklearn.kernel_ridge import KernelRidge
 from sklearn.metrics.pairwise import pairwise_kernels
 from sklearn.preprocessing import KernelCenterer
+from sklearn.utils import get_tags
 
 import sklearn_rust as rust
 
@@ -61,6 +63,21 @@ def test_seeded_random_maps_and_sparse_inputs(rows, name, params):
             model.transform(q[:, 1:])
 
 
+@pytest.mark.parametrize("name", ["RBFSampler", "SkewedChi2Sampler", "PolynomialCountSketch"])
+def test_map_names_keep_fitted_width_until_refit(name):
+    x = np.arange(18.).reshape(6, 3)
+    model = getattr(rust, name)(n_components=5, random_state=7).fit(x)
+    ref = getattr(maps, name)(n_components=5, random_state=7).fit(x)
+    with pytest.raises(ValueError):
+        model.set_params(n_components=0).fit(x[:, :1])
+    for estimator in (ref, model):
+        estimator.set_params(n_components=2)
+    assert_array_equal(model.get_feature_names_out(["a", "b", "c"]), ref.get_feature_names_out())
+    assert len(model.get_feature_names_out()) == model.transform(x).shape[1] == 5
+    assert_array_equal(model.fit(x).get_feature_names_out(), ref.fit(x).get_feature_names_out())
+    assert len(model.get_feature_names_out()) == model.transform(x).shape[1] == 2
+
+
 @pytest.mark.parametrize("steps,interval", [(1, None), (2, None), (3, None), (5, .27)])
 def test_nonnegative_histograms_stay_sparse(rows, steps, interval):
     x = abs(rows[0])
@@ -74,6 +91,49 @@ def test_nonnegative_histograms_stay_sparse(rows, steps, interval):
     assert_array_equal(model.get_feature_names_out(), ref.get_feature_names_out())
     with pytest.raises(ValueError):
         model.transform(-x)
+
+
+def test_histogram_transform_does_not_learn_a_width():
+    x = np.array([[0., 1.25, 2.], [3.1, .5, 0.]])
+    model, ref = rust.AdditiveChi2Sampler(), maps.AdditiveChi2Sampler()
+    for query in (x, x[:, :1]):
+        assert_allclose(model.transform(query), ref.transform(query), atol=1e-13)
+        for estimator in (ref, model):
+            assert not hasattr(estimator, "n_features_in_")
+            with pytest.raises(NotFittedError):
+                estimator.get_feature_names_out()
+    assert not get_tags(model).requires_fit
+    assert get_tags(model).input_tags.positive_only
+    frozen = rust.Pipeline([("map", rust.FrozenEstimator(model))])
+    assert_allclose(frozen.fit_transform(x), ref.transform(x), atol=1e-13)
+    assert_allclose(frozen.transform(x[:, :1]), ref.transform(x[:, :1]), atol=1e-13)
+    assert not hasattr(model, "n_features_in_")
+    model.fit(x)
+    with pytest.raises(ValueError):
+        model.transform(x[:, :1])
+    with pytest.raises(ValueError):
+        model.fit(-x[:, :1])
+    assert_allclose(model.transform(x), ref.transform(x), atol=1e-13)
+
+
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_matrix])
+def test_histogram_transform_uses_current_bands_and_interval(make):
+    x = make([[0., 1.25, 2.], [3.1, .5, 0.]])
+    model, ref = rust.AdditiveChi2Sampler().fit(x), maps.AdditiveChi2Sampler().fit(x)
+    features = ["red", "green", "blue"]
+    for opts in (dict(sample_steps=3), dict(sample_interval=.125), dict(sample_steps=1)):
+        actual = model.set_params(**opts).transform(x)
+        expected = ref.set_params(**opts).transform(x)
+        names = model.get_feature_names_out(features)
+        assert_array_equal(names, ref.get_feature_names_out(features))
+        assert len(names) == actual.shape[1]
+        if sparse.issparse(x):
+            assert actual.format == "csr" and actual.has_canonical_format
+            actual, expected = actual.toarray(), expected.toarray()
+        assert_allclose(actual, expected, atol=1e-13)
+    for estimator in (ref, model):
+        with pytest.raises(ValueError):
+            estimator.set_params(sample_steps=4, sample_interval=None).transform(x)
 
 
 @pytest.mark.parametrize("metric", ["linear", "cosine", "poly", "sigmoid", "rbf",

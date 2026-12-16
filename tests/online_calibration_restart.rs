@@ -9,6 +9,7 @@ fn restart(state: &BinaryCalibration) -> BinaryCalibration {
     let loaded: BinaryCalibration = from_slice(&bytes).unwrap();
     assert_eq!(to_vec(&loaded).unwrap(), bytes);
     assert_eq!(loaded.brier_score_loss(), state.brier_score_loss());
+    assert_eq!(loaded.mean_absolute_gap(), state.mean_absolute_gap());
     assert_eq!(loaded.decomposition(), state.decomposition());
     assert!(loaded.bins().eq(state.bins()));
     loaded
@@ -97,6 +98,7 @@ fn near_perfect_scores_include_subnormal_and_underflowed_residuals() -> Result<(
     // The rounded sum exceeds 1 by a full ulp but the excess belongs to
     // the negative example and is only slightly larger than half an ulp.
     let almost = BinaryCalibration::from_batch(&array![1, 0], &array![1., 1.2e-16], 1)?;
+    assert_eq!(restart(&almost).mean_absolute_gap()?, 1.2e-16 / 2.);
     assert_eq!(
         restart(&almost).brier_score_loss()?,
         1.2e-16_f64.powi(2) / 2.

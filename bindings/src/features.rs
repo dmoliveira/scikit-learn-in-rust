@@ -1,4 +1,4 @@
-use super::{Classes, X, Y, invalid};
+use super::{Classes, X, Y, invalid, state};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::{
@@ -6,8 +6,9 @@ use sklearn_rust::{
     csr::{CsrMatrix, Features},
     feature_extraction::{
         CountVectorizer, DictVectorizer, FeatureHasher, HashingVectorizer, PatchExtractor, Record,
-        TfidfTransformer, TfidfVectorizer,
+        TfidfOptions, TfidfTransformer, TfidfVectorizer,
     },
+    preprocessing::Norm,
 };
 
 pub(crate) enum Storage<const ALLOW_NAN: bool> {
@@ -104,21 +105,48 @@ fn sparse_output(
     Ok((arrays, shape).into_pyobject(py)?.into_any())
 }
 
+type Weighting<'a> = (Option<&'a str>, bool, bool, bool);
+
+fn weighting((norm, use_idf, smooth_idf, sublinear_tf): Weighting<'_>) -> PyResult<TfidfOptions> {
+    Ok(TfidfOptions {
+        norm: match norm {
+            Some("l1") => Some(Norm::L1),
+            Some("l2") => Some(Norm::L2),
+            None => None,
+            _ => return Err(invalid("expected norm='l1', 'l2' or None")),
+        },
+        use_idf,
+        smooth_idf,
+        sublinear_tf,
+    })
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Words {
     Counts(CountVectorizer),
     Weighted(TfidfVectorizer),
 }
 
-#[pyclass]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Vocabulary(Words);
 
 #[pymethods]
 impl Vocabulary {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
-    fn new(py: Python<'_>, docs: Vec<String>, weighted: bool) -> PyResult<Self> {
+    fn new(py: Python<'_>, docs: Vec<String>, options: Option<Weighting<'_>>) -> PyResult<Self> {
+        let options = options.map(weighting).transpose()?;
         py.detach(move || {
-            if weighted {
-                TfidfVectorizer::fit(&docs).map(Words::Weighted)
+            if let Some(options) = options {
+                TfidfVectorizer::fit_with_options(&docs, options).map(Words::Weighted)
             } else {
                 CountVectorizer::fit(&docs).map(Words::Counts)
             }
@@ -154,13 +182,23 @@ impl Vocabulary {
     }
 }
 
-#[pyclass]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Tfidf(TfidfTransformer);
 #[pymethods]
 impl Tfidf {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
-    fn new(py: Python<'_>, x: &Input) -> PyResult<Self> {
-        py.detach(|| TfidfTransformer::fit(x.view()))
+    fn new(py: Python<'_>, x: &Input, options: Weighting<'_>) -> PyResult<Self> {
+        let options = weighting(options)?;
+        py.detach(|| TfidfTransformer::fit_with_options(x.view(), options))
             .map(Self)
             .map_err(invalid)
     }
@@ -173,18 +211,32 @@ impl Tfidf {
         x: &Input,
         sparse: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let z = py
-            .detach(|| self.0.transform_sparse(x.view()))
-            .map_err(invalid)?;
-        output(py, z, sparse)
+        if sparse {
+            let parts = py
+                .detach(|| self.0.sparse_parts(x.view()))
+                .map_err(invalid)?;
+            sparse_output(py, x.view().shape(), parts)
+        } else {
+            let z = py.detach(|| self.0.transform(x.view())).map_err(invalid)?;
+            Ok(z.into_pyarray(py).into_any())
+        }
     }
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DictVec(DictVectorizer);
 
 #[pymethods]
 impl DictVec {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, rows: Vec<Record>) -> Self {
         py.detach(move || Self(DictVectorizer::fit(&rows)))

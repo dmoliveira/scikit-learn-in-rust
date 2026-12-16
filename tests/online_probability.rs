@@ -8,12 +8,14 @@ fn snapshot(
 ) -> (
     usize,
     Result<f64>,
+    Result<f64>,
     Result<BrierDecomposition>,
     Vec<ReliabilityBin>,
 ) {
     (
         state.count(),
         state.brier_score_loss(),
+        state.mean_absolute_gap(),
         state.decomposition(),
         state.bins().collect(),
     )
@@ -55,6 +57,55 @@ fn raw_forecasts_determine_loss_even_for_identical_diagrams() -> Result<()> {
 }
 
 #[test]
+fn pooling_opposite_errors_hides_the_gap_but_preserves_brier_loss() -> Result<()> {
+    let y = array![0, 1, 0, 1];
+    let p = array![0.25, 0.25, 0.75, 0.75];
+    for (bins, gap) in [(1, 0.), (2, 0.25)] {
+        let state = BinaryCalibration::from_batch(&y, &p, bins)?;
+        assert_eq!(state.mean_absolute_gap()?, gap);
+        assert_eq!(state.decomposition()?.reliability, gap * gap);
+        assert_eq!(state.brier_score_loss()?, 0.3125);
+    }
+    Ok(())
+}
+
+#[test]
+fn absolute_gap_weights_rows_and_combines_shards_before_scoring() -> Result<()> {
+    // Hand-group [0, .25], (.25, .5], (.5, .75] (empty), (.75, 1].
+    let rows = [
+        (0., 1),
+        (0.125, 0),
+        (0.25, 0),
+        (0.5, 0),
+        (0.8125, 1),
+        (0.9375, 0),
+        (1., 1),
+    ];
+    let mut expected = 0.;
+    for group in [&rows[..3], &rows[3..4], &rows[4..]] {
+        let n = group.len() as f64;
+        let forecast = group.iter().map(|r| r.0).sum::<f64>() / n;
+        let observed = group.iter().filter(|r| r.1 == 1).count() as f64 / n;
+        expected += n * (forecast - observed).abs();
+    }
+    expected /= rows.len() as f64;
+
+    let mut left = BinaryCalibration::new(4)?;
+    let mut right = BinaryCalibration::new(4)?;
+    for &(p, y) in &rows {
+        let shard = if y == 0 { &mut left } else { &mut right };
+        shard.partial_fit_one(y, p)?;
+    }
+    let separate = (left.mean_absolute_gap()? * left.count() as f64
+        + right.mean_absolute_gap()? * right.count() as f64)
+        / rows.len() as f64;
+    left.merge(&right)?;
+    assert!((left.mean_absolute_gap()? - expected).abs() < f64::EPSILON);
+    assert!(separate > left.mean_absolute_gap()?);
+    Ok(())
+}
+
+#[test]
 fn empty_bins_stay_in_order_and_have_no_averages() -> Result<()> {
     let mut state = BinaryCalibration::new(4)?;
     let empty = ReliabilityBin {
@@ -64,6 +115,7 @@ fn empty_bins_stay_in_order_and_have_no_averages() -> Result<()> {
     };
     assert_eq!(state.count(), 0);
     assert!(state.brier_score_loss().is_err());
+    assert!(state.mean_absolute_gap().is_err());
     assert!(state.decomposition().is_err());
     assert_eq!(state.bins().collect::<Vec<_>>(), [empty; 4]);
     state.partial_fit(&array![1, 0, 1, 1], &array![0., 0.25, 0.875, 1.])?;
@@ -109,6 +161,7 @@ fn pure_bins_preserve_perfect_and_near_perfect_forecasts() -> Result<()> {
             2,
         )?;
         let parts = state.decomposition()?;
+        assert_eq!(state.mean_absolute_gap()?, (1. - last) / 5.);
         assert_eq!(parts.uncertainty, 6. / 25.);
         assert!((parts.resolution - parts.uncertainty).abs() < f64::EPSILON);
         assert_eq!(parts.reliability, expected);
@@ -132,6 +185,7 @@ fn a_single_negative_survives_rounded_positive_fractions() -> Result<()> {
     mixed.partial_fit_one(0, 1.)?;
     let rare = 2_f64.powi(-54);
     assert_eq!(mixed.bins().last().unwrap().observed_fraction, Some(1.));
+    assert_eq!(mixed.mean_absolute_gap()?, rare);
     assert_eq!(
         mixed.decomposition()?,
         BrierDecomposition {

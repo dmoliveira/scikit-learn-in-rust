@@ -6,13 +6,6 @@ from ._base import _array, _Estimator, _features, _integer, _seed, _unpack, _wei
 from .manifold import _spectral
 
 
-def _names(model, input_features, size):
-    if input_features is not None and len(input_features) != model.n_features_in_:
-        raise ValueError("Expected one name per feature")
-    prefix = type(model).__name__.lower()
-    return np.asarray([f"{prefix}{i}" for i in range(size)], dtype=object)
-
-
 def _clusters(k):
     return None if k is None else _integer(k, "n_clusters", 1)
 
@@ -70,7 +63,7 @@ class _Centroids(_Estimator):
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
-        return _names(self, input_features, len(self.cluster_centers_))
+        return self._prefixed_names(input_features, len(self.cluster_centers_))
 
 
 class KMeans(_Centroids):
@@ -391,7 +384,7 @@ class FeatureAgglomeration(_Hierarchy):
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
-        return _names(self, input_features, self.n_clusters_)
+        return self._prefixed_names(input_features, self.n_clusters_)
 
 
 class Birch(_Estimator):
@@ -445,7 +438,7 @@ class Birch(_Estimator):
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
-        return _names(self, input_features, len(self.subcluster_centers_))
+        return self._prefixed_names(input_features, len(self.subcluster_centers_))
 
 
 class SpectralClustering(_Estimator):

@@ -1,0 +1,125 @@
+use super::*;
+
+fn route(paths: &[&str], jobs: &[&str], references: &[&str]) {
+    let files = paths
+        .iter()
+        .flat_map(|s| s.bytes().chain([0]))
+        .collect::<Vec<_>>();
+    let (selected, targets) = plan(&files);
+    assert_eq!(selected, jobs.iter().copied().collect(), "{paths:?}");
+    assert_eq!(targets, references.iter().copied().collect(), "{paths:?}");
+}
+
+#[test]
+fn independent_changes_combine() {
+    route(
+        &[
+            "python/sklearn_rust/compose.py",
+            "tests/test_full_coverage.py",
+        ],
+        &["python"],
+        &[],
+    );
+    route(&["docs/playbook.js"], &["python", "playbook"], &[]);
+    route(&["proofs/Streaming.lean"], &["lean", "playbook"], &[]);
+    route(&["notebooks/batch-loss.ipynb"], &["playbook"], &[]);
+    route(
+        &["bindings/src/encoders.rs", "tests/test_full_coverage.py"],
+        &["python"],
+        &[],
+    );
+    route(&["tests/ridge.rs"], &["native"], &[]);
+    route(
+        &["bindings/src/encoders.rs", "tests/ridge.rs"],
+        &["native", "python"],
+        &[],
+    );
+    route(&["CHANGELOG.md"], &["playbook"], &[]);
+    route(
+        &["CHANGELOG.md", "python/sklearn_rust/model_selection.py"],
+        &["playbook", "python"],
+        &[],
+    );
+}
+
+#[test]
+fn shared_inputs_and_uncertain_diffs_keep_the_full_matrix() {
+    for path in [
+        "python/sklearn_rust/__init__.py",
+        "bindings/src/lib.rs",
+        "docs/svm.md",
+        "docs/streams/app.js",
+        "docs/benchmarks/index.html",
+        "bindings/Cargo.toml",
+        "bindings/src/nested/new.rs",
+        "tests/fixtures/example.rs",
+        ".github/workflows/ci.yml",
+        "Cargo.lock",
+        "pyproject.toml",
+        "tests/test_name.py\njobs=python",
+        "unknown",
+        "tools/src/release_notes.rs",
+    ] {
+        route(&["CHANGELOG.md", "tests/test_robust.py", path], &JOBS, &[]);
+    }
+    for bytes in [b"".as_slice(), b"tests/ridge.rs", b"tests/\xff.rs\0"] {
+        assert_eq!(plan(bytes).0, JOBS.into());
+    }
+}
+
+#[test]
+fn focused_solvers_add_benchmarks_even_for_a_single_change() {
+    route(
+        &["tests/svm_one_class.rs"],
+        &["native", "benchmarks"],
+        &["svm_reference"],
+    );
+    route(
+        &["bindings/src/svm.rs"],
+        &["python", "benchmarks"],
+        &["svm_reference"],
+    );
+    route(
+        &["CHANGELOG.md", "tests/svm_kernel.rs"],
+        &["native", "benchmarks", "playbook"],
+        &["svm_reference"],
+    );
+    route(&["src/mt19937/sampling.rs"], &JOBS, &["seed_reference"]);
+    route(
+        &[
+            "Cargo.toml",
+            "src/svm/smo/sigmoid.rs",
+            "tests/svm_one_class.rs",
+            "src/cluster/centroid.rs",
+            "benchmarks/tests/selection_reference.rs",
+            "benchmarks/tests/untrusted_reference.rs",
+        ],
+        &JOBS,
+        &["seed_reference", "selection_reference", "svm_reference"],
+    );
+}
+
+#[test]
+fn the_gate_recognizes_exactly_one_result_vector_per_plan() {
+    for mask in 1..1 << JOBS.len() {
+        let mut observed = ["skipped"; 5];
+        let mut jobs = BTreeSet::new();
+        for (i, name) in JOBS.iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                observed[i] = "success";
+                jobs.insert(*name);
+            }
+        }
+        let gate = |[n, p, b, l, g]: [&str; 5]| {
+            format!("native:{n} python:{p} benchmarks:{b} lean:{l} playbook:{g}")
+        };
+        assert_eq!(expected(&jobs), gate(observed));
+        for i in 0..5 {
+            for result in ["failure", "cancelled", "", "skipped", "success"] {
+                let mut mutated = observed;
+                mutated[i] = result;
+                assert_eq!(gate(mutated) == expected(&jobs), result == observed[i]);
+            }
+        }
+    }
+}

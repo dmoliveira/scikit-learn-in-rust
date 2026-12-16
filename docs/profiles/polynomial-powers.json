@@ -1,0 +1,2613 @@
+{
+  "builds": [
+    {
+      "build": "baseline",
+      "sha256": "0a983cd99b1dd8ab6b4425960db6efd1263b260f8e6124ea3cd7dfb885f26191"
+    },
+    {
+      "build": "current",
+      "sha256": "ae0f40c67258f9a76ef0c842c56665d82df87508177ac468d65c07b3bb7442b3"
+    }
+  ],
+  "degree": 2,
+  "holdout": 16385,
+  "runs": [
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 50.25,
+          "extra_mib": 8.4375,
+          "median_ms": 0.741792,
+          "peak_mib": 58.6875,
+          "rows_per_second": 88348216.21155256,
+          "trials_ms": [
+            0.781583,
+            0.741792,
+            0.790792,
+            0.7464999999999999,
+            0.688542,
+            0.681333,
+            0.6887920000000001
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 80.25,
+          "extra_mib": 0.0,
+          "median_ms": 0.000209,
+          "peak_mib": 80.25,
+          "rows_per_second": 732057416.2679425,
+          "trials_ms": [
+            0.001916,
+            0.00025,
+            0.00020800000000000001,
+            0.000541,
+            0.000125,
+            0.000125,
+            0.000209
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 19584,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 58.734375,
+          "extra_mib": 21.515625,
+          "median_ms": 6.314541,
+          "peak_mib": 80.25,
+          "rows_per_second": 2594804.594664917,
+          "trials_ms": [
+            6.160459,
+            6.314541,
+            6.865917,
+            6.407334,
+            6.123708000000001,
+            5.965,
+            6.733541
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 50.4375,
+          "extra_mib": 8.328125,
+          "median_ms": 0.609875,
+          "peak_mib": 58.765625,
+          "rows_per_second": 107458085.67329372,
+          "trials_ms": [
+            0.6948749999999999,
+            0.60675,
+            0.595458,
+            0.613042,
+            0.609875,
+            0.598083,
+            0.6319579999999999
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 80.421875,
+          "extra_mib": 0.015625,
+          "median_ms": 0.002375,
+          "peak_mib": 80.4375,
+          "rows_per_second": 64421052.63157895,
+          "trials_ms": [
+            0.010584000000000001,
+            0.003542,
+            0.0028339999999999997,
+            0.002208,
+            0.002375,
+            0.001791,
+            0.001583
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 58.796875,
+          "extra_mib": 21.609375,
+          "median_ms": 6.896625,
+          "peak_mib": 80.40625,
+          "rows_per_second": 2375799.7571275802,
+          "trials_ms": [
+            6.929041000000001,
+            6.876333,
+            6.563125,
+            6.896625,
+            7.414334,
+            6.899916,
+            6.755332999999999
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 62.453125,
+          "extra_mib": 12.421875,
+          "median_ms": 0.566458,
+          "peak_mib": 74.875,
+          "rows_per_second": 115694367.45531002,
+          "trials_ms": [
+            1.194916,
+            0.40737500000000004,
+            0.8558749999999999,
+            0.8524999999999999,
+            0.566458,
+            0.324291,
+            0.33475
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 84.734375,
+          "extra_mib": 0.0,
+          "median_ms": 0.00029099999999999997,
+          "peak_mib": 84.734375,
+          "rows_per_second": 28814432989.690723,
+          "trials_ms": [
+            0.000417,
+            0.000125,
+            0.00029099999999999997,
+            0.000375,
+            0.000167,
+            0.000084,
+            0.000417
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 8586240,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 83.296875,
+          "extra_mib": 1.40625,
+          "median_ms": 1.488458,
+          "peak_mib": 84.703125,
+          "rows_per_second": 11008036.504892983,
+          "trials_ms": [
+            1.559917,
+            1.488834,
+            1.485875,
+            1.4801250000000001,
+            1.440334,
+            1.488458,
+            1.547084
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.859375,
+          "extra_mib": 4.03125,
+          "median_ms": 0.241667,
+          "peak_mib": 65.890625,
+          "rows_per_second": 271183074.23024243,
+          "trials_ms": [
+            0.715708,
+            0.28925,
+            0.24733300000000003,
+            0.241667,
+            0.238083,
+            0.235958,
+            0.23783300000000002
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 73.625,
+          "extra_mib": 8.28125,
+          "median_ms": 0.112792,
+          "peak_mib": 81.90625,
+          "rows_per_second": 74340378.75026597,
+          "trials_ms": [
+            0.112792,
+            0.168667,
+            0.08612500000000001,
+            0.17175,
+            0.188875,
+            0.11175,
+            0.105375
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 69.546875,
+          "extra_mib": 0.59375,
+          "median_ms": 1.502167,
+          "peak_mib": 70.140625,
+          "rows_per_second": 10907575.522561738,
+          "trials_ms": [
+            2.043459,
+            1.557542,
+            1.4519170000000001,
+            1.502167,
+            1.4855420000000001,
+            1.438542,
+            1.741584
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.84375,
+          "extra_mib": 69.3125,
+          "median_ms": 1.011583,
+          "peak_mib": 131.15625,
+          "rows_per_second": 64785588.528079264,
+          "trials_ms": [
+            1.123459,
+            1.04125,
+            0.986542,
+            0.977375,
+            1.004792,
+            1.027166,
+            1.011583
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 134.546875,
+          "extra_mib": 0.0,
+          "median_ms": 0.000334,
+          "peak_mib": 134.546875,
+          "rows_per_second": 99260479041.91617,
+          "trials_ms": [
+            0.004625,
+            0.000334,
+            0.000334,
+            0.000334,
+            0.000292,
+            0.00020800000000000001,
+            0.00025
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 67897344,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 131.1875,
+          "extra_mib": 0.578125,
+          "median_ms": 1.473375,
+          "peak_mib": 131.765625,
+          "rows_per_second": 11120726.223805888,
+          "trials_ms": [
+            1.5505,
+            1.473375,
+            1.5884580000000001,
+            1.7250830000000001,
+            1.3962919999999999,
+            1.382625,
+            1.3889580000000001
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.984375,
+          "extra_mib": 4.078125,
+          "median_ms": 0.395291,
+          "peak_mib": 66.0625,
+          "rows_per_second": 165791783.7744851,
+          "trials_ms": [
+            0.483708,
+            0.395291,
+            0.47875,
+            0.31783300000000003,
+            0.652,
+            0.28525,
+            0.264125
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 75.390625,
+          "extra_mib": 64.84375,
+          "median_ms": 0.902667,
+          "peak_mib": 140.234375,
+          "rows_per_second": 36727829.86416918,
+          "trials_ms": [
+            0.9175,
+            0.798542,
+            0.9405410000000001,
+            0.8890830000000001,
+            0.902667,
+            0.9177080000000001,
+            0.867
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 73.03125,
+          "extra_mib": 0.78125,
+          "median_ms": 1.709875,
+          "peak_mib": 73.8125,
+          "rows_per_second": 9582571.825425835,
+          "trials_ms": [
+            1.870417,
+            1.8877080000000002,
+            1.653,
+            1.7734999999999999,
+            1.709875,
+            1.579333,
+            1.616083
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.875,
+          "extra_mib": 4.421875,
+          "median_ms": 0.239625,
+          "peak_mib": 66.296875,
+          "rows_per_second": 273494001.0432968,
+          "trials_ms": [
+            0.396541,
+            0.241666,
+            0.24025000000000002,
+            0.239625,
+            0.236,
+            0.23641600000000002,
+            0.23170800000000003
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 70.890625,
+          "extra_mib": 64.84375,
+          "median_ms": 0.678833,
+          "peak_mib": 135.734375,
+          "rows_per_second": 48838226.78037161,
+          "trials_ms": [
+            0.807792,
+            0.598333,
+            0.7412500000000001,
+            0.662791,
+            0.632291,
+            0.678833,
+            0.813208
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 67.625,
+          "extra_mib": 0.234375,
+          "median_ms": 1.322083,
+          "peak_mib": 67.859375,
+          "rows_per_second": 12393321.750601135,
+          "trials_ms": [
+            1.48875,
+            1.532292,
+            1.372125,
+            1.322083,
+            1.302416,
+            1.297584,
+            1.286584
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 62.25,
+          "extra_mib": 69.0,
+          "median_ms": 1.124334,
+          "peak_mib": 131.25,
+          "rows_per_second": 58288729.14987896,
+          "trials_ms": [
+            1.3912499999999999,
+            1.397625,
+            1.124334,
+            1.0365000000000002,
+            1.0358749999999999,
+            1.070875,
+            1.202583
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 134.578125,
+          "extra_mib": 0.0,
+          "median_ms": 0.00029099999999999997,
+          "peak_mib": 134.578125,
+          "rows_per_second": 113927835051.5464,
+          "trials_ms": [
+            0.000875,
+            0.00029099999999999997,
+            0.000167,
+            0.000167,
+            0.000125,
+            0.000292,
+            0.000791
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 67897344,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 134.359375,
+          "extra_mib": 0.171875,
+          "median_ms": 1.4989160000000001,
+          "peak_mib": 134.53125,
+          "rows_per_second": 10931232.971027061,
+          "trials_ms": [
+            1.615542,
+            1.53575,
+            1.542333,
+            1.481958,
+            1.4960419999999999,
+            1.479083,
+            1.4989160000000001
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 62.015625,
+          "extra_mib": 4.421875,
+          "median_ms": 0.270625,
+          "peak_mib": 66.4375,
+          "rows_per_second": 242165357.96766743,
+          "trials_ms": [
+            0.296083,
+            0.271542,
+            0.2675,
+            0.272292,
+            0.266542,
+            0.2635,
+            0.270625
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 74.359375,
+          "extra_mib": 8.28125,
+          "median_ms": 0.10500000000000001,
+          "peak_mib": 82.640625,
+          "rows_per_second": 79857142.85714285,
+          "trials_ms": [
+            0.19458299999999998,
+            0.107166,
+            0.10500000000000001,
+            0.103917,
+            0.112917,
+            0.10387500000000001,
+            0.100667
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 66.46875,
+          "extra_mib": 2.265625,
+          "median_ms": 1.5286250000000001,
+          "peak_mib": 68.734375,
+          "rows_per_second": 10718783.220214244,
+          "trials_ms": [
+            1.939542,
+            1.610458,
+            1.62725,
+            1.410834,
+            1.407333,
+            1.401167,
+            1.5286250000000001
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 62.71875,
+          "extra_mib": 12.03125,
+          "median_ms": 0.412583,
+          "peak_mib": 74.75,
+          "rows_per_second": 158843190.33988315,
+          "trials_ms": [
+            0.922625,
+            0.42174999999999996,
+            0.412583,
+            0.399334,
+            0.4095,
+            0.403875,
+            0.420458
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 81.46875,
+          "extra_mib": 0.0,
+          "median_ms": 0.000334,
+          "peak_mib": 81.46875,
+          "rows_per_second": 25104790419.16168,
+          "trials_ms": [
+            0.002792,
+            0.0005,
+            0.000292,
+            0.000542,
+            0.000334,
+            0.000209,
+            0.000209
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 8586240,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 77.3125,
+          "extra_mib": 1.03125,
+          "median_ms": 1.757584,
+          "peak_mib": 78.34375,
+          "rows_per_second": 9322456.280894682,
+          "trials_ms": [
+            1.89275,
+            1.784209,
+            2.055,
+            1.7521660000000001,
+            1.731667,
+            1.72775,
+            1.757584
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 50.65625,
+          "extra_mib": 8.328125,
+          "median_ms": 0.715459,
+          "peak_mib": 58.984375,
+          "rows_per_second": 91599937.94193658,
+          "trials_ms": [
+            1.173125,
+            0.7765409999999999,
+            0.691583,
+            0.827542,
+            0.667458,
+            0.702458,
+            0.715459
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 80.65625,
+          "extra_mib": 0.015625,
+          "median_ms": 0.002291,
+          "peak_mib": 80.671875,
+          "rows_per_second": 66783064.16412047,
+          "trials_ms": [
+            0.015834,
+            0.003583,
+            0.002291,
+            0.0025830000000000002,
+            0.002125,
+            0.002,
+            0.001959
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 59.046875,
+          "extra_mib": 21.59375,
+          "median_ms": 7.688417,
+          "peak_mib": 80.640625,
+          "rows_per_second": 2131127.9031821503,
+          "trials_ms": [
+            8.30825,
+            8.477167000000001,
+            7.637542,
+            7.907333,
+            7.688417,
+            7.612,
+            7.640583
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 50.0625,
+          "extra_mib": 8.46875,
+          "median_ms": 0.697584,
+          "peak_mib": 58.53125,
+          "rows_per_second": 93947108.878644,
+          "trials_ms": [
+            0.7138329999999999,
+            0.682083,
+            0.759459,
+            0.78525,
+            0.697584,
+            0.679208,
+            0.686917
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 80.140625,
+          "extra_mib": 0.0,
+          "median_ms": 0.00045900000000000004,
+          "peak_mib": 80.140625,
+          "rows_per_second": 333333333.3333333,
+          "trials_ms": [
+            0.004958,
+            0.00033299999999999996,
+            0.0012920000000000002,
+            0.00045900000000000004,
+            0.000542,
+            0.00020800000000000001,
+            0.00020800000000000001
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 19584,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 58.578125,
+          "extra_mib": 21.5625,
+          "median_ms": 7.43775,
+          "peak_mib": 80.140625,
+          "rows_per_second": 2202951.161305502,
+          "trials_ms": [
+            7.66525,
+            7.69375,
+            7.177083,
+            7.427791,
+            7.7056249999999995,
+            7.43775,
+            7.202875
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 50.3125,
+          "extra_mib": 8.4375,
+          "median_ms": 0.6895,
+          "peak_mib": 58.75,
+          "rows_per_second": 95048585.93183467,
+          "trials_ms": [
+            0.754458,
+            0.676084,
+            0.658083,
+            0.7058340000000001,
+            0.698584,
+            0.687875,
+            0.6895
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 80.3125,
+          "extra_mib": 0.0,
+          "median_ms": 0.000375,
+          "peak_mib": 80.3125,
+          "rows_per_second": 408000000.0,
+          "trials_ms": [
+            0.004834,
+            0.000375,
+            0.00125,
+            0.00020800000000000001,
+            0.00029099999999999997,
+            0.000417,
+            0.000292
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 19584,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 58.796875,
+          "extra_mib": 21.515625,
+          "median_ms": 7.868999999999999,
+          "peak_mib": 80.3125,
+          "rows_per_second": 2082221.3750158853,
+          "trials_ms": [
+            8.429083,
+            7.622459,
+            8.166625,
+            7.868999999999999,
+            7.791041,
+            7.811625,
+            7.898125
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 50.734375,
+          "extra_mib": 8.328125,
+          "median_ms": 0.670292,
+          "peak_mib": 59.0625,
+          "rows_per_second": 97772314.15562172,
+          "trials_ms": [
+            0.70475,
+            0.669,
+            0.670292,
+            0.671333,
+            0.673834,
+            0.6629579999999999,
+            0.6665
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 80.703125,
+          "extra_mib": 0.015625,
+          "median_ms": 0.002166,
+          "peak_mib": 80.71875,
+          "rows_per_second": 70637119.1135734,
+          "trials_ms": [
+            0.023875,
+            0.003375,
+            0.002375,
+            0.001916,
+            0.002166,
+            0.001916,
+            0.001916
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 59.09375,
+          "extra_mib": 21.59375,
+          "median_ms": 7.64425,
+          "peak_mib": 80.6875,
+          "rows_per_second": 2143441.148575727,
+          "trials_ms": [
+            7.256417,
+            6.875,
+            7.64425,
+            7.670541,
+            8.293999999999999,
+            7.93,
+            7.603333
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 62.546875,
+          "extra_mib": 11.90625,
+          "median_ms": 0.6136670000000001,
+          "peak_mib": 74.453125,
+          "rows_per_second": 106794075.61429895,
+          "trials_ms": [
+            1.553208,
+            1.125542,
+            0.973375,
+            0.6136670000000001,
+            0.5694170000000001,
+            0.460958,
+            0.554458
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 81.265625,
+          "extra_mib": 0.0,
+          "median_ms": 0.00025,
+          "peak_mib": 81.265625,
+          "rows_per_second": 33540000000.0,
+          "trials_ms": [
+            0.004167,
+            0.000458,
+            0.00025,
+            0.00025,
+            0.00025,
+            0.000166,
+            0.00025
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 8586240,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 80.0625,
+          "extra_mib": 0.3125,
+          "median_ms": 1.929458,
+          "peak_mib": 80.375,
+          "rows_per_second": 8492022.111909147,
+          "trials_ms": [
+            1.954542,
+            1.929458,
+            1.7624579999999999,
+            1.715292,
+            1.829541,
+            2.152042,
+            1.9465000000000001
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 62.421875,
+          "extra_mib": 4.3125,
+          "median_ms": 0.31375000000000003,
+          "peak_mib": 66.734375,
+          "rows_per_second": 208879681.27490038,
+          "trials_ms": [
+            0.851083,
+            0.6062500000000001,
+            0.31375000000000003,
+            0.302583,
+            0.297583,
+            0.296209,
+            0.38570899999999997
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 74.046875,
+          "extra_mib": 8.28125,
+          "median_ms": 0.096959,
+          "peak_mib": 82.328125,
+          "rows_per_second": 86479852.3087078,
+          "trials_ms": [
+            0.179708,
+            0.364875,
+            0.253458,
+            0.096959,
+            0.09375,
+            0.093791,
+            0.093458
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 71.328125,
+          "extra_mib": 2.3125,
+          "median_ms": 1.873542,
+          "peak_mib": 73.640625,
+          "rows_per_second": 8745467.141916221,
+          "trials_ms": [
+            1.8576249999999999,
+            1.9040000000000001,
+            1.873542,
+            1.746542,
+            1.924292,
+            1.971333,
+            1.753375
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.953125,
+          "extra_mib": 69.3125,
+          "median_ms": 1.457959,
+          "peak_mib": 131.265625,
+          "rows_per_second": 44950509.58223105,
+          "trials_ms": [
+            1.6282919999999999,
+            1.885875,
+            1.241917,
+            1.308083,
+            1.278792,
+            1.457959,
+            1.903167
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 135.65625,
+          "extra_mib": 0.0,
+          "median_ms": 0.000292,
+          "peak_mib": 135.65625,
+          "rows_per_second": 113537671232.87671,
+          "trials_ms": [
+            0.004084,
+            0.00033299999999999996,
+            0.000125,
+            0.00025,
+            0.000292,
+            0.00025,
+            0.000292
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 67897344,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 135.546875,
+          "extra_mib": 0.078125,
+          "median_ms": 1.9899580000000001,
+          "peak_mib": 135.625,
+          "rows_per_second": 8233842.121291001,
+          "trials_ms": [
+            2.257834,
+            2.027667,
+            1.897708,
+            1.863917,
+            2.0523339999999997,
+            1.9899580000000001,
+            1.892875
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 62.640625,
+          "extra_mib": 4.203125,
+          "median_ms": 0.309041,
+          "peak_mib": 66.84375,
+          "rows_per_second": 212062477.1470452,
+          "trials_ms": [
+            0.618208,
+            0.626541,
+            0.710167,
+            0.309041,
+            0.30529199999999995,
+            0.295583,
+            0.300042
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 74.53125,
+          "extra_mib": 64.84375,
+          "median_ms": 1.170417,
+          "peak_mib": 139.375,
+          "rows_per_second": 28325801.82960432,
+          "trials_ms": [
+            1.634209,
+            1.1762089999999998,
+            1.0248329999999999,
+            1.015125,
+            1.0000829999999998,
+            1.204667,
+            1.170417
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 71.9375,
+          "extra_mib": 1.046875,
+          "median_ms": 2.703459,
+          "peak_mib": 72.984375,
+          "rows_per_second": 6060754.019202806,
+          "trials_ms": [
+            3.1102920000000003,
+            2.804375,
+            2.065708,
+            2.730792,
+            2.204084,
+            2.116959,
+            2.703459
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 62.0625,
+          "extra_mib": 4.125,
+          "median_ms": 0.297833,
+          "peak_mib": 66.1875,
+          "rows_per_second": 220042775.64944112,
+          "trials_ms": [
+            0.5676249999999999,
+            0.305541,
+            0.299792,
+            0.287458,
+            0.297833,
+            0.297583,
+            0.294917
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 68.84375,
+          "extra_mib": 64.84375,
+          "median_ms": 0.7937919999999999,
+          "peak_mib": 133.6875,
+          "rows_per_second": 41765349.10908651,
+          "trials_ms": [
+            0.898458,
+            0.7937919999999999,
+            0.75675,
+            0.721125,
+            0.746,
+            0.841,
+            0.802208
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 67.734375,
+          "extra_mib": 0.28125,
+          "median_ms": 1.7708750000000002,
+          "peak_mib": 68.015625,
+          "rows_per_second": 9252488.17674878,
+          "trials_ms": [
+            2.074666,
+            1.7708750000000002,
+            1.78125,
+            1.7279579999999999,
+            1.72325,
+            1.876792,
+            1.733542
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.453125,
+          "extra_mib": 68.84375,
+          "median_ms": 1.28775,
+          "peak_mib": 130.296875,
+          "rows_per_second": 50891865.65715395,
+          "trials_ms": [
+            1.704375,
+            1.743084,
+            1.7598749999999999,
+            1.1923750000000002,
+            1.28775,
+            1.178708,
+            1.252208
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 136.71875,
+          "extra_mib": 0.0,
+          "median_ms": 0.0005,
+          "peak_mib": 136.71875,
+          "rows_per_second": 66306000000.0,
+          "trials_ms": [
+            0.003,
+            0.000542,
+            0.00029099999999999997,
+            0.000584,
+            0.000292,
+            0.0005,
+            0.00025
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 67897344,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 135.890625,
+          "extra_mib": 0.0625,
+          "median_ms": 1.729167,
+          "peak_mib": 135.953125,
+          "rows_per_second": 9475660.823969,
+          "trials_ms": [
+            1.863791,
+            1.8715,
+            1.9239579999999998,
+            1.729167,
+            1.550208,
+            1.555833,
+            1.557083
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.875,
+          "extra_mib": 4.34375,
+          "median_ms": 0.306542,
+          "peak_mib": 66.21875,
+          "rows_per_second": 213791258.6203522,
+          "trials_ms": [
+            0.39641699999999996,
+            0.5125839999999999,
+            0.395625,
+            0.306542,
+            0.255167,
+            0.277834,
+            0.26066700000000004
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 71.09375,
+          "extra_mib": 8.28125,
+          "median_ms": 0.113209,
+          "peak_mib": 79.375,
+          "rows_per_second": 74066549.47928168,
+          "trials_ms": [
+            0.134625,
+            0.097416,
+            0.113209,
+            0.103916,
+            0.217417,
+            0.142584,
+            0.109208
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 70.78125,
+          "extra_mib": 0.3125,
+          "median_ms": 1.7047080000000001,
+          "peak_mib": 71.09375,
+          "rows_per_second": 9611616.769558188,
+          "trials_ms": [
+            1.709,
+            1.8096670000000001,
+            1.716625,
+            1.7047080000000001,
+            1.561916,
+            1.422125,
+            1.404875
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.859375,
+          "extra_mib": 12.765625,
+          "median_ms": 0.469625,
+          "peak_mib": 74.625,
+          "rows_per_second": 139549640.67074794,
+          "trials_ms": [
+            0.683334,
+            0.5119579999999999,
+            0.369416,
+            0.43625,
+            0.469625,
+            0.6589579999999999,
+            0.45845800000000003
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 83.5625,
+          "extra_mib": 0.0,
+          "median_ms": 0.00033299999999999996,
+          "peak_mib": 83.5625,
+          "rows_per_second": 25180180180.180183,
+          "trials_ms": [
+            0.003584,
+            0.000458,
+            0.00033299999999999996,
+            0.00025,
+            0.000458,
+            0.000125,
+            0.000209
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 8586240,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 77.8125,
+          "extra_mib": 0.265625,
+          "median_ms": 1.641333,
+          "peak_mib": 78.078125,
+          "rows_per_second": 9982739.639061665,
+          "trials_ms": [
+            1.641333,
+            1.395041,
+            1.4458330000000001,
+            1.6438329999999999,
+            1.8385420000000001,
+            1.644375,
+            1.5796670000000002
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 50.34375,
+          "extra_mib": 8.328125,
+          "median_ms": 0.623583,
+          "peak_mib": 58.671875,
+          "rows_per_second": 105095873.36409107,
+          "trials_ms": [
+            0.744,
+            0.6199169999999999,
+            0.6511250000000001,
+            0.622459,
+            0.689541,
+            0.623583,
+            0.617834
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 80.34375,
+          "extra_mib": 0.015625,
+          "median_ms": 0.001708,
+          "peak_mib": 80.359375,
+          "rows_per_second": 89578454.33255269,
+          "trials_ms": [
+            0.005291,
+            0.002041,
+            0.001708,
+            0.0013340000000000001,
+            0.001708,
+            0.001458,
+            0.001542
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 58.703125,
+          "extra_mib": 21.609375,
+          "median_ms": 5.554125,
+          "peak_mib": 80.3125,
+          "rows_per_second": 2950059.640357392,
+          "trials_ms": [
+            5.643583,
+            5.856792,
+            5.716125,
+            5.281,
+            5.311625,
+            5.408375,
+            5.554125
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 49.96875,
+          "extra_mib": 8.4375,
+          "median_ms": 0.476959,
+          "peak_mib": 58.40625,
+          "rows_per_second": 137403843.93627125,
+          "trials_ms": [
+            0.500042,
+            0.46462499999999995,
+            0.453583,
+            0.47175,
+            0.543083,
+            0.528959,
+            0.476959
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 79.953125,
+          "extra_mib": 0.0,
+          "median_ms": 0.000166,
+          "peak_mib": 79.953125,
+          "rows_per_second": 921686746.9879519,
+          "trials_ms": [
+            0.001083,
+            0.000166,
+            0.000083,
+            0.000084,
+            0.00025,
+            0.000042,
+            0.000166
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 19584,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 58.453125,
+          "extra_mib": 21.5,
+          "median_ms": 4.0548329999999995,
+          "peak_mib": 79.953125,
+          "rows_per_second": 4040856.9230841324,
+          "trials_ms": [
+            4.412625,
+            3.997791,
+            4.144083,
+            4.001167,
+            4.024583,
+            4.0548329999999995,
+            4.0607500000000005
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 49.984375,
+          "extra_mib": 8.4375,
+          "median_ms": 0.37625000000000003,
+          "peak_mib": 58.421875,
+          "rows_per_second": 174182059.80066442,
+          "trials_ms": [
+            0.415459,
+            0.376958,
+            0.3815,
+            0.37625000000000003,
+            0.374333,
+            0.373917,
+            0.376166
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 79.96875,
+          "extra_mib": 0.0,
+          "median_ms": 0.000125,
+          "peak_mib": 79.96875,
+          "rows_per_second": 1224000000.0,
+          "trials_ms": [
+            0.001,
+            0.000583,
+            0.00025,
+            0.000125,
+            0.000125,
+            0.000042,
+            0.000042
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 19584,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 58.453125,
+          "extra_mib": 21.515625,
+          "median_ms": 3.204708,
+          "peak_mib": 79.96875,
+          "rows_per_second": 5112790.3072604425,
+          "trials_ms": [
+            3.191042,
+            3.21725,
+            3.2662080000000002,
+            3.204708,
+            3.202417,
+            3.182041,
+            3.222875
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 50.0625,
+          "extra_mib": 8.328125,
+          "median_ms": 0.38204200000000005,
+          "peak_mib": 58.390625,
+          "rows_per_second": 171541348.85693192,
+          "trials_ms": [
+            0.421,
+            0.388958,
+            0.385917,
+            0.380708,
+            0.38204200000000005,
+            0.379792,
+            0.380334
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 80.015625,
+          "extra_mib": 0.015625,
+          "median_ms": 0.000958,
+          "peak_mib": 80.03125,
+          "rows_per_second": 159707724.42588726,
+          "trials_ms": [
+            0.005542,
+            0.001333,
+            0.000958,
+            0.001167,
+            0.000917,
+            0.000958,
+            0.000917
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 58.421875,
+          "extra_mib": 21.578125,
+          "median_ms": 3.38075,
+          "peak_mib": 80.0,
+          "rows_per_second": 4846557.716483029,
+          "trials_ms": [
+            3.519167,
+            3.576375,
+            3.492292,
+            3.326708,
+            3.38075,
+            3.3675829999999998,
+            3.368084
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.5,
+          "extra_mib": 12.765625,
+          "median_ms": 0.19799999999999998,
+          "peak_mib": 74.265625,
+          "rows_per_second": 330989898.98989904,
+          "trials_ms": [
+            0.36033400000000004,
+            0.195458,
+            0.196042,
+            0.20141599999999998,
+            0.204041,
+            0.19783299999999998,
+            0.19799999999999998
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 77.21875,
+          "extra_mib": 0.015625,
+          "median_ms": 0.000209,
+          "peak_mib": 77.234375,
+          "rows_per_second": 40119617224.88038,
+          "trials_ms": [
+            0.001042,
+            0.00025,
+            0.000166,
+            0.000417,
+            0.000209,
+            0.000041,
+            0.000125
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 8586240,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 76.328125,
+          "extra_mib": 0.4375,
+          "median_ms": 0.7915,
+          "peak_mib": 76.765625,
+          "rows_per_second": 20701200.252684776,
+          "trials_ms": [
+            0.851625,
+            0.780084,
+            0.7889579999999999,
+            0.8121670000000001,
+            0.795958,
+            0.7915,
+            0.778458
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.53125,
+          "extra_mib": 4.4375,
+          "median_ms": 0.153625,
+          "peak_mib": 65.96875,
+          "rows_per_second": 426597233.52318954,
+          "trials_ms": [
+            0.27754199999999996,
+            0.18525,
+            0.153625,
+            0.153,
+            0.15512499999999999,
+            0.144459,
+            0.144375
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 68.984375,
+          "extra_mib": 8.28125,
+          "median_ms": 0.055209,
+          "peak_mib": 77.265625,
+          "rows_per_second": 151877411.29163724,
+          "trials_ms": [
+            0.090833,
+            0.056791,
+            0.058625000000000003,
+            0.055083,
+            0.054833,
+            0.055209,
+            0.055
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 68.015625,
+          "extra_mib": 0.5,
+          "median_ms": 0.820083,
+          "peak_mib": 68.515625,
+          "rows_per_second": 19979684.98310537,
+          "trials_ms": [
+            0.839083,
+            0.8179590000000001,
+            0.825208,
+            0.820083,
+            0.819708,
+            0.812833,
+            0.831459
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 62.0,
+          "extra_mib": 69.328125,
+          "median_ms": 1.058834,
+          "peak_mib": 131.328125,
+          "rows_per_second": 61894499.04328723,
+          "trials_ms": [
+            1.738416,
+            1.539458,
+            0.889208,
+            0.756791,
+            0.8458330000000001,
+            1.058834,
+            1.287333
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 138.21875,
+          "extra_mib": 0.0,
+          "median_ms": 0.00025,
+          "peak_mib": 138.21875,
+          "rows_per_second": 132612000000.0,
+          "trials_ms": [
+            0.000833,
+            0.000458,
+            0.000375,
+            0.00025,
+            0.000083,
+            0.00025,
+            0.000042
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 67897344,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 137.921875,
+          "extra_mib": 0.046875,
+          "median_ms": 0.879959,
+          "peak_mib": 137.96875,
+          "rows_per_second": 18620185.713198,
+          "trials_ms": [
+            0.983584,
+            0.901916,
+            0.833167,
+            0.8702920000000001,
+            0.879959,
+            0.936042,
+            0.815917
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.90625,
+          "extra_mib": 4.4375,
+          "median_ms": 0.144458,
+          "peak_mib": 66.34375,
+          "rows_per_second": 453668194.21561974,
+          "trials_ms": [
+            0.26837500000000003,
+            0.152667,
+            0.14191700000000002,
+            0.144458,
+            0.140875,
+            0.14575,
+            0.141708
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 69.3125,
+          "extra_mib": 64.84375,
+          "median_ms": 0.36070800000000003,
+          "peak_mib": 134.15625,
+          "rows_per_second": 91910908.54652517,
+          "trials_ms": [
+            0.503709,
+            0.3815,
+            0.381334,
+            0.36070800000000003,
+            0.3605,
+            0.360333,
+            0.355666
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 68.40625,
+          "extra_mib": 0.46875,
+          "median_ms": 0.793875,
+          "peak_mib": 68.875,
+          "rows_per_second": 20639269.406392694,
+          "trials_ms": [
+            0.862792,
+            0.771084,
+            0.784917,
+            0.788917,
+            0.807291,
+            0.793875,
+            0.808375
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 62.1875,
+          "extra_mib": 4.4375,
+          "median_ms": 0.145792,
+          "peak_mib": 66.625,
+          "rows_per_second": 449517120.28094816,
+          "trials_ms": [
+            0.288458,
+            0.153917,
+            0.163208,
+            0.142166,
+            0.14075000000000001,
+            0.145792,
+            0.140542
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 69.40625,
+          "extra_mib": 64.84375,
+          "median_ms": 0.34875,
+          "peak_mib": 134.25,
+          "rows_per_second": 95062365.59139785,
+          "trials_ms": [
+            0.373625,
+            0.350625,
+            0.351167,
+            0.34487500000000004,
+            0.347584,
+            0.347208,
+            0.34875
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 68.6875,
+          "extra_mib": 0.703125,
+          "median_ms": 0.809541,
+          "peak_mib": 69.390625,
+          "rows_per_second": 20239864.31817536,
+          "trials_ms": [
+            0.860958,
+            0.8116249999999999,
+            0.805458,
+            0.8109999999999999,
+            0.7913749999999999,
+            0.809541,
+            0.790458
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 256
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.703125,
+          "extra_mib": 69.328125,
+          "median_ms": 0.7542920000000001,
+          "peak_mib": 131.03125,
+          "rows_per_second": 86884124.45047806,
+          "trials_ms": [
+            0.970416,
+            0.914833,
+            0.7542920000000001,
+            0.664833,
+            0.6014160000000001,
+            0.8448330000000001,
+            0.734375
+          ]
+        },
+        "inputs_sha256": "c8b497fd97839e1ecc62e2fdb5b8bce0e5762c14e83ef2b127d0bbb70ce7df9a",
+        "outputs_sha256": "2beda6355e8d63848719f9cbb39d0fe9db469927e0a1f63a1fdfd1c3e74e1c70",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 134.0,
+          "extra_mib": 0.015625,
+          "median_ms": 0.00020800000000000001,
+          "peak_mib": 134.015625,
+          "rows_per_second": 159389423076.92307,
+          "trials_ms": [
+            0.0011250000000000001,
+            0.00025,
+            0.00020800000000000001,
+            0.000125,
+            0.000083,
+            0.000083,
+            0.000209
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 67897344,
+        "table_bytes": 67897344,
+        "transform": {
+          "baseline_mib": 133.125,
+          "extra_mib": 0.421875,
+          "median_ms": 0.832667,
+          "peak_mib": 133.546875,
+          "rows_per_second": 19677734.31635936,
+          "trials_ms": [
+            0.905917,
+            0.909458,
+            0.832667,
+            0.845416,
+            0.817667,
+            0.8002079999999999,
+            0.804875
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.46875,
+          "extra_mib": 4.4375,
+          "median_ms": 0.15529199999999999,
+          "peak_mib": 65.90625,
+          "rows_per_second": 422017876.00133944,
+          "trials_ms": [
+            0.27808299999999997,
+            0.145709,
+            0.163458,
+            0.146542,
+            0.172959,
+            0.15529199999999999,
+            0.149041
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 68.828125,
+          "extra_mib": 8.28125,
+          "median_ms": 0.055208,
+          "peak_mib": 77.109375,
+          "rows_per_second": 151880162.29531953,
+          "trials_ms": [
+            0.09849999999999999,
+            0.060292,
+            0.055208,
+            0.055125,
+            0.054875,
+            0.054792,
+            0.055708999999999995
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 67.96875,
+          "extra_mib": 0.46875,
+          "median_ms": 0.796833,
+          "peak_mib": 68.4375,
+          "rows_per_second": 20562652.400189247,
+          "trials_ms": [
+            0.8222919999999999,
+            0.797083,
+            0.796833,
+            0.781083,
+            0.783666,
+            0.787917,
+            0.803334
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 128
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 61.34375,
+          "extra_mib": 12.765625,
+          "median_ms": 0.20650000000000002,
+          "peak_mib": 74.109375,
+          "rows_per_second": 317365617.43341404,
+          "trials_ms": [
+            0.417291,
+            0.199,
+            0.22966699999999998,
+            0.22545900000000002,
+            0.19612500000000002,
+            0.196959,
+            0.20650000000000002
+          ]
+        },
+        "inputs_sha256": "5af9e346b61517a68bb7754ef5d1bb318cf83e916aac2c3cc6325428defab32f",
+        "outputs_sha256": "23ec0ad7cdcab7dd9d107f19fde022ae68dd3ffa91879dd17c1d7148cd9a284b",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 77.0,
+          "extra_mib": 0.0,
+          "median_ms": 0.000209,
+          "peak_mib": 77.0,
+          "rows_per_second": 40119617224.88038,
+          "trials_ms": [
+            0.000917,
+            0.000125,
+            0.00020800000000000001,
+            0.00025,
+            0.000209,
+            0.000334,
+            0.000125
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 8586240,
+        "table_bytes": 8586240,
+        "transform": {
+          "baseline_mib": 76.171875,
+          "extra_mib": 0.40625,
+          "median_ms": 0.881208,
+          "peak_mib": 76.578125,
+          "rows_per_second": 18593793.973726977,
+          "trials_ms": [
+            0.881208,
+            0.8981250000000001,
+            0.782667,
+            0.948458,
+            0.8102079999999999,
+            0.8981250000000001,
+            0.797417
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 50.375,
+          "extra_mib": 8.328125,
+          "median_ms": 0.380125,
+          "peak_mib": 58.703125,
+          "rows_per_second": 172406445.2482736,
+          "trials_ms": [
+            0.400333,
+            0.396125,
+            0.37925,
+            0.37233299999999997,
+            0.380125,
+            0.373625,
+            0.48404200000000003
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 80.359375,
+          "extra_mib": 0.015625,
+          "median_ms": 0.000959,
+          "peak_mib": 80.375,
+          "rows_per_second": 159541188.73826903,
+          "trials_ms": [
+            0.005542,
+            0.001459,
+            0.000959,
+            0.000959,
+            0.001,
+            0.000792,
+            0.0007080000000000001
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 0,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 58.734375,
+          "extra_mib": 21.578125,
+          "median_ms": 3.3195419999999998,
+          "peak_mib": 80.3125,
+          "rows_per_second": 4935921.88319955,
+          "trials_ms": [
+            3.3095,
+            3.470625,
+            3.28025,
+            3.326042,
+            3.3195419999999998,
+            3.246167,
+            3.456
+          ]
+        },
+        "wrapper_sha256": "acbfeafe0c44b5d05af08ddcdc7affef3dcf4193158b997db8eaca166cc247f8"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/release/lib_native.dylib",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 49.90625,
+          "extra_mib": 8.453125,
+          "median_ms": 0.37975,
+          "peak_mib": 58.359375,
+          "rows_per_second": 172576695.1942067,
+          "trials_ms": [
+            0.406875,
+            0.37512500000000004,
+            0.37975,
+            0.37045900000000004,
+            0.403167,
+            0.383042,
+            0.374625
+          ]
+        },
+        "inputs_sha256": "dcf0e68cd2626f44c81a878a83dd32ce8b9a497a6357eb4a3e5b2a421323a44a",
+        "outputs_sha256": "8a84d4b88cd6bd9b8c799b8029fa58a05b0c7523299e6046bf5e6b68552e0f05",
+        "package_sha256": "d0f6d74412dd49bd55bf7299f4f8a9db7e59844d9c3b55d460652f0988df0d22",
+        "read_powers": {
+          "baseline_mib": 79.953125,
+          "extra_mib": 0.015625,
+          "median_ms": 0.000125,
+          "peak_mib": 79.96875,
+          "rows_per_second": 1224000000.0,
+          "trials_ms": [
+            0.001167,
+            0.000292,
+            0.000042,
+            0.000125,
+            0.000042,
+            0.000125,
+            0.00025
+          ]
+        },
+        "reference_versions": {
+          "numpy": "2.3.5",
+          "scipy": "1.18.1",
+          "sklearn": "1.10.0"
+        },
+        "retained_bytes": 19584,
+        "table_bytes": 19584,
+        "transform": {
+          "baseline_mib": 58.390625,
+          "extra_mib": 21.53125,
+          "median_ms": 3.372167,
+          "peak_mib": 79.921875,
+          "rows_per_second": 4858893.405931557,
+          "trials_ms": [
+            3.4185830000000004,
+            3.2999169999999998,
+            3.372167,
+            3.329625,
+            3.6332920000000004,
+            3.534292,
+            3.3672910000000003
+          ]
+        },
+        "wrapper_sha256": "66dfdeccbdeff15d97cb0303dbe6ec3f61f36de69845963e1b8671a81d2dc69b"
+      },
+      "round": 6
+    }
+  ],
+  "seeds": [
+    238,
+    239
+  ],
+  "threads": 1
+}

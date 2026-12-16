@@ -2,9 +2,17 @@ use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, classes};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 /// One nonnegative integer category code per feature. Smoothing counts
 /// unobserved codes below the largest code but only observed codes use storage.
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct CategoricalNB {
     pub alpha: f64,
     pub fit_prior: bool,
@@ -22,6 +30,10 @@ impl Default for CategoricalNB {
     }
 }
 
+/// The latest batch widths are reported separately from cumulative widths.
+/// A `serde` checkpoint keeps both and stores only codes seen in training.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct CategoricalModel {
     config: CategoricalNB,
     labels: Vec<usize>,
@@ -32,6 +44,18 @@ pub struct CategoricalModel {
 }
 
 impl CategoricalNB {
+    fn initial_widths(&self, width: usize) -> Result<Vec<usize>> {
+        if self.alpha <= 0. || !self.alpha.is_finite() {
+            return Err("alpha must be finite and positive");
+        }
+        match self.min_categories.as_slice() {
+            [] => Ok(vec![0; width]),
+            &[n] => Ok(vec![n; width]),
+            ns if ns.len() == width => Ok(ns.to_vec()),
+            _ => Err("min_categories must be scalar or match the feature count"),
+        }
+    }
+
     pub fn new(alpha: f64) -> Self {
         Self {
             alpha,
@@ -112,15 +136,7 @@ impl CategoricalModel {
         config: CategoricalNB,
     ) -> Result<()> {
         self.validate(x)?;
-        if config.alpha <= 0. || !config.alpha.is_finite() {
-            return Err("alpha must be finite and positive");
-        }
-        let mut sizes = match config.min_categories.as_slice() {
-            [] => vec![0; x.ncols()],
-            &[n] => vec![n; x.ncols()],
-            ns if ns.len() == x.ncols() => ns.to_vec(),
-            _ => return Err("min_categories must be scalar or match the feature count"),
-        };
+        let mut sizes = config.initial_widths(x.ncols())?;
         if x.nrows() != y.len() {
             return Err("expected one label per row");
         }

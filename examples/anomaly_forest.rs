@@ -1,7 +1,7 @@
 //! Score a local numeric CSV (header required), with no network access.
 //! Run: cargo run --locked --example anomaly_forest -- path/to/data.csv
-//! Each row must contain the same number of finite numeric features, with no
-//! labels or missing values. Inspect the lowest scores; they are not proof of
+//! Each row must contain the same number of numeric features, with no labels.
+//! Write NaN for missing data. The lowest scores are not proof of
 //! fraud or other ground truth. This fits the entire supplied file in memory.
 use sklearn_rust::{Matrix, ensemble::IsolationForest};
 use std::{env, error::Error, fs};

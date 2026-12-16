@@ -17,8 +17,8 @@ use sklearn_rust::{
         ChainMethod, ChainOrder, ClassifierChain, MultiOutputClassifier, MultiOutputRegressor,
         RegressorChain,
     },
-    neighbors::KNeighborsClassifier,
-    pipeline::Pipeline,
+    neighbors::{KNeighborsClassifier, KNeighborsRegressor},
+    pipeline::{Pipeline, Standardize},
 };
 
 fn reference(test: impl FnOnce(Python<'_>) -> PyResult<()>) -> PyResult<()> {
@@ -391,6 +391,91 @@ fn classifier_pipeline_preserves_per_output_labels() -> PyResult<()> {
         exact(
             model.call_method1("predict", (q.to_pyarray(py),))?,
             &actual.predict(&q).unwrap().to_pyarray(py),
+        )
+    })
+}
+
+#[test]
+#[ignore = "requires the scikit-learn reference environment"]
+fn scaled_neighbor_pipelines_keep_their_training_rows_and_target_units() -> PyResult<()> {
+    reference(|py| {
+        let mut rng = StdRng::seed_from_u64(145);
+        let mut rows = |n| {
+            Matrix::from_shape_fn((n, 3), |(_, j)| {
+                rng.random_range(-1.0..1.0) * [1., 1000., 0.01][j]
+            })
+        };
+        let x = rows(16_384);
+        let q = rows(1_025);
+        let y = Matrix::from_shape_fn((x.nrows(), 2), |(i, j)| {
+            let [a, b, c] = [x[[i, 0]], x[[i, 1]], x[[i, 2]]];
+            if j == 0 {
+                a * c + b / 1e5
+            } else {
+                500. + b * a - 100. * c
+            }
+        });
+        let target = TransformedTargetRegressor::new(
+            StandardTargetScaler,
+            KNeighborsRegressor::new().with_n_neighbors(5),
+        );
+        let actual = MultiOutputRegressor::new(Pipeline::new(Standardize, target))
+            .fit(&x, &y)
+            .unwrap();
+
+        let scaler = py
+            .import("sklearn.preprocessing")?
+            .getattr("StandardScaler")?;
+        let options = PyDict::new(py);
+        options.set_item("algorithm", "brute")?;
+        let knn = py.import("sklearn.neighbors")?.call_method(
+            "KNeighborsRegressor",
+            (5,),
+            Some(&options),
+        )?;
+        let target = PyDict::new(py);
+        target.set_item("transformer", scaler.call0()?)?;
+        target.set_item("regressor", knn)?;
+        let transformed = py.import("sklearn.compose")?.call_method(
+            "TransformedTargetRegressor",
+            (),
+            Some(&target),
+        )?;
+        let pipeline = py
+            .import("sklearn.pipeline")?
+            .call_method1("make_pipeline", (scaler.call0()?, transformed))?;
+        let model = fit(
+            "sklearn.multioutput",
+            "MultiOutputRegressor",
+            &pipeline,
+            &PyDict::new(py),
+            &x,
+            &y.to_pyarray(py),
+        )?;
+        let query = q.to_pyarray(py);
+        // A matching average alone can hide different neighbors. Check every
+        // rank against a brute-force search in the reference pipeline's units.
+        for (j, output) in actual.estimators().iter().enumerate() {
+            let step = model.getattr("estimators_")?.get_item(j)?;
+            let held = step.get_item(0)?.call_method1("transform", (&query,))?;
+            let expected = step
+                .get_item(1)?
+                .getattr("regressor_")?
+                .call_method1("kneighbors", (held,))?;
+            let ids: Vec<Vec<usize>> = expected.get_item(1)?.extract()?;
+            let scaled = output.transformer.transform(&q).unwrap();
+            let edges = output.estimator.regressor.kneighbors(&scaled).unwrap();
+            assert_eq!(edges.len(), ids.len());
+            for (i, (row, expected)) in edges.iter().zip(ids).enumerate() {
+                assert!(
+                    row.iter().map(|&(id, _)| id).eq(expected),
+                    "output {j}, row {i}"
+                );
+            }
+        }
+        close(
+            model.call_method1("predict", (&query,))?,
+            &actual.predict(&q).unwrap(),
         )
     })
 }

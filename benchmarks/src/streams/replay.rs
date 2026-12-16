@@ -14,6 +14,7 @@ use std::{
     path::Path,
 };
 
+pub(super) mod calendar;
 pub(super) mod changes;
 pub(super) mod holdout;
 pub(super) mod horizon;

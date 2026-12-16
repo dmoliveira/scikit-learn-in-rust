@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
-from sklearn.exceptions import ConvergenceWarning
+from sklearn.exceptions import ConvergenceWarning, NotFittedError
 from sklearn import (
     datasets,
     ensemble as sk_ensemble,
@@ -52,6 +52,23 @@ def test_isotonic_parity():
     iso_rust = sr.IsotonicRegression(out_of_bounds="clip").fit(x, y)
     iso_sk = sk_isotonic.IsotonicRegression(out_of_bounds="clip").fit(x, y)
     assert_allclose(iso_rust.predict(q), iso_sk.predict(q), atol=1e-6)
+
+
+@pytest.mark.parametrize("shape", [(4,), (4, 1)])
+def test_isotonic_names_label_one_response_for_vector_or_column_input(shape):
+    x = np.arange(4.).reshape(shape)
+    y = [0., 2., 1., 3.]
+    model = sr.IsotonicRegression()
+    with pytest.raises(NotFittedError):
+        model.get_feature_names_out()
+    model.fit(x, y)
+    ref = sk_isotonic.IsotonicRegression().fit(x, y)
+    with pytest.raises(ValueError):
+        model.fit(np.ones((4, 2)), y)
+    for names in (None, ["score"], ["a", "b"]):
+        assert_array_equal(model.get_feature_names_out(names), ref.get_feature_names_out(names),
+                           strict=True)
+    assert_allclose(model.transform(x), [0., 1.5, 1.5, 3.])
 
 
 def test_gaussian_process_parity():

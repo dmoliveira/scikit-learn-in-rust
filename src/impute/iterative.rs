@@ -7,6 +7,9 @@ use crate::{
     mt19937::Mt19937,
 };
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImputationOrder {
     Ascending,
@@ -54,14 +57,25 @@ impl Default for IterativeImputer {
 }
 
 /// Column indices refer to the retained features, before adding indicators.
+#[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct ImputationStep {
     pub feature: usize,
     pub predictors: Vec<usize>,
     pub model: LinearModel,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct ChainedImputation {
-    config: IterativeImputer,
+    #[cfg_attr(feature = "serde", serde(serialize_with = "checkpoint::limit"))]
+    min_value: f64,
+    #[cfg_attr(feature = "serde", serde(serialize_with = "checkpoint::limit"))]
+    max_value: f64,
     initial: Imputation,
     empty: Vec<bool>,
     indicators: Option<MissingIndicator>,
@@ -162,7 +176,8 @@ impl IterativeImputer {
             None
         };
         let mut fit = ChainedImputation {
-            config: *self,
+            min_value: self.min_value,
+            max_value: self.max_value,
             initial,
             empty,
             indicators,
@@ -222,17 +237,12 @@ impl IterativeImputer {
                 });
                 let y = Vector::from_iter(observed.iter().map(|&i| z[[i, feature]]));
                 let model = train(&design, &y)?;
-                if model.coef.len() != predictors.len()
-                    || !model.intercept.is_finite()
-                    || model.coef.iter().any(|v| !v.is_finite())
-                {
-                    return Err("invalid chained linear predictor");
-                }
                 let step = ImputationStep {
                     feature,
                     predictors,
                     model,
                 };
+                step.check_model()?;
                 fit.apply(&step, x, &mut z, Some(&mut change))?;
                 fit.sequence.push(step);
             }
@@ -246,6 +256,18 @@ impl IterativeImputer {
         }
         let z = fit.append_flags(x, z)?;
         Ok((fit, z))
+    }
+}
+
+impl ImputationStep {
+    fn check_model(&self) -> Result<()> {
+        if self.model.coef.len() != self.predictors.len()
+            || !self.model.intercept.is_finite()
+            || self.model.coef.iter().any(|v| !v.is_finite())
+        {
+            return Err("invalid chained linear predictor");
+        }
+        Ok(())
     }
 }
 
@@ -285,7 +307,7 @@ impl ChainedImputation {
             if !value.is_finite() {
                 return Err("imputation overflow; rescale features");
             }
-            let next = value.clamp(self.config.min_value, self.config.max_value);
+            let next = value.clamp(self.min_value, self.max_value);
             if let Some(delta) = &mut change {
                 delta[i] += (next - z[[i, j]]).abs();
             }

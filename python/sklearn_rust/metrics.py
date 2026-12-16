@@ -95,6 +95,13 @@ def mean_absolute_percentage_error(y_true, y_pred, *, sample_weight=None,
 
 
 def r2_score(y_true, y_pred, *, sample_weight=None, multioutput="uniform_average", force_finite=True):
+    """Fraction of target scatter explained by the predictions.
+
+    Both inputs are converted to float64 before accumulating squared errors
+    and scatter. For 100,000 alternating targets -1 and 1, the scatter is
+    100,000, too large for float16 even if every prediction fits exactly.
+    Predicting half each target gives R² = 1 - 25,000 / 100,000 = 0.75.
+    """
     return _regression("r2", y_true, y_pred, sample_weight, multioutput, force_finite)
 
 

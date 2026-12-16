@@ -1,4 +1,4 @@
-use super::{Classes, X, features::Input, invalid};
+use super::{Classes, X, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::naive_bayes::{
@@ -15,11 +15,20 @@ fn categories((alpha, fit_prior, min_categories): CategorySettings) -> Categoric
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Categories(CategoricalModel);
 
 #[pymethods]
 impl Categories {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,
@@ -90,11 +99,20 @@ fn discrete((kind, alpha, fit_prior, binarize, norm): Settings<'_>) -> PyResult<
     })
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Discrete(DiscreteModel);
 
 #[pymethods]
 impl Discrete {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,

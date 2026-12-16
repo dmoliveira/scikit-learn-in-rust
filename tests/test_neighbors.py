@@ -1,7 +1,8 @@
-"""Independent checks for Euclidean search, sparse graphs and novelty scores."""
+"""Independent checks for exact search, sparse graphs and novelty scores."""
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
 from sklearn import neighbors
 from sklearn.base import clone
 
@@ -9,11 +10,13 @@ import sklearn_rust as rust
 
 
 @pytest.mark.parametrize("width", [3, 17])
-def test_exact_queries_and_training_self_exclusion(width):
+@pytest.mark.parametrize("metric", ["euclidean", "manhattan"])
+def test_exact_queries_and_training_self_exclusion(width, metric):
     rng = np.random.default_rng(73)
     x = rng.normal(size=(330, width))
     query = rng.normal(size=(24, width))[:, ::-1]
-    args = dict(n_neighbors=11, radius=.8*np.sqrt(width))
+    radius = .8*np.sqrt(width) if metric == "euclidean" else .8*width
+    args = dict(n_neighbors=11, radius=radius, metric=metric)
     index = rust.NearestNeighbors(**args).fit(x)
     ref = neighbors.NearestNeighbors(**args, algorithm="brute").fit(x)
     for q in (None, query):
@@ -28,14 +31,103 @@ def test_exact_queries_and_training_self_exclusion(width):
         for a, b, c, e in zip(d, j, rd, rj, strict=True):
             assert_array_equal(b, e)
             assert_allclose(a, c, atol=1e-12)
-    assert_allclose(index.kneighbors_graph().toarray(), ref.kneighbors_graph().toarray())
-    assert_allclose(index.radius_neighbors_graph(query, mode="distance").toarray(),
-                    ref.radius_neighbors_graph(query, mode="distance").toarray(), atol=1e-12)
+    for method, options in (("kneighbors_graph", {}), ("radius_neighbors_graph", {"sort_results": True})):
+        for mode in ("connectivity", "distance"):
+            actual = getattr(index, method)(query, mode=mode, **options)
+            expected = getattr(ref, method)(query, mode=mode, **options)
+            assert_array_equal(actual.indptr, expected.indptr)
+            assert_array_equal(actual.indices, expected.indices)
+            assert_allclose(actual.data, expected.data, atol=1e-12)
+    assert_array_equal(index.kneighbors_graph().toarray(), ref.kneighbors_graph().toarray())
 
 
-def test_duplicate_zero_distance_edges_are_explicit():
+@pytest.mark.parametrize("settings", [
+    {}, {"metric": "euclidean"}, {"metric": "manhattan"}, {"metric": "l1"},
+    {"metric": "cityblock"}, {"metric": "l2"}, {"metric": "minkowski", "p": 1.},
+    {"p": None, "metric_params": {"p": 2, "w": None}},
+])
+def test_one_parameter_changes_the_closest_row_and_the_closed_ball(settings):
+    x, q = [[3., 0.], [2., 2.]], [[0., 0.]]
+    args = dict(n_neighbors=1, radius=3., **settings)
+    model = rust.NearestNeighbors(**args).fit(x)
+    ref = neighbors.NearestNeighbors(**args).fit(x)
+    assert model.effective_metric_ == ref.effective_metric_
+    assert model.effective_metric_params_ == ref.effective_metric_params_ == {}
+    copy = clone(model)
+    assert copy.get_params() == model.get_params()
+    assert not hasattr(copy, "effective_metric_")
+    distance, ids = model.kneighbors(q)
+    expected, expected_ids = ref.kneighbors(q)
+    assert_array_equal(ids, expected_ids)
+    assert_allclose(distance, expected)
+    for r in (np.nextafter(3., 0.), 3.):
+        actual = model.radius_neighbors_graph(q, radius=r, mode="distance", sort_results=True)
+        expected = ref.radius_neighbors_graph(q, radius=r, mode="distance", sort_results=True)
+        assert_array_equal(actual.indices, expected.indices)
+        assert_allclose(actual.data, expected.data)
+
+
+def test_metric_params_override_is_fitted_once_and_does_not_mutate_the_caller():
+    x, q = [[3., 0.], [2., 2.]], [[0., 0.]]
+    params = {"p": 1}
+    for cls in (rust.NearestNeighbors, neighbors.NearestNeighbors):
+        model = cls(n_neighbors=1, p=2, metric_params=params)
+        with pytest.warns(SyntaxWarning, match="metric_params"):
+            model.fit(x)
+        assert model.effective_metric_ == "manhattan"
+        assert model.effective_metric_params_ == {}
+        assert model.metric_params is params and params == {"p": 1}
+        copy = clone(model)
+        assert copy.metric_params is not params
+        model.set_params(metric_params=None)
+        assert_array_equal(model.kneighbors(q, return_distance=False), [[0]])
+        assert_array_equal(model.fit(x).kneighbors(q, return_distance=False), [[1]])
+
+
+def test_tied_cutoff_prefers_the_lowest_training_ids():
+    x, q = [[3., 0.], [2., 2.], [3., 0.], [0., 3.]], [[0., 0.]]
+    args = dict(n_neighbors=2, radius=3., metric="manhattan")
+    ours = rust.NearestNeighbors(**args).fit(x)
+    ref = neighbors.NearestNeighbors(**args, algorithm="brute").fit(x)
+    assert_array_equal(ours.kneighbors(q, return_distance=False), [[0, 2]])
+    # The reference can visit or retain different tied row IDs. Compare
+    # the distances at the cutoff and all IDs in the closed ball.
+    assert_array_equal(ours.kneighbors(q)[0], ref.kneighbors(q)[0])
+    assert_array_equal(ours.radius_neighbors(q, return_distance=False)[0], [0, 2, 3])
+    assert_array_equal(ours.radius_neighbors_graph(q).indices, ref.radius_neighbors_graph(q).indices)
+    assert_array_equal(ours.radius_neighbors_graph(radius=0., mode="distance").indices, [2, 0])
+
+
+@pytest.mark.parametrize("options", [
+    {"metric": "cosine"}, {"metric": "precomputed"}, {"metric": None},
+    {"p": 0}, {"p": 3}, {"p": None}, {"p": True}, {"p": np.nan}, {"p": "1"},
+    {"metric_params": []}, {"metric_params": {"w": [1., 2.]}},
+    {"metric_params": {"unknown": 2}}, {"metric": "manhattan", "metric_params": {"p": 2}},
+    {"p": None, "metric_params": {"p": 3}},
+])
+def test_unsupported_search_settings_do_not_replace_a_fitted_metric(options):
+    x = [[3., 0.], [2., 2.]]
+    model = rust.NearestNeighbors(n_neighbors=1).fit(x)
+    with pytest.raises(ValueError):
+        model.set_params(**options).fit(x)
+    assert model.effective_metric_ == "euclidean"
+    assert_array_equal(model.kneighbors([[0., 0.]], return_distance=False), [[1]])
+
+
+def test_dense_search_rejects_invalid_rows_before_casting_or_copying():
+    model = rust.NearestNeighbors(n_neighbors=1, metric="manhattan").fit([[1.], [2.]])
+    for bad in ([[1j]], [[np.nan]], [[np.inf]], [1.], np.empty((0, 1)), np.empty((3, 0)),
+                sparse.csr_matrix([[1.]]), sparse.csc_array([[1.]])):
+        for method in (model.fit, model.kneighbors, model.radius_neighbors):
+            with pytest.raises(ValueError):
+                method(bad)
+    assert_array_equal(model.kneighbors([[1.]], return_distance=False), [[0]])
+
+
+@pytest.mark.parametrize("metric", ["euclidean", "manhattan"])
+def test_duplicate_zero_distance_edges_are_explicit(metric):
     x = [[1.], [1.], [4.]]
-    index = rust.NearestNeighbors(radius=0.).fit(x)
+    index = rust.NearestNeighbors(radius=0., metric=metric).fit(x)
     assert_array_equal(index.kneighbors(None, 1, False), [[1], [0], [0]])
     assert_array_equal(index.radius_neighbors(return_distance=False)[0], [1])
     assert_array_equal(index.radius_neighbors(x, return_distance=False)[0], [0, 1])

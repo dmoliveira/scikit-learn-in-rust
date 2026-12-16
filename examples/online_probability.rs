@@ -37,6 +37,21 @@ fn confidence_demo() -> Result<()> {
     Ok(())
 }
 
+fn pooling_demo() -> Result<()> {
+    let actual = array![0, 1, 0, 1];
+    let p = array![0.25, 0.25, 0.75, 0.75];
+    for bins in [2, 1] {
+        let state = BinaryCalibration::from_batch(&actual, &p, bins)?;
+        println!(
+            "bins={bins}: mean absolute gap {:.4}, squared reliability {:.4}, Brier {:.4}",
+            state.mean_absolute_gap()?,
+            state.decomposition()?.reliability,
+            state.brier_score_loss()?,
+        );
+    }
+    Ok(())
+}
+
 fn measure(
     once: &BinaryCalibration,
     update: impl Fn(&mut BinaryCalibration) -> Result<()>,
@@ -49,6 +64,7 @@ fn measure(
     let elapsed = start.elapsed();
     assert_eq!(state.count(), REPLAYS * once.count());
     assert_eq!(state.brier_score_loss()?, once.brier_score_loss()?);
+    assert_eq!(state.mean_absolute_gap()?, once.mean_absolute_gap()?);
     for (bin, mut expected) in state.bins().zip(once.bins()) {
         expected.count *= REPLAYS;
         assert_eq!(bin, expected);
@@ -58,6 +74,7 @@ fn measure(
 
 fn main() -> Result<()> {
     confidence_demo()?;
+    pooling_demo()?;
     let mut rng = StdRng::seed_from_u64(83);
     // Skew toward rare events. Multiples of 2^-12 keep even the repeated
     // sums of squares exactly representable, so all checks can use equality.

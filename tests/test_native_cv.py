@@ -3,8 +3,13 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
-from sklearn import covariance, linear_model as lm
+from sklearn import covariance, linear_model as lm, model_selection as ms
+from sklearn.cluster import KMeans
+from sklearn.exceptions import NotFittedError
+from sklearn.kernel_ridge import KernelRidge
 from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, TimeSeriesSplit
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import KernelCenterer
 
 import sklearn_rust as rust
 
@@ -246,6 +251,223 @@ def test_search_keeps_strided_row_order_and_omitted_rows():
     x = np.arange(8.)[:, None]
     rust.GridSearchCV(Trace(), {"alpha": [1.]}, cv=gaps(), refit=False).fit(x, x[:, 0])
     assert seen == [[2, 1, 0], [5, 4], [3, 2, 1], [6, 5]]
+
+
+@pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV"])
+def test_pairwise_search_keeps_only_training_columns_in_each_fold(name, data):
+    x, y, _ = data
+    x, y = x[:24, :4], y[:24]
+    gram = x @ x.T
+    grid = {"reg__alpha": [.25, 1., 10.]}
+    opts = dict(n_iter=2, random_state=3) if name == "RandomizedSearchCV" else {}
+    reference = Pipeline([("center", KernelCenterer()), ("reg", lm.Ridge())])
+    pipeline = rust.Pipeline([("center", rust.KernelCenterer()), ("reg", rust.Ridge())])
+    expected = getattr(ms, name)(reference, grid, cv=3, **opts)
+    actual = getattr(rust, name)(pipeline, grid, cv=3, **opts)
+    # The outer splitter must slice the kernel before the inner search sees it.
+    scores = ms.cross_val_score(actual, gram, y, cv=3, error_score="raise")
+    assert_allclose(scores, ms.cross_val_score(expected, gram, y, cv=3), rtol=0, atol=1e-12)
+    expected.fit(gram, y)
+    actual.fit(gram, y)
+    assert actual.best_params_ == expected.best_params_
+    query = (x[:5] + .3) @ x.T
+    assert_allclose(actual.predict(query), expected.predict(query), rtol=0, atol=1e-12)
+    with pytest.raises(ValueError, match="square"):
+        actual.fit(gram[:, :-1], y)
+    assert_allclose(actual.predict(query), expected.predict(query), rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("estimator", [KernelRidge, rust.KernelRidge], ids=["sklearn", "rust"])
+def test_search_slices_by_candidate_even_when_the_input_is_square(data, estimator):
+    x, y, _ = data
+    gram, y = x[:24] @ x[:24].T, y[:24]
+    rows = np.arange(24)
+    folds = [(rows[::2][::-1], rows[1::2]), (rows % 3 != 0, rows % 3 == 0)]
+    grid = {"kernel": ["linear", "precomputed"]}
+    expected = GridSearchCV(KernelRidge(), grid, cv=folds).fit(gram, y)
+    actual = rust.GridSearchCV(estimator(), grid, cv=iter(folds)).fit(gram, y)
+    for i in range(2):
+        key = f"split{i}_test_score"
+        assert_allclose(actual.cv_results_[key], expected.cv_results_[key], rtol=0, atol=1e-12)
+
+
+def test_sklearn_folds_use_the_current_kernel_ridge_setting(data):
+    x, y, _ = data
+    x, y = x[:24], y[:24]
+    model = rust.KernelRidge()
+    expected = ms.cross_val_predict(KernelRidge(), x, y, cv=3)
+    for kernel, inputs in [("precomputed", x @ x.T), ("linear", x)]:
+        model.set_params(kernel=kernel)
+        predictions = ms.cross_val_predict(model, inputs, y, cv=3)
+        assert_allclose(predictions, expected, rtol=0, atol=1e-12)
+
+
+def test_threshold_uses_test_by_train_kernel_for_the_holdout(data):
+    x, y, _ = data
+    gram, y = x[:24] @ x[:24].T, (y[:24] > 0).astype(int)
+    train, test = np.arange(15)[::-1], np.arange(15, 24)
+    model = rust.Pipeline([("center", rust.KernelCenterer()), ("clf", rust.RidgeClassifier())])
+    thresholds = [-.25, 0., .25]
+    tuned = rust.TunedThresholdClassifierCV(
+        model, thresholds=thresholds, cv=[(train, test)], scoring="accuracy",
+        refit=False, store_cv_results=True,
+    ).fit(gram, y)
+    model.fit(gram[train][:, train], y[train])
+    query = gram[test][:, train]
+    margins = model.decision_function(query)
+    scores = [np.mean((margins >= t) == y[test]) for t in thresholds]
+    assert_allclose(tuned.cv_results_["scores"], scores, atol=1e-15)
+    assert_array_equal(tuned.predict(query), margins >= thresholds[np.argmax(scores)])
+
+
+@pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("storage", [sparse.csr_matrix, sparse.csc_array, sparse.coo_array])
+@pytest.mark.parametrize("grouped", [False, True])
+def test_search_keeps_sparse_folds_and_refit(name, storage, grouped, data):
+    x, y, _ = data
+    design = storage(x)
+    grid = {"alpha": [.1, 1., 10.]}
+    opts = dict(n_iter=2, random_state=3) if name == "RandomizedSearchCV" else {}
+    groups = np.arange(len(x)) // 12 if grouped else None
+    cv = GroupKFold(3) if grouped else 3
+
+    class SparseRidge(rust.Ridge):
+        def fit(self, X, y):
+            assert sparse.issparse(X)
+            return super().fit(X, y)
+
+        def score(self, X, y):
+            assert sparse.issparse(X)
+            return super().score(X, y)
+
+    # Use the dense direct solve as an independent check of the sparse path.
+    expected = getattr(ms, name)(lm.Ridge(), grid, cv=cv, **opts).fit(x, y, groups=groups)
+    actual = getattr(rust, name)(SparseRidge(), grid, cv=cv, **opts).fit(design, y, groups=groups)
+    assert actual.best_params_ == expected.best_params_
+    assert actual.best_index_ == expected.best_index_
+    assert actual.n_splits_ == expected.n_splits_ == 3
+    assert_array_equal(actual.cv_results_["rank_test_score"], expected.cv_results_["rank_test_score"])
+    for field in ("split0", "split1", "split2", "mean", "std"):
+        key = f"{field}_test_score"
+        assert_allclose(actual.cv_results_[key], expected.cv_results_[key], rtol=1e-12, atol=1e-12)
+    assert_allclose(actual.predict(design), expected.predict(x), rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("storage", [np.asarray, sparse.coo_array])
+def test_search_without_targets_preserves_splitter_input_and_scores(name, storage):
+    # Each group contains one copy of the same cube.
+    x = np.tile(np.indices((2, 2, 2)).reshape(3, -1).T.astype(float), (3, 1))
+    design = storage(x)
+    groups = np.repeat(np.arange(3), 8)
+    grid = {"n_clusters": [1, 2, 3]}
+    opts = dict(n_iter=2, random_state=42) if name == "RandomizedSearchCV" else {}
+
+    class Splitter:
+        def split(self, X, y, groups):
+            assert X is design and y is None
+            return GroupKFold(3).split(X, groups=groups)
+
+    class WithoutTarget(rust.KMeans):
+        def fit(self, X):
+            return super().fit(X)
+
+        def score(self, X):
+            return super().score(X)
+
+    expected = getattr(ms, name)(KMeans(random_state=33), grid, cv=GroupKFold(3), **opts)
+    actual = getattr(rust, name)(WithoutTarget(random_state=33), grid, cv=Splitter(), **opts)
+    expected.fit(x, groups=groups)
+    actual.fit(design, groups=groups)
+    assert actual.best_params_ == expected.best_params_
+    for i in range(3):
+        key = f"split{i}_test_score"
+        assert_allclose(actual.cv_results_[key], expected.cv_results_[key], rtol=0, atol=1e-12)
+    assert actual.score(design) == pytest.approx(expected.score(x), abs=1e-12)
+
+
+@pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV"])
+def test_search_checks_sample_counts_even_without_refit(name):
+    class NeverFit(rust.Ridge):
+        def fit(self, X, y):
+            pytest.fail("inconsistent samples reached a fit")
+
+    opts = dict(n_iter=1, random_state=0) if name == "RandomizedSearchCV" else {}
+    model = getattr(rust, name)(NeverFit(), {}, refit=False, cv=2, **opts)
+    for x in (np.eye(6), sparse.eye(6)):
+        for n in (5, 7):
+            with pytest.raises(ValueError, match="samples"):
+                model.fit(x, np.arange(n))
+
+
+@pytest.mark.parametrize("storage", [sparse.csr_array, sparse.csc_matrix, sparse.coo_matrix])
+@pytest.mark.parametrize("refit", [False, True])
+def test_threshold_tuning_keeps_sparse_rows_and_owns_its_fit(storage, refit, data):
+    x, target, _ = data
+    y = (target > 0).astype(int)
+    splits = windows(x)
+    if not refit:
+        splits = splits[:1]
+    opts = dict(cv=splits, scoring="accuracy", thresholds=[.15, .35, .5, .65, .85], refit=refit)
+    expected = ms.TunedThresholdClassifierCV(rust.LogisticRegression(), **opts).fit(x, y)
+
+    class SparseLogit(rust.LogisticRegression):
+        def fit(self, X, y):
+            assert sparse.issparse(X)
+            return super().fit(X, y)
+
+    design = storage(x)
+    template = SparseLogit().fit(storage(x[:, :1]), 1 - y)
+    before = template.predict(x[:, :1])
+    actual = rust.TunedThresholdClassifierCV(template, **opts).fit(design, y)
+    assert actual.estimator_ is not template
+    assert_array_equal(template.predict(x[:, :1]), before)
+    assert actual.best_threshold_ == expected.best_threshold_
+    assert actual.best_score_ == expected.best_score_
+    assert_array_equal(actual.predict(design), expected.predict(x))
+    with pytest.raises(ValueError, match="samples"):
+        actual.fit(design, np.append(y, 0))
+    assert_array_equal(actual.predict(design), expected.predict(x))
+
+
+@pytest.mark.parametrize("base", [rust.LogisticRegression, rust.RidgeClassifier])
+@pytest.mark.parametrize("storage", [np.asarray, sparse.coo_array])
+def test_prefit_threshold_only_scores_the_new_holdout(base, storage, data):
+    x, target, _ = data
+    y = (target > 0).astype(int)
+
+    class TrainOnce(base):
+        def fit(self, X, y):
+            if hasattr(self, "classes_"):
+                pytest.fail("tuning refitted the supplied classifier")
+            return super().fit(X, y)
+
+    model = TrainOnce().fit(x[:100], y[:100])
+    holdout = storage(x[100:160])
+    opts = dict(cv="prefit", refit=False, thresholds=17, scoring="accuracy", store_cv_results=True)
+    expected = ms.TunedThresholdClassifierCV(model, **opts).fit(holdout, y[100:160])
+    actual = rust.TunedThresholdClassifierCV(model, **opts).fit(holdout, y[100:160])
+    assert actual.estimator_ is model
+    assert actual.best_threshold_ == expected.best_threshold_
+    assert_allclose(actual.cv_results_["scores"], expected.cv_results_["scores"], atol=1e-14)
+    assert_array_equal(actual.predict(x[160:]), expected.predict(x[160:]))
+
+
+def test_prefit_threshold_requires_a_fitted_binary_model_and_no_refit():
+    x = np.arange(12.)[:, None]
+    y = (x[:, 0] >= 6).astype(int)
+    base = rust.RidgeClassifier()
+    model = rust.TunedThresholdClassifierCV(base, cv="prefit", scoring="accuracy")
+    with pytest.raises(ValueError, match="refit"):
+        model.fit(x, y)
+    with pytest.raises(NotFittedError):
+        model.set_params(refit=False).fit(x, y)
+    base.fit(x, y)
+    model.fit(x[:4], y[:4])  # A holdout can contain just one of the two training labels.
+    before = model.predict(x)
+    with pytest.raises(ValueError, match="labels"):
+        model.fit(x, y + 1)
+    assert_array_equal(model.predict(x), before)
 
 
 @pytest.mark.parametrize("masks", [False, True])

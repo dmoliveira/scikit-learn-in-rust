@@ -59,6 +59,7 @@ pub(crate) fn standard_divisor(mean: f64, scatter: f64, n: f64) -> f64 {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Norm {
     L1,
     L2,

@@ -1,7 +1,7 @@
 use super::{
     X, Y,
     features::{Input, output},
-    invalid,
+    invalid, state,
 };
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::{prelude::*, types::PyDict};
@@ -50,7 +50,8 @@ pub fn pairwise<'py>(
         .into_pyarray(py))
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DualRidge(KernelFit);
 
 #[derive(FromPyObject)]
@@ -61,6 +62,14 @@ enum RidgeWeights<'py> {
 
 #[pymethods]
 impl DualRidge {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,
@@ -236,9 +245,13 @@ impl FeatureMap {
             .map_err(invalid)
     }
     #[staticmethod]
-    fn histogram(py: Python<'_>, x: &Input, steps: usize, interval: f64) -> PyResult<Self> {
+    fn histogram(py: Python<'_>, x: Option<&Input>, steps: usize, interval: f64) -> PyResult<Self> {
         let config = AdditiveChi2Sampler { steps, interval };
-        py.detach(|| config.validate(x.view())).map_err(invalid)?;
+        // Explicit fit validates the training rows. Both transform paths
+        // validate their own input, so constructing a stateless map needs no scan.
+        if let Some(x) = x {
+            py.detach(|| config.validate(x.view())).map_err(invalid)?;
+        }
         Ok(Self(Map::Histogram(config)))
     }
     #[staticmethod]

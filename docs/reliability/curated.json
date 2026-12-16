@@ -245,7 +245,7 @@
     {
       "module": "cluster",
       "name": "HDBSCAN",
-      "tests": ["tests/reachability.rs"],
+      "tests": ["tests/reachability.rs", "benchmarks/tests/hdbscan_reference.rs"],
       "theorems": [
         {
           "name": "mutual_reachability_cut",
@@ -256,6 +256,28 @@
           "name": "stability_selection",
           "path": "proofs/Streaming.lean",
           "scope": "For two independent child subtrees, beating their summed optima suffices to beat every feasible sum."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference hdbscan_reference",
+          "date": "2026-12-16",
+          "options": "Eight finite rows in four pairs, min_cluster_size = min_samples = 2. Compare partitions, memberships and centroids (absolute error < 1e-12) and exact medoids to the finite reference. Rust also receives one NaN and one infinite row; check their labels and probabilities separately.",
+          "report": "docs/reliability/runs/hdbscan-2026-12-16.txt",
+          "samples": 8,
+          "status": "passed",
+          "test": "nonfinite_rows_do_not_enter_memberships_or_centers",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference hdbscan_reference",
+          "date": "2026-12-16",
+          "options": "Seed 226, two features, 1,000, 2,000 and 4,000 rows. Default edge ordering reproduces the pinned estimator. Reordering its same edges stably agrees with Rust on partitions, noise and memberships (absolute error < 1e-12). Public default partitions differed on two sizes.",
+          "report": "docs/reliability/runs/hdbscan-2026-12-16.txt",
+          "samples": 4000,
+          "status": "passed",
+          "test": "replay_equal_weight_edges_in_insertion_order",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · NumPy 2.3.5 · CPython 3.12.16"
         }
       ]
     },

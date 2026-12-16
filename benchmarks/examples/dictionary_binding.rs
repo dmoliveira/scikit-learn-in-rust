@@ -10,10 +10,9 @@ use pyo3::{
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sklearn_bench::{Phase, measure};
+use sklearn_bench::{Phase, binding, measure};
 use std::{collections::BTreeMap, path::PathBuf};
 
-mod binding;
 mod paired;
 
 const WRAPPER: &[u8] = include_bytes!("../../python/sklearn_rust/feature_extraction.py");

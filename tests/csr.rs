@@ -1,7 +1,8 @@
 use sklearn_rust::{
     Result, array,
     csr::CsrMatrix,
-    feature_extraction::{CountVectorizer, TfidfTransformer, TfidfVectorizer},
+    feature_extraction::{CountVectorizer, TfidfOptions, TfidfTransformer, TfidfVectorizer},
+    preprocessing::Norm,
 };
 
 #[test]
@@ -56,5 +57,70 @@ fn document_frequency_ignores_repetition_and_held_out_terms() -> Result<()> {
     assert_eq!(sparse.row(2).collect::<Vec<_>>(), vec![(0, 1.)]);
     assert!(tfidf.transform(&array![[0., 1.]]).is_err());
     assert!(TfidfTransformer::fit(&array![[-1., 1.]]).is_err());
+    Ok(())
+}
+
+#[test]
+fn default_weighting_checks_the_whole_row_without_changing_counts() -> Result<()> {
+    let row = |values| CsrMatrix::new((1, 11), vec![0, 11], (0..11).collect(), values);
+    let model = TfidfTransformer::fit(&row(vec![1.; 11])?)?;
+    for j in 0..11 {
+        let mut counts = vec![-0.; 11];
+        counts[j] = -f64::from_bits(1);
+        let negative = row(counts.clone())?;
+        assert!(TfidfTransformer::fit(&negative).is_err());
+        assert!(model.transform_sparse(&negative).is_err());
+
+        counts[j] = f64::MAX;
+        let query = row(counts)?;
+        let (_, _, weighted) = model.transform_sparse(&query)?.into_parts();
+        assert_eq!(weighted[j], 1.);
+        assert_eq!(weighted[(j + 1) % 11].to_bits(), (-0_f64).to_bits());
+        assert_eq!(query.row(0).nth(j), Some((j, f64::MAX)));
+    }
+    Ok(())
+}
+
+#[test]
+fn unsmoothed_weights_preserve_the_finite_csr_boundary() -> Result<()> {
+    let counts = array![[1., 0., 0.], [1., 2., 0.]];
+    let options = TfidfOptions {
+        norm: None,
+        smooth_idf: false,
+        ..Default::default()
+    };
+    let raw = TfidfTransformer::fit_with_options(&counts, options)?;
+    let query = array![[0., 1., 2.]];
+    assert_eq!(raw.transform(&query)?[[0, 2]], f64::INFINITY);
+    assert!(raw.transform_sparse(&query).is_err());
+    let scaled = TfidfTransformer::fit_with_options(
+        &counts,
+        TfidfOptions {
+            norm: Some(Norm::L1),
+            ..options
+        },
+    )?;
+    assert!(scaled.transform(&query).is_err());
+    let tiny = array![[f64::MAX, 0., f64::from_bits(1)]];
+    for norm in [Norm::L1, Norm::L2, Norm::Max] {
+        let weighted = TfidfTransformer::fit_with_options(
+            &counts,
+            TfidfOptions {
+                norm: Some(norm),
+                ..options
+            },
+        )?;
+        assert!(weighted.transform_sparse(&tiny).is_err());
+    }
+    let large = CsrMatrix::new(
+        (1, 3),
+        vec![0, 3],
+        vec![0, 1, 2],
+        vec![f64::MAX, f64::MAX, 0.],
+    )?;
+    let result = scaled.transform_sparse(&large)?.to_dense();
+    assert_eq!(result[[0, 2]], 0.);
+    assert!((result.sum() - 1.).abs() < 1e-14);
+    assert!(result[[0, 1]] > result[[0, 0]]);
     Ok(())
 }

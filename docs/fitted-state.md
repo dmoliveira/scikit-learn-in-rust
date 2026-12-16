@@ -1,0 +1,572 @@
+# Can two identical lines learn different things?
+
+Fit a line with `Ridge(alpha=1)` to each of these tiny datasets. Both
+lines predict **4** at `x = 4`. Save each fit and give both the same
+third point, `(3, 0)`. What will they predict now?
+
+| First two points | Feature scatter | Cross product | Old slope | New slope | New prediction at 4 |
+|---|---:|---:|---:|---:|---:|
+| `(−1, −1.5)`, `(1, 1.5)` | 2 | 3 | 3/3 | 3/9 | 1 |
+| `(−2, −2.25)`, `(2, 2.25)` | 8 | 9 | 9/9 | 9/15 | 1.8 |
+
+The slope is the centered cross product divided by the feature scatter
+plus the penalty. At first both means are zero. Adding `(3, 0)` moves
+the feature mean to 1 and leaves the target mean at zero. Each feature
+scatter grows by `2/3 × (3 − 0)² = 6`, while both cross products stay
+put. The new prediction at 4 is the new slope times `4 − 1`.
+The first line moves further because its original points were closer
+together. The old slope and intercept alone can't tell us that.
+
+Try the [Rust check](../tests/linear_state.rs) with
+`cargo test --locked --features serde --test linear_state`.
+The [Lean proof](../proofs/Streaming.lean) `ridge_resume_gap` compares
+the updated slopes by cross multiplication in exact arithmetic.
+
+## Resume a fitted Python model
+
+```python
+import pickle
+from sklearn_rust import Ridge
+
+for span, target in [(1, 1.5), (2, 2.25)]:
+    line = Ridge(alpha=1).partial_fit([[-span], [span]], [-target, target])
+    saved = pickle.dumps(line)
+    resumed = pickle.loads(saved)
+    resumed.partial_fit([[3]], [0])
+    print(round(line.predict([[4]])[0], 2), round(resumed.predict([[4]])[0], 2))
+# 4.0 1.0
+# 4.0 1.8
+```
+
+Start with `partial_fit` to retain Ridge's running statistics.
+A weighted, sparse or multioutput Ridge fit can be saved
+for prediction but cannot use that incremental update.
+
+The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
+`copy.deepcopy` and `joblib` with the same package version:
+
+- `Ridge`, `StandardScaler` and `GaussianNB` can resume a stream. Class
+  labels declared before their first observation survive the restart.
+- `MinMaxScaler` and `MaxAbsScaler` can resume too. `RobustScaler`,
+  `VarianceThreshold`, `SimpleImputer`, `MissingIndicator`, `KNNImputer`
+  and `IterativeImputer` keep their fitted transforms.
+- `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
+  class order. `OrdinalEncoder` remembers which columns saw a missing
+  value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
+- `DictVectorizer`, `CountVectorizer`, `TfidfVectorizer` and
+  `TfidfTransformer` keep [column identities and weights](#what-if-the-columns-trade-places).
+  `PolynomialFeatures` saves one index range per fitted degree.
+- `BernoulliNB`, `MultinomialNB` and `ComplementNB` save their counts
+  and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
+  affects new rows. `CategoricalNB` also keeps the range of valid codes,
+  including those reserved but never observed.
+- `SGDRegressor`, `SGDClassifier`, `Perceptron` and `SGDOneClassSVM`
+  retain their learning clocks. If averaging is paused, the next call can
+  [resume the average](../tests/test_fitted_state.py) after loading.
+- `MiniBatchKMeans` keeps effective center weights and the random
+  generator used to replace low-count centers. `KMeans` and
+  `BisectingKMeans` keep predictions and distances.
+- `NearestNeighbors` and the fixed-k and radius classifiers, regressors
+  and graph transformers keep [training row identities](#which-neighbor-is-me).
+  `LocalOutlierFactor`, `KernelDensity`, `NearestCentroid` and
+  `NeighborhoodComponentsAnalysis` retain scores, centers or coordinates.
+- `IsolationForest` retains the [missing route at every split](../examples/anomaly_forest.md#can-a-missing-reading-be-an-outlier),
+  leaf counts, effective sample size and contamination offset. The v1
+  reader checks [subtree bounds and total leaf counts](../tests/isolation_state.rs)
+  before scoring. A sparse fit can score dense queries after reload.
+- `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and `FactorAnalysis` keep their
+  transforms and inverses. `IncrementalPCA`, `MiniBatchNMF` and
+  `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).
+- `EmpiricalCovariance`, `ShrunkCovariance`, `LedoitWolf` and `OAS`
+  can [resume a stream](#what-can-a-covariance-matrix-hide). `MinCovDet`,
+  `EllipticEnvelope`, `GraphicalLasso` and `GraphicalLassoCV` retain
+  fitted distances, including the precision estimated by graphical lasso.
+- `LinearDiscriminantAnalysis` and `QuadraticDiscriminantAnalysis` keep
+  class order, priors and decision scores. A linear projection can have
+  fewer axes than requested, including zero.
+- `KernelRidge` keeps the fitted kernel, training basis and response shape.
+  `IsotonicRegression` keeps the ends of each plateau and the fitted
+  policy for queries outside the training range.
+- The classifier and regressor versions of `DecisionTree`, `ExtraTree`,
+  `RandomForest` and `ExtraTrees` keep their leaf IDs, feature importances
+  and [out-of-bag votes](#when-does-zero-mean-no-votes).
+- `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
+  `LogisticRegression` keep their fitted predictions. Binary decisions
+  need one margin; multiclass decisions need one per class.
+- A pipeline or search can be saved when **every** component supports it.
+  A frozen step shared within a search stays shared within the copy.
+
+To compare two possible next batches in memory, use `copy.deepcopy(line)`
+and call `partial_fit` on each branch. The copy gets its own statistics
+without encoding a byte stream. [Measure the difference](../BENCHMARKS.md#does-copying-a-fitted-model-need-a-file-format)
+on a narrow and a wide table.
+
+A streaming Ridge keeps one square matrix. For `p` input features it
+contains `p × p` doubles, even if the last training batch had one row.
+At `p = 1,024` that's 8 MiB. When the saved sequence gives its length,
+the reader can reserve up to 8 MiB before decoding those numbers.
+Larger matrices and streams without a length can still grow as needed.
+Try the [allocation experiment](../BENCHMARKS.md#can-a-buffer-reproduce-the-increase)
+and compare [repeated loads](../BENCHMARKS.md#how-much-does-the-new-ridge-reader-save).
+
+Python keeps the parameters and labels. Rust saves the fitted values in
+a versioned binary record and checks their dimensions on load. These
+records are separate from the [native workflow file](native-workflow.md).
+See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
+for model families still missing fitted-state support.
+
+## What if the columns trade places?
+
+Take a classifier that adds **3** per mention of `goal` and subtracts
+**2** per mention of `rose`. Its training columns are `[goal, rose]`.
+The query `goal goal rose` gives `[2, 1]` and a score of **4**.
+Swap the columns but keep the trained coefficients. Now the score is
+**−1**. A width check passes both times.
+
+The gap is `(3 − (−2)) × (2 − 1) = 5`. The [Lean proof](../proofs/Baselines.lean)
+`swapped_word_gap` shows exactly when the swap would go unnoticed: the
+two counts or the two coefficients must agree. Use distinct counts when
+testing a saved vocabulary. With `DictVectorizer(sort=False)`, the saved
+permutation also restores the order in which keys first appeared.
+
+### What does a repeated word weigh?
+
+Train on `["goal goal rose", "goal"]`. Both documents contain `goal`,
+but only one contains `rose`. The second `goal` in the first document
+changes its term count, **not** its document frequency.
+
+| Setting | Weights for `goal goal rose` before row normalization |
+|---|---|
+| Default smoothed IDF | `[2, 1 + ln(3/2)]` |
+| `smooth_idf=False` | `[2, 1 + ln(2)]` |
+| `sublinear_tf=True` | `[1 + ln(2), 1 + ln(3/2)]` |
+| `use_idf=False` | `[2, 1]` |
+
+Use `norm=None` to see those numbers. With `norm="l1"` the last row
+becomes `[2/3, 1/3]`; the default `norm="l2"` divides by `√5` instead.
+Empty documents and queries containing only unknown words stay zero.
+`TfidfVectorizer` learns the vocabulary and applies these rules directly.
+`TfidfTransformer` takes a dense, CSR or CSC count matrix. Both remember
+the fitted weighting until the next successful fit. Set `sparse_output=True`
+for SciPy CSR. With IDF disabled the transformer only needs the input
+width and settings, even for [100 million columns](../tests/test_text.py).
+
+An input matrix can include a column absent from **all** training rows.
+With IDF on and smoothing off its weight is **+∞**. If a query activates it,
+unnormalized dense output, SciPy CSR and Rust `sparse_parts` can carry
+the infinity. Normalization returns an error, as does `transform_sparse`
+when the result would violate Rust's finite `CsrMatrix` contract.
+
+### What crosses the process boundary?
+
+The [worker tests](../tests/test_text_restart.py) save a text projection
+and a polynomial regression pipeline. Across independent SVD fits an axis
+can flip sign, so compare the pairwise dot products. After reload the
+coordinates themselves must match. A quadratic plan for 10 million inputs
+has **50,000,015,000,001** output columns including the bias. A query with
+two nonzeros needs only six entries: the bias, two values, their two
+squares and their product. Loading the plan never asks for `powers_`.
+
+Run `cargo xtask reference text_restart_reference` to compare held-out
+documents and wide polynomial columns with scikit-learn. Try
+`cargo test --locked --features serde --test text_state` to see which
+[malformed records](../tests/text_state.rs) are rejected.
+
+## What can a covariance matrix hide?
+
+Fit `LedoitWolf` to three readings. The first feature is `−1, −1, 2`;
+the second is always zero. Now reverse the signs and fit a second model.
+Both have mean zero, shrinkage **1/3** and covariance `diag(5/3, 1/3)`.
+Save both, then give each the same reading `[2, 0]`.
+
+| First feature before saving | Sum of cubes | New centered values | Sum of fourth powers | New shrinkage |
+|---|---:|---|---:|---:|
+| −1, −1, 2 | 6 | −1.5, −1.5, 1.5, 1.5 | 20.25 | 0 |
+| 1, 1, −2 | −6 | 0.5, 0.5, −2.5, 1.5 | 44.25 | 16/27 |
+
+The new mean is **0.5** in both runs. The squared deviations still sum
+to nine, but only the first model has four equal squared deviations.
+Ledoit–Wolf uses their variation to decide how far to move the covariance
+toward a common variance. Saving just the mean and covariance loses that
+distinction.
+
+For centered readings `x` and a mean shift `d`, the mirrored fourth sum
+exceeds the original by `8 d Σx³`. Here that's `8 × 0.5 × 6 = 24`.
+The [Lean proof](../proofs/Baselines.lean) `mirrored_fourth_gap` gives
+the identity in integer units. The [restart tests](../tests/test_kernel_state.py)
+compare both updates with fresh scikit-learn fits on all four rows.
+
+### What does a prediction need?
+
+- Fit `EmpiricalCovariance` on `[1, 10]`, `[2, 20]`, `[3, 30]`. The
+  readings lie on a line. The squared Mahalanobis distance to `[4, 40]`
+  is **6** using the pseudoinverse, but the two-dimensional Gaussian score
+  is **−∞**. Both answers survive with or without a cached precision.
+- For a kernel fit on 257 rows with 17 features, a new row normally needs
+  17 values. With `kernel="precomputed"` it needs **257**, one similarity
+  per training row in the original order. The native record needs the row
+  count and coefficients in this case. Python also keeps `X_fit_`.
+
+Run `cargo xtask reference kernel_restart_reference` to compare a resumed
+4,097-row covariance fit and three versions of weighted kernel ridge
+(dense, CSR and precomputed) on 521 held-out rows. Try
+`cargo test --locked --features serde --test kernel_state` to see which
+[inconsistent records](../tests/kernel_state.rs) are rejected before use.
+
+## When does zero mean no votes?
+
+Train eight regression trees on three rows. Give only the middle row a
+positive sampling weight. Every bootstrap draw picks that row, so every
+tree predicts its target, **0**. A tree may vote on a training row only
+when it left that row out of its draw.
+
+| Row | Target | Weight | Out-of-bag votes | Stored prediction |
+|---|---:|---:|---:|---:|
+| 0 | 4 | 0 | 8 | 0 |
+| 1 | 0 | 1 | 0 | 0 |
+| 2 | 9 | 0 | 8 | 0 |
+
+Which prediction looks perfect? Row 1 has zero error on paper, but no
+tree voted on it. Check `oob_counts_` before interpreting `oob_prediction_`.
+The [Python test](../tests/test_tree_state.py) saves both arrays, changes
+no draws and reads the vote counts back from the restored forest.
+
+### How does a leaf keep its number?
+
+`apply` returns a node's position in the tree. In a seven-node tree with
+two levels of splits, the root is **0**, its left subtree occupies **1–3**
+and its right subtree occupies **4–6**. If node 1 points to node 4, the
+index is inside the tree but outside its own subtree. The reader checks
+each subtree's range using a stack. The [Lean proof](../proofs/Baselines.lean)
+`preorder_span` shows why these ranges cover each position exactly once.
+
+A split can also separate **2, 2, missing, missing**. A cutoff at 2 would
+send an unseen 3 the wrong way. The tree uses positive infinity for the
+cutoff and a separate rule for missing values: every finite reading goes
+left and every missing reading goes right.
+
+- `cargo test --locked --features serde --test tree_state` tries a shared
+  child, a missing-only split and a path 8,192 levels deep.
+- `cargo xtask reference sensor_reference` reloads a depth-two classifier
+  and five unbagged regression trees. At two chronological cutoffs, it
+  checks the leaf IDs on later readings against scikit-learn.
+
+## Can identical dictionaries learn differently?
+
+Give two `MiniBatchNMF` models the same starting dictionary `[1, 1]`.
+Use one component, squared error and no forgetting. One model sees a
+row `[1, 1]`, the other `[2, 2]`. Both still have the dictionary `[1, 1]`.
+Save them and give each the same new row `[2, 0]`. Which moves further?
+
+| First row | First loading before saving | After `[2, 0]` | New dictionary |
+|---|---:|---:|---|
+| `[1, 1]` | 2/2 | (2 + 2)/(2 + 1) | `[4/3, 2/3]` |
+| `[2, 2]` | 5/5 | (5 + 2)/(5 + 1) | `[7/6, 5/6]` |
+
+The best weight for `[s, s]` is `s`. Starting at `1/1`, each loading
+adds `s²` to both totals. The new row has weight 1: add `[2, 0]` to the
+numerators and 1 to both denominators. The smaller totals move further.
+The [Lean proof](../proofs/Coordinate.lean) `nmf_resume_gap` compares the
+two first loadings by clearing denominators. The [restart tests](../tests/test_decomposition_state.py)
+check the fractions with all three ways to save or copy.
+
+In a longer stream, `MiniBatchNMF` also needs its original discount.
+`IncrementalPCA` needs the old feature counts and scatter to combine
+batches with different means. For `LatentDirichletAllocation`, the next
+random draw and batch number determine the starting document weights
+and how strongly the next batch changes the topics.
+
+Two checks to try:
+
+- `cargo test --locked --features serde --test decomposition_state` starts
+  with zero variance and adds a row. It also checks that a rejected topic
+  update leaves the posterior and sampler untouched.
+- `cargo xtask reference continuation_reference` reloads each of the
+  three Rust models before two updates, then compares against uninterrupted
+  scikit-learn on 1,025 held-out rows. Try [changing the settings](streams/online.md#what-survives-a-change-of-settings).
+
+### Which parts can be rebuilt?
+
+`PCA` centers incoming rows. `TruncatedSVD` does not. The record keeps
+that choice and the order of the learned axes. A sparse PCA query can
+rebuild its centering plan from those axes and the training mean.
+`cargo xtask reference pca_reference` compares both dense and sparse
+queries after a restart, including 397 held-out handwritten digits.
+
+`FastICA(whiten=False)` expects already whitened data and keeps no
+whitening map. `FactorAnalysis` rebuilds the posterior map from the
+loadings and noise variances. With zero factors the posterior has no
+columns, but each feature still has a mean and a noise variance.
+
+## Can one setting reverse the nearest neighbor?
+
+Start at the origin. Row 0 is three blocks east. Row 1 is two blocks
+east and two north. Which is closer? Which can you reach within three
+blocks if you can only travel along the grid?
+
+| Distance | Row 0 | Row 1 | Nearest ID | IDs at distance ≤ 3, nearest first |
+|---|---:|---:|---:|---|
+| Euclidean | 3 | √8 | 1 | 1, 0 |
+| Manhattan | 3 | 4 | 0 | 0 |
+
+Change the power **after fitting**. Which row will a saved copy choose?
+
+```python
+import pickle
+from sklearn_rust import NearestNeighbors
+
+x, q = [[3., 0.], [2., 2.]], [[0., 0.]]
+model = NearestNeighbors(n_neighbors=1, radius=3., p=1).fit(x)
+model.set_params(p=2)
+saved = pickle.loads(pickle.dumps(model))
+print(saved.effective_metric_, saved.kneighbors(q)[1].tolist())  # manhattan [[0]]
+print(saved.radius_neighbors_graph(q, mode="distance").data.tolist())  # [3.0]
+saved.fit(x)
+print(saved.effective_metric_, saved.kneighbors(q)[1].tolist())  # euclidean [[1]]
+```
+
+`p` configures the **next** Minkowski fit. The index keeps its fitted
+distance. Missing metric fields in older v1 records mean Euclidean.
+`metric_params={"p": 1}` takes precedence over a constructor power and
+warns when both are set. `w=None` means unweighted. Other powers,
+feature weights and additional parameters are unsupported. Explicit
+`"euclidean"` (`"l2"`) and `"manhattan"` (`"l1"`, `"cityblock"`)
+select the named distance independently of `p`.
+
+In Rust use `NearestNeighbors::new().fit_with_metric(&x, DistanceMetric::Manhattan)`
+from `sklearn_rust::neighbors`. Either distance is at least the gap
+along any single axis, so both can use the same KD-tree bound. A wide
+Manhattan query scans rows directly: the [pixel shortcuts](pixel-neighbors.md)
+use **squared Euclidean** distance.
+
+Run `cargo xtask reference neighbor_restart_reference` to compare the
+first 11 neighbors of 257 queries with scikit-learn 1.10.0 brute force.
+The [Python checks](../tests/test_neighbors.py) also compare both CSR graph
+modes. `sort_results` orders radius **distances**; connectivity rows
+keep training-column order. With exact ties, the reference can return
+different IDs depending on its search method.
+
+This choice applies to dense `NearestNeighbors`. Extending it to
+k and radius classifiers, regressors and graph transformers needs
+checks of votes, weighting and graph columns. LOF and DBSCAN also need
+density and cluster checks. Backend selection, leaf size and job counts
+are separate controls.
+
+## Which neighbor is me?
+
+Train on three readings: **1, 1, 4**. The first two readings have
+identical coordinates but different row IDs. Ask for one neighbor.
+
+| Query | Excluded row | Nearest row | Distance |
+|---|---:|---:|---:|
+| Training row 0 | 0 | 1 | 0 |
+| Training row 1 | 1 | 0 | 0 |
+| Training row 2 | 2 | 0 | 3 |
+| A new reading of 1 | none | 0 | 0 |
+
+Omitting `X` from `kneighbors()` excludes the row asking the question.
+Passing `[[1.]]` excludes nothing. Ties go to the smaller training ID.
+In a sparse distance graph, a stored zero is a real edge.
+
+The record saves the rows in order. Loading it rebuilds the search
+tree when useful. A deep copy can copy the existing tree directly.
+The [Lean proof](../proofs/Neighbors.lean) `rebuild_rank` shows why a
+different visit order preserves rank when the same distance and row ID
+pairs are considered. The [restart tests](../tests/test_neighbor_state.py)
+also return a fitted index from a separate worker.
+
+How much memory does one more row need? With 64 features per row,
+16,384 rows fill 8 MiB. Adding 512 bytes can force a full buffer to
+grow. The [reload experiment](../BENCHMARKS.md#what-does-one-extra-training-row-cost)
+shows why starting with **less** space can help when the next allocation
+doubles the capacity.
+
+Run `cargo test --locked --features serde --test neighbor_state` to
+try duplicate rows and malformed records.
+`cargo xtask reference neighbor_restart_reference` compares restored 3- and 33-feature searches
+with scikit-learn's brute-force results.
+
+## What does an empty indicator block mean?
+
+Two shops both show one column for **coffee** and one for **tea**.
+The first also sells **cocoa** but drops its first category to save a
+column. The second has never sold cocoa. Both ignore unknown drinks.
+
+| Drink | Both shops encode | First shop decodes | Second shop decodes |
+|---|---|---|---|
+| coffee | `[1, 0]` | coffee | coffee |
+| tea | `[0, 1]` | tea | tea |
+| water | `[0, 0]` | cocoa | `None` |
+
+Water has no column. Once the first shop has dropped cocoa, there's
+no way to tell those two drinks apart from their indicators. Saving
+just the visible column names would lose the rule for decoding zeros.
+The model saves the full vocabulary and drop policy. On reload, it
+rebuilds each block's position. Try the [Rust example](../tests/encoding.rs)
+with `cargo test --locked --features serde --test encoding identical_one_hot`.
+The [Lean proof](../proofs/Baselines.lean) `one_hot_zero_gap` works
+for any list of retained labels.
+
+An ordinal column also needs its own vocabulary. If a training NaN
+occurred only in the first column, a pair of NaNs in a new row can
+encode as `[-2, -1]`: one learned missing value and one unknown.
+`cargo xtask reference ordinal_reference` checks the restored codes
+and sparse one-hot columns against scikit-learn on 4,097 held-out rows.
+
+## What does a scale of one mean?
+
+Try `MinMaxScaler` on two columns. Both start at zero. One is constant;
+the other already spans a full unit. Both initially transform `0.25`
+to `0.25`, because the scaler uses a divisor of one for a constant column.
+
+| Training values | Saved maximum | After adding 0.5 | New transform of 0.25 |
+|---|---:|---:|---:|
+| 0, 0 | 0 | 0.5 | 0.5 |
+| 0, 1 | 1 | 1 | 0.25 |
+
+The scaler saves the observed extrema and rebuilds the multiplier on
+load. On these nonnegative values `MaxAbsScaler` gives the same answers.
+Run `cargo test --locked --features serde --test numeric_state` for
+the [worked example](../tests/numeric_state.rs). The [Lean proof](../proofs/Streaming.lean)
+`extrema_resume_gap` compares the divisors in exact arithmetic. Multiply
+the example by four to get `q=1`, `a=2` and `u=4`.
+
+### Does an absent pixel change the scale?
+
+For `MaxAbsScaler`, an absent CSR entry is an observed zero. Try two
+features. The first has no stored entries. The second has one value, −1.
+Both divisors start at 1, but only one column has actually seen a unit
+value. Which column changes when a reading of 0.5 arrives after reload?
+
+```python
+import pickle
+from scipy.sparse import csr_matrix
+from sklearn_rust import MaxAbsScaler
+
+saved = MaxAbsScaler().fit(csr_matrix([[0., -1.], [0., 0.]]))
+query = csr_matrix([[.25, .25]])
+resumed = pickle.loads(pickle.dumps(saved))
+resumed.partial_fit([[.5, .5]])
+print(saved.transform(query).data)    # [0.25 0.25]
+print(resumed.transform(query).data)  # [0.5  0.25]
+```
+
+Only the first maximum rises. You can mix dense and sparse batches.
+Python combines repeated coordinates before taking absolute values, so
+`5` and `-7` at the same position contribute `2`, not `7`. Sparse
+transforms return CSR, retaining stored zeros and empty rows.
+
+In Rust, pass `&CsrMatrix` to `fit` or `partial_fit`, then call
+`transform_sparse` or `inverse_transform_sparse`. For stored NaNs use
+`CsrMatrix::with_missing` with `fit_sparse` or `partial_fit_sparse`.
+The fitted state needs one maximum per column. Neither operation builds
+a dense rows-by-columns matrix.
+
+### Can one missing batch change the next answer?
+
+Compare columns `[NaN, NaN]` and `[0, NaN]`. A stored NaN means
+**missing**. In the second column, zero is an observation even when
+its CSR entry is absent. What scales will you get after seeing `[4, 4]`?
+
+```python
+import pickle
+import numpy as np
+from scipy.sparse import csr_matrix
+from sklearn_rust import MaxAbsScaler
+
+first = csr_matrix([[np.nan, 0.], [np.nan, np.nan]])
+fit = MaxAbsScaler().fit(first)
+print(fit.scale_)                            # [nan  1.]
+resumed = pickle.loads(pickle.dumps(fit))
+print(resumed.partial_fit([[4., 4.]]).scale_)  # [nan  4.]
+all_rows = np.vstack([first.toarray(), [4., 4.]])
+print(MaxAbsScaler().fit(all_rows).scale_)   # [4. 4.]
+```
+
+`MaxAbsScaler` and `MinMaxScaler` skip missing readings **within** each
+batch. When an entire column is missing, the batch statistic is undefined.
+Combining extrema **between** batches propagates that NaN, in either order,
+as in scikit-learn 1.10.0. A fresh fit on the combined rows can therefore
+give a different answer. `RobustScaler` takes the median and quartiles of
+observed readings in a single fit. All three reject infinities, leave
+missing inputs missing and preserve undefined statistics across reload.
+JSON represents them as `null`. A one-sided missing min/max or center/scale
+pair is invalid. Rust returns undefined statistics without NumPy's
+all-missing-slice warnings.
+
+An undefined divisor also exposes a difference **at transform time**.
+Dense zero divided by NaN is NaN. Sparse scaling touches only stored
+values: an explicit zero becomes NaN, but an absent entry stays zero.
+Use missing-aware CSR in Rust for a transform that might produce NaNs;
+the finite-only type returns an error in that case. [Run the pinned
+comparison](../tests/test_sparse_scaling.py) with
+`python -m pytest -q tests/test_sparse_scaling.py`.
+
+### Which columns survive a restart?
+
+Suppose the first of three sensors never reported a value while training.
+`SimpleImputer` normally drops it. A later reading from that sensor
+cannot change the fitted width. With `keep_empty_features=True`, a
+missing reading gets a zero instead. In a JSON checkpoint, `null` means
+“drop this column” and `0` means “keep it with a zero fill.”
+
+The choice of imputer also affects what travels with the model:
+
+- `SimpleImputer` needs one statistic per input column. `VarianceThreshold`
+  saves its training statistics and cutoff, keeping only values **strictly**
+  above that cutoff.
+- `KNNImputer` needs the training rows, in order, to choose donors for
+  each missing value. The file grows with the number of training rows.
+- `IterativeImputer` saves the initial fills, bounds and fitted linear
+  predictors in replay order. The predictors use the **retained** column
+  numbers. The appended missing indicators use the **original** numbers.
+  They can still flag the first sensor even when its values were dropped.
+
+## Does an unused category matter?
+
+Train two `CategoricalNB` models on the same four rows. In the first
+batch, reserve **4** codes for one model and **8** for the other. In
+the second, set both minima to 4. Use `alpha=0.5` for that update.
+
+| Batch | Codes | Classes |
+|---|---|---|
+| First | 0, 2 | 0, 1 |
+| Second | 1, 0 | 1, 1 |
+
+Both models now report `n_categories_ = [4]` for the latest batch.
+They have identical counts and neither saw code 3. Should the models
+give it the same probability of class 0?
+
+No. With `m` reserved codes and `n` rows of a class, the smoothed
+likelihood of that unseen code is `0.5 / (n + 0.5 × m)`. Weighting by
+the class frequencies 1/4 and 3/4 and normalizing gives
+`P(class 0 | code 3) = (m + 6) / (4m + 12)`. The first model gives
+**5/14**, the second **7/22**. A restart needs the cumulative width
+even for queries that fit inside the latest batch's range.
+
+The [Rust checks](../tests/discrete_state.rs) reload both models and
+also save codes 0 and 1,000,000,000 without storing the gaps. Run
+`cargo test --locked --features serde --test discrete_state`.
+The [Lean proof](../proofs/NaiveBayes.lean) `reserved_category_gap`
+compares the two probabilities for any pair of ordered widths.
+
+## Why save the intermediate centers?
+
+Fit `BisectingKMeans` to `0, 0, 4, 4, 20, 20`. Suppose the first
+split gives centers **2** and **20**. The left group splits again,
+leaving three centers: **0**, **4** and **20**.
+
+Now try **11.5**. Which center gets it?
+
+- `predict` starts at the original split. The midpoint of 2 and 20 is
+  11, so the point goes to the group at 20.
+- `transform` gives distances to all three final centers. The nearest
+  is 4, at distance 7.5. The group at 20 is 8.5 away.
+
+Saving only the three final centers would silently change predictions
+between 11 and 12. The [Lean proof](../proofs/Streaming.lean)
+`bisect_route_gap` covers the open interval between the two midpoints.
+Double the coordinates to use integers: `left=4`, `leaf=8`, `right=40`,
+`q=23`. The [native checks](../tests/online_state.rs) also try a cycle,
+two parents sharing a child and a leaf that disagrees with its center.
+Run them with `cargo test --locked --features serde --test online_state`.

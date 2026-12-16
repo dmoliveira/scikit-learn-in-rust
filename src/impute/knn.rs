@@ -6,6 +6,9 @@ use crate::{
 };
 use rayon::prelude::*;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 /// Fill each missing feature from the nearest training rows that observed it.
 /// Distances use only coordinates present in both original rows. Ties prefer
 /// the earlier training row; no overlap falls back to the training mean.
@@ -28,6 +31,7 @@ impl Default for KNNImputer {
     }
 }
 
+#[derive(Clone)]
 pub struct NeighborImputation {
     config: KNNImputer,
     train: Matrix,

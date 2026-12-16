@@ -2,7 +2,7 @@
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
 use data::Data;
-use model::{Checkpoint, Model};
+use model::{Checkpoint, CheckpointFile, Model};
 use serde_json::json;
 use sklearn_rust::metrics::native::{RegressionMetric, RegressionStats};
 use std::{io, path::PathBuf};
@@ -39,7 +39,8 @@ enum Action {
     Fit {
         algorithm: Algorithm,
         input: PathBuf,
-        checkpoint: PathBuf,
+        #[command(flatten)]
+        checkpoint: CheckpointFile,
         /// Target column for ridge and Gaussian NB. Omit for clustering.
         #[arg(long)]
         target: Option<String>,
@@ -54,23 +55,32 @@ enum Action {
         seed: Option<u32>,
     },
     /// Train on more rows, atomically replacing the checkpoint on success.
-    Update { checkpoint: PathBuf, input: PathBuf },
+    Update {
+        #[command(flatten)]
+        checkpoint: CheckpointFile,
+        input: PathBuf,
+    },
     /// Write predictions to stdout as CSV, in input order.
     Predict {
-        checkpoint: PathBuf,
+        #[command(flatten)]
+        checkpoint: CheckpointFile,
         input: PathBuf,
         /// Write one probability column per class (Gaussian NB only).
         #[arg(long)]
         proba: bool,
     },
     /// Evaluate CSV rows and write metrics as JSON. Clustering needs no labels.
-    Score { checkpoint: PathBuf, input: PathBuf },
+    Score {
+        #[command(flatten)]
+        checkpoint: CheckpointFile,
+        input: PathBuf,
+    },
     /// Forecast a series in CSV order, scoring each answer before learning it.
     Forecast(forecast::Settings),
     /// Predict the probability that the next numeric reading will change.
     Changes(forecast::ChangeSettings),
     /// Show fitted feature order, target, row count and model settings.
-    Inspect { checkpoint: PathBuf },
+    Inspect(CheckpointFile),
 }
 
 fn evaluate(ckpt: Checkpoint, mut data: Data, score: bool, proba: bool) -> Result<()> {
@@ -202,11 +212,11 @@ fn main() -> Result<()> {
                 "--alpha is only valid for ridge"
             );
             let mut data = Data::open(&input, target.as_deref(), None, true, size)?;
-            Checkpoint::fit(&mut data, target, algorithm, alpha, clusters, seed)?
-                .save(&checkpoint, false)
+            let model = Checkpoint::fit(&mut data, target, algorithm, alpha, clusters, seed)?;
+            checkpoint.save(&model, false)
         }
         Action::Update { checkpoint, input } => {
-            let mut model = Checkpoint::load(&checkpoint)?;
+            let mut model = checkpoint.load()?;
             let mut data = Data::open(
                 &input,
                 model.target.as_deref(),
@@ -215,7 +225,7 @@ fn main() -> Result<()> {
                 size,
             )?;
             model.update(&mut data)?;
-            model.save(&checkpoint, true)
+            checkpoint.save(&model, true)
         }
         Action::Predict {
             checkpoint,
@@ -225,15 +235,15 @@ fn main() -> Result<()> {
         Action::Score { checkpoint, input } => run(checkpoint, input, size, true, false),
         Action::Forecast(settings) => forecast::run(settings),
         Action::Changes(settings) => forecast::changes(settings),
-        Action::Inspect { checkpoint } => {
-            println!("{}", Checkpoint::load(&checkpoint)?.summary());
+        Action::Inspect(checkpoint) => {
+            println!("{}", checkpoint.load()?.summary());
             Ok(())
         }
     }
 }
 
-fn run(path: PathBuf, input: PathBuf, size: usize, score: bool, proba: bool) -> Result<()> {
-    let ckpt = Checkpoint::load(&path)?;
+fn run(file: CheckpointFile, input: PathBuf, size: usize, score: bool, proba: bool) -> Result<()> {
+    let ckpt = file.load()?;
     let data = Data::open(
         &input,
         ckpt.target.as_deref(),

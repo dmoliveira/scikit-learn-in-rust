@@ -18,6 +18,8 @@ pub use coordinate::{
 };
 mod bayesian;
 pub use bayesian::{ARDRegression, BayesianFit, BayesianOptions, BayesianRidge};
+#[cfg(feature = "serde")]
+mod checkpoint;
 mod glm;
 pub use glm::{GammaRegressor, GlmFit, GlmOptions, Link, PoissonRegressor, TweedieRegressor};
 mod logistic;
@@ -310,6 +312,7 @@ impl<'de> serde::Deserialize<'de> for RidgeStats {
             count: usize,
             mx: Vector,
             my: f64,
+            #[serde(deserialize_with = "crate::matrix_state::read")]
             gram: Matrix,
             rhs: Vector,
         }

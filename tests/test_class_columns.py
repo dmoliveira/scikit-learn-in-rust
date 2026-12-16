@@ -66,13 +66,21 @@ def test_stacking_matches_label_lookup_in_every_column_order(labels, unsigned):
             weights = [x[i, j] if label in y[train] else 0. for j, label in enumerate(labels)]
             expected[i] = np.asarray(weights) / sum(weights)
     for order in itertools.permutations(range(4)):
-        base = _Columns(labels, order, unsigned)
+        # Ordinary stacking trains members on the sorted label codes.
+        base = _Columns(list(range(4)), order, unsigned)
         with pytest.warns(RuntimeWarning, match="missing classes"):
             model = rust.StackingClassifier([("base", base)], _Recorder(), cv=splits).fit(x, y)
         assert_array_equal(model.final_estimator_.inputs_, expected)
         assert_array_equal(model.transform(x), x / x.sum(axis=1, keepdims=True))
         assert_array_equal(model.predict_proba(x[:1]), [[.1, .2, .3, .4]])
         assert_array_equal(model.predict(x), model.classes_[model.predict_proba(x).argmax(axis=1)])
+        # Prefit members instead report original labels, including adjacent
+        # large integers. A later parameter change must not alter that schema.
+        fitted = _Columns(labels, order, unsigned).fit(x, y)
+        prefit = rust.StackingClassifier([("base", fitted)], _Recorder(), cv="prefit").fit(x, y)
+        prefit.set_params(cv=2)
+        assert_array_equal(prefit.final_estimator_.inputs_, model.transform(x))
+        assert_array_equal(prefit.transform(x), model.transform(x))
 
 
 def test_single_class_binary_links_put_all_mass_on_the_only_training_label():
@@ -84,9 +92,9 @@ def test_single_class_binary_links_put_all_mass_on_the_only_training_label():
              ("knn", rust.KNeighborsClassifier(1))]
     with pytest.warns(RuntimeWarning, match="missing classes"):
         model = rust.StackingClassifier(bases, _Recorder(), cv=[(even, ~even), (~even, even)]).fit(x, y)
-    votes = np.column_stack((~even, even))
-    assert_array_equal(model.final_estimator_.inputs_, np.tile(votes, (1, len(bases))))
-    assert_array_equal(model.transform(x), np.hstack([m.predict_proba(x) for m in model.estimators_]))
+    # Keep just the second probability, after assigning the singleton mass.
+    assert_array_equal(model.final_estimator_.inputs_, np.tile(even[:, None], (1, len(bases))))
+    assert_array_equal(model.transform(x), np.hstack([m.predict_proba(x)[:, 1:] for m in model.estimators_]))
 
 
 @pytest.mark.parametrize("flat", [False, True])
@@ -154,13 +162,13 @@ class _Invalid(BaseEstimator):
 
 
 @pytest.mark.parametrize("labels,shape", [
-    ([10, 19, 30], (3, 3)), ([10, 20, 31], (3, 3)), ([10, 10, 30], (3, 3)),
-    ([10, 30], (3, 2)), ([10, 20, 30], (1, 3)), ([10, 20, 30], (3, 1)),
-    ([], (3, 1)), ([[10, 20, 30]], (3, 3)),
+    ([0, .9, 2], (3, 3)), ([0, 1, 3], (3, 3)), ([0, 0, 2], (3, 3)),
+    ([0, 2], (3, 2)), ([0, 1, 2], (1, 3)), ([0, 1, 2], (3, 1)),
+    ([], (3, 1)), ([[0, 1, 2]], (3, 3)),
 ])
 def test_invalid_response_does_not_broadcast_or_publish_partial_refits(labels, shape):
     x = np.arange(6.)[:, None]
-    y = np.array([10, 20, 30] * 2)
+    y = np.array([0, 1, 2] * 2)
     good = rust.KNeighborsClassifier(1)
     bad = _Invalid(labels, shape)
     stack = rust.StackingClassifier([("good", good), ("again", good)], _Recorder(), cv=2).fit(x, y)
@@ -176,7 +184,8 @@ def test_rounded_float_labels_do_not_match_adjacent_integer_classes():
     x = np.arange(6.)[:, None]
     y = np.array([2**53, 2**53 + 1] * 3)
     bad = _Invalid(y[:2].astype(float), (3, 2))
-    for model in [rust.StackingClassifier([("bad", bad)], _Recorder(), cv=2),
+    prefit = _Invalid(bad.labels, (6, 2)).fit(x, y)
+    for model in [rust.StackingClassifier([("bad", prefit)], _Recorder(), cv="prefit"),
                   rust.CalibratedClassifierCV(bad, cv=2)]:
         with pytest.raises(ValueError, match="distinct"):
             model.fit(x, y)
@@ -189,7 +198,7 @@ def test_a_shorter_vocabulary_must_match_the_actual_training_classes():
     # Both reported labels exist globally. Only the local check can catch it.
     splits = [([0, 1, 4, 5], [2, 3]), ([2, 3], [0, 1, 4, 5])]
     with pytest.raises(ValueError, match="vocabulary"):
-        rust.StackingClassifier([("bad", _Invalid([10, 20], (2, 2)))], _Recorder(),
+        rust.StackingClassifier([("bad", _Invalid([0, 1], (2, 2)))], _Recorder(),
                                 cv=splits).fit(x, y)
 
 
@@ -245,6 +254,15 @@ class _Margin(BaseEstimator):
 class _Probability(_Margin):
     def predict_proba(self, X):
         return (1. - X[:, :1]) if self.reverse else X[:, :1]
+
+
+def test_binary_margins_keep_their_orientation_in_members_and_final_estimator():
+    x = np.arange(1, 9)[:, None] / 8.
+    y = np.repeat(["cold", "hot"], 4)
+    for member, final in itertools.product([False, True], repeat=2):
+        stack = rust.StackingClassifier([("margin", _Margin(member))], _Margin(final), cv=2).fit(x, y)
+        assert_array_equal(stack.transform(x), x - .5)
+        assert_array_equal(stack.decision_function(x), x[:, 0] - 1.)
 
 
 @pytest.mark.parametrize("base", [_Margin, _Probability])

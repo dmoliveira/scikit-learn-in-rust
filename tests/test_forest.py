@@ -12,6 +12,77 @@ import sklearn_rust as rust
 
 
 @pytest.mark.parametrize("name", ["RandomForestClassifier", "ExtraTreesClassifier"])
+def test_balanced_forest_changes_the_winner_in_a_single_leaf(name):
+    x = np.ones((4, 1))
+    y = [0, 0, 1, 1]
+    opts = dict(n_estimators=3, random_state=12, bootstrap=False)
+    model = getattr(rust, name)(**opts)
+    reference = getattr(ensemble, name)(**opts)
+    for weights in ([1., 1., 9., 9.], None, 2.):
+        for mode in (None, "balanced", "balanced_subsample"):
+            for estimator in (model, reference):
+                estimator.set_params(class_weight=mode).fit(x, y, sample_weight=weights)
+            assert_allclose(model.predict_proba(x), reference.predict_proba(x))
+            assert_array_equal(model.predict(x), reference.predict(x))
+
+
+@pytest.mark.parametrize("name", ["RandomForestClassifier", "ExtraTreesClassifier"])
+@pytest.mark.parametrize("weight", ["balanced", "balanced_subsample"])
+def test_unbagged_class_balance_uses_sample_weight_mass(name, weight):
+    x = np.ones((6, 1))
+    y = ["a", "b", "a", "b", "b", "c"]
+    weights = [2., 20., 3., 4., 7., .5]
+    opts = dict(n_estimators=3, random_state=12, class_weight=weight, bootstrap=False)
+    model = getattr(rust, name)(**opts).fit(x, y, sample_weight=weights)
+    reference = getattr(ensemble, name)(**opts).fit(x, y, sample_weight=weights)
+    assert_allclose(model.predict_proba(x), reference.predict_proba(x))
+    assert_array_equal(model.predict(x), reference.predict(x))
+    with pytest.raises(ValueError, match="class_weight"):
+        model.fit(x, y, sample_weight=weights[:-1] + [0.])
+    assert_allclose(model.predict_proba(x), reference.predict_proba(x))
+    assert_array_equal(model.predict(x), reference.predict(x))
+
+
+@pytest.mark.parametrize("name", ["RandomForestClassifier", "ExtraTreesClassifier"])
+def test_balanced_subsample_includes_only_classes_in_each_draw(name):
+    x = np.ones((120, 1))
+    y = np.tile(["rare", "common", "absent"], 40)
+    weights = np.tile([1., 3., 0.], 40)
+    opts = dict(bootstrap=True, class_weight="balanced_subsample", n_estimators=11, random_state=10)
+    model = getattr(rust, name)(**opts).fit(x, y, sample_weight=weights)
+    ref = getattr(ensemble, name)(**opts).fit(x, y, sample_weight=weights)
+    assert_allclose(model.predict_proba(x), ref.predict_proba(x))
+    assert_allclose(model.predict_proba(x[:1]), [[0., .5, .5]])
+    with pytest.raises(ValueError, match="class_weight"):
+        model.set_params(class_weight="unrecognized").fit(x, y)
+    with pytest.raises(ValueError, match="class_weight"):
+        rust.DecisionTreeClassifier(class_weight="balanced_subsample").fit(x, y)
+
+
+@pytest.mark.parametrize("mode", ["balanced", "balanced_subsample"])
+def test_balanced_forest_reload_keeps_the_draws_after_a_failed_refit(restore, mode):
+    rng = np.random.default_rng(322)
+    x = rng.normal(size=(101, 3))
+    y = np.where(x[:, 0] > 1., "rare", "common")
+    weights = np.where(y == "rare", 3., 1.)
+    # Every rare row is quite likely to be drawn. Limit the sample size
+    # so each row is also left out of multiple trees.
+    model = rust.RandomForestClassifier(48, class_weight=mode, random_state=7,
+                                        max_samples=25, oob_score=True)
+    model.fit(x, y, sample_weight=weights)
+    saved = restore(model)
+    with pytest.raises(ValueError):
+        saved.fit(x, y, sample_weight=np.zeros(len(x)))
+    query = rng.normal(size=(37, 3))
+    assert_array_equal(saved.apply(query), model.apply(query))
+    assert_array_equal(saved.predict_proba(query), model.predict_proba(query))
+    score, counts, votes = saved._model.oob()
+    assert_array_equal(counts, model.oob_counts_)
+    assert_array_equal(votes, model.oob_decision_function_)
+    assert score == model.oob_score_
+
+
+@pytest.mark.parametrize("name", ["RandomForestClassifier", "ExtraTreesClassifier"])
 def test_forests_on_digits(name):
     x, y = load_digits(return_X_y=True)
     train, test, labels, truth = train_test_split(

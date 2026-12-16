@@ -1,4 +1,4 @@
-use super::{Linear, X, Y, features::Input, invalid};
+use super::{Linear, X, Y, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::{
@@ -9,7 +9,8 @@ use sklearn_rust::{
     },
 };
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Responses(MultiLinearModel);
 
 type Parameters<'py> = (Bound<'py, PyArray2<f64>>, Bound<'py, PyArray1<f64>>);
@@ -17,6 +18,14 @@ type Mask<'py> = Bound<'py, PyArray1<bool>>;
 
 #[pymethods]
 impl Responses {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     fn parameters<'py>(&self, py: Python<'py>) -> Parameters<'py> {
         (self.0.coef.to_pyarray(py), self.0.intercept.to_pyarray(py))
     }

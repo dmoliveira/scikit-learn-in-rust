@@ -491,7 +491,11 @@ class MultiTaskLasso(MultiTaskElasticNet):
 
 
 class ElasticNetCV(_Coordinate):
-    """Select penalties by mean validation MSE on K-fold or supplied splits."""
+    """Select penalties by mean validation MSE on K-fold or supplied splits.
+
+    n_jobs limits concurrent fold workspaces (None: two, 1: serial, -1: all).
+    https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
+    """
     _sparse_input = True
     _params = ("l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv",
                "positive", "n_jobs")
@@ -526,7 +530,11 @@ class ElasticNetCV(_Coordinate):
 
 
 class LassoCV(ElasticNetCV):
-    """L1-only regression with a warm-started penalty path per fold."""
+    """L1-only regression with a warm-started penalty path per fold.
+
+    n_jobs limits concurrent fold workspaces (None: two, 1: serial, -1: all).
+    https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
+    """
     _sparse_input = True
     _params = ("eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "positive", "n_jobs")
 
@@ -537,7 +545,11 @@ class LassoCV(ElasticNetCV):
 
 
 class MultiTaskElasticNetCV(ElasticNetCV):
-    """Choose the group penalty and L2 mixture for a target matrix."""
+    """Choose the group penalty and L2 mixture for a target matrix.
+
+    n_jobs limits concurrent fold workspaces (None: two, 1: serial, -1: all).
+    https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
+    """
     _sparse_input = True
     _params = ("l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "n_jobs")
     _joint = True
@@ -549,7 +561,11 @@ class MultiTaskElasticNetCV(ElasticNetCV):
 
 
 class MultiTaskLassoCV(MultiTaskElasticNetCV):
-    """Choose the shared feature penalty by cross-validation."""
+    """Choose the shared feature penalty by cross-validation.
+
+    n_jobs limits concurrent fold workspaces (None: two, 1: serial, -1: all).
+    https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
+    """
     _sparse_input = True
     _params = ("eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "n_jobs")
 
@@ -814,6 +830,7 @@ class LogisticRegressionCV(LogisticRegression):
     None keeps the existing limit of two, -1 permits all folds, and positive
     integers set a limit. parallel_folds is retained as an explicit override;
     specifying it together with a non-None n_jobs raises ValueError.
+    https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
     """
     _params = ("alphas", "l1_ratios", "fit_intercept", "cv", "scoring", "max_iter",
                "tol", "class_weight", "refit", "store_paths", "parallel_folds", "n_jobs")

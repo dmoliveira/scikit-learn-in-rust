@@ -152,12 +152,14 @@ impl State {
 
     // Call after validating the options, including the one-based average start.
     #[cfg(feature = "serde")]
-    pub(super) fn valid_snapshot(&self, cfg: SgdOptions, width: usize) -> bool {
+    pub(super) fn valid_snapshot(&self, cfg: SgdOptions, width: usize, initial_bias: f64) -> bool {
         let valid = |m: &LinearModel| {
             m.coef.len() == width
                 && m.coef.iter().all(|v| v.is_finite())
                 && m.intercept.is_finite()
-                && (cfg.fit_intercept || self.frozen_intercept.is_some() || m.intercept == 0.)
+                && (cfg.fit_intercept
+                    || self.frozen_intercept.is_some()
+                    || m.intercept == initial_bias)
         };
         if let Some(bias) = self.frozen_intercept
             && (cfg.fit_intercept
@@ -207,7 +209,7 @@ impl<'de> serde::Deserialize<'de> for super::SgdRegressorFit {
         let Snapshot { config, state } = Snapshot::deserialize(d)?;
         let cfg = config.options;
         cfg.validate(config.loss, false).map_err(D::Error::custom)?;
-        if !state.valid_snapshot(cfg, state.last.coef.len()) {
+        if !state.valid_snapshot(cfg, state.last.coef.len(), 0.) {
             return Err(D::Error::custom("invalid fitted SGD regression state"));
         }
         // Recheck the coefficient bound before the first in-place update.
@@ -517,7 +519,8 @@ impl Solver {
             }
         });
         let raw = initial.map_or_else(|| Vector::zeros(p), |(coef, _)| coef.clone());
-        let mut bias = initial.map_or(f64::from(self.one_class), |(_, intercept)| intercept);
+        let initial_bias = f64::from(self.one_class);
+        let mut bias = initial.map_or(initial_bias, |(_, intercept)| intercept);
         let mut count = match cfg.average {
             None => 0,
             Some(_) if matches!(cfg.learning_rate, SgdRate::Pa1(_)) => {
@@ -669,7 +672,8 @@ impl Solver {
             #[cfg(feature = "serde")]
             frozen_intercept: (!cfg.fit_intercept
                 && previous.is_some()
-                && (bias != 0. || mean.as_ref().is_some_and(|m| m.intercept != 0.)))
+                && (bias != initial_bias
+                    || mean.as_ref().is_some_and(|m| m.intercept != initial_bias)))
             .then_some(bias),
             mean,
             saved,

@@ -1,6 +1,7 @@
 use ndarray::s;
 use sklearn_rust::{
     Axis, Matrix, Result, array,
+    csr::Features,
     linear_model::{SGDClassifier, SgdLoss, SgdOptions, SgdPenalty, SgdRate},
 };
 
@@ -119,6 +120,34 @@ fn multiclass_labels_use_raw_margins_even_when_probabilities_tie() -> Result<()>
         assert_eq!(out, [1. / 3.; 3]);
         assert_eq!(out, p.as_slice().unwrap());
         assert_eq!(p, fit.predict_proba(&x)?.row(0));
+    }
+    Ok(())
+}
+
+#[test]
+fn compressed_batches_match_borrowed_rows_at_zero_and_tied_margins() -> Result<()> {
+    // Integer inputs and unit slopes keep the dot products exact across
+    // layouts. The first row has no stored entries.
+    let x = array![[0., 0., 0.], [1., 0., 1.], [0., -2., 0.], [0., 1., 1.]];
+    let sparse = Features::from(&x).to_csr()?;
+    for loss in [SgdLoss::LogLoss, SgdLoss::ModifiedHuber] {
+        for labels in [array![73, 5, 73], array![73, 5, 19]] {
+            let fit = unit_slopes(loss).fit(&Matrix::eye(3), &labels)?;
+            let margins = fit.decision_function(&sparse)?;
+            let predictions = fit.predict(&sparse)?;
+            let probabilities = fit.predict_proba(&sparse)?;
+            assert_eq!(margins, fit.decision_function(&x)?);
+            assert_eq!(predictions, fit.predict(&x)?);
+            assert_eq!(probabilities, fit.predict_proba(&x)?);
+            assert_eq!(predictions[0], 5);
+            let mut out = vec![f64::NAN; fit.classes().len()];
+            for (i, row) in x.rows().into_iter().enumerate() {
+                assert_eq!(margins.row(i), fit.decision_function_one(row)?);
+                assert_eq!(predictions[i], fit.predict_one(row)?);
+                fit.predict_proba_one_into(row, &mut out)?;
+                assert_eq!(probabilities.row(i).as_slice().unwrap(), out);
+            }
+        }
     }
     Ok(())
 }

@@ -9,6 +9,7 @@ use crate::{
 pub use ferrolearn_linear::isotonic as backend;
 
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum OutOfBounds {
     Nan,
     Clip,
@@ -35,11 +36,49 @@ impl Default for IsotonicRegression {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct IsotonicModel {
     x: Vector,
     y: Vector,
     pub increasing: bool,
     bounds: OutOfBounds,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for IsotonicModel {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "IsotonicModel", deny_unknown_fields)]
+        struct State {
+            x: Vector,
+            y: Vector,
+            increasing: bool,
+            bounds: OutOfBounds,
+        }
+        let State {
+            x,
+            y,
+            increasing,
+            bounds,
+        } = State::deserialize(d)?;
+        if x.is_empty()
+            || x.len() != y.len()
+            || x.iter().chain(&y).any(|v| !v.is_finite())
+            || !x.iter().is_sorted_by(|a, b| a < b)
+            || !y
+                .iter()
+                .is_sorted_by(|a, b| if increasing { a <= b } else { a >= b })
+        {
+            return Err(serde::de::Error::custom("invalid isotonic thresholds"));
+        }
+        Ok(Self {
+            x,
+            y,
+            increasing,
+            bounds,
+        })
+    }
 }
 
 fn order(x: &Vector) -> Vec<usize> {

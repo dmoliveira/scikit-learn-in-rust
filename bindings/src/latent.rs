@@ -1,4 +1,4 @@
-use super::{X, Y, features::Input, invalid};
+use super::{X, Y, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::decomposition::{
@@ -6,12 +6,14 @@ use sklearn_rust::decomposition::{
     IcaSolver, IcaWhiten, IndependentSources,
 };
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Independent(IndependentSources),
     Gaussian(FactorModel),
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Latent(Model);
 
 type Settings = (Option<usize>, usize, f64, u32);
@@ -28,6 +30,14 @@ impl Latent {
 
 #[pymethods]
 impl Latent {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn ica(
         py: Python<'_>,

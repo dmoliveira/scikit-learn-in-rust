@@ -19,6 +19,26 @@ theorem dictionary_known_entries {Key Value : Type} (row : List (Key × Value))
     | none => simp [h, ih]
     | some j => simp [h, trained e.1 j h, ih]
 
+-- Two equal-width vocabularies can swap the columns of a fitted linear
+-- predictor. The score changes exactly when both counts and weights differ.
+theorem swapped_word_gap (x y a b : Int) :
+    (a*x + b*y) - (a*y + b*x) = (a-b)*(x-y) ∧
+    (a*x + b*y = a*y + b*x ↔ a = b ∨ x = y) := by
+  have gap : (a*x + b*y) - (a*y + b*x) = (a-b)*(x-y) := by grind
+  refine ⟨gap, ?_⟩
+  have zero := Int.mul_eq_zero (a := a-b) (b := x-y)
+  omega
+
+-- Select names and readings using the same fitted positions. Even if two
+-- labels coincide, zipping the outputs recovers the original column pairs.
+theorem selected_column_pairs {Label Value : Type} (positions : List Nat)
+    (name : Nat → Label) (reading : Nat → Value) :
+    (positions.map name).zip (positions.map reading) =
+      positions.map (fun j => (name j, reading j)) := by
+  induction positions with
+  | nil => rfl
+  | cons j rest ih => simp [ih]
+
 -- The one-based nearest rank for a nonempty P95 sample covers at least
 -- 19/20 of the data, and a rank one smaller would miss that threshold.
 theorem p95_rank (n : Nat) (positive : n > 0) :
@@ -48,6 +68,30 @@ theorem target_line_units (rows : List (Int × Int)) (m s w b alpha : Int) :
   | cons r rs ih =>
     simp only [lineCost, List.map_cons, List.sum_cons] at *
     grind
+
+-- The two binary probability columns are (unit-p, p) in integer units.
+-- With a free intercept the slope is b-a. Twice the sum of squared
+-- coefficients exceeds the squared slope by exactly (a+b)^2.
+theorem binary_stack_penalty (a b c p unit : Int) :
+    c*unit + a*(unit-p) + b*p = (c+a)*unit + (b-a)*p ∧
+    2*(a*a + b*b) = (b-a)*(b-a) + (a+b)*(a+b) := by
+  constructor <;> grind
+
+-- Mirroring centered readings preserves their second and fourth moments.
+-- Move the mean by d. The new fourth sums differ by a third-moment term;
+-- the newly added rows contribute the same amount on both sides.
+theorem mirrored_fourth_gap (xs : List Int) (d : Int) (centered : xs.sum = 0) :
+    (xs.map (fun x => (-x - d)^4)).sum - (xs.map (fun x => (x - d)^4)).sum =
+      8*d*(xs.map (fun x => x^3)).sum := by
+  have translate (ys : List Int) :
+      (ys.map (fun x => (-x - d)^4)).sum - (ys.map (fun x => (x - d)^4)).sum =
+        8*d*((ys.map (fun x => x^3)).sum + d^2 * ys.sum) := by
+    induction ys with
+    | nil => simp
+    | cons y rest ih =>
+      simp only [List.map_cons, List.sum_cons]
+      grind
+  simp only [translate, centered, Int.mul_zero, Int.add_zero]
 
 -- Completing the square for a constant predictor: n times its squared error
 -- exceeds the optimum by (n*c - total)^2. No division or integral mean needed.
@@ -171,6 +215,54 @@ theorem histogram_cut_rank (r b : Nat) (hr : 0 < r) (hb : 0 < b) :
 inductive MaskTree where
   | leaf (id : Nat)
   | split (mask : BitVec 64) (left right : MaskTree)
+
+-- A saved tree numbers every node in preorder. Its left child follows
+-- immediately; the right child skips exactly the entire left subtree.
+def MaskTree.nodes : MaskTree → Nat
+  | .leaf _ => 1
+  | .split _ l r => l.nodes + r.nodes + 1
+
+def MaskTree.preorder (start : Nat) : MaskTree → List Nat
+  | .leaf _ => [start]
+  | .split _ l r =>
+      start :: (l.preorder (start + 1) ++ r.preorder (start + 1 + l.nodes))
+
+-- Every subtree consumes one contiguous range, with no aliases or gaps.
+theorem preorder_span (t : MaskTree) (start : Nat) :
+    t.preorder start = List.range' start t.nodes := by
+  induction t generalizing start with
+  | leaf => rfl
+  | split mask l r hl hr =>
+    rw [MaskTree.preorder, hl, hr, List.range'_append_1, MaskTree.nodes, List.range'_succ]
+
+-- An embedding packs only leaves into columns, but names each column by
+-- its original node. Turning right skips all nodes for the name and only
+-- the leaves of the left subtree for the column.
+def MaskTree.leafNodes (start : Nat) : MaskTree → List Nat
+  | .leaf _ => [start]
+  | .split _ l r => l.leafNodes (start + 1) ++ r.leafNodes (start + 1 + l.nodes)
+
+def MaskTree.reached (row start : Nat) : MaskTree → Nat × Nat
+  | .leaf _ => (0, start)
+  | .split mask l r =>
+      if mask.getLsbD row then l.reached row (start + 1)
+      else
+        let (column, node) := r.reached row (start + 1 + l.nodes)
+        ((l.leafNodes (start + 1)).length + column, node)
+
+theorem leaf_column_node (t : MaskTree) (row start : Nat) :
+    let hit := t.reached row start
+    hit.1 < (t.leafNodes start).length ∧ (t.leafNodes start)[hit.1]? = some hit.2 := by
+  induction t generalizing start with
+  | leaf => simp [MaskTree.reached, MaskTree.leafNodes]
+  | split mask l r hl hr =>
+    obtain ⟨bl, el⟩ := hl (start + 1)
+    obtain ⟨br, er⟩ := hr (start + 1 + l.nodes)
+    simp only [MaskTree.reached, MaskTree.leafNodes, List.length_append]
+    split
+    · exact ⟨by omega, (List.getElem?_append_left bl).trans el⟩
+    · refine ⟨by omega, ?_⟩
+      rw [List.getElem?_append_right (by omega), Nat.add_sub_cancel_left, er]
 
 def MaskTree.walk (row : Nat) : MaskTree → Nat
   | .leaf id => id
@@ -323,6 +415,18 @@ theorem majority_errors (ys : List Nat) (mode other : Nat)
   have ho := complement other ys
   omega
 
+-- With ignored unknowns, none denotes a block with no active bit.
+def oneHotLabel {α : Type} (keys : List α) (dropFirst : Bool) : Option Nat → Option α
+  | none => if dropFirst then keys.head? else none
+  | some j => keys[j + (if dropFirst then 1 else 0)]?
+
+-- Dropping an extra first category or never learning it gives the same
+-- active columns, but the same all-zero input decodes differently.
+theorem one_hot_zero_gap {α : Type} (first : α) (rest : List α) :
+    (∀ j, oneHotLabel (first :: rest) true (some j) = oneHotLabel rest false (some j)) ∧
+    oneHotLabel (first :: rest) true none ≠ oneHotLabel rest false none := by
+  simp [oneHotLabel]
+
 -- In a column with n ordinary levels and a learned NaN at index n,
 -- restore the missing index before checking for an unknown. The input
 -- uses none for the NaN token; the output uses none for an unknown.
@@ -358,6 +462,14 @@ theorem pairwise_vote_lead (a b x y dx dy : Int) (lead : b < a)
   have := Int.mul_pos (show 0 < 3*(a-b)-2 by omega) (Int.mul_pos px py)
   have lower := Int.mul_nonneg (show 0 ≤ x+dx by omega) (Int.le_of_lt py)
   have upper := Int.mul_nonneg (show 0 ≤ dy-y by omega) (Int.le_of_lt px)
+  grind
+
+-- Against words (+1,-1) and (-1,+1), distances distinguish two positive
+-- scores even though their signs are identical. Use integer responses in
+-- common units u to represent exact fractions x/u and y/u.
+theorem output_code_margin (x y u : Int) (unit : 0 < u) (larger : x < y) :
+    (x+u)^2 + (y-u)^2 < (x-u)^2 + (y+u)^2 := by
+  have := Int.mul_pos unit (show 0 < y-x by omega)
   grind
 
 -- A signed hard vote is a class code and an integer number of weight units.
@@ -486,6 +598,24 @@ theorem fold_scatter (start stop n row : Nat)
   · rw [List.getElem?_range' (by omega)]
     simp [Nat.add_sub_of_le lo]
 
+-- An ordinary fold needs exactly n indices while in use. Its training
+-- offset i is unchanged in the prefix, then jumps by the held-out width.
+theorem fold_training_offset (start stop n i : Nat)
+    (ordered : start ≤ stop) (bound : stop ≤ n) (valid : i < n - (stop - start)) :
+    let train := List.range start ++ List.range' stop (n - stop)
+    train.length + (stop - start) = n ∧
+      train[i]? = some (if i < start then i else i + (stop - start)) := by
+  dsimp
+  constructor
+  · simp only [List.length_append, List.length_range, List.length_range']
+    omega
+  · split
+    · rw [List.getElem?_append_left (by simp; omega), List.getElem?_range (by omega)]
+    · rw [List.getElem?_append_right (by simp; omega), List.length_range,
+          List.getElem?_range' (by omega), Nat.one_mul]
+      congr 1
+      omega
+
 -- A fixed candidate sees just the two ordered lists. Changing a gap or
 -- future row cannot change this fold's score. This says nothing about a
 -- candidate grid derived from all observations, or the final full refit.
@@ -501,6 +631,15 @@ theorem fold_gap_invariance {α β γ : Type} (train test : List Nat)
     apply List.map_congr_left
     exact fun i hi => same i (List.mem_append_right _ hi)
   rw [tr, te]
+
+-- A start-aligned iterator can count complete windows first. Exactly the
+-- emitted indices fit, so computing i * stride never overshoots the data.
+theorem walk_forward_complete (rows train gap test stride i : Nat)
+    (fits : train + gap + test ≤ rows) (step : 0 < stride) :
+    i < (rows - (train + gap + test)) / stride + 1 ↔
+      i * stride + train + gap + test ≤ rows := by
+  rw [Nat.lt_succ_iff, Nat.le_div_iff_mul_le step, Nat.le_sub_iff_add_le fits]
+  omega
 
 -- One pair of scores per fold, in exact common units. Both candidates
 -- have the same denominator, so the sign of this margin decides the winner.

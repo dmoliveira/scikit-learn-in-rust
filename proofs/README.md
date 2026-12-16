@@ -116,34 +116,34 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 518 across 25 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+to 539 across 25 Lean files. The [dashboard data](../docs/reliability/evidence.json)
 now links **183 paths** (previously 55) to **487 distinct declarations**
 (previously 143) through 796 scoped links. Of the 623 added links, 148 point
 to existing declarations and 475 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
-The [reference results](../docs/reliability/README.md) are independent: 89 paths
-have recorded passes (84 also have a theorem link), 99 have mappings without
+The [reference results](../docs/reliability/README.md) are independent: 90 paths
+have recorded passes (85 also have a theorem link), 98 have mappings without
 dated outcomes, and 19 are uncurated. Adding a proof or a test link does not
 record a new reference pass.
 Metrics and other shared code can have proofs without a corresponding estimator.
 
 | Source | Public theorems | Examples of scope |
 |---|---:|---|
-| [Baselines](Baselines.lean) | 41 | Split gains, signed votes, fold coverage, scatter and exact margins |
+| [Baselines](Baselines.lean) | 51 | Split gains, signed votes, fold coverage, fixed windows, binary stacking penalties and exact margins |
 | [BitMasks](BitMasks.lean) | 6 | Lowest set bit, bounded traversal, reversal, strict winners and cross-block tie budgets |
 | [ClassColumns](ClassColumns.lean) | 22 | Stack partitions, class positions, zero padding, calibration coverage, binary reversal and soft voting layouts |
 | [Continuation](Continuation.lean) | 7 | Epoch limits, per-class sample counts, PA-I skips, paused averages and staged updates |
-| [Coordinate](Coordinate.lean) | 46 | Conditional minima, residuals, regularization and block inversion |
+| [Coordinate](Coordinate.lean) | 47 | Conditional minima, residuals, regularization and block inversion |
 | [CrossFit](CrossFit.lean) | 6 | Unique holdouts, member columns, prediction placement, target exclusion and chain order |
 | [Elimination](Elimination.lean) | 14 | Original IDs, magnitude ties, removal dates, reachable widths, fold snapshots and first-best refitting |
 | [FoldBuffers](FoldBuffers.lean) | 15 | Rolling splits, stratified capacity, column projection, target alignment, first errors and copy counts |
 | [Histogram](Histogram.lean) | 13 | Byte bins, missingness, cached split decisions, best-first layout, packed prediction and stage order |
 | [Holdout](Holdout.lean) | 16 | Quota rounding bounds, shuffled ties, residual counts, training isolation and single-logit validation |
 | [Kernels](Kernels.lean) | 26 | Centering, pair updates, Gaussian process quadratic forms |
-| [NaiveBayes](NaiveBayes.lean) | 8 | Class counts, likelihoods, discriminants and topic mass |
-| [Neighbors](Neighbors.lean) | 14 | Pruning, ordered folds over sparse rows, votes and density |
+| [NaiveBayes](NaiveBayes.lean) | 9 | Class counts, likelihoods, discriminants and topic mass |
+| [Neighbors](Neighbors.lean) | 18 | Pruning, ordered folds over sparse rows, votes and density |
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [SearchRanks](SearchRanks.lean) | 14 | Stable ordering, tie-group scans, scattered ranks, missing scores, selected rows and full-budget enumeration |
@@ -152,7 +152,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [StepUp](StepUp.lean) | 8 | Sorted ranks, bounded recounts, fallback, discovery masks and strict thresholds |
 | [Stopping](Stopping.lean) | 18 | Histogram stopping windows, patience, validation counts, retained histories and staged prediction |
 | [Stratified](Stratified.lean) | 15 | First appearance, distinct keys, cyclic allocation, shuffling, per-row ID writes, class survival and exact fold sizes |
-| [Streaming](Streaming.lean) | 135 | Merges, feature masks, clustering, online state, ranks and metrics |
+| [Streaming](Streaming.lean) | 140 | Merges, feature masks, clustering, online state, ranks and metrics |
 | [TargetEncoding](TargetEncoding.lean) | 15 | Fold runs, reverse slices, prior and category exclusion, rational refits and adaptive weights |
 | [TreeRouting](TreeRouting.lean) | 14 | Sorted and random cuts, in-place partitions, depth-first stack, training membership and flat traversal |
 | [Voting](Voting.lean) | 21 | Active weights, averaging, soft lookup, mass, signed hard winners, gap handling and scratch reuse |

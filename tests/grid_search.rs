@@ -5,7 +5,7 @@ use sklearn_rust::{
     linear_model::Ridge,
     model_selection::{
         Direction, GridSearchCV, SelectRows, Split, TunedThresholdClassifierCV, group_k_fold,
-        stratified_k_fold, time_series_split,
+        k_fold, stratified_k_fold, time_series_split, walk_forward,
     },
     pipeline::Pipeline,
 };
@@ -17,6 +17,33 @@ fn mse(y: &Vector, pred: &Vector) -> sklearn_rust::Result<f64> {
         .map(|(a, b)| (a - b).powi(2))
         .sum::<f64>()
         / y.len() as f64)
+}
+
+#[test]
+fn unshuffled_folds_are_ordered_replayable_and_unequal() {
+    let folds = k_fold(11, 3).unwrap();
+    let mut iter = folds.clone();
+    let first = iter.next().unwrap();
+    let last = iter.next_back().unwrap();
+    assert_eq!(first.test, [0, 1, 2, 3]);
+    assert_eq!(last.test, [8, 9, 10]);
+    assert_eq!(iter.len(), 1);
+    let middle = iter.next().unwrap();
+    assert_eq!(middle.train, [0, 1, 2, 3, 8, 9, 10]);
+    assert_eq!(middle.test, [4, 5, 6, 7]);
+    assert_eq!(folds.collect::<Vec<_>>(), [first, middle, last]);
+    for (rows, count) in [(0, 2), (3, 1), (3, 4), (usize::MAX, 2)] {
+        assert!(k_fold(rows, count).is_err());
+    }
+}
+
+#[test]
+fn leave_one_out_plan_can_skip_to_the_last_split() {
+    // Materializing all pairs here would take 80 GB on a 64-bit host.
+    let n = 100_000;
+    let last = k_fold(n, n).unwrap().nth(n - 1).unwrap();
+    assert_eq!(last.test, [n - 1]);
+    assert!(last.train.into_iter().eq(0..n - 1));
 }
 
 #[test]
@@ -330,6 +357,79 @@ fn group_folds_break_load_ties_by_fold_index() {
         let splits = group_k_fold(&groups, 2, seed).unwrap();
         assert_eq!(splits[0].test, [0, 1, 2, 3, 4, 12, 13, 14]);
         assert_eq!(splits[1].test, [5, 6, 7, 8, 9, 10, 11]);
+    }
+}
+
+#[test]
+fn fixed_windows_start_at_zero_and_keep_each_reporting_gap() {
+    let times = [0., 1., 2., 3., 4., 8., 9., 10., 15., 16.];
+    let windows = walk_forward(&times, 3, 1, 2, 2).unwrap();
+    assert_eq!(windows.len(), 3);
+    let explicit = windows.clone().map(Split::from).collect::<Vec<_>>();
+    assert_eq!(
+        explicit,
+        [
+            Split {
+                train: vec![0, 1, 2],
+                test: vec![4, 5]
+            },
+            Split {
+                train: vec![2, 3, 4],
+                test: vec![6, 7]
+            },
+            Split {
+                train: vec![4, 5, 6],
+                test: vec![8, 9]
+            },
+        ]
+    );
+    // Alter each delayed answer independently. It cannot affect the
+    // corresponding forecast, even when another origin uses that row.
+    let y = Vector::from_iter(times);
+    for window in windows {
+        let forecast = |values: &Vector| {
+            let train = values.slice(ndarray::s![window.train.clone()]);
+            let test = values.slice(ndarray::s![window.test.clone()]);
+            (train.mean().unwrap() - test.mean().unwrap()).abs()
+        };
+        let mut altered = y.clone();
+        altered[window.train.end] = 1e6;
+        assert_eq!(forecast(&y), forecast(&altered));
+    }
+}
+
+#[test]
+fn stride_controls_repeated_and_omitted_test_rows_without_a_partial_tail() {
+    let times = [0., 1., 2., 3., 4., 5., 6., 7., 8.];
+    let tests = |stride| {
+        walk_forward(&times, 3, 0, 2, stride)
+            .unwrap()
+            .flat_map(|w| w.test)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(tests(1), [3, 4, 4, 5, 5, 6, 6, 7, 7, 8]);
+    assert_eq!(tests(3), [3, 4, 6, 7]);
+    assert_eq!(tests(usize::MAX), [3, 4]);
+    assert_eq!(walk_forward(&times, 2, 3, 4, 1).unwrap().len(), 1);
+}
+
+#[test]
+fn fixed_windows_reject_invalid_times_and_impossible_dimensions() {
+    let times = [0., 1., 2., 3., 4.];
+    for (train, gap, test, stride) in [
+        (0, 0, 1, 1),
+        (1, 0, 0, 1),
+        (1, 0, 1, 0),
+        (2, 2, 2, 1),
+        (usize::MAX, 1, 1, 1),
+        (1, usize::MAX, 1, 1),
+        (1, 0, usize::MAX, 1),
+    ] {
+        assert!(walk_forward(&times, train, gap, test, stride).is_err());
+    }
+    for last in [f64::NEG_INFINITY, f64::INFINITY, f64::NAN, 1., 0.] {
+        // Validate even the unused tail, before yielding the first window.
+        assert!(walk_forward(&[0., 1., last], 1, 0, 1, 2).is_err());
     }
 }
 

@@ -1,11 +1,10 @@
 """Dense and sparse feature scoring and selection."""
-import copy
 import warnings
 
 import numpy as np
 
 from . import _native
-from ._base import (_array, _estimator_type_of, _features, _fresh_estimator, _integer,
+from ._base import (_array, _estimator_type_of, _features, _fresh_estimator, _input_names, _integer,
                     _unpack, _Classifier, _Estimator, _Transformer)
 
 
@@ -32,7 +31,17 @@ def _matrix(X):
     return x
 
 
-class VarianceThreshold(_Transformer):
+class _Selector(_Transformer):
+    def get_feature_names_out(self, input_features=None):
+        """Return the names of the retained columns in transform order."""
+        columns = self.get_support(indices=True)
+        if input_features is None:
+            # A wide sparse input can have very few retained columns.
+            return np.asarray([f"x{i}" for i in columns], dtype=object)
+        return _input_names(self.n_features_in_, input_features)[columns]
+
+
+class VarianceThreshold(_Selector):
     """Ignore missing observations while counting implicit sparse zeros."""
     _sparse_input = True
     _allow_nan = True
@@ -70,7 +79,7 @@ class VarianceThreshold(_Transformer):
         return _unpack(self._fitted().transform(_features(X, allow_nan=True), True))
 
 
-class GenericUnivariateSelect(_Transformer):
+class GenericUnivariateSelect(_Selector):
     """Rank or test columns once, then reuse the learned mask on held-out rows."""
     _sparse_input = True
     _requires_y = True
@@ -258,7 +267,7 @@ def _rfe_fold(estimator, x, y, widths, train, test):
     return scores, masks, ranks
 
 
-class _MaskSelector(_Transformer):
+class _MaskSelector(_Selector):
     def get_support(self, indices=False):
         mask = self._fitted()
         return np.flatnonzero(mask) if indices else mask.copy()
@@ -353,9 +362,9 @@ class SelectFromModel(_MaskSelector):
 
     def fit(self, X, y=None):
         x = _array(X)
-        model = copy.deepcopy(self.estimator)
-        fitted = model.fit(x, y) if y is not None else model.fit(x)
-        imp = _feature_importance(fitted, x.shape[1])
+        model = _fresh_estimator(self.estimator)
+        model = model.fit(x, y) if y is not None else model.fit(x)
+        imp = _feature_importance(model, x.shape[1])
         thresh = float(np.mean(imp)) if self.threshold in (None, "mean") else (
             float(np.median(imp)) if self.threshold == "median" else float(self.threshold)
         )
@@ -364,8 +373,7 @@ class SelectFromModel(_MaskSelector):
             keep = np.argsort(-imp)[:int(self.max_features)]
             mask = np.zeros_like(mask)
             mask[keep] = True
-        self.estimator_ = fitted
-        self.threshold_ = thresh
+        self.estimator_, self.threshold_ = model, thresh
         return self._store(mask, x)
 
 
@@ -397,7 +405,7 @@ class SequentialFeatureSelector(_MaskSelector):
                 cols = np.flatnonzero(trial)
                 scores = []
                 for train, test in splits:
-                    est = copy.deepcopy(self.estimator).fit(x[train][:, cols], y_arr[train])
+                    est = _fresh_estimator(self.estimator).fit(x[train][:, cols], y_arr[train])
                     scores.append(float(est.score(x[test][:, cols], y_arr[test])))
                 m = float(np.mean(scores))
                 if m > best_score:

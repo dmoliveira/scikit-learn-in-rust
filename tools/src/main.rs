@@ -1,20 +1,29 @@
 //! Native project commands. The library does not depend on this workspace member.
 use anyhow::{Context, Result, bail, ensure};
-use std::{env, fs, path::Path, process::Command};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::LazyLock,
+};
 
 mod catalog;
 mod chrome;
 mod notebooks;
 mod playbook;
 mod profile_summary;
+mod release_notes;
 mod reliability;
 mod site;
+mod source;
 mod terrain;
 
 const HELP: &str = "\
 Usage: cargo xtask <command>
 
   catalog [--write]                 Compile imports and check or refresh the inventory
+  api-gaps [FAMILY]                 Summarize pinned Python parameter and output-name gaps
+  ci-openblas                       Install OpenBLAS from the Ubuntu runner's signed archive
   site                              Stage Rust documentation and the Three.js playbook
   serve [PORT]                      Preview target/site on loopback (default 8000)
   lessons                           Run Rust lessons and check the interactive viewer
@@ -24,12 +33,14 @@ Usage: cargo xtask <command>
   cover [--write]                   Render the README banner from the staged playbook
   terrain [--write]                 Check or render the initial wireframe SVG
   reliability [--write]             Check or refresh learner evidence dashboard
+  release-notes                     Prepare GitHub release notes for the workspace version
   proofs                            Build Lean proofs and check the evidence dashboard
   dataset list                      Show opt-in benchmark datasets and integrity pins
   dataset fetch|verify NAME         Download a dataset or check local files offline
   dataset import NAME ARCHIVE       Verify and cache a local single-file dataset
   reference [TEST]                  Check Rust predictions against pinned scikit-learn
   profile-summary FILE...           Check matched worker reports and print timing and RSS tables
+  profile-hdbscan [OPTIONS]          Compare HDBSCAN on five blobs and outliers; --scaling for 1–4k rows
   profile-histogram [OPTIONS]        Compare histogram fits and predictions on cached Adult and Bike
   profile-neighbors                 Time exact distance, selection and voting on digits and MNIST
   profile-mlp [OPTIONS]              Compare ordered MLP training on cached MNIST or Fashion-MNIST
@@ -46,12 +57,55 @@ fn cargo() -> Command {
     Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
 }
 
+// Cargo can reuse the same executable across worktrees. A path captured
+// at compile time may still exist and silently check the wrong revision.
+fn root() -> Result<&'static Path> {
+    static ROOT: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
+        // Honor Cargo's runtime selection, including --manifest-path from
+        // another checkout. A directly invoked binary starts at the caller.
+        let start = env::var_os("CARGO_MANIFEST_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute() && p.ends_with("tools"))
+            .or_else(|| env::current_dir().ok())?;
+        start
+            .ancestors()
+            .find(|p| p.join("Cargo.toml").is_file() && p.join("tools/Cargo.toml").is_file())
+            .and_then(|p| p.canonicalize().ok())
+    });
+    ROOT.as_deref().context("run xtask from a project checkout")
+}
+
 fn run(command: &mut Command) -> Result<()> {
     let status = command
         .status()
         .with_context(|| format!("starting {command:?}"))?;
     ensure!(status.success(), "{command:?} failed: {status}");
     Ok(())
+}
+
+// The hosted Ubuntu image also adds unrelated vendor package feeds. Use
+// the distribution's own mirrors and keyring for both APT operations.
+fn ci_openblas() -> Result<()> {
+    let sources = "/etc/apt/sources.list.d/ubuntu.sources";
+    ensure!(Path::new(sources).is_file(), "missing {sources}");
+    let apt = || {
+        let mut cmd = Command::new("sudo");
+        cmd.args(["-n", "apt-get"])
+            .args(["-o", &format!("Dir::Etc::sourcelist={sources}")])
+            .args(["-o", "Dir::Etc::sourceparts=-"])
+            .args(["-o", "APT::Get::List-Cleanup=false"])
+            .args(["-o", "Acquire::Retries=3"])
+            .args(["-o", "Acquire::http::Timeout=20"])
+            .args(["-o", "Acquire::https::Timeout=20"]);
+        cmd
+    };
+    run(apt().args(["update", "--error-on=any", "-qq"]))?;
+    run(apt().args([
+        "install",
+        "-y",
+        "--no-install-recommends",
+        "libopenblas-dev",
+    ]))
 }
 
 fn project(name: &str, dependency: &str) -> Result<tempfile::TempDir> {
@@ -98,7 +152,13 @@ fn external(source: &str, full: bool, test: bool) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    env::set_current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
+    env::set_current_dir(root()?)?;
+    ensure!(
+        source::digest(Path::new("tools")).context("reading xtask sources")?
+            == *include_bytes!(concat!(env!("OUT_DIR"), "/source.sha256")),
+        "xtask was built from different sources. Rebuild with a fresh CARGO_TARGET_DIR \
+         and a separate CARGO_BUILD_BUILD_DIR if configured."
+    );
     fs::create_dir_all("target")?;
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
@@ -107,10 +167,14 @@ fn main() -> Result<()> {
             println!("{HELP}");
             Ok(())
         }
+        ["ci-openblas"] => ci_openblas(),
         ["catalog"] => catalog::check(false),
         ["catalog", "--write"] => catalog::check(true),
+        ["api-gaps"] => catalog::gaps(None),
+        ["api-gaps", family] => catalog::gaps(Some(family)),
         ["terrain"] | ["terrain", "--write"] => terrain::render(args.len() == 2),
         ["reliability"] | ["reliability", "--write"] => reliability::check(args.len() == 2),
+        ["release-notes"] => release_notes::write(),
         ["proofs"] => {
             run(Command::new("lake").arg("build"))?;
             reliability::check(false)
@@ -136,7 +200,7 @@ fn main() -> Result<()> {
         }
         [
             "profile-stacking" | "profile-scaling" | "profile-mlp" | "profile-pca"
-            | "profile-histogram",
+            | "profile-histogram" | "profile-hdbscan",
             ..,
         ]
         | ["dataset" | "streams", ..]

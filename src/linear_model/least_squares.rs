@@ -11,6 +11,7 @@ use nalgebra::DMatrix;
 use ndarray::ArrayView2;
 
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MultiLinearModel {
     /// One row per response, one column per feature.
     pub coef: Matrix,

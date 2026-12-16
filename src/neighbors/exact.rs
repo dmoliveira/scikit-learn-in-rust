@@ -50,22 +50,123 @@ pub struct RadiusNeighborsRegressor {
     pub weights: Weights,
 }
 
+// The full build re-exports the backend's Weights enum. Both builds use
+// the same representation, including when a model moves between workers.
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(remote = "Weights")]
+enum WeightState {
+    Uniform,
+    Distance,
+}
+
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedKNeighborsClassifier {
     index: Index,
+    #[cfg_attr(feature = "serde", serde(with = "WeightState"))]
     weights: Weights,
     classes: Vec<usize>,
     encoded: Labels,
     outlier_label: Option<usize>,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedKNeighborsRegressor {
     index: Index,
+    #[cfg_attr(feature = "serde", serde(with = "WeightState"))]
     weights: Weights,
     targets: Vector,
 }
 
 pub type FittedRadiusNeighborsClassifier = FittedKNeighborsClassifier;
 pub type FittedRadiusNeighborsRegressor = FittedKNeighborsRegressor;
+
+#[cfg(feature = "serde")]
+mod checkpoint {
+    use super::*;
+    use serde::{Deserialize, Deserializer, de::Error};
+
+    impl<'de> Deserialize<'de> for FittedKNeighborsClassifier {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+            #[derive(Deserialize)]
+            #[serde(rename = "FittedKNeighborsClassifier", deny_unknown_fields)]
+            struct State {
+                #[serde(deserialize_with = "Index::read_euclidean")]
+                index: Index,
+                #[serde(with = "WeightState")]
+                weights: Weights,
+                classes: Vec<usize>,
+                encoded: Labels,
+                outlier_label: Option<usize>,
+            }
+            let State {
+                index,
+                weights,
+                classes,
+                encoded,
+                outlier_label,
+            } = State::deserialize(d)?;
+            let (k, radius) = index.limits();
+            let n = index.n_samples_fit();
+            if k > n
+                || (radius.is_infinite() && outlier_label.is_some())
+                || encoded.len() != n
+                || classes.len() > n
+                || !classes.is_sorted_by(|a, b| a < b)
+            {
+                return Err(D::Error::custom("invalid neighbor classifier state"));
+            }
+            let mut seen = vec![false; classes.len()];
+            for &code in &encoded {
+                *seen
+                    .get_mut(code)
+                    .ok_or_else(|| D::Error::custom("invalid neighbor class code"))? = true;
+            }
+            if seen.contains(&false) {
+                return Err(D::Error::custom("missing neighbor class"));
+            }
+            Ok(Self {
+                index,
+                weights,
+                classes,
+                encoded,
+                outlier_label,
+            })
+        }
+    }
+
+    impl<'de> Deserialize<'de> for FittedKNeighborsRegressor {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+            #[derive(Deserialize)]
+            #[serde(rename = "FittedKNeighborsRegressor", deny_unknown_fields)]
+            struct State {
+                #[serde(deserialize_with = "Index::read_euclidean")]
+                index: Index,
+                #[serde(with = "WeightState")]
+                weights: Weights,
+                targets: Vector,
+            }
+            let State {
+                index,
+                weights,
+                targets,
+            } = State::deserialize(d)?;
+            if index.limits().0 > index.n_samples_fit()
+                || targets.len() != index.n_samples_fit()
+                || targets.iter().any(|v| !v.is_finite())
+            {
+                return Err(D::Error::custom("invalid neighbor regression state"));
+            }
+            Ok(Self {
+                index,
+                weights,
+                targets,
+            })
+        }
+    }
+}
 
 macro_rules! neighbor_options {
     ($config:ident, $fitted:ident, $targets:ty) => {

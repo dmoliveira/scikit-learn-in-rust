@@ -289,6 +289,43 @@ pub struct OutputCodeModel<M> {
     estimators: Vec<BinaryModel<M>>,
 }
 
+/// Draw `floor(classes * code_size)` bits per class, in row order, from
+/// NumPy's seeded RandomState stream. Low bits are -1 for margins, 0 for
+/// probabilities. Constant columns and duplicate rows are intentional.
+pub fn output_code_book(classes: usize, code_size: f64, signed: bool, seed: u32) -> Result<Matrix> {
+    let bits = (code_size * classes as f64) as usize;
+    if classes == 0 || bits == 0 || bits > isize::MAX as usize / classes / size_of::<f64>() {
+        return Err("code size must yield a positive representable bit count");
+    }
+    let mut rng = Mt19937::new(seed);
+    let low = if signed { -1. } else { 0. };
+    Ok(Matrix::from_shape_fn((classes, bits), |_| {
+        if rng.uniform() > 0.5 { 1. } else { low }
+    }))
+}
+
+/// Index of the first closest code word for each continuous response row.
+/// Compare one word at a time, without materializing pairwise distances.
+pub fn decode_output_codes(scores: &Matrix, book: &Matrix) -> Result<Labels> {
+    check(book, book.ncols())?;
+    check(scores, book.ncols())?;
+    let mut out = Labels::zeros(scores.nrows());
+    for (index, row) in out.iter_mut().zip(scores.rows()) {
+        let mut best = f64::INFINITY;
+        for (j, code) in book.rows().into_iter().enumerate() {
+            let d = euclidean(row, code);
+            if d < best {
+                *index = j;
+                best = d;
+            }
+        }
+        if !best.is_finite() {
+            return Err("code distance overflow");
+        }
+    }
+    Ok(out)
+}
+
 impl<C: Classifier> OutputCodeClassifier<C> {
     pub fn new(estimator: C) -> Self {
         Self {
@@ -299,19 +336,12 @@ impl<C: Classifier> OutputCodeClassifier<C> {
     }
     pub fn fit(&self, x: &Matrix, y: &Labels) -> Result<OutputCodeModel<C::Model>> {
         let classes = classes(x, y)?;
-        let k = classes.len();
-        let bits = (self.code_size * k as f64) as usize;
-        if bits == 0 || bits > isize::MAX as usize / k / size_of::<f64>() {
-            return Err("code size must yield a positive representable bit count");
-        }
-        let mut rng = Mt19937::new(self.random_state);
-        let low = if C::Model::HAS_DECISION_FUNCTION {
-            -1.
-        } else {
-            0.
-        };
-        let code_book =
-            Matrix::from_shape_fn((k, bits), |_| if rng.uniform() > 0.5 { 1. } else { low });
+        let code_book = output_code_book(
+            classes.len(),
+            self.code_size,
+            C::Model::HAS_DECISION_FUNCTION,
+            self.random_state,
+        )?;
         let ids = y.mapv(|v| classes.binary_search(&v).unwrap());
         let estimators = code_book
             .columns()
@@ -348,21 +378,8 @@ impl<M: ClassifierModel> OutputCodeModel<M> {
     }
     /// Nearest code word by Euclidean distance, smallest class ID on ties.
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
-        let scores = self.code_scores(x)?;
-        let mut out = Labels::zeros(x.nrows());
-        for (v, row) in out.iter_mut().zip(scores.rows()) {
-            let mut best = f64::INFINITY;
-            for (&class, code) in self.classes.iter().zip(self.code_book.rows()) {
-                let d = euclidean(row, code);
-                if d < best {
-                    *v = class;
-                    best = d;
-                }
-            }
-            if !best.is_finite() {
-                return Err("code distance overflow");
-            }
-        }
+        let mut out = decode_output_codes(&self.code_scores(x)?, &self.code_book)?;
+        out.mapv_inplace(|j| self.classes[j]);
         Ok(out)
     }
     pub fn score(&self, x: &Matrix, y: &Labels) -> Result<f64> {

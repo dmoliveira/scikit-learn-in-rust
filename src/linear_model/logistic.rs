@@ -38,6 +38,7 @@ impl Default for LogisticRegression {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct LogisticModel {
     classes: Vec<usize>,
     coef: Matrix,
@@ -47,6 +48,52 @@ pub struct LogisticModel {
     pub converged: bool,
     pub gradient_norm: f64,
     pub loss: f64,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for LogisticModel {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use super::checkpoint::{valid_classes, valid_outputs};
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Snapshot {
+            classes: Vec<usize>,
+            coef: Matrix,
+            intercept: Vector,
+            stop_reason: SolverStop,
+            n_iter: usize,
+            converged: bool,
+            gradient_norm: f64,
+            loss: f64,
+        }
+        let s = Snapshot::deserialize(d)?;
+        let valid_stop = match s.stop_reason {
+            SolverStop::Evaluated => s.n_iter == 0,
+            SolverStop::Converged => s.converged,
+            SolverStop::IterationLimit => !s.converged && s.n_iter > 0,
+            SolverStop::Stalled => !s.converged,
+            _ => false,
+        };
+        if !valid_outputs(&s.coef, &s.intercept)
+            || !valid_classes(&s.classes, s.coef.nrows())
+            || !valid_stop
+            || !s.gradient_norm.is_finite()
+            || s.gradient_norm < 0.
+            || !s.loss.is_finite()
+        {
+            return Err(serde::de::Error::custom("invalid logistic model"));
+        }
+        Ok(Self {
+            classes: s.classes,
+            coef: s.coef,
+            intercept: s.intercept,
+            stop_reason: s.stop_reason,
+            n_iter: s.n_iter,
+            converged: s.converged,
+            gradient_norm: s.gradient_norm,
+            loss: s.loss,
+        })
+    }
 }
 
 // Store parameters feature-major during optimization. Scoring and gradient

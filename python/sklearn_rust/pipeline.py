@@ -2,12 +2,8 @@
 import copy
 import numpy as np
 
-from ._base import (_Estimator, _estimator_type_of, _feature_block, _stack_blocks,
-                    _tags_of, _Transformer, _wrapped_is_fitted)
-
-
-def _clone(est):
-    return copy.deepcopy(est)
+from ._base import (_Estimator, _estimator_type_of, _feature_block, _fit_transform, _pairwise_input_of,
+                    _stack_blocks, _tags_of, _Transformer, _wrapped_is_fitted)
 
 
 class Pipeline(_Estimator):
@@ -20,6 +16,10 @@ class Pipeline(_Estimator):
     @property
     def _estimator_type(self):
         return _estimator_type_of(self.steps[-1][1]) if self.steps else None
+
+    @property
+    def _pairwise_input(self):
+        return _pairwise_input_of(self.steps[0][1]) if self.steps else False
 
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
@@ -47,8 +47,9 @@ class Pipeline(_Estimator):
             raise AttributeError("Empty pipeline has no classes_")
         return self.steps[-1][1].classes_
 
+    # Unlike estimators that use _store, a pipeline delegates its width and cannot set it.
     @property
-    def n_features_in_(self) -> int:
+    def n_features_in_(self) -> int:  # type: ignore[override]
         """Input width before the first transformation."""
         if not self.steps:
             raise AttributeError("Empty pipeline has no n_features_in_")
@@ -69,7 +70,7 @@ class Pipeline(_Estimator):
         for _, step in self.steps[:-1]:
             if step is None or step == "passthrough":
                 continue
-            Xt = step.fit_transform(Xt, y)
+            Xt = _fit_transform(step, Xt, y)
         return Xt
 
     def fit(self, X, y=None):
@@ -115,7 +116,7 @@ class Pipeline(_Estimator):
     def fit_transform(self, X, y=None):
         Xt = self._fit_transform_steps(X, y)
         final = self.steps[-1][1]
-        return Xt if final in (None, "passthrough") else final.fit_transform(Xt, y)
+        return Xt if final in (None, "passthrough") else _fit_transform(final, Xt, y)
 
     def score(self, X, y=None):
         return self.steps[-1][1].score(self._transform_prefix(X), y)
@@ -153,4 +154,4 @@ class FeatureUnion(_Transformer):
         return self._combine(X, lambda trans: trans.transform(X))
 
     def fit_transform(self, X, y=None):
-        return self._combine(X, lambda trans: trans.fit_transform(X, y))
+        return self._combine(X, lambda trans: _fit_transform(trans, X, y))

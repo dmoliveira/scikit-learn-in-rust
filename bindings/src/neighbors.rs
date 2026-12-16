@@ -1,12 +1,21 @@
-use super::{Classes, X, Y, invalid};
+use super::{Classes, X, Y, hierarchy::metric, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::neighbors::*;
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ClassMeans(NearestCentroid);
 #[pymethods]
 impl ClassMeans {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, y: Classes<'_>) -> PyResult<Self> {
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
@@ -26,11 +35,20 @@ impl ClassMeans {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Nca(Projection);
 
 #[pymethods]
 impl Nca {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,
@@ -82,6 +100,17 @@ type Edges<'py> = (
     Bound<'py, PyArray1<usize>>,
 );
 
+fn search_rows(x: X<'_>) -> PyResult<sklearn_rust::Matrix> {
+    let rows = x.as_array();
+    // NumPy's empty shapes can have zero strides. Check before ndarray
+    // tries to construct a mutable copy with the same layout.
+    if rows.is_empty() {
+        return Err(invalid("expected at least one sample and feature"));
+    }
+    Ok(rows.to_owned())
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Search(Index),
     Votes(FittedKNeighborsClassifier),
@@ -89,7 +118,8 @@ enum Model {
     Outlier(FittedLocalOutlierFactor),
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct NeighborIndex(Model);
 
 impl NeighborIndex {
@@ -105,15 +135,25 @@ impl NeighborIndex {
 
 #[pymethods]
 impl NeighborIndex {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
-    fn new(py: Python<'_>, x: X<'_>, k: usize, radius: f64) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
+    #[pyo3(signature = (x, k, radius, distance="euclidean"))]
+    fn new(py: Python<'_>, x: X<'_>, k: usize, radius: f64, distance: &str) -> PyResult<Self> {
+        let distance = metric(distance)?;
+        let x = search_rows(x)?;
         py.detach(move || {
             NearestNeighbors {
                 n_neighbors: k,
                 radius,
             }
-            .fit_owned(x)
+            .fit_owned_with_metric(x, distance)
         })
         .map(|m| Self(Model::Search(m)))
         .map_err(invalid)
@@ -245,7 +285,7 @@ impl NeighborIndex {
         radius: Option<f64>,
         sort: bool,
     ) -> PyResult<Edges<'py>> {
-        let x = x.map(|x| x.as_array().to_owned());
+        let x = x.map(search_rows).transpose()?;
         let (distances, indices, ptr) = py
             .detach(|| {
                 let graph = if k.is_some() {

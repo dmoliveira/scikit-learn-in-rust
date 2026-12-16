@@ -9,6 +9,7 @@ class KernelRidge(_Estimator):
     """Fit in kernel space and project held-out observations in bounded blocks."""
     _estimator_type = "regressor"
     _sparse_input = True
+    _pairwise_input = property(lambda self: self.kernel == "precomputed")
     _requires_y = True
     _params = ("alpha", "kernel", "gamma", "degree", "coef0")
 

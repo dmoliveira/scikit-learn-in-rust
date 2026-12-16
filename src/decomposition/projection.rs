@@ -2,6 +2,8 @@ use crate::{Axis, Matrix, Result, Vector, check, csr::Features};
 use nalgebra::DMatrix;
 use std::sync::OnceLock;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
 mod incremental;
 mod sparse;
 mod truncated;
@@ -37,16 +39,21 @@ enum Rank {
 }
 
 /// A fitted orthogonal projection. Rows of `components()` are unit axes.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Projection {
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     components: Matrix,
     mean: Vector,
     singular_values: Vector,
     explained_variance: Vector,
+    #[cfg_attr(feature = "serde", serde(serialize_with = "crate::nullable::write"))]
     explained_variance_ratio: Vector,
     noise_variance: f64,
     whiten: bool,
     // Uncentered SVD needs no shift. Dense-only callers never construct
     // the sparse centering plan. An incremental refit replaces this state.
+    #[cfg_attr(feature = "serde", serde(serialize_with = "checkpoint::centered"))]
     centering: Option<OnceLock<sparse::Centering>>,
 }
 

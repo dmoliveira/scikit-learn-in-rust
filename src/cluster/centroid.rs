@@ -28,12 +28,51 @@ pub struct KMeans {
     pub seed: u64,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Clusters {
     pub centers: Matrix,
     pub labels: Labels,
     pub inertia: f64,
     pub iterations: usize,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Clusters {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "Clusters", deny_unknown_fields)]
+        struct Snapshot {
+            centers: Matrix,
+            labels: Labels,
+            inertia: f64,
+            iterations: usize,
+        }
+        let Snapshot {
+            centers,
+            labels,
+            inertia,
+            iterations,
+        } = Snapshot::deserialize(d)?;
+        let k = centers.nrows();
+        if centers.is_empty()
+            || k > labels.len()
+            || centers.iter().any(|v| !v.is_finite())
+            || labels.iter().any(|&id| id >= k)
+            || !inertia.is_finite()
+            || inertia < 0.
+            // An unsplit bisecting root needs no Lloyd iterations.
+            || (iterations == 0 && k != 1)
+        {
+            return Err(serde::de::Error::custom("invalid fitted cluster centers"));
+        }
+        Ok(Self {
+            centers,
+            labels,
+            inertia,
+            iterations,
+        })
+    }
 }
 
 #[derive(Clone, Copy)]

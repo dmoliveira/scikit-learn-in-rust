@@ -1,5 +1,12 @@
 # Measuring Rust machine learning
 
+| Question | Where to start |
+|---|---|
+| How does Rust compare with scikit-learn? | [Seven workloads](#seven-default-experiments) · [Fit, inference and memory](#what-this-early-run-shows) · [How to read the comparison](#how-the-comparison-works) |
+| What changes on larger inputs? | [Public datasets](#opt-in-public-datasets) · [Sparse rows](#a-million-rows-of-sparse-preprocessing) · [Streaming](#when-rows-outgrow-memory) |
+| Did a code change help? | [Match two builds](#comparing-two-native-builds) · [Cross-validation](#what-does-an-integer-cv-search-keep-in-memory) · [HDBSCAN](#matched-fit-costs) |
+| What does restoring a model cost? | [Copy or reload](#does-copying-a-fitted-model-need-a-file-format) · [Ridge](#how-much-does-the-new-ridge-reader-save) · [Neighbor searches](#what-does-one-extra-training-row-cost) |
+
 ## Native Rust vs Python scikit-learn
 
 [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) ·
@@ -147,6 +154,21 @@ release mode. No Python setup is needed for `cargo xtask benchmark` alone.
 
 ### Comparing two native builds
 
+**Build each revision in its own directory.** Selecting a checkout with
+`--manifest-path` tells Cargo which files to use. With a shared target,
+older source timestamps can still make the other revision's executable
+look current. In a [two-checkout test](https://github.com/dmoliveira/scikit-learn-in-rust/issues/370),
+requesting A → B → A ran A three times.
+
+Use fresh `--target-dir target/before` and `--target-dir target/after`
+paths on the respective `cargo run` commands. If you set a separate Cargo
+`build.build-dir`, isolate it as well. For `cargo xtask`, see the
+[environment settings](CONTRIBUTING.md#local-checks). Freeze the first
+worker outside both directories with `--save-worker`, then pass it as
+`--baseline`. Keep the commit IDs with the report: distinct hashes identify
+two binaries, but cannot tell you which source each came from.
+The [digits example](docs/byte-neighbors.md#reproduce) includes both builds.
+
 Use `cargo xtask profile-summary` to read a paired JSON report without
 repeating the experiment. Try the [stacking trace](docs/bounded-folds.md#how-much-does-reusing-the-split-save)
 where one change won three out of four pairs but lost on the overall median:
@@ -158,14 +180,431 @@ cargo xtask profile-summary docs/profiles/stacking-kfold.json
 Read the **evidence** first. The command flags changed fields outside the
 timings. It rejects incomplete or duplicated pairs, mismatched input or
 index hashes where supplied, inconsistent trial and RSS summaries, and
-identical executable hashes. Some older reports store outcomes only once,
+identical build hashes. An extension comparison names the two libraries
+and their shared driver separately. Some older reports store outcomes only once,
 at the top level. In that case read the experiment's own agreement checks.
+Per-worker fields ending in `_bytes` appear in a separate table. These
+exact payload sizes must agree across rounds for each build. They exclude
+allocator overhead and are distinct from sampled process memory.
 
 Each table gives one vote to each round. **Paired change** is the median
 of `current − baseline` for the same job and round. It can differ from
 subtracting the two medians. Check the lower / equal / higher counts
-alongside the time, peak RSS and extra RSS columns. The command reads
-the `builds` and `runs` format, not the Rust vs Python `report.json`.
+alongside the time, starting RSS, peak RSS and extra RSS. Extra RSS is
+`peak − start` **in each worker**. Subtracting the median start from
+the median peak can give a different answer. The command reads the
+`builds` and `runs` format, not the Rust vs Python `report.json`.
+
+**How can the faster build have a higher median time?** Look at the fit
+with four parallel workers in the stacking trace. The two medians are
+1,235.7401 and 1,259.6882 ms. Dividing those gives 0.9810. But the current
+build finished first in three of the four matched rounds. The **time
+ratio** column divides baseline by current *within each round*, then takes
+the median: **1.0532**. Above 1 favors the current build. Each round
+contributes one observation, regardless of the number of timed calls.
+
+For runs with an `order_seed` and 10 or 12 rounds, the command also
+checks the recorded order for each case. A block is two consecutive
+rounds with opposite build order: `AB BA` or `BA AB`. If the recording
+has been reordered, the ratios still pair by round, but an unverified
+order gets no interval.
+
+Brackets show the 2.5th and 97.5th percentiles of the median ratio after
+resampling complete blocks with replacement. With five blocks there are
+`5⁵ = 3,125` draws; with six, `6⁶ = 46,656`. The Rust command enumerates
+them all, using linear interpolation between adjacent sorted medians.
+Shorter and longer runs show the ratio alone. These percentiles describe
+one machine and workload. Check the win counts too: if the first worker
+always takes twice as long, every block has ratios 2 and 0.5. Their
+midpoint is 1.25 even though **neither build wins more often**.
+
+### Does copying a fitted model need a file format?
+
+No. Python's `copy.deepcopy` can clone an owned Rust value directly.
+Previously it encoded that value as bytes and decoded it again. A streaming
+`Ridge` keeps a square matrix so it can [learn from the next batch](docs/fitted-state.md).
+With 1,024 features that matrix alone holds 8 MiB of numbers.
+
+The [matched run](docs/profiles/fitted-copy.json) timed copies of an
+already-fitted model, with a protocol-5 pickle round trip as a control.
+Direct copies were faster in **18 of 18 pairs**. The control had mixed
+timing and **higher extra RSS in all 18 pairs**.
+
+| Operation | Features | Median ms, before → after | Paired Δ ms | Faster / 6 | Peak MiB | Extra MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| Deep copy | 8 | 0.0219 → 0.0086 | −0.0130 | 6 | 41.45 → 41.27 | 0.14 → 0.02 |
+| Deep copy | 128 | 0.3571 → 0.0127 | −0.3452 | 6 | 45.81 → 45.50 | 0.32 → 0.02 |
+| Deep copy | 1,024 | 20.9226 → 0.2069 | −20.6933 | 6 | 101.88 → 83.59 | 10.22 → 0.03 |
+| Pickle | 8 | 0.0316 → 0.0324 | +0.0010 | 3 | 41.41 → 41.60 | 0.17 → 0.25 |
+| Pickle | 128 | 0.3951 → 0.3955 | −0.0535 | 4 | 46.00 → 45.91 | 0.40 → 0.52 |
+| Pickle | 1,024 | 23.9112 → 24.5063 | +0.5290 | 2 | 95.84 → 103.20 | 4.22 → 19.65 |
+
+The widest pickle peaked higher in all six pairs, although its starting
+RSS was about 8 MiB lower. The saved bytes matched exactly at every width
+(1,398, 152,499 and 9,473,599 bytes). [Changing just the importer](#can-importing-a-library-change-the-memory-result)
+made the wide comparison much closer.
+RSS includes allocator reuse; the 0.5 ms sampler can miss short peaks.
+In particular, 0.03 MiB of extra RSS does **not** mean an 8 MiB matrix
+fits in 30 KiB.
+
+The [Rust driver](benchmarks/examples/fitted_copy.rs) fits 2,049 rows,
+copies the model and checks predictions on 127 independently generated
+rows. Updating the copy with another 67 rows must change its predictions
+and leave the original alone. Feeding the original the same batch must
+then reproduce the updated predictions bit for bit. All 72 workers passed.
+Each sampled RSS once before seven timed calls (504 total); `rows_per_second`
+counts copies per second. Both case and build order reverse each round.
+
+**Reproduce.** Use the [pinned environment](benchmarks/requirements.txt)
+from `cargo xtask reference selection_reference`. Run the first two commands
+at `e6b03e3`, the rest at `e24590a` with the first library still available.
+Use `.so` on Linux. The `snapshot` profile inherits release settings and
+keeps this extension separate from the CV benchmark. Choose new output paths.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --config 'profile.snapshot.inherits="release"' --profile snapshot --locked -p sklearn-rust-python
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example fitted_copy -- --extension target/snapshot/lib_native.dylib --save-worker target/fitted-reducer.dylib
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --config 'profile.snapshot.inherits="release"' --profile snapshot --locked -p sklearn-rust-python
+OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 target/release/examples/fitted_copy --extension target/snapshot/lib_native.dylib --baseline target/fitted-reducer.dylib --rounds 6 --repeats 7 --threads 1 --output target/fitted-copy.json
+```
+
+Read the archive with `cargo xtask profile-summary docs/profiles/fitted-copy.json`
+on current `main`. Recorded 16 December 2026 on Apple M5 Pro, macOS 26.4.1
+arm64, Rust 1.100.1, CPython 3.12.16 and NumPy 2.3.5.
+
+### Can importing a library change the memory result?
+
+Yes. The old driver read the whole extension into a temporary buffer to
+check its hash. The two libraries are 8,361,216 and 8,415,072 bytes.
+They straddle the size of the Ridge matrix (8,388,608 bytes). Although
+the buffer was gone before training, the allocator could reuse its pages.
+The [new importer](benchmarks/src/binding.rs) copies and hashes the same
+bytes in 64 KiB chunks before importing either library.
+
+The [bounded replay](docs/profiles/fitted-copy-bounded.json) kept both
+extensions, Python sources, inputs and call counts fixed. With 1,024
+features the median starting RSS for the two pickle workers was now
+83.28 and 83.34 MiB. Peak and extra RSS each went up in three pairs and
+down in three. The original six higher peaks no longer repeated. The
+**small** control still showed a difference: extra RSS rose in all six
+8-feature pairs (0.17 → 0.25 MiB) and four of six 128-feature pairs
+(0.41 → 0.47 MiB).
+
+**Hold the model fixed.** In a [24-worker cross-check](docs/profiles/fitted-import.json)
+we switched **drivers** on the same library and reversed the order each
+round. On the earlier library alone, starting RSS fell from 91.52 to
+83.55 MiB and the peak **rose** from 95.23 to 102.35 MiB in all six
+pairs. On the later library, peaks went both ways (103.69 → 103.82 MiB).
+This isolates the effect of the importer. It doesn't establish which
+individual allocation reused a page. See the [Rust replay](https://github.com/dmoliveira/scikit-learn-in-rust/issues/307#issuecomment-7758289248).
+
+Direct copies were again faster in 18 of 18 pairs. At 1,024 features
+they took 22.39 → 0.22 ms, with peaks of 102.32 → 83.35 MiB. These are
+comparisons **within** each run. Different runs had different loads.
+
+**Where is the memory used?** In a [separate run](docs/profiles/fitted-pickle-split.json),
+each save or load got its own fresh process. For `dumps`, the driver
+only restored the result **after** measurement. For `loads`, it had
+already built the input bytes before taking the starting RSS. The
+[native reducer](bindings/src/state.rs) copies its CBOR buffer into a
+Python `bytes` object; on load it reads a borrowed byte slice and builds
+checked, owned statistics.
+
+| 1,024 features | Start MiB | Peak MiB | Extra MiB | Higher extra / 6 | Median ms |
+|---|---:|---:|---:|---:|---:|
+| Round trip, original importer | 91.56 → 83.55 | 95.84 → 103.20 | 4.22 → 19.65 | 6 | 23.91 → 24.51 |
+| Round trip, bounded importer | 83.28 → 83.34 | 102.58 → 102.68 | 19.27 → 19.30 | 3 | 21.24 → 22.78 |
+| Save only, bounded | 83.48 → 83.35 | 94.41 → 93.66 | 10.95 → 10.62 | 3 | 12.26 → 11.18 |
+| Load only, bounded | 94.43 → 93.90 | 103.12 → 102.89 | 9.36 → 9.49 | 4 | 21.47 → 19.92 |
+
+The arrows compare the same two **extensions** in each row. Don't add
+the separate timings or peaks: the workers have different starting
+allocations. Load-only extra RSS rose in all 12 narrow pairs, by median
+paired differences of 0.047 MiB at 8 features and 0.039 MiB at 128.
+Other processes were active; the fifth round included wide worker
+medians above 150 ms. All rounds are included. The unchanged control
+doesn't establish a pickle speedup.
+
+**Reproduce.** Keep both libraries from the [first run](#does-copying-a-fitted-model-need-a-file-format).
+Build the driver at `ab8b806` for the bounded replay, then at `6feb01c`
+for the split run. Run the last command from the first run each time,
+choosing a new `--output` and adding `--split-pickle` for the second.
+All 216 workers across the three reports matched on input hashes, saved
+bytes and predictions before and after the next batch.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p sklearn-bench --features reference --example fitted_copy
+cargo xtask profile-summary docs/profiles/fitted-copy.json docs/profiles/fitted-copy-bounded.json docs/profiles/fitted-pickle-split.json
+cargo xtask profile-summary docs/profiles/fitted-import.json
+```
+
+### Does the first load cost more memory?
+
+At 8 and 128 features the first load added more RSS than the second
+in **23 of 24** same-extension pairs. In the [first-use control](docs/profiles/fitted-load-control.json)
+the newer extension added more RSS than the earlier one in **10 of 12** narrow pairs on the
+first load. When each worker loaded and dropped one copy before starting
+the sampler, that difference disappeared: **six lower, six tied**. But
+the newer extension still peaked higher in **10 of 12** warmed pairs.
+At 128 features its starting RSS was higher in every warmed pair.
+
+Each arrow compares the [same two extensions](#does-copying-a-fitted-model-need-a-file-format).
+“Load” is the call sampled for memory. Timing always uses seven **later**
+calls per worker. Growth is measured from that worker's own start. Δ is
+the median of the six paired differences in growth, in KiB.
+
+| Features | Load | Start MiB | Peak MiB | Growth MiB | Δ KiB | Higher growth / 6 | Median ms |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 1 | 33.02 → 33.08 | 33.09 → 33.19 | 0.063 → 0.109 | +48 | 6 | 0.0140 → 0.0128 |
+| 8 | 2 | 33.19 → 33.26 | 33.20 → 33.26 | 0.016 → 0 | −8 | 0 | 0.0131 → 0.0129 |
+| 128 | 1 | 37.67 → 37.58 | 37.80 → 37.83 | 0.141 → 0.219 | +72 | 4 | 0.2605 → 0.2359 |
+| 128 | 2 | 37.64 → 37.80 | 37.70 → 37.83 | 0.016 → 0 | −8 | 0 | 0.2472 → 0.2353 |
+| 1,024 | 1 | 94.01 → 93.41 | 103.01 → 101.68 | 8.891 → 8.109 | +40 | 5 | 19.3456 → 16.0974 |
+| 1,024 | 2 | 102.03 → 102.90 | 111.35 → 112.00 | 8.516 → 8.016 | 0 | 1 | 15.7438 → 16.3765 |
+
+**Compare down the rows instead.** At 1,024 features the second load
+started and peaked higher in all 12 same-extension comparisons. Median
+paired peak increases were 8.05 and 9.13 MiB. The
+[longer run](#does-memory-keep-growing-after-a-copy-is-dropped) follows
+the same payload through 128 drops.
+Zero measured growth can mean reuse or a missed short peak. The wide
+timings went both ways; neither extension changed its pickle code.
+
+**Repeat.** Keep both libraries from the first run. Build `fitted_copy`
+at `db571a9` and add `--load-control` to the original comparison command
+with a fresh output path. Run `cargo xtask profile-summary docs/profiles/fitted-load-control.json`
+to check the archive. All 72 fresh workers matched the earlier input,
+saved bytes and predictions before and after the next batch. Worker and
+case order reversed each round. All 504 timed calls are included.
+
+### Does memory keep growing after a copy is dropped?
+
+**It leveled off, but only after a large increase.** The [new reader](#how-much-does-the-new-ridge-reader-save)
+avoids most of that increase. In the original study at 1,024 features,
+post-drop RSS grew from about 94 MiB to 579 MiB by drop 64. In each of
+the 12 long runs, every reading from drop 64 through 128 fell within a
+4 MiB band. Each ended 4 MiB below its own reading at drop 64.
+
+The [recorded traces](docs/profiles/fitted-load-drops.json) follow one
+process at a time. The original Ridge and its 9,473,599-byte pickle stay
+in memory. **Live** is a reading just before releasing a loaded copy.
+**After drop** is a second reading after a weak reference confirms that
+the Python wrapper is gone. Each column shows the median of six workers
+on the [same Mac and two extensions](#does-copying-a-fitted-model-need-a-file-format).
+
+| Copy | Earlier live MiB | Earlier after drop MiB | Newer live MiB | Newer after drop MiB |
+|---:|---:|---:|---:|---:|
+| Before loading | — | 94.58 | — | 94.31 |
+| 1 | 102.91 | 102.92 | 102.84 | 102.85 |
+| 2 | 111.69 | 111.69 | 111.19 | 111.19 |
+| 8 | 160.98 | 160.98 | 160.52 | 160.52 |
+| 32 | 354.94 | 354.94 | 353.94 | 353.94 |
+| 64 | 587.39 | 579.39 | 586.49 | 578.49 |
+| 128 | 575.39 | 575.39 | 574.49 | 574.49 |
+
+At 8 features the post-drop readings stayed flat from drop 8 through
+128 in all 12 runs. At 128 features the largest range over that interval
+was 320 KiB. A dead wrapper tells us about object lifetime. RSS also
+counts memory available for reuse. [What accounts for the increase?](#can-a-buffer-reproduce-the-increase)
+
+**What did the next call cost?** Fresh workers profiled loads 1, 2 and
+129 with the 0.5 ms sampler. At 1,024 features, median extra RSS on load
+129 was zero for both extensions, although their median peaks were still
+575.43 and 574.55 MiB. In 11 of 12 worker pairs, the median of seven
+subsequent calls was slower after 128 drops than after one. Across rounds,
+median times rose from 15.29 to 16.16 ms and from 15.07 to 16.52 ms.
+
+**Repeat.** Keep both [frozen libraries](#does-copying-a-fitted-model-need-a-file-format)
+and build the driver at `1528b5c`. Six rounds alternated case and
+extension order. All 108 workers matched the earlier input, pickle and
+predictions before and after the next batch. All 4,644 weak references
+cleared without forced collection. The 756 timed calls exclude tracing.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p sklearn-bench --features reference --example fitted_copy
+OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 target/release/examples/fitted_copy --extension target/snapshot/lib_native.dylib --baseline target/fitted-reducer.dylib --load-after 0,1,128 --rounds 6 --repeats 7 --threads 1 --output target/fitted-load-drops.json
+cargo xtask profile-summary docs/profiles/fitted-load-drops.json
+```
+
+### Can a buffer reproduce the increase?
+
+Yes. A Rust vector that grew from 1 to 8 MiB reproduced most of the
+increase **without decoding a model**. Reserving 8 MiB up front gave
+zero post-drop growth in all 12 wide buffer controls. Both vectors
+received the same 1,048,576 numbers in the same order.
+
+Why start at 1 MiB? The saved Ridge scatter matrix contains a sequence
+of `f64` values. The ordinary `Vec` reader in serde 1.0.230
+[caps its initial reservation](https://docs.rs/crate/serde_core/1.0.230/source/src/private/size_hint.rs)
+at 1 MiB, even when the sequence announces its length. The two paths
+use the same reservation at 8 and 128 features. Neither narrow buffer
+control grew by more than 144 KiB.
+
+In the [control run](docs/profiles/fitted-drop-controls.json), each worker
+kept the original Ridge and saved bytes resident. **Growth** is the
+change from the start to just after drop 128, calculated within each
+worker. **Next peak** samples one subsequent `pickle.loads` in that
+worker, regardless of which control ran first. Values are medians in
+MiB over six rounds at 1,024 features.
+
+| Released 128 times | Earlier growth | Newer growth | Earlier next peak | Newer next peak |
+|---|---:|---:|---:|---:|
+| Loaded model | 480.73 | 480.63 | 575.35 | 575.47 |
+| Deep copy | 506.73 | 0.05 | 600.94 | 102.97 |
+| Growing buffer | 468.56 | 468.63 | 575.55 | 576.34 |
+| Fully reserved buffer | 0 | 0 | 102.77 | 102.87 |
+
+The two extensions differ in [how they deep-copy a model](#does-copying-a-fitted-model-need-a-file-format).
+Only the earlier one encodes and decodes the matrix for a deep copy.
+The buffer experiment isolates the reservation choice on this host.
+RSS alone cannot identify the owner of every remaining page.
+
+**Repeat.** Build `fitted_copy` at `5f685bc`. Use the same two libraries
+and command as above, replacing `--load-after 0,1,128` with
+`--load-after 128 --drop-controls` and choosing a fresh output path.
+All 144 workers matched the earlier inputs, saved bytes and predictions
+on both sides of the update. The 18,432 drops included 9,216 model
+wrappers, all released. The 1,008 timed calls measure loads only.
+Read the **Total Δ MiB** column in
+`cargo xtask profile-summary docs/profiles/fitted-drop-controls.json`
+on current `main`.
+
+### How much does the new Ridge reader save?
+
+After 128 loads and drops at 1,024 features, the next load peaked at
+**94.51 MiB instead of 574.69 MiB**. The following loads took **4.45
+instead of 12.57 ms**. All 18 wide pairs had lower peaks and faster
+loads. The [new reader](bindings/src/state.rs) uses `minicbor-serde`
+to decode typed values from a slice. The [matrix reader](src/matrix_state.rs)
+reserves up to 8 MiB for the matrix. The writer still produces the
+same bytes, including shorter encodings of exactly representable floats.
+
+| Features | Prior drops | Peak MiB, old → new | Subsequent load ms, old → new | Faster / 6 | Lower peak / 6 |
+|---:|---:|---:|---:|---:|---:|
+| 8 | 0 | 33.81 → 33.59 | 0.0150 → 0.0123 | 5 | 3 |
+| 8 | 1 | 33.48 → 33.70 | 0.0126 → 0.0107 | 6 | 1 |
+| 8 | 128 | 33.83 → 33.66 | 0.0107 → 0.0092 | 5 | 5 |
+| 128 | 0 | 38.33 → 38.30 | 0.2152 → 0.0806 | 6 | 4 |
+| 128 | 1 | 38.38 → 38.16 | 0.1660 → 0.0770 | 6 | 5 |
+| 128 | 128 | 38.43 → 38.31 | 0.1672 → 0.0837 | 6 | 4 |
+| 1,024 | 0 | 103.23 → 94.06 | 11.9079 → 4.4740 | 6 | 6 |
+| 1,024 | 1 | 112.08 → 94.48 | 11.2219 → 4.4795 | 6 | 6 |
+| 1,024 | 128 | 574.69 → 94.51 | 12.5675 → 4.4491 | 6 | 6 |
+
+**Read the [measurements](docs/profiles/fitted-gram-typed.json).** Each
+column reports medians over six rounds on the same shared Mac. At 8
+features, peaks rose in 9 of 18 pairs. At 1,024, median post-drop growth
+after 128 cycles fell from 480.35 MiB to 160 KiB. Extra RSS **during**
+the next call was zero at the median on both builds. The starting RSS
+captures almost the entire difference. The 0.5 ms sampler can miss short
+peaks. Larger matrices and streams without a length can still reallocate.
+
+**Repeat.** Use `5946934` and `246c2c1` in the [procedure below](#can-ridge-reserve-its-matrix-in-one-step).
+Run `cargo xtask profile-summary docs/profiles/fitted-gram-typed.json` for
+the paired differences and traces. All 4,644 weak references cleared,
+and the 108 workers agreed on every input, pickle and prediction hash
+before and after the next batch.
+
+### Can Ridge reserve its matrix in one step?
+
+Yes, provided the reader knows the sequence length and the matrix fits
+the reservation. [The first change](docs/profiles/fitted-gram-reserve.json)
+raised the initial limit for this one array from 1 to 8 MiB. At 1,024
+features, median growth after 128 drops fell from **480.82 to 0.23 MiB**.
+No post-drop sample on the new reader exceeded its worker's starting
+RSS by more than 256 KiB at that width.
+
+There was a speed cost. Although every wide pair had a lower peak,
+the new reader took longer in 14 of 18 pairs. At 128 features, where
+the reservation already fit, 15 of 18 pairs took longer too.
+
+| Prior drops | Peak MiB, original → reserved | Subsequent load ms | Faster / 6 |
+|---:|---:|---:|---:|
+| 0 | 103.38 → 94.26 | 11.66 → 14.92 | 2 |
+| 1 | 111.99 → 95.40 | 12.34 → 14.94 | 1 |
+| 128 | 575.17 → 94.56 | 12.19 → 14.83 | 1 |
+
+**Was the I/O adapter the bottleneck?** A [second experiment](docs/profiles/fitted-gram-slice.json)
+used the reservation with `ciborium`'s default features disabled, so
+it read directly from a byte slice. In this comparison with the same
+frozen original, all 18 pairs at 128 features and all 18 at 1,024
+features were slower. After 128 drops, the wide peak fell from 575.24
+to 94.27 MiB but time rose from 11.16 to 14.31 ms. We dropped this
+variant. Compare within each experiment: the baseline timings moved too.
+
+**Repeat.** Use the [snapshot build](#does-copying-a-fitted-model-need-a-file-format)
+at `5946934` and `3c1ff56`. Save each extension under its own name with
+`--save-worker`. Keep the [load driver and arguments](#does-memory-keep-growing-after-a-copy-is-dropped)
+from `1528b5c` and substitute these files for `--baseline` and `--extension`.
+For the adapter experiment, rebuild the second extension with
+`ciborium = { version = "0.2", default-features = false }` in `bindings/Cargo.toml`.
+The driver samples the peak on a separate call before timing seven more
+loads. Each experiment's 108 workers reproduced the earlier inputs, protocol-5
+bytes and held-out predictions before and after the next batch.
+
+### What does one extra training row cost?
+
+`NearestNeighbors` saves its training rows. With 64 features, each row
+adds **512 bytes** of numbers. Row 16,385 takes the matrix just past
+8 MiB. The protocol-5 pickle grew by 576 bytes, from 9,437,552 to
+9,438,128 bytes. How much did that change the process's memory use?
+
+**First try: stop reserving at 8 MiB.** The [first comparison](docs/profiles/fitted-neighbors-reserve.json)
+reused the [Ridge reader](#how-much-does-the-new-ridge-reader-save). At
+exactly 8 MiB all 12 pairs loaded faster and peaked lower. With one
+extra row only 5 of 12 loaded faster. Within that new build, the extra
+row raised the first-load peak in all six rounds, by a median **8.09 MiB**.
+Starting with space for 8 MiB can mean growing to 16 MiB for that row.
+The 4-feature control also peaked higher in 9 of 12 pairs.
+
+**Second try: work backwards from the length.** The [new reader](src/matrix_state.rs)
+halves a larger count, rounding up until it fits the initial limit.
+Here it requests **4 MiB + 256 bytes**. One doubling then covers the
+whole matrix. The [capacity proof](proofs/Neighbors.lean) explains the
+arithmetic; Rust does not guarantee a particular growth factor.
+
+In the [second comparison](docs/profiles/fitted-neighbors-halved.json),
+**all 24 wide pairs** loaded faster and peaked lower. After 128 drops,
+the extra row raised the old build's peak by a median 4.06 MiB. The new
+build's paired difference was **−8 KiB**, with changes in both directions.
+At 16,385 rows, median growth from the start through drop 128 fell from
+11.67 to 0.17 MiB. Both builds then added zero RSS at the median on the
+next load. The difference was already present when that load started.
+
+| Rows × features | Prior drops | Peak MiB, original → new | Later load ms, original → new | Lower peak / 6 | Faster / 6 |
+|---:|---:|---:|---:|---:|---:|
+| 16,384 × 4 | 0 | 35.84 → 35.91 | 1.065 → 1.088 | 4 | 2 |
+| 16,384 × 4 | 128 | 37.64 → 37.64 | 1.067 → 1.042 | 3 | 2 |
+| 16,384 × 12 | 0 | 42.91 → 42.89 | 1.781 → 1.796 | 4 | 3 |
+| 16,384 × 12 | 128 | 47.23 → 46.38 | 1.744 → 1.678 | 5 | 3 |
+| 16,384 × 64 | 0 | 73.84 → 69.24 | 5.999 → 3.882 | 6 | 6 |
+| 16,384 × 64 | 128 | 76.66 → 69.03 | 5.550 → 3.736 | 6 | 6 |
+| 16,385 × 64 | 0 | 78.53 → 69.11 | 7.629 → 4.042 | 6 | 6 |
+| 16,385 × 64 | 128 | 80.73 → 69.18 | 7.447 → 3.961 | 6 | 6 |
+
+The 4- and 12-feature cases rebuild a tree. At 4 features **8 of 12**
+pairs were slower; at 12 the timings split evenly. The 64-feature
+searches use a scan. Compare builds within each run: even the original's
+timings moved on this shared Mac. Each worker profiled one load for RSS,
+then timed seven more. Queries were outside both passes. RSS includes
+allocator reuse, and a 0.5 ms sampler can miss short peaks.
+
+**Repeat.** Build the [driver](benchmarks/examples/fitted_copy/neighbors.rs)
+at `dab969f`. Use the [snapshot instructions](#does-copying-a-fitted-model-need-a-file-format)
+to freeze the original extension at `3542d49` and the alternatives at
+`237bf78` and `b70447d`. Keep the same driver. Run the comparison once
+per alternative with fresh paths.
+
+```sh
+OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 target/release/examples/fitted_copy --extension target/fitted-neighbors-halved.dylib --baseline target/fitted-neighbors-before.dylib --neighbors --load-after 0,128 --rounds 6 --repeats 7 --threads 1 --output target/neighbor-loads.json
+cargo xtask profile-summary docs/profiles/fitted-neighbors-reserve.json docs/profiles/fitted-neighbors-halved.json
+```
+
+Across both runs 192 workers matched on inputs, pickle bytes and the
+IDs and distance bits of five neighbors for each of 127 independent
+queries per shape. All 12,288 weak references cleared. The archives
+include all 1,344 timed calls. To check against scikit-learn rather
+than another build, run `cargo xtask reference neighbor_restart_reference`.
 
 ### What does a validation plan cost during fit?
 
@@ -189,6 +628,168 @@ Use new output paths. Omit `--baseline` for a single-build run.
 cargo run --release --locked -p sklearn-bench --example validation_plans -- --save-worker target/cv-original
 cargo run --release --locked -p sklearn-bench --example validation_plans -- --baseline target/cv-original --rows 200003 --threads 4 --repeats 5 --rounds 6 --output target/cv-dense.json
 cargo run --release --locked -p sklearn-bench --example validation_plans -- --baseline target/cv-original --rows 200003 --threads 4 --repeats 5 --rounds 6 --sparse --output target/cv-sparse.json
+```
+
+### What does an integer CV search keep in memory?
+
+The [Ridge study](benchmarks/examples/cv_binding.rs) starts **before**
+split preparation. Compare `GridSearchCV(cv=k)` with the same unshuffled
+`KFold` supplied as an iterator or a list. A fourth control uses
+`TimeSeriesSplit(gap=3)`; it excludes the gap and future rows, so compare
+it only with its own baseline. [Work through one fold](docs/model_selection.md#how-many-indices-does-a-fold-need).
+
+**The compact integer plan lowered peak and extra search RSS in 8/8
+pairs. Search time was mixed.** We used 200,003 rows and four features.
+Each cell below compares eager → compact medians; paired time is the
+median difference within rounds.
+
+| Folds · raw trials | Whole search ms | Paired ms | Faster pairs | Search peak MiB | Search extra MiB |
+|---|---:|---:|---:|---:|---:|
+| [5](docs/profiles/cv-binding-five.json) | 62.93 → 61.14 | −4.69 | 3/4 | 154.59 → 148.32 | 28.49 → 22.44 |
+| [20](docs/profiles/cv-binding-twenty.json) | 459.79 → 600.39 | +17.89 | 1/4 | 184.23 → 158.79 | 57.91 → 32.06 |
+
+| Folds | Prepare ms | Iterate ms | Gather ms | Fold fits ms | Separate refit ms |
+|---|---:|---:|---:|---:|---:|
+| 5 | 0.2867 → 0.0013 | 0.0002 → 0.1094 | 9.40 → 7.87 | 46.53 → 39.80 | 2.97 → 2.96 |
+| 20 | 3.7338 → 0.0020 | 0.0007 → 2.7514 | 62.25 → 66.74 | 440.95 → 571.34 | 5.19 → 5.62 |
+
+Preparation got faster and bare iteration got slower in all eight pairs.
+The eager version only looks up array handles during iteration. The new
+one builds each pair again for each penalty. That alone doesn't explain
+the 20-fold timing difference: even the fit-only clocks varied widely
+under competing load. The four eager search times ranged from 424 to
+1,715 ms. Keep the memory finding separate from a speed claim.
+
+**Who owns the indices?** At five folds the eager integer plan held
+`5 × 200,003 × 8 = 8,000,120` bytes of indices. The compact plan held
+zero **index arrays** between traversals. It still generates 8,000,120
+bytes per traversal, or 32,000,480 at 20 folds. Here are the five-fold
+controls using the same candidate wrapper:
+
+| Plan · candidate wrapper | Prepare ms | Search ms | Search RSS MiB · start / peak / extra |
+|---|---:|---:|---:|
+| Integer | 0.0013 | 61.14 | 125.88 / 148.32 / 22.44 |
+| Streamed `KFold` | 1.3719 | 59.57 | 125.95 / 157.58 / 31.87 |
+| Prebuilt `KFold` list | 0.4303 | 69.87 | 136.32 / 163.22 / 27.09 |
+| Three-row gap | 0.2796 | 46.11 | 125.93 / 170.47 / 44.63 |
+
+The list looks cheaper than the iterator by **extra** RSS. But the list
+already held 8,000,120 caller bytes at the start, and the search snapshots
+both sides of each fold. Its process peaked higher. The gap plan holds
+only 5,333,360 bytes of indices and fits varying training prefixes. Index
+bytes alone cannot predict its process peak.
+
+**Controls.** Both builds use the same dense features and noisy linear
+target (seed 227), Ridge penalties `[0.1, 1, 100]` and 1,024 independent
+holdout rows (seed 228). At five folds the first two ordinary mean R²
+scores differed by only `2.51 × 10⁻¹⁰`. Rounding to six places before
+selecting a winner would hide the difference. Workers check ordered
+indices, the digest of every separately fitted fold score, the search
+means, the first winning penalty and the prediction digest against each
+equivalent plan. A standalone full-data fit must reproduce the search
+predictions exactly. All 128 workers passed. Both ordinary searches and
+the five-fold gap chose `0.1` (holdout R² `0.97385492`). The 20-fold
+gap chose `1` (`0.97385517`). Always predicting the training mean gave
+`−0.00083560`.
+
+**What the clocks cover.** One process prepares the plan, traverses it
+once without gathering data, then traverses it again gathering features
+and targets. `fold_fits` times only the `3 × k` Ridge fits on gathered
+training rows. A fresh process times the **whole search**, including
+preparation, scoring and final refit. It then times a separate full-data
+`refit` at the winning penalty. These phases overlap; don't add them.
+Each phase samples RSS on a separate first pass, including work outside
+the fit timer. Sampling every 0.5 ms can miss short peaks.
+
+`retained_bytes` counts the prepared plan's index payload, `caller_bytes`
+counts a list held before measurement, and `traversal_bytes` counts every
+index yielded on one pass. None includes Python objects, allocator
+overhead, feature copies or the model. The search worker inspects a fresh
+plan **after** timing, so inspection cannot raise the search peak.
+`rows_per_second` normalizes each phase by input rows, even when
+the phase visits those rows several times.
+
+Medians across four rounds, reversing both job and build order, three
+timed calls per phase per worker. Each RSS column has its own median.
+On 16 December 2026: Apple M5 Pro, macOS 26.4.1 arm64, Rust 1.100.1
+release, CPython 3.12.16, scikit-learn 1.10.0, NumPy 2.3.5, SciPy 1.18.1,
+one Rayon thread and BLAS thread limits set to one.
+
+```sh
+cargo xtask profile-summary docs/profiles/cv-binding-five.json docs/profiles/cv-binding-twenty.json
+```
+
+Only `wrapper_sha256` and, for integer CV, `retained_bytes` should change
+in the evidence. The shared package hash includes the extension.
+
+**Reproduce.** Provision the [pinned environment](benchmarks/requirements.txt)
+with `cargo xtask reference selection_reference` in each checkout. Run the
+first command at `3ff22a0`, then the rest at `3517ec9`. Keep the frozen
+worker accessible. Both executables embed `model_selection.py` and use
+one candidate extension and the same remaining Python files. Use `.so`
+on Linux. Choose unused output names.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example cv_binding -- --extension target/release/lib_native.dylib --save-worker target/cv-eager
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p sklearn-rust-python
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example cv_binding -- --extension target/release/lib_native.dylib --save-worker target/cv-compact
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PYTHONNOUSERSITE=1 target/cv-compact --baseline target/cv-eager --extension target/release/lib_native.dylib --rows 200003 --folds 5 --threads 1 --repeats 3 --rounds 4 --output target/cv-binding-five.json
+```
+
+Repeat with `--folds 20` and a new path. For a small offline check after
+setup, use `--rows 103 --folds 5 --rounds 1 --repeats 1`. The separate
+[Rust check](benchmarks/examples/cv_binding/check.rs) rejects reordered
+training rows and leaking a gap or future row. The [binding tests](tests/test_cv_splits.py)
+also compare a 53-row Ridge grid and unseen predictions with scikit-learn.
+
+### What does reporting every fold score cost?
+
+How do we know a search reported the right scores in the right order?
+A different ordering can have the **same mean**. The [search worker](benchmarks/examples/cv_binding/check.rs)
+now reads each candidate across the `split*_test_score` columns after
+timing. The hash of those values must match the separate fold fits,
+including the gapped control. You can also [trace one tied winner](docs/model_selection.md#which-row-won-the-search).
+
+Here both workers already use compact integer folds. The new one adds
+the result table, including parameter masks, ranks and timings. It keeps
+one score per candidate per fold and reuses the two fold timing arrays
+for the next candidate. The score payload for 20 folds and three
+penalties is `20 × 3 × 8 = 480` bytes. RSS measures the entire process.
+
+| Integer CV · raw trials | Whole search ms · compact → with table | Paired ms | Faster pairs | Peak MiB | Extra MiB |
+|---|---:|---:|---:|---:|---:|
+| [2,003 rows · 5 folds](docs/profiles/cv-binding-results-small.json) | 1.2187 → 1.2689 | +0.1008 | 1/4 | 125.47 → 125.76 | 0.73 → 0.75 |
+| [200,003 rows · 20 folds](docs/profiles/cv-binding-results-large.json) | 209.24 → 211.33 | −0.09 | 2/4 | 149.07 → 150.45 | 23.29 → 24.90 |
+
+Across all four split sources, the table cost time in 11/16 small pairs
+and 9/16 large pairs. The small gapped search was slower in all four
+pairs. The large integer search used more peak and extra RSS in three
+of four pairs. The same penalties won and all 1,024 predictions matched
+within each comparison. Holdout R² was `0.97400571` on the small study
+versus `−0.00001042` for the training mean. The larger study reproduced
+the ordinary and gapped scores above.
+
+**Did the memory saving survive the new table?** In a [direct comparison
+with eager folds](docs/profiles/cv-binding-results-combined.json) on
+200,003 rows and 20 folds, the new search reduced peak RSS from 181.35
+to 154.51 MiB and extra RSS from 55.45 to 28.27 MiB. Both fell in all
+four integer pairs. Search time was mixed: 244.40 → 245.90 ms, paired
+median +1.40 ms, two faster pairs. This comparison uses the same inputs
+and alternating order within each round. Don't subtract times from the
+earlier, busier run to estimate the cost of the table.
+
+Use the [same host settings and commands](#what-does-an-integer-cv-search-keep-in-memory),
+keeping the extension from `3517ec9` for both sides. Compare the compact
+worker at `3517ec9` with `c9444b0` (save as `target/cv-results`) using
+`--baseline target/cv-compact`.
+Use four rounds, `--rows 2003 --folds 5 --repeats 7` for the small
+study and `--rows 200003 --folds 20 --repeats 3` for the large one.
+For the direct comparison, use the large settings with `--baseline target/cv-eager`.
+Choose fresh output paths. Expect a new `reported_scores_sha256` in
+search workers alongside the changed wrapper hash.
+
+```sh
+cargo xtask profile-summary docs/profiles/cv-binding-results-small.json docs/profiles/cv-binding-results-large.json docs/profiles/cv-binding-results-combined.json
 ```
 
 ### Selection inside each fold
@@ -246,6 +847,54 @@ They check the remaining package and extension hash, independent training
 and query seeds, and each of the 65,537 × 8 codes against the generating
 rule. See [the measurements and inverse-code caveats](docs/ordinal.md).
 
+### When does a polynomial fit need its powers table?
+
+**Only when you ask for it.** The fitted [Rust plan](src/preprocessing/polynomial.rs)
+stores one range per degree. With 256 inputs, degree two and a bias, an
+explicit `powers_` request produces 33,153 × 256 integers. The Python
+wrapper used to build and keep all 67,897,344 bytes on every fit. It now
+retains zero ndarray bytes on these inputs. [See how a sparse row finds
+its output columns](docs/polynomial.md).
+
+| Input | Fit, ms | Fit peak RSS, MiB | Transform, ms | Transform peak RSS, MiB | Read `powers_`, ms |
+|---|---:|---:|---:|---:|---:|
+| Dense, 16 | 0.5832 → 0.6167 | 58.48 → 58.73 | 5.1847 → 6.2254 | 80.05 → 80.36 | 0.0002 → 0.0019 |
+| CSR, 128 | 0.4411 → 0.2561 | 74.54 → 66.09 | 1.5649 → 1.5154 | 78.21 → 69.44 | 0.0003 → 0.1010 |
+| CSR, 256 | 1.0916 → 0.2687 | 131.20 → 66.32 | 1.4861 → 1.5160 | 135.08 → 69.13 | 0.0003 → 0.7363 |
+
+These are medians across six alternating pairs, eager → on demand.
+Both sparse widths had faster fits and lower fit and transform peaks
+in every pair. Sparse transform **time** split 3–3 at each width. The
+dense control was slower in four pairs for both phases. Its median paired
+fit change was +0.0031 ms, smaller than the difference between medians.
+Explicit reads cost more in all 18 pairs. At width 256 the new read added
+64.84 MiB and reached 134.99 MiB with the query result still live. Save
+the returned array if you need to inspect it repeatedly.
+
+The [36 workers](docs/profiles/polynomial-powers.json) used 65,536 training
+rows and 16,385 separate queries (seeds 238 and 239). CSR training rows
+have two nonzeros. Queries can activate a column absent in training, and
+every 17th query is empty. After a separate RSS pass and seven timed calls
+per phase, each [worker](benchmarks/examples/polynomial_binding.rs) checked
+all query values, CSR indices and row boundaries where applicable, and
+every exponent against scikit-learn 1.10.0. The inputs, outputs, shared
+package and extension matched across builds. Only the wrapper hash and
+retained bytes changed. Host: Apple M5 Pro, macOS arm64, CPython 3.12.16.
+
+Use the pinned reference environment above. Freeze the first worker at
+`89f9956`, then compare at `49c4a6e` in the same checkout. Both use one
+extension. On Linux replace `.dylib` with `.so`.
+
+```sh
+# At 89f9956
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p sklearn-rust-python
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example polynomial_binding -- --extension target/release/lib_native.dylib --save-worker target/polynomial-eager
+# At 49c4a6e
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PYTHONNOUSERSITE=1 PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example polynomial_binding -- --extension target/release/lib_native.dylib --rows 65536 --threads 1 --repeats 7 --rounds 6 --baseline target/polynomial-eager --output target/polynomial-powers.json
+# Return to the current revision for the logical byte counts.
+cargo xtask profile-summary target/polynomial-powers.json
+```
+
 ### Feature dictionaries
 
 The [paired dictionary workers](benchmarks/examples/dictionary_binding.rs)
@@ -283,6 +932,78 @@ PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p s
 cargo xtask reference dictionary_reference
 PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p sklearn-rust-python
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PYTHONNOUSERSITE=1 PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example dictionary_binding -- --extension target/release/lib_native.dylib --rows 65536 --threads 1 --repeats 5 --rounds 6 --baseline target/dictionary-dense --output target/dictionary-direct.json
+```
+
+### What does configurable TF-IDF cost on sparse counts?
+
+**Fitting got faster in all 20 pairs. Transform time was mixed.** The
+[first implementation](docs/profiles/tfidf-configurable.json) made the
+default transform slower in all 20 pairs. For 32 terms per nonempty row it
+took 4.0868 ms instead of 2.3192 ms; for four terms, 0.6972 instead of
+0.3639 ms. Both implementations produced the same weights.
+
+The [selected build](docs/profiles/tfidf-banks.json) counts document
+frequencies in one pass over stored entries. CSR already guarantees
+unique columns in each row. For the default transform it checks signs
+while finding the largest count, then accumulates squares in the original
+column order. Scaling by the largest count first avoids overflow.
+
+| Terms / columns | Phase | Baseline → selected (ms) | Faster / 10 | Paired time ratio [interval] |
+|---|---|---:|---:|---:|
+| 32 / 65,536 | Fit | 5.2372 → 4.1028 | 10 | 1.2696 [1.2608, 1.3535] |
+| | Transform | 2.7063 → 2.7741 | 4 | 0.9523 [0.9032, 1.0504] |
+| 4 / 4,096 | Fit | 0.6162 → 0.1993 | 10 | 2.9719 [2.8020, 3.1047] |
+| | Transform | 0.4009 → 0.3741 | 6 | 1.0261 [0.9215, 1.0780] |
+
+Times are medians. Each ratio is the median of paired baseline / candidate
+times; above one favors the candidate. The descriptive intervals use the
+2.5th and 97.5th percentiles of all 3,125 resamples of five reversed-order
+round pairs. Both transform intervals include one. Compare **within** each
+run: baseline times varied across runs on this shared Apple M5 Pro.
+
+| Terms | Phase | Start (MiB) | Peak (MiB) | Extra over own start (MiB) |
+|---:|---|---:|---:|---:|
+| 32 | Fit | 37.63 → 37.67 | 38.16 → 38.20 | 0.55 → 0.52 |
+| 32 | Transform | 39.20 → 39.27 | 54.77 → 54.91 | 15.80 → 15.67 |
+| 4 | Fit | 10.48 → 10.55 | 10.55 → 10.61 | 0.06 → 0.05 |
+| 4 | Transform | 10.93 → 10.99 | 13.14 → 13.15 | 2.21 → 1.23 |
+
+These are separate medians from a memory pass. The median paired peak
+change for the four-term transform was **−0.91 MiB**, even though the two
+peak medians rose slightly. Starting RSS includes the input and allocator
+reuse. The larger transform's median paired extra RSS change was zero.
+
+**What we tried.** Each trial used the same frozen `5286dad` baseline.
+The table reports transform ratios, including the discarded trials.
+
+| Candidate | 32 terms | 4 terms |
+|---|---:|---:|
+| [Configurable weighting, `66b2e00`](docs/profiles/tfidf-configurable.json) | 0.5654 | 0.5137 |
+| [Reuse validated row structure](docs/profiles/tfidf-normalized.json) | 0.9714 | 0.9419 |
+| [Check signs in the maximum pass, `54b682a`](docs/profiles/tfidf-fused.json) | 0.8647 | 1.0339 |
+| [Four independent maxima, `a0625c2`](docs/profiles/tfidf-banks.json) | 0.9523 | 1.0261 |
+| [Copy values one row at a time](docs/profiles/tfidf-rows.json) | 0.9535 | 0.7627 |
+
+Copying as we went lost all ten short-row pairs, so the selected build
+keeps the bulk copy. The [driver](benchmarks/examples/tfidf.rs) measured
+native smoothed L2 weighting alone, excluding tokenization and Python.
+Each run used 40 fresh workers, one thread and seven timed calls per
+phase. Training used 65,536 rows (seed 342); 32,769 independent queries
+(seed 343) included reserved terms every 17th row. Every 31st row was
+empty. The largest case stored 2,029,472 training and 1,014,752 query
+entries. All 200 workers checked every IDF and query value against the
+formula within `1e-14`, plus row lengths and column indices. Input and
+result digests matched by case. The [pinned reference](benchmarks/tests/text_restart_reference.rs)
+separately compares three weighting settings after a reload.
+
+```sh
+# From the selected checkout, with a separate checkout of 5286dad at ../before:
+cp benchmarks/examples/tfidf.rs ../before/benchmarks/examples/
+CARGO_TARGET_DIR="$PWD/target/before" CARGO_BUILD_BUILD_DIR="$PWD/target/before/build" cargo run --manifest-path ../before/Cargo.toml --locked --release -p sklearn-bench --example tfidf -- --save-worker "$PWD/target/tfidf-before"
+cargo run --locked --release -p sklearn-bench --example tfidf -- --baseline target/tfidf-before --threads 1 --rounds 10 --order-seed 342 --repeats 7 --output target/tfidf.json
+cargo xtask profile-summary target/tfidf.json
+cargo xtask profile-summary docs/profiles/tfidf-*.json
+cargo xtask reference text_restart_reference
 ```
 
 ### Can a binary sampler reuse a batch without changing the next draw?
@@ -937,11 +1658,16 @@ Cortes and Burges contains handwritten digits. [Fashion-MNIST](https://github.co
 by Xiao, Rasul and Vollgraf (Zalando SE, [MIT](https://github.com/zalandoresearch/fashion-mnist/blob/master/LICENSE))
 contains clothing and accessories. The download pins match TensorFlow
 Datasets. Allow about 42 MiB for both downloads and 420 MiB for a full
-temporary split. The [IDX reader](benchmarks/src/real/idx.rs) checks
+temporary split. The [IDX reader](benchmarks/src/idx.rs) checks
 magic numbers, counts, 28 × 28 dimensions, payload lengths and class
 IDs before converting pixels to `f64` divided by 255. [Lean checks the
 distance scaling identity](proofs/Neighbors.lean) in exact arithmetic;
 floating-point ties at the fifth neighbor can still affect predictions.
+The [normalized pixel experiment](docs/pixel-neighbors.md) shows a tie
+that changes the selected ID and checks the fix against a full sort.
+At 256 queries on one thread the revised Rust scan took about one sixth
+of the original time on the Mac and one third on [Linux](docs/pixel-neighbors.md#linux-x86-64-on-amd-epyc-9v45).
+Scikit-learn still predicted faster on both full image tests on each host.
 
 Use the original 60,000 training images or a prefix. All 10,000 official
 test images stay in file order. k-NN receives at most 256 queries per
@@ -1133,14 +1859,18 @@ Times are per batch; memory is sampled peak process RSS.
 
 - **Digits:** both predicted the same labels and got 351 of 360 right
   (97.5%). Rust fit faster, but Python classified the batch about 3.2×
-  faster. How often you refit matters.
+  faster. How often you refit matters. A [later exact byte scan](docs/byte-neighbors.md)
+  compares those Rust panels with packed pixels and checks every top-five
+  neighbor against a full sort.
 - **Scaling:** the largest difference in transformed values was below `5e-13`.
   Both processes grew by **6.125 MiB** during the test call despite very
   different total footprints.
 - **Forests:** Rust and Python achieved R² of **0.8240** and **0.8221**.
   A shared seed does not produce the same bootstrap draws in different
   random number generators. The RMSE between predictions was 6.87, distinct
-  from either model's RMSE against the test targets.
+  from either model's RMSE against the test targets. [Replaying the same
+  bootstrap rows](docs/forest-draws.md) narrowed that gap to 2.15 while
+  **increasing** Rust's error against the targets.
 
 ### What changed in Rust
 
@@ -1280,6 +2010,41 @@ state for `p` features. Large, narrow batches are split into at most 64 shards.
 Training costs O(np² + p³); streaming helps with row count, not extremely wide
 data. Consider sparse operations or SGD for high-dimensional features.
 
+### CLI checkpoint sizes
+
+How much state does a streaming fit save? The [offline sizing experiment](cli/tests/workflow/checkpoint_sizes.rs)
+generates 128 rows once per width and sends the same feature values to all
+three estimators. The supervised target cycles through 0 to 7. Each model
+trains in one batch; a separate `inspect` process checks its row count and
+feature width. Run from the repository root:
+
+```sh
+RAYON_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 cargo test --release --locked -p sklearn-cli --test workflow checkpoint_sizes -- --ignored --nocapture
+```
+
+Serialized JSON bytes on macOS arm64, including headers and restart state:
+
+| Features | Ridge | GaussianNB (8 classes) | MiniBatchKMeans (8 centers) |
+|---:|---:|---:|---:|
+| 32 | 21,678 | 11,992 | 12,146 |
+| 512 | 5,175,873 | 178,978 | 88,895 |
+| 1,024 | 20,659,111 | 357,117 | 170,973 |
+
+Doubling the last width nearly quadrupled the Ridge file because it
+stores all pairwise feature products. Even the 512-feature model exceeds
+the 4 MiB forecast limit. The [ordinary CLI](README.md#train-from-csv)
+defaults to 64 MiB per file, over three times the largest measured save.
+The limit counts bytes, including UTF-8 names and trailing whitespace;
+it does not bound working memory. Change it with `--max-checkpoint-bytes`
+on each invocation. The writer stops at the limit and the reader checks
+for one extra byte before accepting a complete document. Only a model
+that passes read-back validation can replace an earlier fit.
+
+The command prints SHA-256 digests for matched comparisons. All nine
+sizes and digests agreed before and after adding the budget, using the
+same inputs and build settings. Float formatting and learned state can
+affect file sizes on other inputs or builds.
+
 ## A million rows of sparse preprocessing
 
 ```sh
@@ -1345,6 +2110,168 @@ squared distance to the nearest center was 2.9993 on the fresh rows.
 The retained center matrix is dense, so its size depends on the number
 of clusters and features. `compute_labels` is off here. The synthetic
 topics are well separated, and the example does not retain earlier batches.
+
+## When does HDBSCAN disagree?
+
+The same five groups can hide different answers about their edges.
+On 4,000 two-feature points, the two fits disagreed about just **one**
+noise designation. Yet **327** membership probabilities moved by more
+than `1e-10`. To see why, start with the 200-row smoke case, then opt
+into the six larger fits:
+
+```sh
+cargo xtask profile-hdbscan
+cargo xtask profile-hdbscan --scaling --seed 226 --rounds 4 --repeats 5 --output target/density.json
+cargo xtask profile-summary target/density.json
+cargo xtask reference hdbscan_reference
+```
+
+### Matched fit costs
+
+[All trials](docs/profiles/hdbscan-reference.json) · 16 December 2026 ·
+`95a897a` · Apple M5 Pro, 64 GiB, macOS 26.4.1 arm64 · Rust 1.100.1
+release · scikit-learn 1.10.0, CPython 3.12.16, NumPy 2.3.5, SciPy 1.18.1.
+Each cell is **scikit-learn / Rust**. Four rounds alternate worker
+and case order, with a fresh process for each side and one compute
+thread. The table takes the median of four worker medians. Preparation
+generates the shuffled matrix; hashing, NumPy ownership transfer and
+scoring are outside both clocks. Fit includes a fresh estimator and its
+hierarchy, with no center computation or prediction step.
+
+| Rows × features | Prepare (ms) | Fit (ms) | Thousand rows/s |
+|---|---:|---:|---:|
+| 1,000 × 2 | 0.034 / 0.036 | 3.451 / 4.698 | 289.74 / 212.88 |
+| 2,000 × 2 | 0.072 / 0.072 | 9.075 / 17.462 | 220.39 / 114.58 |
+| 4,000 × 2 | 0.151 / 0.160 | 28.488 / 66.069 | 140.41 / 60.55 |
+| 1,000 × 10 | 0.174 / 0.173 | 4.630 / 10.127 | 215.99 / 98.75 |
+| 2,000 × 10 | 0.375 / 0.372 | 13.962 / 40.988 | 143.25 / 48.80 |
+| 4,000 × 10 | 0.815 / 0.872 | 54.363 / 157.596 | 73.61 / 25.38 |
+
+Rust was slower in **24/24** pairs. Quadrupling the rows at ten
+features took about 15.6 times as long in Rust. These widths use the
+nearest-neighbor index for core distances, but the [tree scan](src/cluster/agglomerative.rs)
+still considers `n(n−1)/2` pairs: 499,500 at 1,000 rows and 7,998,000 at
+4,000. It keeps one best incoming edge per remaining row. These are
+whole-fit timings, not separate measurements of the two passes.
+
+### What did the processes retain?
+
+The first call of each phase samples process RSS at entry, about every
+0.5 ms and at return. Five later calls run without the sampler. These
+are medians in MiB, again **scikit-learn / Rust**. Each column is
+aggregated independently. A short peak can fall between samples.
+
+| Rows × features | Before fit | Peak during fit | Extra during fit |
+|---|---:|---:|---:|
+| 1,000 × 2 | 125.844 / 6.734 | 126.578 / 7.406 | 0.750 / 0.672 |
+| 2,000 × 2 | 125.867 / 6.750 | 126.836 / 7.578 | 1.008 / 0.828 |
+| 4,000 × 2 | 125.656 / 6.828 | 127.102 / 7.703 | 1.469 / 0.875 |
+| 1,000 × 10 | 125.820 / 6.828 | 126.602 / 7.562 | 0.742 / 0.734 |
+| 2,000 × 10 | 125.805 / 6.906 | 126.750 / 7.766 | 0.930 / 0.859 |
+| 4,000 × 10 | 126.047 / 7.078 | 127.500 / 8.031 | 1.453 / 0.953 |
+
+Most of the peak difference was already present before fitting: the
+reference worker imports the Python stack. Extra fit RSS was lower in
+22 pairs, equal in one and higher in one. Extra **preparation** RSS was
+higher for Rust in all 24 pairs. Neither figure measures model size.
+
+### Which points changed groups?
+
+The [generator](benchmarks/src/hdbscan.rs) shuffles five equal groups
+and 5% outliers with `StdRng` seed 226. Seed 227 draws Gaussian offsets
+(σ = 0.45) around the origin and four corners `(±5, ±5)`; extra coordinates
+have mean zero. Outliers are uniform on `[−12, 12)` in every coordinate.
+Workers verify identical input hashes. Both use Euclidean distances,
+`min_samples = 5` including the query, `min_cluster_size = 10`, `alpha = 1`
+and excess-of-mass selection. Both found five groups on all six inputs.
+
+Adjusted Rand index (ARI) compares same-group decisions without using
+cluster names. Count noise as its own group and also check the noise
+mask separately. ARI against the generated groups is **0** for the
+one-cluster baseline. These are descriptive training partitions.
+
+| Rows × features | ARI vs generated (pin / Rust) | ARI between fits | Different pairs | Noise rows (pin / Rust) | Membership changes > 1e−10 | Largest change |
+|---|---:|---:|---:|---:|---:|---:|
+| 1,000 × 2 | 0.96436 / 0.96575 | 0.99858 | 218 | 26 / 27 | 138 | 0.12190 |
+| 2,000 × 2 | 0.96089 / 0.96089 | 1 | 0 | 47 / 47 | 0 | 2.22e−16 |
+| 4,000 × 2 | 0.97204 / 0.97168 | 0.99901 | 2,433 | 126 / 125 | 327 | 0.51733 |
+| 1k, 2k, 4k × 10 | 1 / 1 | 1 | 0 | Both 50, 100, 200 | 0 | 2.22e−16 |
+
+**Why can a tie affect many points?** Several edges can share a
+weight because the same core radius sets their distance. The order in
+which branches split can change the peak density used to normalize an
+entire group's memberships. The [controlled replay](benchmarks/tests/hdbscan_reference.rs)
+rebuilds the pinned edge list once for each two-feature input. Its
+default sort reproduced the public fit exactly. Keeping insertion order
+at equal weights instead matched the Rust partitions, noise masks and
+probabilities within `1e-12` on all 7,000 rows. The table uses the
+public sort. The summary flags even last-bit changes in output hashes.
+
+### Can we skip edges without changing the tree?
+
+The [block scan](docs/sparse-distances.md#when-can-hdbscan-skip-an-edge)
+reuses the spatial order from the nearest-neighbor index. Each group of
+up to 32 unvisited rows tracks its best incoming edge and an upper bound
+on weights that can still improve. When a whole block is too far away,
+its previous winner still applies. Otherwise a partial distance can rule
+out individual rows. Updating only on a strict improvement preserves the
+first parent; original row IDs break ties between destinations.
+
+This path needs more than 64 dense rows, at most 12 features, Euclidean
+distance, `alpha = 1` and a safe upper bound on squared distances. It uses
+linear space. Overlapping boxes can still require quadratic work.
+
+**Before and after.** On the same host, seed and six shapes as above,
+compare `v0.1.0` (`7ffdda9`) with `66e6113`. The executable digests start
+with `efd8d8a2207b` and `d40b8b82b619`. All **24/24** matched fits got
+faster. Every input, label and membership digest matched, including the
+two cases that differed from the public Python estimator.
+
+| Rows × features | Fit ms, before → after | Median paired Δ ms | Peak RSS MiB | Extra fit RSS MiB |
+|---|---:|---:|---:|---:|
+| 1,000 × 2 | 5.148 → 2.352 | −2.894 | 7.398 → 7.523 | 0.633 → 0.742 |
+| 2,000 × 2 | 19.817 → 6.567 | −13.277 | 7.602 → 7.727 | 0.789 → 0.914 |
+| 4,000 × 2 | 73.772 → 22.904 | −50.868 | 7.727 → 7.883 | 0.852 → 1.008 |
+| 1,000 × 10 | 11.485 → 6.977 | −4.284 | 7.633 → 7.719 | 0.695 → 0.844 |
+| 2,000 × 10 | 43.305 → 26.668 | −16.183 | 7.836 → 7.914 | 0.797 → 0.961 |
+| 4,000 × 10 | 177.195 → 108.368 | −70.383 | 8.297 → 8.391 | 0.898 → 1.094 |
+
+The [48 workers](docs/profiles/hdbscan-frontier.json) used one thread,
+four rounds in alternating order and five timed calls per phase after a
+separate RSS pass. The table reports medians of worker medians. Paired Δ
+uses the four within-round differences. Peak RSS rose in 22 pairs and
+extra fit RSS rose in 23. Bounding boxes and pending edges cost memory
+even when they save distance evaluations.
+
+**What helped?** Each step below used its own matched workers. Compare
+within a row: timings from separate runs are not paired.
+
+| Change | 4,000 × 2 fit ms | 4,000 × 10 fit ms | Faster pairs |
+|---|---:|---:|---:|
+| [Cache spatial blocks](docs/profiles/hdbscan-blocks.json), `95a897a` → `9aa28cc` | 68.99 → 30.17 | 157.11 → 134.28 | 24/24 |
+| [Stop early per row](docs/profiles/hdbscan-point-bound.json), `9aa28cc` → `910fada` | 29.88 → 20.53 | 133.38 → 99.54 | 24/24 |
+| [Group similar core radii first](docs/profiles/hdbscan-bands.json), experimental change to `910fada` | 20.45 → 21.84 | 99.91 → 99.99 | 4/24 |
+
+The last experiment stably sorted the row permutation by
+`core[i].to_bits() >> 52` and started fresh blocks at each exponent.
+The idea was to isolate distant outliers. It raised peak RSS in **24/24**
+pairs and slowed **20/24** fits, so the final scan keeps spatial order.
+
+**Recheck against scikit-learn.** In a [separate run](docs/profiles/hdbscan-frontier-reference.json)
+all six quality records matched the original public comparison exactly.
+Other workloads were active during this recheck. Rust finished first in
+12/12 two-feature pairs and last in 12/12 ten-feature pairs. Use the
+native comparison above to measure the change; the two public runs had
+different machine loads.
+
+To repeat the native comparison, save a worker on `v0.1.0`, then run
+the next two commands on the candidate in the same checkout:
+
+```sh
+cargo xtask profile-hdbscan --save-worker target/hdbscan-before
+cargo xtask profile-hdbscan --baseline target/hdbscan-before --scaling --rounds 4 --repeats 5 --output target/hdbscan-after.json
+cargo xtask profile-summary target/hdbscan-after.json
+```
 
 ## A million sensor readings with BIRCH
 

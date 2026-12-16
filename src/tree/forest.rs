@@ -14,6 +14,21 @@ use rand::{
 use rayon::prelude::*;
 use std::ops::Deref;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
+/// Balance classes before sampling or independently inside each sample.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ForestClassWeight {
+    #[default]
+    None,
+    /// Give each class equal total weight in the training population.
+    Balanced,
+    /// Balance the classes present in each bootstrap draw. Without bootstrap,
+    /// use the same population weights as `Balanced`.
+    BalancedSubsample,
+}
+
 /// Shared settings for a collection of independently seeded trees.
 #[derive(Clone, Copy, Debug)]
 pub struct ForestOptions {
@@ -57,22 +72,36 @@ pub struct ExtraTreesRegressor {
 
 /// Predictions averaged over trees that never sampled a given row.
 /// Rows without votes contain zeros; inspect `counts` before using the score.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct OutOfBag {
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "crate::matrix_state::read")
+    )]
     pub predictions: Matrix,
     pub counts: Labels,
+    #[cfg_attr(feature = "serde", serde(with = "crate::float_bits"))]
     pub score: f64,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Forest {
     trees: Vec<Tree>,
     importance: Vector,
     pub out_of_bag: Option<OutOfBag>,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedForestClassifier {
     forest: Forest,
     classes: Vec<usize>,
 }
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedForestRegressor(Forest);
 
 impl Deref for FittedForestClassifier {
@@ -204,12 +233,41 @@ impl Bootstrap {
     }
 }
 
+fn balance(weights: &mut Vector, codes: &Labels, classes: usize, sampled: bool) -> Result<()> {
+    let mut totals = vec![0.; classes];
+    for (&code, &weight) in codes.iter().zip(weights.iter()) {
+        totals[code] += weight;
+    }
+    let present = totals.iter().filter(|&&mass| mass > 0.).count();
+    let total: f64 = totals.iter().sum();
+    if !total.is_finite() || (!sampled && present != classes) {
+        return Err("balanced class_weight needs positive weight for every class");
+    }
+    // Match the reference's order of operations: a different rounding of
+    // the class multiplier can change the winning label in a tied leaf.
+    let k = present as f64;
+    for (&code, weight) in codes.iter().zip(weights) {
+        if *weight > 0. {
+            let mass = totals[code];
+            let factor = total / (k * mass);
+            *weight = if factor.is_finite() && factor > 0. {
+                *weight * factor
+            } else {
+                // A tiny class may need a multiplier larger than f64::MAX.
+                (*weight / mass) * (total / k)
+            };
+        }
+    }
+    Ok(())
+}
+
 fn train(
     x: &Matrix,
     y: Target<'_>,
     weights: &Vector,
     options: ForestOptions,
     extra: bool,
+    class_weight: ForestClassWeight,
 ) -> Result<Forest> {
     let n = x.nrows();
     split::validate(x, y, weights, options.tree)?;
@@ -222,6 +280,19 @@ fn train(
     if draws == 0 {
         return Err("max_samples must be positive");
     }
+    let per_draw = options.bootstrap && class_weight == ForestClassWeight::BalancedSubsample;
+    let mut balanced;
+    let weights = if !per_draw
+        && class_weight != ForestClassWeight::None
+        && let Target::Classes(codes, k, _) = y
+    {
+        balanced = weights.clone();
+        balance(&mut balanced, codes, k, false)?;
+        crate::sample_weight::check(Some(&balanced), n, crate::sample_weight::Rules::FINITE_MASS)?;
+        &balanced
+    } else {
+        weights
+    };
     // With bootstrap, weights specify draw probabilities. Otherwise the tree
     // directly uses the original row weights, as in scikit-learn 1.10.
     let distribution = if options.bootstrap && weights.iter().any(|&v| v != weights[0]) {
@@ -243,9 +314,14 @@ fn train(
                 random_state,
                 ..options.tree
             };
-            let counts;
+            let mut counts;
             let w = if options.bootstrap {
                 counts = sampling.counts(seed);
+                // Reweight the observed counts, never the sampling distribution:
+                // OOB membership must still replay the original draws.
+                if per_draw && let Target::Classes(codes, k, _) = y {
+                    balance(&mut counts, codes, k, true)?;
+                }
                 &counts
             } else {
                 weights
@@ -349,9 +425,20 @@ macro_rules! classifier {
                 y: &Labels,
                 w: &Vector,
             ) -> Result<FittedForestClassifier> {
+                self.fit_with_class_weight(x, y, w, ForestClassWeight::None)
+            }
+
+            /// Combine row weights with a population or per-bootstrap class balance.
+            pub fn fit_with_class_weight(
+                &self,
+                x: &Matrix,
+                y: &Labels,
+                w: &Vector,
+                class_weight: ForestClassWeight,
+            ) -> Result<FittedForestClassifier> {
                 let (classes, codes) = encode(y);
                 let target = Target::Classes(&codes, classes.len(), self.criterion);
-                let forest = train(x, target, w, self.options, $extra)?;
+                let forest = train(x, target, w, self.options, $extra, class_weight)?;
                 Ok(FittedForestClassifier { forest, classes })
             }
         }
@@ -377,7 +464,15 @@ macro_rules! regressor {
                 y: &Vector,
                 w: &Vector,
             ) -> Result<FittedForestRegressor> {
-                train(x, Target::Numbers(y), w, self.options, $extra).map(FittedForestRegressor)
+                train(
+                    x,
+                    Target::Numbers(y),
+                    w,
+                    self.options,
+                    $extra,
+                    ForestClassWeight::None,
+                )
+                .map(FittedForestRegressor)
             }
         }
     };

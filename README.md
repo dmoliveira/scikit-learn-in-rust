@@ -5,28 +5,26 @@
 [![Learn on GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Start%20learning-91e8d0?logo=github)](https://dmoliveira.github.io/scikit-learn-in-rust/)
 [![Status: Experimental](https://img.shields.io/badge/status-experimental-ff875a)](https://dmoliveira.github.io/scikit-learn-in-rust/#catalog)
 [![Test](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/ci.yml)
-[![Playbook](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/pages.yml/badge.svg)](https://dmoliveira.github.io/scikit-learn-in-rust/)
+[![Playbook](https://img.shields.io/github/deployments/dmoliveira/scikit-learn-in-rust/github-pages?label=Playbook)](https://dmoliveira.github.io/scikit-learn-in-rust/)
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-ff875a?logo=rust)](Cargo.toml)
 [![Lean 4](https://img.shields.io/badge/Lean-4.36-91e8d0)](proofs/README.md)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**An experimental, open-source Rust project for exploring the science behind machine learning.**
 
-The goal is to understand the mathematics behind scikit-learn algorithms,
-explore different implementations, and test ideas on real-world data.
+**Explore how machine learning works by building scikit-learn algorithms in Rust.**
 
-This project is developed collaboratively, with assistance from AI tools.
-It is intended for scientific learning, education, and experimentation.
-APIs and numerical behavior are still evolving.
+Change a model in your browser, trace the maths in a notebook, then compare
+the Rust implementation with scikit-learn on real data. This community-led
+project is experimental. APIs and numerical results may change.
 
-**Everyone is welcome to [contribute](CONTRIBUTING.md).** Whether you’re
-learning Rust, studying machine learning, improving documentation, or
-exploring new algorithms, there’s room for you here. 🦀
+[Quick start](#-quick-start) · [Python bindings](#-optional-python-bindings) · [Benchmarks](BENCHMARKS.md) · [Contribute](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [Downloads](https://github.com/dmoliveira/scikit-learn-in-rust/releases)
 
 ## 📘 [Start learning on GitHub Pages →](https://dmoliveira.github.io/scikit-learn-in-rust/)
 
-The free, interactive playbook runs in your browser. No installation or prior
-Rust experience required. Pick a question and change one thing at a time:
+> [!TIP]
+> **New to the project?** Try the [K-means notebook](https://dmoliveira.github.io/scikit-learn-in-rust/#book-kmeans).
+> Add a fourth shuttle stop and see how the walking distances change.
+> No installation or Rust experience required.
 
 | Try it in the browser | What to look for |
 |---|---|
@@ -156,6 +154,11 @@ cargo run --release --locked --example stream
 In a Rust project, run `cargo add --git https://github.com/dmoliveira/scikit-learn-in-rust scikit-learn-in-rust`.
 The library imports as `sklearn_rust`.
 
+> [!NOTE]
+> **Reproducing an experiment?** Pin the [release tag](https://github.com/dmoliveira/scikit-learn-in-rust/releases)
+> used in the original run by adding `--tag <version>` to `cargo add`.
+> For an unreleased revision, use `--rev <commit>` instead.
+
 ```rust
 use sklearn_rust::{array, linear_model::RidgeStats};
 
@@ -190,6 +193,12 @@ the order, and prediction ignores the optional target. Use unique headers
 and finite numeric features. `fit` creates a new file; `update` replaces it
 after validating the new state. Set `--batch-size` to change the default
 8,192 rows per batch.
+
+`fit`, `update`, `inspect`, `predict` and `score` allow **64 MiB** of
+JSON per checkpoint by default. For a wider model, pass a larger byte
+limit on each command, e.g. `--max-checkpoint-bytes 134217728` for
+128 MiB. An update must fit both the old and new file individually.
+[How feature count affects checkpoint size →](BENCHMARKS.md#cli-checkpoint-sizes)
 
 For classification, use `cargo ml fit gaussian-nb train.csv target/classes.json
 --target species`. Targets can be strings. `cargo ml predict target/classes.json
@@ -246,14 +255,17 @@ exports use Chrome or Chromium. [Setup and all commands →](CONTRIBUTING.md)
 ### Save and resume training
 
 Enable `--features serde` to checkpoint `RidgeStats`, `StandardScaler`,
-`GaussianNB`, `MiniBatchClusters`, `SgdRegressorFit`, `SgdClassifierFit`,
-`RegressionStats`, `ClassificationStats` or `BinaryCalibration`.
+`MinMaxScaler`, `MaxAbsScaler`, `GaussianNB`, `DiscreteModel`,
+`CategoricalModel`, `MiniBatchClusters`, `SgdRegressorFit`, `SgdClassifierFit`,
+`SgdOutlierFit`, `RegressionStats`, `ClassificationStats` or `BinaryCalibration`.
 Each supports `partial_fit` after loading. [Online classification](docs/streams/online.md#7-what-survives-a-restart)
 preserves the class order and every binary solver’s learning clock.
 [Online regression](docs/streams/README.md#resume-an-online-model)
 saves the last iterate separately from the prediction average.
 Mini-batch clustering saves the random generator and effective
 center weights so reassignment can resume with the same sequence of draws.
+See [why the scaler saves its extrema](docs/fitted-state.md#what-does-a-scale-of-one-mean)
+and which preprocessing steps can be saved with a model.
 For lossless JSON round trips enable
 `serde_json`’s `float_roundtrip` feature. [Round-trip checks](tests/checkpoints.rs)
 include resumed predictions and rejection of inconsistent shapes and counts.
@@ -271,9 +283,14 @@ The default build includes [native neural networks](docs/mlp.md):
 dense and CSR inputs and support `partial_fit`. For MLP early stopping,
 see [which labels count for the split and the score](docs/mlp.md#which-labels-count-for-validation).
 
-To enable the optional 15 FerroLearn-backed estimators (SVMs, Gaussian
-mixtures, `IsolationForest`,
-`RandomTreesEmbedding`, `AdaBoost*`, `Bagging*`), install OpenBLAS (`brew install openblas` on macOS or
+`IsolationForest` runs in the default build on dense or sparse data.
+Try [a missing reading that becomes an outlier](examples/anomaly_forest.md#can-a-missing-reading-be-an-outlier).
+`RandomTreesEmbedding` also runs in the default build. Trace
+[which tree and leaf produced a column](examples/anomaly_forest.md#which-tree-owns-column-three)
+with `get_feature_names_out()`. Choose `sparse_output=False` for dense NumPy output.
+
+To enable the optional 13 FerroLearn-backed estimators (SVMs, Gaussian
+mixtures, `AdaBoost*`, `Bagging*`), install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and build with
 `maturin develop --release --features full`.
 
@@ -285,6 +302,9 @@ model.partial_fit([[0], [1]], [1, 3])
 model.partial_fit([[2], [3]], [5, 7])
 print(model.predict([[4]]))  # [8.16666667]
 ```
+
+You can save this fitted `Ridge` with `pickle` and continue with the next
+batch. [Why does a restart need more than the line?](docs/fitted-state.md)
 
 Browse the [Python bindings](https://dmoliveira.github.io/scikit-learn-in-rust/#python-api).
 Dense arrays are copied before releasing the GIL. Use `partial_fit` on `Ridge`, `MiniBatchKMeans`,
@@ -544,8 +564,10 @@ or inspect the [weighted fits and optimality checks](tests/glm.rs).
 
 ## 🔎 Neighbors and outliers
 
-`NearestNeighbors` uses exact Euclidean distance. For low-dimensional data
-it builds a KD-tree over row IDs. Omit `X` in `kneighbors` or `radius_neighbors`
+`NearestNeighbors` defaults to Euclidean distance. Try [changing the closest
+row](docs/fitted-state.md#can-one-setting-reverse-the-nearest-neighbor)
+with `metric="manhattan"`. For low-dimensional data it builds a KD-tree over
+row IDs. Omit `X` in `kneighbors` or `radius_neighbors`
 to exclude each training row from its own neighborhood. The graph methods
 and both neighbor transformers return SciPy CSR matrices, including explicit
 zero distances for duplicates. [Reference checks](tests/test_neighbors.py)
@@ -624,6 +646,11 @@ covariance. `QuadraticDiscriminantAnalysis` fits a separate shape per class.
 Both support class priors, probabilities and regularized eigen solvers.
 [Compare the two decision rules](https://dmoliveira.github.io/scikit-learn-in-rust/#models/qda)
 on classes with the same center and opposite correlations.
+
+In Python, `LinearDiscriminantAnalysis.get_feature_names_out()` labels the
+fitted projection. If SVD finds only one discriminant direction for three
+classes, it returns one name, matching `transform`. Scikit-learn 1.10 can
+return two names in that case. [Projection checks →](tests/test_discriminant.py)
 
 ## 🌀 Kernel methods
 
@@ -788,8 +815,9 @@ branches with `ClusterSelection::Eom` or fine-grained groups with
 `ClusterSelection::Leaf`. The result includes membership strengths and
 offers `dbscan_clustering(distance, min_size)` to cut the tree without
 border points. Optional centroids and medoids use those strengths as
-weights. The exact spanning-tree pass takes quadratic time and linear
-working space in the row count; it never builds a pairwise distance table.
+weights. The exact spanning-tree pass uses linear working space and takes
+quadratic time in the worst case. For narrow Euclidean inputs it can
+[skip a whole block of points](docs/sparse-distances.md#when-can-hdbscan-skip-an-edge).
 Equal-weight edges keep their insertion order. A different tie order in
 NumPy's default sort can change branch membership or strength at a split.
 
@@ -838,6 +866,10 @@ print(model.predict(words.transform(["rose bloom", "goal kick"])))
 
 `CountVectorizer`, `TfidfTransformer` and `TfidfVectorizer` return dense arrays
 by default. With `sparse_output=True` they return SciPy CSR matrices.
+Pass the fitted count vectorizer's `get_feature_names_out()` to
+`TfidfTransformer.get_feature_names_out()` to keep the terms as labels.
+[Check the vocabulary order →](tests/test_text.py)
+
 `TfidfTransformer`, `BernoulliNB`, `MultinomialNB` and `ComplementNB` accept
 sparse inputs directly. Discrete Bayes models use positive scalar smoothing.
 `CategoricalNB` accepts dense nonnegative integer codes. A new smoothing
@@ -846,11 +878,41 @@ which **incoming** signals count as hits. [Try the two rules in 3D →](https://
 
 The [Rust example](examples/sparse_text.rs) turns documents into sparse
 TF-IDF rows and classifies new text with multinomial naive Bayes.
+Both TF-IDF estimators accept `norm`, `use_idf`, `smooth_idf` and
+`sublinear_tf`. In Rust, pass `TfidfOptions` to `fit_with_options`.
+See [why the saved vocabulary matters](docs/fitted-state.md#what-if-the-columns-trade-places)
+and how to keep a sparse count matrix small with `use_idf=False`.
 
 For named measurements, Python's `DictVectorizer` returns CSR by default.
 Use `sparse=False` for a NumPy array. Rust's `DictVectorizer::transform_sparse`
 keeps explicit zeros and skips unseen names. Try [lesson 105](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook)
 to tell a zero reading from an absent gauge.
+
+### Check word boundaries before training
+
+Inspect the terms on a sample of your training text:
+
+```python
+from sklearn_rust import CountVectorizer
+
+docs = ["किताब है", "किताब red", "blue"]
+print(CountVectorizer().fit(docs).get_feature_names_out().tolist())
+# ['blue', 'red', 'किताब', 'है']
+```
+
+The default `CountVectorizer` in scikit-learn 1.10.0 keeps only `blue` and
+`red` here (see [scikit-learn/scikit-learn#30935](https://github.com/scikit-learn/scikit-learn/issues/30935)).
+Our `CountVectorizer`, `TfidfVectorizer` and `HashingVectorizer` share a
+[tokenizer](src/feature_extraction.rs) that lowercases text and keeps runs
+of at least two Unicode scalar values matching Rust's `is_alphanumeric()`
+or `_`. Rust counts the vowel signs in `किताब` and `है` as alphabetic,
+while Python's default `\w` excludes them. The virama (`U+094D`) breaks
+the Rust run too: `हिन्दी english` yields `हिन`, `दी` and `english`.
+
+This character rule can split Indic words. Different boundaries change
+feature columns and TF-IDF weights, so reuse the training vectorizer for
+prediction. Even with the same hash width, different terms can populate
+different buckets.
 
 ### Discover topics without labels
 
@@ -958,6 +1020,12 @@ independently, using one path buffer per worker. [Bent-path example](tests/manif
 neighbors. Choose standard or modified LLE, Hessian eigenmaps or local
 tangent space alignment (`LleMethod::Ltsa`). Each uses a dense global
 eigensolve. New rows reuse the training coordinates through local interpolation.
+
+In Python, `get_feature_names_out()` labels the fitted coordinates of `Isomap`,
+`LocallyLinearEmbedding` and `NeighborhoodComponentsAnalysis`. A neighbor
+graph has a different shape: `KNeighborsTransformer` and
+`RadiusNeighborsTransformer` return one name per **training row**, even
+when transforming a single query.
 
 `TSNE` fits a visualization rather than a reusable projection. Select
 `TsneMethod::Exact` for all pairs or `TsneMethod::BarnesHut { angle: 0.5 }`
@@ -1073,11 +1141,20 @@ or `OneHotEncoder` for one indicator block per column. These Rust types
 accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
 include a sparse round trip with 10,000 categories.
 
+Python's `LabelEncoder` and `LabelBinarizer` also accept one-shot
+iterators. `fit_transform` reads each target once and reuses the labels
+in Rust to learn the vocabulary and encode the rows. For example,
+`LabelEncoder().fit_transform(iter(["b", "a", "b"]))` gives `[1, 0, 1]`.
+Keep IDs as integers: converting `2**63 + 1` and `2**63 + 2` to floats
+before fitting makes them indistinguishable.
+[Try the exact integer and sparse examples →](tests/test_label_sequences.py)
+
 `TargetEncoder::fit_transform` returns a map fitted on all rows and
 cross-fitted training features. Once the folds and class labels are fixed,
 each training row uses targets from other folds only. Even the fallback
 for an unseen category uses [that fold's training mean or class proportions](docs/model_selection.md#which-targets-can-change-an-encoding).
 To keep related observations together, supply IDs with `fit_transform_with_folds`.
+The implementation combines moments on either side of each held-out fold.
 [Leakage and leave-one-out checks →](tests/target_encoding.rs)
 
 ```rust
@@ -1160,17 +1237,20 @@ the same Rust summaries.
 
 The default Rust build compiles imports for **all 207 paths** in scikit-learn
 1.10.0's [`all_estimators()` snapshot](docs/estimators.json). This includes
-transformers, selectors and meta-estimators. Options and numerical results
-can differ. Python bindings export all **207 paths** (192 core and
-pure-Python estimators out of the box, plus 15 optional FerroLearn-backed
-estimators when built with `--features full` and OpenBLAS).
+transformers, selectors and meta-estimators. Python bindings export all
+**207 paths** (194 core and pure-Python estimators out of the box, plus
+13 optional FerroLearn-backed estimators when built with `--features full`
+and OpenBLAS).
+
+> [!IMPORTANT]
+> **What does 207 mean?** It counts import paths. Supported parameters,
+> input formats and numerical results can differ from scikit-learn. Check the
+> [coverage guide](docs/coverage.md) before relying on a particular feature.
 
 Start with [mixed columns and cross-validation](docs/model_selection.md),
 [finite parameter draws and refitting](docs/model_selection.md#what-does-a-draw-buy),
 [saving and reloading a fitted workflow](docs/native-workflow.md), or
-[a two-coordinate SVM step](docs/svm.md). The
-[coverage guide](docs/coverage.md) separates options, input formats,
-numerical checks and persistence, including how to reach the older backends.
+[a two-coordinate SVM step](docs/svm.md).
 
 For optional [FerroLearn](https://github.com/dollspace-gay/ferrolearn)
 backends install OpenBLAS (`brew install openblas` on macOS or
@@ -1219,14 +1299,18 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
   [naive Bayes likelihoods and Gaussian discriminants](proofs/NaiveBayes.lean),
   [kernel centering, SVM updates and Gaussian process solves](proofs/Kernels.lean) and
   [coordinate minimization and block inversion](proofs/Coordinate.lean).
-  The proofs cover mathematical properties, not Rust floating-point execution.
-- [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse classifiers
-  and additional bindings. Changes land by feature.
+  The proofs cover mathematical properties. Separate tests check floating-point
+  behaviour in Rust.
+- Next steps include more reference datasets, sparse classifiers and additional bindings.
 
-## 🤝 Contributors
+## 🤝 Get involved
 
-- **[Diego Marinho](https://github.com/dmoliveira)** — project maintainer.
-- **[Community contributors](https://github.com/dmoliveira/scikit-learn-in-rust/graphs/contributors)** — code, tests and documentation.
-- **GPT (OpenAI)** — AI assistant for drafting this README.
+Everyone is welcome, whether you're learning Rust or working on a new algorithm.
+A small example that surprises you, a clearer explanation or a test that
+reproduces a bug can all help the next person.
+
+[Browse open issues](https://github.com/dmoliveira/scikit-learn-in-rust/issues) · [Read the contributing guide](CONTRIBUTING.md)
+
+We use AI tools to help with development and documentation.
 
 [MIT](LICENSE) · Independent project, unaffiliated with scikit-learn.

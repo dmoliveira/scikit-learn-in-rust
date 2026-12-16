@@ -1,9 +1,10 @@
+use super::root;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 const CURATED: &str = "docs/reliability/curated.json";
@@ -202,15 +203,10 @@ struct DashboardBenchmark {
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &str) -> Result<T> {
-    serde_json::from_slice(&fs::read(repo_path(path)).with_context(|| format!("reading {path}"))?)
-        .with_context(|| format!("parsing {path}"))
-}
-
-fn repo_path(path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("tools manifest is inside the repository")
-        .join(path)
+    serde_json::from_slice(
+        &fs::read(root()?.join(path)).with_context(|| format!("reading {path}"))?,
+    )
+    .with_context(|| format!("parsing {path}"))
 }
 
 fn checked_path(path: &str) -> Result<()> {
@@ -222,12 +218,9 @@ fn checked_path(path: &str) -> Result<()> {
                 .all(|part| matches!(part, std::path::Component::Normal(_))),
         "evidence path must be a repository-relative path without `..`: {path}"
     );
-    let file = repo_path(path);
+    let file = root()?.join(path);
     ensure!(
-        file.is_file()
-            && file
-                .canonicalize()?
-                .starts_with(repo_path("").canonicalize()?),
+        file.is_file() && file.canonicalize()?.starts_with(root()?),
         "missing or external evidence file: {path}"
     );
     Ok(())
@@ -350,6 +343,7 @@ fn status(row: &CuratedEstimator) -> &'static str {
 }
 
 fn build() -> Result<Dashboard> {
+    let repo = root()?;
     let inventory = super::catalog::entries()?;
     let definitions = super::catalog::definitions()?;
     let curated: CuratedFile = read_json(CURATED)?;
@@ -422,7 +416,7 @@ fn build() -> Result<Dashboard> {
         for path in source.iter().chain(tests.iter()) {
             checked_path(path)?;
             ensure!(
-                mentions_identifier(&fs::read_to_string(repo_path(path))?, &entry.name),
+                mentions_identifier(&fs::read_to_string(repo.join(path))?, &entry.name),
                 "reference does not mention {}: {path}",
                 entry.name
             );
@@ -432,7 +426,7 @@ fn build() -> Result<Dashboard> {
             ensure!(
                 !theorem.name.is_empty()
                     && !theorem.scope.trim().is_empty()
-                    && fs::read_to_string(repo_path(&theorem.path))?
+                    && fs::read_to_string(repo.join(&theorem.path))?
                         .lines()
                         .any(|line| {
                             line.trim_start()
@@ -475,7 +469,7 @@ fn build() -> Result<Dashboard> {
                 "FAILED"
             };
             let line = format!("test {} ... {outcome}", check.test);
-            let log = fs::read_to_string(repo_path(&check.report))?;
+            let log = fs::read_to_string(repo.join(&check.report))?;
             ensure!(
                 log.lines().any(|row| row == line),
                 "missing recorded result: {line}"
@@ -486,7 +480,7 @@ fn build() -> Result<Dashboard> {
                     .strip_prefix("benchmarks/tests/")
                     .and_then(|s| s.strip_suffix(".rs"))
                     && check.command == format!("cargo xtask reference {suite}")
-                    && fs::read_to_string(repo_path(path))?
+                    && fs::read_to_string(repo.join(path))?
                         .contains(&format!("fn {}()", check.test))
                 {
                     found = true;
@@ -640,13 +634,13 @@ fn verify_snapshot(saved: &str, generated: &str) -> Result<()> {
 pub fn check(write: bool) -> Result<()> {
     let dashboard = build()?;
     let generated = serde_json::to_string_pretty(&dashboard)? + "\n";
+    let path = root()?.join(DASHBOARD);
     if write {
-        fs::write(repo_path(DASHBOARD), generated)?;
+        fs::write(path, generated)?;
         println!("Wrote {DASHBOARD}");
     } else {
         verify_snapshot(
-            &fs::read_to_string(repo_path(DASHBOARD))
-                .with_context(|| format!("reading {DASHBOARD}"))?,
+            &fs::read_to_string(path).with_context(|| format!("reading {DASHBOARD}"))?,
             &generated,
         )?;
         println!(
@@ -692,7 +686,7 @@ mod tests {
         );
         // A changed measurement must invalidate the saved page even when
         // no estimator or case name has changed.
-        let saved = fs::read_to_string(repo_path(DASHBOARD)).unwrap();
+        let saved = fs::read_to_string(root().unwrap().join(DASHBOARD)).unwrap();
         let snapshot = |d: &Dashboard| serde_json::to_string_pretty(d).unwrap() + "\n";
         verify_snapshot(&saved, &snapshot(&dashboard)).unwrap();
         let run = dashboard

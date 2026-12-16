@@ -1,4 +1,4 @@
-use super::{X, Y, features::Input, invalid};
+use super::{X, Y, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::cluster::{
@@ -6,19 +6,29 @@ use sklearn_rust::cluster::{
     MiniBatchClusters, MiniBatchKMeans,
 };
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Fit {
     Lloyd(Clusters),
     Bisect(Box<BisectingClusters>),
     Mini(Box<MiniBatchClusters>),
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Centroids(Fit);
 
 type MiniOptions = (usize, Option<usize>, Option<usize>, f64, bool, bool);
 
 #[pymethods]
 impl Centroids {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,

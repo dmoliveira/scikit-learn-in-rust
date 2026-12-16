@@ -10,9 +10,18 @@ use sklearn_rust::{
 use std::{
     collections::{HashMap, HashSet},
     fs::File,
-    io::{BufReader, BufWriter, Write},
-    path::Path,
+    io::{self, BufReader, BufWriter, Read, Write},
+    path::{Path, PathBuf},
 };
+
+#[derive(clap::Args)]
+pub struct CheckpointFile {
+    checkpoint: PathBuf,
+    /// Maximum JSON bytes per checkpoint, including whitespace (default 64 MiB).
+    #[arg(long, value_name = "BYTES", default_value_t = 64 * 1024 * 1024,
+          value_parser = clap::value_parser!(u64).range(1..u64::MAX))]
+    max_checkpoint_bytes: u64,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -147,10 +156,26 @@ impl Checkpoint {
         }
         info
     }
-    pub fn load(path: &Path) -> Result<Self> {
+}
+
+impl CheckpointFile {
+    pub fn load(&self) -> Result<Checkpoint> {
+        self.read(&self.checkpoint)
+    }
+
+    fn read(&self, path: &Path) -> Result<Checkpoint> {
         let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-        let ckpt: Self =
-            serde_json::from_reader(BufReader::new(file)).context("invalid checkpoint")?;
+        // Bound the underlying reads, including BufReader's lookahead. The
+        // extra byte distinguishes EOF at the limit from a longer document,
+        // even when the first bytes already form a complete JSON value.
+        let mut input = file.take(self.max_checkpoint_bytes + 1);
+        let parsed = serde_json::from_reader(BufReader::new(&mut input));
+        ensure!(
+            input.limit() != 0,
+            "checkpoint exceeds --max-checkpoint-bytes ({} bytes)",
+            self.max_checkpoint_bytes
+        );
+        let ckpt: Checkpoint = parsed.context("invalid checkpoint")?;
         ensure!(
             ckpt.version == 1,
             "unsupported checkpoint version {}",
@@ -187,27 +212,55 @@ impl Checkpoint {
         );
         Ok(ckpt)
     }
-    pub fn save(&self, path: &Path, replace: bool) -> Result<()> {
-        if let Model::Ridge { alpha, stats } = &self.model {
+
+    pub fn save(&self, ckpt: &Checkpoint, replace: bool) -> Result<()> {
+        let path = &self.checkpoint;
+        if let Model::Ridge { alpha, stats } = &ckpt.model {
             stats.solve(*alpha).map_err(anyhow::Error::msg)?;
         }
         let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
         {
-            let mut writer = BufWriter::new(tmp.as_file_mut());
-            serde_json::to_writer(&mut writer, self)?;
+            let mut writer = BufWriter::new(LimitedWriter {
+                file: tmp.as_file_mut(),
+                remaining: self.max_checkpoint_bytes,
+            });
+            serde_json::to_writer(&mut writer, ckpt)?;
             writer.flush()?;
         }
         tmp.as_file().sync_all()?;
         // Reject non-finite statistics (JSON null) and incomplete snapshots
         // before an atomic rename can replace the last usable checkpoint.
-        Self::load(tmp.path())?;
+        self.read(tmp.path())?;
         if replace {
             tmp.persist(path)?;
         } else {
             tmp.persist_noclobber(path)
                 .with_context(|| format!("creating new checkpoint {}", path.display()))?;
         }
-        eprintln!("{}", self.summary());
+        eprintln!("{}", ckpt.summary());
         Ok(())
+    }
+}
+
+// Stop an oversized fit or update before it can fill the temporary file.
+struct LimitedWriter<'a> {
+    file: &'a mut File,
+    remaining: u64,
+}
+
+impl Write for LimitedWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if buf.len() as u64 > self.remaining {
+            return Err(io::Error::other(
+                "checkpoint exceeds --max-checkpoint-bytes",
+            ));
+        }
+        let n = self.file.write(buf)?;
+        self.remaining -= n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
     }
 }

@@ -1,4 +1,4 @@
-use super::{Classes, X, Y, invalid, tree};
+use super::{Classes, X, Y, invalid, state, tree};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::ensemble::*;
@@ -16,12 +16,14 @@ fn options((base, n_estimators, bootstrap, max_samples, oob_score): Settings) ->
     }
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Classes(FittedForestClassifier),
     Numbers(FittedForestRegressor),
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Grove(Model);
 
 impl Grove {
@@ -35,26 +37,47 @@ impl Grove {
 
 #[pymethods]
 impl Grove {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn classifier(
         py: Python<'_>,
         x: X<'_>,
         y: Classes<'_>,
-        settings: Settings,
+        settings: (Settings, Option<String>),
         random: bool,
         name: &str,
         w: Option<Y<'_>>,
     ) -> PyResult<Self> {
         let criterion = tree::criterion(name)?;
+        let (settings, balance) = settings;
+        let balance = match balance.as_deref() {
+            None => ForestClassWeight::None,
+            Some("balanced") => ForestClassWeight::Balanced,
+            Some("balanced_subsample") => ForestClassWeight::BalancedSubsample,
+            _ => {
+                return Err(invalid(
+                    "expected class_weight=None, a dictionary, 'balanced' or 'balanced_subsample'",
+                ));
+            }
+        };
         let options = options(settings);
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let w = tree::weights(w, y.len());
         py.detach(|| {
             if random {
-                ExtraTreesClassifier { options, criterion }.fit_with_sample_weight(&x, &y, &w)
+                ExtraTreesClassifier { options, criterion }
+                    .fit_with_class_weight(&x, &y, &w, balance)
             } else {
-                RandomForestClassifier { options, criterion }.fit_with_sample_weight(&x, &y, &w)
+                RandomForestClassifier { options, criterion }
+                    .fit_with_class_weight(&x, &y, &w, balance)
             }
         })
         .map(|m| Self(Model::Classes(m)))

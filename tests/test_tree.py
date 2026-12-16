@@ -60,6 +60,29 @@ def test_regression_fractional_limits_and_zero_weights():
     assert model.get_n_leaves() == ref.get_n_leaves()
 
 
+@pytest.mark.parametrize("weights", [None, np.arange(1., 17.)])
+def test_constant_regression_target_stays_in_one_leaf(weights):
+    # Constant targets have zero variance even when roundoff suggests a split
+    # in the reference implementation (scikit-learn/scikit-learn#35434).
+    x = np.arange(16.)[:, None]
+    y = np.full(16, 10.1)
+    model = rust.DecisionTreeRegressor(random_state=101).fit(x, y, sample_weight=weights)
+    assert model.get_n_leaves() == 1
+    assert model.get_depth() == 0
+    assert_array_equal(model.feature_importances_, [0.])
+    assert_array_equal(model.predict(x), y)
+
+
+def test_regression_splits_two_constant_groups():
+    x = np.arange(16.)[:, None]
+    y = np.repeat([10.1, 11.1], 8)
+    model = rust.DecisionTreeRegressor(random_state=101).fit(x, y)
+    assert model.get_n_leaves() == 2
+    assert model.get_depth() == 1
+    assert_array_equal(model.feature_importances_, [1.])
+    assert_array_equal(model.predict(x), y)
+
+
 @pytest.mark.parametrize("class_weight", ["balanced", {9: 3, 7: 0.5}])
 def test_prior_in_a_constant_leaf_and_failed_refit(class_weight):
     x = np.ones((6, 3))

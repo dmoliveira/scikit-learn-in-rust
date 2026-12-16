@@ -30,12 +30,45 @@ pub(super) fn lookup<T: PartialOrd>(keys: &[T], value: &T) -> Result<Option<usiz
 /// Sorted, distinct classes. Codes run from zero to `classes().len() - 1`.
 /// Accepts strings, integers and ordered floating-point values.
 #[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(transparent))]
 pub struct LabelEncoder<T> {
     classes: Vec<T>,
 }
 
+#[cfg(feature = "serde")]
+impl<'de, T: serde::Deserialize<'de> + PartialOrd> serde::Deserialize<'de> for LabelEncoder<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let classes = Vec::<T>::deserialize(d)?;
+        if !classes.is_sorted_by(|a, b| a < b) || classes.iter().any(|v| v.partial_cmp(v).is_none())
+        {
+            return Err(serde::de::Error::custom("expected distinct sorted labels"));
+        }
+        Ok(Self { classes })
+    }
+}
+
+// Unlike LabelEncoder, both binarizers require at least one output.
+#[cfg(feature = "serde")]
+fn nonempty_labels<'de, D, T>(d: D) -> std::result::Result<LabelEncoder<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de> + PartialOrd,
+{
+    use serde::Deserialize;
+    let encoder = LabelEncoder::deserialize(d)?;
+    if encoder.classes.is_empty() {
+        return Err(serde::de::Error::custom("empty label vocabulary"));
+    }
+    Ok(encoder)
+}
+
 impl<T: PartialOrd + Clone> LabelEncoder<T> {
+    /// A standalone encoder can have an empty vocabulary. In that case
+    /// only empty sequences have a valid encoding or inverse.
     pub fn fit(y: &[T]) -> Result<Self> {
+        if y.is_empty() {
+            return Ok(Self { classes: vec![] });
+        }
         Self::learn(y.iter())
     }
 
@@ -92,16 +125,41 @@ pub(super) fn indicators(
 
 /// A single indicator for binary targets, or one per class for multiclass.
 /// Unseen labels have no positive indicator.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct LabelBinarizer<T> {
     encoder: LabelEncoder<T>,
     neg: f64,
     pos: f64,
 }
 
+#[cfg(feature = "serde")]
+impl<'de, T: serde::Deserialize<'de> + PartialOrd + Clone> serde::Deserialize<'de>
+    for LabelBinarizer<T>
+{
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "LabelBinarizer", deny_unknown_fields)]
+        struct State<T: PartialOrd> {
+            #[serde(
+                deserialize_with = "nonempty_labels",
+                bound(deserialize = "T: serde::Deserialize<'de>")
+            )]
+            encoder: LabelEncoder<T>,
+            neg: f64,
+            pos: f64,
+        }
+        let State { encoder, neg, pos } = State::deserialize(d)?;
+        Self { encoder, neg, pos }
+            .with_labels(neg, pos)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
 impl<T: PartialOrd + Clone> LabelBinarizer<T> {
     pub fn fit(y: &[T]) -> Result<Self> {
         Ok(Self {
-            encoder: LabelEncoder::fit(y)?,
+            encoder: LabelEncoder::learn(y.iter())?,
             neg: 0.,
             pos: 1.,
         })
@@ -209,7 +267,18 @@ fn sparse_argmax(scores: &CsrMatrix, i: usize) -> usize {
 
 /// Each row is a set of labels. Duplicates count once and unknown labels
 /// are ignored, so the training vocabulary fixes the output width.
-pub struct MultiLabelBinarizer<T>(LabelEncoder<T>);
+#[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(
+        transparent,
+        bound(deserialize = "T: serde::Deserialize<'de> + PartialOrd")
+    )
+)]
+pub struct MultiLabelBinarizer<T>(
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "nonempty_labels"))] LabelEncoder<T>,
+);
 
 impl<T: PartialOrd + Clone> MultiLabelBinarizer<T> {
     pub fn fit(rows: &[impl AsRef<[T]>]) -> Result<Self> {

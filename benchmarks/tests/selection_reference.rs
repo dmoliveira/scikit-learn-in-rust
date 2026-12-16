@@ -12,7 +12,9 @@ use sklearn_rust::{
     csr::Features,
     impute::Strategy,
     linear_model::{AlphaGrid, LassoCV, PathOptions, Ridge},
-    model_selection::{Direction, GridSearchCV, Split, group_k_fold, time_series_split},
+    model_selection::{
+        Direction, GridSearchCV, Split, group_k_fold, time_series_split, walk_forward,
+    },
     pipeline::Pipeline,
     preprocessing::DropCategory,
 };
@@ -87,6 +89,38 @@ fn close(actual: &[f64], expected: &[f64]) {
 
 fn native<T>(result: sklearn_rust::Result<T>) -> Result<T> {
     result.map_err(|e| anyhow!(e))
+}
+
+#[test]
+#[ignore = "requires the benchmark reference Python environment"]
+fn aligned_rolling_ranges_match_bounded_time_series_split() -> Result<()> {
+    Python::initialize();
+    Python::attach(|py| -> Result<()> {
+        let splitter = py
+            .import("sklearn.model_selection")?
+            .getattr("TimeSeriesSplit")?;
+        // With no tail and stride == test width, sklearn's end alignment
+        // and our start alignment pick the same forecast origins.
+        for (train, gap, test, folds) in [(3, 1, 2, 3), (5, 0, 3, 4), (9, 2, 1, 6)] {
+            let n = train + gap + test * folds;
+            let times: Vec<_> = (0..n).map(|i| (i * i) as f64).collect();
+            let mut windows = native(walk_forward(&times, train, gap, test, test))?;
+            let kwargs = PyDict::new(py);
+            kwargs.set_item("n_splits", folds)?;
+            kwargs.set_item("max_train_size", train)?;
+            kwargs.set_item("test_size", test)?;
+            kwargs.set_item("gap", gap)?;
+            let cv = splitter.call((), Some(&kwargs))?;
+            let reference = cv.call_method1("split", (times.into_pyarray(py),))?;
+            assert_eq!(windows.len(), folds);
+            for pair in reference.try_iter()? {
+                let (train, test): (Vec<usize>, Vec<usize>) = pair?.extract()?;
+                assert_eq!(windows.next().map(Split::from), Some(Split { train, test }));
+            }
+            assert_eq!(windows.next(), None);
+        }
+        Ok(())
+    })
 }
 
 #[test]

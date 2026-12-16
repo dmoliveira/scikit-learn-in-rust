@@ -76,6 +76,20 @@ isolate that decision from the score function. They also check χ² fits
 on 4,097 training rows and all 5,003 held-out rows with 37 count features,
 three classes, dense and CSR storage.
 
+## Can two selected columns have the same name?
+
+Yes. Suppose the four input names are `["time", "°C", "room", "°C"]`.
+A selector fitted on earlier rows keeps positions `[1, 3]`. On a new
+row `[9, 18, 4, 21]` it returns `[18, 21]`. Its `get_feature_names_out`
+returns `["°C", "°C"]` with the supplied names, or `["x1", "x3"]` without
+them. A dictionary keyed by name would lose a temperature.
+
+Use `get_support(indices=True)` to recover the original positions.
+The [selector comparisons](../tests/test_feature_selection.py) check
+the order for dense and sparse queries. The `selected_column_pairs`
+[proof](../proofs/Baselines.lean) shows why applying the same list of
+positions to names and readings preserves every pair, even with repeats.
+
 ## What does counting save?
 
 The [wide experiment](../benchmarks/examples/select_fdr.rs) uses two

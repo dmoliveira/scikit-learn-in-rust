@@ -1,0 +1,196 @@
+#![cfg(feature = "serde")]
+
+use serde_json::{from_value, json, to_value};
+use sklearn_rust::{
+    array,
+    feature_selection::{VarianceMask, VarianceThreshold},
+    impute::{
+        ChainedImputation, Imputation, ImputationOrder, IterativeImputer, KNNImputer,
+        MissingIndicator, NeighborImputation, SimpleImputer, Strategy,
+    },
+    preprocessing::{MaxAbsScaler, MinMaxScaler, RobustScaler},
+};
+
+const NA: f64 = f64::NAN;
+type Result = std::result::Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn a_unit_divisor_is_not_the_observed_maximum() -> Result {
+    let first = array![[0., 0.], [0., 1.]];
+    let next = array![[0.5, 0.5]];
+    let probe = array![[0.25, 0.25]];
+    let mut range: MinMaxScaler = from_value(to_value(MinMaxScaler::fit(&first)?)?)?;
+    let mut abs: MaxAbsScaler = from_value(to_value(MaxAbsScaler::fit(&first)?)?)?;
+    assert_eq!(range.transform(&probe)?, probe);
+    assert_eq!(abs.transform(&probe)?, probe);
+    range.partial_fit(&next)?;
+    abs.partial_fit(&next)?;
+    assert_eq!(range.transform(&probe)?, array![[0.5, 0.25]]);
+    assert_eq!(abs.transform(&probe)?, array![[0.5, 0.25]]);
+    Ok(())
+}
+
+#[test]
+fn reject_contradictory_extrema_and_divisors() -> Result {
+    let x = array![[0., 2.], [1., 2.]];
+    let state = to_value(MinMaxScaler::fit(&x)?)?;
+    let mut wrong = state.clone();
+    wrong["max"] = to_value(array![1.])?;
+    assert!(from_value::<MinMaxScaler>(wrong).is_err());
+    let mut wrong = state.clone();
+    wrong["min"]["data"][0] = json!(2.);
+    assert!(from_value::<MinMaxScaler>(wrong).is_err());
+    let mut wrong = state;
+    wrong["min"]["data"][0] = json!(-f64::MAX);
+    wrong["max"]["data"][0] = json!(f64::MAX);
+    assert!(from_value::<MinMaxScaler>(wrong).is_err());
+    let mut wrong = to_value(MaxAbsScaler::fit(&x)?)?;
+    wrong["max_abs"]["data"][1] = json!(-1.);
+    assert!(from_value::<MaxAbsScaler>(wrong).is_err());
+    let mut wrong = to_value(RobustScaler::fit(&x)?)?;
+    wrong["scale"]["data"][1] = json!(0.);
+    assert!(from_value::<RobustScaler>(wrong).is_err());
+    Ok(())
+}
+
+#[test]
+fn undefined_scaler_statistics_round_trip_only_as_consistent_pairs() -> Result {
+    let x = array![[NA, -3.], [NA, 1.]];
+    let next = array![[4., -5.]];
+    let mut state = to_value(MinMaxScaler::fit(&x)?)?;
+    assert_eq!(state["min"]["data"], json!([null, -3.]));
+    let mut range: MinMaxScaler = from_value(state.clone())?;
+    range.partial_fit(&next)?;
+    assert!(range.scale()[0].is_nan());
+    assert_eq!(range.scale()[1], 1. / 6.);
+    state["min"]["data"][0] = json!(0.);
+    assert!(from_value::<MinMaxScaler>(state).is_err());
+
+    let mut abs: MaxAbsScaler = from_value(to_value(MaxAbsScaler::fit(&x)?)?)?;
+    abs.partial_fit(&next)?;
+    assert!(abs.scale()[0].is_nan());
+    assert_eq!(abs.scale()[1], 5.);
+    let mut state = to_value(RobustScaler::fit(&x)?)?;
+    let robust: RobustScaler = from_value(state.clone())?;
+    assert!(robust.transform(&next)?[[0, 0]].is_nan());
+    assert_eq!(robust.center()[1], -1.);
+    state["scale"]["data"][0] = json!(1.);
+    assert!(from_value::<RobustScaler>(state).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_dropped_column_differs_from_a_zero_fill() -> Result {
+    let x = array![[NA, 0., 2.], [NA, 0., 6.]];
+    let q = array![[7., NA, NA]];
+    for keep in [false, true] {
+        let cfg = SimpleImputer {
+            strategy: Strategy::Median,
+            keep_empty_features: keep,
+        };
+        let model: Imputation = from_value(to_value(cfg.fit(&x)?)?)?;
+        let expected = if keep {
+            array![[7., 0., 4.]]
+        } else {
+            array![[0., 4.]]
+        };
+        assert_eq!(model.transform(&q)?, expected);
+    }
+    let mut state = to_value(VarianceThreshold(0.).fit(&x)?)?;
+    let mask: VarianceMask = from_value(state.clone())?;
+    assert!(mask.variances()[0].is_nan());
+    assert_eq!(mask.indices(), &[2]);
+    state["threshold"] = json!(4.);
+    assert!(from_value::<VarianceMask>(state.clone()).is_err());
+    state["threshold"] = json!(0.);
+    state["variances"][0] = json!(-1.);
+    assert!(from_value::<VarianceMask>(state).is_err());
+    let mut flags = to_value(MissingIndicator::fit(&x)?)?;
+    for invalid in [json!([3]), json!([0, 0]), json!([2, 0])] {
+        flags["columns"] = invalid;
+        assert!(from_value::<MissingIndicator>(flags.clone()).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn reload_donors_in_logical_order_with_ties_and_no_overlap() -> Result {
+    // Fortran layout: a raw memory dump would interleave the donors' features.
+    let x = array![[0., 2., 9.], [1., 5., 12.], [NA, NA, NA]].reversed_axes();
+    let mut state = to_value(KNNImputer::new(1).fit_owned(x)?)?;
+    let model: NeighborImputation = from_value(state.clone())?;
+    let held = array![[1., NA, 7.], [NA, NA, NA]];
+    let z = model.transform(&held)?;
+    assert_eq!(z.row(0), array![1., 1.]);
+    assert!((z[[1, 1]] - 6.).abs() < 1e-14);
+    state["config"]["n_neighbors"] = json!(0);
+    assert!(from_value::<NeighborImputation>(state.clone()).is_err());
+    state["config"]["n_neighbors"] = json!(1);
+    state["shape"] = json!([4, 3]);
+    assert!(from_value::<NeighborImputation>(state).is_err());
+    Ok(())
+}
+
+#[test]
+fn check_every_step_on_the_retained_axis() -> Result {
+    let x = array![
+        [0., NA, 1., 2.],
+        [1., NA, 4., NA],
+        [3., NA, NA, 5.],
+        [2., NA, 2., 3.]
+    ];
+    let fit = IterativeImputer {
+        max_iter: 2,
+        tol: 0.,
+        order: ImputationOrder::LeftToRight,
+        add_indicator: true,
+        ..Default::default()
+    }
+    .fit(&x)?;
+    let state = to_value(&fit)?;
+    let resumed: ChainedImputation = from_value(state.clone())?;
+    assert_eq!(resumed.retained_features(), &[0, 2, 3]);
+    assert_eq!(resumed.transform(&x)?, fit.transform(&x)?);
+    for (path, value) in [
+        ("/empty", json!([false])),
+        ("/indicators/width", json!(3)),
+        ("/indicators/columns", json!([2, 3])),
+        ("/n_iter", json!(4)),
+        ("/sequence/0/feature", json!(3)),
+        ("/sequence/4/feature", json!(0)),
+        ("/sequence/0/predictors", json!([1, 1])),
+        ("/sequence/0/predictors", json!([0, 2])),
+        ("/sequence/0/predictors", json!([1, 3])),
+        ("/sequence/0/model/coef", to_value(array![1.])?),
+        ("/sequence", json!([])),
+    ] {
+        let mut invalid = state.clone();
+        *invalid.pointer_mut(path).unwrap() = value;
+        assert!(from_value::<ChainedImputation>(invalid).is_err(), "{path}");
+    }
+    let mut invalid = state.clone();
+    invalid.as_object_mut().unwrap().remove("max_value");
+    assert!(from_value::<ChainedImputation>(invalid).is_err());
+    let mut invalid = state;
+    invalid["min_value"] = json!(2.);
+    invalid["max_value"] = json!(1.);
+    assert!(from_value::<ChainedImputation>(invalid).is_err());
+    Ok(())
+}
+
+#[test]
+fn no_steps_can_mean_zero_rounds_or_no_missing_targets() -> Result {
+    for x in [array![[1., 2.]], array![[NA, NA]], array![[3., NA]]] {
+        let model = IterativeImputer {
+            add_indicator: true,
+            skip_complete: true,
+            ..Default::default()
+        }
+        .fit(&x)?;
+        let restored: ChainedImputation = from_value(to_value(&model)?)?;
+        assert!(restored.sequence().is_empty());
+        assert_eq!(restored.n_iter, model.n_iter);
+        assert_eq!(restored.transform(&x)?, model.transform(&x)?);
+    }
+    Ok(())
+}

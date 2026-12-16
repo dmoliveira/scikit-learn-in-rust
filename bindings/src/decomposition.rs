@@ -1,9 +1,10 @@
-use super::{X, features::Input, invalid};
+use super::{X, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::decomposition::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
 use std::ops::Deref;
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Fixed(Projection),
     Streaming(StreamingPCA),
@@ -18,11 +19,20 @@ impl Deref for Model {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Axes(Model);
 
 #[pymethods]
 impl Axes {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn pca(
         py: Python<'_>,

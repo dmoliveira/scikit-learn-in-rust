@@ -8,6 +8,7 @@ use rayon::prelude::*;
 // X Vᵀ − μ Vᵀ loses small scores if both products contain a large shared
 // offset. Center means larger than the leading score's standard deviation
 // explicitly. Project the remaining means just once per fitted model.
+#[derive(Clone)]
 pub(super) struct Centering {
     explicit: Vec<usize>,
     offset: Vector,

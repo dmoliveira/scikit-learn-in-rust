@@ -56,6 +56,41 @@ the inputs and returns zero duals without forming a square kernel.
 `fit_targets` takes an optional weight vector and requires positive mass
 if supplied. Both paths check the query shape and values on prediction.
 
+## Can a positive total hide an unbounded loss?
+
+Give three rows the same feature value, **0**, and labels **7, 7, 42**.
+Fit binary logistic regression with an intercept. Every weight vector
+below sums to **3**. Which one rewards the model for being confidently
+wrong about the last row?
+
+| Weights | Mass of class 42 | scikit-learn 1.10.0 | Rust |
+|---|---:|---|---|
+| `1, 1, 1` | 1 | Converges, P(42) ≈ 1/3 | Converges, P(42) ≈ 1/3 |
+| `3, −1, 1` | 1 | Converges, P(42) ≈ 1/3 | Rejects negative weight |
+| `2, 2, −1` | −1 | `ConvergenceWarning`, P(42) approaches 0 | Rejects negative weight |
+
+Only the unpenalized intercept `b` affects the logits. If `m` is the
+weight of class 42, the mean weighted log loss at zero slope is
+
+```text
+L(b)  = log(1 + exp(b)) − (m / 3) b
+L′(b) = sigmoid(b) − m / 3
+```
+
+The first two rows of the table give the same objective: the two
+class-7 observations are identical and contribute total weight 2.
+The minimum is at `b = −log(2)`. In the last case the derivative stays
+above **1/3**. Driving `b` toward negative infinity drives the loss there
+too. A larger iteration budget cannot produce a finite minimum, and L2
+on the slope cannot help an unpenalized intercept.
+
+Rust checks each sample weight before solving, so even the harmless
+cancellation is outside its contract. DBSCAN's signed neighborhood sums
+do not minimize this loss. Run `cargo xtask reference solver_reference`
+for the [dense and CSR comparison](../benchmarks/tests/solver_reference.rs)
+with L-BFGS, tolerance `1e-9` and 12 iterations. It checks the warning,
+direction and negative loss rather than pinning a divergent iterate.
+
 ## Is zero weight the same as deleting a row?
 
 Consider three readings: `(1, 7)`, `(1, 103)` and `(50, 29)`, where the
@@ -104,6 +139,21 @@ all finite features left and missing ones right. The [routing proof](../proofs/T
 connects the training slices to the returned leaf indices for fixed cuts.
 The [Rust checks](../tests/tree.rs) also cover rounding: just above 1,
 the next `float64` still rounds to `float32` 1 and goes left.
+
+## When does a forest balance classes?
+
+For `RandomForestClassifier` and `ExtraTreesClassifier`, try one constant
+feature, labels `[0, 0, 1, 1]` and weights `[1, 1, 9, 9]`. Without
+bootstrapping, the leaf assigns class 1 a probability of **18/20**.
+`class_weight="balanced"` gives each class total weight 10, so the
+probability becomes **1/2** and the tie goes to class 0.
+
+With bootstrapping, `"balanced"` adjusts the draw probabilities first.
+`"balanced_subsample"` instead draws from the original weights and
+balances just the classes present in each draw. This preserves which
+rows were out of bag. Without bootstrapping the two modes agree.
+See the [prediction comparison](../tests/test_forest.py) and
+[draw replay check](../tests/forest.rs).
 
 ## Can a row with zero weight unlock a split?
 

@@ -99,6 +99,46 @@ fn voting_matches_weighted_reference() -> Result<()> {
 }
 
 #[test]
+fn voting_trainers_match_explicit_fits_and_keep_serial_configuration() -> Result<()> {
+    let x = array![[-1.], [0.], [1.]];
+    let y = array![1., 3., 5.];
+    let query = array![[2.], [4.]];
+    let fits = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = fits.clone();
+    let train = move |x: &Matrix, y: &Vector| {
+        count.set(count.get() + 1);
+        Ridge::new(2.).fit(x, y)
+    };
+    let vote = VotingRegressor {
+        estimators: vec![
+            regressor_trainer(LinearRegression),
+            regressor_trainer(train),
+        ],
+        weights: None,
+    };
+    let explicit = VotingRegressor {
+        estimators: vec![regressor(), ridge(2.)],
+        weights: None,
+    };
+    // OLS slope 2, Ridge slope 1. Each fit has its own intercept.
+    for offset in [0., 10.] {
+        let target = &y + offset;
+        let fit = vote.fit(&x, &target)?;
+        let manual = explicit.fit(&x, &target)?;
+        assert_eq!(fit.transform(&query)?, manual.transform(&query)?);
+        let expected = array![6., 9.] + offset;
+        assert!(
+            (fit.predict(&query)? - expected)
+                .iter()
+                .all(|v| v.abs() < 1e-12)
+        );
+        assert!(fit.predict(&Matrix::zeros((1, 2))).is_err());
+    }
+    assert_eq!(fits.get(), 2);
+    Ok(())
+}
+
+#[test]
 fn voting_rejects_invalid_settings() -> Result<()> {
     let x = array![[0.], [1.], [2.]];
     let y = array![1., 3., 5.];

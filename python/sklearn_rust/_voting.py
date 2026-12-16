@@ -1,28 +1,15 @@
 """Fit member clones and expose their outputs in declaration order."""
-from numbers import Integral
-import os
-from time import perf_counter
-
 import numpy as np
 
 from . import _native
-from ._base import (_array, _class_probabilities, _Classifier, _estimator_type_of, _fresh_estimator,
-                    _not_fitted, _Regressor, _tags_of, _Transformer)
+from ._base import (_array, _class_probabilities, _Classifier, _estimator_type_of,
+                    _fresh_estimator, _Regressor)
+from ._members import _EnsembleMembers
 from .preprocessing import LabelEncoder
 
 
-class _NamedEstimators(dict):
-    """Support both mapping and attribute lookup without importing sklearn."""
-
-    def __getattr__(self, name):
-        try:
-            return self[name]
-        except KeyError:
-            raise AttributeError(name) from None
-
-
-class _Voting(_Transformer):
-    _params = ("estimators", "weights", "n_jobs", "verbose")
+class _Voting(_EnsembleMembers):
+    _params: tuple[str, ...] = ("estimators", "weights", "n_jobs", "verbose")
 
     def __init__(self, estimators, *, weights=None, n_jobs=None, verbose=False):
         self.estimators = estimators
@@ -31,22 +18,8 @@ class _Voting(_Transformer):
         self.verbose = verbose
 
     @property
-    def named_estimators(self):
-        return _NamedEstimators(self.estimators)
-
-    @property
     def n_features_in_(self):
         return self.estimators_[0].n_features_in_
-
-    def __sklearn_tags__(self):
-        tags = super().__sklearn_tags__()
-        try:
-            inputs = [_tags_of(est).input_tags for _, est in self.estimators if est != "drop"]
-        except (AttributeError, TypeError, ValueError):
-            return tags  # Invalid member configurations are diagnosed at fit.
-        tags.input_tags.sparse = all(t.sparse for t in inputs)
-        tags.input_tags.allow_nan = all(t.allow_nan for t in inputs)
-        return tags
 
     def _active_weights(self, members):
         if self.weights is None:
@@ -59,70 +32,20 @@ class _Voting(_Transformer):
             raise ValueError("Expected finite voting weights")
         return weights
 
-    def _validate_members(self):
-        if not isinstance(self.estimators, (list, tuple)) or not self.estimators:
-            raise ValueError("Expected a nonempty list of (name, estimator) pairs")
-        active = []
-        names = set()
-        for item in self.estimators:
-            if not isinstance(item, (list, tuple)) or len(item) != 2:
-                raise ValueError("Expected a (name, estimator) pair")
-            name, est = item
-            if not isinstance(name, str) or "__" in name or name in names or name in self._params:
-                raise ValueError(f"Duplicate or invalid estimator name: {name!r}")
-            names.add(name)
-            if est == "drop":
-                continue
+    def _fit_members(self, X, y, sample_weight):
+        active = self._validate_members()
+        for name, est in active:
             kind = _estimator_type_of(est)
             if (kind not in (None, self._estimator_type) or not callable(getattr(est, "fit", None))
                     or not callable(getattr(est, "predict", None))):
                 raise ValueError(f"Expected a {self._estimator_type} for {name!r}")
-            active.append((name, est))
-        if not active:
-            raise ValueError("At least one estimator must be active")
         self._active_weights(self.named_estimators)
-        return active
-
-    def _fit_members(self, X, y, sample_weight):
-        active = self._validate_members()
-        jobs = 1 if self.n_jobs is None else self.n_jobs
-        if not isinstance(jobs, Integral) or jobs == 0:
-            raise ValueError("n_jobs must be a nonzero integer or None")
-        if jobs < 0:
-            jobs = max(1, (os.cpu_count() or 1) + 1 + jobs)
         params = {} if sample_weight is None else {"sample_weight": sample_weight}
 
-        def train(item):
-            name, est = item
-            start = perf_counter()
-            fitted = _fresh_estimator(est).fit(X, y, **params)
-            if self.verbose:
-                print(f"[Voting] {name}: {perf_counter() - start:.3f}s")
-            return fitted
+        def train(name, est):
+            return _fresh_estimator(est).fit(X, y, **params)
 
-        # Native fits release the GIL. Map preserves declaration order even
-        # when the slowest member finishes last. Commit only after all succeed.
-        if jobs == 1 or len(active) == 1:
-            fitted = list(map(train, active))
-        else:
-            from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=min(jobs, len(active))) as pool:
-                fitted = list(pool.map(train, active))
-        named = self.named_estimators
-        names = None
-        for (name, _), model in zip(active, fitted):
-            named[name] = model
-            names = getattr(model, "feature_names_in_", names)
-        self.estimators_, self.named_estimators_ = fitted, named
-        if names is None:
-            self.__dict__.pop("feature_names_in_", None)
-        else:
-            self.feature_names_in_ = names
-
-    def _members(self):
-        if not hasattr(self, "estimators_"):
-            raise _not_fitted()
-        return self.estimators_
+        self._store_members(active, self._map_members(active, train, "Voting"))
 
     def fit_transform(self, X, y=None, *, sample_weight=None):
         return self.fit(X, y, sample_weight=sample_weight).transform(X)
@@ -149,17 +72,18 @@ class _Voting(_Transformer):
     def get_feature_names_out(self, input_features=None):
         self._members()
         if input_features is not None:
-            if np.shape(input_features) != (self.n_features_in_,):
-                raise ValueError("Expected one name per input feature")
-            if hasattr(self, "feature_names_in_") and not np.array_equal(input_features, self.feature_names_in_):
-                raise ValueError("input_features does not match feature_names_in_")
+            self._member_inputs(input_features)
         prefix = type(self).__name__.lower()
         return np.asarray([f"{prefix}_{name}" for name, est in self.named_estimators_.items()
                            if est != "drop"], dtype=object)
 
 
 class VotingClassifier(_Classifier, _Voting):
-    """Hard votes in encoded class space or a weighted mean of probabilities."""
+    """Hard votes in encoded class space or a weighted mean of probabilities.
+
+    n_jobs limits simultaneous member fits. None and 1 fit one at a time.
+    https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
+    """
     _params = _Voting._params + ("voting", "flatten_transform")
 
     def __init__(self, estimators, *, voting="hard", weights=None, n_jobs=None,
@@ -233,7 +157,11 @@ class VotingClassifier(_Classifier, _Voting):
 
 
 class VotingRegressor(_Regressor, _Voting):
-    """Average the predictions of independently fitted regressors."""
+    """Average the predictions of independently fitted regressors.
+
+    n_jobs limits simultaneous member fits. None and 1 fit one at a time.
+    https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
+    """
 
     def fit(self, X, y, *, sample_weight=None):
         target = _array(y)

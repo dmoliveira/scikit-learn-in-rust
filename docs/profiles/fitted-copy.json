@@ -1,0 +1,2620 @@
+{
+  "artifact": "extension",
+  "blas_threads": 1,
+  "builds": [
+    {
+      "build": "baseline",
+      "sha256": "1a2da72651a01f9108f6683c88e3e13c19ea62161df19973b13372b0591d1cf8"
+    },
+    {
+      "build": "current",
+      "sha256": "76c84e29bed81588fa7a8f1aa74e12cd63896c44993a691b4f11b6990f8954b9"
+    }
+  ],
+  "holdout": 127,
+  "next": 67,
+  "pickle_protocol": 5,
+  "runner_sha256": "c4eeaec4c3dca30e0fa90b8041dffe95a062eb3d1f894e3a33507503dc1ccd4c",
+  "runs": [
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.3125,
+          "extra_mib": 0.140625,
+          "median_ms": 0.021334,
+          "peak_mib": 41.453125,
+          "rows_per_second": 46873.53520202494,
+          "trials_ms": [
+            0.044125000000000004,
+            0.021875,
+            0.022958,
+            0.017374999999999998,
+            0.021334,
+            0.016167,
+            0.02125
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.296875,
+          "extra_mib": 0.015625,
+          "median_ms": 0.007500000000000001,
+          "peak_mib": 41.3125,
+          "rows_per_second": 133333.3333333333,
+          "trials_ms": [
+            0.018458,
+            0.009290999999999999,
+            0.007500000000000001,
+            0.007459,
+            0.006875,
+            0.006458,
+            0.011792
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.21875,
+          "extra_mib": 0.171875,
+          "median_ms": 0.025625,
+          "peak_mib": 41.390625,
+          "rows_per_second": 39024.39024390244,
+          "trials_ms": [
+            0.087958,
+            0.038541000000000006,
+            0.027958,
+            0.025625,
+            0.023584,
+            0.023709,
+            0.025
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.0625,
+          "extra_mib": 0.25,
+          "median_ms": 0.030208,
+          "peak_mib": 41.3125,
+          "rows_per_second": 33103.813559322036,
+          "trials_ms": [
+            0.097958,
+            0.040542,
+            0.03025,
+            0.028458,
+            0.025917,
+            0.024749999999999998,
+            0.030208
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.484375,
+          "extra_mib": 0.3125,
+          "median_ms": 0.35550000000000004,
+          "peak_mib": 45.796875,
+          "rows_per_second": 2812.939521800281,
+          "trials_ms": [
+            0.39129200000000003,
+            0.343667,
+            0.412291,
+            0.35550000000000004,
+            0.355792,
+            0.347917,
+            0.33216700000000005
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.640625,
+          "extra_mib": 0.015625,
+          "median_ms": 0.010665999999999998,
+          "peak_mib": 45.65625,
+          "rows_per_second": 93755.85974123384,
+          "trials_ms": [
+            0.026333,
+            0.013916,
+            0.011,
+            0.010665999999999998,
+            0.010083,
+            0.009833999999999999,
+            0.009708999999999999
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.625,
+          "extra_mib": 0.40625,
+          "median_ms": 0.42062499999999997,
+          "peak_mib": 46.03125,
+          "rows_per_second": 2377.4145616641904,
+          "trials_ms": [
+            0.42062499999999997,
+            0.382625,
+            0.361917,
+            0.358417,
+            0.49,
+            0.43150000000000005,
+            0.425042
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.140625,
+          "extra_mib": 0.609375,
+          "median_ms": 0.361875,
+          "peak_mib": 45.75,
+          "rows_per_second": 2763.385146804836,
+          "trials_ms": [
+            0.45233300000000004,
+            0.369292,
+            0.368083,
+            0.361875,
+            0.355125,
+            0.359125,
+            0.35954200000000003
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.5625,
+          "extra_mib": 11.84375,
+          "median_ms": 24.264542,
+          "peak_mib": 103.40625,
+          "rows_per_second": 41.21239955817011,
+          "trials_ms": [
+            24.238208,
+            23.753833,
+            24.503375000000002,
+            24.778541,
+            24.083833,
+            24.868333999999997,
+            24.264542
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.5625,
+          "extra_mib": 0.03125,
+          "median_ms": 0.188042,
+          "peak_mib": 83.59375,
+          "rows_per_second": 5317.960881079759,
+          "trials_ms": [
+            0.306208,
+            0.207292,
+            0.188042,
+            0.185458,
+            0.183833,
+            0.19037500000000002,
+            0.182833
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.640625,
+          "extra_mib": 2.953125,
+          "median_ms": 25.10675,
+          "peak_mib": 94.59375,
+          "rows_per_second": 39.82992621506168,
+          "trials_ms": [
+            26.199709000000002,
+            26.434375,
+            25.10675,
+            24.925666999999997,
+            25.211000000000002,
+            23.515666,
+            24.029999999999998
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.4375,
+          "extra_mib": 20.109375,
+          "median_ms": 25.231459,
+          "peak_mib": 103.546875,
+          "rows_per_second": 39.63306283635837,
+          "trials_ms": [
+            25.381999999999998,
+            23.937791999999998,
+            23.979542,
+            26.007375,
+            27.376875,
+            24.621958,
+            25.231459
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.515625,
+          "extra_mib": 19.1875,
+          "median_ms": 23.862041,
+          "peak_mib": 102.703125,
+          "rows_per_second": 41.90756356507811,
+          "trials_ms": [
+            23.841375000000003,
+            23.554624999999998,
+            23.904792,
+            25.235916,
+            23.862041,
+            23.440083,
+            24.098125000000003
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.890625,
+          "extra_mib": 5.125,
+          "median_ms": 24.249042,
+          "peak_mib": 97.015625,
+          "rows_per_second": 41.23874254496322,
+          "trials_ms": [
+            24.249042,
+            25.057167000000003,
+            24.680792,
+            26.008333,
+            24.220875,
+            23.991584,
+            23.665291
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.734375,
+          "extra_mib": 0.03125,
+          "median_ms": 0.22933299999999998,
+          "peak_mib": 83.765625,
+          "rows_per_second": 4360.471454173626,
+          "trials_ms": [
+            0.224584,
+            0.28925,
+            0.28375,
+            0.304333,
+            0.22933299999999998,
+            0.197333,
+            0.209083
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.640625,
+          "extra_mib": 10.21875,
+          "median_ms": 17.992542,
+          "peak_mib": 101.859375,
+          "rows_per_second": 55.57858361536685,
+          "trials_ms": [
+            17.905125,
+            17.992542,
+            18.093292,
+            17.082834000000002,
+            17.473499999999998,
+            18.437833,
+            19.331375
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.34375,
+          "extra_mib": 0.46875,
+          "median_ms": 0.3,
+          "peak_mib": 45.8125,
+          "rows_per_second": 3333.3333333333335,
+          "trials_ms": [
+            0.323125,
+            0.298333,
+            0.350458,
+            0.312958,
+            0.3,
+            0.29562499999999997,
+            0.28620799999999996
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.1875,
+          "extra_mib": 0.4375,
+          "median_ms": 0.362833,
+          "peak_mib": 45.625,
+          "rows_per_second": 2756.08888937886,
+          "trials_ms": [
+            0.38283399999999995,
+            0.418792,
+            0.32537499999999997,
+            0.8005,
+            0.35508399999999996,
+            0.32737499999999997,
+            0.362833
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.46875,
+          "extra_mib": 0.015625,
+          "median_ms": 0.008749999999999999,
+          "peak_mib": 45.484375,
+          "rows_per_second": 114285.7142857143,
+          "trials_ms": [
+            0.029875000000000002,
+            0.01175,
+            0.008749999999999999,
+            0.008749999999999999,
+            0.008,
+            0.00775,
+            0.007625
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.1875,
+          "extra_mib": 0.296875,
+          "median_ms": 0.27475,
+          "peak_mib": 45.484375,
+          "rows_per_second": 3639.6724294813466,
+          "trials_ms": [
+            0.314875,
+            0.278917,
+            0.27308299999999996,
+            0.275833,
+            0.272209,
+            0.27475,
+            0.26658299999999996
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.140625,
+          "extra_mib": 0.265625,
+          "median_ms": 0.024583,
+          "peak_mib": 41.40625,
+          "rows_per_second": 40678.51767481593,
+          "trials_ms": [
+            0.045250000000000005,
+            0.031,
+            0.024583,
+            0.026166,
+            0.023167,
+            0.021584,
+            0.021459
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.296875,
+          "extra_mib": 0.171875,
+          "median_ms": 0.028167,
+          "peak_mib": 41.46875,
+          "rows_per_second": 35502.53843149785,
+          "trials_ms": [
+            0.080708,
+            0.034083,
+            0.032791,
+            0.028167,
+            0.025,
+            0.022125,
+            0.021709
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.546875,
+          "extra_mib": 0.03125,
+          "median_ms": 0.007542,
+          "peak_mib": 41.578125,
+          "rows_per_second": 132590.82471492974,
+          "trials_ms": [
+            0.045167000000000006,
+            0.011916999999999999,
+            0.007917,
+            0.007542,
+            0.007083,
+            0.0065,
+            0.0065
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.375,
+          "extra_mib": 0.140625,
+          "median_ms": 0.023417,
+          "peak_mib": 41.515625,
+          "rows_per_second": 42704.01844813597,
+          "trials_ms": [
+            0.141042,
+            0.035459,
+            0.023417,
+            0.029750000000000002,
+            0.018875000000000003,
+            0.017750000000000002,
+            0.017374999999999998
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.265625,
+          "extra_mib": 0.15625,
+          "median_ms": 0.021792000000000002,
+          "peak_mib": 41.421875,
+          "rows_per_second": 45888.39941262848,
+          "trials_ms": [
+            0.085792,
+            0.033541,
+            0.020458999999999998,
+            0.023667,
+            0.021792000000000002,
+            0.017374999999999998,
+            0.016834
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.109375,
+          "extra_mib": 0.015625,
+          "median_ms": 0.009292,
+          "peak_mib": 41.125,
+          "rows_per_second": 107619.45759793371,
+          "trials_ms": [
+            0.031833,
+            0.014,
+            0.009292,
+            0.0085,
+            0.007625,
+            0.014833,
+            0.007708
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.234375,
+          "extra_mib": 0.171875,
+          "median_ms": 0.045167000000000006,
+          "peak_mib": 41.40625,
+          "rows_per_second": 22140.058006951975,
+          "trials_ms": [
+            0.11625,
+            0.097417,
+            0.052916,
+            0.045167000000000006,
+            0.034832999999999996,
+            0.028875,
+            0.028249999999999997
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.640625,
+          "extra_mib": 0.25,
+          "median_ms": 0.03225,
+          "peak_mib": 41.890625,
+          "rows_per_second": 31007.751937984496,
+          "trials_ms": [
+            0.141958,
+            0.072334,
+            0.04975,
+            0.03225,
+            0.027583,
+            0.030333,
+            0.027125
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.578125,
+          "extra_mib": 0.234375,
+          "median_ms": 0.361375,
+          "peak_mib": 45.8125,
+          "rows_per_second": 2767.2085783465927,
+          "trials_ms": [
+            0.517333,
+            0.42008300000000004,
+            0.401541,
+            0.361375,
+            0.34625,
+            0.34249999999999997,
+            0.342625
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.734375,
+          "extra_mib": 0.015625,
+          "median_ms": 0.015833,
+          "peak_mib": 45.75,
+          "rows_per_second": 63159.22440472431,
+          "trials_ms": [
+            0.028292,
+            0.015833,
+            0.012707999999999999,
+            0.012583,
+            0.051082999999999996,
+            0.027208,
+            0.012709
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.46875,
+          "extra_mib": 0.359375,
+          "median_ms": 0.46275,
+          "peak_mib": 45.828125,
+          "rows_per_second": 2160.9940572663427,
+          "trials_ms": [
+            0.480833,
+            0.390625,
+            0.381667,
+            0.46920799999999996,
+            0.46275,
+            0.7511249999999999,
+            0.393167
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.40625,
+          "extra_mib": 0.515625,
+          "median_ms": 0.414458,
+          "peak_mib": 45.921875,
+          "rows_per_second": 2412.789715725116,
+          "trials_ms": [
+            0.45337500000000003,
+            0.453333,
+            0.37833300000000003,
+            0.414458,
+            0.462125,
+            0.411042,
+            0.345416
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.25,
+          "extra_mib": 10.21875,
+          "median_ms": 19.950584,
+          "peak_mib": 101.46875,
+          "rows_per_second": 50.123845998693575,
+          "trials_ms": [
+            21.124334,
+            21.048167,
+            17.984459,
+            17.803791,
+            18.507708,
+            19.950584,
+            20.503125
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.375,
+          "extra_mib": 0.015625,
+          "median_ms": 0.17775000000000002,
+          "peak_mib": 83.390625,
+          "rows_per_second": 5625.879043600562,
+          "trials_ms": [
+            0.198583,
+            0.1865,
+            0.177834,
+            0.17775000000000002,
+            0.176375,
+            0.169209,
+            0.170125
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.3125,
+          "extra_mib": 3.3125,
+          "median_ms": 19.346666,
+          "peak_mib": 94.625,
+          "rows_per_second": 51.688492477205116,
+          "trials_ms": [
+            19.675333,
+            18.560041,
+            19.346666,
+            19.911292,
+            18.933791,
+            19.204042,
+            19.681625
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.5625,
+          "extra_mib": 20.21875,
+          "median_ms": 20.28,
+          "peak_mib": 103.78125,
+          "rows_per_second": 49.30966469428007,
+          "trials_ms": [
+            19.696042000000002,
+            22.556165999999997,
+            21.065707999999997,
+            19.599708,
+            22.679624999999998,
+            20.079791999999998,
+            20.28
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.75,
+          "extra_mib": 18.828125,
+          "median_ms": 26.030541,
+          "peak_mib": 102.578125,
+          "rows_per_second": 38.416412474869425,
+          "trials_ms": [
+            25.214375,
+            25.277625,
+            26.030541,
+            26.446333,
+            25.881833,
+            26.131458,
+            26.200292
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.5625,
+          "extra_mib": 5.28125,
+          "median_ms": 23.573375000000002,
+          "peak_mib": 96.84375,
+          "rows_per_second": 42.42073949954132,
+          "trials_ms": [
+            23.213207999999998,
+            23.962833999999997,
+            23.573375000000002,
+            23.015042,
+            24.404249999999998,
+            23.413166999999998,
+            24.225625
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.375,
+          "extra_mib": 0.046875,
+          "median_ms": 0.260459,
+          "peak_mib": 83.421875,
+          "rows_per_second": 3839.3758710584007,
+          "trials_ms": [
+            0.25429199999999996,
+            0.27475,
+            0.277625,
+            0.260459,
+            0.30320800000000003,
+            0.218125,
+            0.19625
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.5625,
+          "extra_mib": 10.9375,
+          "median_ms": 20.948332999999998,
+          "peak_mib": 102.5,
+          "rows_per_second": 47.736495309674524,
+          "trials_ms": [
+            21.147417,
+            21.315583,
+            22.147125,
+            20.948332999999998,
+            20.872374999999998,
+            20.806375,
+            20.772540999999997
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.421875,
+          "extra_mib": 0.46875,
+          "median_ms": 0.438,
+          "peak_mib": 45.890625,
+          "rows_per_second": 2283.10502283105,
+          "trials_ms": [
+            0.438,
+            0.399583,
+            0.512333,
+            0.375625,
+            0.46745800000000004,
+            0.464167,
+            0.414084
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.6875,
+          "extra_mib": 0.390625,
+          "median_ms": 0.354208,
+          "peak_mib": 46.078125,
+          "rows_per_second": 2823.1999277260816,
+          "trials_ms": [
+            0.449167,
+            0.354208,
+            0.339667,
+            0.335416,
+            0.335708,
+            0.45254099999999997,
+            0.40462499999999996
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.328125,
+          "extra_mib": 0.015625,
+          "median_ms": 0.01325,
+          "peak_mib": 45.34375,
+          "rows_per_second": 75471.69811320755,
+          "trials_ms": [
+            0.036208000000000004,
+            0.016958,
+            0.01325,
+            0.012583,
+            0.019667,
+            0.010917000000000001,
+            0.010834
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.4375,
+          "extra_mib": 0.484375,
+          "median_ms": 0.354958,
+          "peak_mib": 45.921875,
+          "rows_per_second": 2817.234715093053,
+          "trials_ms": [
+            0.44545799999999997,
+            0.370583,
+            0.36000000000000004,
+            0.3515,
+            0.354958,
+            0.352833,
+            0.35325
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.421875,
+          "extra_mib": 0.25,
+          "median_ms": 0.032583,
+          "peak_mib": 41.671875,
+          "rows_per_second": 30690.851057299817,
+          "trials_ms": [
+            0.1025,
+            0.039541,
+            0.030790999999999995,
+            0.028958,
+            0.032583,
+            0.034416999999999996,
+            0.029834
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.34375,
+          "extra_mib": 0.171875,
+          "median_ms": 0.033667,
+          "peak_mib": 41.515625,
+          "rows_per_second": 29702.67621112662,
+          "trials_ms": [
+            0.059834,
+            0.035750000000000004,
+            0.030625,
+            0.029417,
+            0.0285,
+            0.035709,
+            0.033667
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.21875,
+          "extra_mib": 0.015625,
+          "median_ms": 0.009082999999999999,
+          "peak_mib": 41.234375,
+          "rows_per_second": 110095.78333149842,
+          "trials_ms": [
+            0.023958,
+            0.011875,
+            0.0095,
+            0.009082999999999999,
+            0.008417,
+            0.008209000000000001,
+            0.007917
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.25,
+          "extra_mib": 0.140625,
+          "median_ms": 0.022083,
+          "peak_mib": 41.390625,
+          "rows_per_second": 45283.70239550786,
+          "trials_ms": [
+            0.094,
+            0.0295,
+            0.020125,
+            0.018208,
+            0.022083,
+            0.022709,
+            0.017833
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.296875,
+          "extra_mib": 0.140625,
+          "median_ms": 0.022625000000000003,
+          "peak_mib": 41.4375,
+          "rows_per_second": 44198.895027624305,
+          "trials_ms": [
+            0.088,
+            0.026333,
+            0.026417000000000003,
+            0.019958,
+            0.022625000000000003,
+            0.02125,
+            0.019625
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.390625,
+          "extra_mib": 0.015625,
+          "median_ms": 0.009542,
+          "peak_mib": 41.40625,
+          "rows_per_second": 104799.83232026828,
+          "trials_ms": [
+            0.042416999999999996,
+            0.014583,
+            0.009542,
+            0.009125,
+            0.008,
+            0.011792,
+            0.008208
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.25,
+          "extra_mib": 0.171875,
+          "median_ms": 0.031167,
+          "peak_mib": 41.421875,
+          "rows_per_second": 32085.218339910803,
+          "trials_ms": [
+            0.06641599999999999,
+            0.037792,
+            0.036625000000000005,
+            0.028458,
+            0.031167,
+            0.027292,
+            0.026375
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.28125,
+          "extra_mib": 0.25,
+          "median_ms": 0.042917000000000004,
+          "peak_mib": 41.53125,
+          "rows_per_second": 23300.7898967775,
+          "trials_ms": [
+            0.143792,
+            0.045834,
+            0.107792,
+            0.042917000000000004,
+            0.030750000000000003,
+            0.030542,
+            0.0285
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.59375,
+          "extra_mib": 0.34375,
+          "median_ms": 0.35875,
+          "peak_mib": 45.9375,
+          "rows_per_second": 2787.456445993031,
+          "trials_ms": [
+            0.392792,
+            0.35875,
+            0.34904199999999996,
+            0.361709,
+            0.361167,
+            0.352167,
+            0.344291
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.25,
+          "extra_mib": 0.03125,
+          "median_ms": 0.012084,
+          "peak_mib": 45.28125,
+          "rows_per_second": 82754.05494869249,
+          "trials_ms": [
+            0.0315,
+            0.016208,
+            0.012625,
+            0.012084,
+            0.011250000000000001,
+            0.011042,
+            0.010917000000000001
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.609375,
+          "extra_mib": 0.40625,
+          "median_ms": 0.506375,
+          "peak_mib": 46.015625,
+          "rows_per_second": 1974.821031843989,
+          "trials_ms": [
+            0.518167,
+            0.48958300000000005,
+            0.5283749999999999,
+            0.42833299999999996,
+            0.381916,
+            0.512833,
+            0.506375
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.453125,
+          "extra_mib": 0.5625,
+          "median_ms": 0.37645799999999996,
+          "peak_mib": 46.015625,
+          "rows_per_second": 2656.3388213293383,
+          "trials_ms": [
+            0.5517080000000001,
+            0.48070799999999997,
+            0.385084,
+            0.37645799999999996,
+            0.373125,
+            0.372125,
+            0.369375
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.90625,
+          "extra_mib": 9.671875,
+          "median_ms": 20.896917000000002,
+          "peak_mib": 101.578125,
+          "rows_per_second": 47.85394898204361,
+          "trials_ms": [
+            21.78175,
+            20.322125,
+            22.29525,
+            20.206875,
+            20.748375,
+            22.110875,
+            20.896917000000002
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.6875,
+          "extra_mib": 0.03125,
+          "median_ms": 0.198125,
+          "peak_mib": 83.71875,
+          "rows_per_second": 5047.318611987382,
+          "trials_ms": [
+            0.288666,
+            0.220958,
+            0.207875,
+            0.197875,
+            0.197125,
+            0.198125,
+            0.195542
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.546875,
+          "extra_mib": 3.296875,
+          "median_ms": 22.519833,
+          "peak_mib": 94.84375,
+          "rows_per_second": 44.40530265033493,
+          "trials_ms": [
+            22.406083,
+            23.598791000000002,
+            23.388541999999998,
+            22.719333000000002,
+            22.415542,
+            22.482208,
+            22.519833
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.78125,
+          "extra_mib": 19.078125,
+          "median_ms": 25.148666,
+          "peak_mib": 102.859375,
+          "rows_per_second": 39.763540539287455,
+          "trials_ms": [
+            25.148666,
+            24.731416999999997,
+            25.486166,
+            25.601916,
+            25.249541999999998,
+            23.941834,
+            24.561
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.546875,
+          "extra_mib": 20.265625,
+          "median_ms": 23.864,
+          "peak_mib": 103.8125,
+          "rows_per_second": 41.90412336573919,
+          "trials_ms": [
+            23.872125,
+            23.864,
+            24.24925,
+            23.300250000000002,
+            23.688375,
+            24.405458000000003,
+            23.786082999999998
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.5625,
+          "extra_mib": 5.984375,
+          "median_ms": 24.720333,
+          "peak_mib": 97.546875,
+          "rows_per_second": 40.45252950273768,
+          "trials_ms": [
+            24.251624999999997,
+            25.165083000000003,
+            27.429167,
+            24.720333,
+            25.520375,
+            24.582041999999998,
+            23.605625
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 83.53125,
+          "extra_mib": 0.046875,
+          "median_ms": 0.21562499999999998,
+          "peak_mib": 83.578125,
+          "rows_per_second": 4637.68115942029,
+          "trials_ms": [
+            0.397333,
+            0.230291,
+            0.211833,
+            0.207708,
+            0.22474999999999998,
+            0.21562499999999998,
+            0.19975
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 1024,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 91.6875,
+          "extra_mib": 10.203125,
+          "median_ms": 23.618875000000003,
+          "peak_mib": 101.890625,
+          "rows_per_second": 42.33901911077475,
+          "trials_ms": [
+            23.417041,
+            24.481042000000002,
+            23.394708,
+            22.978375,
+            23.618875000000003,
+            23.813709,
+            24.409375
+          ]
+        },
+        "outcome": {
+          "after_sha256": "c66fc18df3740ac678bda916f0c652e30a8cd3197783d933ef4279635ffd12c2",
+          "before_sha256": "4919c4fe758026f8c1824924d491e93e112544c9e2821202ef4325f884b3908d",
+          "input_sha256": "b826e005485ef603e2a0c765211e9feb0eecd299e731d556809af8452be3dff7",
+          "pickle_sha256": "5353e1a7ac4a41cb177a4b926b6c560b1e6a5e30630bd2837fd60754ed282dca"
+        },
+        "pickle_bytes": 9473599,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.734375,
+          "extra_mib": 0.53125,
+          "median_ms": 0.422,
+          "peak_mib": 46.265625,
+          "rows_per_second": 2369.6682464454975,
+          "trials_ms": [
+            0.515792,
+            0.442791,
+            0.423417,
+            0.421,
+            0.421125,
+            0.422,
+            0.42025
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.59375,
+          "extra_mib": 0.390625,
+          "median_ms": 0.369667,
+          "peak_mib": 45.984375,
+          "rows_per_second": 2705.1373262963693,
+          "trials_ms": [
+            0.473167,
+            0.385292,
+            0.375291,
+            0.36775,
+            0.369667,
+            0.363917,
+            0.364958
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.5,
+          "extra_mib": 0.015625,
+          "median_ms": 0.019166,
+          "peak_mib": 45.515625,
+          "rows_per_second": 52175.72785140353,
+          "trials_ms": [
+            0.070959,
+            0.019166,
+            0.07775,
+            0.022500000000000003,
+            0.013458999999999999,
+            0.011542,
+            0.010584000000000001
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 128,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 45.484375,
+          "extra_mib": 0.328125,
+          "median_ms": 0.383125,
+          "peak_mib": 45.8125,
+          "rows_per_second": 2610.1141924959215,
+          "trials_ms": [
+            0.461625,
+            0.43033299999999997,
+            0.39,
+            0.383125,
+            0.380042,
+            0.382292,
+            0.377083
+          ]
+        },
+        "outcome": {
+          "after_sha256": "115b6786b912b94d27d5ce4f93a1ae9bf541bd029bcff36469bbc1f558f5bf01",
+          "before_sha256": "f54279fd06f79b0b3198e444631f00b12548f07d3953f7379ef1e9895f3bf3ab",
+          "input_sha256": "54db72a74bb8fcb7118ca04944eeca4873b55e24346c2c5c6e64af95fbbaf52d",
+          "pickle_sha256": "35aa1fee0282d3d636bcb41f67969c5fd86cba7b1cd764d0e3f828bc26630b77"
+        },
+        "pickle_bytes": 152499,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.46875,
+          "extra_mib": 0.25,
+          "median_ms": 0.035250000000000004,
+          "peak_mib": 41.71875,
+          "rows_per_second": 28368.79432624113,
+          "trials_ms": [
+            0.089,
+            0.039,
+            0.035833000000000004,
+            0.030208,
+            0.033333,
+            0.035250000000000004,
+            0.027792
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Pickle",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.1875,
+          "extra_mib": 0.171875,
+          "median_ms": 0.032083,
+          "peak_mib": 41.359375,
+          "rows_per_second": 31169.155004207834,
+          "trials_ms": [
+            0.1145,
+            0.040834,
+            0.032083,
+            0.030333,
+            0.029124999999999998,
+            0.037750000000000006,
+            0.028833
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.203125,
+          "extra_mib": 0.015625,
+          "median_ms": 0.008083,
+          "peak_mib": 41.21875,
+          "rows_per_second": 123716.44191513052,
+          "trials_ms": [
+            0.018708000000000002,
+            0.010709,
+            0.008083,
+            0.008208,
+            0.007625,
+            0.007083,
+            0.007
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 8,
+        "method": "Deepcopy",
+        "repeats": 7
+      },
+      "result": {
+        "copy": {
+          "baseline_mib": 41.484375,
+          "extra_mib": 0.140625,
+          "median_ms": 0.020375,
+          "peak_mib": 41.625,
+          "rows_per_second": 49079.75460122699,
+          "trials_ms": [
+            0.054083,
+            0.025,
+            0.020375,
+            0.0185,
+            0.023667,
+            0.017917000000000002,
+            0.017792
+          ]
+        },
+        "outcome": {
+          "after_sha256": "f65f9444cb84b162378079dac541186114f90c39de577b42fb7af67c44db933a",
+          "before_sha256": "05276f931ef87651c51d59165ec415d1846257a17525b7a50ba6e45132b66600",
+          "input_sha256": "751a18da8031040255156e2ce916c1c51a24630125c73ece9ec2a14b4ceb7af7",
+          "pickle_sha256": "48a78cdf33c6f4181d9c205fc5d2df54018179548fe6fb62109de8b3fd6fff4e"
+        },
+        "pickle_bytes": 1398,
+        "sources_sha256": "b41017ef8a07e325917df6f0bb7b9c9dc56c6f21bb3b5d91b802a615d42a7224",
+        "versions": "CPython 3.12.16 · NumPy 2.3.5"
+      },
+      "round": 6
+    }
+  ],
+  "seeds": [
+    306,
+    307,
+    308
+  ],
+  "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
+  "threads": 1,
+  "train": 2049
+}

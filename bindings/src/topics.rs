@@ -1,9 +1,10 @@
-use super::{features::Input, invalid};
+use super::{features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::decomposition::{LatentDirichletAllocation, TopicLearning, TopicModel};
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Topics(TopicModel);
 
 type Priors = (usize, Option<f64>, Option<f64>, u32);
@@ -42,6 +43,14 @@ fn settings(
 
 #[pymethods]
 impl Topics {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,

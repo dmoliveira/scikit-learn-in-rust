@@ -31,6 +31,8 @@ pub mod dummy;
 pub mod ensemble;
 pub mod feature_extraction;
 pub mod feature_selection;
+#[cfg(feature = "serde")]
+mod float_bits;
 mod folds;
 pub mod frozen;
 pub mod gaussian_process;
@@ -44,6 +46,8 @@ mod lbfgs;
 pub mod linear_model;
 mod logit;
 pub mod manifold;
+#[cfg(feature = "serde")]
+mod matrix_state;
 pub mod metrics;
 pub mod mixture;
 pub mod model_selection;
@@ -53,6 +57,8 @@ pub mod multioutput;
 pub mod naive_bayes;
 pub mod neighbors;
 pub mod neural_network;
+#[cfg(feature = "serde")]
+mod nullable;
 mod parallel;
 mod patience;
 pub mod pipeline;

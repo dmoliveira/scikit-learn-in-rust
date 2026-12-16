@@ -5,17 +5,20 @@ use crate::{
 };
 
 /// Independent, sorted vocabularies, one per input column.
+#[derive(Clone)]
 pub struct OrdinalEncoder<T> {
     columns: Vec<Column<T>>,
     unknown: Option<f64>,
     missing: Option<Missing<T>>,
 }
 
+#[derive(Clone)]
 struct Missing<T> {
     detect: fn(&T) -> bool,
     code: f64,
 }
 
+#[derive(Clone)]
 struct Column<T> {
     // Only the first `known` values participate in binary search. The
     // optional last value is the missing marker, which may be unordered.
@@ -50,6 +53,48 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
     /// ```
     pub fn fit_with_missing(x: &Array2<T>, detect: fn(&T) -> bool, code: f64) -> Result<Self> {
         Self::learn(x, Some(Missing { detect, code }))
+    }
+
+    /// Restore the ragged columns returned by [`Self::categories`]. Supply
+    /// the original missing-value predicate locally, never from a record.
+    pub fn from_categories_with_missing(
+        categories: Vec<Vec<T>>,
+        detect: fn(&T) -> bool,
+        code: f64,
+    ) -> Result<Self> {
+        Self::from_columns(categories, Some(Missing { detect, code }))
+    }
+
+    fn from_columns(categories: Vec<Vec<T>>, missing: Option<Missing<T>>) -> Result<Self> {
+        if categories.is_empty() {
+            return Err("expected categorical columns");
+        }
+        let mut columns = Vec::with_capacity(categories.len());
+        for values in categories {
+            let last = values.last().ok_or("expected nonempty categories")?;
+            let mut known = values.len();
+            if let Some(rule) = &missing {
+                if (rule.detect)(last) {
+                    known -= 1;
+                    if !valid_code(rule.code, known) {
+                        return Err("encoded_missing_value must be NaN or an unused integer");
+                    }
+                }
+                if values[..known].iter().any(rule.detect) {
+                    return Err("expected only one trailing missing category");
+                }
+            }
+            let keys = &values[..known];
+            if keys.iter().any(|v| v.partial_cmp(v).is_none()) || !keys.is_sorted_by(|a, b| a < b) {
+                return Err("expected strictly ordered categories");
+            }
+            columns.push(Column { values, known });
+        }
+        Ok(Self {
+            columns,
+            unknown: None,
+            missing,
+        })
     }
 
     fn learn(x: &Array2<T>, missing: Option<Missing<T>>) -> Result<Self> {
@@ -91,6 +136,13 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
     /// missing marker if the column contained one.
     pub fn categories(&self) -> impl Iterator<Item = &[T]> {
         self.columns.iter().map(|column| column.values.as_slice())
+    }
+    /// Fitted codes for unknown categories and observed missing markers.
+    pub fn codes(&self) -> (Option<f64>, Option<f64>) {
+        (self.unknown, self.missing.as_ref().map(|rule| rule.code))
+    }
+    pub fn has_missing(&self) -> bool {
+        self.columns.iter().any(|c| c.known != c.values.len())
     }
     /// By default new categories are errors. To represent them, reserve
     /// a distinct integer (or NaN) that cannot denote a learned category.
@@ -174,6 +226,7 @@ impl OrdinalEncoder<f64> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum DropCategory {
     None,
     First,
@@ -182,10 +235,34 @@ pub enum DropCategory {
 
 /// Disjoint indicator blocks, one for each input feature. CSR storage
 /// needs at most one nonzero per original field, regardless of cardinality.
+#[derive(Clone)]
 pub struct OneHotEncoder<T> {
     ordinal: OrdinalEncoder<T>,
     offsets: Vec<usize>,
+    drop: DropCategory,
     ignore_unknown: bool,
+}
+
+#[cfg(feature = "serde")]
+impl<T: serde::Serialize + PartialOrd + Clone> serde::Serialize for OneHotEncoder<T> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        (
+            self.categories().collect::<Vec<_>>(),
+            self.drop,
+            self.ignore_unknown,
+        )
+            .serialize(s)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de, T: serde::Deserialize<'de> + PartialOrd + Clone> serde::Deserialize<'de>
+    for OneHotEncoder<T>
+{
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let (columns, drop, ignore) = serde::Deserialize::deserialize(d)?;
+        Self::from_categories(columns, drop, ignore).map_err(serde::de::Error::custom)
+    }
 }
 
 impl<T: PartialOrd + Clone> OneHotEncoder<T> {
@@ -197,17 +274,50 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
         drop: DropCategory,
         ignore_unknown: bool,
     ) -> Result<Self> {
-        let ordinal = OrdinalEncoder::fit(x)?;
+        Self::with_ordinal(OrdinalEncoder::fit(x)?, drop, ignore_unknown)
+    }
+
+    /// Restore the fitted schema without materializing a rectangular training table.
+    pub fn from_categories(
+        categories: Vec<Vec<T>>,
+        drop: DropCategory,
+        ignore_unknown: bool,
+    ) -> Result<Self> {
+        let ordinal = OrdinalEncoder::from_columns(categories, None)?;
+        Self::with_ordinal(ordinal, drop, ignore_unknown)
+    }
+
+    fn with_ordinal(
+        ordinal: OrdinalEncoder<T>,
+        drop: DropCategory,
+        ignore_unknown: bool,
+    ) -> Result<Self> {
         let mut offsets = vec![0];
         for categories in ordinal.categories() {
             let skip = drop == DropCategory::First
                 || (drop == DropCategory::IfBinary && categories.len() == 2);
-            offsets.push(offsets.last().unwrap() + categories.len() - usize::from(skip));
+            let width = categories.len() - usize::from(skip);
+            offsets.push(
+                usize::checked_add(*offsets.last().unwrap(), width)
+                    .ok_or("feature width overflow")?,
+            );
         }
         Ok(Self {
             ordinal,
             offsets,
+            drop,
             ignore_unknown,
+        })
+    }
+    pub fn options(&self) -> (DropCategory, bool) {
+        (self.drop, self.ignore_unknown)
+    }
+    /// The first category is the only possible baseline under the supported policies.
+    pub fn drop_indices(&self) -> Option<Vec<Option<usize>>> {
+        (self.drop != DropCategory::None).then(|| {
+            (0..self.ordinal.columns.len())
+                .map(|j| (self.skip(j) == 1).then_some(0))
+                .collect()
         })
     }
     pub fn categories(&self) -> impl Iterator<Item = &[T]> {

@@ -12,6 +12,7 @@ import sklearn_rust as rust
 
 @pytest.mark.parametrize("values", [
     np.array([True, False, False, True]),
+    np.array([b"\xff", b"a", b"\x00x", b"a"], dtype="S2"),
     np.array([1., -1., 1., 0.], dtype=np.float32),
     np.array([2**64 - 1, 2**63, 2**64 - 2, 2**63 + 1, 2**63 - 1, 1, 2**64 - 1], dtype=np.uint64),
 ])
@@ -36,6 +37,27 @@ def test_upper_unsigned_categories_compare_exactly_with_floats():
     assert_array_equal(rust.OrdinalEncoder().fit_transform(rows)[:, 0], codes)
     hot = rust.OneHotEncoder(sparse_output=False).fit_transform(rows)
     assert_array_equal(hot, np.eye(5)[codes])
+
+
+@pytest.mark.parametrize("name", ["OrdinalEncoder", "OneHotEncoder"])
+@pytest.mark.parametrize("rows", [
+    np.array([[b"\xff"], [b"a"], [b"\x00x"]], dtype="S2"),
+    np.array([[True, b"b"], [False, b"a"], [True, b"\xff"]], dtype=object),
+    np.array([[2**53 + 1], [float(2**53)]], dtype=object),
+    np.array([[.1], [.2]], dtype=np.float32),
+])
+def test_category_values_match_their_encoded_columns(name, rows):
+    opts = {"sparse_output": False} if name == "OneHotEncoder" else {}
+    model, ref = (getattr(lib, name)(**opts).fit(rows) for lib in (rust, preprocessing))
+    for ours, expected in zip(model.categories_, ref.categories_, strict=True):
+        assert_array_equal(ours, expected, strict=True)
+        assert list(map(type, ours)) == list(map(type, expected))
+    codes = model.transform(rows)
+    assert_array_equal(codes, ref.transform(rows))
+    restored = model.inverse_transform(codes)
+    assert_array_equal(restored, rows)
+    if rows.dtype == object:
+        assert list(map(type, restored.flat)) == list(map(type, rows.flat))
 
 
 @pytest.mark.parametrize("name", ["r2_score", "mean_absolute_error", "mean_squared_error", "root_mean_squared_error"])

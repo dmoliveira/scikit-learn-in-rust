@@ -25,6 +25,15 @@ theorem smoothed_total (counts : List Nat) (alpha : Nat) :
     simp only [List.map_cons, List.sum_cons, List.length_cons, ih, Nat.add_mul, Nat.one_mul]
     omega
 
+-- With class counts 1 and 3 and alpha = 1/2, an unobserved category
+-- gives class zero posterior (m+6)/(4*m+12) at vocabulary width m.
+-- Forgetting a previous larger minimum raises this posterior.
+theorem reserved_category_gap (narrow wide : Nat) (h : narrow < wide) :
+    (wide+6)*(4*narrow+12) < (narrow+6)*(4*wide+12) := by
+  have diff : (narrow+6)*(4*wide+12) + 12*narrow =
+      (wide+6)*(4*narrow+12) + 12*wide := by grind
+  omega
+
 -- A changed cutoff applies only to the second batch. If the cutoff
 -- increases, replaying both batches would lose exactly the old hits in
 -- (low, high]. Smoothing adds a single pseudocount to either numerator.

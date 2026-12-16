@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "scikit-learn-in-rust"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Rust-backed machine learning estimators with NumPy input and incremental training"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.26"]
@@ -12,6 +12,10 @@ license = "MIT"
 
 [project.optional-dependencies]
 sparse = ["scipy>=1.11"]
+
+[project.urls]
+Documentation = "https://dmoliveira.github.io/scikit-learn-in-rust/"
+Changelog = "https://github.com/dmoliveira/scikit-learn-in-rust/releases"
 
 [tool.maturin]
 manifest-path = "bindings/Cargo.toml"

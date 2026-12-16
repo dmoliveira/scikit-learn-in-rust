@@ -1,7 +1,7 @@
 use super::{
     X,
     features::{MissingInput, Storage, output},
-    invalid,
+    invalid, state,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
@@ -21,10 +21,19 @@ fn strategy(name: &str) -> PyResult<Strategy> {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Impute(Imputation);
 #[pymethods]
 impl Impute {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, name: &str, keep_empty_features: bool) -> PyResult<Self> {
         let strategy = strategy(name)?;
@@ -51,11 +60,20 @@ impl Impute {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Chain(ChainedImputation);
 
 #[pymethods]
 impl Chain {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn fit<'py>(
         py: Python<'py>,
@@ -124,11 +142,20 @@ impl Chain {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct NeighborFill(NeighborImputation);
 
 #[pymethods]
 impl NeighborFill {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,
@@ -156,11 +183,20 @@ impl NeighborFill {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Indicator(MissingIndicator);
 
 #[pymethods]
 impl Indicator {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, all: bool, strict: bool) -> PyResult<Self> {
         let x = x.as_array().to_owned();
@@ -180,10 +216,19 @@ impl Indicator {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Variance(VarianceMask);
 #[pymethods]
 impl Variance {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: &MissingInput, threshold: f64) -> PyResult<Self> {
         let rule = VarianceThreshold(threshold);
@@ -257,36 +302,50 @@ pub fn row_transform<'py>(
     Ok(x.into_pyarray(py))
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Scaler(Kind);
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Kind {
     Range(MinMaxScaler),
     MaxAbs(MaxAbsScaler),
     Robust(RobustScaler),
 }
 
+const DENSE_ONLY: &str = "MinMaxScaler and RobustScaler do not accept sparse input";
+
 #[pymethods]
 impl Scaler {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
-    fn new(py: Python<'_>, x: X<'_>, kind: &str) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
-        py.detach(|| match kind {
-            "range" => MinMaxScaler::fit(&x).map(Kind::Range),
-            "max_abs" => MaxAbsScaler::fit(&x).map(Kind::MaxAbs),
-            "robust" => RobustScaler::fit(&x).map(Kind::Robust),
+    fn new(py: Python<'_>, x: &MissingInput, kind: &str) -> PyResult<Self> {
+        py.detach(|| match (kind, &x.0) {
+            ("max_abs", Storage::Dense(x)) => MaxAbsScaler::fit(x).map(Kind::MaxAbs),
+            ("max_abs", Storage::Sparse(x)) => MaxAbsScaler::fit_sparse(x).map(Kind::MaxAbs),
+            ("range", Storage::Dense(x)) => MinMaxScaler::fit(x).map(Kind::Range),
+            ("robust", Storage::Dense(x)) => RobustScaler::fit(x).map(Kind::Robust),
+            ("range" | "robust", Storage::Sparse(_)) => Err(DENSE_ONLY),
             _ => Err("unknown scaler"),
         })
         .map(Self)
         .map_err(invalid)
     }
 
-    fn update(&mut self, py: Python<'_>, x: X<'_>) -> PyResult<()> {
-        let x = x.as_array().to_owned();
-        py.detach(|| match &mut self.0 {
-            Kind::Range(m) => m.partial_fit(&x),
-            Kind::MaxAbs(m) => m.partial_fit(&x),
-            Kind::Robust(_) => Err("robust scaling requires a complete training set"),
+    fn update(&mut self, py: Python<'_>, x: &MissingInput) -> PyResult<()> {
+        py.detach(|| match (&mut self.0, &x.0) {
+            (Kind::MaxAbs(m), Storage::Dense(x)) => m.partial_fit(x),
+            (Kind::MaxAbs(m), Storage::Sparse(x)) => m.partial_fit_sparse(x),
+            (Kind::Range(m), Storage::Dense(x)) => m.partial_fit(x),
+            (Kind::Range(_), Storage::Sparse(_)) => Err(DENSE_ONLY),
+            (Kind::Robust(_), _) => Err("robust scaling requires a complete training set"),
         })
         .map_err(invalid)
     }
@@ -306,20 +365,38 @@ impl Scaler {
     fn transform<'py>(
         &self,
         py: Python<'py>,
-        x: X<'_>,
+        x: &MissingInput,
         inverse: bool,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| match (&self.0, inverse) {
-                (Kind::Range(m), false) => m.transform(&x),
-                (Kind::Range(m), true) => m.inverse_transform(&x),
-                (Kind::MaxAbs(m), false) => m.transform(&x),
-                (Kind::MaxAbs(m), true) => m.inverse_transform(&x),
-                (Kind::Robust(m), false) => m.transform(&x),
-                (Kind::Robust(m), true) => m.inverse_transform(&x),
-            })
-            .map_err(invalid)?
-            .into_pyarray(py))
+    ) -> PyResult<Bound<'py, PyAny>> {
+        match &x.0 {
+            Storage::Dense(x) => {
+                let z = py
+                    .detach(|| match (&self.0, inverse) {
+                        (Kind::Range(m), false) => m.transform(x),
+                        (Kind::Range(m), true) => m.inverse_transform(x),
+                        (Kind::MaxAbs(m), false) => m.transform(x),
+                        (Kind::MaxAbs(m), true) => m.inverse_transform(x),
+                        (Kind::Robust(m), false) => m.transform(x),
+                        (Kind::Robust(m), true) => m.inverse_transform(x),
+                    })
+                    .map_err(invalid)?;
+                Ok(z.into_pyarray(py).into_any())
+            }
+            Storage::Sparse(x) => {
+                let Kind::MaxAbs(m) = &self.0 else {
+                    return Err(invalid(DENSE_ONLY));
+                };
+                let z = py
+                    .detach(|| {
+                        if inverse {
+                            m.inverse_transform_sparse(x)
+                        } else {
+                            m.transform_sparse(x)
+                        }
+                    })
+                    .map_err(invalid)?;
+                output(py, z, true)
+            }
+        }
     }
 }

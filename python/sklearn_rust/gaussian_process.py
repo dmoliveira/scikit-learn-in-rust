@@ -78,6 +78,7 @@ class GaussianProcessRegressor(_Regressor):
     ConstantKernel, WhiteKernel and sums/products with shared bounds per leaf.
     Fits and restarts are sequential. Training inputs are always copied.
     """
+    _requires_fit = False  # predict() can return the prior.
     _params = ("kernel", "alpha", "optimizer", "n_restarts_optimizer", "normalize_y",
                "copy_X_train", "n_targets", "random_state", "n_jobs")
 
@@ -93,7 +94,6 @@ class GaussianProcessRegressor(_Regressor):
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
         tags.target_tags.multi_output = True
-        tags.requires_fit = False  # predict() can return the prior.
         return tags
 
     def fit(self, X: ArrayLike, y: ArrayLike) -> GaussianProcessRegressor:

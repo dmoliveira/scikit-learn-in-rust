@@ -71,6 +71,70 @@ fn wide_sparse_label_inverse_needs_only_the_stored_columns() -> Result<()> {
 }
 
 #[test]
+fn only_the_standalone_encoder_allows_an_empty_vocabulary() -> Result<()> {
+    let enc = LabelEncoder::<usize>::fit(&[])?;
+    assert!(enc.classes().is_empty());
+    assert!(enc.inverse_transform(&enc.transform(&[])?)?.is_empty());
+    assert!(enc.transform(&[0]).is_err());
+    assert!(enc.inverse_transform(&array![0]).is_err());
+    assert!(LabelBinarizer::<usize>::fit(&[]).is_err());
+    assert!(MultiLabelBinarizer::<usize>::fit(&[vec![]]).is_err());
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn reload_rejects_reordered_classes_and_overlapping_indicator_values() {
+    use serde_json::{from_value, json};
+
+    for classes in [json!([1, 1]), json!([2, 1])] {
+        assert!(from_value::<LabelEncoder<i32>>(classes.clone()).is_err());
+        assert!(from_value::<MultiLabelBinarizer<i32>>(classes).is_err());
+    }
+    assert!(from_value::<LabelEncoder<i32>>(json!([])).is_ok());
+    assert!(from_value::<MultiLabelBinarizer<i32>>(json!([])).is_err());
+    for bad in [
+        json!({"encoder": [], "neg": 0., "pos": 1.}),
+        json!({"encoder": [1, 2], "neg": 1., "pos": 1.}),
+        json!({"encoder": [1, 2], "neg": 0., "pos": 1., "width": 2}),
+    ] {
+        assert!(from_value::<LabelBinarizer<i32>>(bad).is_err());
+    }
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn identical_one_hot_columns_can_decode_zero_differently() -> Result<()> {
+    use serde_json::{from_value, json, to_value};
+
+    let query = array![[2], [3], [4]];
+    for (keys, drop, zero) in [
+        (vec![1, 2, 3], DropCategory::First, Some(1)),
+        (vec![2, 3], DropCategory::None, None),
+    ] {
+        let fitted = OneHotEncoder::from_categories(vec![keys], drop, true)?;
+        let saved = to_value(fitted).unwrap();
+        let loaded: OneHotEncoder<i32> = from_value(saved).unwrap();
+        let z = loaded.transform_sparse(&query)?;
+        assert_eq!(z.to_dense(), array![[1., 0.], [0., 1.], [0., 0.]]);
+        assert_eq!(
+            loaded.inverse_transform(&z)?,
+            array![[Some(2)], [Some(3)], [zero]]
+        );
+    }
+    for columns in [
+        json!([]),
+        json!([[1], []]),
+        json!([[2, 2]]),
+        json!([[3, 1]]),
+    ] {
+        let record = json!([columns, "First", true]);
+        assert!(from_value::<OneHotEncoder<i32>>(record).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn multilabel_sparse_roundtrip_preserves_empty_rows_and_set_semantics() -> Result<()> {
     let train = vec![vec!["sun", "wind"], vec!["rain"], vec![]];
     let model = MultiLabelBinarizer::fit(&train)?;
@@ -102,6 +166,15 @@ fn categorical_unknowns_and_dropped_baselines_share_a_fixed_schema() -> Result<(
     assert_eq!(encoder.inverse_transform(&z)?, decoded);
     assert!(encoder.with_unknown_value(2.).is_err());
     let enc = OneHotEncoder::fit_with_options(&train, DropCategory::IfBinary, true)?;
+    assert_eq!(enc.drop_indices(), Some(vec![Some(0), None]));
+    let columns = enc.categories().map(|col| col.to_vec()).collect();
+    let (drop, ignore) = enc.options();
+    let restored = OneHotEncoder::from_categories(columns, drop, ignore)?;
+    assert_eq!(restored.transform(&query)?, enc.transform(&query)?);
+    for bad in [vec![], vec![vec![]], vec![vec![1, 1]], vec![vec![2, 1]]] {
+        assert!(OneHotEncoder::from_categories(bad, drop, ignore).is_err());
+    }
+    assert!(OneHotEncoder::from_categories(vec![vec![f64::NAN]], drop, ignore).is_err());
     let hot = enc.transform_sparse(&query)?;
     assert_eq!(hot.to_dense(), array![[1., 0., 0., 1.], [0., 0., 0., 0.]]);
     assert_eq!(enc.inverse_transform(&hot)?, decoded);
@@ -158,6 +231,36 @@ fn ordinal_missing_marker_need_not_be_ordered_last() -> Result<()> {
         enc.inverse_transform(&z)?,
         array![[Some("east")], [Some("?")], [None]]
     );
+    Ok(())
+}
+
+#[test]
+fn ordinal_schema_reconstructs_the_searchable_prefix_and_rejects_ambiguous_codes() -> Result<()> {
+    let restore =
+        |columns, code| OrdinalEncoder::from_categories_with_missing(columns, |v| *v == "?", code);
+    // Missing markers are stored after the searchable keys, even if the
+    // marker sorts first. The last column has no searchable keys at all.
+    let model =
+        restore(vec![vec!["a", "?"], vec!["a", "b"], vec!["?"]], 1.)?.with_unknown_value(-1.)?;
+    let query = array![["?", "?", "a"], ["a", "b", "?"]];
+    assert_eq!(
+        model.transform(&query)?,
+        array![[1., -1., -1.], [0., 1., 1.]]
+    );
+    assert!(model.with_unknown_value(1.).is_err());
+    for columns in [
+        vec![],
+        vec![vec![]],
+        vec![vec!["a", "a"]],
+        vec![vec!["b", "a", "?"]],
+        vec![vec!["?", "a"]],
+        vec![vec!["?", "?"]],
+    ] {
+        assert!(restore(columns, -1.).is_err());
+    }
+    for invalid in [0., 0.5, f64::INFINITY] {
+        assert!(restore(vec![vec!["a", "?"]], invalid).is_err());
+    }
     Ok(())
 }
 

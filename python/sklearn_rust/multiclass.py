@@ -1,6 +1,6 @@
 """Multiclass meta-estimators: OneVsRest, OneVsOne, and OutputCode."""
-import copy
 import itertools
+import numbers
 import numpy as np
 
 from . import _native
@@ -29,12 +29,14 @@ class OneVsRestClassifier(_Classifier, _Estimator):
 
     def fit(self, X, y):
         x = _array(X)
-        y_arr = np.asarray(y)
-        self.classes_, codes = self._labels(y_arr)
-        self.estimators_ = [
-            copy.deepcopy(self.estimator).fit(x, (codes == k).astype(np.intp))
-            for k in range(len(self.classes_))
+        classes, codes = self._labels(y)
+        if x.ndim != 2 or not x.size or len(codes) != len(x):
+            raise ValueError("Expected a nonempty feature matrix and one label per row")
+        estimators = [
+            _fresh_estimator(self.estimator).fit(x, (codes == k).astype(np.intp))
+            for k in range(len(classes))
         ]
+        self.classes_, self.estimators_ = classes, estimators
         self.n_features_in_ = x.shape[1]
         return self
 
@@ -109,8 +111,29 @@ class OneVsOneClassifier(_Classifier, _Estimator):
         return self.classes_[indices]
 
 
+class _ConstantBit:
+    """A column shared by every code word needs no binary fit."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def predict(self, X):
+        return np.full(len(X), self.value, dtype=np.intp)
+
+    def decision_function(self, X):
+        return np.broadcast_to(self.value, (len(X),))
+
+    def predict_proba(self, X):
+        positive = float(self.value == 1.)
+        return np.broadcast_to([1. - positive, positive], (len(X), 2))
+
+
 class OutputCodeClassifier(_Classifier, _Estimator):
-    """(Error-Correcting) Output-Code multiclass strategy."""
+    """Choose the nearest code word to the continuous binary responses.
+
+    Signed margins use {-1, 1} words; probabilities use {0, 1}. The
+    number of bits is floor(code_size * number of classes).
+    """
     _params = ("estimator", "code_size", "random_state")
 
     def __init__(self, estimator, *, code_size=1.5, random_state=None):
@@ -118,33 +141,45 @@ class OutputCodeClassifier(_Classifier, _Estimator):
         self.code_size = code_size
         self.random_state = random_state
 
+    def _book(self, count):
+        signed = hasattr(self.estimator, "decision_function")
+        if not signed and not hasattr(self.estimator, "predict_proba"):
+            raise ValueError("Expected an estimator with decision_function or predict_proba")
+        if not isinstance(self.code_size, numbers.Real):
+            raise ValueError("Expected a numeric code_size")
+        size = float(self.code_size)
+        rng = self.random_state
+        if rng is not None and not isinstance(rng, np.random.RandomState):
+            return _native.output_code_book(count, size, signed, _seed(rng))
+        # Draw directly from a shared stream, advancing by exactly one book.
+        width = count * size
+        if not np.isfinite(width) or not 1 <= width <= np.iinfo(np.intp).max // 8 // count:
+            raise ValueError("code_size must yield a positive representable bit count")
+        draws = (np.random if rng is None else rng).uniform(size=(count, int(width)))
+        return np.where(draws > .5, 1., -1. if signed else 0.)
+
     def fit(self, X, y):
         x = _array(X)
-        y_arr = np.asarray(y)
-        self.classes_, codes = self._labels(y_arr)
-        n_classes = len(self.classes_)
-        n_bits = max(1, int(round(n_classes * float(self.code_size))))
-        rng = np.random.default_rng(_seed(self.random_state))
-        self.code_book_ = rng.choice([-1.0, 1.0], size=(n_classes, n_bits))
-        self.estimators_ = []
-        for b in range(n_bits):
-            yb = (self.code_book_[codes, b] > 0).astype(np.intp)
-            if len(np.unique(yb)) < 2:
-                self.estimators_.append(None)
+        classes, codes = self._labels(y)
+        if x.ndim != 2 or not x.size or len(codes) != len(x):
+            raise ValueError("Expected a nonempty feature matrix and one label per row")
+        book = self._book(len(classes))
+        estimators = []
+        for bit in book.T:
+            if np.all(bit == bit[0]):
+                estimators.append(_ConstantBit(bit[0]))
             else:
-                self.estimators_.append(copy.deepcopy(self.estimator).fit(x, yb))
+                target = bit[codes].astype(np.intp)
+                estimators.append(_fresh_estimator(self.estimator).fit(x, target))
+        self.classes_, self.code_book_, self.estimators_ = classes, book, estimators
         self.n_features_in_ = x.shape[1]
         return self
 
     def predict(self, X):
+        if not hasattr(self, "estimators_"):
+            raise _not_fitted()
         x = _array(X)
-        preds = np.zeros((len(x), len(self.estimators_)), dtype=np.float64)
-        for b, m in enumerate(self.estimators_):
-            if m is None:
-                preds[:, b] = self.code_book_[0, b]
-            elif hasattr(m, "predict_proba"):
-                preds[:, b] = 2.0 * m.predict_proba(x)[:, 1] - 1.0
-            else:
-                preds[:, b] = 2.0 * m.predict(x) - 1.0
-        dists = ((preds[:, None, :] - self.code_book_[None, :, :]) ** 2).sum(axis=2)
-        return self.classes_[dists.argmin(axis=1)]
+        if x.ndim != 2 or x.shape[1] != self.n_features_in_:
+            raise ValueError("Expected a matrix with the fitted feature count")
+        responses = (_binary_response(model, x) for model in self.estimators_)
+        return self.classes_[_native.decode_output_codes(len(x), self.code_book_, responses)]

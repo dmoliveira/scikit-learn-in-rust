@@ -25,6 +25,18 @@ fn declared_classes(ids: &[usize]) -> Result<Vec<usize>> {
     Ok(labels)
 }
 
+#[cfg(feature = "serde")]
+fn valid_class_counts(labels: &[usize], counts: &Vector) -> bool {
+    // Training increments the counts one row at a time. Declared classes
+    // may still be absent, but at least one class has to have been seen.
+    labels.len() == counts.len()
+        && labels.windows(2).all(|pair| pair[0] < pair[1])
+        && counts.iter().any(|&n| n > 0.)
+        && counts
+            .iter()
+            .all(|&n| (0.0..=2_f64.powi(53)).contains(&n) && n.fract() == 0.)
+}
+
 fn normalize_log(mut scores: ArrayViewMut1<'_, f64>) -> Result<()> {
     let best = scores[argmax(scores.view())];
     if !best.is_finite() {

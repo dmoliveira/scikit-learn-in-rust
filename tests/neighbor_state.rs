@@ -1,0 +1,167 @@
+#![cfg(feature = "serde")]
+
+use serde_json::{Value, from_value, json, to_value};
+use sklearn_rust::{Matrix, array, neighbors::*};
+
+#[test]
+fn version_one_rows_load_with_or_without_a_length_hint() -> Result<(), Box<dyn std::error::Error>> {
+    // A search can be fitted before its default k is usable. An explicit
+    // smaller query still works; the row order breaks the tie at [1, 4].
+    let record = json!({
+        "train": {"v":1, "dim":[3,2], "data":[1.,3.,1.,5.,4.,3.]},
+        "defaults": {"n_neighbors":5, "radius":1.},
+        "by_radius": false,
+    });
+    let q = array![[1., 4.]];
+    for saved in [
+        from_value::<Index>(record.clone())?,
+        serde_json::from_slice(&serde_json::to_vec(&record)?)?,
+    ] {
+        assert_eq!(to_value(&saved)?, record);
+        assert!(saved.kneighbors(Some(&q), None).is_err());
+        assert_eq!(saved.kneighbors(Some(&q), Some(2))?[0], [(0, 1.), (1, 1.)]);
+    }
+    for (field, value) in [
+        ("v", json!(2)),
+        ("dim", json!([usize::MAX, 2])),
+        ("dim", json!([3, 1])),
+        ("data", json!([1., 3., 1., 5., 4.])),
+    ] {
+        let mut bad = record.clone();
+        bad["train"][field] = value;
+        assert!(from_value::<Index>(bad).is_err(), "{field}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_restart_keeps_the_fitted_norm_but_rejects_unknown_distances()
+-> Result<(), Box<dyn std::error::Error>> {
+    let x = array![[3., 0.], [2., 2.]];
+    let q = array![[0., 0.]];
+    let fit = NearestNeighbors::new()
+        .with_n_neighbors(1)
+        .fit_with_metric(&x, DistanceMetric::Minkowski(1.))?;
+    let mut state = to_value(fit)?;
+    let saved: Index = from_value(state.clone())?;
+    assert_eq!(saved.effective_metric(), DistanceMetric::Manhattan);
+    assert_eq!(saved.kneighbors(Some(&q), None)?[0], [(0, 3.)]);
+    state["metric"] = json!("Chebyshev");
+    assert!(from_value::<Index>(state).is_err());
+    Ok(())
+}
+
+#[test]
+fn rebuild_uses_original_row_ids_even_when_the_tree_splits_ties()
+-> Result<(), Box<dyn std::error::Error>> {
+    // The row IDs, not the KD-tree visit order, choose among exact matches.
+    let x = Matrix::from_shape_fn((257, 2), |(i, j)| ((i + 3 * j) % 7) as f64);
+    let fit = NearestNeighbors::new().with_n_neighbors(2).fit(&x)?;
+    let mut state = to_value(&fit)?;
+    assert!(state.get("order").is_none());
+    let saved: Index = from_value(state.clone())?;
+    let edges = saved.kneighbors(None, None)?;
+    assert_eq!(edges, fit.kneighbors(None, None)?);
+    assert_eq!(edges[0], [(7, 0.), (14, 0.)]);
+    assert_eq!(edges[7], [(0, 0.), (14, 0.)]);
+    assert_eq!(saved.kneighbors(Some(&x), None)?[0], [(0, 0.), (7, 0.)]);
+    state["order"] = json!([17, 3, 300]);
+    assert!(from_value::<Index>(state).is_err());
+    Ok(())
+}
+
+#[test]
+fn supervised_tables_must_match_the_index_and_its_mode() -> Result<(), Box<dyn std::error::Error>> {
+    let x = array![[0.], [1.], [1.], [3.]];
+    let fit = KNeighborsClassifier::new()
+        .with_n_neighbors(2)
+        .with_weights(Weights::Distance)
+        .fit(&x, &array![7, 4, 7, 4])?;
+    let state = to_value(&fit)?;
+    let saved: FittedKNeighborsClassifier = from_value(state.clone())?;
+    assert_eq!(saved.predict_proba(&x)?, fit.predict_proba(&x)?);
+    for (path, value) in [
+        ("/encoded/data/0", json!(2)),
+        ("/encoded/data", json!([1, 1, 1, 1])),
+        ("/index/defaults/n_neighbors", json!(5)),
+        ("/index/defaults/radius", json!(-1.)),
+        ("/index/train/dim", json!([2, 2])),
+        ("/classes/0", json!(7)),
+        ("/outlier_label", json!(9)),
+    ] {
+        let mut bad = state.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(
+            from_value::<FittedKNeighborsClassifier>(bad).is_err(),
+            "{path}"
+        );
+    }
+    // A radius fit need not have as many rows as the default k. Its
+    // outlier label may be absent from the probability columns.
+    let radius = RadiusNeighborsClassifier::new()
+        .with_radius(0.)
+        .with_outlier_label(Some(100))
+        .fit(&x, &array![7, 4, 7, 4])?;
+    let radius: FittedRadiusNeighborsClassifier = from_value(to_value(radius)?)?;
+    assert_eq!(radius.predict(&array![[2.]])?, array![100]);
+    assert_eq!(radius.predict_proba(&array![[2.]])?, array![[0., 0.]]);
+    let model = RadiusNeighborsRegressor::new().fit(&x, &array![0., 1., 2., 3.])?;
+    let mut bad = to_value(model)?;
+    bad["targets"] = to_value(array![1., 2.])?;
+    assert!(from_value::<FittedRadiusNeighborsRegressor>(bad).is_err());
+    Ok(())
+}
+
+#[test]
+fn outlier_statistics_have_one_entry_per_training_row() -> Result<(), Box<dyn std::error::Error>> {
+    let x = array![[0.], [1.], [1.], [3.]];
+    let fit = LocalOutlierFactor::new().with_n_neighbors(2).fit(&x)?;
+    let state = to_value(&fit)?;
+    let saved: FittedLocalOutlierFactor = from_value(state.clone())?;
+    assert_eq!(saved.training_labels(), fit.training_labels());
+    assert_eq!(saved.score_samples(&x)?, fit.score_samples(&x)?);
+    // The saved reachability distances were computed in Euclidean space.
+    let mut bad = state.clone();
+    bad["index"]["metric"] = json!("Manhattan");
+    assert!(from_value::<FittedLocalOutlierFactor>(bad).is_err());
+    for (path, value) in [
+        ("/distances/data/0", json!(-1.)),
+        ("/density/data/1", json!(0.)),
+        ("/negative_outlier_factor", to_value(array![-1., -2.])?),
+        ("/index/by_radius", Value::Bool(true)),
+        ("/n_neighbors", json!(1)),
+        ("/offset", json!(1.)),
+    ] {
+        let mut bad = state.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(
+            from_value::<FittedLocalOutlierFactor>(bad).is_err(),
+            "{path}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn fitted_coordinates_and_density_reject_impossible_settings()
+-> Result<(), Box<dyn std::error::Error>> {
+    let x = array![[0.], [1.], [1.], [3.]];
+    let y = array![9, 9, 42, 42];
+    let mut means = to_value(NearestCentroid::fit(&x, &y)?)?;
+    means["index"]["by_radius"] = json!(true);
+    assert!(from_value::<NearestCentroid>(means).is_err());
+    let mut kde = to_value(KernelDensity::fit(&x, 0.5)?)?;
+    kde["bandwidth"] = json!(0.);
+    assert!(from_value::<KernelDensity>(kde).is_err());
+    let nca = NeighborhoodComponentsAnalysis {
+        n_components: 1,
+        max_iter: 2,
+    };
+    let fit = nca.fit(&x, &y)?;
+    let mut state = to_value(&fit)?;
+    let saved: Projection = from_value(state.clone())?;
+    assert_eq!(saved.transform(&x)?, fit.transform(&x)?);
+    state["components"] = to_value(array![[1.], [2.]])?;
+    assert!(from_value::<Projection>(state).is_err());
+    Ok(())
+}

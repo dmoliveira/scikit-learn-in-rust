@@ -56,6 +56,7 @@ impl Default for MiniBatchKMeans {
 
 /// Fitted streaming state. Only centers, their effective weights, the seeded
 /// generator and a few counters are required to continue learning.
+#[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MiniBatchClusters {
     centers: Matrix,

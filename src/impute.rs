@@ -1,5 +1,7 @@
 //! Impute NaNs using training statistics, neighboring observations or chained regressions.
 use crate::{Matrix, Result, Vector, preprocessing::quantile};
+#[cfg(feature = "serde")]
+mod checkpoint;
 mod iterative;
 pub use iterative::{ChainedImputation, ImputationOrder, ImputationStep, IterativeImputer};
 mod knn;
@@ -20,8 +22,12 @@ pub struct SimpleImputer {
     pub keep_empty_features: bool,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Imputation {
+    #[cfg_attr(feature = "serde", serde(serialize_with = "crate::nullable::write"))]
     statistics: Vector,
+    #[cfg_attr(feature = "serde", serde(skip))]
     retained: Vec<usize>,
 }
 
@@ -96,6 +102,8 @@ impl Imputation {
 }
 
 /// Track columns with NaNs in the training set. Reject new missing columns.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MissingIndicator {
     width: usize,
     columns: Vec<usize>,

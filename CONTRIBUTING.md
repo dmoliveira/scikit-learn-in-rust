@@ -11,6 +11,50 @@ and leave a short note about what you’re trying so others can coordinate.
 For an experiment, name the question, the baseline and what would count
 as an improvement before running the comparison.
 
+## Release notes
+
+**Contributors:** If users will notice your change, add one short bullet
+under [Unreleased](CHANGELOG.md#unreleased) in the same PR. Name the
+command, lesson or estimator, explain what people can do now and link the
+issue or example. Leave the version and date to the maintainer. For an
+internal refactor, test or typo, a brief reason in the PR is enough.
+
+Use the first heading that fits. Add it as a `###` heading if missing.
+
+| Heading | What to tell readers |
+|---|---|
+| Added | What they can try and where to start. |
+| Changed | What behaved differently before, including defaults and performance tradeoffs. |
+| Deprecated | What to use instead and when support will end, if known. |
+| Removed | What stopped working and how to migrate. |
+| Fixed | Which input triggered the problem and what now happens. |
+| Security | Who is affected, the fixed version and any action needed. |
+| Known limits | Which inputs or settings still differ from the reference. |
+
+Example under **Fixed**: “`LabelEncoder` now accepts a generator without
+losing its labels on a second pass ([#256](https://github.com/dmoliveira/scikit-learn-in-rust/issues/256)).”
+Use full links so they also work on GitHub Releases. For a numerical change,
+link the comparison and say when results can still differ.
+
+### Publishing a version
+
+1. Group related changes. During `0.x`, bump the patch for compatible fixes
+   and optimizations, or the minor for new features or breaking changes.
+   Flag breaking changes in the opening paragraph and give a migration.
+2. Move the bullets below a new `## X.Y.Z — YYYY-MM-DD` heading, newest
+   first. Keep `## Unreleased` empty above it. Start with who benefits and
+   one way to try it. Omit empty categories and credit contributors.
+3. Set `workspace.package.version` in the root [Cargo.toml](Cargo.toml).
+   All six crates inherit it, and Maturin reads the bindings version for
+   the wheel. Run `cargo check -p xtask` to refresh `Cargo.lock`, then
+   `cargo ml --version` and `cargo xtask release-notes`. Review the notes
+   in `target/release-notes-vX.Y.Z.md` and include the lockfile in the PR.
+4. After the merged `main` commit passes Test and deploys the playbook,
+   regenerate the notes from that exact checkout. Tag that commit `vX.Y.Z`
+   and publish a [GitHub release](https://github.com/dmoliveira/scikit-learn-in-rust/releases)
+   using the generated file. Check that the tag and tested commit match.
+   Correct a published version with a new release rather than moving its tag.
+
 ## Local checks
 
 Use stable Rust and system OpenBLAS for `full`. All project commands are
@@ -22,6 +66,7 @@ Install [elan](https://github.com/leanprover/elan) for the pinned Lean proofs.
 cargo fmt --all --check
 cargo clippy --locked --workspace --exclude sklearn-rust-python --all-targets --all-features -- -D warnings
 cargo test --locked
+cargo test --locked --example prequential_lesson
 cargo test --locked --features full,serde
 cargo test --locked -p sklearn-cli
 cargo test --locked -p sklearn-bench
@@ -33,6 +78,23 @@ cargo xtask proofs
 `cargo xtask proofs` runs `lake build` with the project's pinned Lean
 toolchain and checks the [evidence dashboard](docs/reliability/README.md),
 including the links from estimators to theorem declarations.
+Run `cargo xtask` from inside the checkout you want to check. The launcher
+resolves paths there and compares its compiled source fingerprint with
+`tools/Cargo.toml` and the Rust and HTML files under `tools/src`. It stops
+before writing a report if Cargo reused a different command implementation.
+`cargo test --locked -p xtask` exercises both identical and changed sources.
+
+For [paired builds](BENCHMARKS.md#comparing-two-native-builds) and release
+checks, give each revision fresh output and intermediate directories.
+This also isolates dependencies and binaries outside the launcher check.
+For example, from the exact release checkout:
+
+```sh
+CARGO_TARGET_DIR="$PWD/target/review" CARGO_BUILD_BUILD_DIR="$PWD/target/review" cargo xtask release-notes
+```
+
+Use a different path for the other revision. The notes still go to
+`target/release-notes-vX.Y.Z.md` in the selected checkout.
 
 `cargo xtask catalog` checks both feature sets by compiling external imports.
 It builds `full` to populate Cargo's offline cache. Use `--write`
@@ -46,9 +108,54 @@ discovery, runs the Python lesson snippets and compares numerical behavior:
 
 ```sh
 uv venv --python 3.12
-uv pip install . pytest scikit-learn==1.10.0 'numpy>=2.3,<2.4'
+uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2'
+uv run --no-project pytest -q tests
+uv run --no-project maturin develop --locked --release --features full
 uv run --no-project pytest -q tests
 ```
+
+Use `cargo xtask api-gaps` for the offline summary or, for example,
+`cargo xtask api-gaps ensemble` to see the missing names on each estimator.
+Each missing constructor key counts once per estimator. Output naming
+methods count separately. When you add a key or `get_feature_names_out`,
+remove it from the [snapshot](tests/fixtures/estimator_gaps.txt), dropping
+the line if it becomes empty. The protocol test compares the sorted lines
+with both rebuilt packages against the pinned reference. A matching name
+doesn't establish which values work: add a comparison showing the effect
+on fitted output.
+
+### How CI chooses checks
+
+[Test](.github/workflows/ci.yml) checks the PR merge tree. The
+[planner](.github/ci.rs) narrows checks for recognized Python, PyO3, Rust
+integration test, guide, notebook and proof changes. For example, a binding
+module runs formatting, Clippy and both Python builds; a change to a Rust
+integration test runs the native job. A changelog entry adds the playbook
+check. Exports, shared inputs, uncertain diffs and pushes to `main` get
+the full set. The required `rust` check verifies every planned result,
+including deliberate skips.
+
+The planner uses the runner's preinstalled Rust compiler. The final gate
+runs on `ubuntu-slim`. When [comparing CI routes](https://github.com/dmoliveira/scikit-learn-in-rust/issues/343),
+record both elapsed time and the sum of active job times for the same
+patch. Parallel jobs can reduce one while increasing the other.
+When editing the routing, run these checks from the root:
+
+```sh
+rustc --edition 2024 --test .github/ci.rs -o target/test-ci
+target/test-ci
+actionlint
+```
+
+Playbook deployment requires a successful run on the current `main` commit.
+
+Changes to SVM, seed handling and model selection also run focused reference
+tests, for example `cargo xtask reference svm_reference`.
+[Extended checks](.github/workflows/extended.yml) run the full reference
+suite, a Python 3.10 NumPy-only wheel check and macOS ARM64 parity nightly.
+Sunday and manual runs also audit dependencies and save timing, memory and
+quality reports for 30 days. Compare like-for-like workloads; shared-runner
+timings are observations, not pass criteria. External datasets stay opt-in.
 
 ## Bounded input regressions
 

@@ -15,19 +15,41 @@ Run `cargo xtask reference NAME` with the last column below, or omit `NAME`
 to run the full independent comparison suite. These are Rust integration
 tests using a pinned scikit-learn interpreter. Inputs are dense `f64` unless
 specified. **Persistence:** support for incremental updates alone does
-not imply a reloadable model. With `serde`, [SGD regression](streams/README.md#resume-an-online-model)
-and [SGD classification](streams/online.md#7-what-survives-a-restart)
+not imply a reloadable model. With `serde`, [SGD regression](streams/README.md#resume-an-online-model),
+[SGD classification](streams/online.md#7-what-survives-a-restart)
+and [one-class SGD](../benchmarks/tests/continuation_reference.rs)
 can resume from a checked fitted state, including the averaging counters.
+`MiniBatchClusters` can also resume; `Clusters` and `BisectingClusters`
+retain their [prediction routes and distances](fitted-state.md#why-save-the-intermediate-centers).
+`DiscreteModel` and `CategoricalModel` resume with the original counts
+and [reserved category widths](fitted-state.md#does-an-unused-category-matter).
+`MinMaxScaler` and `MaxAbsScaler` resume from [the training extrema](fitted-state.md#what-does-a-scale-of-one-mean).
+`Imputation`, `MissingIndicator`, `NeighborImputation`, `ChainedImputation`,
+`VarianceMask` and `RobustScaler` restore their fitted transforms.
+The [numeric reference checks](../benchmarks/tests/continuation_reference/numeric.rs)
+compare a reloaded three-step pipeline and both incremental scalers on
+independent rows with `cargo xtask reference continuation_reference`.
+The [encoder checks](../benchmarks/tests/ordinal_reference.rs) rebuild
+vocabularies with their original missing and drop rules. A saved
+[`neighbors::Index`](fitted-state.md#which-neighbor-is-me) preserves the
+training row IDs, rebuilding its search tree when needed.
+`Projection`, `NmfModel`, `IndependentSources` and `FactorModel` restore
+their fitted coordinates. `StreamingPCA`, `OnlineNmf` and `TopicModel`
+can [resume on another batch](fitted-state.md#can-identical-dictionaries-learn-differently).
 The [ordered CSV commands](streams/checkpoints/) also save outstanding
 questions, their original predictions and the score summaries. The separate
 [versioned workflow](native-workflow.md) saves fitted mixed preprocessing
 and Ridge together. The other wrappers and solvers below have no such guarantee.
 
 For Python, a fresh estimator template and a saved fitted model serve
-different purposes. Voting, stacking and recursive elimination copy the
-constructor settings before training a new model. To reuse a trained
-voter, wrap it in `FrozenEstimator`. Many fitted native objects still
-cannot be copied with `deepcopy` or saved with `pickle` or `joblib`
+different purposes. Searches, selectors, multioutput models, multiclass
+reductions, voting, stacking and transformed target regression copy the
+constructor settings before training a new model. This also applies to
+[pipeline steps supplied in a parameter grid](../tests/test_fitted_templates.py).
+To keep an already trained model, use [a frozen step](model_selection.md).
+For `deepcopy`, `pickle` and `joblib`, see [which fitted models can
+resume](fitted-state.md#resume-a-fitted-python-model). Support depends on
+every component in the saved model
 ([#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)).
 
 ### How can I repeat a randomized fit?
@@ -66,11 +88,12 @@ matrix. The reference suites below compare against scikit-learn.
 | MultiTaskLasso, MultiTaskElasticNet | Shared feature selection across responses, with weight-zero rows excluded from centering. Compare slopes with a local-coordinate fit. | Dense and CSR, including a mix of fully observed sensors and sparse indicators | `coordinate_reference` |
 | SGDRegressor | Single target, weighted updates, [arithmetic or reference averaging](streams/online.md#which-sgd-average), opt-in Serde for `SgdRegressorFit`. Restore between changes of penalty, intercept and averaging settings. | Dense and CSR; sparse intercept step is 0.01× the dense step | `solver_reference`, `stream_reference`, `continuation_reference` |
 | SGDClassifier | Declare all classes before the first online update. Sorted probability columns for log loss and modified Huber; opt-in Serde for `SgdClassifierFit`. The binary compatibility path uses the reference intercept. Multiclass keeps the arithmetic intercept mean. | Dense and CSR batches; borrowed single rows are dense | `online_classifier_reference`, `online_class_updates_reference`, `online_classifier_restart_reference`, `stream_reference`, `continuation_reference` |
-| SGDOneClassSVM | Change `nu`, pause averaging and freeze the offset; check signed decision scores | Dense then CSR | `solver_reference`, `continuation_reference` |
+| SGDOneClassSVM | Reload `SgdOutlierFit` before and during an averaging pause, change `nu` and freeze the offset; check signed decision scores | Dense → CSR → dense | `solver_reference`, `continuation_reference` |
 | GaussianNB | Empirical class priors, new classes during updates, opt-in Serde. Smoothing uses **all** rows seen, so compare with fresh prefix fits rather than scikit-learn’s last-batch smoothing | Dense | `online_gaussian_reference`, `stream_reference`, `moment_reference` |
-| BernoulliNB, MultinomialNB, ComplementNB, CategoricalNB | [Declare distinct classes in any order](../benchmarks/tests/declared_classes_reference.rs). Count rows and probability columns use sorted order. [Keep counts across changes of cutoff and smoothing](streams/online.md#what-survives-a-change-of-settings), including older category codes. | Dense and CSR, except dense-only CategoricalNB | `declared_classes_reference`, `continuation_reference` |
+| BernoulliNB, MultinomialNB, ComplementNB, CategoricalNB | [Declare distinct classes in any order](../benchmarks/tests/declared_classes_reference.rs). Count rows and probability columns use sorted order. Reload before and after [changing the cutoff and smoothing](streams/online.md#what-survives-a-change-of-settings), including older category codes. | Dense and CSR, except dense-only CategoricalNB | `declared_classes_reference`, `continuation_reference` |
 | Birch | Existing nodes keep their merge limits. Compare aligned leaf centers and labels across changes of radius and capacity with global clustering disabled. | Dense check; also accepts CSR | `continuation_reference` |
 | KMeans, KernelDensity, KNeighborsClassifier | [Frozen traffic prefixes](streams/README.md#five-frozen-models-on-one-road): explicit Lloyd centers, Gaussian density, uniform and inverse-distance three-neighbor votes without a tie at the cutoff | Dense comparison; KMeans also accepts CSR | `sensor_reference` |
+| NearestNeighbors | [Euclidean and Manhattan](fitted-state.md#can-one-setting-reverse-the-nearest-neighbor) IDs and distances after reload against brute force, with 11 neighbors and 257 queries; closed radii and CSR graphs | Dense, 4,097 training rows with 3 or 33 features for the [restart test](../benchmarks/tests/neighbor_restart_reference.rs) | `neighbor_restart_reference`, `test_neighbors.py` |
 | KMeans, TheilSenRegressor | [NumPy seed boundaries](../benchmarks/tests/seed_reference.rs): centers, labels and held-out regression predictions at 0, 1 and 2³²−1; reject three oversized seeds | CSR Lloyd clustering and dense permutation sampling. Native direct Theil–Sen sampling uses all 64 bits. | `seed_reference` |
 | DBSCAN | Inclusive radius, self counts. [Signed weights](sample-weights.md) can cancel globally or inhibit a nearby core. Reject all-zero vectors. | Dense | `sample_weight_reference` |
 | LogisticRegression | Binary and multinomial L-BFGS. [A zero-weight class keeps its probability column](sample-weights.md#is-zero-weight-the-same-as-deleting-a-row). Balancing requires positive mass per class. | Dense and CSR | `solver_reference`, `sample_weight_reference` |
@@ -78,20 +101,22 @@ matrix. The reference suites below compare against scikit-learn.
 | AgglomerativeClustering | Unconstrained single, complete, average and Ward linkage. [Euclidean merge heights](sparse-distances.md) and four [Minkowski powers](sparse-distances.md#what-if-distance-uses-a-different-power) for average linkage, each in three units. | Dense or CSR features; dense precomputed distances for non-Ward linkage | `sparse_distance_reference`, `geometry_reference` |
 | TSNE | [Exact and Barnes–Hut affinities](sparse-distances.md#why-compare-a-t-sne-map-before-drawing-it), seeded layout agreement and ten-neighbor trustworthiness on handwritten digits. | Dense and CSR features with PCA, random or explicit starts; dense precomputed distances require random or explicit starts | `geometry_reference` |
 | LabelPropagation, LabelSpreading | Directed k-NN with fixed or soft labels. [Compare 11-neighbor graphs](sparse-distances.md) through training distributions and held-out probabilities. The RBF option uses a square training matrix. | Dense, CSR and mixed queries | `sparse_distance_reference` |
-| DecisionTreeClassifier, RandomForestRegressor | Depth-two splits on one column; five trees with no bootstrap to check deterministic leaf routing and averaging | Dense | `sensor_reference` |
-| OrdinalEncoder | [One vocabulary per column](ordinal.md). Learned NaN, unknown levels, custom codes and inverse mapping. Automatic categories only; no rare-level grouping. | Dense numeric or mixed categories | `ordinal_reference` |
+| DecisionTreeClassifier, RandomForestRegressor | [Reload](fitted-state.md#how-does-a-leaf-keep-its-number) before comparing depth-two leaf IDs, probabilities and five-tree averages on later readings; one column, no bootstrap | Dense | `sensor_reference` |
+| OrdinalEncoder, OneHotEncoder | [One vocabulary per column](ordinal.md). Learned NaN and unknown codes for ordinal columns, [three drop rules](fitted-state.md#what-does-an-empty-indicator-block-mean) for one-hot columns. Automatic categories only; no rare-level grouping. | Dense input; sparse one-hot output | `ordinal_reference` |
+| PolynomialFeatures | [Locating a product without an exponent table](polynomial.md). Degree ranges, interactions and bias. Each `powers_` read creates a dense array. | Dense or CSR according to query storage. Sparse rows enumerate products of nonzeros. | [Paired workers](../benchmarks/examples/polynomial_binding.rs), [boundary tests](../tests/test_polynomial.py) |
 | StandardScaler | [Corrected population variance](scaling.md#can-a-rounded-mean-double-the-variance), [numerical constant check](scaling.md#when-can-a-positive-variance-give-a-divisor-of-one), [inverse transform](scaling.md#can-a-score-recover-the-original-reading) with owned or reused storage, fitted count, opt-in Serde. [Rebasing](streams/online.md#5-keep-the-same-prediction-when-units-change) preserves a linear prediction snapshot, not the optimizer’s training path | Dense, finite, matching width | `preprocessing_reference`, `scaler_precision_reference`, `scaler_inverse_reference`, `moment_reference`, `online_scaler_reference`, `online_rebase_reference` |
-| PCA | [Centered projections](centered-pca.md), unit axes, explained and residual variance, whitening, held-out scores and reconstruction. Dense fits also support variance fractions. | Dense or CSR. Sparse count must be below both dimensions; the default keeps one fewer than the smaller dimension. | `pca_reference` |
-| IncrementalPCA | Feature variances for adjacent readings. A separate shifted-batch case checks axes, scores and inverse projections while toggling whitening. Fixed rank. | Dense | `moment_reference`, `continuation_reference` |
-| MiniBatchNMF, LatentDirichletAllocation | [Which parameters take effect?](streams/online.md#what-survives-a-change-of-settings) Compare dictionaries and held-out encodings with changed penalties, topic mixtures and update clocks with changed online schedules. | Dense and CSR; the reference uses sparse counts and blank documents | `continuation_reference` |
+| PCA | [Centered projections](centered-pca.md), unit axes, explained and residual variance, whitening, held-out scores and reconstruction after reload. Dense fits also support variance fractions. | Dense or CSR. Sparse count must be below both dimensions; the default keeps one fewer than the smaller dimension. | `pca_reference` |
+| IncrementalPCA | Feature variances for adjacent readings. A separate shifted-batch case checks axes, scores and inverse projections while toggling whitening across restarts. Fixed rank. | Dense | `moment_reference`, `continuation_reference` |
+| MiniBatchNMF, LatentDirichletAllocation | [Which parameters take effect?](streams/online.md#what-survives-a-change-of-settings) After reload, compare dictionaries and held-out encodings with changed penalties, topic mixtures and update clocks with changed online schedules. | Dense and CSR; the reference uses sparse counts and blank documents | `continuation_reference` |
 | KernelRidge | [Cosine similarity](cosine.md), weighted two-target fit, separate penalties and predictions. [One contributor versus none](sample-weights.md). Extreme rows are compared with the same directions in safe units. | Dense, CSR and mixed cross-kernels | `cosine_reference`, `sample_weight_reference` |
 | VarianceThreshold | [Range cap at zero](scaling.md#why-does-a-variance-of-100-show-up-as-20), [layout-sensitive dense sums](scaling.md#can-a-copy-change-which-sensor-survives), [missing readings versus implicit zeros](scaling.md#is-an-absent-reading-zero), strict ties, indices, projection and zero-filled inverse. Fitting fails if no column qualifies. | Dense and CSR including NaNs (`CsrMatrix::with_missing` for stored NaNs). Sparse inverse preserves NaNs; dense inverse requires finite values. | `variance_threshold_reference`, `moment_reference` |
 | ColumnTransformer, Pipeline, GridSearchCV | Ordered typed branches, explicit splits, fresh preprocessing per fold and refit; [one classifier pipeline per output](model_selection.md#one-pipeline-per-label-column) | Dense mixed input, optional CSR output to compatible estimators | `selection_reference`, `multi_reference` |
-| FeatureUnion, TransformedTargetRegressor | Rust: two branches per union; one target with a supplied inverse | Native union densifies branch outputs. [Python unions use CSR for any sparse branch](model_selection.md). | `composition_reference`, `test_full_coverage.py` |
+| FeatureUnion, TransformedTargetRegressor | Rust: two branches per union; one target with a supplied inverse. [Python keeps the inverse paired with each successful fit](scaling.md#can-a-failed-fit-change-the-units). | Native union densifies branch outputs. [Python unions use CSR for any sparse branch](model_selection.md). Python target regression accepts sparse features when the regressor does. | `composition_reference`, `test_full_coverage.py`, `test_target_refit.py` |
 | LinearRegression, MultiOutputRegressor, TransformedTargetRegressor | [One fitted scaler and line per response](scaling.md#whose-units-does-a-prediction-use). Check target centers and divisors, including numerical constants, and predictions after an upstream variance filter. | Dense multioutput pipeline. A single LinearRegression also accepts the typed output of ColumnTransformer. | `composition_reference`, `multi_reference` |
 | RandomizedSearchCV, FixedThresholdClassifier, TunedThresholdClassifierCV, CalibratedClassifierCV | Finite draws without replacement; binary cutoffs; sigmoid or isotonic on out-of-fold scores | Search delegates row selection; dense classifiers | `calibration_reference` |
 | HistGradientBoostingClassifier, HistGradientBoostingRegressor | [Row counts versus weights](sample-weights.md#can-a-row-with-zero-weight-unlock-a-split), log loss or squared error, capped bin sampling, learned NaN routing, early stopping and lazy stages in both bindings | Dense numeric, including infinities | `histogram_reference` |
-| IsolationForest, RandomTreesEmbedding | Seeded random splits; [different sampling and split procedures](../examples/anomaly_forest.md) | Dense input; one CSR entry per embedding tree | `anomaly_reference` |
+| IsolationForest | [Fitted NaN routes](../examples/anomaly_forest.md#can-a-missing-reading-be-an-outlier); Python draws with replacement | Dense and CSR, including stored NaNs; [sparse reference difference](../examples/anomaly_forest.md#does-the-storage-format-matter) | `anomaly_reference`, `test_isolation_forest.py` |
+| RandomTreesEmbedding | Seeded random splits; [different sampling and split procedures](../examples/anomaly_forest.md) | Dense input; one CSR entry per embedding tree | `anomaly_reference` |
 | LinearSVC, LinearSVR, SVC, SVR, NuSVC, NuSVR, OneClassSVM | [Linear and kernel objectives](svm.md), including [bounded sigmoid OneClassSVM](svm.md#what-if-the-curve-bends-down). No built-in probability fitting. | Dense and CSR; caller owns precomputed kernels | `svm_reference` |
 | MLPClassifier, MLPRegressor | [Adam and SGD](mlp.md), minibatch weights, seeded validation, shuffling and continuation. Binary labels use one logistic output in Python; Rust defaults to two softmax outputs. One target per row. | Dense and CSR | `rbm_reference` |
 | BernoulliRBM | Persistent contrastive divergence, Gibbs sampling, [one-bit pseudo-likelihood](mlp.md#what-does-one-flipped-pixel-tell-us) and hidden activations | Dense and CSR | `rbm_reference` |

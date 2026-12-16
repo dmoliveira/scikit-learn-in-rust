@@ -33,6 +33,7 @@ mod gaussian_process;
 mod glm;
 mod hierarchy;
 mod histogram;
+mod isolation;
 mod isotonic;
 mod kernels;
 mod latent;
@@ -57,6 +58,7 @@ mod robust;
 mod selection;
 mod semi_supervised;
 mod spectral;
+mod state;
 mod stochastic;
 #[cfg(feature = "full")]
 mod svm;
@@ -64,6 +66,7 @@ mod target;
 mod topics;
 mod transforms;
 mod tree;
+mod tree_embedding;
 
 type X<'a> = PyReadonlyArray2<'a, f64>;
 type Y<'a> = PyReadonlyArray1<'a, f64>;
@@ -73,10 +76,19 @@ fn invalid(reason: &'static str) -> PyErr {
     PyValueError::new_err(reason)
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Scale(StandardScaler);
 #[pymethods]
 impl Scale {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>) -> PyResult<Self> {
         let x = x.as_array().to_owned();
@@ -118,10 +130,19 @@ impl Scale {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct NormalEquations(RidgeStats);
 #[pymethods]
 impl NormalEquations {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, y: Y<'_>) -> PyResult<Self> {
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
@@ -139,10 +160,35 @@ impl NormalEquations {
             .map_err(invalid)
     }
 }
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "LinearModel")]
 struct Linear(LinearModel);
+
+impl TryFrom<LinearModel> for Linear {
+    type Error = &'static str;
+
+    fn try_from(model: LinearModel) -> Result<Self, Self::Error> {
+        if model.coef.is_empty()
+            || !model.intercept.is_finite()
+            || !model.coef.iter().all(|v| v.is_finite())
+        {
+            return Err("invalid linear coefficients");
+        }
+        Ok(Self(model))
+    }
+}
+
 #[pymethods]
 impl Linear {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn coordinate(
         py: Python<'_>,
@@ -185,10 +231,19 @@ impl Linear {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Bayes(GaussianNB);
 #[pymethods]
 impl Bayes {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, y: Classes<'_>) -> PyResult<Self> {
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
@@ -244,10 +299,19 @@ fn dbscan<'py>(
     ))
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Density(KernelDensity);
 #[pymethods]
 impl Density {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: X<'_>, bandwidth: f64) -> PyResult<Self> {
         let x = x.as_array().to_owned();
@@ -282,6 +346,7 @@ fn hard_vote_indices<'py>(
 
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(state::_restore_fitted, m)?)?;
     m.add_function(wrap_pyfunction!(hard_vote_indices, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::classification_score, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::regression_score, m)?)?;
@@ -298,6 +363,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<isotonic::Isotonic>()?;
     m.add_class::<calibration::CalibrationMap>()?;
     m.add_function(wrap_pyfunction!(multiclass::pairwise_decisions, m)?)?;
+    m.add_function(wrap_pyfunction!(multiclass::output_code_book, m)?)?;
+    m.add_function(wrap_pyfunction!(multiclass::decode_output_codes, m)?)?;
     m.add_class::<target::TargetMeans>()?;
     m.add_class::<covariance::Moments>()?;
     m.add_class::<covariance::Covariance>()?;
@@ -313,6 +380,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<topics::Topics>()?;
     m.add_class::<discriminant::GaussianRule>()?;
     m.add_class::<features::Input>()?;
+    m.add_class::<folds::PlainFolds>()?;
     m.add_class::<folds::Splits>()?;
     m.add_function(wrap_pyfunction!(folds::sample_parameter_indices, m)?)?;
     m.add_class::<features::MissingInput>()?;
@@ -381,7 +449,9 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(modes::estimate_bandwidth, m)?)?;
     m.add_function(wrap_pyfunction!(modes::bin_seeds, m)?)?;
     m.add_class::<tree::Branches>()?;
+    m.add_class::<tree_embedding::TreeEmbedding>()?;
     m.add_class::<forest::Grove>()?;
+    m.add_class::<isolation::Isolation>()?;
     m.add_class::<boosting::Boost>()?;
     m.add_class::<histogram::HistBoost>()?;
     m.add_function(wrap_pyfunction!(dbscan, m)?)?;
@@ -409,8 +479,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<neural::FerroMlpClassifier>()?;
         m.add_class::<neural::FerroMlpRegressor>()?;
         m.add_class::<neural::FerroRbm>()?;
-        m.add_class::<ferro_tree::FerroIsolationForest>()?;
-        m.add_class::<ferro_tree::FerroRandomTreesEmbedding>()?;
         m.add_class::<ferro_tree::FerroAdaBoostClassifier>()?;
         m.add_class::<ferro_tree::FerroAdaBoostRegressor>()?;
         m.add_class::<ferro_tree::FerroBaggingClassifier>()?;

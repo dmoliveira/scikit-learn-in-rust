@@ -2,9 +2,9 @@ use crate::quality::{Comparison, Score};
 use anyhow::{Result, ensure};
 use clap::ValueEnum;
 use serde::Serialize;
+pub use sklearn_bench::builds::system;
 use sklearn_bench::{Job, Phase, Worker};
-use std::{env, fmt::Write, fs, path::Path, process::Command, thread, time::SystemTime};
-use sysinfo::{CpuRefreshKind, System};
+use std::{fmt::Write, fs, path::Path, time::SystemTime};
 
 const SITE: &str = "docs/benchmarks";
 
@@ -504,34 +504,6 @@ pub fn prepare_output(out: &Path) -> Result<()> {
         );
     }
     Ok(())
-}
-
-pub fn system() -> Result<String> {
-    let rustc = Command::new("rustc").arg("--version").output()?;
-    ensure!(rustc.status.success(), "could not query rustc");
-    let mut host = System::new();
-    host.refresh_cpu_list(CpuRefreshKind::default());
-    host.refresh_memory();
-    Ok(format!(
-        "{} {} · {} · {} available CPUs · {:.1} GiB RAM · {} · {}",
-        System::long_os_version()
-            .as_deref()
-            .unwrap_or(env::consts::OS)
-            .trim(),
-        env::consts::ARCH,
-        host.cpus()
-            .first()
-            .map_or("unknown CPU", |cpu| cpu.brand())
-            .trim(),
-        thread::available_parallelism()?,
-        host.total_memory() as f64 / 1073741824.,
-        String::from_utf8(rustc.stdout)?.trim(),
-        if cfg!(debug_assertions) {
-            "debug"
-        } else {
-            "release"
-        }
-    ))
 }
 
 pub fn write(

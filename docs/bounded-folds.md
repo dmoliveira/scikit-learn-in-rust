@@ -15,6 +15,74 @@ The cap includes temporary fold results waiting to merge. Shared inputs,
 full-data solver state and final outputs such as `store_paths` still need
 separate memory. Concurrent fits each have their own cap.
 
+## Python job limits
+
+`n_jobs` counts different things depending on where you set it. For
+[coordinate and logistic CV](../python/sklearn_rust/linear_model.py),
+count fold workspaces per fit (`F` folds). For [voting](../python/sklearn_rust/_voting.py)
+and [stacking](../python/sklearn_rust/ensemble.py),
+count concurrent member fits (`M` estimators after removing `"drop"`).
+Let `C` be `os.cpu_count()` or 1 if unavailable.
+
+| `n_jobs` | LassoCV, ElasticNetCV, their MultiTask variants and LogisticRegressionCV | Voting and stacking classifiers and regressors |
+|---|---|---|
+| `None` | Up to `min(2, F)` folds | One member at a time |
+| `1` | One fold at a time | One member at a time |
+| Positive `k` | Up to `min(k, F)` folds | Up to `min(k, M)` members |
+| `-1` | All `F` folds allowed | Up to `min(C, M)` members |
+| Below `-1` | Rejected | Up to `min(M, max(1, C + 1 + n_jobs))` members |
+| `0` | Rejected | Rejected |
+
+With `cv=5`, the default fold batches are `[0, 1]`, `[2, 3]`, `[4]`.
+One workspace follows a penalty path through its fold. The older
+`LogisticRegressionCV(parallel_folds=2)` sets the same limit as
+`n_jobs=2`. `parallel_folds` takes positive integers only; leave
+`n_jobs=None` when using it.
+
+Try nesting three five-fold fits inside one voter:
+
+```pycon
+>>> import numpy as np
+>>> from sklearn_rust import LassoCV, VotingRegressor
+>>> x = np.arange(20.)[:, None]
+>>> y = 2 * x[:, 0] + 1
+>>> members = [(str(i), LassoCV(cv=5, alphas=[a, a / 2]))
+...            for i, a in enumerate([0.1, 1., 10.])]
+>>> serial = VotingRegressor(members).fit(x, y)
+>>> pair = VotingRegressor(members, n_jobs=2).fit(x, y)
+>>> pair.transform([[20.]]).shape
+(1, 3)
+>>> np.testing.assert_array_equal(pair.predict([[20.]]), serial.predict([[20.]]))
+
+```
+
+The default voter runs one member at a time, allowing up to two fold
+workspaces. The second voter permits two active members and thus up to
+four fold workspaces. On an eight-CPU host, `n_jobs=-1` on the voter
+would allow all three members, each still limited to two folds. Voting
+keeps fitted members in declaration order; its `n_jobs` applies to fit,
+not prediction.
+
+For Python stacking, each worker trains one member and handles its folds
+one at a time. The final estimator learns from held-out predictions. With
+`cv="prefit"` the supplied members instead predict directly on the provided
+rows; use a separate training set for the members. `get_feature_names_out()`
+lists prediction columns in member order, then input names if
+`passthrough=True`. For binary probabilities, only the second column is
+needed. See [examples checked against scikit-learn](../tests/test_stacking.py).
+
+For a member that uses a [precomputed kernel](model_selection.md#which-row-won-the-search)
+or distance matrix, both parts of a fold use only the training columns,
+in training target order. Other members and `passthrough=True` keep all
+input columns. At prediction time, supply one column per original training row.
+
+These limits don't cap total threads or RAM. Both ensembles use Python worker
+threads; a native fit can itself use Rayon. Set `RAYON_NUM_THREADS` before
+starting the process to size its default Rayon pool. BLAS libraries can
+also have their own pools. Each member needs space for inputs and fitted
+state beyond its temporary fold buffers. Compare the [measured fit widths](#does-fitting-more-members-at-once-help)
+before increasing both levels of concurrency.
+
 ## How many copies does a fold need?
 
 Suppose the training rows are `[4, 0, 2]`. The solver wants a feature
@@ -297,12 +365,16 @@ the full-data refit changes.
 ### Which class owns a probability column?
 
 Suppose the labels are **10, 20, 30**. A Python stacking member sees only
-10 and 30 in one training fold and reports `[0.8, 0.2]` in order `[30, 10]`.
+10 and 30 in one training fold and reports `[0.8, 0.2]` in code order `[2, 0]`.
 The final estimator must see **`[0.2, 0, 0.8]`** for this row. On a new
 query the refitted member has all three columns. During both fitting and
 prediction, the [Python stack](../python/sklearn_rust/ensemble.py) places
 probabilities in `classes_` order. That includes `predict_proba` from a
 final estimator that reports its own classes in a different order.
+Members fitted by the stack and the final estimator use integer codes.
+With `cv="prefit"`, members instead report the original labels. In a binary
+stack, alignment happens **before** [dropping the first probability](model_selection.md#can-a-redundant-probability-change-a-prediction).
+A single margin changes sign if its positive class was reversed.
 
 Only a shorter list matching the actual training labels gets zero padding.
 A one-label MLP or histogram fit still reports two binary probabilities.

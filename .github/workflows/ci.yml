@@ -20,62 +20,87 @@ env:
 
 jobs:
   plan:
+    # Use the image's stable rustc. Installing it on slim took longer
+    # than the rest of the planner combined and delayed every other job.
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
       jobs: ${{ steps.select.outputs.jobs }}
+      references: ${{ steps.select.outputs.references }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
           # Only the planner needs blobs; git diff --name-only uses the trees.
           sparse-checkout: .github
           persist-credentials: false
+      - name: Test the planner
+        run: |
+          rustc --edition 2024 --test .github/ci.rs -o "$RUNNER_TEMP/test-ci"
+          "$RUNNER_TEMP/test-ci"
       - id: select
-        run: python3 .github/ci.py >> "$GITHUB_OUTPUT"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          rustc --edition 2024 .github/ci.rs -o "$RUNNER_TEMP/ci"
+          "$RUNNER_TEMP/ci" >> "$GITHUB_OUTPUT"
 
   native:
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'native')
+    if: contains(needs.plan.outputs.jobs, 'native:success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy,rustfmt
       - run: cargo fmt --all --check
+      - run: rustfmt --edition 2024 --check .github/ci.rs
+      - name: Lint GitHub Actions workflows
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 --max-time 60 -o "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust
           save-if: ${{ env.SAVE_CACHE }}
-      - run: sudo apt-get update -qq
-      - run: sudo apt-get install -y libopenblas-dev
+      - run: cargo xtask ci-openblas
       - run: cargo clippy --workspace --exclude sklearn-rust-python --all-targets --all-features --locked -- -D warnings
       - run: cargo test --locked
+      - run: cargo test --locked --example prequential_lesson
       - run: cargo test --locked --features full,serde
       - run: cargo test --locked -p sklearn-cli
       - run: cargo run --locked --example workflow --features full
       - run: cargo xtask catalog
       - run: cargo xtask reliability
-      - run: cargo test --locked -p xtask --bin xtask
+      - run: cargo test --locked -p xtask
       - run: cargo xtask terrain
 
   python:
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'python')
+    if: contains(needs.plan.outputs.jobs, 'python:success')
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v6
+        with:
+          components: clippy,rustfmt
+      - if: "!contains(needs.plan.outputs.jobs, 'native:success')"
+        run: cargo fmt --package sklearn-rust-python --check
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v7
@@ -85,32 +110,36 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ env.SAVE_CACHE }}
-      - if: "!contains(fromJSON(needs.plan.outputs.jobs), 'native')"
+      - if: ${{ !contains(needs.plan.outputs.jobs, 'native:success') && !contains(needs.plan.outputs.jobs, 'playbook:success') }}
         run: cargo xtask reliability
-      - run: sudo apt-get update -qq
-      - run: sudo apt-get install -y libopenblas-dev
+      - run: cargo xtask ci-openblas
       - run: cargo clippy --locked --package sklearn-rust-python --all-targets -- -D warnings
       - run: cargo clippy --locked --package sklearn-rust-python --all-targets --features full -- -D warnings
       - run: uv venv --python 3.12
-      # sklearn 1.10's HDBSCAN epsilon traversal uses NumPy's legacy scalar coercion.
-      - run: uv pip install . pytest 'scikit-learn==1.10.0' 'numpy>=2.3,<2.4' scipy maturin
-      - run: uv run --no-project pytest -q tests
-      - run: uv run --no-project maturin develop --release --features full
-      - run: uv run --no-project pytest -q tests
+      - run: uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2'
+      - name: Test the installed default wheel
+        run: |
+          uv run --no-project python -c 'from sklearn_rust import _native; assert not hasattr(_native, "FerroSvc")'
+          uv run --no-project pytest -q tests
+      - run: uv run --no-project maturin develop --locked --release --features full
+      - name: Require full bindings before running parity tests
+        run: |
+          uv run --no-project python -c 'from sklearn_rust._native import FerroSvc'
+          uv run --no-project pytest -q tests
 
   benchmarks:
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'benchmarks')
+    if: contains(needs.plan.outputs.jobs, 'benchmarks:success')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v7
@@ -122,14 +151,23 @@ jobs:
       - run: cargo test --locked -p sklearn-bench
       - run: cargo run --release --locked --example stream
       - run: cargo test --locked -p xtask --test benchmarks -- --ignored
+      - name: Compare affected solvers with pinned scikit-learn
+        if: needs.plan.outputs.references != ''
+        env:
+          REFERENCES: ${{ needs.plan.outputs.references }}
+        run: |
+          read -ra suites <<< "$REFERENCES"
+          for suite in "${suites[@]}"; do
+            cargo xtask reference "$suite"
+          done
 
   lean:
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'lean')
+    if: contains(needs.plan.outputs.jobs, 'lean:success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           # Cone mode also checks out the root lakefile and toolchain pins.
           sparse-checkout: proofs
@@ -141,30 +179,54 @@ jobs:
           test: false
           use-github-cache: false
 
+  playbook:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, 'playbook:success')
+    uses: ./.github/workflows/pages.yml
+
   # Keep the protected check name. Only deliberate skips may pass this gate:
   # a failed planner, cancelled dependency or missing job must block the PR.
   rust:
     if: always()
-    needs: [plan, native, python, benchmarks, lean]
-    runs-on: ubuntu-latest
+    needs: [plan, native, python, benchmarks, lean, playbook]
+    runs-on: ubuntu-slim
     timeout-minutes: 2
     steps:
       - name: Verify every planned check
         env:
-          RESULTS: ${{ toJSON(needs) }}
+          EXPECTED: ${{ needs.plan.outputs.jobs }}
+          OBSERVED: >-
+            native:${{ needs.native.result }} python:${{ needs.python.result }}
+            benchmarks:${{ needs.benchmarks.result }} lean:${{ needs.lean.result }}
+            playbook:${{ needs.playbook.result }}
+          VALID: >-
+            ${{ needs.plan.result == 'success' && contains(needs.plan.outputs.jobs, ':success')
+                && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
         run: |
-          python3 - <<'PY'
-          import json, os
-          results = json.loads(os.environ["RESULTS"])
-          plan = results.pop("plan")
-          if plan["result"] != "success":
-              raise SystemExit("CI planning failed")
-          jobs = set(json.loads(plan["outputs"]["jobs"]))
-          if not jobs or not jobs.issubset(results):
-              raise SystemExit(f"Invalid CI plan: {jobs}")
-          for job, data in results.items():
-              expected = "success" if job in jobs else "skipped"
-              print(job, data["result"])
-              if data["result"] != expected:
-                  raise SystemExit(f"Expected {job} to report {expected}")
-          PY
+          printf 'Expected: %s\nObserved: %s\n' "$EXPECTED" "$OBSERVED"
+          test "$VALID" = true
+          test "$EXPECTED" = "$OBSERVED"
+
+  # Build in parallel, but deploy only this run's artifact after its checks.
+  deploy:
+    needs: [rust, python, lean, playbook]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check that this run still represents main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - uses: actions/deploy-pages@v5
+        id: deployment

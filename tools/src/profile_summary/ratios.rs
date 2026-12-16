@@ -1,0 +1,104 @@
+//! One time ratio per round. A seeded run randomizes which build goes first
+//! in each two-round block, so the smallest resampling unit is a whole block.
+use super::{median, median_in_place};
+use anyhow::{Result, ensure};
+
+pub(super) fn describe(
+    before: &[f64],
+    after: &[f64],
+    order: Option<&[(u64, usize)]>,
+) -> Result<String> {
+    let ratios: Vec<_> = before.iter().zip(after).map(|(a, b)| a / b).collect();
+    ensure!(
+        ratios.iter().all(|r| r.is_finite() && *r > 0.),
+        "time ratio out of range"
+    );
+    // Keep per-round ratios in chronological order until after resampling.
+    // Five blocks give 3,125 resamples; six give 46,656. Avoid unbounded
+    // enumeration for longer runs and intervals based on very few blocks.
+    let Some(order) = order.filter(|_| matches!(ratios.len(), 10 | 12)) else {
+        return Ok(format!("{:.4}", median(ratios)));
+    };
+    let balanced = order
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .enumerate()
+        .all(|(i, block)| {
+            let r = 2 * i as u64 + 1;
+            let a = block[0].1;
+            let b = 1 - a;
+            *block == [(r, a), (r, b), (r + 1, b), (r + 1, a)]
+        });
+    if order.len() != ratios.len() * 2 || !balanced {
+        return Ok(format!("{:.4} (order not verified)", median(ratios)));
+    }
+    let (lo, hi) = interval(&ratios);
+    Ok(format!("{:.4} [{lo:.4}, {hi:.4}]", median(ratios)))
+}
+
+fn interval(ratios: &[f64]) -> (f64, f64) {
+    let pairs = ratios.as_chunks::<2>().0;
+    let blocks = pairs.len();
+    let draws = blocks.pow(blocks as u32);
+    let mut sample = vec![0.; ratios.len()];
+    let mut medians = Vec::with_capacity(draws);
+    // Each base-B digit chooses one of B blocks, with replacement.
+    for mut code in 0..draws {
+        for slot in sample.as_chunks_mut::<2>().0 {
+            *slot = pairs[code % blocks];
+            code /= blocks;
+        }
+        medians.push(median_in_place(&mut sample));
+    }
+    medians.sort_unstable_by(f64::total_cmp);
+    let percentile = |p: f64| {
+        let rank = p * (draws - 1) as f64;
+        let low = medians[rank.floor() as usize];
+        let high = medians[rank.ceil() as usize];
+        low + (high - low) * rank.fract()
+    };
+    (percentile(0.025), percentile(0.975))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percentiles_interpolate_between_block_medians() {
+        // AA, AB, BA, BB have medians 1, 3, 3, 5.
+        let (lo, hi) = interval(&[1., 1., 5., 5.]);
+        assert!((lo - 1.15).abs() < 1e-12 && (hi - 4.85).abs() < 1e-12);
+    }
+
+    #[test]
+    fn block_resampling_preserves_a_first_worker_penalty() -> Result<()> {
+        // The first build costs twice as much. Every complete block gives
+        // a 2 and a 1/2, even when the same build starts successive blocks.
+        let mut order = Vec::new();
+        let mut times = [Vec::new(), Vec::new()];
+        for (i, first) in [0, 1, 1, 0, 0, 1, 0].into_iter().enumerate() {
+            for (j, side) in [first, 1 - first].into_iter().enumerate() {
+                let round = (2 * i + j + 1) as u64;
+                order.extend([(round, side), (round, 1 - side)]);
+                times[side].push(2.);
+                times[1 - side].push(1.);
+            }
+            let value = describe(&times[0], &times[1], Some(&order))?;
+            if matches!(i, 4 | 5) {
+                assert_eq!(value, "1.2500 [1.2500, 1.2500]");
+            } else {
+                assert_eq!(value, "1.2500");
+            }
+        }
+        let (a, b) = (&times[0][..10], &times[1][..10]);
+        assert_eq!(describe(a, b, None)?, "1.2500");
+        order.swap(2, 3);
+        assert_eq!(
+            describe(a, b, Some(&order[..20]))?,
+            "1.2500 (order not verified)"
+        );
+        Ok(())
+    }
+}

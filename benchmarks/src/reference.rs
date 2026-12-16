@@ -7,7 +7,7 @@ use pyo3::{
     types::{PyDict, PyTuple},
 };
 use sklearn_bench::{
-    Case, Request, Worker, interpreter, measure, measure_passes, training_batches,
+    Case, Request, Worker, hdbscan, interpreter, measure, measure_passes, training_batches,
 };
 use sklearn_rust::{Labels, csr::CsrMatrix};
 use std::{env, io, time::Instant};
@@ -66,8 +66,7 @@ fn topics(
     })
 }
 
-fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
-    let job = &request.job;
+fn versions(py: Python<'_>) -> Result<String> {
     // Joblib's threaded forest can start a multiprocessing resource tracker.
     // Embedded CPython otherwise tries to launch this Rust worker as Python.
     py.import("sys")?
@@ -76,14 +75,42 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
         |module: &str| -> PyResult<String> { py.import(module)?.getattr("__version__")?.extract() };
     let sklearn = version("sklearn")?;
     ensure!(sklearn == "1.10.0", "unexpected scikit-learn {sklearn}");
-    let versions = format!(
+    Ok(format!(
         "CPython {} · scikit-learn {sklearn} · NumPy {} · SciPy {}",
         py.import("platform")?
             .call_method0("python_version")?
             .extract::<String>()?,
         version("numpy")?,
         version("scipy")?
-    );
+    ))
+}
+
+fn density(py: Python<'_>, job: hdbscan::Job) -> Result<hdbscan::Trial> {
+    let versions = Some(versions(py)?);
+    let class = py.import("sklearn.cluster")?.getattr("HDBSCAN")?;
+    let kw = PyDict::new(py);
+    kw.set_item("min_cluster_size", hdbscan::MIN_CLUSTER)?;
+    kw.set_item("min_samples", hdbscan::MIN_SAMPLES)?;
+    kw.set_item("metric", "euclidean")?;
+    kw.set_item("n_jobs", 1)?;
+    let (prepare, x, inputs_sha256) = job.prepare()?;
+    let x = x.into_pyarray(py);
+    let (fit, model) = measure(job.rows, job.repeats, || {
+        Ok(class.call((), Some(&kw))?.call_method1("fit", (&x,))?)
+    })?;
+    Ok(hdbscan::Trial {
+        prepare,
+        fit,
+        inputs_sha256,
+        labels: model.getattr("labels_")?.extract()?,
+        probabilities: model.getattr("probabilities_")?.extract()?,
+        versions,
+    })
+}
+
+fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
+    let job = &request.job;
+    let versions = versions(py)?;
     let kwargs = PyDict::new(py);
     let module = match job.case {
         Case::AdultHist | Case::BikeHist => {
@@ -333,6 +360,13 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
 }
 
 fn main() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some("__hdbscan") {
+        let job = serde_json::from_reader(io::stdin())?;
+        Python::initialize();
+        let output = Python::attach(|py| density(py, job))?;
+        serde_json::to_writer(io::stdout().lock(), &output)?;
+        return Ok(());
+    }
     let job = serde_json::from_reader(io::stdin())?;
     Python::initialize();
     let output = Python::attach(|py| run(py, &job))?;

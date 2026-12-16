@@ -34,9 +34,40 @@ mod sparse;
 pub struct VarianceThreshold(pub f64);
 
 /// A fixed selection in the original column order.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct VarianceMask {
+    #[cfg(feature = "serde")]
+    threshold: f64,
+    #[cfg_attr(feature = "serde", serde(serialize_with = "crate::nullable::write"))]
     variances: Vector,
+    #[cfg_attr(feature = "serde", serde(skip))]
     indices: Vec<usize>,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for VarianceMask {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "VarianceMask", deny_unknown_fields)]
+        struct Snapshot {
+            threshold: f64,
+            #[serde(deserialize_with = "crate::nullable::vector")]
+            variances: Vector,
+        }
+        let Snapshot {
+            threshold,
+            variances,
+        } = Snapshot::deserialize(d)?;
+        if variances.iter().any(|&v| v < 0.) {
+            return Err(D::Error::custom("negative variance"));
+        }
+        // The stored statistics already include any zero-cutoff range cap.
+        VarianceThreshold(threshold)
+            .fit_with(|_| Ok(variances))
+            .map_err(D::Error::custom)
+    }
 }
 
 impl VarianceThreshold {
@@ -81,7 +112,12 @@ impl VarianceThreshold {
         if indices.is_empty() {
             return Err("no features exceed the variance threshold");
         }
-        Ok(VarianceMask { variances, indices })
+        Ok(VarianceMask {
+            #[cfg(feature = "serde")]
+            threshold: self.0,
+            variances,
+            indices,
+        })
     }
 }
 

@@ -1,7 +1,9 @@
 //! Benchmark coordinator. Always launch a new worker for each (experiment, engine).
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, ValueEnum};
-use sklearn_bench::{Case, ENVIRONMENT, Job, Request, Worker, digits_path, interpreter, packages};
+use sklearn_bench::{
+    Case, ENVIRONMENT, Job, Request, Worker, cache, digits_path, interpreter, packages,
+};
 use std::{
     env, io,
     num::NonZeroUsize,
@@ -9,8 +11,8 @@ use std::{
     process::{Command, Stdio},
 };
 
-mod cache;
 mod native;
+mod profile_hdbscan;
 mod profile_scaling;
 mod quality;
 mod real;
@@ -198,18 +200,20 @@ fn worker(request: &Request, reference: Option<&Path>) -> Result<Worker> {
 
 fn invoke<T: serde::de::DeserializeOwned>(command: &mut Command, request: &Request) -> Result<T> {
     limit_threads(command, request.job.threads);
+    invoke_worker(command, request).with_context(|| format!("{:?} worker", request.job.case))
+}
+
+fn invoke_worker<T: serde::de::DeserializeOwned>(
+    command: &mut Command,
+    request: &impl serde::Serialize,
+) -> Result<T> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
     serde_json::to_writer(child.stdin.take().unwrap(), request)?;
     let out = child.wait_with_output()?;
-    ensure!(
-        out.status.success(),
-        "{:?} worker exited with {}",
-        request.job.case,
-        out.status
-    );
+    ensure!(out.status.success(), "worker exited with {}", out.status);
     Ok(serde_json::from_slice(&out.stdout)?)
 }
 
@@ -224,6 +228,12 @@ fn main() -> Result<()> {
     }
     if env::args().nth(1).as_deref() == Some("profile-histogram") {
         return real::profile_histogram::run();
+    }
+    if env::args().nth(1).as_deref() == Some("profile-hdbscan") {
+        return profile_hdbscan::run();
+    }
+    if env::args().nth(1).as_deref() == Some("__hdbscan") {
+        return profile_hdbscan::worker();
     }
     if env::args().nth(1).as_deref() == Some("profile-mlp") {
         return real::profile_mlp::run();

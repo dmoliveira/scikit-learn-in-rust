@@ -629,6 +629,25 @@ The multioutput wrapper takes a dense matrix and fits each estimator
 separately. For plain least squares with several responses and no per-target
 transformation, `LinearRegression.fit_multiple` shares one dense SVD.
 
+### Can a failed fit change the units?
+
+Give the Python `TransformedTargetRegressor` six rows with targets
+`1, 3, 5, 7, 9, 11`. Its `StandardScaler` learns a mean of **6**. Now
+try to fit the same six rows with just five targets: `101, 103, 105,
+107, 109`. The scaler can learn a new mean of **105** before Ridge
+discovers the missing row. Using that scaler to invert the old model
+would turn a prediction near **4.11** into **103.43**.
+
+The [regression check](../tests/test_target_refit.py) verifies that both
+members survive together, including when the inverse is a function.
+A successful fit replaces both. Supply a transformer **or** the pair
+`func` and `inverse_func`. For an intentional one-way transformation,
+pass `lambda values: values` for the identity direction. Wrap a fitted
+scaler in `FrozenEstimator` to keep its original mean and divisor.
+A target vector produces a vector; a
+one-column matrix keeps its column. The regressor can take sparse
+features even though the target scaler works on dense columns.
+
 ### Why check the divisor as well as the answer?
 
 Suppose the fitted line in training units is `w x + b`. Decoding with

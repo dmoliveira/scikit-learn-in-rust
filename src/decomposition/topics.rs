@@ -6,6 +6,7 @@ mod inference;
 use inference::{Topics, initial};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum TopicLearning {
     #[default]
     Batch,
@@ -27,6 +28,7 @@ pub enum TopicLearning {
 /// # Ok::<_, sklearn_rust::Error>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LatentDirichletAllocation {
     pub n_components: usize,
     /// Both symmetric priors default to 1 / n_components.
@@ -70,14 +72,81 @@ impl Default for LatentDirichletAllocation {
 
 /// Topic-word posterior, cached expectations and resumable sampler.
 /// No document-specific state is retained between calls.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct TopicModel {
     cfg: LatentDirichletAllocation,
+    #[cfg_attr(
+        feature = "serde",
+        serde(rename = "components", serialize_with = "checkpoint::posterior")
+    )]
     topics: Topics,
     rng: Mt19937,
     batches: usize,
     epochs: usize,
+    #[cfg_attr(feature = "serde", serde(serialize_with = "checkpoint::bound"))]
     bound: Option<f64>,
     converged: bool,
+}
+
+// Derive expectations and digamma totals from the checked posterior on load.
+#[cfg(feature = "serde")]
+mod checkpoint {
+    use super::{LatentDirichletAllocation, Matrix, Mt19937, TopicModel, Topics};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+
+    pub(super) fn posterior<S: Serializer>(topics: &Topics, s: S) -> Result<S::Ok, S::Error> {
+        crate::matrix_state::layout::serialize(&topics.components, s)
+    }
+
+    // Perplexity can overflow to +∞. Keep that distinct from a bound
+    // cleared by partial_fit, even in formats without infinity.
+    pub(super) fn bound<S: Serializer>(value: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
+        value.map(f64::to_bits).serialize(s)
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename = "TopicModel", deny_unknown_fields)]
+    struct State {
+        cfg: LatentDirichletAllocation,
+        #[serde(with = "crate::matrix_state::layout")]
+        components: Matrix,
+        rng: Mt19937,
+        batches: usize,
+        epochs: usize,
+        bound: Option<u64>,
+        converged: bool,
+    }
+
+    impl<'de> Deserialize<'de> for TopicModel {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            let s = State::deserialize(d)?;
+            let bound = s.bound.map(f64::from_bits);
+            if s.components.is_empty()
+                || s.components.nrows() != s.cfg.n_components
+                || s.components.iter().any(|&v| v <= 0. || !v.is_finite())
+                || s.batches == usize::MAX
+                || (s.batches == 0 && (s.cfg.max_iter != 0 || bound.is_none()))
+                || s.epochs > s.batches
+                || (s.converged && (s.epochs < 2 || bound.is_none()))
+                || bound.is_some_and(|v| v.is_nan() || v < 0.)
+            {
+                return Err(D::Error::custom("invalid topic posterior or schedule"));
+            }
+            s.cfg
+                .validate(s.components.ncols())
+                .map_err(D::Error::custom)?;
+            Ok(Self {
+                cfg: s.cfg,
+                topics: Topics::new(s.components).map_err(D::Error::custom)?,
+                rng: s.rng,
+                batches: s.batches,
+                epochs: s.epochs,
+                bound,
+                converged: s.converged,
+            })
+        }
+    }
 }
 
 fn counts(x: Features<'_>, width: usize) -> Result<()> {
@@ -240,6 +309,7 @@ impl TopicModel {
             }
             batches = batches
                 .checked_add(1)
+                .filter(|&n| n < usize::MAX) // n_batch_iter reports the next batch.
                 .ok_or("topic update count overflow")?;
             let mut components = stats.reversed_axes();
             if online {

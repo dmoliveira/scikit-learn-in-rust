@@ -1,4 +1,4 @@
-use super::{Classes, Y, features::Input, folds::Cv, invalid};
+use super::{Classes, Y, features::Input, folds::Cv, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray3, PyArray5};
 use pyo3::prelude::*;
 use sklearn_rust::linear_model::{
@@ -25,11 +25,20 @@ fn metric(log_loss: bool) -> LogisticScore {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Logit(LogisticModel);
 
 #[pymethods]
 impl Logit {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,

@@ -2,7 +2,14 @@
 import warnings
 import numpy as np
 from . import _native
-from ._base import _Transformer, _features, _integer, _seed, _unpack
+from ._base import _Transformer, _features, _input_names, _integer, _seed, _unpack
+
+
+def _map_input(X, width=None):
+    x = X if hasattr(X, "shape") else np.asarray(X)
+    if x.ndim != 2 or (width is not None and x.shape[1] != width):
+        raise ValueError("Expected a matrix with matching feature count")
+    return _features(x)
 
 
 class _Map(_Transformer):
@@ -11,20 +18,15 @@ class _Map(_Transformer):
             X = np.asarray(X)
         model = self._fit_map(_features(X))
         self.__dict__.update(model.attributes())
+        self._n_features_out = getattr(self, "n_components", X.shape[1])
         return self._store(model, X)
 
     def transform(self, X):
-        model = self._fitted()
-        x = X if hasattr(X, "shape") else np.asarray(X)
-        if x.ndim != 2 or x.shape[1] != self.n_features_in_:
-            raise ValueError("Expected a matrix with matching feature count")
-        return model.transform(_features(x))
+        return self._fitted().transform(_map_input(X, self.n_features_in_))
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
-        n = getattr(self, "_n_features_out", getattr(self, "n_components", self.n_features_in_))
-        prefix = type(self).__name__.lower()
-        return np.asarray([f"{prefix}{i}" for i in range(n)], dtype=object)
+        return self._prefixed_names(input_features, self._n_features_out)
 
 
 class Nystroem(_Map):
@@ -110,8 +112,9 @@ class PolynomialCountSketch(_Map):
         return _native.FeatureMap.polynomial(x, m, _seed(self.random_state), d, self.gamma, self.coef0)
 
 
-class AdditiveChi2Sampler(_Map):
-    """Map each nonnegative coordinate to square-root and sinusoidal bands."""
+class AdditiveChi2Sampler(_Transformer):
+    """Map nonnegative coordinates to bands. Fit only records the input width."""
+    _requires_fit = False
     _sparse_input = True
     _params = ("sample_steps", "sample_interval")
 
@@ -119,7 +122,12 @@ class AdditiveChi2Sampler(_Map):
         self.sample_steps = sample_steps
         self.sample_interval = sample_interval
 
-    def _fit_map(self, x):
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.positive_only = True
+        return tags
+
+    def _map(self, x=None):
         steps = _integer(self.sample_steps, "sample_steps", 1)
         interval = self.sample_interval
         if interval is None:
@@ -128,17 +136,18 @@ class AdditiveChi2Sampler(_Map):
             interval = (0.8, 0.5, 0.4)[steps-1]
         return _native.FeatureMap.histogram(x, steps, interval)
 
+    def fit(self, X, y=None):
+        x = _map_input(X)
+        self._map(x)
+        return self._store(True, x)
+
     def transform(self, X):
-        if not hasattr(self, "_model"):
-            self.fit(X)
-        return _unpack(super().transform(X))
+        x = _map_input(X, getattr(self, "n_features_in_", None))
+        return _unpack(self._map().transform(x))
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
-        if input_features is None:
-            input_features = [f"x{i}" for i in range(self.n_features_in_)]
-        if len(input_features) != self.n_features_in_:
-            raise ValueError("Expected one name per feature")
+        input_features = _input_names(self.n_features_in_, input_features)
         bands = ["sqrt"] + [f"{f}{i}" for i in range(1, self.sample_steps) for f in ("cos", "sin")]
         return np.asarray([f"additivechi2sampler_{x}_{b}" for b in bands for x in input_features],
                           dtype=object)
@@ -146,6 +155,7 @@ class AdditiveChi2Sampler(_Map):
 
 class KernelCenterer(_Map):
     """Center training and test Gram matrices using the training mean."""
+    _pairwise_input = True
 
     def _fit_map(self, x):
         return _native.FeatureMap.center(x)

@@ -1,8 +1,9 @@
 """Isotonic regression using the pool-adjacent-violators algorithm."""
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _Regressor, _Transformer
+from ._base import _Regressor, _Transformer
 
 
 class IsotonicRegression(_Regressor, _Transformer):
@@ -44,3 +45,8 @@ class IsotonicRegression(_Regressor, _Transformer):
 
     def transform(self, T):
         return self.predict(T)
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Name the single response, independent of the input label."""
+        self._fitted()
+        return self._prefixed_names(None, 1)

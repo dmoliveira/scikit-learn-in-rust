@@ -7,11 +7,10 @@ use pyo3::{prelude::*, types::PyDict};
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sklearn_bench::{Phase, measure};
+use sklearn_bench::{Phase, binding, measure};
 use sklearn_rust::{Matrix, Vector};
 use std::path::PathBuf;
 
-mod binding;
 mod paired;
 
 const SELECTORS: &[u8] = include_bytes!("../../python/sklearn_rust/feature_selection.py");

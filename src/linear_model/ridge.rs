@@ -99,6 +99,7 @@ impl Default for RidgeClassifier {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct RidgeDecision {
     pub model: MultiLinearModel,
     pub classes: Vec<usize>,

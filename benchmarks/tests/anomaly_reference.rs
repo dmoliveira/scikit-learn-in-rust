@@ -4,9 +4,62 @@ use anyhow::{Result, ensure};
 use numpy::IntoPyArray;
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::{
-    Axis, Matrix,
+    Axis, Matrix, array,
     ensemble::{IsolationForest, RandomTreesEmbedding},
 };
+
+#[test]
+#[ignore = "requires the local scikit-learn reference environment"]
+fn isolation_missing_direction_changes_the_length_not_the_score_formula() -> Result<()> {
+    Python::initialize();
+    Python::attach(|py| -> Result<()> {
+        let class = py.import("sklearn.ensemble")?.getattr("IsolationForest")?;
+        let opts = PyDict::new(py);
+        opts.set_item("n_estimators", 1)?;
+        opts.set_item("n_jobs", 1)?;
+        let na = f64::NAN;
+        let q = array![[na], [0.], [1.]];
+        let probe = q.clone().into_pyarray(py);
+        // Training values and expected outcomes [single leaf, split].
+        for (x, outcomes) in [
+            (array![[0.], [1.], [1.], [1.]], [false, true]),
+            (array![[1.], [0.], [0.], [0.]], [false, true]),
+            (array![[na], [na], [na], [na]], [true, false]),
+            (array![[na], [0.], [0.], [0.]], [true, true]),
+        ] {
+            let train = x.clone().into_pyarray(py);
+            // The random streams differ. Compare the set of possible path
+            // scores, never require two equal seeds to draw the same side.
+            let mut seen = [[false; 2]; 2];
+            let mut scores: [Option<Vec<f64>>; 2] = [None, None];
+            for seed in 0..32 {
+                opts.set_item("random_state", seed)?;
+                let model = class
+                    .call((), Some(&opts))?
+                    .call_method1("fit", (&train,))?;
+                let reference: Vec<f64> =
+                    model.call_method1("score_samples", (&probe,))?.extract()?;
+                let rust = IsolationForest::new()
+                    .with_n_estimators(1)
+                    .with_random_state(seed)
+                    .fit(&x)
+                    .and_then(|m| m.score_samples(&q))
+                    .map_err(anyhow::Error::msg)?;
+                for (engine, values) in [reference, rust.to_vec()].into_iter().enumerate() {
+                    assert_eq!(values.len(), 3);
+                    let split = usize::from(values[0] != values[1] || values[1] != values[2]);
+                    seen[engine][split] = true;
+                    let expected = scores[split].get_or_insert_with(|| values.clone());
+                    for (&s, t) in expected.iter().zip(values) {
+                        assert!((s - t).abs() < 1e-14);
+                    }
+                }
+            }
+            assert_eq!(seen, [outcomes; 2]);
+        }
+        Ok(())
+    })
+}
 
 // Pairwise definition, including half credit for tied scores.
 fn auc(scores: &[f64], anomalous: &[bool]) -> f64 {
@@ -129,11 +182,8 @@ fn digits_novelty_reference() -> Result<()> {
             .with_n_estimators(10)
             .with_max_depth(4)
             .with_random_state(42);
-        let embedded = embedding
-            .fit(&training)
-            .map_err(anyhow::Error::msg)?
-            .transform(&holdout)
-            .map_err(anyhow::Error::msg)?;
+        let native = embedding.fit(&training).map_err(anyhow::Error::msg)?;
+        let embedded = native.transform(&holdout).map_err(anyhow::Error::msg)?;
         let embedded_repeat = embedding
             .fit(&training)
             .map_err(anyhow::Error::msg)?
@@ -143,6 +193,46 @@ fn digits_novelty_reference() -> Result<()> {
         ensure!(embedded.nnz() == holdout.nrows() * 10);
         ensure!(embedded.to_dense() == embedded_repeat.to_dense());
         ensure!((0..holdout.nrows()).all(|i| embedded.row(i).count() == 10));
+
+        // Isolate the encoding from split selection. Give the reference
+        // encoder exactly the native training node IDs, then compare both
+        // column order and the active columns for unseen digits.
+        for model in [
+            native,
+            embedding
+                .fit_with_replacement(&training, 2)
+                .map_err(anyhow::Error::msg)?,
+        ] {
+            let nodes = |x| {
+                model
+                    .apply_nodes(x)
+                    .map_err(anyhow::Error::msg)
+                    .map(|ids| ids.into_pyarray(py))
+            };
+            let encoder = py
+                .import("sklearn.preprocessing")?
+                .getattr("OneHotEncoder")?
+                .call0()?;
+            encoder.call_method1("fit", (nodes(&training)?,))?;
+            let mut columns = Vec::new();
+            for (tree, ids) in encoder.getattr("categories_")?.try_iter()?.enumerate() {
+                let leaves: Vec<usize> = ids?.call_method0("tolist")?.extract()?;
+                columns.extend(leaves.into_iter().map(|leaf| (tree, leaf)));
+            }
+            ensure!(model.columns().eq(columns));
+            let z = model.transform(&holdout).map_err(anyhow::Error::msg)?;
+            let reference = encoder.call_method1("transform", (nodes(&holdout)?,))?;
+            let indices: Vec<usize> = reference
+                .getattr("indices")?
+                .call_method0("tolist")?
+                .extract()?;
+            let offsets: Vec<usize> = reference
+                .getattr("indptr")?
+                .call_method0("tolist")?
+                .extract()?;
+            let (starts, active, data) = z.into_parts();
+            ensure!(starts == offsets && active == indices && data.iter().all(|v| *v == 1.));
+        }
 
         let kw = PyDict::new(py);
         kw.set_item("n_estimators", 10)?;

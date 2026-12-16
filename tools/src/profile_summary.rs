@@ -1,12 +1,16 @@
-//! Summarize matched native workers. Pair by job and round, never by the
-//! order of the file: the runner reverses the build order every round.
+//! Pair measurements by job and round. Only use the recorded execution
+//! order to check the design of a seeded, order-balanced experiment.
 use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
     fs,
 };
+
+mod loads;
+mod ratios;
 
 pub fn show(paths: &[&str]) -> Result<()> {
     ensure!(
@@ -23,14 +27,26 @@ pub fn show(paths: &[&str]) -> Result<()> {
 }
 
 fn median(mut data: Vec<f64>) -> f64 {
+    median_in_place(&mut data)
+}
+
+fn median_in_place(data: &mut [f64]) -> f64 {
     data.sort_unstable_by(f64::total_cmp);
     let n = data.len();
     f64::midpoint(data[(n - 1) / 2], data[n / 2])
 }
 
-// Each worker contributes one median and one independently sampled RSS
-// peak. Pooling timed calls would give some rounds disproportionate weight.
-fn measurement(phase: &Value) -> Result<[f64; 3]> {
+const METRICS: [&str; 4] = [
+    "Time (ms)",
+    "RSS before the call (MiB)",
+    "Peak RSS (MiB)",
+    "Extra RSS (MiB)",
+];
+type Measurement = [f64; METRICS.len()];
+
+// Pooling timed calls would give some rounds disproportionate weight.
+// Keep the sampled start: median(peak) - median(extra) need not equal it.
+fn measurement(phase: &Value) -> Result<Measurement> {
     let number = |key: &str| {
         phase[key]
             .as_f64()
@@ -55,10 +71,10 @@ fn measurement(phase: &Value) -> Result<[f64; 3]> {
         start >= 0. && peak >= start && (peak - start - extra).abs() < 1e-9,
         "inconsistent RSS"
     );
-    Ok([time, peak, extra])
+    Ok([time, start, peak, extra])
 }
 
-type Pair = [Option<[f64; 3]>; 2];
+type Pair = [Option<Measurement>; 2];
 type Evidence<'a> = BTreeMap<&'a str, &'a Value>;
 
 // Stacking profiles share dataset settings across widths, but each width
@@ -68,7 +84,10 @@ const WIDTHS: [&str; 2] = ["parallel_fits", "parallel_predictions"];
 #[derive(Default)]
 struct Case<'a> {
     workers: BTreeSet<(u64, usize)>,
+    order: Vec<(u64, usize)>,
     phases: BTreeMap<&'a str, BTreeMap<u64, Pair>>,
+    traces: [Vec<loads::Trace>; 2],
+    sizes: [Option<BTreeMap<&'a str, u64>>; 2],
     evidence: Option<Evidence<'a>>,
     changed: BTreeSet<&'a str>,
 }
@@ -80,13 +99,18 @@ impl<'a> Case<'a> {
             self.workers.insert((round, build)),
             "duplicate worker in round {round} for {job}"
         );
+        self.order.push((round, build));
         let result = run
             .get("result")
             .unwrap_or(run)
             .as_object()
             .context("missing result")?;
         let mut evidence = BTreeMap::new();
+        let mut sizes = BTreeMap::new();
         let mut measured = false;
+        if let Some(trace) = loads::read(&job["method"], result.get("load_trace"))? {
+            self.traces[build].push(trace);
+        }
         for (key, value) in result {
             if value.get("trials_ms").is_some() {
                 let pair = self
@@ -106,13 +130,27 @@ impl<'a> Case<'a> {
                 pair[build] =
                     Some(measurement(value).with_context(|| format!("{key} in round {round}"))?);
                 measured = true;
-            } else if !matches!(key.as_str(), "round" | "build" | "job")
+            } else if !matches!(key.as_str(), "round" | "build" | "job" | "load_trace")
                 && !WIDTHS.contains(&key.as_str())
             {
+                if key.ends_with("_bytes") {
+                    let bytes = value.as_u64().with_context(|| format!("invalid {key}"))?;
+                    sizes.insert(key.as_str(), bytes);
+                }
                 evidence.insert(key.as_str(), value);
             }
         }
         ensure!(measured, "no timed phase for {job} in round {round}");
+        // Logical array sizes describe the job, not a sample of process RSS.
+        // Show exact integers only when they repeat within each build.
+        if let Some(previous) = &self.sizes[build] {
+            ensure!(
+                *previous == sizes,
+                "byte counts changed within a build for {job}"
+            );
+        } else {
+            self.sizes[build] = Some(sizes);
+        }
         if let Some(first) = &self.evidence {
             for key in ["inputs_sha256", "input_sha256", "indices_sha256"] {
                 ensure!(
@@ -142,6 +180,15 @@ fn side(build: &Value) -> Result<usize> {
     }
 }
 
+fn sha256(value: &Value) -> Result<&str> {
+    let hash = value.as_str().context("missing SHA-256")?;
+    ensure!(
+        hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid SHA-256"
+    );
+    Ok(hash)
+}
+
 fn worker_hashes(report: &Value) -> Result<[&str; 2]> {
     let mut hashes = ["", ""];
     for build in report["builds"]
@@ -150,12 +197,7 @@ fn worker_hashes(report: &Value) -> Result<[&str; 2]> {
     {
         let slot = &mut hashes[side(build)?];
         ensure!(slot.is_empty(), "duplicate build");
-        let hash = build["sha256"].as_str().context("missing worker SHA-256")?;
-        ensure!(
-            hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
-            "invalid SHA-256"
-        );
-        *slot = hash;
+        *slot = sha256(&build["sha256"])?;
     }
     ensure!(
         !hashes.contains(&""),
@@ -171,7 +213,8 @@ fn worker_hashes(report: &Value) -> Result<[&str; 2]> {
 
 fn summarize(report: &Value) -> Result<String> {
     let hashes = worker_hashes(report)?;
-    let mut cases = BTreeMap::<String, Case>::new();
+    let order_seed = report.get("order_seed").map(u32::deserialize).transpose()?;
+    let mut cases = BTreeMap::<(u64, u64, String), Case>::new();
     let runs = report["runs"].as_array().context("expected matched runs")?;
     let mut rounds = 0;
     for run in runs {
@@ -180,14 +223,25 @@ fn summarize(report: &Value) -> Result<String> {
         rounds = rounds.max(round);
         let mut job = run.get("job").unwrap_or(&report["job"]).clone();
         ensure!(job.is_object(), "missing job settings");
+        if report["artifact"] == "driver" {
+            // This hash is part of the case key, so changing the extension
+            // cannot form a matched pair between two different drivers.
+            sha256(&job["extension_sha256"]).context("checking fixed extension")?;
+        }
         for key in WIDTHS {
             if let Some(width) = run.get(key) {
                 ensure!(job.get(key).is_none_or(|v| v == width), "conflicting {key}");
                 job[key] = width.clone();
             }
         }
+        // Keep a load series in numeric order (1, 2, 128) without
+        // discarding any job settings from the matching key.
+        let order = job["method"]["AfterDrops"]
+            .as_u64()
+            .map(|n| (job["features"].as_u64().unwrap_or(0), n))
+            .unwrap_or_default();
         cases
-            .entry(job.to_string())
+            .entry((order.0, order.1, job.to_string()))
             .or_default()
             .record(run, round, &job)?;
     }
@@ -198,15 +252,25 @@ fn summarize(report: &Value) -> Result<String> {
         &hashes[0][..12],
         &hashes[1][..12]
     );
+    if report["artifact"] == "extension" {
+        let runner = sha256(&report["runner_sha256"]).context("checking extension driver")?;
+        write!(text, " (extensions) · shared driver `{}`", &runner[..12])?;
+    } else if report["artifact"] == "driver" {
+        text.push_str(" (drivers) · fixed extension per case");
+    }
     if let Some(threads) = report["threads"].as_u64() {
-        write!(text, " · {threads} Rayon threads")?;
+        let unit = if threads == 1 { "thread" } else { "threads" };
+        write!(text, " · {threads} Rayon {unit}")?;
     }
     if let Some(holdout) = report["holdout"].as_u64() {
         write!(text, " · {holdout} held-out rows")?;
     }
+    if let Some(seed) = order_seed {
+        write!(text, " · order seed {seed}")?;
+    }
     text.push_str("\n\n");
     writeln!(text, "### Cases and per-worker evidence\n")?;
-    for (index, (job, case)) in cases.iter().enumerate() {
+    for (index, ((_, _, job), case)) in cases.iter().enumerate() {
         let check = if !case.changed.is_empty() {
             format!(
                 "**changed**: {}",
@@ -214,22 +278,58 @@ fn summarize(report: &Value) -> Result<String> {
             )
         } else if case.evidence.as_ref().is_none_or(BTreeMap::is_empty) {
             "no per-worker evidence".to_owned()
+        } else if !case.traces[0].is_empty() {
+            "identical non-measurement fields".to_owned()
         } else {
             "identical non-timing fields".to_owned()
         };
         writeln!(text, "{}. `{job}` — {check}", index + 1)?;
     }
+    let mut sizes = String::new();
+    for (index, case) in cases.values().enumerate() {
+        let [Some(before), Some(after)] = &case.sizes else {
+            bail!("missing build in case {}", index + 1);
+        };
+        ensure!(
+            before.keys().eq(after.keys()),
+            "unmatched byte fields in case {}",
+            index + 1
+        );
+        for (name, &a) in before {
+            let b = after[name];
+            let change = i128::from(b) - i128::from(a);
+            writeln!(
+                sizes,
+                "| {} | `{name}` | {a} | {b} | {change:+} |",
+                index + 1
+            )?;
+        }
+    }
+    if !sizes.is_empty() {
+        write!(
+            text,
+            "\n### Logical bytes (not RSS)\n\n| Case | Field | Baseline | Current | Change |\n|---:|---|---:|---:|---:|\n{sizes}"
+        )?;
+    }
     writeln!(
         text,
-        "\nMedians across rounds. Paired change = median(current − baseline). Lower is better."
+        "\nMedians across rounds. Paired change = median(current − baseline). The time ratio is median(baseline / current); above 1 favors the current build. Starting RSS includes setup; extra RSS is measured from each worker's own start."
     )?;
-    for (metric, title) in ["Time (ms)", "Peak RSS (MiB)", "Extra RSS (MiB)"]
-        .iter()
-        .enumerate()
-    {
+    if order_seed.is_some() {
         writeln!(
             text,
-            "\n### {title}\n\n| Case | Phase | Baseline | Current | Paired change | Lower / equal / higher |\n|---:|---|---:|---:|---:|---:|"
+            "\nBrackets give the descriptive 2.5th and 97.5th percentiles across all resamples of five or six two-round blocks. Each block must reverse build order."
+        )?;
+    }
+    for (metric, title) in METRICS.iter().enumerate() {
+        let (heading, divider) = if metric == 0 {
+            (" Time ratio |", "---:|")
+        } else {
+            ("", "")
+        };
+        writeln!(
+            text,
+            "\n### {title}\n\n| Case | Phase | Baseline | Current | Paired change | Lower / equal / higher |{heading}\n|---:|---|---:|---:|---:|---:|{divider}"
         )?;
         for (index, case) in cases.values().enumerate() {
             for (phase, pairs) in &case.phases {
@@ -253,9 +353,15 @@ fn summarize(report: &Value) -> Result<String> {
                     lower += usize::from(b[metric] < a[metric]);
                     higher += usize::from(b[metric] > a[metric]);
                 }
+                let ratio = if metric == 0 {
+                    let order = order_seed.map(|_| case.order.as_slice());
+                    format!(" {} |", ratios::describe(&before, &after, order)?)
+                } else {
+                    String::new()
+                };
                 writeln!(
                     text,
-                    "| {} | {phase} | {:.4} | {:.4} | {:+.4} | {lower} / {} / {higher} |",
+                    "| {} | {phase} | {:.4} | {:.4} | {:+.4} | {lower} / {} / {higher} |{ratio}",
                     index + 1,
                     median(before),
                     median(after),
@@ -265,6 +371,7 @@ fn summarize(report: &Value) -> Result<String> {
             }
         }
     }
+    loads::append(&mut text, cases.values().map(|case| &case.traces))?;
     Ok(text)
 }
 
@@ -302,10 +409,54 @@ mod tests {
     fn equal_medians_can_hide_two_slower_rounds() -> Result<()> {
         let mut data = report();
         let table = summarize(&data)?;
-        assert!(table.contains("20.0000 | 20.0000 | +10.0000 | 1 / 0 / 2"));
+        // The ratio of medians is 1, but the paired ratios are 1/2, 2/3, 3.
+        assert!(table.contains("20.0000 | 20.0000 | +10.0000 | 1 / 0 / 2 | 0.6667 |"));
         assert!(table.contains("5.0000 | 5.0000 | +0.0000 | 0 / 3 / 0"));
         data["runs"][1]["result"]["outcome"]["score"] = json!(0.6);
         assert!(summarize(&data)?.contains("**changed**: outcome"));
+        Ok(())
+    }
+
+    #[test]
+    fn extensions_need_two_distinct_libraries_and_one_identified_driver() -> Result<()> {
+        let mut data = report();
+        data["artifact"] = json!("extension");
+        assert!(summarize(&data).is_err());
+        data["runner_sha256"] = json!("c".repeat(64));
+        assert!(summarize(&data)?.contains("(extensions) · shared driver `cccccccccccc`"));
+        data["builds"][1]["sha256"] = data["builds"][0]["sha256"].clone();
+        assert!(summarize(&data).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn driver_pairs_hold_the_measured_extension_fixed() -> Result<()> {
+        let mut data = report();
+        data["artifact"] = json!("driver");
+        assert!(summarize(&data).is_err());
+        for run in data["runs"].as_array_mut().unwrap() {
+            run["job"]["extension_sha256"] = json!("d".repeat(64));
+        }
+        assert!(summarize(&data)?.contains("(drivers) · fixed extension per case"));
+        data["runs"][1]["job"]["extension_sha256"] = json!("e".repeat(64));
+        assert!(summarize(&data).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn exact_payloads_follow_the_build_even_when_worker_order_reverses() -> Result<()> {
+        let mut data = report();
+        for run in data["runs"].as_array_mut().unwrap() {
+            let bytes = if run["build"] == "baseline" {
+                67_897_344
+            } else {
+                0
+            };
+            run["result"]["retained_bytes"] = json!(bytes);
+        }
+        assert!(summarize(&data)?.contains("`retained_bytes` | 67897344 | 0 | -67897344"));
+        data["runs"][2]["result"]["retained_bytes"] = json!(1);
+        assert!(summarize(&data).is_err());
         Ok(())
     }
 
@@ -315,9 +466,63 @@ mod tests {
             serde_json::from_str(include_str!("../../docs/profiles/stacking-kfold.json"))?;
         let text = summarize(&data)?;
         assert!(text.contains("32 workers · 4 rounds"));
-        assert_eq!(text.matches("| fit |").count(), 4 * 3);
+        assert_eq!(text.matches("| fit |").count(), 4 * METRICS.len());
         assert!(text.contains("\"parallel_fits\":null"));
         assert!(text.contains("\"parallel_fits\":4"));
+        Ok(())
+    }
+
+    #[test]
+    fn starting_rss_cannot_be_reconstructed_from_two_other_medians() -> Result<()> {
+        let mut data = report();
+        for run in data["runs"].as_array_mut().unwrap() {
+            if run["build"] == "current" {
+                let index = run["round"].as_u64().unwrap() as usize - 1;
+                let (start, peak) = [(1, 10), (3, 4), (7, 12)][index];
+                let fit = &mut run["result"]["fit"];
+                fit["baseline_mib"] = json!(start);
+                fit["peak_mib"] = json!(peak);
+                fit["extra_mib"] = json!(peak - start);
+            }
+        }
+        let text = summarize(&data)?;
+        // Median start is 3; subtracting medians would give 10 - 5 = 5.
+        let table = text.split_once("RSS before the call (MiB)").unwrap().1;
+        assert!(
+            table
+                .split_once("###")
+                .unwrap()
+                .0
+                .contains("2.0000 | 3.0000 | +1.0000 | 1 / 0 / 2")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn compare_drops_within_a_worker_and_check_intermediate_readings() -> Result<()> {
+        let mut data = report();
+        for run in data["runs"].as_array_mut().unwrap() {
+            run["job"]["method"] = json!({"AfterDrops": 3});
+            let i = run["round"].as_u64().unwrap() as usize - 1;
+            let (start, first) = [(10, 20), (20, 30), (30, 10)][i];
+            run["result"]["load_trace"] = json!({
+                "start_mib": start, "live_mib": [40, 40, 40], "dropped_mib": [first, 24, 22]
+            });
+        }
+        let text = summarize(&data)?;
+        // The two medians agree at 20 but two of three workers grew by 10.
+        assert!(text.contains("baseline | 1 | 40.0000 | 20.0000 | +10.0000 | 1 / 0 / 2"));
+        assert!(text.contains("current | 3 | 40.0000 | 22.0000 | -2.0000 | 3 / 0 / 0 | +2.0000"));
+        assert!(!text.contains("**changed**"));
+        for invalid in [json!([40, 40]), json!([40, -1, 40])] {
+            data["runs"][0]["result"]["load_trace"]["live_mib"] = invalid;
+            assert!(summarize(&data).is_err());
+        }
+        data["runs"][0]["result"]
+            .as_object_mut()
+            .unwrap()
+            .remove("load_trace");
+        assert!(summarize(&data).is_err());
         Ok(())
     }
 

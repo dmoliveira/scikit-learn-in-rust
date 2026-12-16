@@ -10,9 +10,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(feature = "reference")]
+pub mod binding;
 pub mod builds;
+pub mod cache;
 pub mod criteo;
 mod data;
+pub mod hdbscan;
+pub mod idx;
 pub mod online;
 pub mod sparse;
 pub use data::{Case, Job, Request, sigmoid_samples};
@@ -65,6 +70,11 @@ fn rss() -> Result<usize> {
     Ok(memory_stats()
         .context("process RSS unavailable on this host")?
         .physical_mem)
+}
+
+/// Current process residency at a specific point in an untimed pass.
+pub fn rss_mib() -> Result<f64> {
+    Ok(rss()? as f64 / 1048576.)
 }
 
 // Read current RSS, not the process high-water mark: the latter would include

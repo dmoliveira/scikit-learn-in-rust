@@ -1,6 +1,8 @@
 use crate::{Axis, Labels, Matrix, Result, Vector, argmax, csr::Features};
 use rayon::prelude::*;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
 mod likelihood;
 
 /// Presence/absence likelihood. `None` requires binary input. A threshold
@@ -27,6 +29,7 @@ pub struct ComplementNB {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 enum Likelihood {
     Binary(Option<f64>),
     Counts,
@@ -58,6 +61,7 @@ impl Likelihood {
 /// A discrete likelihood and its smoothing settings. Construct from
 /// [`BernoulliNB`], [`MultinomialNB`] or [`ComplementNB`].
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct DiscreteOptions {
     kind: Likelihood,
     alpha: f64,
@@ -134,15 +138,23 @@ discrete!(MultinomialNB, fit_prior: true);
 discrete!(ComplementNB, norm: false);
 
 /// With `C` classes and `P` features, training state uses `O(CP)` memory
-/// regardless of batch count. Dense and CSR batches can be mixed.
+/// regardless of batch count. Dense and CSR batches can be mixed. With
+/// `serde`, only settings, labels and counts are saved. Reloading builds
+/// the prediction tables with the same smoothing as the last update.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct DiscreteModel {
     options: DiscreteOptions,
     labels: Vec<usize>,
     class_count: Vector,
     feature_count: Matrix,
+    #[cfg_attr(feature = "serde", serde(skip))]
     class_log_prior: Vector,
+    #[cfg_attr(feature = "serde", serde(skip))]
     feature_log_prob: Matrix,
+    #[cfg_attr(feature = "serde", serde(skip))]
     log_odds: Option<Matrix>,
+    #[cfg_attr(feature = "serde", serde(skip))]
     bias: Vector,
 }
 
@@ -192,11 +204,7 @@ impl DiscreteModel {
         labels: Vec<usize>,
         previous: Option<&mut Self>,
     ) -> Result<Self> {
-        let DiscreteOptions {
-            kind,
-            alpha,
-            fit_prior,
-        } = options;
+        let DiscreteOptions { kind, alpha, .. } = options;
         if alpha <= 0. || !alpha.is_finite() {
             return Err("alpha must be finite and positive");
         }
@@ -231,8 +239,18 @@ impl DiscreteModel {
             let mut row = feature_count.row_mut(k);
             x.visit(i, |j, v| row[j] += kind.value(v));
         }
-        let n = class_count.sum();
-        let prior = if fit_prior {
+        Self::from_counts(options, labels, class_count, feature_count, previous)
+    }
+
+    fn from_counts(
+        options: DiscreteOptions,
+        labels: Vec<usize>,
+        class_count: Vector,
+        feature_count: Matrix,
+        previous: Option<&mut Self>,
+    ) -> Result<Self> {
+        let prior = if options.fit_prior {
+            let n = class_count.sum();
             class_count.mapv(|v| (v / n).ln())
         } else {
             Vector::from_elem(class_count.len(), -(class_count.len() as f64).ln())

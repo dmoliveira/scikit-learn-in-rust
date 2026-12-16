@@ -13,6 +13,13 @@ use sklearn_rust::{
 };
 
 fn reference(check: impl FnOnce(Python<'_>) -> PyResult<()>) -> PyResult<()> {
+    // On CPython 3.12, catch_warnings changes process-wide filters. A fit
+    // can release the GIL inside that context. Take the lock *before*
+    // attaching so a waiting test cannot keep the active fit from returning.
+    static WARNINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WARNINGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     Python::initialize();
     Python::attach(|py| {
         let version = py
@@ -188,6 +195,64 @@ fn weighted_lsqr_residuals_before_and_at_convergence() -> PyResult<()> {
             } else {
                 assert!(g.dot(&g) < 1e-24);
                 assert_eq!(report.stop_reason, SolverStop::Converged);
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn benchmark environment"]
+fn positive_total_weight_does_not_bound_a_signed_logistic_loss() -> PyResult<()> {
+    reference(|py| {
+        // X = 0 isolates the unpenalized intercept b. With class-42 mass m
+        // and total mass 3, L(b) = log(1 + exp(b)) - m*b/3.
+        let x = Matrix::zeros((3, 1));
+        let y = array![7_usize, 7, 42];
+        let csr = Features::from(&x).to_csr().unwrap();
+        let design = x.clone().into_pyarray(py).into_any();
+        let sparse = py
+            .import("scipy.sparse")?
+            .getattr("csr_matrix")?
+            .call1((&design,))?;
+        let target = y.clone().into_pyarray(py);
+        let cfg = LogisticRegression::new().with_max_iter(12).with_tol(1e-9);
+        let options = PyDict::new(py);
+        options.set_item("solver", "lbfgs")?;
+        options.set_item("max_iter", cfg.max_iter)?;
+        options.set_item("tol", cfg.tol)?;
+        for (input, data) in [
+            (Features::from(&x), &design),
+            (Features::from(&csr), &sparse),
+        ] {
+            for w in [array![1., 1., 1.], array![3., -1., 1.], array![2., 2., -1.]] {
+                let (model, warned) = fit("LogisticRegression", &options, data, &target, Some(&w))?;
+                let b = values(&model.getattr("intercept_")?)?[0];
+                let p = values(&model.call_method1("predict_proba", (data,))?)?[1];
+                let native = cfg.fit_with_sample_weight(input, &y, &w);
+                if w.iter().any(|&v| v < 0.) {
+                    assert_eq!(
+                        native.err(),
+                        Some("expected one finite nonnegative weight per sample")
+                    );
+                } else {
+                    let fit = native.unwrap();
+                    assert_eq!(fit.stop_reason(), SolverStop::Converged);
+                    near(fit.intercept_vec()[0], -2_f64.ln(), 1e-8);
+                    near(fit.predict_proba(input).unwrap()[[0, 1]], p, 1e-8);
+                    near(fit.loss, 3_f64.ln() - 2. * 2_f64.ln() / 3., 1e-12);
+                }
+                if w[2] > 0. {
+                    // The signed pair for class 7 cancels to the same mass.
+                    assert!(!warned);
+                    near(b, -2_f64.ln(), 1e-8);
+                    near(p, 1. / 3., 1e-8);
+                } else {
+                    // L'(b) = sigmoid(b) + 1/3 never vanishes. Check the
+                    // warning and direction, not an optimizer-specific iterate.
+                    assert!(warned && b < 0. && p < 0.5);
+                    assert!(b.exp().ln_1p() + b / 3. < 0.);
+                }
             }
         }
         Ok(())

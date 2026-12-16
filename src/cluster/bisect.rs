@@ -39,7 +39,8 @@ impl Default for BisectingKMeans {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 enum Node {
     Split(usize),
     Leaf(usize),
@@ -57,12 +58,17 @@ pub enum BisectingNode<'a> {
 
 /// `predict` descends the tree. `leaves.predict` instead considers every
 /// final center at once. Transform and score use the flat list of centers.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct BisectingClusters {
     pub leaves: Clusters,
     nodes: Vec<Node>,
     children: Matrix,
 }
+
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 impl std::ops::Deref for BisectingClusters {
     type Target = Clusters;
     fn deref(&self) -> &Clusters {

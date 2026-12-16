@@ -1,13 +1,15 @@
 import itertools
+import pickle
 import warnings
 
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import model_selection as ref
-from sklearn.ensemble import StackingRegressor
+from sklearn.ensemble import StackingClassifier, StackingRegressor
+from sklearn.exceptions import NotFittedError
 from sklearn.feature_selection import SequentialFeatureSelector
-from sklearn.linear_model import Ridge
+from sklearn.linear_model import LogisticRegression, Ridge, RidgeClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import TargetEncoder
 
@@ -98,6 +100,40 @@ def test_plain_splits_match_kfold(n, k):
     _assert_same_splits(_kfold_splits(n, k, y=continuous, stratified=True), expected)
 
 
+def test_integer_plan_can_replay_without_sharing_mutable_indices():
+    plan = _kfold_splits(11, np.int64(3))
+    expected = list(ref.KFold(3).split(np.zeros(11)))
+    first = iter(plan)
+    train, test = next(first)
+    assert train.dtype == test.dtype == np.intp
+    train.fill(0)
+    test.fill(0)
+    _assert_same_splits(plan, expected)
+    _assert_same_splits(list(first), expected[1:])
+    _assert_same_splits([plan[-1]], expected[-1:])
+    with pytest.raises(IndexError):
+        plan[len(plan)]
+    with pytest.raises(IndexError):
+        plan[-len(plan) - 1]
+
+
+@pytest.mark.parametrize("gapped", [False, True])
+def test_ridge_search_unequal_folds_and_gaps_against_independent_grid(gapped):
+    rng = np.random.default_rng(227)
+    x = rng.normal(size=(53, 4))
+    y = 2. + 3. * x[:, 0] - x[:, 2] + rng.normal(size=len(x))
+    query = rng.normal(size=(11, 4))
+    split = ref.TimeSeriesSplit(5, gap=3) if gapped else ref.KFold(5)
+    grid = {"alpha": [.1, 1., 100.]}
+    reference = ref.GridSearchCV(Ridge(), grid, cv=split).fit(x, y)
+    for cv in [split.split(x), list(split.split(x)), split if gapped else 5]:
+        actual = rust.GridSearchCV(rust.Ridge(), grid, cv=cv).fit(x, y)
+        assert actual.best_params_ == reference.best_params_
+        assert_allclose(actual.cv_results_["mean_test_score"], reference.cv_results_["mean_test_score"],
+                        atol=1e-12, rtol=0)
+        assert_allclose(actual.predict(query), reference.predict(query), atol=1e-12, rtol=0)
+
+
 def test_grid_search_scores_match_stratified_folds():
     rng = np.random.RandomState(0)
     x = rng.normal(size=(30, 2))
@@ -170,14 +206,14 @@ def test_rejected_search_refit_preserves_both_results_and_predictions(name):
 
     x = np.arange(12.)[:, None]
     model = _search(name, RejectFinalFit(), {"alpha": [.1, 1., 10.]}).fit(x, x[:, 0])
-    results, index = model.cv_results_, model.best_index_
-    params, score = model.best_params_, model.best_score_
+    results, params, score = model.cv_results_, model.best_params_, model.best_score_
+    metadata = model.n_splits_, model.best_index_, model.refit_time_
     before = model.predict(x)
     with pytest.raises(ValueError, match="rejected final fit"):
-        model.fit(x, np.tile([-1., 1.], 6))
+        model.set_params(cv=3).fit(x, np.tile([-1., 1.], 6))
     assert model.cv_results_ is results
-    assert model.best_index_ == index
     assert model.best_params_ == params and model.best_score_ == score
+    assert (model.n_splits_, model.best_index_, model.refit_time_) == metadata
     assert_array_equal(model.predict(x), before)
 
 
@@ -284,6 +320,8 @@ def test_search_ranks_nan_scores_as_tied_for_last_place():
     assert_array_equal(actual.cv_results_["rank_test_score"], [1, 1])
 
 
+@pytest.mark.filterwarnings("ignore:One or more of the test scores are non-finite:UserWarning")
+@pytest.mark.filterwarnings("ignore:invalid value encountered in subtract:RuntimeWarning")
 @pytest.mark.parametrize("name,count,options", [
     ("GridSearchCV", 4, {}),
     ("RandomizedSearchCV", 5, {"n_iter": 4, "random_state": 17}),
@@ -396,6 +434,41 @@ def _classes():
     return x, y
 
 
+@pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("base,key", [(rust.RidgeClassifier, "alpha"), (rust.LogisticRegression, "C")])
+def test_threshold_can_tune_a_search_winner(name, base, key):
+    x, y = _classes()
+    grid = {key: [.1, 1., 10.]}
+    options = dict(n_iter=2, random_state=42) if name == "RandomizedSearchCV" else {}
+    reference = getattr(ref, name)(base(), grid, cv=2, **options)
+    search = getattr(rust, name)(base(), grid, cv=2, **options)
+    assert not hasattr(search, "classes_")
+    assert not hasattr(search, "n_features_in_")
+    margin = search.decision_function
+    with pytest.raises(NotFittedError):
+        margin(x)
+
+    tune = dict(cv=3, thresholds=11, scoring="accuracy")
+    expected = ref.TunedThresholdClassifierCV(reference, **tune).fit(x, y)
+    actual = rust.TunedThresholdClassifierCV(search, **tune).fit(x, y)
+    assert_array_equal(actual.classes_, expected.classes_)
+    assert actual.n_features_in_ == x.shape[1]
+    assert actual.best_threshold_ == pytest.approx(expected.best_threshold_, abs=1e-12)
+    assert_array_equal(actual.predict(x), expected.predict(x))
+    assert hasattr(actual, "predict_log_proba") == (key == "C")
+    if key == "C":
+        assert_allclose(actual.predict_log_proba(x), expected.predict_log_proba(x), atol=1e-12)
+
+    # A saved method must use the latest refit and never expose a stale classifier.
+    search.fit(x, y)
+    assert_allclose(margin(x), expected.decision_function(x), atol=1e-12)
+    search.set_params(refit=False).fit(x, 1 - y)
+    for field in ("decision_function", "predict_log_proba", "classes_", "n_features_in_"):
+        assert not hasattr(search, field)
+    with pytest.raises(AttributeError, match="refit"):
+        margin(x)
+
+
 def test_none_and_split_lists_match_scikit_learn():
     x, y = _classes()
     grid = {"n_neighbors": [1, 3, 5, 7]}
@@ -447,12 +520,71 @@ def test_stacking_requires_a_validation_partition(splits):
             stack([("ridge", ridge())], cv=splits).fit(x, y)
 
 
-def test_stacking_aligns_probabilities_when_a_fold_lacks_the_middle_class():
-    class RecordInputs(rust.LogisticRegression):
-        def fit(self, X, y):
-            self.inputs_ = X.copy()
-            return super().fit(X, y)
+class RecordInputs(rust.LogisticRegression):
+    def fit(self, X, y):
+        self.inputs_ = X.copy()
+        return super().fit(X, y)
 
+
+def test_one_binary_member_does_not_halve_the_final_penalty():
+    x = np.arange(12.)[:, None]
+    y = (x[:, 0] > 5).astype(int)
+    base = LogisticRegression()
+    stack = rust.StackingClassifier([("a", base)], RecordInputs(), cv=3).fit(x, y)
+    # Independently compute held-out probabilities. The second column
+    # alone must reach the final fit, not the full-data member's predictions.
+    held = ref.cross_val_predict(base, x, y, cv=3, method="predict_proba")
+    assert_allclose(stack.final_estimator_.inputs_, held[:, 1:])
+    assert stack.transform(x).shape == (12, 1)
+    query = np.array([[-1.], [3.5], [6.25], [12.]])
+    both = base.fit(x, y).predict_proba(query)
+    assert_allclose(stack.transform(query), both[:, 1:])
+
+    # With a free intercept, fitting [1-p, p] at C=1 has the same effective
+    # penalty as fitting p at C=2. Compare predictions, not just widths.
+    def predict(train, test, c):
+        return LogisticRegression(C=c, tol=1e-11).fit(train, y).predict_proba(test)
+
+    redundant = predict(held, both, 1.)
+    single = predict(held[:, 1:], both[:, 1:], 1.)
+    assert_allclose(redundant, predict(held[:, 1:], both[:, 1:], 2.), atol=1e-7)
+    assert np.max(np.abs(redundant - single)) > .01
+
+
+@pytest.mark.parametrize("n_classes", [2, 3])
+def test_stacking_uses_the_same_response_layout_at_fit_and_after_reload(n_classes):
+    x = np.random.default_rng(323).normal(size=(48, 3))
+    y = np.array(["red", "blue", "green"])[np.arange(len(x)) % n_classes]
+    folds = list(ref.StratifiedKFold(3).split(x, y))[::-1]
+    members = [("probability", LogisticRegression()), ("margin", RidgeClassifier())]
+    expected = StackingClassifier(members, RecordInputs(), cv=folds).fit(x, y)
+    actual = rust.StackingClassifier(members, RecordInputs(), cv=folds).fit(x, y)
+    columns = 2 if n_classes == 2 else 6
+    assert actual.final_estimator_.inputs_.shape == (len(x), columns)
+    assert_allclose(actual.final_estimator_.inputs_, expected.final_estimator_.inputs_)
+    query = x[::3] + 0.17
+    saved = pickle.loads(pickle.dumps(actual))
+    assert_array_equal(saved.get_feature_names_out(), expected.get_feature_names_out())
+    assert_allclose(saved.transform(query), expected.transform(query))
+    assert_allclose(saved.predict_proba(query), expected.predict_proba(query))
+    assert_array_equal(saved.predict(query), expected.predict(query))
+
+
+def test_stacking_routes_precomputed_distances_in_training_target_order():
+    x = np.random.default_rng(323).normal(size=18)
+    distances = np.abs(x[:, None] - x)
+    y = np.where(x > 0, "right", "left")
+    folds = [(a[::-1], b[::-1]) for a, b in ref.StratifiedKFold(3).split(distances, y)]
+    members = [("neighbors", KNeighborsClassifier(3, metric="precomputed"))]
+    expected = StackingClassifier(members, RecordInputs(), cv=folds).fit(distances, y)
+    actual = rust.StackingClassifier(members, RecordInputs(), cv=folds).fit(distances, y)
+    assert_array_equal(actual.final_estimator_.inputs_, expected.final_estimator_.inputs_)
+    query = np.abs(np.array([[-.2], [.7]]) - x)
+    assert_array_equal(actual.transform(query), expected.transform(query))
+    assert_array_equal(actual.predict(query), expected.predict(query))
+
+
+def test_stacking_aligns_probabilities_when_a_fold_lacks_the_middle_class():
     x = (np.arange(9.) ** 2)[:, None]
     y = np.repeat([1, 9, 5], [4, 4, 1])
     with pytest.warns(UserWarning, match="least populated"), pytest.warns(RuntimeWarning, match="classes"):
@@ -463,6 +595,19 @@ def test_stacking_aligns_probabilities_when_a_fold_lacks_the_middle_class():
         ).fit(x, y)
     assert_array_equal(actual.final_estimator_.inputs_, expected)
     assert_array_equal(actual.transform(x), KNeighborsClassifier(1).fit(x, y).predict_proba(x))
+
+
+def test_stacking_aligns_an_absent_binary_class_before_dropping_the_first_probability():
+    x = np.arange(8.)[:, None]
+    y = np.repeat(["early", "late"], 4)
+    # Each fold trains on only one class. The sole column has different
+    # meanings in the two folds until it is aligned with both labels.
+    with pytest.warns(RuntimeWarning, match="classes"):
+        stack = rust.StackingClassifier(
+            [("knn", rust.KNeighborsClassifier(1))], RecordInputs(), cv=ref.KFold(2)
+        ).fit(x, y)
+    assert_array_equal(stack.final_estimator_.inputs_, [[1.]] * 4 + [[0.]] * 4)
+    assert_array_equal(stack.transform(x), [[0.]] * 4 + [[1.]] * 4)
 
 
 @pytest.mark.parametrize("refit", [True, False])
@@ -529,3 +674,51 @@ def test_threshold_interpolates_different_probability_ranges():
     actual = rust.TunedThresholdClassifierCV(rust.KNeighborsClassifier(5), **opts).fit(x, y)
     assert_allclose(actual.best_threshold_, expected.best_threshold_)
     assert_allclose(actual.best_score_, expected.best_score_)
+
+
+@pytest.mark.parametrize("base,method", [
+    (rust.RidgeClassifier, "auto"), (rust.RidgeClassifier, "decision_function"),
+    (rust.LogisticRegression, "auto"), (rust.LogisticRegression, "predict_proba"),
+    (rust.LogisticRegression, "decision_function"),
+])
+def test_tuned_threshold_uses_the_same_response_for_scoring_and_prediction(base, method):
+    x, y = _classes()
+    opts = dict(cv=3, scoring="accuracy", thresholds=17, response_method=method, store_cv_results=True)
+    expected = ref.TunedThresholdClassifierCV(base(), **opts).fit(x, y)
+    model = rust.TunedThresholdClassifierCV(base(), **opts)
+    assert hasattr(model, "predict_proba") == hasattr(base(), "predict_proba")
+    margin = model.decision_function
+    with pytest.raises(NotFittedError):
+        margin(x)
+    model.fit(x, y)
+    assert model.n_features_in_ == x.shape[1]
+    assert_array_equal(model.classes_, expected.classes_)
+    assert_allclose(margin(x), expected.decision_function(x), atol=1e-12)
+    for key in ("thresholds", "scores"):
+        assert_allclose(model.cv_results_[key], expected.cv_results_[key], atol=1e-12)
+    assert model.best_threshold_ == pytest.approx(expected.best_threshold_, abs=1e-12)
+    assert model.best_score_ == pytest.approx(expected.best_score_, abs=1e-12)
+    assert_array_equal(model.predict(x), expected.predict(x))
+    if hasattr(base(), "predict_proba"):
+        assert_allclose(model.predict_log_proba(x), expected.predict_log_proba(x), atol=1e-12)
+
+
+def test_tuned_margin_owns_its_grid_and_replaces_results_only_on_success():
+    x = np.array([-2., -1., 1., 2., -1.5, 1.5])[:, None]
+    y = np.array(["no", "no", "yes", "yes", "no", "yes"])
+    grid = np.array([.2, -.2, .1])
+    model = rust.TunedThresholdClassifierCV(
+        rust.RidgeClassifier(), cv=[(np.arange(4), np.arange(4, 6))], thresholds=grid,
+        scoring="accuracy", refit=False, store_cv_results=True,
+    ).fit(x, y)
+    grid[:] = 0.
+    assert_array_equal(model.cv_results_["thresholds"], [.2, -.2, .1])
+    assert_array_equal(model.cv_results_["scores"], [1., 1., 1.])
+    assert model.best_threshold_ == .2
+    assert not hasattr(model, "predict_proba")
+    with pytest.raises(AttributeError, match="predict_proba"):
+        model.set_params(response_method="predict_proba", store_cv_results=False).fit(x, y)
+    assert_array_equal(model.predict(x), y)
+    assert_array_equal(model.cv_results_["thresholds"], [.2, -.2, .1])
+    model.set_params(response_method="auto", thresholds=5).fit(x, y)
+    assert not hasattr(model, "cv_results_")

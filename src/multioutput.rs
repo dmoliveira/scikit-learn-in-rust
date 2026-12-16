@@ -20,12 +20,13 @@ use crate::{
     Array2, Labels, Matrix, Result, Vector, check,
     compose::{FittedTargetRegressor, InverseTransform, TransformedTargetRegressor},
     dummy::DummyRegressor,
+    ensemble::{ExtraTreesRegressor, FittedForestRegressor, RandomForestRegressor},
     linear_model::{LinearModel, LinearRegression, Ridge},
     metrics::native::{RegressionMetric, RegressionStats},
     multiclass::{probabilities, subset_accuracy},
     neighbors::{FittedKNeighborsRegressor, KNeighborsRegressor},
     pipeline::{FitEstimator, FitTransform, Predict, Transform},
-    tree::{DecisionTreeRegressor, FittedDecisionTreeRegressor},
+    tree::{DecisionTreeRegressor, ExtraTreeRegressor, FittedDecisionTreeRegressor},
 };
 
 #[cfg(feature = "full")]
@@ -41,7 +42,8 @@ pub use chain::{
     RegressorChainModel,
 };
 
-/// Train a fresh single-target regressor.
+/// Train a fresh single-target regressor. Dense [`crate::pipeline::Pipeline`]
+/// configurations and fit closures returning a [`RegressorModel`] work here too.
 pub trait Regressor {
     type Model: RegressorModel;
     fn fit(&self, x: &Matrix, y: &Vector) -> Result<Self::Model>;
@@ -66,6 +68,12 @@ macro_rules! regressor {
                 self.predict(x)
             }
         }
+        impl Predict<Matrix> for $model {
+            type Output = Vector;
+            fn predict(&self, x: &Matrix) -> Result<Vector> {
+                RegressorModel::predict(self, x)
+            }
+        }
         $(
             impl Regressor for $config {
                 type Model = $model;
@@ -73,12 +81,27 @@ macro_rules! regressor {
                     self.fit(x, y)
                 }
             }
+            impl FitEstimator<Matrix, Vector> for $config {
+                type Fitted = $model;
+                fn fit(&self, x: &Matrix, y: &Vector) -> Result<Self::Fitted> {
+                    Regressor::fit(self, x, y)
+                }
+            }
         )*
     };
 }
 regressor!(LinearModel, Ridge, LinearRegression);
 regressor!(FittedKNeighborsRegressor, KNeighborsRegressor);
-regressor!(FittedDecisionTreeRegressor, DecisionTreeRegressor);
+regressor!(
+    FittedDecisionTreeRegressor,
+    DecisionTreeRegressor,
+    ExtraTreeRegressor
+);
+regressor!(
+    FittedForestRegressor,
+    RandomForestRegressor,
+    ExtraTreesRegressor
+);
 regressor!(DummyRegressor);
 
 // Concrete because a blanket impl over `FitEstimator` would overlap the closure impl.

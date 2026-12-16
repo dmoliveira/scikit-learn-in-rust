@@ -11,9 +11,39 @@ pub struct IncrementalPCA {
 }
 
 /// The persistent state occupies `O(n_features × n_components)` memory.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct StreamingPCA {
     projection: Projection,
     moments: StandardScaler,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for StreamingPCA {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "StreamingPCA", deny_unknown_fields)]
+        struct State {
+            projection: Projection,
+            moments: StandardScaler,
+        }
+        let State {
+            projection,
+            moments,
+        } = State::deserialize(d)?;
+        if projection.centering.is_none()
+            || moments.mean().len() != projection.mean.len()
+            || moments.count() < projection.components.nrows().max(2)
+        {
+            return Err(serde::de::Error::custom(
+                "inconsistent incremental PCA moments",
+            ));
+        }
+        Ok(Self {
+            projection,
+            moments,
+        })
+    }
 }
 
 impl IncrementalPCA {

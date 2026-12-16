@@ -77,3 +77,68 @@ def test_invalid_order_preserves_fitted_chain(order, classifier):
     np.testing.assert_array_equal(chain.order_, [1, 0])
     assert tuple(chain.estimators_) == estimators
     np.testing.assert_array_equal(chain.predict(X), before)
+
+
+def test_second_target_nan_cannot_replace_a_ridge_chain_with_a_prefix():
+    chain = rust.RegressorChain(rust.Ridge()).fit(X, Y)
+    before = chain.predict([[2.]])
+    with pytest.raises(ValueError, match="finite"):
+        chain.fit(X, np.c_[X + 7, np.full(len(X), np.nan)])
+    np.testing.assert_array_equal(chain.predict([[2.]]), before)
+
+
+@pytest.mark.parametrize("chain_type,base,targets", [
+    (rust.RegressorChain, rust.Ridge, Y),
+    (rust.ClassifierChain, rust.RidgeClassifier, LABELS),
+])
+def test_chain_publishes_only_complete_fits(chain_type, base, targets, monkeypatch):
+    from sklearn.exceptions import NotFittedError
+
+    old = chain_type(base()).fit(X, targets)
+    before = old.predict(X)
+    members = tuple(old.estimators_)
+    old.set_params(order=[1, 0])
+    fresh = chain_type(base(), order=[1, 0])
+    new_x = np.c_[X, X**2]
+    fit = base.fit
+
+    def reject_second(self, x, y):
+        if x.shape[1] == 3:
+            raise RuntimeError("second fit failed")
+        return fit(self, x, y)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(base, "fit", reject_second)
+        for model in (old, fresh):
+            with pytest.raises(RuntimeError, match="second fit"):
+                model.fit(new_x, targets)
+    for name in ("order_", "estimators_", "n_features_in_"):
+        assert not hasattr(fresh, name)
+    with pytest.raises(NotFittedError):
+        fresh.predict(new_x)
+    assert old.n_features_in_ == 1
+    np.testing.assert_array_equal(old.order_, [0, 1])
+    assert tuple(old.estimators_) == members
+    np.testing.assert_array_equal(old.predict(X), before)
+
+    old.fit(new_x, targets)
+    assert old.n_features_in_ == 2
+    np.testing.assert_array_equal(old.order_, [1, 0])
+    np.testing.assert_array_equal(old.predict(new_x), fresh.fit(new_x, targets).predict(new_x))
+
+
+def test_empty_target_matrix_cannot_erase_a_chain():
+    model = rust.RegressorChain(rust.Ridge()).fit(X, Y)
+    before = model.predict(X)
+    with pytest.raises(ValueError):
+        model.fit(X, Y[:, :0])
+    np.testing.assert_array_equal(model.predict(X), before)
+
+
+def test_fitted_template_is_neither_refitted_nor_reused_by_a_chain():
+    template = rust.Ridge().fit(X, -Y[:, 0])
+    before = template.predict(X)
+    chain = rust.RegressorChain(template).fit(X, Y)
+    control = rust.RegressorChain(rust.Ridge()).fit(X, Y)
+    np.testing.assert_array_equal(template.predict(X), before)
+    np.testing.assert_array_equal(chain.predict(X), control.predict(X))

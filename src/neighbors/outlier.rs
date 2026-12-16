@@ -18,6 +18,8 @@ impl Default for LocalOutlierFactor {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedLocalOutlierFactor {
     index: Index,
     distances: Vector,
@@ -25,6 +27,55 @@ pub struct FittedLocalOutlierFactor {
     pub n_neighbors: usize,
     pub negative_outlier_factor: Vector,
     pub offset: f64,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for FittedLocalOutlierFactor {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "FittedLocalOutlierFactor", deny_unknown_fields)]
+        struct State {
+            #[serde(deserialize_with = "Index::read_euclidean")]
+            index: Index,
+            distances: Vector,
+            density: Vector,
+            n_neighbors: usize,
+            negative_outlier_factor: Vector,
+            offset: f64,
+        }
+        let State {
+            index,
+            distances,
+            density,
+            n_neighbors,
+            negative_outlier_factor,
+            offset,
+        } = State::deserialize(d)?;
+        let n = index.n_samples_fit();
+        if index.limits() != (n_neighbors, f64::INFINITY)
+            || n_neighbors >= n
+            || distances.len() != n
+            || density.len() != n
+            || negative_outlier_factor.len() != n
+            || distances.iter().any(|&v| !v.is_finite() || v < 0.)
+            || density.iter().any(|&v| !v.is_finite() || v <= 0.)
+            || negative_outlier_factor
+                .iter()
+                .any(|&v| !v.is_finite() || v > 0.)
+            || !offset.is_finite()
+            || offset > 0.
+        {
+            return Err(serde::de::Error::custom("invalid local outlier statistics"));
+        }
+        Ok(Self {
+            index,
+            distances,
+            density,
+            n_neighbors,
+            negative_outlier_factor,
+            offset,
+        })
+    }
 }
 
 fn density(edges: &[(usize, f64)], distances: &Vector) -> f64 {

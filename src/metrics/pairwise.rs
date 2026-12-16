@@ -64,6 +64,7 @@ pub(crate) fn nan_distance(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Kernel {
     Linear,
     /// Normalized dot product, with zero similarity for a zero row.
@@ -85,8 +86,10 @@ pub enum Kernel {
     Precomputed,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) enum Basis {
-    Dense(Matrix),
+    Dense(#[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))] Matrix),
     Sparse(CsrMatrix),
     Precomputed(usize),
 }

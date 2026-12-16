@@ -5,6 +5,8 @@ use ndarray::linalg::general_mat_mul;
 use rayon::prelude::*;
 use std::borrow::Cow;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
 mod graphical;
 mod robust;
 pub use graphical::{
@@ -29,12 +31,16 @@ pub enum Shrinkage {
 /// Centered cross products and two contractions of higher moments. For
 /// centered rows z, keep Σ‖z‖²z and Σ‖z‖⁴ instead of third/fourth order tensors.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct CovarianceStats {
     count: usize,
     centered: bool,
     mean: Vector,
     scatter: Matrix,
+    // Unused high moments can overflow for a still-finite empirical covariance.
+    #[cfg_attr(feature = "serde", serde(with = "crate::float_bits::vector"))]
     third: Vector,
+    #[cfg_attr(feature = "serde", serde(with = "crate::float_bits"))]
     fourth: f64,
 }
 
@@ -203,8 +209,15 @@ pub(crate) fn symmetric_eigen(x: &Matrix) -> Result<(Vector, Matrix)> {
 }
 
 #[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 struct Precision {
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "crate::matrix_state::read")
+    )]
     matrix: Matrix,
+    #[cfg_attr(feature = "serde", serde(with = "crate::float_bits"))]
     logdet: f64,
 }
 
@@ -226,6 +239,8 @@ fn inverse(cov: &Matrix) -> Result<Precision> {
     Ok(Precision { matrix, logdet })
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedCovariance {
     location: Vector,
     covariance: Matrix,

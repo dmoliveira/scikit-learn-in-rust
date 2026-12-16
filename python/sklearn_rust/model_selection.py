@@ -1,16 +1,16 @@
 """Model selection, hyperparameter search, and decision threshold tuning."""
-import copy
 import itertools
 import math
 import numbers
 import warnings
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
+from time import perf_counter
 import numpy as np
 
 from . import _native, metrics
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
-                    _integer, _not_fitted, _seed, _tags_of)
+                    _integer, _not_fitted, _pairwise_input_of, _seed, _tags_of)
 
 
 def _class_target(y):
@@ -49,25 +49,17 @@ def _kfold_splits(n, cv, y=None, stratified=False):
         raise ValueError(
             f"Cannot have number of splits n_splits={k} greater than the number of samples: n_samples={n}."
         )
-    all_idx = np.arange(n)
     if stratified and y is not None and _class_target(y):
+        all_idx = np.arange(n)
         folds = _stratified_test_folds(np.asarray(y).ravel(), k)
         return [(all_idx[folds != f], all_idx[folds == f]) for f in range(k)]
-    fold_sizes = np.full(k, n // k, dtype=np.intp)
-    fold_sizes[:n % k] += 1
-    current = 0
-    splits = []
-    for size in fold_sizes:
-        test = all_idx[current:current + size]
-        train = np.concatenate([all_idx[:current], all_idx[current + size:]])
-        splits.append((train, test))
-        current += size
-    return splits
+    # Each candidate gets a new traversal; no training arrays live in the plan.
+    return _native.PlainFolds(n, k)
 
 
 def _split_source(cv, x, y, groups):
     """Call a splitter only once, before feature conversion or label encoding."""
-    if hasattr(cv, "split"):
+    if not isinstance(cv, str) and hasattr(cv, "split"):
         if groups is None:
             return cv.split(x, y)
         n = x.shape[0] if hasattr(x, "shape") else len(x)
@@ -94,9 +86,9 @@ def _cv_splits(cv, x, y=None, classifier=False, *, groups=None):
     """Reuse external folds across fits without retaining the splitter's buffers."""
     if cv is None:
         cv = 5
-    if isinstance(cv, numbers.Integral) and groups is None:
-        return _kfold_splits(len(x), cv, y=y, stratified=classifier)
     n = x.shape[0] if hasattr(x, "shape") else len(x)
+    if isinstance(cv, numbers.Integral) and groups is None:
+        return _kfold_splits(n, cv, y=y, stratified=classifier)
 
     def snapshot(rows):
         # One owned array per side, preserving compact masks and narrow indices.
@@ -146,52 +138,148 @@ def _native_cv(cv, x, y, groups, *, default=5):
     return _native.Splits((_row_indices(a, n), _row_indices(b, n)) for a, b in pairs)
 
 
+def _parameter_columns(candidates):
+    """A missing key in one grid is a mask, not that estimator's default."""
+    columns = {}
+    for i, params in enumerate(candidates):
+        for key, value in params.items():
+            columns.setdefault(key, []).append((i, value))
+    for key, entries in columns.items():
+        # Strings can have different lengths. A sequence or estimator is
+        # one setting, not another axis or a model to clone for reporting.
+        dtype = object
+        try:
+            values = np.asarray([value for _, value in entries])
+        except ValueError:
+            pass  # ragged sequences
+        else:
+            if values.ndim == 1 and values.dtype.kind != "U":
+                dtype = values.dtype
+        column = np.ma.masked_all(len(candidates), dtype=dtype)
+        for i, value in entries:
+            column[i] = value
+        yield f"param_{key}", column
+
+
+def _search_ranks(scores):
+    # Equal scores share the first position of the tie. NaNs sort last
+    # and form one group even when every candidate has undefined scores.
+    order = np.argsort(-scores, kind="stable")
+    ranked = scores[order]
+    first = np.r_[True, (ranked[1:] != ranked[:-1])
+                  & ~(np.isnan(ranked[1:]) & np.isnan(ranked[:-1]))]
+    ranks = np.empty(len(scores), dtype=np.int32)
+    ranks[order] = np.maximum.accumulate(np.where(first, np.arange(1, len(scores) + 1), 0))
+    return ranks
+
+
+def _search_input(X, y):
+    x = X if hasattr(X, "tocsr") else np.asarray(X)
+    if not x.ndim or (y is not None and not y.ndim):
+        raise TypeError("Expected at least one dimension for X and y")
+    if y is not None and y.shape[0] != x.shape[0]:
+        raise ValueError("X and y have inconsistent numbers of samples")
+    return x
+
+
+def _search_splits(cv, x, y, *, classifier, groups):
+    """Give the splitter the original sparse format, then slice CSR rows across fits."""
+    splits = _cv_splits(cv, x, y, classifier=classifier, groups=groups)
+    return (x.tocsr() if hasattr(x, "tocsr") else x), splits
+
+
+def _with_target(method, x, y):
+    """An unsupervised fit or score may only take X."""
+    return method(x) if y is None else method(x, y)
+
+
+def _fold_indices(est, x, train, test):
+    """Pairwise columns identify training samples in the same order as the targets."""
+    if not _pairwise_input_of(est):
+        return train, test
+    if x.ndim != 2 or x.shape[0] != x.shape[1]:
+        raise ValueError("Expected a square pairwise matrix")
+    return np.ix_(train, train), np.ix_(test, train)
+
+
+def _fit_score(est, x, y, train, test):
+    start = perf_counter()
+    fit_idx, score_idx = _fold_indices(est, x, train, test)
+    _with_target(est.fit, x[fit_idx], None if y is None else y[train])
+    # Count both row selections in fit time, but gather validation rows
+    # after fit so the two feature copies do not have to coexist.
+    x_test, y_test = x[score_idx], None if y is None else y[test]
+    fitted = perf_counter()
+    score = float(_with_target(est.score, x_test, y_test))
+    return score, fitted - start, perf_counter() - fitted
+
+
 class _BaseSearchCV(_Estimator):
+    _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
+    _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
     _estimator_type = property(lambda self: _estimator_type_of(self.estimator))
-    _params = ("estimator", "cv", "refit")
+    _params: tuple[str, ...] = ("estimator", "cv", "refit")
+
+    def _candidate(self, params):
+        # A grid may replace a whole pipeline step. Keep the user's original
+        # objects in the results, but fit fresh steps in every fold and refit.
+        return _fresh_estimator(self.estimator).set_params(**_fresh_estimator(params))
+
+    def _evaluate(self, x, y, candidates, splits):
+        scores = np.empty((len(candidates), len(splits)))
+        # Only scores need a column per fold. Reuse timing storage per row.
+        times = np.empty((2, len(splits)))
+        means = np.empty((2, len(candidates)))
+        stds = np.empty_like(means)
+        for i, params in enumerate(candidates):
+            for j, (train, test) in enumerate(splits):
+                scores[i, j], times[0, j], times[1, j] = _fit_score(
+                    self._candidate(params), x, y, train, test)
+            means[:, i] = times.mean(axis=1)
+            stds[:, i] = times.std(axis=1)
+        results = dict(_parameter_columns(candidates))
+        results["params"] = candidates
+        for i, key in enumerate(("fit_time", "score_time")):
+            results[f"mean_{key}"] = means[i]
+            results[f"std_{key}"] = stds[i]
+        for j, values in enumerate(scores.T):
+            results[f"split{j}_test_score"] = values
+        average = scores.mean(axis=1)
+        if not np.isfinite(average).all():
+            warnings.warn(f"One or more of the test scores are non-finite: {average}",
+                          UserWarning, stacklevel=4)
+        results["mean_test_score"] = average
+        results["std_test_score"] = scores.std(axis=1)
+        results["rank_test_score"] = _search_ranks(average)
+        return results, len(splits)
 
     def _run_search(self, X, y, candidates, groups):
-        x = np.asarray(X)
-        y_arr = np.asarray(y)
-        splits = _cv_splits(self.cv, x, y_arr, classifier=_estimator_type_of(self.estimator) == "classifier",
-                            groups=groups)
-        results = {"params": [], "mean_test_score": []}
-        for params in candidates:
-            fold_scores = []
-            for train, test in splits:
-                est = copy.deepcopy(self.estimator).set_params(**params)
-                est.fit(x[train], y_arr[train])
-                fold_scores.append(float(est.score(x[test], y_arr[test])))
-            results["params"].append(params)
-            results["mean_test_score"].append(float(np.mean(fold_scores)))
-        if not results["params"]:
-            raise ValueError("Expected at least one search candidate")
-
-        # The first sorted position is also the first rank-one candidate,
-        # even when every mean is NaN or the largest defined mean is -inf.
-        scores = np.asarray(results["mean_test_score"])
-        order = np.argsort(-scores, kind="stable")
-        best_index = int(order[0])
-        best_params = results["params"][best_index]
-        # Each tie shares its first one-based position (one plus the number
-        # of strictly better scores). NaNs form one final group.
-        ranked = scores[order]
-        first = np.r_[True, (ranked[1:] != ranked[:-1])
-                      & ~(np.isnan(ranked[1:]) & np.isnan(ranked[:-1]))]
-        ranks = np.empty(len(order), dtype=np.intp)
-        ranks[order] = np.maximum.accumulate(
-            np.where(first, np.arange(1, len(order) + 1), 0))
-        results["rank_test_score"] = ranks
+        y = None if y is None else np.asarray(y)
+        x = _search_input(X, y)
+        params = list(candidates)
+        if not params:
+            raise ValueError("Expected at least one candidate")
+        x, splits = _search_splits(self.cv, x, y, classifier=self._estimator_type == "classifier",
+                                   groups=groups)
+        results, count = self._evaluate(x, y, params, splits)
+        del splits  # Release explicit fold snapshots before refitting.
+        # Select from the reported ranks, including the all-undefined tie.
+        best = int(results["rank_test_score"].argmin())
         # Publish results only once the requested full-data fit succeeds.
-        # A search without refitting has scores, but no prediction model.
         if self.refit:
-            self.best_estimator_ = copy.deepcopy(self.estimator).set_params(**best_params).fit(x, y_arr)
+            model = self._candidate(params[best])
+            start = perf_counter()
+            _with_target(model.fit, x, y)
+            self.refit_time_ = perf_counter() - start
+            self.best_estimator_ = model
         else:
             self.__dict__.pop("best_estimator_", None)
+            self.__dict__.pop("refit_time_", None)
+        self.n_splits_ = count
         self.cv_results_ = results
-        self.best_index_ = best_index
-        self.best_params_ = best_params
-        self.best_score_ = results["mean_test_score"][best_index]
+        self.best_index_ = best
+        self.best_params_ = params[best]
+        self.best_score_ = results["mean_test_score"][best]
         return self
 
     def _refitted(self):
@@ -200,6 +288,14 @@ class _BaseSearchCV(_Estimator):
         if not hasattr(self, "best_estimator_"):
             raise _not_fitted()
         return self.best_estimator_
+
+    @property
+    def classes_(self):
+        return self._refitted().classes_
+
+    @property
+    def n_features_in_(self):
+        return self._refitted().n_features_in_
 
     def _response(self, name):
         # Before fit the template determines availability, but calls must
@@ -217,8 +313,44 @@ class _BaseSearchCV(_Estimator):
     def predict_proba(self):
         return self._response("predict_proba")
 
-    def score(self, X, y):
-        return self._refitted().score(X, y)
+    @property
+    def predict_log_proba(self):
+        return self._response("predict_log_proba")
+
+    @property
+    def decision_function(self):
+        return self._response("decision_function")
+
+    def score(self, X, y=None):
+        return _with_target(self._refitted().score, X, y)
+
+
+def _parameter_space(space, *, distributions=False):
+    """Check all blocks before starting any fits or consuming random draws."""
+    grids = [space] if isinstance(space, Mapping) else list(space)
+    if not grids:
+        raise ValueError("Expected a nonempty parameter space")
+    finite = True
+    for grid in grids:
+        if not isinstance(grid, Mapping):
+            raise TypeError("Expected a parameter dictionary or list of dictionaries")
+        for key, values in grid.items():
+            if distributions and hasattr(values, "rvs"):
+                finite = False
+            elif isinstance(values, (str, bytes)) or not isinstance(values, (Sequence, np.ndarray)):
+                expected = "a sequence or distribution" if distributions else "a sequence"
+                raise TypeError(f"Expected {expected} for {key}")
+            elif getattr(values, "ndim", 1) != 1 or not len(values):
+                raise ValueError(f"Expected a nonempty one-dimensional sequence for {key}")
+    return grids, finite
+
+
+def _grid_candidates(space):
+    grids, _ = _parameter_space(space)
+    for grid in grids:
+        keys = sorted(grid)
+        for values in itertools.product(*(grid[key] for key in keys)):
+            yield dict(zip(keys, values))
 
 
 class GridSearchCV(_BaseSearchCV):
@@ -231,45 +363,50 @@ class GridSearchCV(_BaseSearchCV):
         self.cv = cv
         self.refit = refit
 
-    def fit(self, X, y, *, groups=None):
-        grids = self.param_grid if isinstance(self.param_grid, list) else [self.param_grid]
-        candidates = []
-        for g in grids:
-            # Match ParameterGrid and finite randomized draws: the last
-            # key in sorted order changes fastest. This breaks score ties.
-            keys = sorted(g.keys())
-            start = len(candidates)
-            for vals in itertools.product(*(g[k] for k in keys)):
-                candidates.append(dict(zip(keys, vals)))
-            if len(candidates) == start:
-                raise ValueError("Expected nonempty parameter values in each grid")
-        return self._run_search(X, y, candidates, groups)
+    def fit(self, X, y=None, *, groups=None):
+        return self._run_search(X, y, _grid_candidates(self.param_grid), groups)
+
+
+def _sample_positions(size, count, random_state):
+    if random_state is not None and not isinstance(random_state, np.random.RandomState):
+        return _native.sample_parameter_indices(size, count, _seed(random_state))
+    # Match the regimes in src/mt19937/sampling.rs, but take draws directly
+    # from a shared NumPy stream. Even one extra seed draw changes later fits.
+    if count == size:
+        return range(size)
+    rng = np.random if random_state is None else random_state
+    fraction = count / size
+    if fraction <= .01:
+        # Track distinct positions in draw order without expanding the grid.
+        seen = {}
+        while len(seen) < count:
+            seen[rng.randint(size)] = None
+        return seen
+    if fraction >= .99:
+        positions = list(range(count))
+        for i in range(count, size):
+            j = rng.randint(i + 1)
+            if j < count:
+                positions[j] = i
+        return positions
+    return rng.permutation(size)[:count]
 
 
 def _parameter_samples(space, n_iter, random_state):
     """Decode just the sampled grid positions, or draw distributions with replacement."""
-    grids = [space] if isinstance(space, Mapping) else list(space)
-    if not grids:
-        raise ValueError("Expected a nonempty parameter space")
-    finite = True
-    for grid in grids:
-        if not isinstance(grid, Mapping):
-            raise TypeError("Expected a parameter dictionary or list of dictionaries")
-        for key, values in grid.items():
-            if hasattr(values, "rvs"):
-                finite = False
-            elif isinstance(values, (str, bytes)) or not isinstance(values, (Sequence, np.ndarray)):
-                raise TypeError(f"Expected a sequence or distribution for {key}")
-            elif getattr(values, "ndim", 1) != 1 or not len(values):
-                raise ValueError(f"Expected a nonempty one-dimensional sequence for {key}")
+    grids, finite = _parameter_space(space, distributions=True)
 
-    seed = _seed(random_state)
     if not finite:
-        rng = np.random.default_rng(seed)
+        # Distributions may draw more than once. Share the stream across
+        # the block choice, sorted keys and every call to rvs.
+        rng = np.random.mtrand._rand if random_state is None else random_state
+        if not isinstance(rng, np.random.RandomState):
+            rng = np.random.RandomState(_seed(rng))
+        blocks = [sorted(grid.items()) for grid in grids]
         for _ in range(n_iter):
-            grid = grids[0] if len(grids) == 1 else grids[int(rng.integers(len(grids)))]
-            yield {k: v.rvs(random_state=int(rng.integers(2**31))) if hasattr(v, "rvs")
-                   else v[int(rng.integers(len(v)))] for k, v in grid.items()}
+            block = blocks[rng.randint(len(blocks))]
+            yield {k: v.rvs(random_state=rng) if hasattr(v, "rvs")
+                   else v[rng.randint(len(v))] for k, v in block}
         return
 
     # Each dictionary contributes one contiguous block of the Cartesian product.
@@ -284,7 +421,7 @@ def _parameter_samples(space, n_iter, random_state):
         warnings.warn(f"The total space of parameters {size} is smaller than n_iter={n_iter}. "
                       f"Running {size} iterations. For exhaustive searches, use GridSearchCV.",
                       UserWarning, stacklevel=4)
-    for position in _native.sample_parameter_indices(size, min(size, n_iter), seed):
+    for position in _sample_positions(size, min(size, n_iter), random_state):
         block = bisect_right(offsets, position) - 1
         index = position - offsets[block]
         sample = {}
@@ -306,15 +443,71 @@ class RandomizedSearchCV(_BaseSearchCV):
         self.refit = refit
         self.random_state = random_state
 
-    def fit(self, X, y, *, groups=None):
+    def fit(self, X, y=None, *, groups=None):
         candidates = _parameter_samples(self.param_distributions, _integer(self.n_iter, "n_iter", 1),
                                         self.random_state)
         return self._run_search(X, y, candidates, groups)
 
 
-class FixedThresholdClassifier(_Classifier, _Estimator):
-    """Threshold a binary probability (default 0.5) or signed margin (default 0)."""
+class _ThresholdClassifier(_Classifier):
     _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
+    _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.classifier_tags.multi_class = False
+        return tags
+
+    @property
+    def _delegate(self):
+        if not hasattr(self, "estimator_"):
+            raise _not_fitted()
+        return self.estimator_
+
+    @property
+    def classes_(self):
+        return self._delegate.classes_
+
+    @property
+    def n_features_in_(self):
+        return self._delegate.n_features_in_
+
+    def _response(self, name):
+        getattr(getattr(self, "estimator_", self.estimator), name)
+        return lambda X: getattr(self._delegate, name)(X)
+
+    @property
+    def predict_proba(self):
+        return self._response("predict_proba")
+
+    @property
+    def predict_log_proba(self):
+        return self._response("predict_log_proba")
+
+    @property
+    def decision_function(self):
+        return self._response("decision_function")
+
+    def _response_method(self, model):
+        method = self.response_method
+        if method == "auto":
+            method = "predict_proba" if hasattr(model, "predict_proba") else "decision_function"
+        if method not in ("predict_proba", "decision_function"):
+            raise ValueError("Expected response_method='auto', 'predict_proba' or 'decision_function'")
+        if not hasattr(model, method):
+            raise AttributeError(f"{type(model).__name__} has no {method}")
+        return method
+
+    @staticmethod
+    def _scores(model, X, method, pos=1):
+        if method == "predict_proba":
+            return model.predict_proba(X)[:, pos]
+        margin = model.decision_function(X)
+        return margin if pos == 1 else -margin
+
+
+class FixedThresholdClassifier(_ThresholdClassifier):
+    """Threshold a binary probability (default 0.5) or signed margin (default 0)."""
     _params = ("estimator", "threshold", "pos_label", "response_method")
 
     def __init__(self, estimator, *, threshold="auto", pos_label=None, response_method="auto"):
@@ -328,26 +521,6 @@ class FixedThresholdClassifier(_Classifier, _Estimator):
         # A fitted classifier may also be wrapped directly, without refitting.
         return getattr(self, "estimator_", self.estimator)
 
-    @property
-    def classes_(self):
-        return self._delegate.classes_
-
-    @property
-    def n_features_in_(self):
-        return self._delegate.n_features_in_
-
-    @property
-    def predict_proba(self):
-        return self._delegate.predict_proba
-
-    @property
-    def predict_log_proba(self):
-        return self._delegate.predict_log_proba
-
-    @property
-    def decision_function(self):
-        return self._delegate.decision_function
-
     def _positive(self, classes):
         if len(classes) != 2:
             raise ValueError("FixedThresholdClassifier supports binary classification only")
@@ -359,13 +532,7 @@ class FixedThresholdClassifier(_Classifier, _Estimator):
         return int(matches[0])
 
     def _rule(self, model):
-        method = self.response_method
-        if method == "auto":
-            method = "predict_proba" if hasattr(model, "predict_proba") else "decision_function"
-        if method not in ("predict_proba", "decision_function"):
-            raise ValueError("Expected response_method='auto', 'predict_proba' or 'decision_function'")
-        if not hasattr(model, method):
-            raise AttributeError(f"{type(model).__name__} has no {method}")
+        method = self._response_method(model)
         if self.threshold == "auto":
             return method, 0.5 if method == "predict_proba" else 0.
         if not isinstance(self.threshold, numbers.Real):
@@ -388,29 +555,29 @@ class FixedThresholdClassifier(_Classifier, _Estimator):
             raise _not_fitted()
         pos = self._positive(self.classes_)
         method, threshold = self._rule(self._delegate)
-        if method == "predict_proba":
-            scores = self.predict_proba(X)[:, pos]
-        else:
-            scores = self.decision_function(X)
-            if pos == 0:
-                scores = -scores
+        scores = self._scores(self._delegate, X, method, pos)
         return np.where(scores >= threshold, self.classes_[pos], self.classes_[1 - pos])
 
 
-class TunedThresholdClassifierCV(_Classifier, _Estimator):
-    """Tune a probability threshold by averaging validation fold scores.
+class TunedThresholdClassifierCV(_ThresholdClassifier):
+    """Tune a probability or margin cutoff by averaging validation fold scores.
 
     Explicit thresholds are scored in the supplied order; the first maximum
     wins a tie. An integer requests interpolated, fold-specific grids.
+    Set store_cv_results=True to retain the thresholds and their mean scores.
+    Use cv="prefit", refit=False to tune a fitted model on a separate holdout.
     """
-    _params = ("estimator", "scoring", "cv", "thresholds", "refit")
+    _params = ("estimator", "scoring", "response_method", "thresholds", "cv", "refit", "store_cv_results")
 
-    def __init__(self, estimator, *, scoring="balanced_accuracy", cv=None, thresholds=100, refit=True):
+    def __init__(self, estimator, *, scoring="balanced_accuracy", response_method="auto",
+                 thresholds=100, cv=None, refit=True, store_cv_results=False):
         self.estimator = estimator
         self.scoring = scoring
-        self.cv = cv
+        self.response_method = response_method
         self.thresholds = thresholds
+        self.cv = cv
         self.refit = refit
+        self.store_cv_results = store_cv_results
 
     def _score_fn(self, positive):
         if callable(self.scoring):
@@ -424,16 +591,30 @@ class TunedThresholdClassifierCV(_Classifier, _Estimator):
         raise ValueError(f"Unsupported scoring: {self.scoring}")
 
     def fit(self, X, y, *, groups=None):
-        x = np.asarray(X)
         y_arr = np.asarray(y)
         classes, _ = self._labels(y_arr)
-        if len(classes) != 2:
-            raise ValueError("TunedThresholdClassifierCV supports binary classification only")
-        splits = _cv_splits(self.cv, x, y_arr, classifier=True, groups=groups)
-        if not splits:
-            raise ValueError("Expected at least one validation split")
-        if not self.refit and len(splits) > 1:
-            raise ValueError("When cv has several folds, refit cannot be False.")
+        if not isinstance(self.store_cv_results, (bool, np.bool_)):
+            raise ValueError("store_cv_results must be a boolean")
+        x = _search_input(X, y_arr)
+        if isinstance(self.cv, str) and self.cv == "prefit":
+            if self.refit:
+                raise ValueError("When cv='prefit', refit cannot be True.")
+            if groups is not None:
+                raise ValueError("groups requires a cv splitter with a split method")
+            if not hasattr(self.estimator, "classes_"):
+                raise _not_fitted()
+            known = np.asarray(self.estimator.classes_)
+            if known.shape != (2,) or not classes.size or not np.isin(classes, known).all():
+                raise ValueError("Expected holdout labels from the fitted binary classifier")
+            classes = known
+            splits = [(None, slice(None))]
+        else:
+            if len(classes) != 2:
+                raise ValueError("TunedThresholdClassifierCV supports binary classification only")
+            x, splits = _search_splits(self.cv, x, y_arr, classifier=True, groups=groups)
+            if not self.refit and len(splits) > 1:
+                raise ValueError("When cv has several folds, refit cannot be False.")
+        method = self._response_method(self.estimator)
         score_fn = self._score_fn(classes[1])
         automatic = isinstance(self.thresholds, numbers.Integral)
         if automatic:
@@ -447,16 +628,21 @@ class TunedThresholdClassifierCV(_Classifier, _Estimator):
 
         # Unlike stacking, holdouts may omit rows or reuse them across folds.
         for train, test in splits:
-            m = copy.deepcopy(self.estimator).fit(x[train], y_arr[train])
-            if len(m.classes_) != 2:
-                raise ValueError("Each training fold must contain both classes")
-            prob = m.predict_proba(x[test])[:, 1]
+            if train is None:
+                m, held_x = self.estimator, x
+            else:
+                fit_idx, score_idx = _fold_indices(self.estimator, x, train, test)
+                m = _fresh_estimator(self.estimator).fit(x[fit_idx], y_arr[train])
+                if len(m.classes_) != 2:
+                    raise ValueError("Each training fold must contain both classes")
+                held_x = x[score_idx]
+            response = self._scores(m, held_x, method)
             if automatic:
-                grid = np.linspace(prob.min(), prob.max(), count)
+                grid = np.linspace(response.min(), response.max(), count)
                 if np.isclose(grid[0], grid[-1]):
                     raise ValueError("Cannot optimize the decision threshold with constant predictions")
             held_out = y_arr[test]
-            scores = [score_fn(held_out, np.where(prob >= t, classes[1], classes[0])) for t in grid]
+            scores = [score_fn(held_out, np.where(response >= t, m.classes_[1], m.classes_[0])) for t in grid]
             if automatic:
                 curves.append((grid, scores))
             else:
@@ -470,15 +656,18 @@ class TunedThresholdClassifierCV(_Classifier, _Estimator):
         else:
             mean = total / len(splits)
         best = np.argmax(mean)
-        self.estimator_ = copy.deepcopy(self.estimator).fit(x, y_arr) if self.refit else m
-        self.classes_ = classes
+        results = {"thresholds": grid.copy(), "scores": mean} if self.store_cv_results else None
+        self.estimator_ = _fresh_estimator(self.estimator).fit(x, y_arr) if self.refit else m
+        # A learned cutoff is meaningful only on the scale used to tune it.
+        self._fitted_response = method
         self.best_threshold_ = float(grid[best])
         self.best_score_ = float(mean[best])
+        if results is None:
+            self.__dict__.pop("cv_results_", None)
+        else:
+            self.cv_results_ = results
         return self
 
-    def predict_proba(self, X):
-        return self.estimator_.predict_proba(X)
-
     def predict(self, X):
-        pos_score = self.predict_proba(X)[:, 1]
+        pos_score = self._scores(self._delegate, X, self._fitted_response)
         return np.where(pos_score >= self.best_threshold_, self.classes_[1], self.classes_[0])

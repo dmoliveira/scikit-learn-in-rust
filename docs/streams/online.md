@@ -248,6 +248,42 @@ bins have no mean. [`brier_bin_pair`](../../proofs/Streaming.lean)
 shows why even two errors from one bin can contain variation that the
 group means lose.
 
+### Can a perfect average hide a bad forecast?
+
+Give four days rain probabilities of 25%, 25%, 75% and 75%. It rains
+on the second and fourth days. Each pair sees rain half the time. The
+first pair underpredicts by 25 percentage points and the second pair
+overpredicts by 25. What happens if we draw just one bar?
+
+| Uniform bins | Mean absolute gap | Squared reliability error | Brier loss |
+|---|---:|---:|---:|
+| 2 | 0.25 | 0.0625 | 0.3125 |
+| 1 | 0 | 0 | 0.3125 |
+
+`BinaryCalibration::mean_absolute_gap()` compares **probability of rain**
+with the fraction of rainy days in each occupied bin. Multiply each
+absolute difference by the number of days in that bin, add and divide
+by four. A bin with three days has three times the weight of a singleton.
+An empty stream has no score. The [squared reliability term](README.md#what-do-the-calibration-bars-leave-out)
+uses squared differences instead.
+
+With one bar, the two errors cancel. The original four probabilities
+still give exactly the same Brier loss. And if we measured confidence in
+the **predicted label** instead, all four predictions would have 75%
+confidence and just two would be correct. That gap would still be 0.25.
+
+For a distributed stream, merge the counts and sums **before** taking
+absolute values. Averaging the two pairs' gaps would miss cancellation
+in the single bin. `calibration_gap_pool` in [Lean](../../proofs/Streaming.lean)
+proves when combining two groups strictly reduces the gap. Try the
+[Rust example](../../examples/online_probability.rs):
+
+```sh
+cargo run --locked --release --example online_probability
+```
+
+### How fast are the updates?
+
 Replay 4,096 prepared rows 64 times with 20 bins (seed 83). Each
 trial reproduced the count, Brier score and all 20 bin summaries.
 
@@ -335,7 +371,7 @@ In Rust, pass the new configuration to the fitted model's
 | Birch | New root splits take the current radius and capacity. Children of other splits inherit their parent’s settings. | Existing nodes keep their own limits. |
 | IncrementalPCA | Choose whitening at readout with `transform_with_whitening` and `inverse_with_whitening`. | The learned axes and rank. Changing the rank requires a new fit. |
 | LatentDirichletAllocation | Batch size, estimated corpus size, learning schedule and document iteration limits. | The original priors, learned topics and random stream. |
-| MiniBatchNMF | Penalties, stopping tolerance and iterations for fresh codes. | The dictionary, rank, loss, initial discount and transform iteration limit. |
+| MiniBatchNMF | Penalties, stopping tolerance and iterations for fresh codes. | The dictionary, [two running totals per loading](../fitted-state.md#can-identical-dictionaries-learn-differently), rank, loss, initial discount and transform iteration limit. |
 | SGD | Penalty, rate, shuffle settings and whether to update the intercept. | The learning clock. Turning off intercept updates freezes the bias used by the solver; a running average can still move. |
 
 #### Which SGD average?

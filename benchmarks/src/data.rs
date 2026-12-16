@@ -436,7 +436,7 @@ impl Job {
     }
 }
 
-fn normal(rng: &mut StdRng) -> f64 {
+pub(crate) fn normal(rng: &mut StdRng) -> f64 {
     (-2. * (1. - rng.random::<f64>()).ln()).sqrt()
         * (std::f64::consts::TAU * rng.random::<f64>()).cos()
 }

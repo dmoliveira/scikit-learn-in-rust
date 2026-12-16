@@ -36,6 +36,7 @@ fn psi(mut x: f64) -> f64 {
     shift + (x.ln() - 0.5 * r) - q * (1. / 12. - q * (1. / 120. - q / 252.))
 }
 
+#[derive(Clone)]
 pub(super) struct Topics {
     pub components: Matrix,
     pub expected: Matrix,

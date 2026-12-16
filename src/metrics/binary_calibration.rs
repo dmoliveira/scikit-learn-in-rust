@@ -103,10 +103,14 @@ struct Bin {
 impl Bin {
     // Subtract the label sum before rounding either mean. Above 2^53 the
     // integer itself may need a low component to retain a single observation.
-    fn mean_residual(&self, positives: usize) -> f64 {
+    fn residual_sum(&self, positives: usize) -> f64 {
         let high = positives as f64;
         let low = (positives as i128 - high as i128) as f64;
-        ((self.probability.value - high) + (self.probability.correction - low)) / self.count as f64
+        (self.probability.value - high) + (self.probability.correction - low)
+    }
+
+    fn mean_residual(&self, positives: usize) -> f64 {
+        self.residual_sum(positives) / self.count as f64
     }
 }
 
@@ -232,6 +236,27 @@ impl BinaryCalibration {
             return Err("cannot score an empty stream");
         }
         Ok(self.loss.mean(self.rows))
+    }
+
+    /// Mean absolute calibration gap for **class 1** in the uniform bins.
+    /// Weight each bin's `|mean prediction - fraction positive|` by its
+    /// share of rows. Empty bins contribute zero; an empty stream is an error.
+    ///
+    /// This measures neither top-label confidence nor the squared reliability
+    /// term in [`BrierDecomposition`]. Pooling bins can hide opposing errors.
+    /// Merge the accumulators before scoring, rather than averaging shard
+    /// scores. Reading the gap takes O(bins) time and O(1) extra space.
+    pub fn mean_absolute_gap(&self) -> Result<f64> {
+        if self.rows == 0 {
+            return Err("cannot score an empty stream");
+        }
+        let mut gap = Sum::default();
+        for bin in self.bins.iter().filter(|bin| bin.count != 0) {
+            // Multiplying by bin size cancels the denominator. Subtract
+            // totals directly so rounding the two means cannot erase a gap.
+            gap.add(bin.residual_sum(bin.positives).abs());
+        }
+        Ok(gap.mean(self.rows))
     }
 
     /// Decompose the loss using the current bins in O(bins) time and O(1)

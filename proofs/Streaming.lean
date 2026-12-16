@@ -28,6 +28,28 @@ theorem centered_merge (a b x y u v : Int) :
       a*b*(y-x)*(v-u) := by
   grind
 
+-- Two one-feature Ridge fits have positive slope w and penalized feature
+-- scatters a < b. A row at the old target mean can increase both scatters
+-- by d without changing either cross product. Clear denominators: the old
+-- slopes agree, but the one with less prior scatter now shrinks further.
+theorem ridge_resume_gap (w a b d : Int) (slope : 0 < w)
+    (less : a < b) (added : 0 < d) :
+    (w*a)*b = (w*b)*a ∧ (w*a)*(b+d) < (w*b)*(a+d) := by
+  have gap := Int.mul_pos (Int.mul_pos slope (Int.sub_pos_of_lt less)) added
+  constructor <;> grind
+
+-- Two nonnegative columns start at zero. One was constant, so a scaler
+-- substituted the unit span u. The other really spanned u. Append a
+-- positive reading a < u: q / a now exceeds q / u for any positive q.
+theorem extrema_resume_gap (q a u : Int) (query : 0 < q)
+    (reading : 0 < a) (inside : a < u) :
+    let span := fun hi : Int => if hi = 0 then u else hi
+    span 0 = span u ∧ q * span (max 0 a) < q * span (max u a) := by
+  have positive := Int.lt_trans reading inside
+  simp only [Int.max_eq_right (Int.le_of_lt reading), Int.max_eq_left (Int.le_of_lt inside),
+    ite_eq_right (Int.ne_of_gt reading), ite_eq_right (Int.ne_of_gt positive)]
+  exact ⟨rfl, Int.mul_lt_mul_of_pos_left inside query⟩
+
 -- For GaussianNB, append x to n earlier observations with sum s and
 -- sum of squares q. The centered sum of squares was (n*q-s*s)/n.
 -- Updating it adds n/(n+1) times the squared gap to the old mean.
@@ -194,6 +216,17 @@ theorem bisect_sse (a b left right u v old x y : Int)
     grind
   omega
 
+-- After the left cluster splits, a point between the old and new
+-- midpoints still routes right, even though a left leaf is now nearer.
+-- Thus the leaf coordinates alone cannot reconstruct the fitted route.
+theorem bisect_route_gap (left leaf right q : Int)
+    (a : left < right) (b : leaf < right)
+    (lo : left + right < 2*q) (hi : 2*q < leaf + right) :
+    (q-right)^2 < (q-left)^2 ∧ (q-leaf)^2 < (q-right)^2 := by
+  have parent := Int.mul_pos (Int.sub_pos_of_lt a) (Int.sub_pos_of_lt lo)
+  have child := Int.mul_pos (Int.sub_pos_of_lt b) (Int.sub_pos_of_lt hi)
+  constructor <;> grind
+
 -- Mean shift maximizes a sum of positive parts max(0, h² - distance²).
 -- On the old neighborhood, taking its mean increases the unclipped sum;
 -- dropping newly negative terms and adding new neighbors can only help.
@@ -240,6 +273,15 @@ theorem reachability_cut (old core distance r : Int) :
 -- whose endpoints both satisfy the core test (DBSCAN without borders).
 theorem mutual_reachability_cut (a b distance r : Int) :
     max (max a b) distance < r ↔ a < r ∧ b < r ∧ distance < r := by
+  omega
+
+-- A row is either settled at its own core radius or covered by its block's
+-- bound. Once the source radius or the distance to the box reaches the
+-- bound, even a tie cannot replace any existing parent.
+theorem reachability_block_skip (source target box dist old largest : Int)
+    (bound : box ≤ dist) (cached : old ≤ target ∨ old ≤ largest)
+    (skip : largest ≤ source ∨ largest ≤ box) :
+    ¬ max (max source target) dist < old := by
   omega
 
 -- The excess-of-mass objective for two disjoint child subtrees separates.
@@ -867,6 +909,15 @@ theorem smoothed_brier (n k p d : Int) :
 theorem brier_bin_pair (p q a b : Int) :
     2*((p-a)*(p-a) + (q-b)*(q-b)) =
     (p+q-a-b)*(p+q-a-b) + (p-q-a+b)*(p-q-a+b) := by grind
+
+-- Forecast sums p and q and positive counts a and b have the same scale.
+-- Pooling two bins can only decrease the numerator of the mean absolute
+-- calibration gap. It decreases strictly for opposing nonzero residuals.
+theorem calibration_gap_pool (p q a b : Int) :
+    (p+q-(a+b)).natAbs ≤ (p-a).natAbs + (q-b).natAbs ∧
+    ((p+q-(a+b)).natAbs = (p-a).natAbs + (q-b).natAbs ↔
+      (p ≤ a ∧ q ≤ b) ∨ (a ≤ p ∧ b ≤ q)) := by
+  omega
 
 -- With a common answer y, the average of the two losses exceeds the
 -- loss of the average by (p-q)²/4. Either input alone can still win.

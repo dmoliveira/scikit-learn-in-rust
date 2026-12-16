@@ -16,6 +16,7 @@ use super::{
 /// # Ok::<_, sklearn_rust::Error>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct MiniBatchNMF {
     pub options: NmfOptions,
     pub batch_size: usize,
@@ -42,9 +43,11 @@ impl Default for MiniBatchNMF {
 
 /// Persistent state is three rank × feature arrays, independent of the
 /// number of rows seen. Full-data diagnostics apply only to `fit`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct OnlineNmf {
     config: MiniBatchNMF,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     components: Matrix,
     numerator: Matrix,
     denominator: Matrix,
@@ -53,6 +56,62 @@ pub struct OnlineNmf {
     pub n_iter: Option<usize>,
     pub reconstruction_err: Option<f64>,
     pub converged: bool,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for OnlineNmf {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "OnlineNmf", deny_unknown_fields)]
+        struct State {
+            config: MiniBatchNMF,
+            #[serde(with = "crate::matrix_state::layout")]
+            components: Matrix,
+            #[serde(deserialize_with = "crate::matrix_state::read")]
+            numerator: Matrix,
+            #[serde(deserialize_with = "crate::matrix_state::read")]
+            denominator: Matrix,
+            rho: f64,
+            steps: usize,
+            n_iter: Option<usize>,
+            reconstruction_err: Option<f64>,
+            converged: bool,
+        }
+        let s = State::deserialize(d)?;
+        s.config.validate().map_err(D::Error::custom)?;
+        s.config
+            .options
+            .check_components(&s.components)
+            .map_err(D::Error::custom)?;
+        let shape = s.components.t().dim();
+        if s.numerator.dim() != shape
+            || s.denominator.dim() != shape
+            || s.numerator.iter().any(|&v| !v.is_finite() || v < 0.)
+            || s.denominator.iter().any(|&v| !v.is_finite() || v <= 0.)
+            || !(0.0..=1.).contains(&s.rho)
+            || s.steps == 0
+            || (s.converged && s.n_iter.is_none())
+            || s.n_iter.is_some() != s.reconstruction_err.is_some()
+            || s.n_iter
+                .is_some_and(|n| n == 0 || n > s.steps || n > s.config.options.max_iter)
+            || s.reconstruction_err
+                .is_some_and(|v| !v.is_finite() || v < 0.)
+        {
+            return Err(D::Error::custom("invalid mini-batch NMF statistics"));
+        }
+        Ok(Self {
+            config: s.config,
+            components: s.components,
+            numerator: s.numerator,
+            denominator: s.denominator,
+            rho: s.rho,
+            steps: s.steps,
+            n_iter: s.n_iter,
+            reconstruction_err: s.reconstruction_err,
+            converged: s.converged,
+        })
+    }
 }
 
 fn relative_change(prev: View<'_>, next: View<'_>) -> f64 {
@@ -90,11 +149,7 @@ impl MiniBatchNMF {
         }
     }
 
-    fn start<'a>(
-        &self,
-        x: Features<'a>,
-        init: Option<(&Matrix, &Matrix)>,
-    ) -> Result<(OnlineNmf, Batch<'a>, Matrix)> {
+    fn validate(&self) -> Result<()> {
         self.options.validate()?;
         if self.batch_size == 0
             || self.fresh_restarts_max_iter == 0
@@ -104,6 +159,15 @@ impl MiniBatchNMF {
         {
             return Err("invalid mini-batch NMF settings");
         }
+        Ok(())
+    }
+
+    fn start<'a>(
+        &self,
+        x: Features<'a>,
+        init: Option<(&Matrix, &Matrix)>,
+    ) -> Result<(OnlineNmf, Batch<'a>, Matrix)> {
+        self.validate()?;
         let data = Batch::new(x, self.options.beta_loss)?;
         let (w, ht) = self.options.initialize(data, init)?;
         let fraction = self.batch_size.min(data.len) as f64 / data.len as f64;

@@ -1,9 +1,28 @@
-//! Validate classifier snapshots before exposing any of the one-vs-rest fits.
+//! Validate one-class and one-vs-rest snapshots before exposing a fitted model.
 use super::{
-    SGDClassifier, SgdClassWeight, SgdClassifierFit, SgdLoss, SgdOptions, SgdRate, SolverStop,
-    State, valid_class_weights,
+    SGDClassifier, SGDOneClassSVM, SgdClassWeight, SgdClassifierFit, SgdLoss, SgdOptions,
+    SgdOutlierFit, SgdRate, SolverStop, State, valid_class_weights,
 };
 use serde::{Deserialize, Deserializer, de::Error};
+
+impl<'de> Deserialize<'de> for SgdOutlierFit {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename = "SgdOutlierFit", deny_unknown_fields)]
+        struct Snapshot {
+            config: SGDOneClassSVM,
+            state: State,
+        }
+        let Snapshot { config, state } = Snapshot::deserialize(d)?;
+        let options = config.solver_options().map_err(D::Error::custom)?;
+        // A zero offset means a unit intercept in the shared hinge solver.
+        if options != config.options || !state.valid_snapshot(options, state.model().coef.len(), 1.)
+        {
+            return Err(D::Error::custom("invalid fitted one-class SGD state"));
+        }
+        Ok(Self { config, state })
+    }
+}
 
 pub(super) fn weights<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
     let weights = Vec::deserialize(d)?;
@@ -68,7 +87,7 @@ impl<'de> Deserialize<'de> for SgdClassifierFit {
         if (partial && matches!(config.class_weight, SgdClassWeight::Balanced))
             || states.iter().any(|s| {
                 (s.stop_reason == SolverStop::PartialFit) != partial
-                    || !s.valid_snapshot(config.options, width)
+                    || !s.valid_snapshot(config.options, width, 0.)
             })
             || !compatible_clocks(&states, k, config.options, partial, fit_rows, fit_limits)
         {

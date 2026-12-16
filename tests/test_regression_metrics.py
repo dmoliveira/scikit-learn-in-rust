@@ -48,3 +48,19 @@ def test_vector_column_and_invalid_shapes():
                dict(multioutput=[.5]), dict(multioutput="variance_weighted")]:
         with pytest.raises(ValueError):
             rust.mean_squared_error([1., 2.], [1., 2.], **kw)
+
+
+@pytest.mark.parametrize("rows", [8, 100_000])
+def test_r2_float16_predictions_do_not_overflow(rows):
+    # Mean zero: scatter = rows and squared error = rows / 4. At 100,000
+    # rows only the scatter exceeds float16's 65,504 limit. Dividing by
+    # infinite scatter gives a false perfect score (scikit-learn #35742).
+    y = np.tile(np.array([-1., 1.]), rows // 2)
+    pred16 = (y / 2).astype(np.float16)
+    for metric, expected in [(rust.r2_score, .75), (rust.mean_squared_error, .25)]:
+        with np.errstate(over="raise", invalid="raise"):
+            mixed = metric(y, pred16)
+        assert_allclose(mixed, expected, rtol=0, atol=1e-14)
+        assert mixed == metric(y, pred16.astype(np.float64))
+        with pytest.raises(ValueError):
+            metric(y, pred16[:-1])

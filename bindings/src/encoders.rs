@@ -1,12 +1,12 @@
 use super::{
     Classes, X,
     features::{Input, output},
-    invalid,
+    invalid, state,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::{
     prelude::*,
-    types::{PyBool, PyFloat, PyInt, PyList, PyString},
+    types::{PyBool, PyBytes, PyFloat, PyInt, PyList, PyString},
 };
 use sklearn_rust::{
     Array2, Matrix,
@@ -17,16 +17,38 @@ use sklearn_rust::{
 };
 use std::cmp::Ordering;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 enum CatVal {
+    Bool(bool),
     Int(i64),
     // Values above i64::MAX only. Keep common signed categories compact
     // and avoid rounding adjacent unsigned IDs through an f64.
-    Upper(u64),
-    Float(f64),
+    Upper(#[serde(deserialize_with = "upper_id")] u64),
+    Float(#[serde(deserialize_with = "ordered_float")] f64),
+    Bytes(Vec<u8>),
     Text(String),
     Null,
     Nan,
+}
+
+fn upper_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    let id = <u64 as serde::Deserialize>::deserialize(d)?;
+    if id <= i64::MAX as u64 {
+        return Err(serde::de::Error::custom(
+            "expected an unsigned-only category",
+        ));
+    }
+    Ok(id)
+}
+
+fn ordered_float<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let value = <f64 as serde::Deserialize>::deserialize(d)?;
+    if value.is_nan() {
+        return Err(serde::de::Error::custom(
+            "expected the dedicated NaN category",
+        ));
+    }
+    Ok(value)
 }
 
 impl PartialEq for CatVal {
@@ -60,6 +82,10 @@ fn cmp_int_float(a: i128, b: f64) -> Option<Ordering> {
 impl PartialOrd for CatVal {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         match (self, other) {
+            // Python bools compare like 0 and 1, but must round-trip as bools.
+            (CatVal::Bool(a), CatVal::Bool(b)) => Some(a.cmp(b)),
+            (CatVal::Bool(a), b) => CatVal::Int(i64::from(*a)).partial_cmp(b),
+            (a, CatVal::Bool(b)) => a.partial_cmp(&CatVal::Int(i64::from(*b))),
             (CatVal::Int(a), CatVal::Int(b)) => Some(a.cmp(b)),
             (CatVal::Upper(a), CatVal::Upper(b)) => Some(a.cmp(b)),
             (CatVal::Int(_), CatVal::Upper(_)) => Some(Ordering::Less),
@@ -73,6 +99,7 @@ impl PartialOrd for CatVal {
             (CatVal::Float(a), CatVal::Upper(b)) => {
                 cmp_int_float((*b).into(), *a).map(Ordering::reverse)
             }
+            (CatVal::Bytes(a), CatVal::Bytes(b)) => Some(a.cmp(b)),
             (CatVal::Text(a), CatVal::Text(b)) => Some(a.cmp(b)),
             (CatVal::Null, CatVal::Null) | (CatVal::Nan, CatVal::Nan) => Some(Ordering::Equal),
             (CatVal::Null, CatVal::Nan) => Some(Ordering::Less),
@@ -81,15 +108,19 @@ impl PartialOrd for CatVal {
             (_, CatVal::Null | CatVal::Nan) => Some(Ordering::Less),
             (CatVal::Text(_), _) => Some(Ordering::Greater),
             (_, CatVal::Text(_)) => Some(Ordering::Less),
+            (CatVal::Bytes(_), _) => Some(Ordering::Greater),
+            (_, CatVal::Bytes(_)) => Some(Ordering::Less),
         }
     }
 }
 
 fn cat_to_py<'py>(py: Python<'py>, v: &CatVal) -> PyResult<Bound<'py, PyAny>> {
     match v {
+        CatVal::Bool(b) => Ok(PyBool::new(py, *b).to_owned().into_any()),
         CatVal::Int(i) => Ok(i.into_pyobject(py)?.into_any()),
         CatVal::Upper(i) => Ok(i.into_pyobject(py)?.into_any()),
         CatVal::Float(f) => Ok(f.into_pyobject(py)?.into_any()),
+        CatVal::Bytes(b) => Ok(PyBytes::new(py, b).into_any()),
         CatVal::Text(s) => Ok(s.into_pyobject(py)?.into_any()),
         CatVal::Null => Ok(py.None().into_bound(py)),
         CatVal::Nan => Ok(f64::NAN.into_pyobject(py)?.into_any()),
@@ -109,7 +140,10 @@ fn extract_cat(obj: &Bound<'_, PyAny>) -> PyResult<CatVal> {
         Ok(CatVal::Null)
     } else if obj.is_instance_of::<PyString>() {
         Ok(CatVal::Text(obj.extract::<String>()?))
-    } else if obj.is_instance_of::<PyInt>() && !obj.is_instance_of::<PyBool>() {
+    } else if obj.is_instance_of::<PyInt>() {
+        if obj.is_instance_of::<PyBool>() {
+            return obj.extract::<bool>().map(CatVal::Bool);
+        }
         obj.extract::<i64>()
             .map(CatVal::Int)
             .or_else(|_| obj.extract::<u64>().map(CatVal::Upper))
@@ -120,6 +154,8 @@ fn extract_cat(obj: &Bound<'_, PyAny>) -> PyResult<CatVal> {
         } else {
             CatVal::Float(f)
         })
+    } else if let Ok(bytes) = obj.cast::<PyBytes>() {
+        Ok(CatVal::Bytes(bytes.as_bytes().to_vec()))
     } else if let Ok(i) = obj.extract::<i64>() {
         Ok(CatVal::Int(i))
     } else if let Ok(i) = obj.extract::<u64>() {
@@ -135,12 +171,8 @@ fn extract_cat(obj: &Bound<'_, PyAny>) -> PyResult<CatVal> {
     }
 }
 
-fn extract_seq(items: &Bound<'_, PyAny>) -> PyResult<Vec<CatVal>> {
-    let list: Vec<Bound<'_, PyAny>> = items.extract()?;
-    if list.is_empty() {
-        return Err(invalid("expected non-empty labels"));
-    }
-    list.iter().map(extract_cat).collect()
+fn extract_seq(items: &Bound<'_, PyList>) -> PyResult<Vec<CatVal>> {
+    items.iter().map(|item| extract_cat(&item)).collect()
 }
 
 fn extract_rows(items: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<CatVal>>> {
@@ -195,17 +227,41 @@ fn opt_table_to_py<'py>(
     Ok(outer)
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct LabelEnc(LabelEncoder<CatVal>);
+
+impl LabelEnc {
+    fn encode<'py>(
+        &self,
+        py: Python<'py>,
+        vals: &[CatVal],
+    ) -> PyResult<Bound<'py, PyArray1<usize>>> {
+        let codes = py.detach(|| self.0.transform(vals)).map_err(invalid)?;
+        Ok(codes.into_pyarray(py))
+    }
+}
 
 #[pymethods]
 impl LabelEnc {
-    #[new]
-    fn new(py: Python<'_>, y: &Bound<'_, PyAny>) -> PyResult<Self> {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
+    #[staticmethod]
+    fn fit<'py>(
+        py: Python<'py>,
+        y: &Bound<'_, PyList>,
+        transform: bool,
+    ) -> PyResult<(Self, Option<Bound<'py, PyArray1<usize>>>)> {
         let vals = extract_seq(y)?;
-        py.detach(|| LabelEncoder::fit(&vals))
-            .map(Self)
-            .map_err(invalid)
+        let model = Self(py.detach(|| LabelEncoder::fit(&vals)).map_err(invalid)?);
+        let codes = transform.then(|| model.encode(py, &vals)).transpose()?;
+        Ok((model, codes))
     }
 
     fn classes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
@@ -215,11 +271,9 @@ impl LabelEnc {
     fn transform<'py>(
         &self,
         py: Python<'py>,
-        y: &Bound<'_, PyAny>,
+        y: &Bound<'_, PyList>,
     ) -> PyResult<Bound<'py, PyArray1<usize>>> {
-        let vals = extract_seq(y)?;
-        let codes = py.detach(|| self.0.transform(&vals)).map_err(invalid)?;
-        Ok(codes.into_pyarray(py))
+        self.encode(py, &extract_seq(y)?)
     }
 
     fn inverse<'py>(&self, py: Python<'py>, codes: Classes<'_>) -> PyResult<Bound<'py, PyList>> {
@@ -231,17 +285,56 @@ impl LabelEnc {
     }
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct LabelBin(LabelBinarizer<CatVal>);
+
+impl LabelBin {
+    fn encode<'py>(
+        &self,
+        py: Python<'py>,
+        vals: &[CatVal],
+        sparse: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if vals.is_empty() {
+            return Err(invalid("expected non-empty labels"));
+        }
+        if sparse {
+            let z = py
+                .detach(|| self.0.transform_sparse(vals))
+                .map_err(invalid)?;
+            return output(py, z, true);
+        }
+        let z = py.detach(|| self.0.transform(vals)).map_err(invalid)?;
+        Ok(z.into_pyarray(py).into_any())
+    }
+}
 
 #[pymethods]
 impl LabelBin {
-    #[new]
-    fn new(py: Python<'_>, y: &Bound<'_, PyAny>, neg_label: f64, pos_label: f64) -> PyResult<Self> {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
+    #[staticmethod]
+    fn fit<'py>(
+        py: Python<'py>,
+        y: &Bound<'_, PyList>,
+        neg_label: f64,
+        pos_label: f64,
+        sparse: Option<bool>,
+    ) -> PyResult<(Self, Option<Bound<'py, PyAny>>)> {
         let vals = extract_seq(y)?;
-        py.detach(|| LabelBinarizer::fit(&vals)?.with_labels(neg_label, pos_label))
-            .map(Self)
-            .map_err(invalid)
+        let model = Self(
+            py.detach(|| LabelBinarizer::fit(&vals)?.with_labels(neg_label, pos_label))
+                .map_err(invalid)?,
+        );
+        let z = sparse.map(|s| model.encode(py, &vals, s)).transpose()?;
+        Ok((model, z))
     }
 
     fn classes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
@@ -251,18 +344,10 @@ impl LabelBin {
     fn transform<'py>(
         &self,
         py: Python<'py>,
-        y: &Bound<'_, PyAny>,
+        y: &Bound<'_, PyList>,
         sparse: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let vals = extract_seq(y)?;
-        if sparse {
-            let z = py
-                .detach(|| self.0.transform_sparse(&vals))
-                .map_err(invalid)?;
-            return output(py, z, true);
-        }
-        let z = py.detach(|| self.0.transform(&vals)).map_err(invalid)?;
-        Ok(z.into_pyarray(py).into_any())
+        self.encode(py, &extract_seq(y)?, sparse)
     }
 
     fn inverse<'py>(
@@ -281,7 +366,8 @@ impl LabelBin {
     }
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct MultiLabelBin(MultiLabelBinarizer<CatVal>);
 
 impl MultiLabelBin {
@@ -300,6 +386,14 @@ impl MultiLabelBin {
 
 #[pymethods]
 impl MultiLabelBin {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     /// `None` learns only the vocabulary. Otherwise reuse the same owned
     /// labels for the indicator matrix without a second Python traversal.
     #[staticmethod]
@@ -342,24 +436,90 @@ impl MultiLabelBin {
     }
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum OrdinalModel {
-    Numeric(OrdinalEncoder<f64>),
-    Mixed(OrdinalEncoder<CatVal>),
+    Numeric(#[serde(with = "ordinal")] OrdinalEncoder<f64>),
+    Mixed(#[serde(with = "ordinal")] OrdinalEncoder<CatVal>),
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct OrdinalEnc(OrdinalModel);
 
-fn ordinal_fit<T: PartialOrd + Clone>(
-    table: &Array2<T>,
-    detect: fn(&T) -> bool,
-    missing: f64,
-    unknown: Option<f64>,
-) -> sklearn_rust::Result<OrdinalEncoder<T>> {
-    let model = OrdinalEncoder::fit_with_missing(table, detect, missing)?;
-    match unknown {
-        Some(v) => model.with_unknown_value(v),
-        None => Ok(model),
+// The enum tag selects the same missing predicate for learning and
+// restoration. Only the vocabulary and two codes belong in the record.
+mod ordinal {
+    use super::{Array2, CatVal, OrdinalEncoder};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) trait Key: PartialOrd + Clone {
+        fn missing(&self) -> bool;
+        fn valid(&self) -> bool {
+            true
+        }
+    }
+
+    impl Key for f64 {
+        fn missing(&self) -> bool {
+            self.is_nan()
+        }
+        fn valid(&self) -> bool {
+            !self.is_infinite()
+        }
+    }
+
+    impl Key for CatVal {
+        fn missing(&self) -> bool {
+            matches!(self, CatVal::Nan)
+        }
+    }
+
+    fn configure<T: Key>(
+        model: OrdinalEncoder<T>,
+        unknown: Option<f64>,
+    ) -> sklearn_rust::Result<OrdinalEncoder<T>> {
+        match unknown {
+            Some(v) => model.with_unknown_value(v),
+            None => Ok(model),
+        }
+    }
+
+    pub(super) fn fit<T: Key>(
+        table: &Array2<T>,
+        missing: f64,
+        unknown: Option<f64>,
+    ) -> sklearn_rust::Result<OrdinalEncoder<T>> {
+        configure(
+            OrdinalEncoder::fit_with_missing(table, T::missing, missing)?,
+            unknown,
+        )
+    }
+
+    pub(super) fn serialize<T: Key + Serialize, S: Serializer>(
+        model: &OrdinalEncoder<T>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        let (unknown, missing) = model.codes();
+        let missing = missing.ok_or_else(|| serde::ser::Error::custom("missing ordinal policy"))?;
+        (model.categories().collect::<Vec<_>>(), unknown, missing).serialize(s)
+    }
+
+    pub(super) fn deserialize<'de, T: Key + Deserialize<'de>, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<OrdinalEncoder<T>, D::Error> {
+        use serde::de::Error;
+        let (columns, unknown, missing): (Vec<Vec<T>>, Option<f64>, f64) =
+            Deserialize::deserialize(d)?;
+        if columns.iter().flatten().any(|v| !v.valid())
+            || !(missing.is_nan() || missing.fract() == 0.)
+        {
+            return Err(D::Error::custom(
+                "invalid ordinal categories or missing code",
+            ));
+        }
+        let model = OrdinalEncoder::from_categories_with_missing(columns, T::missing, missing)
+            .map_err(D::Error::custom)?;
+        configure(model, unknown).map_err(D::Error::custom)
     }
 }
 
@@ -376,6 +536,7 @@ fn numbers(x: X<'_>) -> PyResult<Matrix> {
 // fitted domain, so these values go through the regular unknown policy.
 fn numeric_key(value: CatVal) -> f64 {
     match value {
+        CatVal::Bool(b) => f64::from(b),
         CatVal::Float(f) => f,
         CatVal::Nan => f64::NAN,
         CatVal::Int(i) if cmp_int_float(i.into(), i as f64) == Some(Ordering::Equal) => i as f64,
@@ -386,6 +547,14 @@ fn numeric_key(value: CatVal) -> f64 {
 
 #[pymethods]
 impl OrdinalEnc {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,
@@ -395,31 +564,20 @@ impl OrdinalEnc {
     ) -> PyResult<Self> {
         let model = if let Ok(array) = x.extract::<X<'_>>() {
             let table = numbers(array)?;
-            py.detach(|| ordinal_fit(&table, |v| v.is_nan(), encoded_missing_value, unknown_value))
+            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value))
                 .map(OrdinalModel::Numeric)
         } else {
             let table = extract_table(x)?;
-            py.detach(|| {
-                ordinal_fit(
-                    &table,
-                    |v| matches!(v, CatVal::Nan),
-                    encoded_missing_value,
-                    unknown_value,
-                )
-            })
-            .map(OrdinalModel::Mixed)
+            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value))
+                .map(OrdinalModel::Mixed)
         };
         model.map(Self).map_err(invalid)
     }
 
     fn has_missing(&self) -> bool {
         match &self.0 {
-            OrdinalModel::Numeric(m) => m
-                .categories()
-                .any(|col| col.last().is_some_and(|v| v.is_nan())),
-            OrdinalModel::Mixed(m) => m
-                .categories()
-                .any(|col| matches!(col.last(), Some(CatVal::Nan))),
+            OrdinalModel::Numeric(m) => m.has_missing(),
+            OrdinalModel::Mixed(m) => m.has_missing(),
         }
     }
 
@@ -481,11 +639,24 @@ impl OrdinalEnc {
     }
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct OneHotEnc(OneHotEncoder<CatVal>);
 
 #[pymethods]
 impl OneHotEnc {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
+    fn drop_indices(&self) -> Option<Vec<Option<usize>>> {
+        self.0.drop_indices()
+    }
+
     #[new]
     fn new(
         py: Python<'_>,

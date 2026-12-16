@@ -1,4 +1,6 @@
 """Independent reference cases for text features and sparse matrices."""
+import pickle
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -6,6 +8,7 @@ from scipy import sparse
 from sklearn import naive_bayes
 from sklearn.base import clone
 from sklearn.datasets import load_digits
+from sklearn.exceptions import NotFittedError
 from sklearn.feature_extraction import DictVectorizer, text
 
 import sklearn_rust as rust
@@ -97,6 +100,76 @@ def test_vocabulary_and_held_out_documents(name, compressed):
         model.transform("one document")
 
 
+@pytest.mark.parametrize("docs, terms, pinned", [
+    (["किताब है", "किताब red", "blue"], ["blue", "red", "किताब", "है"], ["blue", "red"]),
+    (["हिन्दी english"], ["english", "दी", "हिन"], ["english"]),
+    (["A RED_blue x _ ab"], ["ab", "red_blue"], ["ab", "red_blue"]),
+])
+def test_word_boundaries_against_sklearn_pin(docs, terms, pinned):
+    assert_array_equal(rust.CountVectorizer().fit(docs).get_feature_names_out(), terms)
+    assert_array_equal(text.CountVectorizer().fit(docs).get_feature_names_out(), pinned)
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_indic_held_out_counts_and_tfidf(compressed):
+    docs = ["किताब है", "किताब red", "blue"]
+    held_out = ["किताब किताब है BLUE", "red किताब", "unseen"]
+    terms = ["blue", "red", "किताब", "है"]
+    counts = np.array([[1, 0, 2, 1], [0, 1, 1, 0], [0, 0, 0, 0]])
+    counter = rust.CountVectorizer(sparse_output=compressed).fit(docs)
+    tfidf = rust.TfidfVectorizer(sparse_output=compressed).fit(docs)
+    assert_array_equal(counter.get_feature_names_out(), terms)
+    assert_array_equal(tfidf.get_feature_names_out(), terms)
+    actual = counter.transform(held_out)
+    weighted = tfidf.transform(held_out)
+    if compressed:
+        assert sparse.isspmatrix_csr(actual) and sparse.isspmatrix_csr(weighted)
+        actual, weighted = actual.toarray(), weighted.toarray()
+    else:
+        assert isinstance(actual, np.ndarray) and isinstance(weighted, np.ndarray)
+    assert_array_equal(actual, counts)
+
+    # Three documents; only किताब occurs in two. Leave the unseen row at zero.
+    idf = 1 + np.log(4 / np.array([2, 2, 3, 2]))
+    expected = counts * idf
+    expected[:2] /= np.linalg.norm(expected[:2], axis=1, keepdims=True)
+    # Allow float64 rounding in log and L2 scaling, but require exact zeros.
+    assert_allclose(tfidf.idf_, idf, rtol=1e-14, atol=0)
+    assert_allclose(weighted, expected, rtol=1e-14, atol=0)
+
+
+def test_hashing_uses_the_same_indic_word_boundaries():
+    docs = ["किताब है", "हिन्दी english"]
+    records = [{"किताब": 1, "है": 1}, {"हिन": 1, "दी": 1, "english": 1}]
+    expected = rust.FeatureHasher(n_features=256, sparse_output=False).transform(records)
+    expected /= np.linalg.norm(expected, axis=1, keepdims=True)
+    actual = rust.HashingVectorizer(n_features=256).transform(docs)
+    assert_allclose(actual.toarray(), expected, rtol=1e-14, atol=0)
+
+
+@pytest.mark.parametrize("sparse_output", [False, True])
+def test_tfidf_names_keep_vocabulary_order_across_queries_and_refits(sparse_output):
+    docs = ["red green red", "blue green", "blue"]
+    counts = rust.CountVectorizer(sparse_output=sparse_output).fit(docs)
+    names = counts.get_feature_names_out()
+    model = rust.TfidfTransformer(sparse_output=sparse_output)
+    with pytest.raises(NotFittedError):
+        model.get_feature_names_out()
+    model.fit(counts.transform(docs))
+    ref = text.TfidfTransformer().fit(text.CountVectorizer().fit_transform(docs))
+    query = counts.transform(["green new", "unknown"])
+    for supplied in (None, names):
+        result = model.get_feature_names_out(supplied)
+        assert_array_equal(result, ref.get_feature_names_out(supplied), strict=True)
+        assert result.shape == (model.transform(query).shape[1],)
+    with pytest.raises(ValueError):
+        model.get_feature_names_out(names[:-1])
+    with pytest.raises(ValueError):
+        model.fit([[-1.]])
+    assert_array_equal(model.get_feature_names_out(names), ["blue", "green", "red"])
+    assert_array_equal(model.fit([[2.]]).get_feature_names_out(), ["x0"])
+
+
 def test_transformer_canonicalizes_sparse_counts_without_mutating_input():
     # Unsorted columns and duplicate entries in one document.
     counts = sparse.csr_matrix(([2., 1., 4., 1.], [2, 0, 2, 1], [0, 3, 3, 4]), shape=(3, 4))
@@ -111,6 +184,78 @@ def test_transformer_canonicalizes_sparse_counts_without_mutating_input():
         assert_allclose(z.toarray(), ref.transform(counts.toarray()).toarray())
     with pytest.raises(ValueError):
         model.transform([[1, -1, 0, 0]])
+
+
+@pytest.mark.parametrize("norm", [None, "l1", "l2"])
+@pytest.mark.parametrize("use_idf", [False, True])
+@pytest.mark.parametrize("smooth_idf", [False, True])
+@pytest.mark.parametrize("sublinear_tf", [False, True])
+def test_term_weighting_matches_reference_for_documents_and_sparse_counts(
+        norm, use_idf, smooth_idf, sublinear_tf):
+    docs = ["red red blue", "red green", "red", "green green green", ""]
+    query = ["green green blue red", "", "unknown", "red red red red"]
+    options = dict(norm=norm, use_idf=use_idf, smooth_idf=smooth_idf, sublinear_tf=sublinear_tf)
+    expected = text.TfidfVectorizer(**options).fit(docs)
+    counts = text.CountVectorizer().fit(docs)
+    train, test = counts.transform(docs).tocsc(), counts.transform(query)
+    for model, fit, held_out in [
+        (rust.TfidfVectorizer(**options), iter(docs), query),
+        (rust.TfidfTransformer(**options), train, test),
+    ]:
+        model = clone(model).fit(fit)
+        assert hasattr(model, "idf_") == use_idf
+        if use_idf:
+            assert_allclose(model.idf_, expected.idf_)
+        assert_allclose(model.transform(held_out), expected.transform(query).toarray(), rtol=1e-14)
+        # Constructor changes apply to the next fit. Output storage can
+        # change immediately without changing the fitted term weights.
+        model.set_params(sparse_output=True, norm=None, sublinear_tf=not sublinear_tf,
+                         use_idf=not use_idf, smooth_idf=not smooth_idf)
+        saved = pickle.loads(pickle.dumps(model))
+        result = saved.transform(held_out)
+        assert sparse.isspmatrix_csr(result) and result.has_canonical_format
+        assert_allclose(result.toarray(), expected.transform(query).toarray(), rtol=1e-14)
+
+
+def test_unsmoothed_unseen_column_and_refit_without_idf():
+    counts = np.array([[2., 0., 0.], [1., 2., 0.]])
+    query = [[1., 0., 1.]]
+    for norm in [None, "l2"]:
+        model = rust.TfidfTransformer(norm=norm, smooth_idf=False)
+        with np.errstate(divide="ignore"):
+            ref = text.TfidfTransformer(norm=norm, smooth_idf=False).fit(counts)
+        model = pickle.loads(pickle.dumps(model.fit(counts)))
+        assert_array_equal(model.idf_, ref.idf_)
+        assert_allclose(model.transform(counts), ref.transform(counts).toarray())
+        if norm is None:
+            assert_array_equal(model.transform(query), ref.transform(query).toarray())
+            output = model.set_params(sparse_output=True).transform(sparse.csr_matrix(query))
+            assert_array_equal(output.toarray(), ref.transform(query).toarray())
+        else:
+            with pytest.raises(ValueError, match="infin"):
+                model.transform(query)
+        model.set_params(use_idf=False, sparse_output=False).fit(counts)
+        assert not hasattr(model, "idf_")
+        assert_allclose(model.transform(query),
+                        text.TfidfTransformer(norm=norm, use_idf=False).fit(counts).transform(query).toarray())
+
+
+def test_tfidf_failed_refit_keeps_weights_and_disabled_idf_uses_only_stored_columns():
+    model = rust.TfidfVectorizer(norm="l1").fit(["red green", "red blue"])
+    before = model.transform(["blue red"])
+    for bad in [dict(norm="max"), dict(norm="l2", use_idf="false")]:
+        with pytest.raises(ValueError):
+            model.set_params(**bad).fit(["other words"])
+        assert_array_equal(model.transform(["blue red"]), before)
+    width = 100_000_000
+    x = sparse.csr_matrix(([2., 1.], [width - 2, width - 1], [0, 2]), shape=(1, width))
+    model = rust.TfidfTransformer(norm="l1", use_idf=False, sparse_output=True).fit(x)
+    payload = pickle.dumps(model)
+    assert len(payload) < 1024
+    model = pickle.loads(payload)
+    assert_allclose(model.transform(x).data, [2 / 3, 1 / 3])
+    with pytest.raises(ValueError):
+        model.transform([[1., 2.]])
 
 
 def test_sparse_text_stays_proportional_to_stored_terms():

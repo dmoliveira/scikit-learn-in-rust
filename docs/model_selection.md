@@ -24,8 +24,27 @@ The fitted `sparse_output_` decision applies to later queries, even if
 every ID is unknown. `FeatureUnion` returns CSR whenever any branch is
 sparse. [Try the weighted, mixed and wide examples](../tests/test_full_coverage.py).
 
+**What happens to unselected columns?** Python `ColumnTransformer` drops
+them by default. Set `remainder="passthrough"` to append their original
+values or `remainder=StandardScaler()` to append scaled values. If the
+explicit branches select column 3 and drop column 1, the scaler learns
+columns 0 and 2, in that order. The fitted branch lives in `transformers_`;
+changing `remainder` takes effect on the next successful fit.
+[Check sparse and supervised remainders](../tests/test_column_transformer.py).
+
+**What does freezing a scaler preserve?** A scaler trained on `0, …, 5`
+subtracts **2.5**. Feed a pipeline `100, …, 105`. An ordinary scaler
+learns **102.5**, but a Python `FrozenEstimator` must keep subtracting
+**2.5**. Call `transform` on the frozen step. The pipeline can still use
+`fit_transform`: it calls the frozen step's no-op `fit` and then
+`transform`. A supervised encoder with its own `fit_transform` still
+returns cross-fitted training values. See the [four composition tests](../tests/test_frozen_composition.py).
+
+Only freeze a mapping learned independently of your validation rows.
+Otherwise its stored statistics can leak information into every fold.
+
 `sklearn_rust::model_selection` provides seeded stratified and grouped folds,
-expanding time splits, and `GridSearchCV`. See `examples/grid_search.rs`.
+expanding and fixed-width time splits, and `GridSearchCV`. See `examples/grid_search.rs`.
 Candidates are ordered configuration values; fit, predict and scoring closures
 can call any native estimator, including `Pipeline::fit` and the returned
 pipeline's `predict`. Fit must construct a fresh estimator on every call and
@@ -67,7 +86,8 @@ test sets is at most the size of the largest group. [Rust tests](../tests/grid_s
 reconstruct both sides from group membership and check a late load tie.
 
 Time splits require finite strictly increasing
-timestamps, use expanding training windows and optionally exclude a gap of rows.
+timestamps and can exclude a gap of rows. `time_series_split` expands the
+training window; `walk_forward` keeps its width fixed.
 Equal timestamps are rejected, rather than potentially leaking simultaneous
 observations. Split generators need not match other libraries' group allocation.
 Custom `Split` values are checked for nonempty, disjoint, unique, in-range rows,
@@ -86,6 +106,96 @@ original full dataset. For custom data types implement `SelectRows` with owned
 row selection; its implementation is responsible for validating its own shape.
 With feature `full`, the upstream backend remains at `model_selection::backend`.
 
+## How many indices does a fold need?
+
+Split 11 rows three ways, without shuffling. The first two tests get
+four rows each; the last gets three. Which row is at **training offset
+4** in the middle fold? Count from zero.
+
+```rust
+use sklearn_rust::model_selection::k_fold;
+
+let plan = k_fold(11, 3).unwrap();
+let middle = plan.clone().nth(1).unwrap();
+assert_eq!(middle.test, [4, 5, 6, 7]);
+assert_eq!(middle.train, [0, 1, 2, 3, 8, 9, 10]);
+assert_eq!(middle.train[4], 8);
+assert_eq!(plan.len(), 3); // only the clone advanced
+```
+
+The first four training offsets are unchanged. After that, add the
+width of the test block. [Lean checks the offset and length](../proofs/Baselines.lean)
+for any block `[start, stop)`. Together the two arrays hold 11 indices.
+Collecting all three pairs holds 33. `k_fold` remembers only sizes and
+the remaining fold numbers; even `nth` skips straight to the requested
+pair. Collect into a `Vec<Split>` when an API needs a borrowed `&[Split]`.
+
+Python regression searches with `cv=3` can replay this plan for each
+candidate. That saves space between folds but costs another traversal.
+A caller can also keep a pair alive while requesting the next one.
+Stratified classification has a different placement rule. An external
+splitter might reuse its buffers or [leave out tomorrow's rows](#when-a-fold-leaves-rows-out),
+so the search snapshots both sides before advancing it.
+
+Try changing the fold count in the [Ridge experiment](../BENCHMARKS.md#what-does-an-integer-cv-search-keep-in-memory).
+Which grows with the number of folds: bytes held by the plan, bytes
+generated in one traversal, or both?
+
+## Which row won the search?
+
+Python's `GridSearchCV` sorts parameter **names** within each dictionary
+but keeps the supplied order of the **values**. For example, write
+`fit_intercept` first and `alpha` second. With `[True, False]` and
+`[0.1, 1]`, respectively, the grid still visits the following rows.
+Give one point to a model that uses an intercept at `alpha=1` or omits
+it at `alpha=0.1`. This artificial score makes the tie easy to see.
+
+| Row | `alpha` | `fit_intercept` | Mean score | Rank |
+|---:|---:|---|---:|---:|
+| 0 | 0.1 | True | 0 | 3 |
+| 1 | 0.1 | False | 1 | 1 |
+| 2 | 1 | True | 1 | 1 |
+| 3 | 1 | False | 0 | 3 |
+
+Row **1** wins, because it's the first row with rank 1. Enumerating
+the keys in insertion order would swap rows 1 and 2 and refit a
+different model. `RandomizedSearchCV` instead reports rows in draw
+order. For either search, check `cv_results_["params"][best_index_]`
+against `best_params_`.
+
+Read across `split0_test_score` through `split{n_splits_ - 1}_test_score`
+at that index. Every fold gets one vote in `mean_test_score` and the
+population deviation `std_test_score`. A missing setting in one grid
+is masked in its `param_*` column. NaN scores tie for last. If **all**
+means are NaN, row zero wins by order with a warning; there's no
+numerical evidence that it's better.
+
+Fold fit times include selecting training and test rows. Score times
+cover the estimator's `score` call. Both are reported in seconds, as
+means and population deviations. `refit_time_` covers the final full-data
+fit. With `refit=False` the table is available without a prediction
+model or refit time. [Compare the two searches with scikit-learn](../tests/test_search_results.py).
+
+With `refit=True`, the search exposes the winner's `n_features_in_` and,
+for a classifier, `classes_`. You can pass the search to a threshold tuner:
+it uses the winner's probabilities or decision margins in each outer fold.
+
+Both searches accept sparse features when the estimator does. A custom
+splitter sees your original sparse format. The search then uses CSR to
+select training and validation rows and to refit the winner. For a model
+such as `KMeans`, call `search.fit(X)` and `search.score(X)` without a
+target. The [sparse and grouped examples](../tests/test_native_cv.py)
+check the individual fold scores against a dense reference.
+
+For a precomputed kernel, pass the square training matrix to `fit`.
+For `KernelRidge(kernel="precomputed")` or a pipeline starting with
+`KernelCenterer`, each fold trains on
+`K[train][:, train]` and scores on `K[test][:, train]`. Both blocks
+use the same training columns in the same order. After refitting,
+predict with a rectangular matrix that compares each new row to all
+training rows. [The nested search example](../tests/test_native_cv.py)
+checks that the outer and inner folds both respect those columns.
+
 ## What does a draw buy?
 
 With three penalties `[0.1, 1, 10]` and two intercept choices, a finite
@@ -95,13 +205,13 @@ values still occupy distinct positions. For example, `[1, 1, 10]` gives
 `1` two chances on the first draw.
 
 Rust's `sample_parameter_indices` and both `RandomizedSearchCV` paths use
-the same seeded sampler for finite grids. Pass an integer seed to compare
-draws with scikit-learn. Python sorts parameter names and decodes only
-the selected positions: with `alpha` first and `fit_intercept` last,
+the same native sampler for finite grids with an integer seed. Python
+sorts parameter names and decodes only the selected positions: with
+`alpha` first and `fit_intercept` last,
 position 3 selects the second penalty and second intercept choice.
-For a list of dictionaries each contributes a contiguous block. Even
-`{}` contributes one position. If any Python parameter supplies `rvs`,
-the search draws with replacement and spends the full budget.
+Each dictionary contributes a contiguous block. Even `{}` contributes
+one position, using the estimator defaults. An empty list of dictionaries
+or values is rejected.
 
 **Which `1` won?** Suppose the penalties are `[1, 1, 10]` and the
 draws are positions `[2, 1]`. If the second draw wins, Rust reports
@@ -124,6 +234,19 @@ enough distinct draws to finish. [Rust checks](../src/model_selection/randomized
 the original candidate reference on refit. [Python checks](../tests/test_cv_splits.py)
 compare decoded positions with explicit products and exercise a virtual grid.
 
+**What happens to the next random draw?** Give Python a shared
+`RandomState` and search all six positions. They come back in grid
+order, so even one seed draw would advance the stream too far. With a
+budget of two, the sampler shuffles six positions and takes the first
+two. Refit the search with the same `RandomState` and the shuffle
+continues from there. An integer seed restarts it instead.
+
+If any parameter supplies `rvs`, the search samples with replacement
+and spends its full budget. Each draw chooses a dictionary and visits
+its keys in sorted order. A distribution can use several random numbers,
+so it receives the same stream as the next parameter. The [comparison](../tests/test_search_stream.py)
+checks both candidate order and the next Gaussian and integer draws.
+
 ## Which Python search result gets refitted?
 
 `GridSearchCV` and `RandomizedSearchCV` use the first **rank-one row**
@@ -141,13 +264,6 @@ the three attributes are still available. With `refit=True` the selected
 parameters train a fresh model on all rows. A failed refit leaves the
 previous fitted result in place.
 
-An exhaustive search visits dictionaries in list order and sorts the
-names inside each dictionary, just like a full-budget finite draw. For
-`{"b": [0, 1], "a": [0, 1]}`, the order of `(a, b)` is `(0, 0)`,
-`(0, 1)`, `(1, 0)`, `(1, 1)`. If the two middle rows tie for first,
-`(0, 1)` wins. An empty dictionary contributes one candidate with the
-estimator defaults. An empty list of dictionaries or values is rejected.
-
 **NaN always ranks last.** If every mean is NaN, all ranks are one,
 the first row wins and `best_score_` is NaN. Even negative infinity
 outranks a missing mean. The [Python code](../python/sklearn_rust/model_selection.py)
@@ -159,6 +275,47 @@ The [rank proofs](../proofs/SearchRanks.lean) assume the ordering of the
 computed means and a stable sort. They connect the running group starts
 to the reported ranks and the refit row. [Python tests](../tests/test_cv_splits.py)
 count better scores directly and check which parameters received all rows.
+
+## When does a shorter history help?
+
+Suppose the shift schedule is known ahead of time, but demand arrives
+one day late. On day 15 the busier shift switches. How quickly can we
+learn the new pattern? [Run the example](../examples/walk_forward.rs):
+
+```sh
+cargo run --locked --example walk_forward
+```
+
+Every two days, fit a fresh scaler and Ridge (`alpha = 1`) on the last
+six reported days or on **all** days reported so far. Predict the same
+two unseen days. Persistence repeats the last reported demand for both.
+The first test is days 7–8: train on days 0–5 and skip day 6.
+
+| Test days (inclusive) | Six-day Ridge MSE | Expanding Ridge MSE | Persistence MSE |
+|---|---:|---:|---:|
+| 7–14 | 0.1837 | **0.1056** | 18.0000 |
+| 15–22 | **16.7296** | 26.8699 | 18.0000 |
+| 23–30 | **0.1837** | 13.1431 | 18.0000 |
+
+Longer history wins before the change. On days 15–16 **both** models
+lose to persistence (31.0408 and 33.6400 versus 18). By day 23 the
+six-day model has forgotten every old shift. The expanding model still
+fits a compromise. This example uses a deliberate reversal in synthetic
+data; window size is a choice to test on earlier forecasts.
+
+`walk_forward(&times, 3, 1, 2, 2)?` starts at row zero. On ten rows the
+half-open ranges are `0..3 → 4..6`, `2..5 → 6..8` and `4..7 → 8..10`.
+The arguments after `times` are training width, gap, test width and
+stride, all in rows. The iterator keeps constant space. Use
+`.map(Split::from).collect::<Vec<_>>()` only when you need index lists.
+
+Only [complete windows](../proofs/Baselines.lean) count. A short tail
+is dropped. Stride one here predicts some days twice, from different
+origins: average the window MSEs to weight each **forecast** equally.
+Stride three leaves a day between tests. The [pinned comparison](../benchmarks/tests/selection_reference.rs)
+uses scikit-learn's `TimeSeriesSplit` with a training cap only when
+the first window fits exactly and successive tests touch. Its last
+test ends at the final row; a start-aligned iterator can finish earlier.
 
 ## When a fold leaves rows out
 
@@ -252,6 +409,31 @@ still supplies a weight. If a required scatter overflows, fitting reports
 `target moments overflow`. The [tests](../tests/target_encoding.rs) exercise
 both limits alongside independent refits.
 
+## Can a redundant probability change a prediction?
+
+Suppose one binary classifier reports `[0.25, 0.75]`. Call the second
+probability `p`. With a free intercept, both rows below give the same
+score for **every** `p`, including `1.5` at `p = 0.75`.
+
+| Inputs to the final model | Intercept | Coefficients | Score | Sum of squared coefficients |
+|---|---:|---|---|---:|
+| `p` | 0 | `2` | `2p` | 4 |
+| `1−p, p` | 1 | `−1, 1` | `1 − (1−p) + p` | 2 |
+
+The second representation costs half as much under an L2 penalty.
+For coefficients `a, b`, the slope is `b−a`. The identity
+`2(a²+b²) = (b−a)² + (a+b)²` shows why `a = −b` gives the lowest
+cost at a fixed slope. The [Lean proof](../proofs/Baselines.lean)
+`binary_stack_penalty` checks the score and the penalty together.
+
+Python `StackingClassifier` takes just the second probability in both
+the held-out training rows and future queries. The [12-row example](../tests/test_cv_splits.py)
+compares those columns against independently fitted folds. With two columns,
+logistic regression at `C=1` predicts like the single-column fit at `C=2`.
+Multiclass members keep all their probabilities, in the stack's
+[class order](bounded-folds.md#which-class-owns-a-probability-column).
+See [how each member gets its training rows](bounded-folds.md#python-job-limits).
+
 ## Can reversing a threshold list change the winner?
 
 Suppose the validation probabilities are 0.2 and 0.8, and only the
@@ -271,6 +453,18 @@ scikit-learn 1.10.0, whose interpolation assumes ascending cutoffs even
 for an explicit list. With an integer count, different folds can have
 different probability ranges, so interpolation onto a common grid is
 still needed. [Try the six permutations and the holdout checks](../tests/test_cv_splits.py).
+
+By default the tuner uses `predict_proba` when available and falls back
+to `decision_function` for classifiers such as `RidgeClassifier`. Set
+`response_method="decision_function"` to tune a margin explicitly.
+The fitted cutoff stays on the scale used during validation. With
+`store_cv_results=True`, compare `cv_results_["scores"]` against
+`cv_results_["thresholds"]` to see which other cutoffs scored well.
+
+Already trained a classifier? Pass it to `TunedThresholdClassifierCV`
+with `cv="prefit", refit=False` and call `fit` on a separate validation
+set. All those rows score the cutoffs. The tuner uses the fitted model
+directly, including when only one of its two labels appears in the holdout.
 
 ## Which rows teach the probability curve?
 
@@ -328,6 +522,22 @@ label still determines the vote. The [shared reducer](../src/multiclass/votes.rs
 consumes one pair at a time. [Compare all three decisions](../tests/test_multiclass.py)
 or run `cargo xtask reference multi_reference`.
 
+## Why keep the size of a margin?
+
+Suppose two class codes are `(+1, −1)` and `(−1, +1)`. For scores
+`(0.1, 2)` their squared distances are `9.81` and `2.21`. Replacing
+both scores with `+1` would turn that clear second-class win into a tie.
+[Lean checks the comparison](../proofs/Baselines.lean) for any two
+ordered rational scores.
+
+`OutputCodeClassifier` learns one binary response per bit. A margin
+model uses signed words, while a probability-only model uses `0` and `1`.
+With three classes and `code_size=1.5` the book has four bits, rounding
+down. Duplicate words remain valid; exact ties select the first class.
+The [Rust decoder](../src/multiclass.rs) compares one code word at a
+time, avoiding a queries × classes × bits array. [Check the seeded
+words, individual responses and final labels](../tests/test_multiclass.py).
+
 ## One pipeline per label column
 
 A parcel can have both a route and a bin. The route numbers and bin numbers
@@ -365,3 +575,91 @@ Ridge classifier per output, 32,768 training rows and 4,097 queries.
 The [test](../benchmarks/tests/multi_reference.rs) compares training
 masks, sorted label sets of sizes two, three and four, and all 12,291
 held-out labels with scikit-learn.
+
+## Which neighbor gets closer after scaling?
+
+Train on `(0, 0)`, `(2, 200)`, `(4, 0)` and `(6, 200)`. Which row is
+closest to **`(0, 110)`**? The first feature hardly moves compared with
+the second. Give each feature one vote in units of its training standard
+deviation: the two population variances are 5 and 10,000.
+
+| Training row | Raw squared distance | Standardized squared distance |
+|---|---:|---:|
+| `(0, 0)` | 12,100 | **1.21** |
+| `(2, 200)` | **8,104** | 4/5 + 0.81 = 1.61 |
+
+The other two rows are farther away in the first feature. The answer
+changes for every integer second reading from 101 through 119. At 120
+the scaled distances tie. See `scaled_neighbor_flip` in the
+[Lean proof](../proofs/Neighbors.lean) for the strict inequalities.
+
+```rust
+use sklearn_rust::{
+    array, multioutput::MultiOutputRegressor, neighbors::KNeighborsRegressor,
+    pipeline::{Pipeline, Standardize},
+};
+
+let x = array![[0., 0.], [2., 200.], [4., 0.], [6., 200.]];
+let y = array![[1., 100.], [2., 101.], [4., 107.], [8., 103.]];
+let q = array![[0., 110.]];
+let one = KNeighborsRegressor::new().with_n_neighbors(1);
+let raw = MultiOutputRegressor::new(one).fit(&x, &y)?;
+let scaled = MultiOutputRegressor::new(Pipeline::new(Standardize, one)).fit(&x, &y)?;
+assert_eq!(raw.predict(&q)?, array![[2., 101.]]);
+assert_eq!(scaled.predict(&q)?, array![[1., 100.]]);
+```
+
+Here each output owns a fitted pipeline. To **share the feature scaler**
+and transform the input just once, reverse the nesting:
+`Pipeline::new(Standardize, MultiOutputRegressor::new(one))`.
+To scale each **target** separately, wrap `one` in
+`TransformedTargetRegressor::new(StandardTargetScaler, one)`. Its inverse
+returns predictions in each output's original units.
+
+Dense pipelines can also end in linear regression, Ridge, a decision
+tree, an extra tree or either forest. Use
+[`RegressorStep::new`](../src/pipeline/regression.rs) for a fit closure.
+The [Rust tests](../tests/regressor_pipeline.rs) include a serial model
+and a vote averaging tree and neighbor predictions. Run
+`cargo xtask reference multi_reference` to compare the nested pipelines
+with scikit-learn on 16,384 training rows and 1,025 new rows. The
+[comparison](../benchmarks/tests/multi_reference.rs) checks the five
+neighbor IDs in order for both targets, then compares the predictions.
+
+## When is a label not enough?
+
+One-vs-rest compares the strength of several binary predictions. A hard
+vote needs only labels. A soft vote averages class probabilities. Use
+[`WithResponses`](../src/pipeline/classification.rs) to let all three
+ask the **same dense pipeline** for the responses its classifier supports:
+
+```rust
+use sklearn_rust::{
+    array, ensemble::{VotingClassifier, classifier_trainer, probability_trainer},
+    linear_model::LogisticRegression, multiclass::OneVsRestClassifier,
+    pipeline::{Pipeline, Standardize, WithResponses},
+};
+
+let x = array![[8.], [12.]];
+let y = array![7, 42];
+let q = array![[9.], [11.]];
+let scaled = || WithResponses(Pipeline::new(Standardize, LogisticRegression::new()));
+let ovr = OneVsRestClassifier::new(scaled()).fit(&x, &y)?;
+let hard = VotingClassifier::new(vec![classifier_trainer(scaled())]).fit(&x, &y)?;
+let soft = VotingClassifier::soft(vec![probability_trainer(scaled())]).fit(&x, &y)?;
+assert_eq!(ovr.predict(&q)?, array![7, 42]);
+assert_eq!(hard.predict(&q)?, soft.predict(&q)?);
+```
+
+Each fit learns mean 10 and scale 2 from the training data. The queries
+become −0.5 and +0.5. Try replacing logistic regression with
+`RidgeClassifier::default()`: its margins are −⅓ and +⅓. The hard vote
+and one-vs-rest still work, but the soft vote returns an error at prediction.
+A signed margin doesn't tell us the probability of class 42.
+
+The [trainer adapters](../src/ensemble/adapters.rs) also accept fit
+closures. `regressor_trainer(Ridge::new(2.))` fits a new single-target
+model for each call from voting or stacking. Only the boxed predictors
+require `Send + Sync`; the configurations may keep serial state. See the
+[classification](../tests/classifier_pipeline.rs) and
+[regression](../tests/compose.rs) comparisons with explicit fits.

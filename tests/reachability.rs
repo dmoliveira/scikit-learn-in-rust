@@ -157,6 +157,67 @@ fn hdbscan_coarsens_leaf_groups_and_counts_implicit_zeros() -> Result<()> {
 }
 
 #[test]
+fn hdbscan_tied_frontiers_match_the_complete_distance_table() -> Result<()> {
+    // Mixed-width final blocks, repeated rows, multiple equidistant parents
+    // and whole plateaus at the core radius. Preserve child order as well
+    // as the distances: reordering ties can change branch membership.
+    for (n, width) in [(65, 1), (127, 2), (193, 5), (259, 10), (96, 12)] {
+        let x = Matrix::from_shape_fn((n, width), |(i, j)| {
+            let row = (i * 43 % n) / 2;
+            ((row * (7 + j * 3) + j) % (13 + j)) as f64
+        });
+        let table = Matrix::from_shape_fn((n, n), |(i, j)| {
+            (0..width)
+                .map(|k| (x[[i, k]] - x[[j, k]]).powi(2))
+                .sum::<f64>()
+                .sqrt()
+        });
+        let columns = x.t().as_standard_layout().into_owned().reversed_axes();
+        for k in [1, 5, n] {
+            let config = HDBSCAN {
+                min_samples: Some(k),
+                ..HDBSCAN::new(4)
+            };
+            let expected = HDBSCAN {
+                metric: DistanceMetric::Precomputed,
+                ..config
+            }
+            .fit(&table)?;
+            for data in [&x, &columns] {
+                let fit = config.fit(data)?;
+                assert_eq!(fit.tree.children(), expected.tree.children());
+                assert_eq!(fit.tree.distances(), expected.tree.distances());
+                assert_eq!(fit.labels, expected.labels);
+                assert_eq!(fit.probabilities, expected.probabilities);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn hdbscan_extreme_distances_keep_tiny_separations_and_reject_overflow() -> Result<()> {
+    for scale in [1e-200, 1e-160, 1e155] {
+        let x = Matrix::from_shape_fn((101, 1), |(i, _)| (i * 47 % 101) as f64 * scale);
+        let table = Matrix::from_shape_fn((101, 101), |(i, j)| (x[[i, 0]] - x[[j, 0]]).abs());
+        let fit = HDBSCAN::new(3).fit(&x)?;
+        let other = HDBSCAN {
+            metric: DistanceMetric::Precomputed,
+            ..HDBSCAN::new(3)
+        }
+        .fit(&table)?;
+        assert_eq!(fit.tree.children(), other.tree.children());
+        assert_eq!(fit.tree.distances(), other.tree.distances());
+        assert_eq!(fit.probabilities, other.probabilities);
+    }
+    let mut x = Matrix::zeros((100, 1));
+    x[[1, 0]] = f64::MAX;
+    x[[98, 0]] = -f64::MAX;
+    assert!(HDBSCAN::new(2).fit(&x).is_err());
+    Ok(())
+}
+
+#[test]
 fn hdbscan_missing_features_do_not_change_the_core_radii() -> Result<()> {
     let x = array![
         [0., 0.],

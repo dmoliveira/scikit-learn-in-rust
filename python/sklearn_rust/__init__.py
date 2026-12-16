@@ -2,8 +2,9 @@
 
 import numpy as np
 
+from ._base import _features, _unpack
 from . import _native, metrics
-from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
+from ._base import _array, _Classifier, _Estimator, _Regressor
 from .calibration import CalibratedClassifierCV
 from .cluster import (
     AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
@@ -73,7 +74,7 @@ from .pipeline import FeatureUnion, Pipeline
 from .preprocessing import (
     FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
     OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
-    SplineTransformer, TargetEncoder,
+    SplineTransformer, TargetEncoder, _OneToOne,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
@@ -142,7 +143,7 @@ __all__ = [
 ]
 
 
-class _Stateless(_Transformer):
+class _Stateless(_OneToOne):
     def fit(self, X, y=None):
         x = _array(X)
         if x.ndim != 2 or not x.size or not np.isfinite(x).all():
@@ -180,7 +181,7 @@ class Normalizer(_Stateless):
         return self.norm, 0.0
 
 
-class StandardScaler(_Transformer):
+class StandardScaler(_OneToOne):
     """Population standard deviation, with mergeable training statistics."""
 
     def _stats(self):
@@ -204,32 +205,33 @@ class StandardScaler(_Transformer):
         return self._fitted().inverse_transform(_array(X))
 
 
-class _ScaleFeatures(_Transformer):
+class _ScaleFeatures(_OneToOne):
     def fit(self, X, y=None):
-        x = _array(X)
+        x = _features(X, allow_nan=self._allow_nan)
         self._store(_native.Scaler(x, self._kind), x)
         self._stats()
         return self
 
     def transform(self, X):
-        return self._fitted().transform(_array(X), False)
+        return _unpack(self._fitted().transform(_features(X, allow_nan=self._allow_nan), False))
 
     def inverse_transform(self, X):
-        return self._fitted().transform(_array(X), True)
+        return _unpack(self._fitted().transform(_features(X, allow_nan=self._allow_nan), True))
 
 
 class _Extrema(_ScaleFeatures):
     def partial_fit(self, X, y=None):
         if not hasattr(self, "_model"):
             return self.fit(X)
-        self._model.update(_array(X))
+        self._model.update(_features(X, allow_nan=self._allow_nan))
         self._stats()
         return self
 
 
 class MinMaxScaler(_Extrema):
-    """Scale to [0, 1] without clipping held-out rows."""
+    """Scale observed values to [0, 1] without clipping held-out rows."""
     _kind = "range"
+    _allow_nan = True
 
     def _stats(self):
         self.data_min_, self.data_max_, self.scale_ = map(np.asarray, self._model.stats())
@@ -238,16 +240,19 @@ class MinMaxScaler(_Extrema):
 
 
 class MaxAbsScaler(_Extrema):
-    """Scale columns while preserving zero."""
+    """Scale observed values without shifting zero. Sparse input returns CSR."""
     _kind = "max_abs"
+    _allow_nan = True
+    _sparse_input = True
 
     def _stats(self):
         self.max_abs_, self.scale_ = map(np.asarray, self._model.stats())
 
 
 class RobustScaler(_ScaleFeatures):
-    """Center by the median and scale by the interquartile range."""
+    """Center and scale by the median and interquartile range of observed values."""
     _kind = "robust"
+    _allow_nan = True
 
     def _stats(self):
         self.center_, self.scale_ = map(np.asarray, self._model.stats())

@@ -95,6 +95,13 @@ theorem nmf_discount (a b c d rho old batch next : Int)
   rw [Int.mul_sub, update, Int.add_mul, Int.mul_assoc, prior, Int.mul_sub, incoming]
   omega
 
+-- Two rank-one dictionaries both show loading 1: a/a = b/b = 1.
+-- With no forgetting, a row [2,0] adds 2 to the first numerator and
+-- 1 to its denominator. Clear denominators to compare the new loadings.
+theorem nmf_resume_gap (a b : Int) (h : a < b) :
+    (a + 2) * (b + 1) > (b + 2) * (a + 1) := by
+  grind
+
 -- Graphical lasso: solve W[-i,-i] β = W[-i,i] in each column.
 -- With θ[-i,i] = −β θ[i,i], off-diagonal entries of Wθ vanish.
 -- Each pair contains an entry of a row and the matching entry of β.

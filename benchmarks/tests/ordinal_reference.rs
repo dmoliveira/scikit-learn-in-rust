@@ -1,10 +1,14 @@
 #![cfg(feature = "reference")]
 
+//! Reconstruct the training vocabularies before checking held-out rows.
 //! Missing is a learned marker per column. Unknown is an inference-time event.
 use numpy::{PyReadonlyArray2, ToPyArray};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use rand::{Rng, SeedableRng, rngs::StdRng};
-use sklearn_rust::{Matrix, array, preprocessing::OrdinalEncoder};
+use sklearn_rust::{
+    Array2, Matrix, array,
+    preprocessing::{DropCategory, OneHotEncoder, OrdinalEncoder},
+};
 
 fn equal(a: f64, b: f64) {
     assert!(a == b || (a.is_nan() && b.is_nan()), "{a} vs {b}");
@@ -42,10 +46,20 @@ fn observed_missing_and_unknown_are_feature_local() -> PyResult<()> {
             // Legal unknown code, but also the restored NaN index of column 6.
             (-2., 128.),
         ] {
-            let rust = OrdinalEncoder::fit_with_missing(&x, |v| v.is_nan(), missing)
+            let fit = OrdinalEncoder::fit_with_missing(&x, |v| v.is_nan(), missing)
                 .unwrap()
                 .with_unknown_value(unknown)
                 .unwrap();
+            let (unknown_code, missing_code) = fit.codes();
+            let columns = fit.categories().map(<[_]>::to_vec).collect();
+            let rust = OrdinalEncoder::from_categories_with_missing(
+                columns,
+                |v| v.is_nan(),
+                missing_code.unwrap(),
+            )
+            .unwrap()
+            .with_unknown_value(unknown_code.unwrap())
+            .unwrap();
             let kw = PyDict::new(py);
             kw.set_item("handle_unknown", "use_encoded_value")?;
             for (name, code) in [
@@ -101,6 +115,54 @@ fn observed_missing_and_unknown_are_feature_local() -> PyResult<()> {
         assert!(error.is_instance_of::<PyValueError>(py));
         let rust = OrdinalEncoder::fit_with_missing(&x, |v| v.is_nan(), nan).unwrap();
         assert!(rust.transform(&absent).is_err());
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn reloaded_one_hot_preserves_sparse_columns_above_signed_range() -> anyhow::Result<()> {
+    const WIDTH: usize = 32_768;
+    // A constant, a binary feature, and adjacent unsigned IDs. A dense
+    // comparison of the held-out indicators would cost over a GiB.
+    let table = |rows, train: bool| {
+        Array2::from_shape_fn((rows, 3), |(i, j)| match j {
+            0 => 5,
+            1 => (i % 2) as u64,
+            _ if !train && i % 7 == 0 => 0,
+            _ => u64::MAX - ((i * 17) % WIDTH) as u64,
+        })
+    };
+    let x = table(WIDTH, true);
+    let q = table(4_097, false);
+    Python::initialize();
+    Python::attach(|py| {
+        let class = py
+            .import("sklearn.preprocessing")?
+            .getattr("OneHotEncoder")?;
+        let train = x.to_pyarray(py);
+        let query = q.to_pyarray(py);
+        for (drop, name) in [
+            (DropCategory::None, None),
+            (DropCategory::First, Some("first")),
+            (DropCategory::IfBinary, Some("if_binary")),
+        ] {
+            let model = OneHotEncoder::fit_with_options(&x, drop, true).unwrap();
+            let saved = serde_json::to_vec(&model)?;
+            let loaded: OneHotEncoder<u64> = serde_json::from_slice(&saved)?;
+            let actual = loaded.transform_sparse(&q).unwrap();
+            let kw = PyDict::new(py);
+            kw.set_item("drop", name)?;
+            kw.set_item("handle_unknown", "ignore")?;
+            let reference = class.call((), Some(&kw))?.call_method1("fit", (&train,))?;
+            let sparse = reference.call_method1("transform", (&query,))?;
+            let shape: (usize, usize) = sparse.getattr("shape")?.extract()?;
+            assert_eq!(actual.shape(), shape);
+            let (offsets, ids, values) = actual.into_parts();
+            assert_eq!(offsets, sparse.getattr("indptr")?.extract::<Vec<usize>>()?);
+            assert_eq!(ids, sparse.getattr("indices")?.extract::<Vec<usize>>()?);
+            assert_eq!(values, sparse.getattr("data")?.extract::<Vec<f64>>()?);
+        }
         Ok(())
     })
 }

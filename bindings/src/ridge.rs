@@ -1,4 +1,4 @@
-use super::{Classes, X, Y, features::Input, folds::Cv, invalid, robust::response};
+use super::{Classes, X, Y, features::Input, folds::Cv, invalid, robust::response, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray3, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::linear_model::{
@@ -75,11 +75,20 @@ pub fn ridge_cv<'py>(
     Ok((response(py, model, single)?, scores))
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Margins(RidgeDecision);
 
 #[pymethods]
 impl Margins {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,

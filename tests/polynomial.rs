@@ -9,6 +9,11 @@ fn ordered_terms_and_exponents_agree() -> Result<()> {
     let x = array![[2., 3.], [1., -1.]];
     let poly = PolynomialFeatures::default().fit(&x)?;
     assert_eq!(
+        poly.feature_names(None)?,
+        ["1", "x0", "x1", "x0^2", "x0 x1", "x1^2"]
+    );
+    assert!(poly.feature_names(Some(&["a".into()])).is_err());
+    assert_eq!(
         poly.transform(&x)?,
         array![[1., 2., 3., 4., 6., 9.], [1., 1., -1., 1., -1., 1.]]
     );
@@ -19,6 +24,21 @@ fn ordered_terms_and_exponents_agree() -> Result<()> {
     assert_eq!(
         PolynomialFeatures::new(0).fit(&x)?.transform(&x)?,
         array![[1.], [1.]]
+    );
+    Ok(())
+}
+
+#[test]
+fn names_group_repeated_indices_not_repeated_labels() -> Result<()> {
+    let fit = PolynomialFeatures {
+        min_degree: 3,
+        include_bias: false,
+        ..PolynomialFeatures::new(3)
+    }
+    .fit(&array![[2., 3.]])?;
+    assert_eq!(
+        fit.feature_names(Some(&["a".into(), "a".into()]))?,
+        ["a^3", "a^2 a", "a a^2", "a^3"]
     );
     Ok(())
 }
@@ -59,6 +79,15 @@ fn huge_sparse_expansion_does_not_allocate_by_output_width() -> Result<()> {
     assert_eq!(z.nnz(), 6);
     assert_eq!(z.row(0).last(), Some((5_000_150_000, 9.)));
     assert!(PolynomialFeatures::new(10).fit(&x).is_err());
+    // This plan fits, but even the string headers would overflow isize.
+    let wide = CsrMatrix::new((1, 1_500_000_000), vec![0, 0], vec![], vec![])?;
+    let fit = PolynomialFeatures::default().fit(&wide)?;
+    assert!(fit.feature_names(None).is_err());
+    assert_eq!(fit.transform_sparse(&wide)?.nnz(), 1);
+    assert_eq!(
+        PolynomialFeatures::new(0).fit(&wide)?.feature_names(None)?,
+        ["1"]
+    );
     Ok(())
 }
 

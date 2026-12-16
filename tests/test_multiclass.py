@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.linear_model import RidgeClassifier
-from sklearn.multiclass import OneVsOneClassifier
+from sklearn.multiclass import OneVsOneClassifier, OutputCodeClassifier
 
 import sklearn_rust as sr
 
@@ -75,4 +75,74 @@ def test_rejected_single_class_keeps_previous_pairs():
     before = model.predict(X)
     with pytest.raises(ValueError, match="class"):
         model.fit(X, np.zeros(len(Y)))
+    assert_array_equal(model.predict(X), before)
+
+
+def _bit_scores(model, query):
+    return np.column_stack([
+        bit.decision_function(query) if hasattr(bit, "decision_function")
+        else bit.predict_proba(query)[:, 1] for bit in model.estimators_
+    ])
+
+
+def _nearest(model, scores):
+    # Independent small oracle: a single classes-by-bits difference per row.
+    return model.classes_[[np.sum((model.code_book_ - row)**2, axis=1).argmin() for row in scores]]
+
+
+def test_nearest_word_uses_continuous_margins_of_the_actual_book():
+    model = sr.OutputCodeClassifier(sr.RidgeClassifier(), random_state=0).fit(X, Y)
+    q = [[4., 0.], [0., 0.], [-2., 1.]]
+    nearest = _nearest(model, _bit_scores(model, q))
+    assert nearest[0] == 30
+    assert_array_equal(model.predict(q), nearest)
+
+
+@pytest.mark.parametrize("base", [sr.RidgeClassifier(), sr.LogisticRegression(),
+                                  sr.KNeighborsClassifier(n_neighbors=3)])
+@pytest.mark.parametrize("size,seed", [(.5, 1), (1.5, 0), (2., 13)])
+def test_seeded_code_words_responses_and_decoding(base, size, seed):
+    labels = np.array(["z", "z", "a", "a", "b", "b"])
+    options = dict(code_size=size, random_state=seed)
+    model = sr.OutputCodeClassifier(base, **options).fit(X, labels)
+    ref = OutputCodeClassifier(base, **options).fit(X, labels)
+    assert_array_equal(model.classes_, ref.classes_)
+    assert model.code_book_.shape == (3, int(3 * size))
+    assert_array_equal(model.code_book_, ref.code_book_)
+    if size == .5:
+        assert_array_equal(model.code_book_[0], model.code_book_[2])
+    q = np.array([[4., 0.], [1., -3.], [-2., 2.], [0., 0.]])
+    scores = _bit_scores(model, q)
+    assert_allclose(scores, _bit_scores(ref, q), atol=1e-13)
+    assert_array_equal(model.predict(q), _nearest(model, scores))
+    assert_array_equal(model.predict(q), ref.predict(q))
+
+
+def test_probability_words_keep_constant_bits_and_the_first_exact_tie():
+    x = np.zeros((4, 1))
+    model = sr.OutputCodeClassifier(sr.DummyClassifier(), random_state=0).fit(x, [8, 1, 8, 5])
+    assert_array_equal(model.code_book_, [[1, 1, 1, 1], [0, 1, 0, 1], [1, 0, 1, 1]])
+    scores = _bit_scores(model, [[0.]])
+    assert_array_equal(scores, [[.75, .5, .75, 1.]])
+    assert_array_equal(np.sum((model.code_book_ - scores)**2, axis=1), [3/8, 11/8, 3/8])
+    assert_array_equal(model.predict([[0.]]), [1])
+
+
+def test_output_code_advances_a_supplied_random_state_by_one_book_per_fit():
+    stream = np.random.RandomState(617)
+    control = np.random.RandomState(617)
+    model = sr.OutputCodeClassifier(sr.RidgeClassifier(), random_state=stream)
+    for _ in range(2):
+        model.fit(X, Y)
+        expected = np.where(control.uniform(size=(3, 4)) > .5, 1., -1.)
+        assert_array_equal(model.code_book_, expected)
+    assert stream.uniform() == control.uniform()
+
+
+@pytest.mark.parametrize("size", [0., -.5, .1, np.nan, np.inf])
+def test_output_code_rejects_unusable_width_without_replacing_a_fit(size):
+    model = sr.OutputCodeClassifier(sr.RidgeClassifier(), random_state=0).fit(X, Y)
+    before = model.predict(X)
+    with pytest.raises(ValueError):
+        model.set_params(code_size=size).fit(X, Y)
     assert_array_equal(model.predict(X), before)

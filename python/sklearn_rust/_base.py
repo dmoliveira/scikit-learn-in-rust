@@ -173,6 +173,23 @@ def _feature_block(values: Any) -> Any:
     return values
 
 
+def _input_names(width: int, supplied: ArrayLike | None) -> NDArray[np.object_]:
+    if supplied is None:
+        supplied = [f"x{i}" for i in range(width)]
+    names = np.asarray(supplied, dtype=object)
+    if names.shape != (width,):
+        raise ValueError("Expected one name per input feature")
+    return names
+
+
+def _fit_transform(step: Any, x: Any, y: Any) -> Any:
+    """Keep cross-fitted training values; frozen steps omit the combined call."""
+    combined = getattr(step, "fit_transform", None)
+    if combined is not None:
+        return combined(x, y)
+    return step.fit(x, y).transform(x)
+
+
 def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -> Any:
     """A union follows any sparse branch; a column transformer supplies its fitted policy."""
     if not blocks:
@@ -182,7 +199,7 @@ def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -
     if sparse is None:
         sparse = any(hasattr(block, "tocsr") for block in blocks)
     if sparse:
-        from scipy.sparse import csr_matrix, hstack  # type: ignore[import-untyped]
+        from scipy.sparse import csr_matrix, hstack
         return hstack([csr_matrix(block) for block in blocks], format="csr")
     return np.hstack([block.toarray() if hasattr(block, "tocsr") else block for block in blocks])
 
@@ -209,8 +226,17 @@ def _estimator_type_of(estimator: Any) -> str | None:
     return estimator.__sklearn_tags__().estimator_type
 
 
+def _pairwise_input_of(estimator: Any) -> bool:
+    """Check how to slice a fold without importing scikit-learn for native fits."""
+    if isinstance(estimator, _Estimator):
+        return estimator._pairwise_input
+    if not hasattr(estimator, "__sklearn_tags__"):
+        return False
+    return estimator.__sklearn_tags__().input_tags.pairwise
+
+
 def _tags_of(estimator: Any) -> Tags:
-    from sklearn.utils import get_tags  # type: ignore[import-untyped]
+    from sklearn.utils import get_tags
     return get_tags(estimator)
 
 
@@ -241,8 +267,15 @@ def _not_fitted() -> ValueError:
 
 
 def _wrapped_is_fitted(estimator: Any) -> bool:
-    """For scikit-learn's fitted-state hook, including third-party steps."""
-    from sklearn.exceptions import NotFittedError  # type: ignore[import-untyped]
+    """Check native steps without importing scikit-learn during fitting."""
+    if isinstance(estimator, _Estimator):
+        if not estimator._requires_fit:
+            return True
+        hook = getattr(estimator, "__sklearn_is_fitted__", None)
+        if hook is not None:
+            return bool(hook())
+        return any(name.endswith("_") and not name.startswith("__") for name in vars(estimator))
+    from sklearn.exceptions import NotFittedError
     from sklearn.utils.validation import check_is_fitted  # type: ignore[import-untyped]
     try:
         check_is_fitted(estimator)
@@ -254,8 +287,10 @@ def _wrapped_is_fitted(estimator: Any) -> bool:
 class _Estimator:
     _estimator_type: str | None = None
     _requires_y: bool | None = None
+    _requires_fit: bool = True
     _transformer: bool | None = None
     _sparse_input: bool = False
+    _pairwise_input: bool = False
     _allow_nan: bool = False
     _params: tuple[str, ...] = ()
 
@@ -265,7 +300,7 @@ class _Estimator:
 
     def __sklearn_tags__(self) -> Tags:
         # Lazy: scikit-learn is not a runtime dependency.
-        from sklearn.utils import (  # type: ignore[import-untyped]
+        from sklearn.utils import (
             ClassifierTags, RegressorTags, Tags, TargetTags, TransformerTags,
         )
         kind = self._estimator_type
@@ -283,7 +318,9 @@ class _Estimator:
             regressor_tags=RegressorTags() if kind == "regressor" else None,
         )
         tags.input_tags.sparse = self._sparse_input
+        tags.input_tags.pairwise = self._pairwise_input
         tags.input_tags.allow_nan = self._allow_nan
+        tags.requires_fit = self._requires_fit
         return tags
 
     @staticmethod
@@ -369,6 +406,13 @@ class _Estimator:
         self._model = model
         self.n_features_in_: int = x.shape[1]
         return self
+
+    def _prefixed_names(self, input_features: ArrayLike | None, size: int) -> NDArray[np.object_]:
+        """Check input width separately from the number of transformed columns."""
+        if input_features is not None:
+            _input_names(self.n_features_in_, input_features)
+        prefix = type(self).__name__.lower()
+        return np.asarray([f"{prefix}{i}" for i in range(size)], dtype=object)
 
 
 class _Transformer(_Estimator):

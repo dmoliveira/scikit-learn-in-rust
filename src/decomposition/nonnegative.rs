@@ -14,6 +14,7 @@ type Mut<'a> = ArrayViewMut2<'a, f64>;
 /// Starting factors. `Auto` uses mean-filled NNDSVD when the requested
 /// rank fits both dimensions, and seeded random factors otherwise.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum NmfInit {
     #[default]
     Auto,
@@ -24,6 +25,7 @@ pub enum NmfInit {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum NmfSolver {
     #[default]
     CoordinateDescent,
@@ -32,6 +34,7 @@ pub enum NmfSolver {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct NmfOptions {
     /// Infer from the custom dictionary, or use the input width.
     pub n_components: Option<usize>,
@@ -75,19 +78,65 @@ impl Default for NmfOptions {
 /// # Ok::<_, sklearn_rust::Error>(())
 /// ```
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct NMF {
     pub options: NmfOptions,
     pub solver: NmfSolver,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct NmfModel {
     config: NMF,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     components: Matrix,
     pub n_iter: usize,
     pub converged: bool,
     /// Square root of twice the unpenalized beta divergence.
     pub reconstruction_err: f64,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for NmfModel {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "NmfModel", deny_unknown_fields)]
+        struct State {
+            config: NMF,
+            #[serde(with = "crate::matrix_state::layout")]
+            components: Matrix,
+            n_iter: usize,
+            converged: bool,
+            reconstruction_err: f64,
+        }
+        let State {
+            config,
+            components,
+            n_iter,
+            converged,
+            reconstruction_err,
+        } = State::deserialize(d)?;
+        config.options.validate().map_err(D::Error::custom)?;
+        config
+            .options
+            .check_components(&components)
+            .map_err(D::Error::custom)?;
+        if (config.solver != NmfSolver::Multiplicative && config.options.beta_loss != 2.)
+            || !(1..=config.options.max_iter).contains(&n_iter)
+            || !reconstruction_err.is_finite()
+            || reconstruction_err < 0.
+        {
+            return Err(D::Error::custom("invalid fitted NMF state"));
+        }
+        Ok(Self {
+            config,
+            components,
+            n_iter,
+            converged,
+            reconstruction_err,
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -155,6 +204,18 @@ struct Penalty {
 }
 
 impl NmfOptions {
+    #[cfg(feature = "serde")]
+    fn check_components(&self, h: &Matrix) -> Result<()> {
+        let k = h.nrows();
+        if h.is_empty()
+            || self.n_components.is_some_and(|r| r != k)
+            || k > (isize::MAX as usize / 8) / k
+        {
+            return Err("invalid NMF dictionary dimensions");
+        }
+        finite(h.view())
+    }
+
     fn validate(&self) -> Result<()> {
         if self.n_components == Some(0)
             || self.max_iter == 0

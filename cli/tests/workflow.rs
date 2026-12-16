@@ -4,6 +4,8 @@ use tempfile::tempdir;
 
 #[path = "workflow/blend.rs"]
 mod blend;
+#[path = "workflow/checkpoint_sizes.rs"]
+mod checkpoint_sizes;
 #[path = "workflow/gaussian.rs"]
 mod gaussian;
 #[path = "workflow/recent.rs"]
@@ -1087,6 +1089,88 @@ fn cluster_unlabeled_rows_and_resume_with_reordered_headers() {
     fs::write(dir.join("bad.csv"), "orders,visits\n2,4\n3,oops\n").unwrap();
     run(dir, &["update", "m", "bad.csv", "--batch-size", "1"], false);
     assert_eq!(fs::read(dir.join("m")).unwrap(), before);
+}
+
+#[test]
+fn checkpoint_budget_counts_every_byte_on_save_and_load() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("d"), "x,y\n1,2\n2,4\n").unwrap();
+    let fit = ["fit", "ridge", "d", "m", "--target", "y"];
+    run(dir, &fit, true);
+    let path = dir.join("m");
+    let saved = fs::read(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let option = "--max-checkpoint-bytes";
+    let limit = saved.len().to_string();
+    let with_limit =
+        |args: &[&str], bytes: &str, success| run(dir, &[args, &[option, bytes]].concat(), success);
+    let too_large = "checkpoint exceeds --max-checkpoint-bytes";
+    assert!(with_limit(&fit, &(saved.len() - 1).to_string(), false).contains(too_large));
+    assert!(!path.exists());
+    with_limit(&fit, &limit, true);
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    let inspect = ["inspect", "m"];
+    for invalid in ["0", &u64::MAX.to_string()] {
+        assert!(with_limit(&inspect, invalid, false).contains(option));
+    }
+    let summary = with_limit(&inspect, &limit, true);
+    assert_eq!(serde_json::from_str::<Value>(&summary).unwrap()["rows"], 2);
+    assert!(with_limit(&["predict", "m", "d"], &limit, true).starts_with("prediction\n"));
+    with_limit(&["score", "m", "d"], &limit, true);
+
+    // The prefix is a complete, valid document. An artificial EOF exactly
+    // at the limit must not hide the trailing byte, even across a buffer.
+    let mut padded = saved.clone();
+    padded.resize(8192, b' ');
+    fs::write(&path, &padded).unwrap();
+    assert_eq!(with_limit(&inspect, "8192", true), summary);
+    padded.push(b'\n');
+    fs::write(&path, &padded).unwrap();
+    for args in [
+        inspect.as_slice(),
+        &["predict", "m", "d"],
+        &["score", "m", "d"],
+        &["update", "m", "d"],
+    ] {
+        assert!(with_limit(args, "8192", false).contains(too_large));
+    }
+    assert_eq!(fs::read(&path).unwrap(), padded);
+    assert_eq!(with_limit(&inspect, "8193", true), summary);
+
+    let truncated = &saved[..saved.len() - 1];
+    fs::write(&path, truncated).unwrap();
+    assert!(with_limit(&["update", "m", "d"], &limit, false).contains("invalid checkpoint"));
+    assert_eq!(fs::read(&path).unwrap(), truncated);
+}
+
+#[test]
+fn checkpoint_growth_requires_room_for_the_entire_replacement() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("d"), "x,y\n1,a\n2,a\n3,b\n4,b\n").unwrap();
+    run(
+        dir,
+        &["fit", "gaussian-nb", "d", "m", "--target", "y"],
+        true,
+    );
+    let saved = fs::read(dir.join("m")).unwrap();
+    let class = "λ".repeat(4500);
+    fs::write(dir.join("d"), format!("x,y\n5,{class}\n")).unwrap();
+    let update = |bytes: &str, success| {
+        run(
+            dir,
+            &["update", "m", "d", "--max-checkpoint-bytes", bytes],
+            success,
+        )
+    };
+    assert!(update("8192", false).contains("checkpoint exceeds --max-checkpoint-bytes"));
+    assert_eq!(fs::read(dir.join("m")).unwrap(), saved);
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+    update("16384", true);
+    let summary = report(dir, &["inspect", "m", "--max-checkpoint-bytes", "16384"]);
+    assert_eq!(summary["rows"], 5);
+    assert_eq!(summary["classes"], json!(["a", "b", class]));
 }
 
 #[test]

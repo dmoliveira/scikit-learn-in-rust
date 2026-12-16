@@ -1,0 +1,2521 @@
+{
+  "baseline": "scikit-learn",
+  "builds": [
+    {
+      "build": "baseline",
+      "sha256": "09be0ee672b08c88ccd0a52c6e3709a9a657084450719d8da6075c835b5e0cf2"
+    },
+    {
+      "build": "current",
+      "sha256": "c14f9586551ca1c972cb56df6846d389439e5680380ab8837b774c92a5f7621b"
+    }
+  ],
+  "checks": [
+    {
+      "agreement": {
+        "ari": 0.9985791305323969,
+        "different_pairs": 218,
+        "max_probability_change": 0.1219014030660156,
+        "noise_changes": 1,
+        "probability_changes_above_1e_10": 138
+      },
+      "baseline": {
+        "clusters": 5,
+        "generated_ari": 0.9643618595755147,
+        "labels_sha256": "72fa476b81eb75e8ea713fa734e3c8db756d5d2e368955c1163211dd30b5ff2f",
+        "noise": 26,
+        "probabilities_sha256": "0b7422a8407efed79e45ae1006bf1961c174fc1a4f1c13e7a7826b0f986590be"
+      },
+      "current": {
+        "clusters": 5,
+        "generated_ari": 0.965753171706459,
+        "labels_sha256": "d17498bbb176240d0c7c023978546855f08bbb368d8cd9541b08c3a6286a0ab9",
+        "noise": 27,
+        "probabilities_sha256": "044e4d92d2a38b7e3a2be1a377cdf0f5acc58db6042405f7748f37acb04478e4"
+      },
+      "inputs_sha256": "a7d152baff23fc2aa60e444bbd91757448506d8c1f9ccc3d44dba0166a92032f",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "one_cluster_ari": 0.0,
+      "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1"
+    },
+    {
+      "agreement": {
+        "ari": 1.0,
+        "different_pairs": 0,
+        "max_probability_change": 2.220446049250313e-16,
+        "noise_changes": 0,
+        "probability_changes_above_1e_10": 0
+      },
+      "baseline": {
+        "clusters": 5,
+        "generated_ari": 0.9608912191003546,
+        "labels_sha256": "8dc480e3786000bf2740cd17474d470f8639c6057e2325ef5314588b6c771807",
+        "noise": 47,
+        "probabilities_sha256": "30ee91eea56db67894e1657fd66c25551d15a97dd592a3194f0753aceb887daf"
+      },
+      "current": {
+        "clusters": 5,
+        "generated_ari": 0.9608912191003546,
+        "labels_sha256": "8dc480e3786000bf2740cd17474d470f8639c6057e2325ef5314588b6c771807",
+        "noise": 47,
+        "probabilities_sha256": "01c66f578ce23c50f296385d1ce1e2123e9a35b5ca78d04e1e95ddcf25fb95ed"
+      },
+      "inputs_sha256": "c7b922ac82d9476f5f2ced6ad6bfd3f8030f5cf4109257b233e986820deecb7d",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "one_cluster_ari": 0.0,
+      "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1"
+    },
+    {
+      "agreement": {
+        "ari": 0.9990054538313774,
+        "different_pairs": 2433,
+        "max_probability_change": 0.517325409346056,
+        "noise_changes": 1,
+        "probability_changes_above_1e_10": 327
+      },
+      "baseline": {
+        "clusters": 5,
+        "generated_ari": 0.9720414894458305,
+        "labels_sha256": "77e9e03333d81a7cae3ebb8c4f5d110d72a2d224f02726c6050ff261acb11458",
+        "noise": 126,
+        "probabilities_sha256": "e3519213c0f688ef92e023f968d60354903e50bfa1797f25a42f21ddfed11e61"
+      },
+      "current": {
+        "clusters": 5,
+        "generated_ari": 0.9716827246322235,
+        "labels_sha256": "e1a2bcf0dd27d95269efb85835dd55c5f3890388a80baffc57e2d956d8154504",
+        "noise": 125,
+        "probabilities_sha256": "662d8fcf02f58bd47a76e46b084cee44cfd3fc36222fe334e58603fc4f1f23d4"
+      },
+      "inputs_sha256": "6e9b8513b774c17d139b99200cbadf17f200ffec7f096545a03fea4fd3d9faaa",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "one_cluster_ari": 0.0,
+      "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1"
+    },
+    {
+      "agreement": {
+        "ari": 1.0,
+        "different_pairs": 0,
+        "max_probability_change": 2.220446049250313e-16,
+        "noise_changes": 0,
+        "probability_changes_above_1e_10": 0
+      },
+      "baseline": {
+        "clusters": 5,
+        "generated_ari": 1.0,
+        "labels_sha256": "3f00bae392b1c513c14f32f0e413bedc3dd27b24f23f3c9b1bd1dc282c64c571",
+        "noise": 50,
+        "probabilities_sha256": "1eb15cd9623982fac3b076d945442cc9f075526a2da448c2b023e0314b2e5e6b"
+      },
+      "current": {
+        "clusters": 5,
+        "generated_ari": 1.0,
+        "labels_sha256": "3f00bae392b1c513c14f32f0e413bedc3dd27b24f23f3c9b1bd1dc282c64c571",
+        "noise": 50,
+        "probabilities_sha256": "2ab6f5ab4297c2173d55f32ea55d0b548e8f444d52e109387351dc6cb8ef4f0c"
+      },
+      "inputs_sha256": "a0e1dec5187712c620b90ab89fbaaee63153bdecdc8e5e166ca95bbe441560af",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "one_cluster_ari": 0.0,
+      "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1"
+    },
+    {
+      "agreement": {
+        "ari": 1.0,
+        "different_pairs": 0,
+        "max_probability_change": 2.220446049250313e-16,
+        "noise_changes": 0,
+        "probability_changes_above_1e_10": 0
+      },
+      "baseline": {
+        "clusters": 5,
+        "generated_ari": 1.0,
+        "labels_sha256": "7127e2b513ab0396bf489172c898941f54d661d63d41c57f9e47d6e5b64b6f6a",
+        "noise": 100,
+        "probabilities_sha256": "ed74dd7bc847830ff5667891b5cabd6cbcc4f3857346393abc85156d8db4b9a0"
+      },
+      "current": {
+        "clusters": 5,
+        "generated_ari": 1.0,
+        "labels_sha256": "7127e2b513ab0396bf489172c898941f54d661d63d41c57f9e47d6e5b64b6f6a",
+        "noise": 100,
+        "probabilities_sha256": "f191619f68b30e7cb010dd088ac7b56cf8517f7f1e09f5b849ede166ae2addcb"
+      },
+      "inputs_sha256": "4de67d597648336ba21f3bf3f30a175cdec790ac4f7dd6114fce324a8336af81",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "one_cluster_ari": 0.0,
+      "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1"
+    },
+    {
+      "agreement": {
+        "ari": 1.0,
+        "different_pairs": 0,
+        "max_probability_change": 2.220446049250313e-16,
+        "noise_changes": 0,
+        "probability_changes_above_1e_10": 0
+      },
+      "baseline": {
+        "clusters": 5,
+        "generated_ari": 1.0,
+        "labels_sha256": "9acfdecf4367c9f14fcd26a81be63e3afb755bbc190b4ef006113a9f545fbc05",
+        "noise": 200,
+        "probabilities_sha256": "38fffcc192c74578b97dbd1cd7f143c052c85b680a81ad52075fdccc0b23b429"
+      },
+      "current": {
+        "clusters": 5,
+        "generated_ari": 1.0,
+        "labels_sha256": "9acfdecf4367c9f14fcd26a81be63e3afb755bbc190b4ef006113a9f545fbc05",
+        "noise": 200,
+        "probabilities_sha256": "c9ffedad37b979cfc7cf153108af84592a000900234ffe6f6b40de7a0f7ac4a1"
+      },
+      "inputs_sha256": "a48a3a0de824788890d5a5b5c0b195f64c75c9c5a7f53240c576ebd95fb4ed76",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "one_cluster_ari": 0.0,
+      "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1"
+    }
+  ],
+  "current": "Rust",
+  "method": "eom",
+  "metric": "euclidean",
+  "min_cluster_size": 10,
+  "min_samples": 5,
+  "outlier_fraction": 0.05,
+  "runs": [
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 126.0,
+          "extra_mib": 0.78125,
+          "median_ms": 3.4637499999999997,
+          "peak_mib": 126.78125,
+          "rows_per_second": 288704.43883074704,
+          "trials_ms": [
+            3.4637499999999997,
+            3.4880000000000004,
+            3.531875,
+            3.409875,
+            3.2607909999999998
+          ]
+        },
+        "inputs_sha256": "a7d152baff23fc2aa60e444bbd91757448506d8c1f9ccc3d44dba0166a92032f",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9643618595755147,
+          "labels_sha256": "72fa476b81eb75e8ea713fa734e3c8db756d5d2e368955c1163211dd30b5ff2f",
+          "noise": 26,
+          "probabilities_sha256": "0b7422a8407efed79e45ae1006bf1961c174fc1a4f1c13e7a7826b0f986590be"
+        },
+        "prepare": {
+          "baseline_mib": 125.84375,
+          "extra_mib": 0.03125,
+          "median_ms": 0.033541999999999995,
+          "peak_mib": 125.875,
+          "rows_per_second": 29813368.31435216,
+          "trials_ms": [
+            0.041916999999999996,
+            0.034208999999999996,
+            0.033541999999999995,
+            0.033333,
+            0.033374999999999995
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.734375,
+          "extra_mib": 0.671875,
+          "median_ms": 4.701875,
+          "peak_mib": 7.40625,
+          "rows_per_second": 212681.1112588063,
+          "trials_ms": [
+            4.679709,
+            4.76775,
+            4.5784579999999995,
+            4.8114159999999995,
+            4.701875
+          ]
+        },
+        "inputs_sha256": "a7d152baff23fc2aa60e444bbd91757448506d8c1f9ccc3d44dba0166a92032f",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.965753171706459,
+          "labels_sha256": "d17498bbb176240d0c7c023978546855f08bbb368d8cd9541b08c3a6286a0ab9",
+          "noise": 27,
+          "probabilities_sha256": "044e4d92d2a38b7e3a2be1a377cdf0f5acc58db6042405f7748f37acb04478e4"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.09375,
+          "median_ms": 0.035540999999999996,
+          "peak_mib": 6.546875,
+          "rows_per_second": 28136518.38721477,
+          "trials_ms": [
+            0.05275,
+            0.042624999999999996,
+            0.034334,
+            0.035540999999999996,
+            0.035457999999999996
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.921875,
+          "extra_mib": 1.0625,
+          "median_ms": 9.8315,
+          "peak_mib": 126.984375,
+          "rows_per_second": 203427.75771754055,
+          "trials_ms": [
+            9.8315,
+            9.599666,
+            9.972999999999999,
+            9.925542,
+            9.202250000000001
+          ]
+        },
+        "inputs_sha256": "c7b922ac82d9476f5f2ced6ad6bfd3f8030f5cf4109257b233e986820deecb7d",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9608912191003546,
+          "labels_sha256": "8dc480e3786000bf2740cd17474d470f8639c6057e2325ef5314588b6c771807",
+          "noise": 47,
+          "probabilities_sha256": "30ee91eea56db67894e1657fd66c25551d15a97dd592a3194f0753aceb887daf"
+        },
+        "prepare": {
+          "baseline_mib": 125.765625,
+          "extra_mib": 0.03125,
+          "median_ms": 0.111458,
+          "peak_mib": 125.796875,
+          "rows_per_second": 17943978.897880815,
+          "trials_ms": [
+            0.15100000000000002,
+            0.134125,
+            0.111458,
+            0.082458,
+            0.073
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.75,
+          "extra_mib": 0.828125,
+          "median_ms": 17.816583,
+          "peak_mib": 7.578125,
+          "rows_per_second": 112254.97055187293,
+          "trials_ms": [
+            17.541917,
+            17.527916,
+            17.991958999999998,
+            17.816583,
+            18.070875
+          ]
+        },
+        "inputs_sha256": "c7b922ac82d9476f5f2ced6ad6bfd3f8030f5cf4109257b233e986820deecb7d",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9608912191003546,
+          "labels_sha256": "8dc480e3786000bf2740cd17474d470f8639c6057e2325ef5314588b6c771807",
+          "noise": 47,
+          "probabilities_sha256": "01c66f578ce23c50f296385d1ce1e2123e9a35b5ca78d04e1e95ddcf25fb95ed"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.125,
+          "median_ms": 0.071709,
+          "peak_mib": 6.578125,
+          "rows_per_second": 27890501.889581505,
+          "trials_ms": [
+            0.098208,
+            0.080375,
+            0.07125,
+            0.069208,
+            0.071709
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.75,
+          "extra_mib": 1.4375,
+          "median_ms": 30.283082999999998,
+          "peak_mib": 127.1875,
+          "rows_per_second": 132086.94768627093,
+          "trials_ms": [
+            32.78725,
+            31.716333,
+            29.451749999999997,
+            28.703166,
+            30.283082999999998
+          ]
+        },
+        "inputs_sha256": "6e9b8513b774c17d139b99200cbadf17f200ffec7f096545a03fea4fd3d9faaa",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9720414894458305,
+          "labels_sha256": "77e9e03333d81a7cae3ebb8c4f5d110d72a2d224f02726c6050ff261acb11458",
+          "noise": 126,
+          "probabilities_sha256": "e3519213c0f688ef92e023f968d60354903e50bfa1797f25a42f21ddfed11e61"
+        },
+        "prepare": {
+          "baseline_mib": 125.5,
+          "extra_mib": 0.015625,
+          "median_ms": 0.255084,
+          "peak_mib": 125.515625,
+          "rows_per_second": 15681108.96802622,
+          "trials_ms": [
+            0.378666,
+            0.34662499999999996,
+            0.254125,
+            0.255084,
+            0.230625
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.828125,
+          "extra_mib": 0.875,
+          "median_ms": 66.535042,
+          "peak_mib": 7.703125,
+          "rows_per_second": 60118.69655090921,
+          "trials_ms": [
+            68.170042,
+            67.715042,
+            66.535042,
+            66.294083,
+            66.018833
+          ]
+        },
+        "inputs_sha256": "6e9b8513b774c17d139b99200cbadf17f200ffec7f096545a03fea4fd3d9faaa",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9716827246322235,
+          "labels_sha256": "e1a2bcf0dd27d95269efb85835dd55c5f3890388a80baffc57e2d956d8154504",
+          "noise": 125,
+          "probabilities_sha256": "662d8fcf02f58bd47a76e46b084cee44cfd3fc36222fe334e58603fc4f1f23d4"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.1875,
+          "median_ms": 0.16054200000000002,
+          "peak_mib": 6.640625,
+          "rows_per_second": 24915598.41038482,
+          "trials_ms": [
+            0.180042,
+            0.16141699999999998,
+            0.16054200000000002,
+            0.147167,
+            0.145875
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.921875,
+          "extra_mib": 0.828125,
+          "median_ms": 4.625708,
+          "peak_mib": 126.75,
+          "rows_per_second": 216183.1226700864,
+          "trials_ms": [
+            4.787875,
+            4.471875,
+            4.725625,
+            4.594375,
+            4.625708
+          ]
+        },
+        "inputs_sha256": "a0e1dec5187712c620b90ab89fbaaee63153bdecdc8e5e166ca95bbe441560af",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "3f00bae392b1c513c14f32f0e413bedc3dd27b24f23f3c9b1bd1dc282c64c571",
+          "noise": 50,
+          "probabilities_sha256": "1eb15cd9623982fac3b076d945442cc9f075526a2da448c2b023e0314b2e5e6b"
+        },
+        "prepare": {
+          "baseline_mib": 125.765625,
+          "extra_mib": 0.015625,
+          "median_ms": 0.175,
+          "peak_mib": 125.78125,
+          "rows_per_second": 5714285.714285715,
+          "trials_ms": [
+            0.239417,
+            0.195417,
+            0.175,
+            0.169875,
+            0.162208
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.828125,
+          "extra_mib": 0.71875,
+          "median_ms": 10.131833,
+          "peak_mib": 7.546875,
+          "rows_per_second": 98698.82379624693,
+          "trials_ms": [
+            10.126292,
+            10.109083,
+            10.214583,
+            10.131833,
+            11.490459
+          ]
+        },
+        "inputs_sha256": "a0e1dec5187712c620b90ab89fbaaee63153bdecdc8e5e166ca95bbe441560af",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "3f00bae392b1c513c14f32f0e413bedc3dd27b24f23f3c9b1bd1dc282c64c571",
+          "noise": 50,
+          "probabilities_sha256": "2ab6f5ab4297c2173d55f32ea55d0b548e8f444d52e109387351dc6cb8ef4f0c"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.171875,
+          "median_ms": 0.173958,
+          "peak_mib": 6.625,
+          "rows_per_second": 5748514.00912864,
+          "trials_ms": [
+            0.236833,
+            0.198875,
+            0.173958,
+            0.167416,
+            0.16725
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 126.296875,
+          "extra_mib": 0.921875,
+          "median_ms": 14.722042,
+          "peak_mib": 127.21875,
+          "rows_per_second": 135850.71962163944,
+          "trials_ms": [
+            14.829,
+            14.928291999999999,
+            14.722042,
+            14.168458,
+            14.305334
+          ]
+        },
+        "inputs_sha256": "4de67d597648336ba21f3bf3f30a175cdec790ac4f7dd6114fce324a8336af81",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "7127e2b513ab0396bf489172c898941f54d661d63d41c57f9e47d6e5b64b6f6a",
+          "noise": 100,
+          "probabilities_sha256": "ed74dd7bc847830ff5667891b5cabd6cbcc4f3857346393abc85156d8db4b9a0"
+        },
+        "prepare": {
+          "baseline_mib": 126.15625,
+          "extra_mib": 0.015625,
+          "median_ms": 0.37841600000000003,
+          "peak_mib": 126.171875,
+          "rows_per_second": 5285188.786943469,
+          "trials_ms": [
+            0.439459,
+            0.402667,
+            0.37841600000000003,
+            0.354708,
+            0.35825
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.90625,
+          "extra_mib": 0.859375,
+          "median_ms": 40.883084,
+          "peak_mib": 7.765625,
+          "rows_per_second": 48919.9885214139,
+          "trials_ms": [
+            40.189125,
+            40.883084,
+            40.121458,
+            41.614333,
+            41.079875
+          ]
+        },
+        "inputs_sha256": "4de67d597648336ba21f3bf3f30a175cdec790ac4f7dd6114fce324a8336af81",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "7127e2b513ab0396bf489172c898941f54d661d63d41c57f9e47d6e5b64b6f6a",
+          "noise": 100,
+          "probabilities_sha256": "f191619f68b30e7cb010dd088ac7b56cf8517f7f1e09f5b849ede166ae2addcb"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.265625,
+          "median_ms": 0.375417,
+          "peak_mib": 6.71875,
+          "rows_per_second": 5327409.254242616,
+          "trials_ms": [
+            0.446709,
+            0.41175,
+            0.375417,
+            0.361041,
+            0.35320799999999997
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 126.0,
+          "extra_mib": 1.40625,
+          "median_ms": 56.069417,
+          "peak_mib": 127.40625,
+          "rows_per_second": 71340.13895667937,
+          "trials_ms": [
+            56.069417,
+            54.596667000000004,
+            56.228624999999994,
+            59.728207999999995,
+            55.516749999999995
+          ]
+        },
+        "inputs_sha256": "a48a3a0de824788890d5a5b5c0b195f64c75c9c5a7f53240c576ebd95fb4ed76",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "9acfdecf4367c9f14fcd26a81be63e3afb755bbc190b4ef006113a9f545fbc05",
+          "noise": 200,
+          "probabilities_sha256": "38fffcc192c74578b97dbd1cd7f143c052c85b680a81ad52075fdccc0b23b429"
+        },
+        "prepare": {
+          "baseline_mib": 125.828125,
+          "extra_mib": 0.046875,
+          "median_ms": 0.8225,
+          "peak_mib": 125.875,
+          "rows_per_second": 4863221.88449848,
+          "trials_ms": [
+            0.887083,
+            0.8466250000000001,
+            0.811125,
+            0.787,
+            0.8225
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 7.078125,
+          "extra_mib": 0.953125,
+          "median_ms": 159.011333,
+          "peak_mib": 8.03125,
+          "rows_per_second": 25155.439706929566,
+          "trials_ms": [
+            157.977917,
+            159.401792,
+            159.011333,
+            156.87437500000001,
+            159.933042
+          ]
+        },
+        "inputs_sha256": "a48a3a0de824788890d5a5b5c0b195f64c75c9c5a7f53240c576ebd95fb4ed76",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "9acfdecf4367c9f14fcd26a81be63e3afb755bbc190b4ef006113a9f545fbc05",
+          "noise": 200,
+          "probabilities_sha256": "c9ffedad37b979cfc7cf153108af84592a000900234ffe6f6b40de7a0f7ac4a1"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.4375,
+          "median_ms": 0.8893329999999999,
+          "peak_mib": 6.890625,
+          "rows_per_second": 4497752.810252178,
+          "trials_ms": [
+            0.899458,
+            0.863792,
+            0.846833,
+            0.889375,
+            0.8893329999999999
+          ]
+        }
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 7.078125,
+          "extra_mib": 0.953125,
+          "median_ms": 159.642959,
+          "peak_mib": 8.03125,
+          "rows_per_second": 25055.912425176233,
+          "trials_ms": [
+            160.564834,
+            162.202875,
+            159.642959,
+            157.60625000000002,
+            157.947834
+          ]
+        },
+        "inputs_sha256": "a48a3a0de824788890d5a5b5c0b195f64c75c9c5a7f53240c576ebd95fb4ed76",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "9acfdecf4367c9f14fcd26a81be63e3afb755bbc190b4ef006113a9f545fbc05",
+          "noise": 200,
+          "probabilities_sha256": "c9ffedad37b979cfc7cf153108af84592a000900234ffe6f6b40de7a0f7ac4a1"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.4375,
+          "median_ms": 0.855209,
+          "peak_mib": 6.890625,
+          "rows_per_second": 4677219.25283761,
+          "trials_ms": [
+            0.861625,
+            0.8165,
+            0.855209,
+            0.9205,
+            0.846708
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 126.09375,
+          "extra_mib": 1.453125,
+          "median_ms": 55.501709000000005,
+          "peak_mib": 127.546875,
+          "rows_per_second": 72069.85284002696,
+          "trials_ms": [
+            55.480583,
+            57.9835,
+            55.948125000000005,
+            54.645542,
+            55.501709000000005
+          ]
+        },
+        "inputs_sha256": "a48a3a0de824788890d5a5b5c0b195f64c75c9c5a7f53240c576ebd95fb4ed76",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "9acfdecf4367c9f14fcd26a81be63e3afb755bbc190b4ef006113a9f545fbc05",
+          "noise": 200,
+          "probabilities_sha256": "38fffcc192c74578b97dbd1cd7f143c052c85b680a81ad52075fdccc0b23b429"
+        },
+        "prepare": {
+          "baseline_mib": 125.90625,
+          "extra_mib": 0.046875,
+          "median_ms": 0.8584579999999999,
+          "peak_mib": 125.953125,
+          "rows_per_second": 4659517.413781455,
+          "trials_ms": [
+            0.882375,
+            0.935084,
+            0.8584579999999999,
+            0.820084,
+            0.799208
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.90625,
+          "extra_mib": 0.875,
+          "median_ms": 41.092292,
+          "peak_mib": 7.78125,
+          "rows_per_second": 48670.928358048266,
+          "trials_ms": [
+            42.524083,
+            41.092292,
+            40.318374999999996,
+            41.224708,
+            40.935792
+          ]
+        },
+        "inputs_sha256": "4de67d597648336ba21f3bf3f30a175cdec790ac4f7dd6114fce324a8336af81",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "7127e2b513ab0396bf489172c898941f54d661d63d41c57f9e47d6e5b64b6f6a",
+          "noise": 100,
+          "probabilities_sha256": "f191619f68b30e7cb010dd088ac7b56cf8517f7f1e09f5b849ede166ae2addcb"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.265625,
+          "median_ms": 0.409583,
+          "peak_mib": 6.71875,
+          "rows_per_second": 4883015.164203593,
+          "trials_ms": [
+            0.45054099999999997,
+            0.409583,
+            0.377917,
+            0.364542,
+            0.416209
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.390625,
+          "extra_mib": 0.9375,
+          "median_ms": 13.95975,
+          "peak_mib": 126.328125,
+          "rows_per_second": 143269.04135102706,
+          "trials_ms": [
+            13.841541000000001,
+            13.95975,
+            14.051166,
+            13.869541000000002,
+            14.136292
+          ]
+        },
+        "inputs_sha256": "4de67d597648336ba21f3bf3f30a175cdec790ac4f7dd6114fce324a8336af81",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "7127e2b513ab0396bf489172c898941f54d661d63d41c57f9e47d6e5b64b6f6a",
+          "noise": 100,
+          "probabilities_sha256": "ed74dd7bc847830ff5667891b5cabd6cbcc4f3857346393abc85156d8db4b9a0"
+        },
+        "prepare": {
+          "baseline_mib": 125.25,
+          "extra_mib": 0.015625,
+          "median_ms": 0.37474999999999997,
+          "peak_mib": 125.265625,
+          "rows_per_second": 5336891.26084056,
+          "trials_ms": [
+            0.4385,
+            0.413042,
+            0.37474999999999997,
+            0.365292,
+            0.36120800000000003
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.828125,
+          "extra_mib": 0.734375,
+          "median_ms": 10.181916,
+          "peak_mib": 7.5625,
+          "rows_per_second": 98213.34216467707,
+          "trials_ms": [
+            10.181916,
+            10.176292,
+            10.059458000000001,
+            10.480500000000001,
+            10.996167
+          ]
+        },
+        "inputs_sha256": "a0e1dec5187712c620b90ab89fbaaee63153bdecdc8e5e166ca95bbe441560af",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "3f00bae392b1c513c14f32f0e413bedc3dd27b24f23f3c9b1bd1dc282c64c571",
+          "noise": 50,
+          "probabilities_sha256": "2ab6f5ab4297c2173d55f32ea55d0b548e8f444d52e109387351dc6cb8ef4f0c"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.171875,
+          "median_ms": 0.174375,
+          "peak_mib": 6.625,
+          "rows_per_second": 5734767.025089606,
+          "trials_ms": [
+            0.228834,
+            0.194333,
+            0.174375,
+            0.167625,
+            0.164625
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 126.328125,
+          "extra_mib": 0.75,
+          "median_ms": 5.5208330000000005,
+          "peak_mib": 127.078125,
+          "rows_per_second": 181132.086407975,
+          "trials_ms": [
+            5.5208330000000005,
+            5.1337090000000005,
+            4.813167,
+            6.061584,
+            6.449542
+          ]
+        },
+        "inputs_sha256": "a0e1dec5187712c620b90ab89fbaaee63153bdecdc8e5e166ca95bbe441560af",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "3f00bae392b1c513c14f32f0e413bedc3dd27b24f23f3c9b1bd1dc282c64c571",
+          "noise": 50,
+          "probabilities_sha256": "1eb15cd9623982fac3b076d945442cc9f075526a2da448c2b023e0314b2e5e6b"
+        },
+        "prepare": {
+          "baseline_mib": 126.171875,
+          "extra_mib": 0.015625,
+          "median_ms": 0.173125,
+          "peak_mib": 126.1875,
+          "rows_per_second": 5776173.285198556,
+          "trials_ms": [
+            0.22620800000000002,
+            0.19279200000000002,
+            0.173125,
+            0.167791,
+            0.16370800000000002
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.828125,
+          "extra_mib": 0.921875,
+          "median_ms": 66.95325000000001,
+          "peak_mib": 7.75,
+          "rows_per_second": 59743.179009234045,
+          "trials_ms": [
+            66.95325000000001,
+            66.323667,
+            66.60549999999999,
+            67.66362500000001,
+            67.93379200000001
+          ]
+        },
+        "inputs_sha256": "6e9b8513b774c17d139b99200cbadf17f200ffec7f096545a03fea4fd3d9faaa",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9716827246322235,
+          "labels_sha256": "e1a2bcf0dd27d95269efb85835dd55c5f3890388a80baffc57e2d956d8154504",
+          "noise": 125,
+          "probabilities_sha256": "662d8fcf02f58bd47a76e46b084cee44cfd3fc36222fe334e58603fc4f1f23d4"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.1875,
+          "median_ms": 0.168459,
+          "peak_mib": 6.640625,
+          "rows_per_second": 23744650.033539318,
+          "trials_ms": [
+            0.197792,
+            0.168459,
+            0.15675,
+            0.144958,
+            0.27175
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.453125,
+          "extra_mib": 1.484375,
+          "median_ms": 28.309959,
+          "peak_mib": 126.9375,
+          "rows_per_second": 141293.03401675716,
+          "trials_ms": [
+            28.383208,
+            28.309959,
+            28.147709,
+            28.32125,
+            28.004666
+          ]
+        },
+        "inputs_sha256": "6e9b8513b774c17d139b99200cbadf17f200ffec7f096545a03fea4fd3d9faaa",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9720414894458305,
+          "labels_sha256": "77e9e03333d81a7cae3ebb8c4f5d110d72a2d224f02726c6050ff261acb11458",
+          "noise": 126,
+          "probabilities_sha256": "e3519213c0f688ef92e023f968d60354903e50bfa1797f25a42f21ddfed11e61"
+        },
+        "prepare": {
+          "baseline_mib": 125.28125,
+          "extra_mib": 0.046875,
+          "median_ms": 0.14945799999999998,
+          "peak_mib": 125.328125,
+          "rows_per_second": 26763371.649560414,
+          "trials_ms": [
+            0.196875,
+            0.167083,
+            0.14945799999999998,
+            0.143667,
+            0.144792
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.75,
+          "extra_mib": 0.828125,
+          "median_ms": 20.663708,
+          "peak_mib": 7.578125,
+          "rows_per_second": 96788.0498504915,
+          "trials_ms": [
+            20.985375,
+            21.479625,
+            20.663708,
+            18.031959,
+            17.165125
+          ]
+        },
+        "inputs_sha256": "c7b922ac82d9476f5f2ced6ad6bfd3f8030f5cf4109257b233e986820deecb7d",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9608912191003546,
+          "labels_sha256": "8dc480e3786000bf2740cd17474d470f8639c6057e2325ef5314588b6c771807",
+          "noise": 47,
+          "probabilities_sha256": "01c66f578ce23c50f296385d1ce1e2123e9a35b5ca78d04e1e95ddcf25fb95ed"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.125,
+          "median_ms": 0.067458,
+          "peak_mib": 6.578125,
+          "rows_per_second": 29648077.322185654,
+          "trials_ms": [
+            0.100625,
+            0.08016699999999999,
+            0.066291,
+            0.067333,
+            0.067458
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.828125,
+          "extra_mib": 0.9375,
+          "median_ms": 9.073417000000001,
+          "peak_mib": 126.765625,
+          "rows_per_second": 220424.1246710032,
+          "trials_ms": [
+            9.019625,
+            9.965042,
+            9.7195,
+            9.073417000000001,
+            9.044082999999999
+          ]
+        },
+        "inputs_sha256": "c7b922ac82d9476f5f2ced6ad6bfd3f8030f5cf4109257b233e986820deecb7d",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9608912191003546,
+          "labels_sha256": "8dc480e3786000bf2740cd17474d470f8639c6057e2325ef5314588b6c771807",
+          "noise": 47,
+          "probabilities_sha256": "30ee91eea56db67894e1657fd66c25551d15a97dd592a3194f0753aceb887daf"
+        },
+        "prepare": {
+          "baseline_mib": 125.65625,
+          "extra_mib": 0.046875,
+          "median_ms": 0.06866699999999999,
+          "peak_mib": 125.703125,
+          "rows_per_second": 29126072.203532998,
+          "trials_ms": [
+            0.083292,
+            0.07091599999999999,
+            0.06866699999999999,
+            0.06820899999999999,
+            0.06791699999999999
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.734375,
+          "extra_mib": 0.671875,
+          "median_ms": 4.693041,
+          "peak_mib": 7.40625,
+          "rows_per_second": 213081.45400817934,
+          "trials_ms": [
+            4.693041,
+            4.660832999999999,
+            4.644333,
+            4.920166999999999,
+            4.731542
+          ]
+        },
+        "inputs_sha256": "a7d152baff23fc2aa60e444bbd91757448506d8c1f9ccc3d44dba0166a92032f",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.965753171706459,
+          "labels_sha256": "d17498bbb176240d0c7c023978546855f08bbb368d8cd9541b08c3a6286a0ab9",
+          "noise": 27,
+          "probabilities_sha256": "044e4d92d2a38b7e3a2be1a377cdf0f5acc58db6042405f7748f37acb04478e4"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.09375,
+          "median_ms": 0.035667000000000004,
+          "peak_mib": 6.546875,
+          "rows_per_second": 28037121.148400478,
+          "trials_ms": [
+            0.052,
+            0.040166,
+            0.035667000000000004,
+            0.034499999999999996,
+            0.034292
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.6875,
+          "extra_mib": 0.6875,
+          "median_ms": 3.504,
+          "peak_mib": 126.375,
+          "rows_per_second": 285388.1278538813,
+          "trials_ms": [
+            4.469333,
+            3.504,
+            3.665791,
+            3.398792,
+            3.374334
+          ]
+        },
+        "inputs_sha256": "a7d152baff23fc2aa60e444bbd91757448506d8c1f9ccc3d44dba0166a92032f",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9643618595755147,
+          "labels_sha256": "72fa476b81eb75e8ea713fa734e3c8db756d5d2e368955c1163211dd30b5ff2f",
+          "noise": 26,
+          "probabilities_sha256": "0b7422a8407efed79e45ae1006bf1961c174fc1a4f1c13e7a7826b0f986590be"
+        },
+        "prepare": {
+          "baseline_mib": 125.53125,
+          "extra_mib": 0.015625,
+          "median_ms": 0.051791,
+          "peak_mib": 125.546875,
+          "rows_per_second": 19308374.041821938,
+          "trials_ms": [
+            0.05,
+            0.051791,
+            0.052542,
+            0.047959,
+            0.062625
+          ]
+        }
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.484375,
+          "extra_mib": 0.8125,
+          "median_ms": 3.439,
+          "peak_mib": 126.296875,
+          "rows_per_second": 290782.2041291073,
+          "trials_ms": [
+            3.439,
+            4.018833,
+            3.78125,
+            3.383375,
+            3.263416
+          ]
+        },
+        "inputs_sha256": "a7d152baff23fc2aa60e444bbd91757448506d8c1f9ccc3d44dba0166a92032f",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9643618595755147,
+          "labels_sha256": "72fa476b81eb75e8ea713fa734e3c8db756d5d2e368955c1163211dd30b5ff2f",
+          "noise": 26,
+          "probabilities_sha256": "0b7422a8407efed79e45ae1006bf1961c174fc1a4f1c13e7a7826b0f986590be"
+        },
+        "prepare": {
+          "baseline_mib": 125.3125,
+          "extra_mib": 0.03125,
+          "median_ms": 0.034542,
+          "peak_mib": 125.34375,
+          "rows_per_second": 28950263.44739737,
+          "trials_ms": [
+            0.048291999999999995,
+            0.039,
+            0.034542,
+            0.034,
+            0.034416999999999996
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.734375,
+          "extra_mib": 0.671875,
+          "median_ms": 4.562333,
+          "peak_mib": 7.40625,
+          "rows_per_second": 219186.10500373386,
+          "trials_ms": [
+            4.650542,
+            4.59375,
+            4.562333,
+            4.546625000000001,
+            4.554291
+          ]
+        },
+        "inputs_sha256": "a7d152baff23fc2aa60e444bbd91757448506d8c1f9ccc3d44dba0166a92032f",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.965753171706459,
+          "labels_sha256": "d17498bbb176240d0c7c023978546855f08bbb368d8cd9541b08c3a6286a0ab9",
+          "noise": 27,
+          "probabilities_sha256": "044e4d92d2a38b7e3a2be1a377cdf0f5acc58db6042405f7748f37acb04478e4"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.09375,
+          "median_ms": 0.03725,
+          "peak_mib": 6.546875,
+          "rows_per_second": 26845637.583892617,
+          "trials_ms": [
+            0.050291999999999996,
+            0.040666,
+            0.036042,
+            0.03725,
+            0.035500000000000004
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.90625,
+          "extra_mib": 1.0,
+          "median_ms": 8.986792000000001,
+          "peak_mib": 126.90625,
+          "rows_per_second": 222548.8249867138,
+          "trials_ms": [
+            9.121208000000001,
+            8.986792000000001,
+            8.850041,
+            8.982667,
+            8.992834
+          ]
+        },
+        "inputs_sha256": "c7b922ac82d9476f5f2ced6ad6bfd3f8030f5cf4109257b233e986820deecb7d",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9608912191003546,
+          "labels_sha256": "8dc480e3786000bf2740cd17474d470f8639c6057e2325ef5314588b6c771807",
+          "noise": 47,
+          "probabilities_sha256": "30ee91eea56db67894e1657fd66c25551d15a97dd592a3194f0753aceb887daf"
+        },
+        "prepare": {
+          "baseline_mib": 125.765625,
+          "extra_mib": 0.015625,
+          "median_ms": 0.07225,
+          "peak_mib": 125.78125,
+          "rows_per_second": 27681660.899653982,
+          "trials_ms": [
+            0.0955,
+            0.0815,
+            0.07225,
+            0.069583,
+            0.068417
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.75,
+          "extra_mib": 0.828125,
+          "median_ms": 17.107917,
+          "peak_mib": 7.578125,
+          "rows_per_second": 116904.93939151095,
+          "trials_ms": [
+            17.115,
+            17.107917,
+            17.174167,
+            16.804917,
+            16.679083000000002
+          ]
+        },
+        "inputs_sha256": "c7b922ac82d9476f5f2ced6ad6bfd3f8030f5cf4109257b233e986820deecb7d",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9608912191003546,
+          "labels_sha256": "8dc480e3786000bf2740cd17474d470f8639c6057e2325ef5314588b6c771807",
+          "noise": 47,
+          "probabilities_sha256": "01c66f578ce23c50f296385d1ce1e2123e9a35b5ca78d04e1e95ddcf25fb95ed"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.125,
+          "median_ms": 0.07200000000000001,
+          "peak_mib": 6.578125,
+          "rows_per_second": 27777777.777777776,
+          "trials_ms": [
+            0.099417,
+            0.0805,
+            0.07200000000000001,
+            0.066084,
+            0.0665
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.5625,
+          "extra_mib": 1.453125,
+          "median_ms": 28.368292,
+          "peak_mib": 127.015625,
+          "rows_per_second": 141002.49673120963,
+          "trials_ms": [
+            28.368292,
+            28.582041999999998,
+            28.368958,
+            28.177375,
+            28.159375
+          ]
+        },
+        "inputs_sha256": "6e9b8513b774c17d139b99200cbadf17f200ffec7f096545a03fea4fd3d9faaa",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9720414894458305,
+          "labels_sha256": "77e9e03333d81a7cae3ebb8c4f5d110d72a2d224f02726c6050ff261acb11458",
+          "noise": 126,
+          "probabilities_sha256": "e3519213c0f688ef92e023f968d60354903e50bfa1797f25a42f21ddfed11e61"
+        },
+        "prepare": {
+          "baseline_mib": 125.421875,
+          "extra_mib": 0.015625,
+          "median_ms": 0.152208,
+          "peak_mib": 125.4375,
+          "rows_per_second": 26279827.604330912,
+          "trials_ms": [
+            0.189916,
+            0.168459,
+            0.152208,
+            0.141791,
+            0.139416
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.828125,
+          "extra_mib": 0.875,
+          "median_ms": 65.029667,
+          "peak_mib": 7.703125,
+          "rows_per_second": 61510.38725140634,
+          "trials_ms": [
+            65.907708,
+            65.7025,
+            65.029667,
+            64.814083,
+            64.794708
+          ]
+        },
+        "inputs_sha256": "6e9b8513b774c17d139b99200cbadf17f200ffec7f096545a03fea4fd3d9faaa",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9716827246322235,
+          "labels_sha256": "e1a2bcf0dd27d95269efb85835dd55c5f3890388a80baffc57e2d956d8154504",
+          "noise": 125,
+          "probabilities_sha256": "662d8fcf02f58bd47a76e46b084cee44cfd3fc36222fe334e58603fc4f1f23d4"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.1875,
+          "median_ms": 0.158375,
+          "peak_mib": 6.640625,
+          "rows_per_second": 25256511.44435675,
+          "trials_ms": [
+            0.19366699999999998,
+            0.166,
+            0.158375,
+            0.146708,
+            0.148042
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.453125,
+          "extra_mib": 0.671875,
+          "median_ms": 4.633875,
+          "peak_mib": 126.125,
+          "rows_per_second": 215802.10946562004,
+          "trials_ms": [
+            4.763,
+            4.633875,
+            4.749792,
+            4.5945,
+            4.555417
+          ]
+        },
+        "inputs_sha256": "a0e1dec5187712c620b90ab89fbaaee63153bdecdc8e5e166ca95bbe441560af",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "3f00bae392b1c513c14f32f0e413bedc3dd27b24f23f3c9b1bd1dc282c64c571",
+          "noise": 50,
+          "probabilities_sha256": "1eb15cd9623982fac3b076d945442cc9f075526a2da448c2b023e0314b2e5e6b"
+        },
+        "prepare": {
+          "baseline_mib": 125.3125,
+          "extra_mib": 0.015625,
+          "median_ms": 0.176833,
+          "peak_mib": 125.328125,
+          "rows_per_second": 5655053.072673087,
+          "trials_ms": [
+            0.218292,
+            0.205041,
+            0.176833,
+            0.163041,
+            0.159958
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.828125,
+          "extra_mib": 0.734375,
+          "median_ms": 10.122333000000001,
+          "peak_mib": 7.5625,
+          "rows_per_second": 98791.45449966918,
+          "trials_ms": [
+            10.122333000000001,
+            10.192667,
+            10.059042,
+            10.082333,
+            10.244708
+          ]
+        },
+        "inputs_sha256": "a0e1dec5187712c620b90ab89fbaaee63153bdecdc8e5e166ca95bbe441560af",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "3f00bae392b1c513c14f32f0e413bedc3dd27b24f23f3c9b1bd1dc282c64c571",
+          "noise": 50,
+          "probabilities_sha256": "2ab6f5ab4297c2173d55f32ea55d0b548e8f444d52e109387351dc6cb8ef4f0c"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.171875,
+          "median_ms": 0.171541,
+          "peak_mib": 6.625,
+          "rows_per_second": 5829510.146262409,
+          "trials_ms": [
+            0.22754200000000002,
+            0.191583,
+            0.171541,
+            0.168333,
+            0.165208
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 126.15625,
+          "extra_mib": 0.921875,
+          "median_ms": 13.9635,
+          "peak_mib": 127.078125,
+          "rows_per_second": 143230.56540265694,
+          "trials_ms": [
+            13.9635,
+            13.894209,
+            14.041416,
+            13.84575,
+            14.279083
+          ]
+        },
+        "inputs_sha256": "4de67d597648336ba21f3bf3f30a175cdec790ac4f7dd6114fce324a8336af81",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "7127e2b513ab0396bf489172c898941f54d661d63d41c57f9e47d6e5b64b6f6a",
+          "noise": 100,
+          "probabilities_sha256": "ed74dd7bc847830ff5667891b5cabd6cbcc4f3857346393abc85156d8db4b9a0"
+        },
+        "prepare": {
+          "baseline_mib": 126.015625,
+          "extra_mib": 0.015625,
+          "median_ms": 0.37591600000000003,
+          "peak_mib": 126.03125,
+          "rows_per_second": 5320337.5222124085,
+          "trials_ms": [
+            0.409875,
+            0.379416,
+            0.3655,
+            0.37591600000000003,
+            0.355292
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.90625,
+          "extra_mib": 0.84375,
+          "median_ms": 50.477708,
+          "peak_mib": 7.75,
+          "rows_per_second": 39621.45032417082,
+          "trials_ms": [
+            40.694959000000004,
+            41.345875,
+            50.945375,
+            51.399542,
+            50.477708
+          ]
+        },
+        "inputs_sha256": "4de67d597648336ba21f3bf3f30a175cdec790ac4f7dd6114fce324a8336af81",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "7127e2b513ab0396bf489172c898941f54d661d63d41c57f9e47d6e5b64b6f6a",
+          "noise": 100,
+          "probabilities_sha256": "f191619f68b30e7cb010dd088ac7b56cf8517f7f1e09f5b849ede166ae2addcb"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.265625,
+          "median_ms": 0.36820800000000004,
+          "peak_mib": 6.71875,
+          "rows_per_second": 5431712.510320254,
+          "trials_ms": [
+            0.435959,
+            0.392541,
+            0.36820800000000004,
+            0.354291,
+            0.35316600000000004
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 126.953125,
+          "extra_mib": 1.46875,
+          "median_ms": 52.797625000000004,
+          "peak_mib": 128.421875,
+          "rows_per_second": 75760.98356696915,
+          "trials_ms": [
+            52.797625000000004,
+            52.787708,
+            52.773709000000004,
+            52.835583,
+            52.99100000000001
+          ]
+        },
+        "inputs_sha256": "a48a3a0de824788890d5a5b5c0b195f64c75c9c5a7f53240c576ebd95fb4ed76",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "9acfdecf4367c9f14fcd26a81be63e3afb755bbc190b4ef006113a9f545fbc05",
+          "noise": 200,
+          "probabilities_sha256": "38fffcc192c74578b97dbd1cd7f143c052c85b680a81ad52075fdccc0b23b429"
+        },
+        "prepare": {
+          "baseline_mib": 126.796875,
+          "extra_mib": 0.03125,
+          "median_ms": 0.806709,
+          "peak_mib": 126.828125,
+          "rows_per_second": 4958417.471479802,
+          "trials_ms": [
+            0.878333,
+            0.8542919999999999,
+            0.806709,
+            0.782458,
+            0.766625
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 7.40625,
+          "extra_mib": 0.96875,
+          "median_ms": 155.63454199999998,
+          "peak_mib": 8.375,
+          "rows_per_second": 25701.235397987683,
+          "trials_ms": [
+            154.68425,
+            155.96925000000002,
+            155.63454199999998,
+            155.997625,
+            155.343167
+          ]
+        },
+        "inputs_sha256": "a48a3a0de824788890d5a5b5c0b195f64c75c9c5a7f53240c576ebd95fb4ed76",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "9acfdecf4367c9f14fcd26a81be63e3afb755bbc190b4ef006113a9f545fbc05",
+          "noise": 200,
+          "probabilities_sha256": "c9ffedad37b979cfc7cf153108af84592a000900234ffe6f6b40de7a0f7ac4a1"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.4375,
+          "median_ms": 1.0599159999999999,
+          "peak_mib": 6.890625,
+          "rows_per_second": 3773883.9681635154,
+          "trials_ms": [
+            1.247166,
+            1.0599159999999999,
+            0.8572500000000001,
+            1.136167,
+            0.8802089999999999
+          ]
+        }
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 7.078125,
+          "extra_mib": 0.90625,
+          "median_ms": 156.17975,
+          "peak_mib": 7.984375,
+          "rows_per_second": 25611.514937115724,
+          "trials_ms": [
+            156.17975,
+            157.71116700000002,
+            154.62116600000002,
+            155.54791600000001,
+            157.25545899999997
+          ]
+        },
+        "inputs_sha256": "a48a3a0de824788890d5a5b5c0b195f64c75c9c5a7f53240c576ebd95fb4ed76",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "9acfdecf4367c9f14fcd26a81be63e3afb755bbc190b4ef006113a9f545fbc05",
+          "noise": 200,
+          "probabilities_sha256": "c9ffedad37b979cfc7cf153108af84592a000900234ffe6f6b40de7a0f7ac4a1"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.4375,
+          "median_ms": 0.820542,
+          "peak_mib": 6.890625,
+          "rows_per_second": 4874826.6389776515,
+          "trials_ms": [
+            0.8913340000000001,
+            0.852167,
+            0.820542,
+            0.8002079999999999,
+            0.787333
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 126.0,
+          "extra_mib": 1.453125,
+          "median_ms": 53.22375,
+          "peak_mib": 127.453125,
+          "rows_per_second": 75154.41884497053,
+          "trials_ms": [
+            54.163041,
+            53.240833,
+            53.22375,
+            53.119167000000004,
+            53.03425
+          ]
+        },
+        "inputs_sha256": "a48a3a0de824788890d5a5b5c0b195f64c75c9c5a7f53240c576ebd95fb4ed76",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "9acfdecf4367c9f14fcd26a81be63e3afb755bbc190b4ef006113a9f545fbc05",
+          "noise": 200,
+          "probabilities_sha256": "38fffcc192c74578b97dbd1cd7f143c052c85b680a81ad52075fdccc0b23b429"
+        },
+        "prepare": {
+          "baseline_mib": 125.859375,
+          "extra_mib": 0.015625,
+          "median_ms": 0.7765839999999999,
+          "peak_mib": 125.875,
+          "rows_per_second": 5150762.827974823,
+          "trials_ms": [
+            0.855167,
+            0.796125,
+            0.7765839999999999,
+            0.7764169999999999,
+            0.7518330000000001
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.90625,
+          "extra_mib": 0.859375,
+          "median_ms": 39.042209,
+          "peak_mib": 7.765625,
+          "rows_per_second": 51226.60964188784,
+          "trials_ms": [
+            39.812709,
+            39.042209,
+            38.889624999999995,
+            39.078916,
+            38.842959
+          ]
+        },
+        "inputs_sha256": "4de67d597648336ba21f3bf3f30a175cdec790ac4f7dd6114fce324a8336af81",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "7127e2b513ab0396bf489172c898941f54d661d63d41c57f9e47d6e5b64b6f6a",
+          "noise": 100,
+          "probabilities_sha256": "f191619f68b30e7cb010dd088ac7b56cf8517f7f1e09f5b849ede166ae2addcb"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.265625,
+          "median_ms": 0.36537499999999995,
+          "peak_mib": 6.71875,
+          "rows_per_second": 5473828.258638386,
+          "trials_ms": [
+            0.453167,
+            0.419958,
+            0.36537499999999995,
+            0.349209,
+            0.34575
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.453125,
+          "extra_mib": 0.96875,
+          "median_ms": 13.844792,
+          "peak_mib": 126.421875,
+          "rows_per_second": 144458.65275549103,
+          "trials_ms": [
+            13.916417000000001,
+            13.852292,
+            13.640125,
+            13.748334,
+            13.844792
+          ]
+        },
+        "inputs_sha256": "4de67d597648336ba21f3bf3f30a175cdec790ac4f7dd6114fce324a8336af81",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "7127e2b513ab0396bf489172c898941f54d661d63d41c57f9e47d6e5b64b6f6a",
+          "noise": 100,
+          "probabilities_sha256": "ed74dd7bc847830ff5667891b5cabd6cbcc4f3857346393abc85156d8db4b9a0"
+        },
+        "prepare": {
+          "baseline_mib": 125.3125,
+          "extra_mib": 0.015625,
+          "median_ms": 0.37491599999999997,
+          "peak_mib": 125.328125,
+          "rows_per_second": 5334528.267665291,
+          "trials_ms": [
+            0.439125,
+            0.40549999999999997,
+            0.37491599999999997,
+            0.360583,
+            0.349958
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.828125,
+          "extra_mib": 0.734375,
+          "median_ms": 9.896417,
+          "peak_mib": 7.5625,
+          "rows_per_second": 101046.67173988324,
+          "trials_ms": [
+            10.204375,
+            9.990041999999999,
+            9.896417,
+            9.85825,
+            9.816125
+          ]
+        },
+        "inputs_sha256": "a0e1dec5187712c620b90ab89fbaaee63153bdecdc8e5e166ca95bbe441560af",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "3f00bae392b1c513c14f32f0e413bedc3dd27b24f23f3c9b1bd1dc282c64c571",
+          "noise": 50,
+          "probabilities_sha256": "2ab6f5ab4297c2173d55f32ea55d0b548e8f444d52e109387351dc6cb8ef4f0c"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.171875,
+          "median_ms": 0.172708,
+          "peak_mib": 6.625,
+          "rows_per_second": 5790119.739676217,
+          "trials_ms": [
+            0.22625,
+            0.195291,
+            0.172708,
+            0.16683299999999998,
+            0.16474999999999998
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 10,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.71875,
+          "extra_mib": 0.734375,
+          "median_ms": 4.620125,
+          "peak_mib": 126.453125,
+          "rows_per_second": 216444.36027163768,
+          "trials_ms": [
+            4.667458,
+            4.441875,
+            4.56275,
+            4.620125,
+            4.704583
+          ]
+        },
+        "inputs_sha256": "a0e1dec5187712c620b90ab89fbaaee63153bdecdc8e5e166ca95bbe441560af",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 1.0,
+          "labels_sha256": "3f00bae392b1c513c14f32f0e413bedc3dd27b24f23f3c9b1bd1dc282c64c571",
+          "noise": 50,
+          "probabilities_sha256": "1eb15cd9623982fac3b076d945442cc9f075526a2da448c2b023e0314b2e5e6b"
+        },
+        "prepare": {
+          "baseline_mib": 125.578125,
+          "extra_mib": 0.015625,
+          "median_ms": 0.1725,
+          "peak_mib": 125.59375,
+          "rows_per_second": 5797101.449275362,
+          "trials_ms": [
+            0.22512500000000002,
+            0.194125,
+            0.1725,
+            0.16325,
+            0.160166
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.828125,
+          "extra_mib": 0.875,
+          "median_ms": 65.60287500000001,
+          "peak_mib": 7.703125,
+          "rows_per_second": 60972.9375427525,
+          "trials_ms": [
+            64.95566699999999,
+            65.62,
+            65.293916,
+            65.7245,
+            65.60287500000001
+          ]
+        },
+        "inputs_sha256": "6e9b8513b774c17d139b99200cbadf17f200ffec7f096545a03fea4fd3d9faaa",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9716827246322235,
+          "labels_sha256": "e1a2bcf0dd27d95269efb85835dd55c5f3890388a80baffc57e2d956d8154504",
+          "noise": 125,
+          "probabilities_sha256": "662d8fcf02f58bd47a76e46b084cee44cfd3fc36222fe334e58603fc4f1f23d4"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.1875,
+          "median_ms": 0.149333,
+          "peak_mib": 6.640625,
+          "rows_per_second": 26785774.075388562,
+          "trials_ms": [
+            0.19095900000000002,
+            0.16666599999999998,
+            0.149333,
+            0.142709,
+            0.135458
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 4000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.828125,
+          "extra_mib": 1.5625,
+          "median_ms": 28.607416,
+          "peak_mib": 127.390625,
+          "rows_per_second": 139823.88342938767,
+          "trials_ms": [
+            29.912292,
+            29.02125,
+            28.607416,
+            28.401459,
+            28.076916999999998
+          ]
+        },
+        "inputs_sha256": "6e9b8513b774c17d139b99200cbadf17f200ffec7f096545a03fea4fd3d9faaa",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9720414894458305,
+          "labels_sha256": "77e9e03333d81a7cae3ebb8c4f5d110d72a2d224f02726c6050ff261acb11458",
+          "noise": 126,
+          "probabilities_sha256": "e3519213c0f688ef92e023f968d60354903e50bfa1797f25a42f21ddfed11e61"
+        },
+        "prepare": {
+          "baseline_mib": 125.6875,
+          "extra_mib": 0.015625,
+          "median_ms": 0.145833,
+          "peak_mib": 125.703125,
+          "rows_per_second": 27428634.12259228,
+          "trials_ms": [
+            0.17441700000000002,
+            0.155,
+            0.145833,
+            0.14225,
+            0.14408300000000002
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.75,
+          "extra_mib": 0.84375,
+          "median_ms": 16.813292,
+          "peak_mib": 7.59375,
+          "rows_per_second": 118953.50416801183,
+          "trials_ms": [
+            16.786042000000002,
+            16.719208,
+            16.813292,
+            16.944875000000003,
+            16.934749999999998
+          ]
+        },
+        "inputs_sha256": "c7b922ac82d9476f5f2ced6ad6bfd3f8030f5cf4109257b233e986820deecb7d",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9608912191003546,
+          "labels_sha256": "8dc480e3786000bf2740cd17474d470f8639c6057e2325ef5314588b6c771807",
+          "noise": 47,
+          "probabilities_sha256": "01c66f578ce23c50f296385d1ce1e2123e9a35b5ca78d04e1e95ddcf25fb95ed"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.125,
+          "median_ms": 0.076917,
+          "peak_mib": 6.578125,
+          "rows_per_second": 26002054.16227882,
+          "trials_ms": [
+            0.101084,
+            0.083625,
+            0.076917,
+            0.070541,
+            0.069375
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 2000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 125.4375,
+          "extra_mib": 1.015625,
+          "median_ms": 9.0765,
+          "peak_mib": 126.453125,
+          "rows_per_second": 220349.25356690356,
+          "trials_ms": [
+            9.0765,
+            8.91325,
+            9.620583,
+            9.47725,
+            9.037125
+          ]
+        },
+        "inputs_sha256": "c7b922ac82d9476f5f2ced6ad6bfd3f8030f5cf4109257b233e986820deecb7d",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9608912191003546,
+          "labels_sha256": "8dc480e3786000bf2740cd17474d470f8639c6057e2325ef5314588b6c771807",
+          "noise": 47,
+          "probabilities_sha256": "30ee91eea56db67894e1657fd66c25551d15a97dd592a3194f0753aceb887daf"
+        },
+        "prepare": {
+          "baseline_mib": 125.296875,
+          "extra_mib": 0.015625,
+          "median_ms": 0.07116700000000001,
+          "peak_mib": 125.3125,
+          "rows_per_second": 28102912.866918653,
+          "trials_ms": [
+            0.094625,
+            0.080833,
+            0.07116700000000001,
+            0.067583,
+            0.064375
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 6.734375,
+          "extra_mib": 0.640625,
+          "median_ms": 4.78925,
+          "peak_mib": 7.375,
+          "rows_per_second": 208800.96048441823,
+          "trials_ms": [
+            4.78925,
+            4.804250000000001,
+            4.7420409999999995,
+            4.824333,
+            4.700458
+          ]
+        },
+        "inputs_sha256": "a7d152baff23fc2aa60e444bbd91757448506d8c1f9ccc3d44dba0166a92032f",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.965753171706459,
+          "labels_sha256": "d17498bbb176240d0c7c023978546855f08bbb368d8cd9541b08c3a6286a0ab9",
+          "noise": 27,
+          "probabilities_sha256": "044e4d92d2a38b7e3a2be1a377cdf0f5acc58db6042405f7748f37acb04478e4"
+        },
+        "prepare": {
+          "baseline_mib": 6.453125,
+          "extra_mib": 0.09375,
+          "median_ms": 0.034084,
+          "peak_mib": 6.546875,
+          "rows_per_second": 29339279.427297264,
+          "trials_ms": [
+            0.041791,
+            0.034999999999999996,
+            0.034084,
+            0.033874999999999995,
+            0.033874999999999995
+          ]
+        }
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "features": 2,
+        "repeats": 5,
+        "rows": 1000,
+        "seed": 226
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 126.171875,
+          "extra_mib": 0.71875,
+          "median_ms": 3.3085,
+          "peak_mib": 126.890625,
+          "rows_per_second": 302251.7757291824,
+          "trials_ms": [
+            3.3085,
+            3.110083,
+            3.109458,
+            3.649917,
+            4.202542
+          ]
+        },
+        "inputs_sha256": "a7d152baff23fc2aa60e444bbd91757448506d8c1f9ccc3d44dba0166a92032f",
+        "outcome": {
+          "clusters": 5,
+          "generated_ari": 0.9643618595755147,
+          "labels_sha256": "72fa476b81eb75e8ea713fa734e3c8db756d5d2e368955c1163211dd30b5ff2f",
+          "noise": 26,
+          "probabilities_sha256": "0b7422a8407efed79e45ae1006bf1961c174fc1a4f1c13e7a7826b0f986590be"
+        },
+        "prepare": {
+          "baseline_mib": 126.03125,
+          "extra_mib": 0.015625,
+          "median_ms": 0.034,
+          "peak_mib": 126.046875,
+          "rows_per_second": 29411764.70588235,
+          "trials_ms": [
+            0.050959,
+            0.038334,
+            0.034,
+            0.0335,
+            0.033374999999999995
+          ]
+        }
+      },
+      "round": 4
+    }
+  ],
+  "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
+  "threads": 1
+}

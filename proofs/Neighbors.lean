@@ -37,6 +37,32 @@ def before (query candidate : Nat × Nat) : Bool :=
   decide (candidate.1 < query.1 ∨
     (candidate.1 = query.1 ∧ candidate.2 < query.2))
 
+-- Rebuilding a search tree may change visit order. If it permutes the
+-- same (distance, row ID) pairs, every candidate retains its rank, even
+-- at a tie and after excluding just the training row that asked.
+theorem rebuild_rank (old new : List (Nat × Nat)) (same : old.Perm new)
+    (exclude : Option Nat) (candidate : Nat × Nat) :
+    (old.filter (fun p => some p.2 != exclude)).countP (before candidate) =
+    (new.filter (fun p => some p.2 != exclude)).countP (before candidate) := by
+  exact (same.filter (fun p => some p.2 != exclude)).countP_eq (before candidate)
+
+-- Plan the initial buffer for the restored rows. Round up on every
+-- halving, including for odd counts. This models doubling, not the
+-- actual allocation strategy or resident memory of a particular host.
+def initialCells (cells : Nat) : Nat → Nat
+  | 0 => cells
+  | k + 1 => (initialCells cells k + 1) / 2
+
+-- The result is the least capacity that suffices after k doublings.
+theorem initial_cells_minimal (cells k capacity : Nat) :
+    initialCells cells k ≤ capacity ↔ cells ≤ 2 ^ k * capacity := by
+  induction k generalizing capacity with
+  | zero => simp [initialCells]
+  | succ k ih =>
+    have step : (initialCells cells k + 1) / 2 ≤ capacity ↔
+        initialCells cells k ≤ 2 * capacity := by omega
+    rw [initialCells, step, ih, Nat.pow_succ, Nat.mul_assoc]
+
 -- After partitioning, k retained rows are at or below the cutoff.
 -- A later row at the cutoff loses the tie, even if more rows arrive.
 theorem cutoff_safe (kept rest : List (Nat × Nat)) (k cutoff d i : Nat)
@@ -51,6 +77,18 @@ theorem cutoff_safe (kept rest : List (Nat × Nat)) (k cutoff d i : Nat)
     simp only [before, decide_eq_true_eq]
     omega
   rw [List.countP_append, all, size]
+  omega
+
+-- Model rounded squared distances in pixel units as x/den and y/den.
+-- Strictly separated integer shells stay ordered if each rounded value
+-- is within half a unit of its shell. No ordering follows within a shell.
+-- This is conditional on the error bounds, not a proof of IEEE arithmetic.
+theorem separated_pixel_shells (a b x y den : Nat)
+    (separated : a < b)
+    (upper : 2*x < (2*a + 1)*den)
+    (lower : (2*b - 1)*den < 2*y) : x < y := by
+  have gap : (2*a + 1)*den ≤ (2*b - 1)*den :=
+    Nat.mul_le_mul_right den (by omega)
   omega
 
 -- Common-denominator integer weights encode exact rational votes. Multiplying
@@ -70,6 +108,16 @@ theorem pixel_units (deltas : List Int) (unit : Int) :
   | cons d ds ih =>
     simp only [List.map_cons, List.sum_cons, ih]
     grind
+
+-- Different units per feature can reverse that order. Compare (0,t) with
+-- A=(0,0) and B=(2,200). For feature variances 5 and 10000, multiply both
+-- standardized squared distances by 10000 to work with integers.
+theorem scaled_neighbor_flip (t : Int) :
+    (4 + (t-200)*(t-200) < t*t ∧ t*t < 8000 + (t-200)*(t-200)) ↔
+      101 ≤ t ∧ t ≤ 119 := by
+  have expand : (t-200)*(t-200) = t*t - 400*t + 40000 := by grind
+  rw [expand]
+  omega
 
 -- Factor out a common unit before taking powers. With nonnegative
 -- magnitudes and integer p this identity is exact, including for p > 2.

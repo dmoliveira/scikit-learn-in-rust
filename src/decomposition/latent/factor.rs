@@ -54,15 +54,55 @@ impl Default for FactorAnalysis {
 
 /// Stores the loading matrix W and a k-by-p posterior map. Full p-by-p
 /// covariance and precision matrices are only built on explicit request.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FactorModel {
     mean: Vector,
     components: Matrix,
     noise: Vector,
+    #[cfg_attr(feature = "serde", serde(skip))]
     posterior: Matrix,
+    #[cfg_attr(feature = "serde", serde(skip))]
     log_normalizer: f64,
     loglike: Vec<f64>,
     pub converged: bool,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for FactorModel {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "FactorModel", deny_unknown_fields)]
+        struct State {
+            mean: Vector,
+            #[serde(deserialize_with = "crate::matrix_state::read")]
+            components: Matrix,
+            noise: Vector,
+            loglike: Vec<f64>,
+            converged: bool,
+        }
+        let s = State::deserialize(d)?;
+        let (k, p) = s.components.dim();
+        // Zero factors represent a diagonal Gaussian, with an empty posterior.
+        if p == 0
+            || k > p
+            || s.mean.len() != p
+            || s.noise.len() != p
+            || s.loglike.is_empty()
+            || (s.converged && s.loglike.len() < 2)
+            || s.mean
+                .iter()
+                .chain(&s.components)
+                .chain(&s.loglike)
+                .any(|v| !v.is_finite())
+            || s.noise.iter().any(|&v| !v.is_finite() || v <= 0.)
+        {
+            return Err(D::Error::custom("invalid Gaussian factor state"));
+        }
+        Self::from_loadings(s.mean, s.components, s.noise, s.loglike, s.converged)
+            .map_err(D::Error::custom)
+    }
 }
 
 // If X = Q R then X D⁻¹ and R D⁻¹ share every right singular vector
@@ -230,6 +270,19 @@ impl FactorAnalysis {
         if let Some(rotation) = self.rotation {
             w = rotate(w, rotation)?;
         }
+        FactorModel::from_loadings(center, w, noise, loglike, converged)
+    }
+}
+
+impl FactorModel {
+    fn from_loadings(
+        center: Vector,
+        w: Matrix,
+        noise: Vector,
+        loglike: Vec<f64>,
+        converged: bool,
+    ) -> Result<Self> {
+        let (k, p) = w.dim();
         // M = I + W Ψ⁻¹ Wᵀ. Its Cholesky factor gives both the posterior
         // map M⁻¹ W Ψ⁻¹ and log|Σ| = log|Ψ| + log|M|.
         let mut posterior = &w / &noise;
@@ -258,9 +311,7 @@ impl FactorAnalysis {
             converged,
         })
     }
-}
 
-impl FactorModel {
     pub fn components(&self) -> &Matrix {
         &self.components
     }
