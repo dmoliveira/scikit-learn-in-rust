@@ -16,7 +16,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 ### Fixed
 
 - Python `DummyClassifier` keeps [adjacent class labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_dummy.py)
-  distinct above `2**53`, including when another output uses text labels.
+  distinct above `2**53` in fitting and scoring, even alongside text labels.
+  Scoring rejects reshaped targets that mix samples and outputs.
 - Python `Pipeline` exposes the final step's supported responses by name.
   Scikit-learn scorers can select the right binary probability or margin.
   Cloning also preserves subclass constructor settings

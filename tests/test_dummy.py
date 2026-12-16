@@ -85,6 +85,29 @@ def test_constant_uses_each_outputs_original_keys_and_rejects_rounded_unknowns()
     assert model.predict(X).tolist() == [chosen] * 6
 
 
+def test_classifier_score_compares_exact_keys_and_weights_whole_rows():
+    high = 2**53 + 1
+    y = np.array([high, high - 1] * 3, dtype=np.int64)
+    model = rust.DummyClassifier(strategy="constant", constant=high).fit(X, y)
+    assert model.score(X, y.astype(float)) == 0.
+    assert model.score(None, y.astype(np.uint64)[:, None]) == .5
+    assert model.score(X, sparse.csr_matrix(y[:, None]), sample_weight=[3., 1.] * 3) == .75
+
+    rows = [[-1, 2**63, "a"], [-1, 2**63 + 1, "a"], [-1, 2**63, "b"]] * 2
+    model.set_params(constant=rows[0]).fit(X, rows)
+    assert model.score(None, rows, sample_weight=[3., 2., 1.] * 2) == .5
+
+
+@pytest.mark.parametrize("shape", [(2, 3), (1, 6), (6, 1, 1)])
+def test_classifier_score_cannot_flatten_other_axes_into_samples(shape):
+    model = rust.DummyClassifier(strategy="uniform", random_state=np.random.RandomState(42))
+    model.fit(X, [0, 1] * 3)
+    control = copy.deepcopy(model)
+    with pytest.raises(ValueError, match="shape"):
+        model.score(X, np.zeros(shape))
+    assert_array_equal(model.predict(QUERY), control.predict(QUERY))
+
+
 @pytest.mark.parametrize("seed", [3, np.random.RandomState(3)])
 def test_sparse_stratified_targets_keep_per_column_counts_and_positions(seed):
     y = sparse.csc_matrix([[1, 0], [0, 1], [0, 1], [1, 0], [0, 1], [0, 0]])

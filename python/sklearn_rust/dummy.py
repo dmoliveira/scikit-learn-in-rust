@@ -164,15 +164,23 @@ class DummyClassifier(_Dummy, _Classifier):
         return outputs[0] if self.n_outputs_ == 1 else outputs
 
     def score(self, X, y, sample_weight=None):
-        actual = self.predict(np.empty((_shape(y)[0], 0)) if X is None else X)
+        self._fitted()
+        expected = y.toarray() if hasattr(y, "toarray") else _label_array(y)
+        if expected.ndim == 1:
+            expected = expected[:, None]
+        # Check both axes before drawing random predictions. Equal element
+        # counts do not imply that the same labels belong to each sample.
+        if (expected.ndim != 2 or not expected.size or expected.shape[1] != self.n_outputs_
+                or (X is not None and _shape(X)[:1] != expected.shape[:1])):
+            raise ValueError("Expected matching prediction and target shapes")
+        actual = self.predict(np.empty((len(expected), 0)) if X is None else X)
         actual = actual.toarray() if hasattr(actual, "toarray") else actual
-        expected = y.toarray() if hasattr(y, "toarray") else np.asarray(y)
-        if self.n_outputs_ == 1:
-            actual, expected = actual.ravel(), expected.ravel()
+        if actual.ndim == 1:
+            actual = actual[:, None]
         if actual.shape != expected.shape:
             raise ValueError("Expected matching prediction and target shapes")
-        match = actual == expected
-        return float(np.average(match if match.ndim == 1 else match.all(axis=1), weights=sample_weight))
+        correct = np.equal(*_label_pair(actual, expected)).all(axis=1)
+        return float(np.average(correct, weights=sample_weight))
 
 
 class DummyRegressor(_Dummy, _Regressor):
