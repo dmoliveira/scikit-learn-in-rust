@@ -285,13 +285,8 @@ impl CalibrationMap {
             }
             probs.column_mut(j).assign(&p);
         }
-        for mut row in probs.rows_mut() {
-            let sum = row.sum();
-            if sum == 0. {
-                row.fill(1. / self.classes as f64);
-            } else {
-                row /= sum;
-            }
+        for row in probs.rows_mut() {
+            logit::normalize_or_uniform(row);
         }
         Ok(probs)
     }

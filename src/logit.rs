@@ -1,5 +1,6 @@
-//! Shared binary and multinomial log-loss kernels.
+//! Shared binary and multinomial loss and probability kernels.
 use crate::{Matrix, argmax};
+use ndarray::ArrayViewMut1;
 
 // Both the loss and its derivative use the same exponential in [0, 1].
 // For a correct high-confidence prediction, compute the small tail directly:
@@ -24,6 +25,19 @@ pub(crate) fn binary_probabilities(z: f64) -> [f64; 2] {
         [head, tail * head]
     } else {
         [tail * head, head]
+    }
+}
+
+/// Calibration and multiclass SGD assign a uniform distribution when
+/// every independent estimate vanishes. Divide directly: even a subnormal
+/// positive total is usable, though its reciprocal can overflow.
+pub(crate) fn normalize_or_uniform(mut row: ArrayViewMut1<'_, f64>) {
+    let total = row.sum();
+    if total == 0. {
+        let p = 1. / row.len() as f64;
+        row.fill(p);
+    } else {
+        row /= total;
     }
 }
 

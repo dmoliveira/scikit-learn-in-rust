@@ -1,7 +1,11 @@
 //! Fitted SGD classifier inference for dense rows and dense or CSR batches.
 use super::{SgdClassifierFit, SgdLoss};
-use crate::{Axis, Labels, Matrix, Result, Vector, csr::Features, logit::binary_probabilities};
-use ndarray::{ArrayView1, ArrayViewMut1, linalg::general_mat_vec_mul};
+use crate::{
+    Axis, Labels, Matrix, Result, Vector,
+    csr::Features,
+    logit::{binary_probabilities, normalize_or_uniform},
+};
+use ndarray::{ArrayView1, linalg::general_mat_vec_mul};
 
 impl SgdClassifierFit {
     // Validate the borrowed view once for all one-vs-rest models. Keep the
@@ -90,16 +94,6 @@ impl SgdClassifierFit {
         }
     }
 
-    fn normalize(mut row: ArrayViewMut1<'_, f64>) {
-        let total = row.sum();
-        if total == 0. {
-            let p = 1. / row.len() as f64;
-            row.fill(p);
-        } else {
-            row /= total;
-        }
-    }
-
     /// Return one probability per class in [`classes`](Self::classes) order
     /// for log loss or modified Huber. Multiclass probabilities normalize
     /// the one-vs-rest estimates, falling back to uniform if all are zero.
@@ -111,7 +105,7 @@ impl SgdClassifierFit {
             return Ok(Vector::from_iter(probabilities(scores.next().unwrap())));
         }
         let mut out = Vector::from_iter(scores.map(|v| probabilities(v)[1]));
-        Self::normalize(out.view_mut());
+        normalize_or_uniform(out.view_mut());
         Ok(out)
     }
 
@@ -135,7 +129,7 @@ impl SgdClassifierFit {
             for (p, score) in out.iter_mut().zip(scores) {
                 *p = probabilities(score)[1];
             }
-            Self::normalize(out.into());
+            normalize_or_uniform(out.into());
         }
         Ok(())
     }
@@ -159,7 +153,7 @@ impl SgdClassifierFit {
         }
         scores.mapv_inplace(|v| probabilities(v)[1]);
         for row in scores.rows_mut() {
-            Self::normalize(row);
+            normalize_or_uniform(row);
         }
         Ok(scores)
     }
