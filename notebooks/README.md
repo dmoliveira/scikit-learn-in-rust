@@ -21,6 +21,7 @@ figures first. **Save animation as SVG** gives you a replay for offline use.
 | [Can a class win without a vote?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/signed-votes.html) | Two parcels, a zero score and the difference between ignoring a vote and dropping a voter | [signed-votes.ipynb](signed-votes.ipynb) |
 | [Can a row with zero weight unlock a split?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/fourth-row.html) | A fourth sensor reading changing the row count without changing the weighted mean | [fourth-row.ipynb](fourth-row.ipynb) |
 | [Does a new cutoff rewrite yesterday?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/rain-rule.html) | One early hit that survives a change to a rain sensor’s threshold | [rain-rule.ipynb](rain-rule.ipynb) |
+| [Can two bad forecasts cancel out?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html) | A hidden calibration gap while Brier loss stays fixed | [calibration-gap.ipynb](calibration-gap.ipynb) |
 
 ## Run in Jupyter
 

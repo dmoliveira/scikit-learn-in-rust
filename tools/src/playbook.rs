@@ -221,6 +221,10 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                         throw Error('wrong frame '+id+' '+i);
                 }
                 if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
+                if (id==='calibration-gap') {
+                    if (card.querySelector('[data-lab]')) throw Error('unexpected 3D model');
+                    return [id,card.querySelector('a').getAttribute('href')];
+                }
                 card.querySelector('[data-lab]').click();await frame();
                 const selected=el('modelSelect').value;
                 if(el('modelBook').hidden || el('modelBook').href!==card.querySelector('a').href)

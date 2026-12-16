@@ -6,8 +6,8 @@ use pulldown_cmark::{Parser, html};
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Stdio};
 
-// Model ID and the frame shown before the visitor presses Play.
-pub const BOOKS: [(&str, usize); 14] = [
+// Notebook ID and the frame shown before the visitor presses Play.
+pub const BOOKS: [(&str, usize); 15] = [
     ("kde", 2),
     ("kmeans", 2),
     ("target-encoding", 5),
@@ -22,6 +22,7 @@ pub const BOOKS: [(&str, usize); 14] = [
     ("signed-votes", 0),
     ("fourth-row", 11),
     ("rain-rule", 20),
+    ("calibration-gap", 0),
 ];
 const SETUP: &str = r#":opt 0
 :dep sklearn_notebooks = { git = "https://github.com/dmoliveira/scikit-learn-in-rust" }"#;

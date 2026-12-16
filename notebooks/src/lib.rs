@@ -8,6 +8,9 @@ use sklearn_rust::{
 };
 use std::fmt::Write;
 
+mod calibration;
+pub use calibration::reliability;
+
 const MINT: &str = "#91e8d0";
 const ORANGE: &str = "#ff875a";
 const TEXT: &str = "#f5f1e9";
