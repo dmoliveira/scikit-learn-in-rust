@@ -1,24 +1,27 @@
 """Feature-wise transforms with Rust fitting and inference."""
 import numbers
+import warnings
 from collections.abc import Iterable, Mapping, Set
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _features, _integer, _seed, _Transformer, _unpack
+from ._base import _array, _features, _input_names, _integer, _seed, _Transformer, _unpack
 
 
-def _names(model, input_features):
+def _names(model: _Transformer, input_features: ArrayLike | None) -> NDArray[np.object_]:
     model._fitted()
-    if input_features is None:
-        input_features = [f"x{i}" for i in range(model.n_features_in_)]
-    names = np.asarray(input_features, dtype=object)
-    if names.shape != (model.n_features_in_,):
-        raise ValueError("Expected one name per input feature")
-    return names
+    return _input_names(model.n_features_in_, input_features)
 
 
-class _Marginals(_Transformer):
+class _OneToOne(_Transformer):
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Return one name per fitted column, using x0, x1, … by default."""
+        return _names(self, input_features)
+
+
+class _Marginals(_OneToOne):
     def _finish(self, x, model):
         self.__dict__.update(model.attributes())
         return self._store(model, x)
@@ -35,9 +38,6 @@ class _Marginals(_Transformer):
 
     def inverse_transform(self, X):
         return self._apply(X, True)
-
-    def get_feature_names_out(self, input_features=None):
-        return _names(self, input_features)
 
 
 class QuantileTransformer(_Marginals):
@@ -323,18 +323,21 @@ class TargetEncoder(_Transformer):
 class PolynomialFeatures(_Transformer):
     """Expand monomials into a NumPy array, or CSR for sparse inputs.
 
-    Fitting and transforming use a compact plan. Read ``powers_`` only if
-    the dense table of exponents fits in memory.
+    Fitting, transforming and naming use a compact plan. Read ``powers_``
+    only if the dense table of exponents fits in memory.
     """
     _sparse_input = True
-    _params = ("degree", "interaction_only", "include_bias")
+    _params = ("degree", "interaction_only", "include_bias", "order")
 
-    def __init__(self, degree=2, *, interaction_only=False, include_bias=True):
+    def __init__(self, degree=2, *, interaction_only=False, include_bias=True, order="C"):
         self.degree = degree
         self.interaction_only = interaction_only
         self.include_bias = include_bias
+        self.order = order
 
     def fit(self, X, y=None):
+        if self.order not in ("C", "F"):
+            raise ValueError("order must be 'C' or 'F'")
         x = _features(X)
         if isinstance(self.degree, tuple):
             min_deg, max_deg = int(self.degree[0]), int(self.degree[1])
@@ -350,8 +353,16 @@ class PolynomialFeatures(_Transformer):
         # Degrees fit in intp. Match NumPy's signed counts without a second copy.
         return self._fitted().powers().view(np.intp)
 
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Return one name per fitted term without building ``powers_``."""
+        names = None if input_features is None else _names(self, input_features).tolist()
+        return np.asarray(self._fitted().feature_names(names), dtype=object)
+
     def transform(self, X):
-        return _unpack(self._fitted().transform(_features(X)))
+        result = _unpack(self._fitted().transform(_features(X)))
+        if self.order == "F" and isinstance(result, np.ndarray):
+            return np.asfortranarray(result)
+        return result
 
 
 def _wide_id(value):
@@ -512,7 +523,7 @@ def _category_dtype(X, values):
     return np.dtype(object)
 
 
-class OrdinalEncoder(_Transformer):
+class OrdinalEncoder(_OneToOne):
     """Encode each column separately, preserving observed NaNs by default.
 
     A NaN first seen at transform time follows the unknown-category policy.
@@ -572,21 +583,41 @@ class OrdinalEncoder(_Transformer):
         out = self._fitted().inverse(_array(X))
         return np.asarray(out, dtype=object if self.handle_unknown == "use_encoded_value" else self._dtype)
 
-    def get_feature_names_out(self, input_features=None):
-        return _names(self, input_features)
-
 
 class OneHotEncoder(_Transformer):
-    """Encode categorical features as a one-hot numeric array."""
-    _allow_nan = True
-    _params = ("drop", "sparse_output", "handle_unknown")
+    """Encode categorical features as a one-hot numeric array.
 
-    def __init__(self, *, drop=None, sparse_output=True, handle_unknown="error"):
+    ``dtype`` controls the indicators, not the fitted category labels.
+    ``feature_name_combiner`` can be a function of the input name and category.
+    """
+    _allow_nan = True
+    _params = ("drop", "sparse_output", "dtype", "handle_unknown", "feature_name_combiner")
+    dtype = np.float64
+    feature_name_combiner = "concat"
+
+    def __init__(self, *, drop=None, sparse_output=True, dtype=np.float64, handle_unknown="error",
+                 feature_name_combiner="concat"):
         self.drop = drop
         self.sparse_output = sparse_output
+        self.dtype = dtype
         self.handle_unknown = handle_unknown
+        self.feature_name_combiner = feature_name_combiner
+
+    @property
+    def drop_idx_(self):
+        """Read fitted baselines, including on wrappers saved before this attribute existed."""
+        dropped = self._model.drop_indices()
+        return None if dropped is None else np.asarray(dropped, dtype=object)
+
+    def _name_combiner(self):
+        if callable(self.feature_name_combiner):
+            return self.feature_name_combiner
+        if isinstance(self.feature_name_combiner, str) and self.feature_name_combiner == "concat":
+            return lambda name, value: name + "_" + str(value)
+        raise ValueError("feature_name_combiner must be 'concat' or a callable")
 
     def fit(self, X, y=None):
+        self._name_combiner()
         table = _to_table_list(X)
         ignore = self.handle_unknown == "ignore"
         if self.handle_unknown not in ("error", "ignore"):
@@ -601,47 +632,162 @@ class OneHotEncoder(_Transformer):
         return self
 
     def _output_categories(self):
-        dropped = self._fitted().drop_indices() or [None] * self.n_features_in_
-        for categories, index in zip(self.categories_, dropped):
+        dropped = self.drop_idx_
+        for i, categories in enumerate(self.categories_):
+            index = None if dropped is None else dropped[i]
             yield categories if index is None else np.delete(categories, index)
 
-    def get_feature_names_out(self, input_features=None):
-        """Name only fitted indicators, omitting the dropped baseline."""
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Return one name per output column, excluding categories dropped at fit."""
         names = _names(self, input_features)
-        return np.asarray([f"{name}_{category}"
+        combine = self._name_combiner()
+        if not isinstance(combine("feature", "category"), str):
+            raise TypeError("feature_name_combiner must return a Python string")
+        return np.asarray([combine(name, value)
                            for name, levels in zip(names, self._output_categories())
-                           for category in levels], dtype=object)
+                           for value in levels], dtype=object)
 
     def transform(self, X):
+        model = self._fitted()
+        dtype = np.dtype(self.dtype)
+        if dtype.kind not in "biufc" or dtype == np.float16:
+            raise ValueError("Expected a numeric dtype supported by CSR indicators")
         table = _to_table_list(X)
-        return _unpack(self._fitted().transform(table, bool(self.sparse_output)))
+        if self.sparse_output and model.n_features_out() == 0:
+            # Native CSR requires positive width. The zero-column dense path
+            # allocates no data and still checks width and unknown values.
+            from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
+            return csr_matrix(model.transform(table, False), dtype=dtype)
+        out = _unpack(model.transform(table, bool(self.sparse_output)))
+        return out.astype(dtype, copy=False)
 
     def inverse_transform(self, X):
         return np.asarray(self._fitted().inverse(_features(X)), dtype=object)
 
 
 class FunctionTransformer(_Transformer):
-    """Constructs a transformer from an arbitrary callable."""
-    _sparse_input = True
-    _params = ("func", "inverse_func", "validate")
+    """Apply a callable, optionally naming its output columns.
 
-    def __init__(self, func=None, inverse_func=None, *, validate=False):
+    ``feature_names_out="one-to-one"`` passes input names through. A naming
+    callable receives this transformer and the input names in column order.
+    """
+    _requires_fit = False
+    accept_sparse = False
+    check_inverse = True
+    feature_names_out = kw_args = inv_kw_args = None
+    _params = ("func", "inverse_func", "validate", "accept_sparse", "check_inverse",
+               "feature_names_out", "kw_args", "inv_kw_args")
+
+    def __init__(self, func=None, inverse_func=None, *, validate=False, accept_sparse=False,
+                 check_inverse=True, feature_names_out=None, kw_args=None, inv_kw_args=None):
         self.func = func
         self.inverse_func = inverse_func
         self.validate = validate
+        self.accept_sparse = accept_sparse
+        self.check_inverse = check_inverse
+        self.feature_names_out = feature_names_out
+        self.kw_args = kw_args
+        self.inv_kw_args = inv_kw_args
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.no_validation = not self.validate
+        tags.input_tags.sparse = not self.validate or self.accept_sparse
+        return tags
+
+    def _checked(self, X):
+        if not self.validate:
+            return X
+        if hasattr(X, "tocsr"):
+            if not self.accept_sparse:
+                raise TypeError("Sparse input requires accept_sparse=True")
+            x = X
+            values = x.tocsr().data
+        else:
+            x = np.asarray(X)
+            if x.dtype.kind == "O":
+                x = _array(x)
+            if x.dtype.kind not in "biuf":
+                raise ValueError("Expected numeric features")
+            values = x
+        if x.ndim != 2 or not all(x.shape) or not np.isfinite(values).all():
+            raise ValueError("Expected a nonempty, finite feature matrix")
+        return x
+
+    def _check_round_trip(self, x):
+        if not hasattr(x, "shape"):
+            x = np.asarray(x)
+        if hasattr(x, "tocsr"):
+            x = x.tocsr()
+        sample = x[::max(1, x.shape[0] // 100)]
+        dtype = sample.dtype if hasattr(sample, "dtype") else np.asarray(sample).dtype
+        if not np.issubdtype(dtype, np.number):
+            raise ValueError("check_inverse requires numeric data")
+        result = self.inverse_transform(self._apply(sample))
+        if hasattr(sample, "tocsr") and hasattr(result, "tocsr"):
+            a, b = sample.tocsr(copy=True), result.tocsr(copy=True)
+            for matrix in (a, b):
+                matrix.sum_duplicates()
+                matrix.eliminate_zeros()
+            same = (a.shape == b.shape and np.array_equal(a.indptr, b.indptr)
+                    and np.array_equal(a.indices, b.indices) and np.allclose(a.data, b.data))
+        elif hasattr(sample, "tocsr") or hasattr(result, "tocsr"):
+            same = False
+        else:
+            same = np.allclose(sample, result)
+        if not same:
+            warnings.warn("The provided functions are not strictly inverse of each other.", stacklevel=3)
 
     def fit(self, X, y=None):
-        if self.validate:
-            x = _array(X)
+        policy = self.feature_names_out
+        if policy is not None and policy != "one-to-one" and not callable(policy):
+            raise ValueError("Expected feature_names_out=None, 'one-to-one' or a callable")
+        x = self._checked(X)
+        if self.check_inverse and self.func is not None and self.inverse_func is not None:
+            self._check_round_trip(x)
+        if getattr(x, "ndim", None) == 2:
             self.n_features_in_ = x.shape[1]
-        elif hasattr(X, "shape") and len(X.shape) == 2:
-            self.n_features_in_ = X.shape[1]
+        elif isinstance(x, (list, tuple)) and x and isinstance(x[0], (list, tuple, np.ndarray)):
+            self.n_features_in_ = len(x[0])
+        else:
+            self.__dict__.pop("n_features_in_", None)
+        columns = getattr(X, "columns", None)
+        if columns is not None and all(isinstance(name, str) for name in columns):
+            self.feature_names_in_ = np.asarray(columns, dtype=object)
+        else:
+            self.__dict__.pop("feature_names_in_", None)
         return self
 
+    def _apply(self, x):
+        return x if self.func is None else self.func(x, **(self.kw_args or {}))
+
     def transform(self, X):
-        x = _array(X) if self.validate else X
-        return x if self.func is None else self.func(x)
+        x = self._checked(X)
+        if self.validate and hasattr(self, "n_features_in_") and x.shape[1] != self.n_features_in_:
+            raise ValueError("Input width does not match the fitted transformer")
+        return self._apply(x)
 
     def inverse_transform(self, X):
-        x = _array(X) if self.validate else X
-        return x if self.inverse_func is None else self.inverse_func(x)
+        x = self._checked(X)
+        return x if self.inverse_func is None else self.inverse_func(x, **(self.inv_kw_args or {}))
+
+    @property
+    def get_feature_names_out(self):
+        if self.feature_names_out is None:
+            raise AttributeError("Set feature_names_out to name the transformed columns")
+        return self._output_names
+
+    def _output_names(self, input_features=None):
+        if hasattr(self, "n_features_in_"):
+            if hasattr(self, "feature_names_in_"):
+                if input_features is not None and not np.array_equal(input_features, self.feature_names_in_):
+                    raise ValueError("input_features does not match feature_names_in_")
+                input_features = self.feature_names_in_
+            input_features = _input_names(self.n_features_in_, input_features)
+        elif input_features is not None:
+            input_features = np.asarray(input_features, dtype=object)
+        if callable(self.feature_names_out):
+            return np.asarray(self.feature_names_out(self, input_features), dtype=object)
+        if self.feature_names_out != "one-to-one":
+            raise ValueError("Expected feature_names_out='one-to-one' or a callable")
+        return np.asarray(input_features, dtype=object)

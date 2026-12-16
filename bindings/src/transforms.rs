@@ -21,6 +21,12 @@ fn strategy(name: &str) -> PyResult<Strategy> {
     }
 }
 
+type OutputColumns<'py> = (Bound<'py, PyArray1<usize>>, Bound<'py, PyArray1<usize>>);
+
+fn columns<'py>(py: Python<'py>, values: &[usize], flags: &[usize]) -> OutputColumns<'py> {
+    (values.to_pyarray(py), flags.to_pyarray(py))
+}
+
 #[pyclass(module = "sklearn_rust._native")]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Impute(Imputation);
@@ -35,7 +41,14 @@ impl Impute {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: X<'_>, name: &str, keep_empty_features: bool) -> PyResult<Self> {
+    #[pyo3(signature = (x, name, keep_empty_features, add_indicator=false))]
+    fn new(
+        py: Python<'_>,
+        x: X<'_>,
+        name: &str,
+        keep_empty_features: bool,
+        add_indicator: bool,
+    ) -> PyResult<Self> {
         let strategy = strategy(name)?;
         let x = x.as_array().to_owned();
         py.detach(|| {
@@ -43,13 +56,19 @@ impl Impute {
                 strategy,
                 keep_empty_features,
             }
-            .fit(&x)
+            .fit_with_options(&x, add_indicator)
         })
         .map(Self)
         .map_err(invalid)
     }
     fn statistics(&self) -> Vec<f64> {
         self.0.statistics().to_vec()
+    }
+    fn indicator(&self) -> Option<Indicator> {
+        self.0.indicator().cloned().map(Indicator)
+    }
+    fn output_columns<'py>(&self, py: Python<'py>) -> OutputColumns<'py> {
+        columns(py, self.0.retained_features(), self.0.indicator_features())
     }
     fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let x = x.as_array().to_owned();
@@ -120,6 +139,12 @@ impl Chain {
             self.0.initial_statistics().to_vec(),
         )
     }
+    fn indicator(&self) -> Option<Indicator> {
+        self.0.indicator().cloned().map(Indicator)
+    }
+    fn output_columns<'py>(&self, py: Python<'py>) -> OutputColumns<'py> {
+        columns(py, self.0.retained_features(), self.0.indicator_features())
+    }
     fn steps(&self) -> Vec<(usize, Vec<usize>, super::Linear)> {
         self.0
             .sequence()
@@ -174,6 +199,12 @@ impl NeighborFill {
         let x = x.as_array().to_owned();
         py.detach(|| cfg.fit_owned(x)).map(Self).map_err(invalid)
     }
+    fn indicator(&self) -> Option<Indicator> {
+        self.0.indicator().cloned().map(Indicator)
+    }
+    fn output_columns<'py>(&self, py: Python<'py>) -> OutputColumns<'py> {
+        columns(py, self.0.retained_features(), self.0.indicator_features())
+    }
     fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let x = x.as_array().to_owned();
         Ok(py
@@ -206,6 +237,9 @@ impl Indicator {
     }
     fn features(&self) -> Vec<usize> {
         self.0.features().to_vec()
+    }
+    fn output_columns<'py>(&self, py: Python<'py>) -> OutputColumns<'py> {
+        columns(py, &[], self.0.features())
     }
     fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<bool>>> {
         let x = x.as_array().to_owned();

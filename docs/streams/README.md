@@ -2322,6 +2322,12 @@ such repeats or older ticks separately from rejections within each file.
   and at least **12 scored answers per horizon**, after the 12-update
   warm-up. Even a complete day on its own cannot establish a model win.
 
+The [frozen comparison](replication.md) starts at **00:00 UTC on 17
+December 2026**. Earlier recordings are pilots. The [calendar checks](../../benchmarks/src/streams/replay/calendar/tests.rs)
+pin the original [manifest](replication.json) and compare the recorder's
+schedule, source gaps, feature scales and learning rate with it. This
+keeps a later change to the recorder from silently changing the question.
+
 To check whether another replay used exactly the same scored questions,
 group its answers by feed, UTC issue date and horizon. In issue order,
 concatenate three little-endian signed 64-bit millisecond clocks per row:

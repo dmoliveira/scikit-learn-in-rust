@@ -1,6 +1,86 @@
 use sklearn_rust::{neighbors::*, *};
 
 #[test]
+fn changing_one_power_reverses_the_winner_and_changes_the_closed_ball() -> Result<()> {
+    use DistanceMetric::*;
+    let x = array![[3., 0.], [2., 2.]];
+    let q = array![[0., 0.]];
+    let rule = NearestNeighbors {
+        n_neighbors: 1,
+        radius: 3.,
+    };
+    for metric in [Euclidean, Minkowski(2.)] {
+        let index = rule.fit_with_metric(&x, metric)?;
+        assert_eq!(index.effective_metric(), Euclidean);
+        assert_eq!(index.kneighbors(Some(&q), None)?[0], [(1, 8f64.sqrt())]);
+        assert_eq!(
+            index.radius_neighbors(Some(&q), None)?[0],
+            [(1, 8f64.sqrt()), (0, 3.)]
+        );
+    }
+    for metric in [Manhattan, Minkowski(1.)] {
+        let index = rule.fit_with_metric(&x, metric)?;
+        assert_eq!(index.effective_metric(), Manhattan);
+        assert_eq!(index.kneighbors(Some(&q), None)?[0], [(0, 3.)]);
+        assert_eq!(index.radius_neighbors(Some(&q), None)?[0], [(0, 3.)]);
+        assert!(index.radius_neighbors(Some(&q), Some(3f64.next_down()))?[0].is_empty());
+    }
+    for metric in [Cosine, Precomputed, Minkowski(3.), Minkowski(f64::NAN)] {
+        assert!(rule.fit_with_metric(&x, metric).is_err());
+    }
+    let huge = rule.fit_with_metric(&array![[f64::MAX, f64::MAX]], Manhattan)?;
+    assert!(huge.kneighbors(Some(&q), None).is_err());
+    Ok(())
+}
+
+#[test]
+fn manhattan_search_matches_integer_full_sort_across_pivots_and_duplicate_ids() -> Result<()> {
+    let x = Matrix::from_shape_fn((311, 3), |(i, j)| ((i * (j + 3) / (j + 1)) % 7) as f64);
+    let index = NearestNeighbors::new().fit_with_metric(&x, DistanceMetric::Manhattan)?;
+    let nearest = index.kneighbors(None, Some(13))?;
+    let within = index.radius_neighbors(None, Some(2.))?;
+    for i in 0..x.nrows() {
+        let mut all: Vec<_> = (0..x.nrows())
+            .filter(|&j| i != j)
+            .map(|j| {
+                let d = (0..3)
+                    .map(|c| (x[[i, c]] as u32).abs_diff(x[[j, c]] as u32))
+                    .sum::<u32>();
+                (d, j)
+            })
+            .collect();
+        all.sort_unstable();
+        let expected: Vec<_> = all.into_iter().map(|(d, j)| (j, f64::from(d))).collect();
+        assert_eq!(nearest[i], expected[..13]);
+        assert_eq!(
+            within[i],
+            expected[..expected.partition_point(|&(_, d)| d <= 2.)]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn manhattan_batches_cannot_use_a_squared_distance_kernel() -> Result<()> {
+    // Pad the reversing example to the panel, byte and normalized byte paths.
+    for (width, rows, scale) in [(17, 33, 1.), (64, 128, 1.), (64, 1024, 255.)] {
+        let mut x = Matrix::from_elem((rows, width), 1.);
+        x.row_mut(0).fill(0.);
+        x.row_mut(1).fill(0.);
+        x[[0, 0]] = 3. / scale;
+        x[[1, 0]] = 2. / scale;
+        x[[1, 1]] = 2. / scale;
+        let q = Matrix::zeros((33, width));
+        let index = NearestNeighbors::new().fit_owned_with_metric(x, DistanceMetric::Manhattan)?;
+        assert_eq!(
+            index.kneighbors(Some(&q), Some(1))?,
+            vec![vec![(0, 3. / scale)]; 33]
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn nearest_mean_keeps_sparse_ids_and_resolves_ties() -> Result<()> {
     let m = NearestCentroid::fit(&array![[7.], [0.], [9.], [4.]], &array![90, 2, 90, 2])?;
     assert_eq!(m.classes(), &[2, 90]);

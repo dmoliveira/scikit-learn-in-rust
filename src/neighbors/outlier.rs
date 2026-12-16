@@ -35,6 +35,7 @@ impl<'de> serde::Deserialize<'de> for FittedLocalOutlierFactor {
         #[derive(serde::Deserialize)]
         #[serde(rename = "FittedLocalOutlierFactor", deny_unknown_fields)]
         struct State {
+            #[serde(deserialize_with = "Index::read_euclidean")]
             index: Index,
             distances: Vector,
             density: Vector,

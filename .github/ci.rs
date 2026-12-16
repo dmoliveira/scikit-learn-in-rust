@@ -21,6 +21,13 @@ const REFERENCES: &[(&str, &[&str])] = &[
         "selection_reference",
         &["src/compose.", "src/compose/", "src/model_selection"],
     ),
+    (
+        "ridge_classifier_reference",
+        &[
+            "src/linear_model/ridge.rs",
+            "benchmarks/fixtures/ridge-classifier.json",
+        ],
+    ),
 ];
 
 // Accept one filename only. Unknown paths, including odd bytes and newlines,

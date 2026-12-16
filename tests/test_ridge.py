@@ -1,4 +1,7 @@
 """Ridge validation against an independent solver, including per-row errors."""
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -9,6 +12,61 @@ from sklearn.metrics import r2_score
 from sklearn.model_selection import KFold
 
 import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_array])
+def test_ridge_balancing_counts_a_row_even_if_its_loss_has_zero_weight(rows, restore):
+    # The same inputs as the native comparison, plus a query between two
+    # decision boundaries. Keep the set of classes fixed through deletion.
+    path = Path(__file__).resolve().parents[1] / "benchmarks/fixtures/ridge-classifier.json"
+    case = json.loads(path.read_bytes())
+    x, y, w = (np.asarray(case[k]) for k in ("x", "y", "weights"))
+    q = rows([*case["query"], [.75, .75]])
+    assert w[-1] == 0 and np.count_nonzero(y == y[-1]) > 1
+    for balance, include, winner in [(None, True, 3), (None, False, 3),
+                                     ("balanced", True, 41), ("balanced", False, 3)]:
+        take = slice(None if include else -1)
+        params = dict(alpha=case["alpha"], class_weight=balance)
+        train = rows(x[take]), y[take]
+        expected = ref.RidgeClassifier(**params).fit(*train, sample_weight=w[take])
+        model = rust.RidgeClassifier(**params).fit(*train, sample_weight=w[take])
+        saved = restore(model)
+        assert_array_equal(saved.classes_, [3, 41, 97])
+        assert_array_equal(saved.classes_, expected.classes_)
+        prediction = saved.predict(q)
+        assert_array_equal(prediction, expected.predict(q))
+        assert prediction[-1] == winner
+        assert_allclose(saved.decision_function(q), expected.decision_function(q), rtol=0, atol=1e-10)
+        if balance and include:
+            # Explicit n / (3 * count). Replacing counts by weight sums
+            # would make deletion indistinguishable from masking.
+            factors = {3: 8 / 15, 41: 8 / 6, 97: 8 / 3}
+            adjusted = w * [factors[label] for label in y]
+            explicit = rust.RidgeClassifier(alpha=case["alpha"]).fit(*train, sample_weight=adjusted)
+            assert_allclose(explicit.decision_function(q), saved.decision_function(q), rtol=0, atol=1e-10)
+
+
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_array])
+def test_ridge_balancing_requires_a_matching_weight_vector_with_positive_mass(rows):
+    for cls in (ref.RidgeClassifier, rust.RidgeClassifier):
+        for invalid in ([1., 1.], [0., 0., 0.]):
+            with pytest.raises(ValueError):
+                cls(class_weight="balanced").fit(rows([[0.], [1.], [2.]]), [3, 41, 97], sample_weight=invalid)
+
+
+@pytest.mark.parametrize("cls", [ref.RidgeClassifier, rust.RidgeClassifier])
+def test_one_feature_explains_the_zero_weight_reversal(cls):
+    # Solve the 2x2 slope/intercept equations by hand (docs/sample-weights.md).
+    for value in (-500., 500.):
+        x = [[0.], [1.], [2.], [value]]
+        y, w = [3, 41, 97, 3], [1., 1., 1., 0.]
+        kept = cls(class_weight="balanced").fit(x, y, sample_weight=w)
+        dropped = cls(class_weight="balanced").fit(x[:-1], y[:-1])
+        for fit, margins, label in [(kept, np.array([-9, -3, -31]) / 43, 41),
+                                    (dropped, np.array([0, -1, -2]) / 3, 3)]:
+            assert_array_equal(fit.classes_, [3, 41, 97])
+            assert_allclose(fit.decision_function([[.5]])[0], margins, rtol=0, atol=1e-12)
+            assert_array_equal(fit.predict([[.5]]), [label])
 
 
 def data(n, p):

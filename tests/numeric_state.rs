@@ -114,6 +114,33 @@ fn a_dropped_column_differs_from_a_zero_fill() -> Result {
 }
 
 #[test]
+fn simple_indicators_survive_reload_in_the_original_feature_space() -> Result {
+    let x = array![[1., NA, 4.], [3., NA, NA]];
+    let q = array![[NA, 8., NA]];
+    let cfg = SimpleImputer::new(Strategy::Mean);
+    let legacy = json!({"statistics": [2., null, 4.]});
+    assert_eq!(to_value(cfg.fit(&x)?)?, legacy);
+    assert_eq!(
+        from_value::<Imputation>(legacy)?.transform(&q)?,
+        array![[2., 4.]]
+    );
+    let state = to_value(cfg.fit_with_options(&x, true)?)?;
+    let restored: Imputation = from_value(state.clone())?;
+    assert_eq!(restored.indicator_features(), [1, 2]);
+    assert_eq!(restored.transform(&q)?, array![[2., 4., 0., 1.]]);
+    for (key, value) in [
+        ("width", json!(4)),
+        ("columns", json!([2])),
+        ("error_on_new", json!(true)),
+    ] {
+        let mut invalid = state.clone();
+        invalid["indicator"][key] = value;
+        assert!(from_value::<Imputation>(invalid).is_err(), "{key}");
+    }
+    Ok(())
+}
+
+#[test]
 fn reload_donors_in_logical_order_with_ties_and_no_overlap() -> Result {
     // Fortran layout: a raw memory dump would interleave the donors' features.
     let x = array![[0., 2., 9.], [1., 5., 12.], [NA, NA, NA]].reversed_axes();
@@ -168,6 +195,9 @@ fn check_every_step_on_the_retained_axis() -> Result {
         *invalid.pointer_mut(path).unwrap() = value;
         assert!(from_value::<ChainedImputation>(invalid).is_err(), "{path}");
     }
+    let mut invalid = state.clone();
+    invalid["initial"]["indicator"] = state["indicators"].clone();
+    assert!(from_value::<ChainedImputation>(invalid).is_err());
     let mut invalid = state.clone();
     invalid.as_object_mut().unwrap().remove("max_value");
     assert!(from_value::<ChainedImputation>(invalid).is_err());

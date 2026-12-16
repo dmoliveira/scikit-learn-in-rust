@@ -1,10 +1,11 @@
-"""Word unigrams, smoothed TF-IDF and sparse feature dictionaries."""
+"""Word unigrams, configurable TF-IDF and sparse feature dictionaries."""
 from collections.abc import Iterable, Mapping
 
 import numpy as np
 
 from . import _native
 from ._base import _features, _Transformer, _unpack
+from .preprocessing import _OneToOne
 
 
 def _documents(docs):
@@ -33,10 +34,11 @@ class _Text(_Transformer):
         return tags
 
     def fit(self, raw_documents, y=None):
-        model = _native.Vocabulary(_documents(raw_documents), self._weighted)
+        options = self._weighting() if self._weighted else None
+        model = _native.Vocabulary(_documents(raw_documents), options)
         self.vocabulary_ = {term: i for i, term in enumerate(model.terms())}
         if self._weighted:
-            self.idf_ = np.asarray(model.idf())
+            self._store_idf(model)
         self._model = model
         return self
 
@@ -56,23 +58,43 @@ class CountVectorizer(_Text):
     _weighted = False
 
 
-class TfidfVectorizer(_Text):
-    """Smoothed IDF with raw counts, lowercase word unigrams and L2 normalization."""
+class _Tfidf:
+    _params = ("norm", "use_idf", "smooth_idf", "sublinear_tf", "sparse_output")
+
+    def __init__(self, *, norm="l2", use_idf=True, smooth_idf=True, sublinear_tf=False,
+                 sparse_output=False):
+        self.norm, self.use_idf = norm, use_idf
+        self.smooth_idf, self.sublinear_tf = smooth_idf, sublinear_tf
+        self.sparse_output = sparse_output
+
+    def _weighting(self):
+        flags = (self.use_idf, self.smooth_idf, self.sublinear_tf)
+        if not all(isinstance(flag, (bool, np.bool_)) for flag in flags):
+            raise ValueError("Expected booleans for use_idf, smooth_idf and sublinear_tf")
+        if self.norm is not None and not isinstance(self.norm, str):
+            raise ValueError("Expected norm='l1', 'l2' or None")
+        return (self.norm, *map(bool, flags))
+
+    def _store_idf(self, model):
+        if self.use_idf:
+            self.idf_ = np.asarray(model.idf())
+        else:
+            self.__dict__.pop("idf_", None)
+
+
+class TfidfVectorizer(_Tfidf, _Text):
+    """Learn word unigrams and weight counts with optional IDF and row normalization."""
     _weighted = True
 
 
-class TfidfTransformer(_Transformer):
-    """Weight a nonnegative count matrix using training document frequencies."""
+class TfidfTransformer(_Tfidf, _OneToOne):
+    """Weight nonnegative counts with optional log TF, IDF and L1 or L2 normalization."""
     _sparse_input = True
-    _params = ("sparse_output",)
-
-    def __init__(self, *, sparse_output=False):
-        self.sparse_output = sparse_output
 
     def fit(self, X, y=None):
         x = _features(X)
-        model = _native.Tfidf(x)
-        self.idf_ = np.asarray(model.idf())
+        model = _native.Tfidf(x, self._weighting())
+        self._store_idf(model)
         return self._store(model, x)
 
     def transform(self, X):

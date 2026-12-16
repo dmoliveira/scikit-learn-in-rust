@@ -245,9 +245,13 @@ impl FeatureMap {
             .map_err(invalid)
     }
     #[staticmethod]
-    fn histogram(py: Python<'_>, x: &Input, steps: usize, interval: f64) -> PyResult<Self> {
+    fn histogram(py: Python<'_>, x: Option<&Input>, steps: usize, interval: f64) -> PyResult<Self> {
         let config = AdditiveChi2Sampler { steps, interval };
-        py.detach(|| config.validate(x.view())).map_err(invalid)?;
+        // Explicit fit validates the training rows. Both transform paths
+        // validate their own input, so constructing a stateless map needs no scan.
+        if let Some(x) = x {
+            py.detach(|| config.validate(x.view())).map_err(invalid)?;
+        }
         Ok(Self(Map::Histogram(config)))
     }
     #[staticmethod]

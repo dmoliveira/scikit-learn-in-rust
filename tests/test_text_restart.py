@@ -1,12 +1,12 @@
 """A text pipeline starts with documents, not a numeric feature matrix."""
-import json
+import os
 import pickle
-import subprocess
-import sys
 
+import joblib
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
 
 import sklearn_rust as rust
 
@@ -35,16 +35,15 @@ def test_reloaded_text_projection_keeps_training_coordinates_in_a_new_process():
     assert_allclose(test @ test.T, expected @ expected.T, atol=1e-12)
     assert_array_equal(test[2:], np.zeros((2, 2)))
     assert_array_equal(pipeline.get_feature_names_out(), reference.get_feature_names_out())
-    code = """
-import json, pickle, sys
-model, query = pickle.loads(sys.stdin.buffer.read())
-words = model.named_steps["vector"]
-print(json.dumps([words.get_feature_names_out().tolist(), words.idf_.tolist(),
-                  model.transform(iter(query)).tolist()]))
-"""
-    result = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True,
-                            input=pickle.dumps((pipeline, QUERY)), timeout=30)
-    words, idf, coordinates = json.loads(result.stdout)
+
+    def project(model, query):
+        words = model.named_steps["vector"]
+        return os.getpid(), words.get_feature_names_out(), words.idf_, model.transform(iter(query))
+
+    with joblib.parallel_config(backend="loky", inner_max_num_threads=1):
+        (pid, words, idf, coordinates), = joblib.Parallel(n_jobs=2)(
+            [joblib.delayed(project)(pipeline, QUERY)])
+    assert pid != os.getpid()
     assert_array_equal(words, reference.named_steps["vector"].get_feature_names_out())
     assert_allclose(idf, reference.named_steps["vector"].idf_)
     assert_array_equal(coordinates, test)
@@ -76,6 +75,8 @@ def test_reloaded_counts_then_weighting_match_the_combined_transform(restore):
     tfidf = rust.TfidfTransformer(sparse_output=True).fit(counts.transform(DOCS))
     copied, weighting = restore((counts, tfidf))
     assert_array_equal(copied.get_feature_names_out(), counts.get_feature_names_out())
+    names = copied.get_feature_names_out()
+    assert_array_equal(weighting.get_feature_names_out(names), names, strict=True)
     actual = weighting.transform(copied.transform(QUERY))
     expected = rust.TfidfVectorizer().fit(DOCS).transform(QUERY)
     assert_array_equal(actual.toarray(), expected)
@@ -106,3 +107,54 @@ def test_fitted_text_decoder_rejects_changed_columns_and_wrong_native_types():
         restore(version, rust._native.Tfidf, payload)
     with pytest.raises(ValueError):
         restore(version, native, payload + b"\x00")
+
+
+@pytest.mark.parametrize("degree,distinct,bias", [
+    (0, False, True), (2, False, True), ((2, 3), False, False), ((2, 5), True, False),
+])
+def test_saved_monomials_keep_column_order_and_ignore_pending_settings(restore, degree, distinct, bias):
+    from sklearn.preprocessing import PolynomialFeatures
+
+    train = np.array([[1., 2., -1.], [2., 3., 0.]])
+    query = np.array([[0., 1., 3.], [-2., 2., 7.], [0., 0., 0.]])
+    options = dict(degree=degree, interaction_only=distinct, include_bias=bias)
+    ref = PolynomialFeatures(**options).fit(train)
+    model = rust.PolynomialFeatures(**options).fit(sparse.csc_matrix(train))
+    model.set_params(degree=1, interaction_only=not distinct, include_bias=not bias)
+    saved = restore(model)
+    assert saved.n_output_features_ == ref.n_output_features_
+    assert_array_equal(saved.get_feature_names_out(), ref.get_feature_names_out(), strict=True)
+    assert_array_equal(saved.powers_, ref.powers_, strict=True)
+    assert_array_equal(saved.transform(query), ref.transform(query))
+    assert_array_equal(saved.transform(sparse.csr_matrix(query)).toarray(), ref.transform(query))
+    with pytest.raises(ValueError):
+        saved.transform(query[:, :2])
+
+
+@pytest.mark.skipif(np.intp(0).itemsize < 8, reason="more than 2**32 output columns")
+def test_saved_plan_does_not_materialize_the_exponents():
+    width = 10_000_000
+    x = sparse.csr_matrix(([2., -3.], [0, width - 1], [0, 2]), shape=(1, width))
+    payload = pickle.dumps(rust.PolynomialFeatures().fit(x))
+    assert len(payload) < 1024
+    model = pickle.loads(payload)
+    assert model.n_output_features_ == 50_000_015_000_001
+    z = model.transform(x)
+    assert_array_equal(z.indices, [0, 1, width, width + 1, 2 * width, z.shape[1] - 1])
+    assert_array_equal(z.data, [1., 2., -3., 4., -6., 9.])
+
+
+def test_worker_predicts_with_the_fitted_interaction_columns():
+    def predict(model, x):
+        return os.getpid(), model.predict(x)
+
+    x = np.random.default_rng(328).normal(size=(71, 4))
+    y = x[:, 1] * x[:, 2] - x[:, 3]
+    model = rust.Pipeline([("terms", rust.PolynomialFeatures(interaction_only=True, include_bias=False)),
+                           ("regression", rust.Ridge(alpha=.1))]).fit(x[:53], y[:53])
+    query = sparse.csr_matrix(x[53:])
+    expected = model.predict(query)
+    with joblib.parallel_config(backend="loky", inner_max_num_threads=1):
+        (pid, result), = joblib.Parallel(n_jobs=2)([joblib.delayed(predict)(model, query)])
+    assert pid != os.getpid()
+    assert_array_equal(result, expected)

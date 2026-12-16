@@ -113,6 +113,67 @@ error: a string key does not match a number. An extra key is harmless
 when all labels already have weights. The [binding checks](../tests/test_estimator_protocol.py)
 cover ten classifiers and first batches with a declared but absent label.
 
+## Can a zero-weight row change the winning class?
+
+Yes, even if all classes are still represented. Try `RidgeClassifier`
+with one feature. Predict at **0.5**, first with all four rows, then
+after deleting the last one. Which label wins?
+
+```python
+from sklearn_rust import RidgeClassifier
+
+x, y, w = [[0.], [1.], [2.], [500.]], [3, 41, 97, 3], [1., 1., 1., 0.]
+for n in (4, 3):
+    model = RidgeClassifier(class_weight="balanced")
+    model.fit(x[:n], y[:n], sample_weight=w[:n])
+    print(model.classes_.tolist(), model.predict([[.5]]).tolist())
+```
+
+| Fit | Effective weights on the first three rows | Margins in class order `[3, 41, 97]` | Winner |
+|---|---|---|---:|
+| Keep the fourth row | 2/3, 4/3, 4/3 | (−9, −3, −31) / 43 | 41 |
+| Delete it | 1, 1, 1 | (0, −1, −2) / 3 | 3 |
+
+The class factor is `n_rows / (n_classes × rows_in_class)`. It counts
+**rows before multiplying by sample weight**. The fourth row contributes
+no squared error but increases the count for class 3 from one to two.
+Change 500 to −500: the result stays the same. Turn balancing off:
+both fits predict 3. This differs from the [weighted class totals used by
+logistic regression](#is-zero-weight-the-same-as-deleting-a-row).
+
+To check the first line by hand, give a class's own rows target +1 and
+the others −1. With slope penalty 1 and a free intercept, the normal
+equations for all three columns, multiplied by 3, are
+
+```text
+[10 12] [intercepts]   [ −6 −2 −2]
+[12 23] [slopes    ] = [−12 −4  4]
+```
+
+The determinant is 86. Add half of each slope to its intercept to get
+the three margins. The largest margin wins even if all are negative.
+
+### What was directly checked?
+
+- [Native tests](../tests/ridge.rs) check label order and binary ties.
+  [One-vs-rest and pairwise tests](../benchmarks/tests/multi_reference.rs)
+  check **composition** with a RidgeClassifier base.
+- `cargo xtask reference ridge_classifier_reference` compares the
+  **standalone** [eight-row fixture](../benchmarks/fixtures/ridge-classifier.json)
+  to scikit-learn 1.10.0. The [test](../benchmarks/tests/ridge_classifier_reference.rs)
+  requires identical classes and predictions and absolute error ≤ `1e-10`
+  on all 12 margins. Swapping two class names must fail the comparison.
+- `python -m pytest -q tests/test_ridge.py` adds dense and CSR fits,
+  independent copies, reloads, and short or all-zero weight vectors.
+  At the extra query `(0.75, 0.75)` the same 41 → 3 reversal occurs.
+  The [checks at c5d2c53](https://github.com/dmoliveira/scikit-learn-in-rust/blob/c5d2c53448eebc6b3d4720599694ccd8e352895a/tests/test_ridge.py)
+  with the [9fadd63 binding](https://github.com/dmoliveira/scikit-learn-in-rust/tree/9fadd635e6d56aaddba1d33356255ff256e9355c)
+  gave 40/40 matching labels after pickle reload. The largest absolute
+  difference over 120 margins was `7.77e-16` (rounded). Fixture SHA-256:
+  `0751b27758e7fd1f3b72d95bbb56e9ed75d1239e429e9a4f2207241164acac32`.
+
+## Is one positive weight enough for RANSAC?
+
 **RANSAC** fits on a random subset, then fits again on the winning
 inliers. Both sets need a contributor. One positive weight can be enough
 if every draw includes that row. Even a full-size draw can fail on refit:

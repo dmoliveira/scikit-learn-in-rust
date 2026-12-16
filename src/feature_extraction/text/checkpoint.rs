@@ -1,4 +1,6 @@
-use super::{CountVectorizer, DictVectorizer, TfidfTransformer, TfidfVectorizer, Vector};
+use super::{
+    CountVectorizer, DictVectorizer, TfidfOptions, TfidfTransformer, TfidfVectorizer, Vector,
+};
 use serde::{Deserialize, Deserializer, de::Error};
 
 impl<'de> Deserialize<'de> for CountVectorizer {
@@ -15,14 +17,36 @@ impl<'de> Deserialize<'de> for CountVectorizer {
 
 impl<'de> Deserialize<'de> for TfidfTransformer {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let idf = Vector::deserialize(d)?;
-        // Smoothed IDF is at least one, even when a term occurs in every
-        // document. At most usize::MAX documents can contribute to fit.
+        #[derive(Deserialize)]
+        #[serde(rename = "TfidfTransformer", deny_unknown_fields)]
+        struct State {
+            width: usize,
+            options: TfidfOptions,
+            #[serde(with = "crate::float_bits::vector")]
+            idf: Vector,
+        }
+        let State {
+            width,
+            options,
+            idf,
+        } = State::deserialize(d)?;
+        // Unsmoothed counts can include a column absent from every
+        // training row. A vocabulary built from the text itself cannot.
         let range = 1.0..=1.0 + (usize::MAX as f64).ln_1p();
-        if idf.is_empty() || idf.iter().any(|weight| !range.contains(weight)) {
+        let expected = if options.use_idf { width } else { 0 };
+        if width == 0
+            || idf.len() != expected
+            || idf
+                .iter()
+                .any(|v| !range.contains(v) && (options.smooth_idf || *v != f64::INFINITY))
+        {
             return Err(D::Error::custom("invalid inverse document frequencies"));
         }
-        Ok(Self { idf })
+        Ok(Self {
+            width,
+            options,
+            idf,
+        })
     }
 }
 
@@ -37,8 +61,10 @@ impl<'de> Deserialize<'de> for TfidfVectorizer {
         let state = State::deserialize(d)?;
         let dictionary = state.dictionary.dictionary;
         let weighting = state.weighting;
-        if dictionary.vocabulary.len() != weighting.idf.len() {
-            return Err(D::Error::custom("expected one weight per word"));
+        if dictionary.vocabulary.len() != weighting.width
+            || weighting.idf.iter().any(|v| !v.is_finite())
+        {
+            return Err(D::Error::custom("term weights do not match the vocabulary"));
         }
         Ok(Self {
             dictionary,

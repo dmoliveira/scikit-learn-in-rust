@@ -4,6 +4,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import covariance, discriminant_analysis as reference
 from sklearn.base import clone
+from sklearn.exceptions import NotFittedError
 
 import sklearn_rust as rust
 
@@ -43,6 +44,11 @@ def test_linear_rule_and_projection(k, solver, reg):
     compare(model, ref, q)
     assert_allclose(model.coef_, ref.coef_, atol=1e-10)
     assert_allclose(model.intercept_, ref.intercept_, atol=1e-10)
+    for names in (None, list("abcdef")):
+        assert_array_equal(model.get_feature_names_out(names), ref.get_feature_names_out(names),
+                           strict=True)
+    with pytest.raises(ValueError):
+        model.get_feature_names_out(["one"])
     if solver == "lsqr":
         with pytest.raises(NotImplementedError):
             model.transform(q)
@@ -52,6 +58,26 @@ def test_linear_rule_and_projection(k, solver, reg):
         z, expected = model.transform(q[:31]), ref.transform(q[:31])
         assert z.shape == expected.shape
         assert_allclose(z @ z.T, expected @ expected.T, atol=1e-9)
+
+
+def test_lda_names_follow_fitted_rank_and_component_limit():
+    # Three classes, but the means differ only along the first axis.
+    y = np.repeat(np.arange(3), 4)
+    x = np.tile([[0., 1.], [1., 0.], [0., -1.], [-1., 0.]], (3, 1)) + y[:, None] * [3., 0.]
+    model = rust.LinearDiscriminantAnalysis()
+    with pytest.raises(NotFittedError):
+        model.get_feature_names_out()
+    model.fit(x, y)
+    assert model.transform(x).shape == (len(x), 1)
+    assert_array_equal(model.get_feature_names_out(), ["lineardiscriminantanalysis0"])
+    model.set_params(solver="eigen").fit(x, y)
+    expected = reference.LinearDiscriminantAnalysis(solver="eigen").fit(x, y)
+    model.set_params(n_components=1)
+    with pytest.raises(ValueError):
+        model.fit(x, y[:-1])
+    assert_array_equal(model.get_feature_names_out(), expected.get_feature_names_out())
+    model.fit(x, y)
+    assert_array_equal(model.get_feature_names_out(), ["lineardiscriminantanalysis0"])
 
 
 @pytest.mark.parametrize("k", [2, 4])

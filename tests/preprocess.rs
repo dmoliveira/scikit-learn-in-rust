@@ -11,6 +11,7 @@ fn learn_imputation_and_feature_mask_only_from_training_rows() -> Result<()> {
     let x = array![[1., nan, 0.1], [2., nan, 0.1], [12., nan, 0.1]];
     let q = array![[nan, 99., 400.]];
     let imputer = SimpleImputer::new(Strategy::Median).fit(&x)?;
+    assert_eq!(imputer.retained_features(), [0, 2]);
     let mask = VarianceThreshold(0.).fit(&imputer.transform(&x)?)?;
     assert_eq!(mask.transform(&imputer.transform(&q)?)?, array![[2.]]);
     assert!(VarianceThreshold(0.).fit(&Matrix::ones((10, 2))).is_err());

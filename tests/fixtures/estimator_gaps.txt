@@ -1,0 +1,157 @@
+calibration.CalibratedClassifierCV ensemble n_jobs
+cluster.AffinityPropagation copy verbose
+cluster.AgglomerativeClustering compute_full_tree connectivity memory
+cluster.BisectingKMeans copy_x verbose
+cluster.DBSCAN algorithm leaf_size metric metric_params n_jobs p
+cluster.FeatureAgglomeration compute_full_tree connectivity memory pooling_func
+cluster.HDBSCAN algorithm copy leaf_size n_jobs
+cluster.KMeans copy_x verbose
+cluster.MeanShift n_jobs
+cluster.MiniBatchKMeans verbose
+cluster.OPTICS algorithm leaf_size memory metric_params n_jobs
+cluster.SpectralBiclustering n_svd_vecs svd_method
+cluster.SpectralClustering eigen_solver eigen_tol kernel_params n_jobs verbose
+cluster.SpectralCoclustering n_svd_vecs svd_method
+compose.ColumnTransformer n_jobs transformer_weights verbose
+compose.TransformedTargetRegressor check_inverse
+covariance.GraphicalLasso eps verbose
+covariance.GraphicalLassoCV eps n_jobs verbose
+decomposition.DictionaryLearning callback n_jobs verbose
+decomposition.FactorAnalysis copy
+decomposition.IncrementalPCA copy
+decomposition.KernelPCA copy_X iterated_power kernel_params max_iter n_jobs random_state tol
+decomposition.LatentDirichletAllocation n_jobs verbose
+decomposition.MiniBatchDictionaryLearning callback dict_init fit_algorithm max_no_improvement n_jobs positive_code positive_dict shuffle split_sign tol transform_algorithm transform_alpha transform_max_iter transform_n_nonzero_coefs verbose
+decomposition.MiniBatchNMF verbose
+decomposition.MiniBatchSparsePCA callback max_no_improvement method n_jobs ridge_alpha shuffle tol verbose
+decomposition.NMF verbose
+decomposition.PCA copy iterated_power n_oversamples power_iteration_normalizer svd_solver tol
+decomposition.SparseCoder n_jobs
+decomposition.SparsePCA n_jobs verbose
+decomposition.TruncatedSVD algorithm n_oversamples power_iteration_normalizer tol
+dummy.DummyClassifier constant random_state strategy
+dummy.DummyRegressor constant quantile
+ensemble.AdaBoostClassifier estimator
+ensemble.AdaBoostRegressor estimator
+ensemble.BaggingClassifier estimator n_jobs oob_score verbose warm_start
+ensemble.BaggingRegressor estimator n_jobs oob_score verbose warm_start
+ensemble.ExtraTreesClassifier categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst n_jobs verbose warm_start
+ensemble.ExtraTreesRegressor categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst n_jobs verbose warm_start
+ensemble.GradientBoostingClassifier ccp_alpha criterion max_leaf_nodes min_weight_fraction_leaf n_iter_no_change tol validation_fraction verbose warm_start
+ensemble.GradientBoostingRegressor alpha ccp_alpha criterion max_leaf_nodes min_weight_fraction_leaf n_iter_no_change tol validation_fraction verbose warm_start
+ensemble.HistGradientBoostingClassifier categorical_features interaction_cst monotonic_cst verbose warm_start
+ensemble.HistGradientBoostingRegressor categorical_features interaction_cst monotonic_cst quantile verbose warm_start
+ensemble.IsolationForest bootstrap max_features n_jobs verbose warm_start
+ensemble.RandomForestClassifier categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst n_jobs verbose warm_start
+ensemble.RandomForestRegressor categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst n_jobs verbose warm_start
+ensemble.RandomTreesEmbedding max_leaf_nodes min_impurity_decrease min_samples_leaf min_weight_fraction_leaf n_jobs verbose warm_start
+feature_extraction.CountVectorizer analyzer binary decode_error dtype encoding input lowercase max_df max_features min_df ngram_range preprocessor stop_words strip_accents token_pattern tokenizer vocabulary
+feature_extraction.FeatureHasher alternate_sign dtype input_type
+feature_extraction.HashingVectorizer alternate_sign analyzer binary decode_error dtype encoding input lowercase ngram_range norm preprocessor stop_words strip_accents token_pattern tokenizer
+feature_extraction.PatchExtractor max_patches random_state
+feature_extraction.TfidfVectorizer analyzer binary decode_error dtype encoding input lowercase max_df max_features min_df ngram_range preprocessor stop_words strip_accents token_pattern tokenizer vocabulary
+feature_selection.RFE importance_getter verbose
+feature_selection.RFECV importance_getter n_jobs scoring verbose
+feature_selection.SelectFromModel importance_getter norm_order prefit
+feature_selection.SequentialFeatureSelector n_jobs scoring tol
+impute.IterativeImputer estimator fill_value missing_values sample_posterior verbose
+impute.KNNImputer copy metric missing_values
+impute.MissingIndicator missing_values sparse
+impute.SimpleImputer copy fill_value missing_values
+kernel_approximation.Nystroem kernel_params n_jobs
+kernel_ridge.KernelRidge kernel_params
+linear_model.ARDRegression copy_X verbose
+linear_model.BayesianRidge copy_X verbose
+linear_model.ElasticNet copy_X precompute random_state selection warm_start
+linear_model.ElasticNetCV copy_X precompute random_state selection verbose
+linear_model.GammaRegressor verbose
+linear_model.Lars copy_X eps jitter precompute random_state verbose
+linear_model.LarsCV copy_X eps n_jobs precompute verbose
+linear_model.Lasso copy_X precompute random_state selection warm_start
+linear_model.LassoCV copy_X precompute random_state selection verbose
+linear_model.LassoLars copy_X eps jitter precompute random_state verbose
+linear_model.LassoLarsCV copy_X eps n_jobs precompute verbose
+linear_model.LassoLarsIC copy_X eps precompute verbose
+linear_model.LinearRegression copy_X n_jobs positive
+linear_model.LogisticRegression dual intercept_scaling l1_ratio random_state solver verbose warm_start
+linear_model.LogisticRegressionCV Cs dual intercept_scaling random_state solver use_legacy_attributes verbose
+linear_model.MultiTaskElasticNet copy_X random_state selection warm_start
+linear_model.MultiTaskElasticNetCV copy_X random_state selection verbose
+linear_model.MultiTaskLasso copy_X random_state selection warm_start
+linear_model.MultiTaskLassoCV copy_X random_state selection verbose
+linear_model.OrthogonalMatchingPursuit precompute
+linear_model.OrthogonalMatchingPursuitCV copy n_jobs verbose
+linear_model.Perceptron early_stopping n_jobs validation_fraction verbose warm_start
+linear_model.PoissonRegressor verbose
+linear_model.QuantileRegressor solver solver_options
+linear_model.RANSACRegressor is_data_valid is_model_valid
+linear_model.Ridge copy_X max_iter positive random_state solver tol
+linear_model.RidgeCV gcv_mode scoring
+linear_model.RidgeClassifier copy_X max_iter positive random_state solver tol
+linear_model.RidgeClassifierCV scoring
+linear_model.SGDClassifier early_stopping n_jobs validation_fraction verbose warm_start
+linear_model.SGDOneClassSVM verbose warm_start
+linear_model.SGDRegressor early_stopping validation_fraction verbose warm_start
+linear_model.TheilSenRegressor n_jobs verbose
+linear_model.TweedieRegressor verbose
+manifold.Isomap eigen_solver max_iter n_jobs neighbors_algorithm path_method tol
+manifold.LocallyLinearEmbedding eigen_solver max_iter n_jobs neighbors_algorithm random_state tol
+manifold.MDS n_jobs verbose
+manifold.SpectralEmbedding eigen_solver eigen_tol n_jobs
+manifold.TSNE n_jobs verbose
+mixture.BayesianGaussianMixture covariance_prior degrees_of_freedom_prior init_params mean_precision_prior mean_prior n_init reg_covar verbose verbose_interval warm_start weight_concentration_prior_type
+mixture.GaussianMixture init_params means_init precisions_init reg_covar verbose verbose_interval warm_start weights_init
+model_selection.GridSearchCV error_score n_jobs pre_dispatch return_train_score scoring verbose
+model_selection.RandomizedSearchCV error_score n_jobs pre_dispatch return_train_score scoring verbose
+model_selection.TunedThresholdClassifierCV n_jobs random_state
+multiclass.OneVsOneClassifier n_jobs
+multiclass.OneVsRestClassifier n_jobs verbose
+multiclass.OutputCodeClassifier n_jobs
+multioutput.ClassifierChain chain_method cv estimator verbose
+multioutput.MultiOutputClassifier n_jobs
+multioutput.MultiOutputRegressor n_jobs
+multioutput.RegressorChain cv estimator verbose
+naive_bayes.BernoulliNB class_prior force_alpha
+naive_bayes.CategoricalNB class_prior force_alpha
+naive_bayes.ComplementNB class_prior fit_prior force_alpha
+naive_bayes.GaussianNB priors var_smoothing
+naive_bayes.MultinomialNB class_prior force_alpha
+neighbors.KNeighborsClassifier algorithm leaf_size metric metric_params n_jobs p
+neighbors.KNeighborsRegressor algorithm leaf_size metric metric_params n_jobs p
+neighbors.KNeighborsTransformer algorithm leaf_size metric metric_params n_jobs p
+neighbors.KernelDensity algorithm atol breadth_first kernel leaf_size metric metric_params rtol
+neighbors.LocalOutlierFactor algorithm leaf_size metric metric_params n_jobs p
+neighbors.NearestCentroid metric priors shrink_threshold
+neighbors.NearestNeighbors algorithm leaf_size n_jobs
+neighbors.NeighborhoodComponentsAnalysis callback verbose
+neighbors.RadiusNeighborsClassifier algorithm leaf_size metric metric_params n_jobs p
+neighbors.RadiusNeighborsRegressor algorithm leaf_size metric metric_params n_jobs p
+neighbors.RadiusNeighborsTransformer algorithm leaf_size metric metric_params n_jobs p
+neural_network.BernoulliRBM verbose
+neural_network.MLPClassifier max_fun
+neural_network.MLPRegressor loss max_fun
+pipeline.FeatureUnion n_jobs verbose
+pipeline.Pipeline memory transform_input verbose
+preprocessing.Binarizer copy
+preprocessing.MaxAbsScaler clip copy
+preprocessing.MinMaxScaler clip copy feature_range
+preprocessing.MultiLabelBinarizer classes
+preprocessing.Normalizer copy
+preprocessing.OneHotEncoder categories max_categories min_frequency
+preprocessing.OrdinalEncoder categories max_categories min_frequency
+preprocessing.RobustScaler copy quantile_range unit_variance with_centering with_scaling
+preprocessing.StandardScaler copy with_mean with_std
+semi_supervised.LabelPropagation n_jobs
+semi_supervised.LabelSpreading n_jobs
+semi_supervised.SelfTrainingClassifier verbose
+svm.LinearSVC class_weight dual multi_class random_state verbose
+svm.LinearSVR dual random_state verbose
+svm.NuSVC break_ties cache_size class_weight decision_function_shape random_state shrinking verbose
+svm.NuSVR cache_size shrinking verbose
+svm.OneClassSVM cache_size verbose
+svm.SVC cache_size class_weight random_state verbose
+svm.SVR cache_size verbose
+tree.DecisionTreeClassifier categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
+tree.DecisionTreeRegressor categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
+tree.ExtraTreeClassifier categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
+tree.ExtraTreeRegressor categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst

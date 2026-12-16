@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 pub use ferrolearn_preprocess as backend;
 
 mod text;
-pub use text::{CountVectorizer, TfidfTransformer, TfidfVectorizer};
+pub use text::{CountVectorizer, TfidfOptions, TfidfTransformer, TfidfVectorizer};
 
 pub type Record = BTreeMap<String, f64>;
 #[derive(Clone)]

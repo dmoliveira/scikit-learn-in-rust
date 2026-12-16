@@ -24,6 +24,12 @@ combinations *after* each product, which also works for higher degrees.
 [Lean checks](../proofs/Kernels.lean) that both counts agree for degree
 two in `quadratic_column_rank`.
 
+To label the columns, call `get_feature_names_out(["a", "b", "c"])` on
+the fitted Python transformer. Column 4 is `"a^2"` and column 6 is `"a c"`.
+Rust's `PolynomialMap::feature_names(None)` uses `x0`, `x1`, … as the input
+names. Both walk the fitted terms directly. Each output needs a string, so
+reserve this request for expansions whose labels fit in memory.
+
 Now move the two nonzero readings to the first and last of **ten million**
 inputs. There are `(p+1)(p+2)/2 = 50,000,015,000,001` output columns,
 but the same six values. The [sparse test](../tests/test_polynomial.py)

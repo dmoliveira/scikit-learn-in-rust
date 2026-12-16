@@ -1,4 +1,4 @@
-use super::{Classes, X, Y, invalid, state};
+use super::{Classes, X, Y, hierarchy::metric, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::neighbors::*;
@@ -100,6 +100,16 @@ type Edges<'py> = (
     Bound<'py, PyArray1<usize>>,
 );
 
+fn search_rows(x: X<'_>) -> PyResult<sklearn_rust::Matrix> {
+    let rows = x.as_array();
+    // NumPy's empty shapes can have zero strides. Check before ndarray
+    // tries to construct a mutable copy with the same layout.
+    if rows.is_empty() {
+        return Err(invalid("expected at least one sample and feature"));
+    }
+    Ok(rows.to_owned())
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Search(Index),
@@ -134,14 +144,16 @@ impl NeighborIndex {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: X<'_>, k: usize, radius: f64) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
+    #[pyo3(signature = (x, k, radius, distance="euclidean"))]
+    fn new(py: Python<'_>, x: X<'_>, k: usize, radius: f64, distance: &str) -> PyResult<Self> {
+        let distance = metric(distance)?;
+        let x = search_rows(x)?;
         py.detach(move || {
             NearestNeighbors {
                 n_neighbors: k,
                 radius,
             }
-            .fit_owned(x)
+            .fit_owned_with_metric(x, distance)
         })
         .map(|m| Self(Model::Search(m)))
         .map_err(invalid)
@@ -273,7 +285,7 @@ impl NeighborIndex {
         radius: Option<f64>,
         sort: bool,
     ) -> PyResult<Edges<'py>> {
-        let x = x.map(|x| x.as_array().to_owned());
+        let x = x.map(search_rows).transpose()?;
         let (distances, indices, ptr) = py
             .detach(|| {
                 let graph = if k.is_some() {

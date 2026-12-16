@@ -1,6 +1,8 @@
-"""Exact Euclidean neighborhoods. Only the graph methods require SciPy."""
+"""Exact neighborhoods. Only the graph methods require SciPy."""
 import warnings
+from numbers import Real
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import _array, _Classifier, _Estimator, _integer, _Regressor, _seed, _Transformer
@@ -12,14 +14,27 @@ def _rows(values, ptr):
     return result
 
 
+def _search_rows(X):
+    if hasattr(X, "tocsr"):
+        raise ValueError("Sparse input is not supported for neighbor search")
+    x = np.asarray(X)
+    if np.iscomplexobj(x):
+        raise ValueError("Complex data not supported")
+    if x.ndim != 2:
+        raise ValueError("Reshape your data into a matrix of samples by features")
+    if not x.shape[1]:
+        raise ValueError(f"Found 0 feature(s) (shape={x.shape}) while a minimum of 1 is required.")
+    return _array(x)
+
+
 class _Neighbors(_Estimator):
-    def _store(self, model, x):
+    def _store(self, model, x, metric="euclidean"):
         self.n_samples_fit_ = len(x)
-        self.effective_metric_ = "euclidean"
+        self.effective_metric_ = metric
         return super()._store(model, x)
 
     def _query(self, X, *, k=None, radius=None, sort=True):
-        x = None if X is None else _array(X)
+        x = None if X is None else _search_rows(X)
         d, j, ptr = self._fitted().query(x, k, radius, sort)
         return d, j.view(np.intp), ptr.view(np.intp)
 
@@ -57,23 +72,77 @@ class _RadiusQuery(_Neighbors):
         return (_rows(d, ptr), ids) if return_distance else ids
 
     def radius_neighbors_graph(self, X=None, radius=None, mode="connectivity", sort_results=False):
-        return self._graph(X, mode, radius=radius, sort=sort_results)
+        # Connectivity has no distances to sort. Like brute-force search,
+        # keep training-column order even if sort_results was requested.
+        return self._graph(X, mode, radius=radius, sort=sort_results and mode == "distance")
 
 
 class NearestNeighbors(_KQuery, _RadiusQuery):
-    """Find a fixed count of neighbors or all neighbors within a closed ball."""
-    _params = ("n_neighbors", "radius")
+    """Exact k or closed-radius search on dense rows.
 
-    def __init__(self, *, n_neighbors=5, radius=1.):
+    Minkowski powers 1 and 2 give Manhattan and Euclidean distance.
+    A power in metric_params takes precedence over the constructor's p.
+    """
+    _params = ("n_neighbors", "radius", "metric", "p", "metric_params")
+
+    def __init__(self, *, n_neighbors=5, radius=1., metric="minkowski", p=2, metric_params=None):
         self.n_neighbors = n_neighbors
         self.radius = radius
+        self.metric = metric
+        self.p = p
+        self.metric_params = metric_params
+
+    def __setstate__(self, state):
+        # Pickles from the Euclidean-only wrapper predate these constructor keys.
+        self.__dict__.update(state)
+        self.__dict__.setdefault("metric", "minkowski")
+        self.__dict__.setdefault("p", 2)
+        self.__dict__.setdefault("metric_params", None)
+        if "_model" in state:
+            self.__dict__.setdefault("effective_metric_params_", {})
+
+    def _distance(self):
+        params = {} if self.metric_params is None else self.metric_params
+        if not isinstance(params, dict):
+            raise ValueError("metric_params must be a dict or None")
+        if self.p is not None and (
+                not isinstance(self.p, Real) or isinstance(self.p, bool) or not self.p > 0):
+            raise ValueError("p must be a positive number or None")
+        if not isinstance(self.metric, str) or self.metric not in (
+                "euclidean", "l2", "manhattan", "cityblock", "l1", "minkowski"):
+            raise ValueError("Expected metric='euclidean', 'manhattan' or 'minkowski' with p=1 or 2")
+        if self.metric != "minkowski":
+            if params:
+                raise ValueError("Only Minkowski distance accepts metric_params")
+            return self.metric
+        if params.keys() - {"p", "w"} or params.get("w") is not None:
+            raise ValueError("Only unweighted Minkowski metric_params with p=1 or 2 are supported")
+        if "p" in params and self.p is not None:
+            warnings.warn("Parameter p is found in metric_params. The corresponding parameter "
+                          "from __init__ is ignored.", SyntaxWarning, stacklevel=3)
+        p = params.get("p", self.p)
+        if not isinstance(p, Real) or isinstance(p, bool) or p not in (1, 2):
+            raise ValueError("Minkowski distance requires p=1 or p=2")
+        return "manhattan" if p == 1 else "euclidean"
 
     def fit(self, X, y=None):
-        x = _array(X)
-        return self._store(_native.NeighborIndex(x, self._k(), self.radius), x)
+        metric = self._distance()
+        x = _search_rows(X)
+        model = _native.NeighborIndex(x, self._k(), self.radius, metric)
+        self.effective_metric_params_ = {}
+        return self._store(model, x, metric)
 
 
-class KNeighborsTransformer(_KQuery, _Transformer):
+class _GraphTransformer(_Transformer):
+    n_samples_fit_: int
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Label the graph columns in training row order."""
+        self._fitted()
+        return self._prefixed_names(input_features, self.n_samples_fit_)
+
+
+class KNeighborsTransformer(_KQuery, _GraphTransformer):
     """Sparse distance graphs include one extra neighbor for the diagonal."""
     _params = ("n_neighbors", "mode")
 
@@ -89,7 +158,7 @@ class KNeighborsTransformer(_KQuery, _Transformer):
         return self.kneighbors_graph(X, self._k() + (self.mode == "distance"), self.mode)
 
 
-class RadiusNeighborsTransformer(_RadiusQuery, _Transformer):
+class RadiusNeighborsTransformer(_RadiusQuery, _GraphTransformer):
     """Sparse radius graphs with each row sorted by distance."""
     _params = ("radius", "mode")
 
@@ -241,6 +310,7 @@ class LocalOutlierFactor(_KQuery):
 class NeighborhoodComponentsAnalysis(_Transformer):
     """Supervised linear embedding. 'auto' chooses LDA, PCA or identity by rank."""
     _requires_y = True
+    components_: NDArray[np.float64]
     _params = ("n_components", "init", "warm_start", "max_iter", "tol", "random_state")
 
     def __init__(self, n_components=None, *, init="auto", warm_start=False,
@@ -294,6 +364,11 @@ class NeighborhoodComponentsAnalysis(_Transformer):
         model = _native.Nca(x, labels, init, _integer(self.max_iter, "max_iter", 1), self.tol)
         self.components_, self.n_iter_, self.objective_, self.gradient_norm_ = model.stats()
         return self._store(model, x)
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Label the coordinates of the fitted linear projection."""
+        self._fitted()
+        return self._prefixed_names(input_features, len(self.components_))
 
 
 class NearestCentroid(_Classifier, _Estimator):

@@ -6,6 +6,7 @@ use crate::{
     csr::{CsrMatrix, Features},
 };
 use rayon::prelude::*;
+use std::fmt::Write;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PolynomialFeatures {
@@ -27,6 +28,7 @@ impl Default for PolynomialFeatures {
 }
 
 /// The fitted plan stores one column range per degree, not per monomial.
+#[derive(Clone)]
 pub struct PolynomialMap {
     width: usize,
     output: usize,
@@ -35,11 +37,51 @@ pub struct PolynomialMap {
     groups: Vec<Group>,
 }
 
+#[derive(Clone)]
 struct Group {
     degree: usize,
     offset: usize,
     count: usize,
     universe: usize,
+}
+
+// Keep one entry per degree. Recompute offsets and counts rather than
+// trusting saved indices or allocating a dense width-by-output table.
+#[cfg(feature = "serde")]
+impl serde::Serialize for PolynomialMap {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        let degrees: Vec<_> = self.groups.iter().map(|g| g.degree).collect();
+        (self.width, self.bias, self.distinct, degrees).serialize(s)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for PolynomialMap {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let (width, include_bias, interaction_only, degrees) =
+            <(usize, bool, bool, Vec<usize>)>::deserialize(d)?;
+        let min_degree = degrees.first().copied().unwrap_or(0);
+        let degree = degrees.last().copied().unwrap_or(0);
+        if width == 0
+            || (interaction_only && degree > width)
+            || degrees.first() == Some(&0)
+            || degrees
+                .windows(2)
+                .any(|w| w[0].checked_add(1) != Some(w[1]))
+        {
+            return Err(serde::de::Error::custom(
+                "invalid polynomial degree sequence",
+            ));
+        }
+        PolynomialFeatures {
+            degree,
+            min_degree,
+            interaction_only,
+            include_bias,
+        }
+        .plan(width)
+        .map_err(serde::de::Error::custom)
+    }
 }
 
 fn choose(n: usize, k: usize) -> Option<usize> {
@@ -83,7 +125,10 @@ impl PolynomialFeatures {
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<PolynomialMap> {
         let x = x.into();
         x.validate(|_| true)?;
-        let width = x.shape().1;
+        self.plan(x.shape().1)
+    }
+
+    fn plan(&self, width: usize) -> Result<PolynomialMap> {
         let mut output = usize::from(self.include_bias);
         let mut groups = vec![];
         if self.min_degree > self.degree {
@@ -142,20 +187,60 @@ impl PolynomialMap {
         self.output
     }
 
-    /// One row per monomial and one column per input feature. Only request
-    /// this dense table for expansions small enough to fit in memory.
-    pub fn powers(&self) -> Result<Array2<usize>> {
-        let mut powers = zeros(self.output, self.width)?;
+    fn visit_terms(&self, mut visit: impl FnMut(usize, &[usize])) {
         let mut scratch = Vec::new();
         for g in &self.groups {
             let mut j = g.offset;
             terms(self.width, g.degree, self.distinct, &mut scratch, |ids| {
-                for &i in ids {
-                    powers[[j, i]] += 1;
-                }
+                visit(j, ids);
                 j += 1;
             });
         }
+    }
+
+    /// Name each output in fitted order, using `x0`, `x1`, … by default.
+    /// This allocates a string per output, but no dense exponent table.
+    pub fn feature_names(&self, inputs: Option<&[String]>) -> Result<Vec<String>> {
+        if inputs.is_some_and(|names| names.len() != self.width) {
+            return Err("expected one name per input feature");
+        }
+        let mut names = Vec::new();
+        names
+            .try_reserve_exact(self.output)
+            .map_err(|_| "polynomial feature names too large to store")?;
+        if self.bias {
+            names.push("1".into());
+        }
+        self.visit_terms(|_, ids| {
+            let mut name = String::new();
+            // Equal indices are adjacent. Distinct columns can have the same label.
+            for (i, run) in ids.chunk_by(|a, b| a == b).enumerate() {
+                if i != 0 {
+                    name.push(' ');
+                }
+                if let Some(inputs) = inputs {
+                    name.push_str(&inputs[run[0]]);
+                } else {
+                    write!(name, "x{}", run[0]).unwrap();
+                }
+                if run.len() > 1 {
+                    write!(name, "^{}", run.len()).unwrap();
+                }
+            }
+            names.push(name);
+        });
+        Ok(names)
+    }
+
+    /// One row per monomial and one column per input feature. Only request
+    /// this dense table for expansions small enough to fit in memory.
+    pub fn powers(&self) -> Result<Array2<usize>> {
+        let mut powers = zeros(self.output, self.width)?;
+        self.visit_terms(|j, ids| {
+            for &i in ids {
+                powers[[j, i]] += 1;
+            }
+        });
         Ok(powers)
     }
 

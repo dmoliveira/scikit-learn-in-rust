@@ -35,6 +35,23 @@ fn version_one_rows_load_with_or_without_a_length_hint() -> Result<(), Box<dyn s
 }
 
 #[test]
+fn a_restart_keeps_the_fitted_norm_but_rejects_unknown_distances()
+-> Result<(), Box<dyn std::error::Error>> {
+    let x = array![[3., 0.], [2., 2.]];
+    let q = array![[0., 0.]];
+    let fit = NearestNeighbors::new()
+        .with_n_neighbors(1)
+        .fit_with_metric(&x, DistanceMetric::Minkowski(1.))?;
+    let mut state = to_value(fit)?;
+    let saved: Index = from_value(state.clone())?;
+    assert_eq!(saved.effective_metric(), DistanceMetric::Manhattan);
+    assert_eq!(saved.kneighbors(Some(&q), None)?[0], [(0, 3.)]);
+    state["metric"] = json!("Chebyshev");
+    assert!(from_value::<Index>(state).is_err());
+    Ok(())
+}
+
+#[test]
 fn rebuild_uses_original_row_ids_even_when_the_tree_splits_ties()
 -> Result<(), Box<dyn std::error::Error>> {
     // The row IDs, not the KD-tree visit order, choose among exact matches.
@@ -103,6 +120,10 @@ fn outlier_statistics_have_one_entry_per_training_row() -> Result<(), Box<dyn st
     let saved: FittedLocalOutlierFactor = from_value(state.clone())?;
     assert_eq!(saved.training_labels(), fit.training_labels());
     assert_eq!(saved.score_samples(&x)?, fit.score_samples(&x)?);
+    // The saved reachability distances were computed in Euclidean space.
+    let mut bad = state.clone();
+    bad["index"]["metric"] = json!("Manhattan");
+    assert!(from_value::<FittedLocalOutlierFactor>(bad).is_err());
     for (path, value) in [
         ("/distances/data/0", json!(-1.)),
         ("/density/data/1", json!(0.)),

@@ -7,7 +7,7 @@ use pyo3::{prelude::*, types::PyDict};
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use sklearn_rust::{
     Matrix,
-    neighbors::{Index, NearestNeighbors},
+    neighbors::{DistanceMetric, Index, NearestNeighbors},
 };
 
 #[test]
@@ -21,7 +21,13 @@ fn rebuilt_rows_match_brute_force_in_both_search_paths() -> anyhow::Result<()> {
         let kw = PyDict::new(py);
         kw.set_item("algorithm", "brute")?;
         kw.set_item("n_neighbors", 11)?;
-        for width in [3, 33] {
+        for (width, metric, name) in [
+            (3, DistanceMetric::Euclidean, "euclidean"),
+            (33, DistanceMetric::Euclidean, "euclidean"),
+            (3, DistanceMetric::Manhattan, "manhattan"),
+            (33, DistanceMetric::Manhattan, "manhattan"),
+        ] {
+            kw.set_item("metric", name)?;
             let mut rng = StdRng::seed_from_u64(326 + width as u64);
             let mut rows = |n| {
                 Matrix::from_shape_fn((width, n), |_| rng.random_range(-1.0..1.0)).reversed_axes()
@@ -30,9 +36,10 @@ fn rebuilt_rows_match_brute_force_in_both_search_paths() -> anyhow::Result<()> {
             let q = rows(257);
             let fit = NearestNeighbors::new()
                 .with_n_neighbors(11)
-                .fit(&x)
+                .fit_with_metric(&x, metric)
                 .unwrap();
             let saved: Index = serde_json::from_slice(&serde_json::to_vec(&fit)?)?;
+            assert_eq!(saved.effective_metric(), metric);
             let edges = saved.kneighbors(Some(&q), None).unwrap();
             assert_eq!(edges, fit.kneighbors(Some(&q), None).unwrap());
             let reference = class

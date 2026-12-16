@@ -934,6 +934,78 @@ PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo build --release --locked -p
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PYTHONNOUSERSITE=1 PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example dictionary_binding -- --extension target/release/lib_native.dylib --rows 65536 --threads 1 --repeats 5 --rounds 6 --baseline target/dictionary-dense --output target/dictionary-direct.json
 ```
 
+### What does configurable TF-IDF cost on sparse counts?
+
+**Fitting got faster in all 20 pairs. Transform time was mixed.** The
+[first implementation](docs/profiles/tfidf-configurable.json) made the
+default transform slower in all 20 pairs. For 32 terms per nonempty row it
+took 4.0868 ms instead of 2.3192 ms; for four terms, 0.6972 instead of
+0.3639 ms. Both implementations produced the same weights.
+
+The [selected build](docs/profiles/tfidf-banks.json) counts document
+frequencies in one pass over stored entries. CSR already guarantees
+unique columns in each row. For the default transform it checks signs
+while finding the largest count, then accumulates squares in the original
+column order. Scaling by the largest count first avoids overflow.
+
+| Terms / columns | Phase | Baseline → selected (ms) | Faster / 10 | Paired time ratio [interval] |
+|---|---|---:|---:|---:|
+| 32 / 65,536 | Fit | 5.2372 → 4.1028 | 10 | 1.2696 [1.2608, 1.3535] |
+| | Transform | 2.7063 → 2.7741 | 4 | 0.9523 [0.9032, 1.0504] |
+| 4 / 4,096 | Fit | 0.6162 → 0.1993 | 10 | 2.9719 [2.8020, 3.1047] |
+| | Transform | 0.4009 → 0.3741 | 6 | 1.0261 [0.9215, 1.0780] |
+
+Times are medians. Each ratio is the median of paired baseline / candidate
+times; above one favors the candidate. The descriptive intervals use the
+2.5th and 97.5th percentiles of all 3,125 resamples of five reversed-order
+round pairs. Both transform intervals include one. Compare **within** each
+run: baseline times varied across runs on this shared Apple M5 Pro.
+
+| Terms | Phase | Start (MiB) | Peak (MiB) | Extra over own start (MiB) |
+|---:|---|---:|---:|---:|
+| 32 | Fit | 37.63 → 37.67 | 38.16 → 38.20 | 0.55 → 0.52 |
+| 32 | Transform | 39.20 → 39.27 | 54.77 → 54.91 | 15.80 → 15.67 |
+| 4 | Fit | 10.48 → 10.55 | 10.55 → 10.61 | 0.06 → 0.05 |
+| 4 | Transform | 10.93 → 10.99 | 13.14 → 13.15 | 2.21 → 1.23 |
+
+These are separate medians from a memory pass. The median paired peak
+change for the four-term transform was **−0.91 MiB**, even though the two
+peak medians rose slightly. Starting RSS includes the input and allocator
+reuse. The larger transform's median paired extra RSS change was zero.
+
+**What we tried.** Each trial used the same frozen `5286dad` baseline.
+The table reports transform ratios, including the discarded trials.
+
+| Candidate | 32 terms | 4 terms |
+|---|---:|---:|
+| [Configurable weighting, `66b2e00`](docs/profiles/tfidf-configurable.json) | 0.5654 | 0.5137 |
+| [Reuse validated row structure](docs/profiles/tfidf-normalized.json) | 0.9714 | 0.9419 |
+| [Check signs in the maximum pass, `54b682a`](docs/profiles/tfidf-fused.json) | 0.8647 | 1.0339 |
+| [Four independent maxima, `a0625c2`](docs/profiles/tfidf-banks.json) | 0.9523 | 1.0261 |
+| [Copy values one row at a time](docs/profiles/tfidf-rows.json) | 0.9535 | 0.7627 |
+
+Copying as we went lost all ten short-row pairs, so the selected build
+keeps the bulk copy. The [driver](benchmarks/examples/tfidf.rs) measured
+native smoothed L2 weighting alone, excluding tokenization and Python.
+Each run used 40 fresh workers, one thread and seven timed calls per
+phase. Training used 65,536 rows (seed 342); 32,769 independent queries
+(seed 343) included reserved terms every 17th row. Every 31st row was
+empty. The largest case stored 2,029,472 training and 1,014,752 query
+entries. All 200 workers checked every IDF and query value against the
+formula within `1e-14`, plus row lengths and column indices. Input and
+result digests matched by case. The [pinned reference](benchmarks/tests/text_restart_reference.rs)
+separately compares three weighting settings after a reload.
+
+```sh
+# From the selected checkout, with a separate checkout of 5286dad at ../before:
+cp benchmarks/examples/tfidf.rs ../before/benchmarks/examples/
+CARGO_TARGET_DIR="$PWD/target/before" CARGO_BUILD_BUILD_DIR="$PWD/target/before/build" cargo run --manifest-path ../before/Cargo.toml --locked --release -p sklearn-bench --example tfidf -- --save-worker "$PWD/target/tfidf-before"
+cargo run --locked --release -p sklearn-bench --example tfidf -- --baseline target/tfidf-before --threads 1 --rounds 10 --order-seed 342 --repeats 7 --output target/tfidf.json
+cargo xtask profile-summary target/tfidf.json
+cargo xtask profile-summary docs/profiles/tfidf-*.json
+cargo xtask reference text_restart_reference
+```
+
 ### Can a binary sampler reuse a batch without changing the next draw?
 
 The [pixel worker](benchmarks/examples/rbm_pixels.rs) generates 32,771

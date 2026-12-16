@@ -114,6 +114,16 @@ uv run --no-project maturin develop --locked --release --features full
 uv run --no-project pytest -q tests
 ```
 
+Use `cargo xtask api-gaps` for the offline summary or, for example,
+`cargo xtask api-gaps ensemble` to see the missing names on each estimator.
+Each missing constructor key counts once per estimator. Output naming
+methods count separately. When you add a key or `get_feature_names_out`,
+remove it from the [snapshot](tests/fixtures/estimator_gaps.txt), dropping
+the line if it becomes empty. The protocol test compares the sorted lines
+with both rebuilt packages against the pinned reference. A matching name
+doesn't establish which values work: add a comparison showing the effect
+on fitted output.
+
 ### How CI chooses checks
 
 [Test](.github/workflows/ci.yml) checks the PR merge tree. The

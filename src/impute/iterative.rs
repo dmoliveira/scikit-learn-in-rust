@@ -151,11 +151,13 @@ impl IterativeImputer {
         {
             return Err("invalid tolerance, predictor count or imputation bounds");
         }
-        let initial = SimpleImputer {
+        let mut initial = SimpleImputer {
             strategy: self.initial_strategy,
             keep_empty_features: self.keep_empty_features,
         }
-        .fit(x)?;
+        .fit_with_options(x, self.add_indicator)?;
+        // Flags describe the original input; they are not predictors in the chain.
+        let indicators = initial.indicator.take();
         let mut z = initial.transform(x)?;
         let (n, p) = z.dim();
         let mut counts: Vec<_> = initial
@@ -170,11 +172,6 @@ impl IterativeImputer {
                 *m = 0;
             }
         }
-        let indicators = if self.add_indicator {
-            Some(MissingIndicator::fit_with_options(x, false, false)?)
-        } else {
-            None
-        };
         let mut fit = ChainedImputation {
             min_value: self.min_value,
             max_value: self.max_value,
@@ -276,7 +273,14 @@ impl ChainedImputation {
         &self.sequence
     }
     pub fn retained_features(&self) -> &[usize] {
-        &self.initial.retained
+        self.initial.retained_features()
+    }
+    pub fn indicator(&self) -> Option<&MissingIndicator> {
+        self.indicators.as_ref()
+    }
+    /// Original input columns flagged after the imputed values.
+    pub fn indicator_features(&self) -> &[usize] {
+        self.indicator().map_or(&[], MissingIndicator::features)
     }
     pub fn initial_statistics(&self) -> &Vector {
         self.initial.statistics()

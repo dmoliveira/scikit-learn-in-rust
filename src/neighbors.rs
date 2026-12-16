@@ -1,10 +1,11 @@
-//! Exact Euclidean search, Gaussian kernel density and supervised distance learning.
+//! Exact neighbor search, Gaussian kernel density and supervised distance learning.
 use crate::{Axis, Labels, Matrix, Result, Vector, check, classes, distance2};
 use rayon::prelude::*;
 
 mod exact;
 mod outlier;
 mod search;
+pub use crate::cluster::DistanceMetric;
 pub(crate) use exact::weighted;
 pub use exact::{
     FittedKNeighborsClassifier, FittedKNeighborsRegressor, FittedRadiusNeighborsClassifier,
@@ -35,6 +36,7 @@ impl<'de> serde::Deserialize<'de> for NearestCentroid {
         #[serde(rename = "NearestCentroid", deny_unknown_fields)]
         struct State {
             labels: Vec<usize>,
+            #[serde(deserialize_with = "Index::read_euclidean")]
             index: Index,
         }
         let State { labels, index } = State::deserialize(d)?;

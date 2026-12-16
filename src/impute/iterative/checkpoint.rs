@@ -57,7 +57,10 @@ impl ChainedImputation {
         // Empty training columns are either all dropped, or kept with
         // fixed zero fills. They always count as missing for indicators.
         let flags = self.indicators.as_ref();
-        if flags.is_some_and(|f| f.width != stats.len() || f.error_on_new) {
+        // The chain appends flags after replay, never during the initial fill.
+        if self.initial.indicator().is_some()
+            || flags.is_some_and(|f| f.width != stats.len() || f.error_on_new)
+        {
             return Err("inconsistent indicator schema");
         }
         if self.empty.contains(&true) && p != stats.len() {

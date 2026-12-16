@@ -7,19 +7,18 @@ from . import _native
 from ._base import _array, _features, _integer, _not_fitted, _seed, _Transformer
 
 
-class _Components(_Transformer):
+class _ComponentNames(_Transformer):
+    def get_feature_names_out(self, input_features=None):
+        self._fitted()
+        return self._prefixed_names(input_features, len(self.components_))
+
+
+class _Components(_ComponentNames):
     def transform(self, X):
         return self._fitted().transform(_features(X))
 
     def inverse_transform(self, X):
         return self._fitted().inverse(_array(X))
-
-    def get_feature_names_out(self, input_features=None):
-        self._fitted()
-        if input_features is not None and len(input_features) != self.n_features_in_:
-            raise ValueError("Expected one name per input feature")
-        prefix = type(self).__name__.lower()
-        return np.array([f"{prefix}{i}" for i in range(len(self.components_))], dtype=object)
 
 
 class _Latent(_Components):
@@ -137,9 +136,11 @@ class _Coding(_Transformer):
         return _native.sparse_code(_array(X), self._atoms(), self._options(), True)
 
     def get_feature_names_out(self, input_features=None):
-        prefix = type(self).__name__.lower()
+        # A fixed dictionary can transform before fit, but input names require a fitted width.
+        if not hasattr(self, "n_features_in_"):
+            raise _not_fitted()
         count = len(self._atoms()) * (2 if self.split_sign else 1)
-        return np.array([f"{prefix}{i}" for i in range(count)], dtype=object)
+        return self._prefixed_names(input_features, count)
 
 
 class SparseCoder(_Coding):
@@ -215,7 +216,7 @@ class SparsePCA(_Components):
         return self._store(model, x)
 
 
-class MiniBatchDictionaryLearning(_Transformer):
+class MiniBatchDictionaryLearning(_ComponentNames):
     """Mini-batch dictionary learning."""
     _params = ("n_components", "alpha", "batch_size", "max_iter", "random_state")
 
@@ -241,7 +242,7 @@ class MiniBatchDictionaryLearning(_Transformer):
         return self._fitted().inverse(_array(X))
 
 
-class MiniBatchSparsePCA(_Transformer):
+class MiniBatchSparsePCA(_Components):
     """Mini-batch sparse principal components analysis."""
     _params = ("n_components", "alpha", "batch_size", "max_iter", "random_state")
 
@@ -264,14 +265,8 @@ class MiniBatchSparsePCA(_Transformer):
         self.n_components_ = len(self.components_)
         return self._store(model, x)
 
-    def transform(self, X):
-        return self._fitted().transform(_features(X))
 
-    def inverse_transform(self, X):
-        return self._fitted().inverse(_array(X))
-
-
-class LatentDirichletAllocation(_Transformer):
+class LatentDirichletAllocation(_ComponentNames):
     """Variational Bayes topics for dense and sparse document counts."""
     _sparse_input = True
     _params = ("n_components", "doc_topic_prior", "topic_word_prior", "learning_method",
@@ -330,11 +325,6 @@ class LatentDirichletAllocation(_Transformer):
 
     def perplexity(self, X, sub_sampling=False):
         return self._fitted().perplexity(_features(X), sub_sampling)
-
-    def get_feature_names_out(self, input_features=None):
-        self._fitted()
-        return np.array([f"latentdirichletallocation{i}" for i in range(len(self.components_))],
-                        dtype=object)
 
 
 class _Nmf(_Components):
@@ -533,9 +523,7 @@ class KernelPCA(_Transformer):
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
-        if input_features is not None and len(input_features) != self.n_features_in_:
-            raise ValueError("Expected one name per input feature")
-        return np.asarray([f"kernelpca{i}" for i in range(len(self.eigenvalues_))], dtype=object)
+        return self._prefixed_names(input_features, len(self.eigenvalues_))
 
 
 class IncrementalPCA(_Projection):

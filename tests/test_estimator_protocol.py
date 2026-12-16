@@ -1,5 +1,6 @@
 """Estimator protocol checks: parameters, tags and label validation against scikit-learn."""
 import inspect
+from pathlib import Path
 import subprocess
 import sys
 
@@ -19,6 +20,18 @@ from sklearn.utils import all_estimators
 from sklearn.utils.validation import check_is_fitted
 
 REFERENCE = dict(all_estimators())
+
+
+@pytest.mark.parametrize("family", ["DecisionTree", "ExtraTree", "RandomForest", "ExtraTrees", "GradientBoosting"])
+@pytest.mark.parametrize("kind", ["Classifier", "Regressor"])
+def test_tree_signatures_expose_reference_defaults_and_calling_conventions(family, kind):
+    name = family + kind
+    cls = getattr(rust, name)
+    actual = inspect.signature(cls).parameters
+    expected = inspect.signature(REFERENCE[name]).parameters
+    for key, parameter in actual.items():
+        assert parameter.kind == expected[key].kind
+        assert parameter.default == expected[key].default
 
 
 @pytest.mark.parametrize("name", [
@@ -85,6 +98,8 @@ def test_shared_scalar_defaults_match_reference():
     differences = []
     for name in sorted(set(rust.__all__) & REFERENCE.keys()):
         ours = _build(getattr(rust, name), rust.Ridge, rust.StandardScaler).get_params(deep=False)
+        signature = inspect.signature(getattr(rust, name))
+        assert signature.parameters.keys() == ours.keys(), f"{name}{signature} vs {list(ours)}"
         ref = _build(REFERENCE[name], linear_model.Ridge, preprocessing.StandardScaler).get_params(deep=False)
         for key in sorted(ours.keys() & ref.keys()):
             a, b = ours[key], ref[key]
@@ -93,6 +108,28 @@ def test_shared_scalar_defaults_match_reference():
                     continue
                 differences.append(f"{name}.{key}: {a!r} vs {b!r}")
     assert not differences, "\n".join(differences)
+
+
+def _api_gaps():
+    """Compare instances: FunctionTransformer exposes names only when configured."""
+    for name in set(rust.__all__) & REFERENCE.keys():
+        ours = _build(getattr(rust, name), rust.Ridge, rust.StandardScaler)
+        ref = _build(REFERENCE[name], linear_model.Ridge, preprocessing.StandardScaler)
+        missing = sorted(ref.get_params(deep=False).keys() - ours.get_params(deep=False).keys())
+        if hasattr(ref, "get_feature_names_out") and not hasattr(ours, "get_feature_names_out"):
+            missing.append("get_feature_names_out()")
+        if missing:
+            family = REFERENCE[name].__module__.split(".")[1]
+            yield " ".join([f"{family}.{name}", *missing])
+
+
+def test_reference_api_gaps():
+    # Removing a parameter from both __init__ and get_params must also fail
+    # for estimators that have not reached full parameter coverage yet.
+    assert len(set(rust.__all__) & REFERENCE.keys()) == 207
+    expected = Path(__file__).with_name("fixtures") / "estimator_gaps.txt"
+    actual = sorted(_api_gaps())
+    assert actual == expected.read_text().splitlines()
 
 
 @pytest.mark.parametrize("name", ["MinCovDet", "EllipticEnvelope", "NeighborhoodComponentsAnalysis"])
@@ -233,6 +270,20 @@ def test_pipeline_and_frozen_status_follow_the_wrapped_estimator():
     assert not hasattr(rust.Pipeline([("reg", rust.Ridge())]), "classes_")
 
 
+def test_frozen_logistic_copy_preserves_untrained_state_and_shared_identity(restore):
+    # During reconstruction __getattr__ can run before estimator is set.
+    model = rust.LogisticRegression()
+    frozen = rust.FrozenEstimator(model)
+    copied, inner = restore((frozen, model))
+    assert copied.estimator is inner and inner is not model
+    with pytest.raises(NotFittedError):
+        copied.fit([[0.], [1.]], [0, 1])
+    inner.fit([[-2.], [-1.], [1.], [2.]], [0, 0, 1, 1])
+    assert_array_equal(copied.predict([[-3.], [3.]]), [0, 1])
+    with pytest.raises(NotFittedError):
+        check_is_fitted(frozen)
+
+
 def test_missing_fit_is_catchable_and_learned_bayes_attributes_are_absent():
     with pytest.raises(NotFittedError):
         rust.Ridge().predict([[1.]])
@@ -247,6 +298,123 @@ def test_missing_fit_is_catchable_and_learned_bayes_attributes_are_absent():
         assert not any(hasattr(model, field) for field in fields)
         model.fit([[1, 0], [0, 1]], [5, 9])
         assert all(hasattr(model, field) for field in fields)
+
+
+@pytest.mark.parametrize("name", [
+    "StandardScaler", "MinMaxScaler", "MaxAbsScaler", "RobustScaler", "Binarizer", "Normalizer",
+])
+def test_one_to_one_feature_names_follow_the_fitted_width(name):
+    x = np.array([[1., 2., 3.], [4., 5., 6.]])
+    for model in (REFERENCE[name](), getattr(rust, name)()):
+        with pytest.raises(NotFittedError):
+            model.get_feature_names_out()
+        model.fit(x)
+        names = ["height", "温度", "height"]
+        assert_array_equal(model.get_feature_names_out(names), np.array(names, dtype=object), strict=True)
+        generated = np.array(["x0", "x1", "x2"], dtype=object)
+        assert_array_equal(model.get_feature_names_out(), generated, strict=True)
+        for wrong in (["a", "b"], ["a", "b", "c", "d"]):
+            with pytest.raises(ValueError):
+                model.get_feature_names_out(wrong)
+        model.fit(x[:, :1])
+        assert_array_equal(model.get_feature_names_out(), ["x0"])
+        with pytest.raises(ValueError):
+            model.get_feature_names_out(names)
+
+
+@pytest.mark.parametrize("name", ["StandardScaler", "MinMaxScaler", "MaxAbsScaler"])
+def test_incremental_scaler_names_survive_rejected_width(name):
+    scaler = getattr(rust, name)().partial_fit([[1., 2.], [3., 4.]])
+    with pytest.raises(ValueError):
+        scaler.partial_fit([[0.]])
+    assert_array_equal(scaler.get_feature_names_out(["b", "a"]), ["b", "a"])
+    assert_array_equal(scaler.get_feature_names_out(), ["x0", "x1"])
+
+
+@pytest.mark.parametrize("name,options", [
+    ("DictionaryLearning", dict(n_components=3, max_iter=2, random_state=4)),
+    ("SparseCoder", dict(dictionary=np.eye(3, 5))),
+    ("MiniBatchDictionaryLearning", dict(n_components=3, max_iter=2, random_state=4)),
+    ("MiniBatchSparsePCA", dict(n_components=3, max_iter=2, random_state=4)),
+    ("LatentDirichletAllocation", dict(n_components=3, max_iter=2, random_state=4)),
+    ("Nystroem", dict(n_components=3, random_state=4)),
+    ("RBFSampler", dict(n_components=3, random_state=4)),
+    ("SkewedChi2Sampler", dict(n_components=3, random_state=4)),
+    ("PolynomialCountSketch", dict(n_components=3, random_state=4)),
+    ("KernelCenterer", {}),
+])
+def test_component_names_check_input_width_and_label_transformed_columns(name, options):
+    x = np.random.default_rng(167).uniform(.1, 1., (12, 5))
+    if name == "KernelCenterer":
+        x = x @ x.T
+    features = [f"col_{i}" for i in range(x.shape[1])]
+    model, ref = getattr(rust, name)(**options), REFERENCE[name](**options)
+    for estimator in (ref, model):
+        with pytest.raises(NotFittedError):
+            estimator.get_feature_names_out()
+        estimator.fit(x)
+        for wrong in (features[:-1], features + ["extra"]):
+            with pytest.raises(ValueError):
+                estimator.get_feature_names_out(wrong)
+    names = ref.get_feature_names_out(features)
+    assert_array_equal(model.get_feature_names_out(features), names, strict=True)
+    assert_array_equal(model.get_feature_names_out(), names, strict=True)
+    assert len(names) == model.transform(x[:2]).shape[1]
+    with pytest.raises(ValueError):
+        model.get_feature_names_out(np.asarray(features)[:, None])
+
+
+@pytest.mark.parametrize("name", ["MiniBatchDictionaryLearning", "MiniBatchSparsePCA", "MiniBatchNMF"])
+def test_mini_batch_names_follow_fitted_components_until_refit(name):
+    x = np.random.default_rng(331).uniform(.1, 1., (13, 5))
+    options = dict(n_components=3, max_iter=3, random_state=7)
+    model = getattr(rust, name)(**options).fit(x)
+    ref = REFERENCE[name](**options).fit(x)
+    if name == "MiniBatchNMF":
+        model.partial_fit(x[:5])
+        ref.partial_fit(x[:5])
+    for step in (model, ref):
+        step.set_params(n_components=2)
+    assert_array_equal(model.get_feature_names_out(), ref.get_feature_names_out())
+    assert len(model.get_feature_names_out()) == model.transform(x[:1]).shape[1] == 3
+    for step in (model, ref):
+        step.fit(x[:, :4])
+        with pytest.raises(ValueError):
+            step.get_feature_names_out(list("abcde"))
+    assert_array_equal(model.get_feature_names_out(), ref.get_feature_names_out())
+    assert len(model.get_feature_names_out()) == model.transform(x[:1, :4]).shape[1] == 2
+
+
+@pytest.mark.parametrize("name,options", [
+    ("KNeighborsTransformer", dict(n_neighbors=3)),
+    ("RadiusNeighborsTransformer", dict(radius=.5)),
+    ("Isomap", dict(n_neighbors=6)),
+    ("LocallyLinearEmbedding", dict(n_neighbors=6)),
+    ("NeighborhoodComponentsAnalysis", dict(n_components=2, init="identity", max_iter=2)),
+])
+def test_neighborhood_names_use_training_rows_or_fitted_coordinates(name, options):
+    x = np.random.default_rng(167).normal(size=(24, 5))
+    y = np.arange(len(x)) % 3
+    invalid = x[:12, :4].copy()
+    invalid[3, -1] = np.inf
+    features = ["a", "b", "c", "d", "e"]
+    model, ref = getattr(rust, name)(**options), REFERENCE[name](**options)
+    with pytest.raises(NotFittedError):
+        model.get_feature_names_out()
+    for n in (21, 15):
+        model.fit(x[:n], y[:n])
+        ref.fit(x[:n], y[:n])
+        expected = ref.get_feature_names_out(features)
+        assert expected.shape == (model.transform(x[-3:]).shape[1],)
+        with pytest.raises(ValueError):
+            model.get_feature_names_out(features[:-1])
+        if hasattr(model, "n_components"):
+            model.set_params(n_components=1)
+            ref.set_params(n_components=1)
+        with pytest.raises(ValueError):
+            model.fit(invalid, y[:len(invalid)])
+        assert_array_equal(model.get_feature_names_out(features), expected, strict=True)
+        assert_array_equal(model.get_feature_names_out(), expected, strict=True)
 
 
 @pytest.mark.parametrize("selector", ["RFE", "RFECV"])

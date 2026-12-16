@@ -32,6 +32,17 @@ columns 0 and 2, in that order. The fitted branch lives in `transformers_`;
 changing `remainder` takes effect on the next successful fit.
 [Check sparse and supervised remainders](../tests/test_column_transformer.py).
 
+**Which output column is which?** Call `get_feature_names_out()` on a
+fitted Python `Pipeline` of transformers. Each step receives the previous
+step's names. For example, `ColumnTransformer([("keep", "passthrough", [1])],
+remainder="passthrough")` maps `["age", "height"]` to `["keep__height",
+"remainder__age"]`. `FeatureUnion` uses the same branch prefixes. Set
+`verbose_feature_names_out=False` to omit them when names are unique.
+`ColumnTransformer` also accepts a format string such as
+`"{feature_name}@{transformer_name}"` or a callable taking those two names
+in **transformer, feature** order.
+[Follow the labels through a sparse union](../tests/test_composed_names.py).
+
 **What does freezing a scaler preserve?** A scaler trained on `0, …, 5`
 subtracts **2.5**. Feed a pipeline `100, …, 105`. An ordinary scaler
 learns **102.5**, but a Python `FrozenEstimator` must keep subtracting

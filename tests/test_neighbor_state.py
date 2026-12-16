@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import neighbors as reference
+from sklearn.base import clone
 
 import sklearn_rust as rust
 
@@ -15,6 +16,33 @@ def _same_graph(result, expected):
     assert result.format == "csr" and result.shape == expected.shape
     for attr in ("data", "indices", "indptr"):
         assert_array_equal(getattr(result, attr), getattr(expected, attr))
+
+
+def test_old_euclidean_wrapper_and_v1_index_still_clone_and_refit():
+    # A pre-metric pickle has neither a native distance field nor the new
+    # constructor keys. Simulate its Python state, preserving the v1 payload.
+    x, q = [[3., 0.], [2., 2.]], [[0., 0.]]
+    old = rust.NearestNeighbors(n_neighbors=1).fit(x)
+    for name in ("metric", "metric_params", "p", "effective_metric_params_"):
+        delattr(old, name)
+    assert b"metric" not in old._model.__reduce__()[1][2]
+    loaded = pickle.loads(pickle.dumps(old))
+    assert clone(loaded).get_params() == rust.NearestNeighbors(n_neighbors=1).get_params()
+    assert loaded.effective_metric_params_ == {}
+    assert_array_equal(loaded.kneighbors(q, return_distance=False), [[1]])
+    assert_array_equal(loaded.set_params(p=1).fit(x).kneighbors(q, return_distance=False), [[0]])
+
+
+def test_reloaded_search_uses_fitted_power_until_refit(restore):
+    x, q = [[3., 0.], [2., 2.]], [[0., 0.]]
+    index = rust.NearestNeighbors(n_neighbors=1, p=1, radius=3.).fit(x)
+    index.set_params(p=2)
+    saved = restore(index)
+    assert saved.p == 2 and saved.effective_metric_ == "manhattan"
+    assert_array_equal(saved.kneighbors(q, return_distance=False), [[0]])
+    assert_array_equal(saved.radius_neighbors_graph(q, mode="distance").data, [3.])
+    assert_array_equal(saved.fit(x).kneighbors(q, return_distance=False), [[1]])
+    assert_array_equal(index.kneighbors(q, return_distance=False), [[0]])
 
 
 def test_truncated_matrix_does_not_reserve_the_claimed_length():

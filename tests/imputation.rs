@@ -1,10 +1,33 @@
 use sklearn_rust::{
     Result, array,
-    impute::{ImputationOrder, IterativeImputer, KNNImputer, MissingIndicator},
+    impute::{
+        ImputationOrder, IterativeImputer, KNNImputer, MissingIndicator, SimpleImputer, Strategy,
+    },
     metrics::pairwise::nan_euclidean_distances,
     neighbors::Weights,
 };
 const NA: f64 = f64::NAN;
+
+#[test]
+fn simple_flags_refer_to_input_columns_before_dropping_values() -> Result<()> {
+    let x = array![[1., NA, NA], [3., NA, 7.]];
+    let q = array![[NA, 8., NA], [5., NA, 4.]];
+    for strategy in [Strategy::Mean, Strategy::Median] {
+        let cfg = SimpleImputer::new(strategy);
+        assert!(cfg.fit(&x)?.indicator().is_none());
+        let fit = cfg.fit_with_options(&x, true)?;
+        assert_eq!(fit.retained_features(), [0, 2]);
+        let flags = fit.indicator().unwrap();
+        assert_eq!(flags.features(), [1, 2]);
+        assert_eq!(flags.transform(&q)?, array![[0., 1.], [1., 0.]]);
+        assert_eq!(
+            fit.transform(&q)?,
+            array![[2., 7., 0., 1.], [5., 4., 1., 0.]]
+        );
+        assert!(fit.transform(&array![[1., 2.]]).is_err());
+    }
+    Ok(())
+}
 
 #[test]
 fn chained_models_replay_updates_without_using_query_targets() -> Result<()> {
@@ -23,6 +46,7 @@ fn chained_models_replay_updates_without_using_query_targets() -> Result<()> {
     assert!(fit.converged);
     assert!(fit.n_iter >= 2);
     assert_eq!(fit.retained_features(), [0, 1]);
+    assert_eq!(fit.indicator_features(), [1, 2]);
     assert_eq!(fit.transform(&x)?, filled);
     assert!((filled[[3, 1]] - 7.).abs() < 1e-4);
     let test = array![[NA, 13., 8.], [5., NA, NA]];
@@ -63,6 +87,7 @@ fn sampled_chains_keep_distinct_predictors_and_custom_linear_fits() -> Result<()
     let (fit, z) = cfg.fit_with_linear(&x, |a, b| {
         sklearn_rust::linear_model::Ridge::new(1.).fit(a, b)
     })?;
+    assert!(fit.indicator_features().is_empty());
     assert_eq!(fit.n_iter, 4);
     assert_eq!(fit.sequence().len(), 16);
     for step in fit.sequence() {

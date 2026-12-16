@@ -83,13 +83,14 @@ def test_same_unit_scale_can_hide_different_extrema(restore, scaler):
         assert_array_equal(restore(resumed).inverse_transform([[expected]]), probe)
 
 
-def test_saved_numeric_pipeline_keeps_the_training_columns_and_units(restore):
+@pytest.mark.parametrize("add_indicator", [False, True])
+def test_saved_numeric_pipeline_keeps_the_training_columns_and_units(restore, add_indicator):
     train = X.copy()
     train[::4, 0], train[:, 1], train[:, 3] = np.nan, np.nan, 7.
     query = QUERY.copy()
     query[::2, 0] = np.nan
     line = rust.Pipeline([
-        ("fill", rust.SimpleImputer(strategy="median")),
+        ("fill", rust.SimpleImputer(strategy="median", add_indicator=add_indicator)),
         ("select", rust.VarianceThreshold()),
         ("scale", rust.RobustScaler()),
         ("line", rust.Ridge()),
@@ -98,8 +99,14 @@ def test_saved_numeric_pipeline_keeps_the_training_columns_and_units(restore):
     assert_array_equal(resumed.predict(query), line.predict(query))
     steps = resumed.named_steps
     assert np.isnan(steps["fill"].statistics_[1])
-    assert_array_equal(steps["select"].get_support(indices=True), [0, 1, 3])
-    assert_array_equal(steps["scale"].center_, np.nanmedian(train[:, [0, 2, 4]], axis=0))
+    kept = [0, 1, 3]
+    centers = np.nanmedian(train[:, [0, 2, 4]], axis=0).tolist()
+    if add_indicator:
+        # Only the first sensor's flag varies. The second is always missing.
+        kept.append(4)
+        centers.append(0.)
+    assert_array_equal(steps["select"].get_support(indices=True), kept)
+    assert_array_equal(steps["scale"].center_, centers)
 
 
 def test_saved_sparse_mask_keeps_an_exact_cutoff_and_implicit_zeros(restore):
@@ -114,6 +121,43 @@ def test_saved_sparse_mask_keeps_an_exact_cutoff_and_implicit_zeros(restore):
     assert selected.format == "csr" and selected.nnz == 2
     assert_array_equal(resumed.inverse_transform(selected).toarray(),
                        [[np.nan, 0., 0., 0.], [0., 0., 0., 7.]])
+
+
+@pytest.mark.parametrize("factory", [rust.SimpleImputer, rust.KNNImputer, rust.IterativeImputer])
+def test_saved_imputer_preserves_the_fitted_mask_and_value_axes(restore, factory):
+    train = [[1., np.nan, 2.], [3., np.nan, 6.], [2., np.nan, np.nan]]
+    query = np.array([[np.nan, 9., np.nan], [2., np.nan, 4.]])
+    model = factory(add_indicator=True).fit(train)
+    model.set_params(add_indicator=False, keep_empty_features=True)
+    saved = restore(model)
+    assert_array_equal(saved.get_feature_names_out(["a", "b", "c"]),
+                       ["a", "c", "missingindicator_b", "missingindicator_c"])
+    assert_array_equal(saved.transform(query), model.transform(query))
+    flags = saved.indicator_.transform(np.isnan(query))
+    assert_array_equal(flags, [[False, True], [True, False]], strict=True)
+    assert_array_equal(saved.transform(query)[:, -2:], flags)
+    saved.fit(train)
+    assert saved.indicator_ is None
+    assert_array_equal(model.indicator_.features_, [1, 2])
+
+
+def test_imputers_saved_before_simple_indicators_keep_their_original_schema(restore):
+    train = [[1., np.nan, 3.], [2., np.nan, 4.]]
+    # Recreate the Python attributes written before indicator mask support.
+    simple = rust.SimpleImputer().fit(train)
+    del simple.add_indicator, simple.indicator_
+    saved = restore(simple)
+    assert saved.indicator_ is None
+    assert saved.get_params()["add_indicator"] is False
+    assert_array_equal(saved.fit_transform(train), [[1., 3.], [2., 4.]])
+    for factory in (rust.KNNImputer, rust.IterativeImputer):
+        model = factory(add_indicator=True).fit(train)
+        del model.indicator_._precomputed
+        saved = restore(model)
+        assert_array_equal(saved.indicator_.transform(np.isnan(train)), [[True], [True]])
+        # An explicit refit switches the exposed indicator back to raw inputs.
+        saved.indicator_.fit(train)
+        assert_array_equal(restore(saved).indicator_.transform(train), [[True], [True]])
 
 
 def test_saved_missing_indicator_rejects_a_new_missing_column(restore):

@@ -19,8 +19,13 @@ class _Forest(_TreeSettings):
         p for p in _TreeSettings._params if p != "splitter"
     )
 
-    def __init__(self, n_estimators=100, *, bootstrap=None, oob_score=False, max_samples=None, **kwargs):
-        super().__init__(splitter=self._splitter, **kwargs)
+    def __init__(self, n_estimators=100, *, criterion="squared_error", max_depth=None,
+                 min_samples_split=2, min_samples_leaf=1, max_features=1.0, min_impurity_decrease=0.0,
+                 bootstrap=True, oob_score=False, random_state=None, max_samples=None):
+        super().__init__(criterion=criterion, splitter=self._splitter, max_depth=max_depth,
+                         min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
+                         max_features=max_features, random_state=random_state,
+                         min_impurity_decrease=min_impurity_decrease)
         self.n_estimators = n_estimators
         self.bootstrap = self._splitter == "best" if bootstrap is None else bootstrap
         self.oob_score = oob_score
@@ -65,6 +70,16 @@ class RandomForestClassifier(_TreeClassification, _Forest):
     _features = "sqrt"
     _params = _Forest._params + ("class_weight",)
 
+    def __init__(self, n_estimators=100, *, criterion="gini", max_depth=None, min_samples_split=2,
+                 min_samples_leaf=1, max_features="sqrt", min_impurity_decrease=0.0, bootstrap=True,
+                 oob_score=False, random_state=None, class_weight=None, max_samples=None):
+        super().__init__(n_estimators, criterion=criterion, max_depth=max_depth,
+                         min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
+                         max_features=max_features, min_impurity_decrease=min_impurity_decrease,
+                         bootstrap=bootstrap, oob_score=oob_score, random_state=random_state,
+                         max_samples=max_samples)
+        self.class_weight = class_weight
+
     def _training_settings(self, x, classes, codes, sample_weight):
         # Resolve dictionaries against original labels here. The forest needs
         # the original row weights to balance either before or after sampling.
@@ -83,10 +98,28 @@ class ExtraTreesClassifier(RandomForestClassifier):
     """Average randomized classification trees, by default without bootstrapping."""
     _splitter = "random"
 
+    def __init__(self, n_estimators=100, *, criterion="gini", max_depth=None, min_samples_split=2,
+                 min_samples_leaf=1, max_features="sqrt", min_impurity_decrease=0.0, bootstrap=False,
+                 oob_score=False, random_state=None, class_weight=None, max_samples=None):
+        super().__init__(n_estimators, criterion=criterion, max_depth=max_depth,
+                         min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
+                         max_features=max_features, min_impurity_decrease=min_impurity_decrease,
+                         bootstrap=bootstrap, oob_score=oob_score, random_state=random_state,
+                         class_weight=class_weight, max_samples=max_samples)
+
 
 class ExtraTreesRegressor(RandomForestRegressor):
     """Average randomized regression trees, by default without bootstrapping."""
     _splitter = "random"
+
+    def __init__(self, n_estimators=100, *, criterion="squared_error", max_depth=None,
+                 min_samples_split=2, min_samples_leaf=1, max_features=1.0, min_impurity_decrease=0.0,
+                 bootstrap=False, oob_score=False, random_state=None, max_samples=None):
+        super().__init__(n_estimators, criterion=criterion, max_depth=max_depth,
+                         min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
+                         max_features=max_features, min_impurity_decrease=min_impurity_decrease,
+                         bootstrap=bootstrap, oob_score=oob_score, random_state=random_state,
+                         max_samples=max_samples)
 
 
 class _Boosting(_TreeSettings):
@@ -95,9 +128,12 @@ class _Boosting(_TreeSettings):
         p for p in _TreeSettings._params if p not in ("splitter", "criterion")
     )
 
-    def __init__(self, *, loss=None, learning_rate=.1, n_estimators=100, subsample=1.,
-                 max_depth=3, init=None, **kwargs):
-        super().__init__(max_depth=max_depth, splitter="best", criterion="squared_error", **kwargs)
+    def __init__(self, *, loss="squared_error", learning_rate=.1, n_estimators=100, subsample=1.,
+                 min_samples_split=2, min_samples_leaf=1, max_depth=3, min_impurity_decrease=0.0,
+                 init=None, random_state=None, max_features=None):
+        super().__init__(max_depth=max_depth, min_samples_split=min_samples_split,
+                         min_samples_leaf=min_samples_leaf, min_impurity_decrease=min_impurity_decrease,
+                         random_state=random_state, max_features=max_features)
         self.loss = self._loss if loss is None else loss
         self.learning_rate = learning_rate
         self.n_estimators = n_estimators
@@ -146,6 +182,15 @@ class GradientBoostingRegressor(_Regressor, _Boosting):
 class GradientBoostingClassifier(_Classifier, _Boosting):
     """Learn binary or multiclass log odds with Newton updates in each leaf."""
     _loss = "log_loss"
+
+    def __init__(self, *, loss="log_loss", learning_rate=.1, n_estimators=100, subsample=1.,
+                 min_samples_split=2, min_samples_leaf=1, max_depth=3, min_impurity_decrease=0.0,
+                 init=None, random_state=None, max_features=None):
+        super().__init__(loss=loss, learning_rate=learning_rate, n_estimators=n_estimators,
+                         subsample=subsample, min_samples_split=min_samples_split,
+                         min_samples_leaf=min_samples_leaf, max_depth=max_depth,
+                         min_impurity_decrease=min_impurity_decrease, init=init,
+                         random_state=random_state, max_features=max_features)
 
     def apply(self, X):
         leaves = super().apply(X)

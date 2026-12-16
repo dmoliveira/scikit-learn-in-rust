@@ -93,6 +93,7 @@ mod checkpoint {
             #[derive(Deserialize)]
             #[serde(rename = "FittedKNeighborsClassifier", deny_unknown_fields)]
             struct State {
+                #[serde(deserialize_with = "Index::read_euclidean")]
                 index: Index,
                 #[serde(with = "WeightState")]
                 weights: Weights,
@@ -141,6 +142,7 @@ mod checkpoint {
             #[derive(Deserialize)]
             #[serde(rename = "FittedKNeighborsRegressor", deny_unknown_fields)]
             struct State {
+                #[serde(deserialize_with = "Index::read_euclidean")]
                 index: Index,
                 #[serde(with = "WeightState")]
                 weights: Weights,

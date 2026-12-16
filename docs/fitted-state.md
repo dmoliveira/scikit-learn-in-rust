@@ -53,10 +53,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
   class order. `OrdinalEncoder` remembers which columns saw a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
-- `CountVectorizer`, `TfidfVectorizer`, `TfidfTransformer` and
-  `DictVectorizer` keep the training vocabulary or weights. The
-  [text pipeline restart](../tests/test_text_restart.py) checks individual
-  SVD coordinates in a fresh process, including blank and unseen documents.
+- `DictVectorizer`, `CountVectorizer`, `TfidfVectorizer` and
+  `TfidfTransformer` keep [column identities and weights](#what-if-the-columns-trade-places).
+  `PolynomialFeatures` saves one index range per fitted degree.
 - `BernoulliNB`, `MultinomialNB` and `ComplementNB` save their counts
   and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
   affects new rows. `CategoricalNB` also keeps the range of valid codes,
@@ -115,6 +114,63 @@ a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
+
+## What if the columns trade places?
+
+Take a classifier that adds **3** per mention of `goal` and subtracts
+**2** per mention of `rose`. Its training columns are `[goal, rose]`.
+The query `goal goal rose` gives `[2, 1]` and a score of **4**.
+Swap the columns but keep the trained coefficients. Now the score is
+**−1**. A width check passes both times.
+
+The gap is `(3 − (−2)) × (2 − 1) = 5`. The [Lean proof](../proofs/Baselines.lean)
+`swapped_word_gap` shows exactly when the swap would go unnoticed: the
+two counts or the two coefficients must agree. Use distinct counts when
+testing a saved vocabulary. With `DictVectorizer(sort=False)`, the saved
+permutation also restores the order in which keys first appeared.
+
+### What does a repeated word weigh?
+
+Train on `["goal goal rose", "goal"]`. Both documents contain `goal`,
+but only one contains `rose`. The second `goal` in the first document
+changes its term count, **not** its document frequency.
+
+| Setting | Weights for `goal goal rose` before row normalization |
+|---|---|
+| Default smoothed IDF | `[2, 1 + ln(3/2)]` |
+| `smooth_idf=False` | `[2, 1 + ln(2)]` |
+| `sublinear_tf=True` | `[1 + ln(2), 1 + ln(3/2)]` |
+| `use_idf=False` | `[2, 1]` |
+
+Use `norm=None` to see those numbers. With `norm="l1"` the last row
+becomes `[2/3, 1/3]`; the default `norm="l2"` divides by `√5` instead.
+Empty documents and queries containing only unknown words stay zero.
+`TfidfVectorizer` learns the vocabulary and applies these rules directly.
+`TfidfTransformer` takes a dense, CSR or CSC count matrix. Both remember
+the fitted weighting until the next successful fit. Set `sparse_output=True`
+for SciPy CSR. With IDF disabled the transformer only needs the input
+width and settings, even for [100 million columns](../tests/test_text.py).
+
+An input matrix can include a column absent from **all** training rows.
+With IDF on and smoothing off its weight is **+∞**. If a query activates it,
+unnormalized dense output, SciPy CSR and Rust `sparse_parts` can carry
+the infinity. Normalization returns an error, as does `transform_sparse`
+when the result would violate Rust's finite `CsrMatrix` contract.
+
+### What crosses the process boundary?
+
+The [worker tests](../tests/test_text_restart.py) save a text projection
+and a polynomial regression pipeline. Across independent SVD fits an axis
+can flip sign, so compare the pairwise dot products. After reload the
+coordinates themselves must match. A quadratic plan for 10 million inputs
+has **50,000,015,000,001** output columns including the bias. A query with
+two nonzeros needs only six entries: the bias, two values, their two
+squares and their product. Loading the plan never asks for `powers_`.
+
+Run `cargo xtask reference text_restart_reference` to compare held-out
+documents and wide polynomial columns with scikit-learn. Try
+`cargo test --locked --features serde --test text_state` to see which
+[malformed records](../tests/text_state.rs) are rejected.
 
 ## What can a covariance matrix hide?
 
@@ -241,6 +297,60 @@ queries after a restart, including 397 held-out handwritten digits.
 whitening map. `FactorAnalysis` rebuilds the posterior map from the
 loadings and noise variances. With zero factors the posterior has no
 columns, but each feature still has a mean and a noise variance.
+
+## Can one setting reverse the nearest neighbor?
+
+Start at the origin. Row 0 is three blocks east. Row 1 is two blocks
+east and two north. Which is closer? Which can you reach within three
+blocks if you can only travel along the grid?
+
+| Distance | Row 0 | Row 1 | Nearest ID | IDs at distance ≤ 3, nearest first |
+|---|---:|---:|---:|---|
+| Euclidean | 3 | √8 | 1 | 1, 0 |
+| Manhattan | 3 | 4 | 0 | 0 |
+
+Change the power **after fitting**. Which row will a saved copy choose?
+
+```python
+import pickle
+from sklearn_rust import NearestNeighbors
+
+x, q = [[3., 0.], [2., 2.]], [[0., 0.]]
+model = NearestNeighbors(n_neighbors=1, radius=3., p=1).fit(x)
+model.set_params(p=2)
+saved = pickle.loads(pickle.dumps(model))
+print(saved.effective_metric_, saved.kneighbors(q)[1].tolist())  # manhattan [[0]]
+print(saved.radius_neighbors_graph(q, mode="distance").data.tolist())  # [3.0]
+saved.fit(x)
+print(saved.effective_metric_, saved.kneighbors(q)[1].tolist())  # euclidean [[1]]
+```
+
+`p` configures the **next** Minkowski fit. The index keeps its fitted
+distance. Missing metric fields in older v1 records mean Euclidean.
+`metric_params={"p": 1}` takes precedence over a constructor power and
+warns when both are set. `w=None` means unweighted. Other powers,
+feature weights and additional parameters are unsupported. Explicit
+`"euclidean"` (`"l2"`) and `"manhattan"` (`"l1"`, `"cityblock"`)
+select the named distance independently of `p`.
+
+In Rust use `NearestNeighbors::new().fit_with_metric(&x, DistanceMetric::Manhattan)`
+from `sklearn_rust::neighbors`. Either distance is at least the gap
+along any single axis, so both can use the same KD-tree bound. A wide
+Manhattan query scans rows directly: the [pixel shortcuts](pixel-neighbors.md)
+use **squared Euclidean** distance.
+
+Run `cargo xtask reference neighbor_restart_reference` to compare the
+first 11 neighbors of 257 queries with scikit-learn 1.10.0 brute force.
+The [Python checks](../tests/test_neighbors.py) also compare both CSR graph
+modes. `sort_results` orders radius **distances**; connectivity rows
+keep training-column order. With exact ties, the reference can return
+different IDs depending on its search method.
+
+This choice applies to dense `NearestNeighbors`. Extending it to
+k and radius classifiers, regressors and graph transformers needs
+checks of votes, weighting and graph columns. LOF and DBSCAN also need
+density and cluster checks. Backend selection, leaf size and job counts
+are separate controls.
 
 ## Which neighbor is me?
 
@@ -402,9 +512,12 @@ missing reading gets a zero instead. In a JSON checkpoint, `null` means
 
 The choice of imputer also affects what travels with the model:
 
-- `SimpleImputer` needs one statistic per input column. `VarianceThreshold`
-  saves its training statistics and cutoff, keeping only values **strictly**
-  above that cutoff.
+- `SimpleImputer` saves one statistic per input column. With `add_indicator=True`
+  it also saves the original positions of columns with missing readings.
+  A dropped sensor still gets a flag. Older checkpoints without indicators
+  retain their original output width.
+- `VarianceThreshold` saves its training statistics and cutoff, keeping only
+  values **strictly** above that cutoff.
 - `KNNImputer` needs the training rows, in order, to choose donors for
   each missing value. The file grows with the number of training rows.
 - `IterativeImputer` saves the initial fills, bounds and fitted linear

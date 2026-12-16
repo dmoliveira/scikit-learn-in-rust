@@ -1,6 +1,7 @@
 """Gaussian classification with pooled or separate covariance matrices."""
 import warnings
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import _array, _Classifier, _Estimator, _integer, _Transformer
@@ -49,6 +50,11 @@ class _Discriminant(_Classifier):
             self.__dict__.pop(key, None)
         self.__dict__.update(model.attributes())
         self.classes_ = classes
+        if reg is None:
+            # LDA's SVD can retain fewer axes than the requested limit. LSQR
+            # still exposes the fitted limit for naming, but has no projection.
+            limit = min(x.shape[1], len(classes) - 1) if k is None else k
+            self._n_features_out = min(limit, self.scalings_.shape[1]) if hasattr(self, "scalings_") else limit
         return self._store(model, x)
 
     def predict_proba(self, X):
@@ -80,6 +86,11 @@ class LinearDiscriminantAnalysis(_Discriminant, _Transformer):
         if self.solver == "lsqr":
             raise NotImplementedError("Use 'svd' or 'eigen' for a discriminant projection")
         return self._fitted().scores(_array(X), "transform")
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        """Name discriminant coordinates in projection order."""
+        self._fitted()
+        return self._prefixed_names(input_features, self._n_features_out)
 
 
 class QuadraticDiscriminantAnalysis(_Discriminant, _Estimator):

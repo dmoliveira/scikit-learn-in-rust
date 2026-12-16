@@ -9,30 +9,77 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
-- Read [paired benchmark ratios and intervals](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
+- Follow column names through a fitted [Python pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md)
+  with `get_feature_names_out()`. Names follow the fitted remainder,
+  dropped categories, retained imputer values and missing-value flags.
+  Use `feature_name_combiner` to name one-hot indicators and
+  `feature_names_out` to name the results of a `FunctionTransformer`.
+- Append missing-value flags in training column order with Python
+  `SimpleImputer(add_indicator=True)` or Rust `SimpleImputer::fit_with_options`.
+  A column dropped because every training value was missing still gets a flag.
+
+### Fixed
+
+- The fitted `indicator_` on `KNNImputer` and `IterativeImputer` now selects
+  flags from `np.isnan(query)` instead of returning all false. A standalone
+  `MissingIndicator` still takes the raw `query`.
+
+## 0.5.0 — 2026-12-16
+
+If you save a pipeline, you can now recover the same vocabulary, tree
+leaves and projection axes in another process. Try [swapping two words](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/fitted-state.md#what-if-the-columns-trade-places)
+to see why matching the number of columns alone isn't enough.
+
+**Python migration:** `RandomTreesEmbedding` now returns SciPy CSR.
+Set `sparse_output=False` before fitting for dense output. Use
+`n_features_out_` for the embedding width; `n_outputs_` now counts
+responses. `StackingRegressor` uses `RidgeCV` by default. Pass your
+previous final estimator explicitly to keep its behavior.
+
+### Added
+
+- Run `cargo xtask api-gaps` for the pinned parameter and naming inventory,
+  or `cargo xtask api-gaps neighbors` for one family.
+- Use `get_feature_names_out()` on six one-to-one preprocessors, eleven
+  selectors and both mini-batch dictionary and sparse PCA models. Names
+  follow the fitted columns, including repeated input labels
+  ([#331](https://github.com/dmoliveira/scikit-learn-in-rust/issues/331)).
+- Name neighbor graph columns, fitted projections, isotonic responses,
+  TF-IDF columns and [polynomial terms](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/polynomial.md).
+  `PolynomialFeatures(order="F")` produces Fortran-contiguous dense output
+  ([#333](https://github.com/dmoliveira/scikit-learn-in-rust/issues/333)).
+- Save or copy fitted text, dictionary and polynomial transforms. Keep
+  [the original column order and term weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/fitted-state.md#what-if-the-columns-trade-places)
+  when sending a pipeline to another process.
+- Choose `norm`, `use_idf`, `smooth_idf` and `sublinear_tf` in both TF-IDF
+  estimators. With `use_idf=False`, a sparse count matrix needs no
+  per-column weight table. In Rust use `TfidfOptions` and `fit_with_options`.
+- Read [paired benchmark ratios and intervals](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/BENCHMARKS.md#comparing-two-native-builds)
   with `cargo xtask profile-summary`. The Rust summary checks the recorded
   worker order before resampling two-round blocks.
-- Check [which forecasts cross midnight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#which-day-gets-the-answer)
+- Check [which forecasts cross midnight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/streams/README.md#which-day-gets-the-answer)
   with `cargo xtask streams calendar`. Compare daily polling coverage,
   missing answers and repeat-last errors across completed recordings.
-- Speed up [exact nearest neighbors on byte-valued batches](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/byte-neighbors.md).
+- Speed up [exact nearest neighbors on byte-valued batches](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/byte-neighbors.md).
   The digits comparison checks every returned neighbor, distance and vote
   against a full sort on Apple Silicon and Linux x86-64. For
-  [pixels divided by 255](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/pixel-neighbors.md),
+  [pixels divided by 255](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/pixel-neighbors.md),
   a rounded distance can still break an integer tie.
-- Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
+- Choose [Manhattan or Euclidean distance](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/fitted-state.md#can-one-setting-reverse-the-nearest-neighbor)
+  for dense `NearestNeighbors`. Saved searches keep their fitted distance.
+- Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/model_selection.md#when-is-a-label-not-enough)
   in one-vs-rest and voting with `WithResponses`. Voting and stacking can
   also fit dense regressors through `regressor_trainer`.
-- Use [dense Rust regression pipelines](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-neighbor-gets-closer-after-scaling)
+- Use [dense Rust regression pipelines](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/model_selection.md#which-neighbor-gets-closer-after-scaling)
   inside multioutput regression, voting and stacking. Nearest neighbors,
   trees and forests work as final steps. Wrap fit closures in `RegressorStep`.
-- [Trace two forest predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/forest-draws.md)
+- [Trace two forest predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/forest-draws.md)
   after matching the bootstrap draws. On the published split, closer
   agreement with scikit-learn came with a higher test error.
 - Fit `MaxAbsScaler`, `MinMaxScaler` and `RobustScaler` on observed
-  values when some readings are NaN. See how [an all-missing batch](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-one-missing-batch-change-the-next-answer)
+  values when some readings are NaN. See how [an all-missing batch](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/fitted-state.md#can-one-missing-batch-change-the-next-answer)
   affects the next update after a restart.
-- Use `MaxAbsScaler` with [sparse inputs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-an-absent-pixel-change-the-scale)
+- Use `MaxAbsScaler` with [sparse inputs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/fitted-state.md#does-an-absent-pixel-change-the-scale)
   in Rust and Python. Mix dense and CSR batches after a reload and scale
   sparse one-hot columns without filling in the zeros.
 - Inspect [paired estimator results and research exercises](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/README.md).
@@ -51,28 +98,31 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Save or copy fitted `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and
   `FactorAnalysis` in Python. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` can also resume training. Try [two identical
-  dictionaries that learn differently](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-identical-dictionaries-learn-differently).
+  dictionaries that learn differently](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/fitted-state.md#can-identical-dictionaries-learn-differently).
 - Save or copy fitted decision trees, extra trees and their forests for
   classification and regression. `apply` keeps the same leaf IDs, and
-  [out-of-bag counts distinguish a zero from a missing vote](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#when-does-zero-mean-no-votes).
+  [out-of-bag counts distinguish a zero from a missing vote](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/fitted-state.md#when-does-zero-mean-no-votes).
 - Save or copy fitted covariance estimators, discriminant classifiers,
   `KernelRidge` and `IsotonicRegression` in Python. Resume `LedoitWolf`
-  and see [why equal covariance matrices can lead to different updates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-can-a-covariance-matrix-hide).
+  and see [why equal covariance matrices can lead to different updates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/fitted-state.md#what-can-a-covariance-matrix-hide).
 - Python stacking accepts `passthrough`, `cv="prefit"`, sparse inputs,
-  dropped members and [bounded parallel fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits).
+  dropped members and [bounded parallel fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/bounded-folds.md#python-job-limits).
   Inspect the fitted columns with `get_feature_names_out()` or select a
   classifier response with `stack_method`
   ([#334](https://github.com/dmoliveira/scikit-learn-in-rust/issues/334)).
-- Python `TunedThresholdClassifierCV` can [tune decision margins and report scores for each cutoff](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-reversing-a-threshold-list-change-the-winner).
+- Python `TunedThresholdClassifierCV` can [tune decision margins and report scores for each cutoff](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/model_selection.md#can-reversing-a-threshold-list-change-the-winner).
   Use `cv="prefit", refit=False` to tune an existing classifier on a separate holdout.
-- Trace [which tree owns a column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#which-tree-owns-column-three)
+- Trace [which tree owns a column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/examples/anomaly_forest.md#which-tree-owns-column-three)
   in `RandomTreesEmbedding`. Python now exposes `apply` and `get_feature_names_out()`
   in the default build. Rust exposes `columns()` and `apply_nodes()`.
 - Fit, copy and reload `IsolationForest` in the default Python build.
-  Rust and Python keep [missing readings distinct from sparse zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#can-a-missing-reading-be-an-outlier).
+  Rust and Python keep [missing readings distinct from sparse zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/examples/anomaly_forest.md#can-a-missing-reading-be-an-outlier).
 
 ### Changed
 
+- Python help and `inspect.signature` list the supported tree, forest
+  and gradient boosting parameters with their defaults
+  ([#330](https://github.com/dmoliveira/scikit-learn-in-rust/issues/330)).
 - `StackingRegressor` defaults to `RidgeCV` for its final fit.
 - Python `RandomTreesEmbedding` returns SciPy CSR by default, with one
   entry per tree per row. Pass `sparse_output=False` **before fitting** for
@@ -82,6 +132,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `AdditiveChi2Sampler` keeps feature names and transformed columns
+  aligned after `set_params`. It also works in a [frozen pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/tests/test_kernels.py)
+  before fitting.
 - Python `RandomTreesEmbedding` accepts a fractional `min_samples_split`,
   rounded up against the training size. Changing `sparse_output` takes
   effect on the next successful fit
@@ -95,20 +148,20 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   and recognize precomputed kernels after skipped pipeline steps.
 - With unequal sample weights, `RandomForestClassifier` and `ExtraTreesClassifier`
   now balance by class weight totals. `class_weight="balanced_subsample"`
-  balances each tree’s own draw. [Reference comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_forest.py)
+  balances each tree’s own draw. [Reference comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/tests/test_forest.py)
   check the unbagged result; individual bootstrap draws can differ
   ([#322](https://github.com/dmoliveira/scikit-learn-in-rust/issues/322)).
-- `StackingClassifier` now uses [one probability column per binary member](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-redundant-probability-change-a-prediction)
+- `StackingClassifier` now uses [one probability column per binary member](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/model_selection.md#can-a-redundant-probability-change-a-prediction)
   in training and prediction. It prefers decision scores over hard
   predictions when probabilities are unavailable
   ([#323](https://github.com/dmoliveira/scikit-learn-in-rust/issues/323)).
-- Python stacking now [selects training columns for each member](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_stacking.py)
+- Python stacking now [selects training columns for each member](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/tests/test_stacking.py)
   that uses a precomputed kernel or distance matrix. Other members and
   passthrough features keep all columns.
-- Python searches and threshold tuning now [slice precomputed kernels by training columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search).
+- Python searches and threshold tuning now [slice precomputed kernels by training columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/model_selection.md#which-row-won-the-search).
   `KernelRidge(kernel="precomputed")` also works in scikit-learn
   cross-validation, including after `set_params`.
-- Python threshold classifiers can now [use the refitted winner of a grid or randomized search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search).
+- Python threshold classifiers can now [use the refitted winner of a grid or randomized search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/docs/model_selection.md#which-row-won-the-search).
 - Python `TunedThresholdClassifierCV` can tune a classifier on [sparse data](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162).
 - Python `GridSearchCV` and `RandomizedSearchCV` now [keep sparse features
   sparse](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162) through
@@ -116,6 +169,17 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Before generating files, `cargo xtask` checks whether a shared Cargo
   target supplied a command built from different launcher sources
   ([#370](https://github.com/dmoliveira/scikit-learn-in-rust/issues/370)).
+
+### Known limits
+
+Save and restore with the same package version. Every fitted step must
+support the operation. The pinned inventory checks names, not all accepted
+values. The [TF-IDF comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.5.0/BENCHMARKS.md#what-does-configurable-tf-idf-cost-on-sparse-counts)
+found faster fits but mixed transform times.
+
+Thanks to @wevonosky for the fitted-state and parameter reports in
+[#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161) and
+[#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
 
 ## 0.4.0 — 2026-12-16
 

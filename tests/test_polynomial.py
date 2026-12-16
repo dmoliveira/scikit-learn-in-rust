@@ -21,6 +21,7 @@ poly = PolynomialFeatures()
 assert not hasattr(poly, "powers_")
 np.testing.assert_array_equal(poly.fit_transform([[2., 3.]]), [[1., 2., 3., 4., 6., 9.]])
 np.testing.assert_array_equal(poly.powers_[-2], [1, 1])
+assert poly.get_feature_names_out(["a", "b"]).tolist() == ["1", "a", "b", "a^2", "a b", "b^2"]
 np.testing.assert_array_equal(poly.transform(np.array([[-3, 2]])), [[1., -3., 2., 9., -6., 4.]])
 with np.testing.assert_raises(ValueError):
     poly.transform([[1.]])
@@ -65,6 +66,47 @@ def test_powers_are_fresh_snapshots_of_the_fitted_plan(degree, interactions, bia
         assert_array_equal(model.powers_, ref.powers_, strict=True)
         assert_array_equal(model.transform(x), ref.transform(x))
         assert not any(isinstance(v, np.ndarray) for v in vars(model).values())
+
+
+@pytest.mark.parametrize("order", ["C", "F"])
+@pytest.mark.parametrize("degree,interactions,bias", [
+    (0, False, True), (2, False, True), ((2, 4), False, False),
+    ((1, 4), True, False), ((4, 5), True, True),
+])
+def test_term_names_follow_the_fitted_plan(order, degree, interactions, bias):
+    from scipy.sparse import csr_matrix
+    from sklearn.exceptions import NotFittedError
+    from sklearn.preprocessing import PolynomialFeatures as Reference
+
+    options = dict(degree=degree, interaction_only=interactions, include_bias=bias, order=order)
+    model, ref = PolynomialFeatures(**options), Reference(**options)
+    with pytest.raises(NotFittedError):
+        model.get_feature_names_out()
+    x = csr_matrix([[2., 0., -3.], [1., 2., 3.]])
+    model.fit(x)
+    ref.fit(x)
+    model.set_params(degree=1, include_bias=False, interaction_only=False)
+    dense = model.transform(x.toarray())
+    assert dense.flags[f"{order}_CONTIGUOUS"]
+    assert_array_equal(dense, ref.transform(x.toarray()))
+    assert_array_equal(model.transform(x).toarray(), dense)
+    for supplied in (None, ["age", "温度", "age"]):
+        names = model.get_feature_names_out(supplied)
+        assert_array_equal(names, ref.get_feature_names_out(supplied), strict=True)
+        assert names.shape == (model.transform(x).shape[1],)
+        names[:] = "changed"
+    for bad in (["short"], [["a"], ["b"], ["c"]]):
+        with pytest.raises(ValueError):
+            model.get_feature_names_out(bad)
+    assert_array_equal(model.fit([[1., 2.]]).get_feature_names_out(), ["x0", "x1"])
+
+
+def test_rejected_dense_order_keeps_fitted_terms():
+    model = PolynomialFeatures(order="F").fit([[2., 3.]])
+    names = model.get_feature_names_out()
+    with pytest.raises(ValueError, match="order"):
+        model.set_params(order="invalid").fit([[2.]])
+    assert_array_equal(model.get_feature_names_out(), names)
 
 
 @pytest.mark.skipif(np.intp(0).itemsize < 8, reason="more than 2**32 output columns")

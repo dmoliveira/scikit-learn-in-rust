@@ -22,6 +22,7 @@ const HELP: &str = "\
 Usage: cargo xtask <command>
 
   catalog [--write]                 Compile imports and check or refresh the inventory
+  api-gaps [FAMILY]                 Summarize pinned Python parameter and output-name gaps
   ci-openblas                       Install OpenBLAS from the Ubuntu runner's signed archive
   site                              Stage Rust documentation and the Three.js playbook
   serve [PORT]                      Preview target/site on loopback (default 8000)
@@ -169,6 +170,8 @@ fn main() -> Result<()> {
         ["ci-openblas"] => ci_openblas(),
         ["catalog"] => catalog::check(false),
         ["catalog", "--write"] => catalog::check(true),
+        ["api-gaps"] => catalog::gaps(None),
+        ["api-gaps", family] => catalog::gaps(Some(family)),
         ["terrain"] | ["terrain", "--write"] => terrain::render(args.len() == 2),
         ["reliability"] | ["reliability", "--write"] => reliability::check(args.len() == 2),
         ["release-notes"] => release_notes::write(),

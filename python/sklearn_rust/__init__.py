@@ -4,7 +4,7 @@ import numpy as np
 
 from ._base import _features, _unpack
 from . import _native, metrics
-from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
+from ._base import _array, _Classifier, _Estimator, _Regressor
 from .calibration import CalibratedClassifierCV
 from .cluster import (
     AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
@@ -74,7 +74,7 @@ from .pipeline import FeatureUnion, Pipeline
 from .preprocessing import (
     FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
     OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
-    SplineTransformer, TargetEncoder,
+    SplineTransformer, TargetEncoder, _OneToOne,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
@@ -143,7 +143,7 @@ __all__ = [
 ]
 
 
-class _Stateless(_Transformer):
+class _Stateless(_OneToOne):
     def fit(self, X, y=None):
         x = _array(X)
         if x.ndim != 2 or not x.size or not np.isfinite(x).all():
@@ -181,7 +181,7 @@ class Normalizer(_Stateless):
         return self.norm, 0.0
 
 
-class StandardScaler(_Transformer):
+class StandardScaler(_OneToOne):
     """Population standard deviation, with mergeable training statistics."""
 
     def _stats(self):
@@ -205,7 +205,7 @@ class StandardScaler(_Transformer):
         return self._fitted().inverse_transform(_array(X))
 
 
-class _ScaleFeatures(_Transformer):
+class _ScaleFeatures(_OneToOne):
     def fit(self, X, y=None):
         x = _features(X, allow_nan=self._allow_nan)
         self._store(_native.Scaler(x, self._kind), x)

@@ -56,29 +56,6 @@ class _ColumnInverse:
             start = end
         return tuple(layout)
 
-    def get_feature_names_out(self, input_features=None):
-        """Name the fitted output in concatenation order, prefixed by branch."""
-        if not hasattr(self, "lineage_"):
-            raise _not_fitted()
-        if input_features is None:
-            input_features = [f"x{i}" for i in range(self.n_features_in_)]
-        names = np.asarray(input_features, dtype=object)
-        if names.shape != (self.n_features_in_,):
-            raise ValueError("Expected one name per input feature")
-        result = []
-        for branch, (_, step, _) in zip(self.lineage_, self.transformers_):
-            if not branch.inputs or branch.capability == "drop":
-                continue
-            labels = names[list(branch.inputs)]
-            if branch.capability not in ("passthrough", "scale"):
-                if not hasattr(step, "get_feature_names_out"):
-                    raise AttributeError(f"Branch {branch.name!r} does not provide get_feature_names_out")
-                labels = step.get_feature_names_out(labels)
-            if np.shape(labels) != (branch.output.stop - branch.output.start,):
-                raise ValueError(f"Branch {branch.name!r} names do not match the fitted output width")
-            result.extend(f"{branch.name}__{label}" for label in labels)
-        return np.asarray(result, dtype=object)
-
     def inverse_transform(self, X, *, partial=False):
         """Restore original input order, raising on information loss by default.
 

@@ -1,4 +1,4 @@
-use super::Graph;
+use super::{DistanceMetric, Graph};
 use crate::{Matrix, Result, check, euclidean};
 use ndarray::ArrayView1;
 use rayon::prelude::*;
@@ -9,7 +9,7 @@ type Edge = (usize, f64);
 const LEAF: usize = 32;
 const LANES: usize = 8;
 
-/// Exact Euclidean queries. A median-split KD-tree prunes low-dimensional
+/// Exact queries, Euclidean by default. A median-split KD-tree prunes low-dimensional
 /// data; small or wide matrices use a scan with the same tie breaking.
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(
@@ -47,8 +47,40 @@ impl NearestNeighbors {
         self.fit_owned(x.clone())
     }
     pub fn fit_owned(&self, train: Matrix) -> Result<Index> {
-        check(&train, train.ncols())?;
-        Index::build(train, *self, false)
+        self.fit_owned_with_metric(train, DistanceMetric::Euclidean)
+    }
+    /// Choose Euclidean or Manhattan distance for both k and radius queries.
+    /// Equivalent Minkowski powers (2 and 1 respectively) are canonicalized.
+    pub fn fit_with_metric(&self, x: &Matrix, metric: DistanceMetric) -> Result<Index> {
+        self.fit_owned_with_metric(x.clone(), metric)
+    }
+    /// Take ownership of the training rows. See [`Self::fit_with_metric`].
+    pub fn fit_owned_with_metric(&self, train: Matrix, metric: DistanceMetric) -> Result<Index> {
+        let metric = match metric {
+            DistanceMetric::Euclidean | DistanceMetric::Minkowski(2.) => Metric::Euclidean,
+            DistanceMetric::Manhattan | DistanceMetric::Minkowski(1.) => Metric::Manhattan,
+            _ => return Err("expected euclidean, manhattan or minkowski with p=1 or p=2"),
+        };
+        if !crate::finite_matrix(train.view()) {
+            return Err("X must be finite; found NaN or infinity");
+        }
+        Index::build(train, *self, false, metric)
+    }
+}
+
+// Persist only supported, canonical distances. An absent field means
+// Euclidean in v1; keep writing that exact record for existing fits.
+#[derive(Clone, Copy, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+enum Metric {
+    #[default]
+    Euclidean,
+    Manhattan,
+}
+
+impl Metric {
+    fn is_euclidean(&self) -> bool {
+        *self == Self::Euclidean
     }
 }
 
@@ -60,6 +92,8 @@ pub struct Index {
     order: Vec<usize>,
     defaults: NearestNeighbors,
     by_radius: bool,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Metric::is_euclidean"))]
+    metric: Metric,
 }
 
 #[cfg(feature = "serde")]
@@ -73,16 +107,19 @@ impl<'de> serde::Deserialize<'de> for Index {
             train: Matrix,
             defaults: NearestNeighbors,
             by_radius: bool,
+            #[serde(default)]
+            metric: Metric,
         }
         let State {
             train,
             defaults,
             by_radius,
+            metric,
         } = State::deserialize(d)?;
         check(&train, train.ncols()).map_err(D::Error::custom)?;
         // Rebuild the permutation from the rows. A stale pivot or row ID
         // could otherwise prune a true neighbor or index outside the matrix.
-        Self::build(train, defaults, by_radius).map_err(D::Error::custom)
+        Self::build(train, defaults, by_radius, metric).map_err(D::Error::custom)
     }
 }
 
@@ -130,6 +167,7 @@ pub(crate) fn finish_neighbors(edges: &mut Vec<Edge>, k: usize) {
 
 struct Search<'a, 'b> {
     train: &'a Matrix,
+    metric: Metric,
     row: ArrayView1<'a, f64>,
     exclude: Option<usize>,
     k: usize,
@@ -142,7 +180,11 @@ impl Search<'_, '_> {
         if self.exclude == Some(i) {
             return Ok(());
         }
-        let d = euclidean(self.row, self.train.row(i));
+        let other = self.train.row(i);
+        let d = match self.metric {
+            Metric::Euclidean => euclidean(self.row, other),
+            Metric::Manhattan => self.row.iter().zip(other).map(|(a, b)| (a - b).abs()).sum(),
+        };
         if !d.is_finite() {
             return Err("distance overflow; rescale input features");
         }
@@ -170,7 +212,8 @@ impl Search<'_, '_> {
         };
         let next = (axis + 1) % self.train.ncols();
         self.descend(near, next)?;
-        // Keep the boundary: a row in the far child might win a tie by ID.
+        // The axis gap bounds both L1 and L2 from below. Keep equality:
+        // a row in the far child might win a tie by ID.
         if delta.abs() <= self.cutoff {
             self.visit(*pivot)?;
             self.descend(far, next)?;
@@ -250,12 +293,33 @@ impl Panel {
 }
 
 impl Index {
-    fn build(train: Matrix, defaults: NearestNeighbors, by_radius: bool) -> Result<Self> {
+    // Votes, regressors, centroids and LOF still fit only Euclidean indices.
+    // Their saved tables must not silently acquire a different distance.
+    #[cfg(feature = "serde")]
+    pub(super) fn read_euclidean<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let index = <Self as serde::Deserialize>::deserialize(d)?;
+        if !index.metric.is_euclidean() {
+            return Err(serde::de::Error::custom("expected Euclidean index"));
+        }
+        Ok(index)
+    }
+
+    fn build(
+        train: Matrix,
+        defaults: NearestNeighbors,
+        by_radius: bool,
+        metric: Metric,
+    ) -> Result<Self> {
         if train.is_empty() {
             return Err("expected nonempty training matrix");
         }
         if defaults.n_neighbors == 0 || defaults.radius < 0. || !defaults.radius.is_finite() {
             return Err("require positive k and finite nonnegative radius");
+        }
+        if by_radius && !metric.is_euclidean() {
+            return Err("radius transformers require Euclidean distance");
         }
         let mut order = Vec::new();
         if train.nrows() > 2 * LEAF && train.ncols() <= 12 {
@@ -267,16 +331,34 @@ impl Index {
             order,
             defaults,
             by_radius,
+            metric,
         })
     }
     pub(super) fn knn(train: Matrix, k: usize) -> Result<Self> {
         if k > train.nrows() {
             return Err("n_neighbors exceeds number of samples");
         }
-        Self::build(train, NearestNeighbors::new().with_n_neighbors(k), false)
+        Self::build(
+            train,
+            NearestNeighbors::new().with_n_neighbors(k),
+            false,
+            Metric::Euclidean,
+        )
     }
     pub(super) fn radius(train: Matrix, r: f64) -> Result<Self> {
-        Self::build(train, NearestNeighbors::new().with_radius(r), true)
+        Self::build(
+            train,
+            NearestNeighbors::new().with_radius(r),
+            true,
+            Metric::Euclidean,
+        )
+    }
+    /// The distance actually used, after resolving equivalent Minkowski powers.
+    pub fn effective_metric(&self) -> DistanceMetric {
+        match self.metric {
+            Metric::Euclidean => DistanceMetric::Euclidean,
+            Metric::Manhattan => DistanceMetric::Manhattan,
+        }
     }
     pub fn n_samples_fit(&self) -> usize {
         self.train.nrows()
@@ -303,6 +385,7 @@ impl Index {
         edges.clear();
         let mut search = Search {
             train: &self.train,
+            metric: self.metric,
             row,
             exclude,
             k,
@@ -375,8 +458,9 @@ impl Index {
         debug_assert_eq!(width * queries.nrows(), out.len());
         let (k, cutoff) = limits;
         // Limit each worker to 64 KiB of query values and small top-k buffers.
-        // Radius, tree and strided training queries retain the scalar search.
-        if self.order.is_empty()
+        // Both panel and byte kernels compute squared Euclidean distances.
+        if self.metric.is_euclidean()
+            && self.order.is_empty()
             && (13..=1024).contains(&queries.ncols())
             && queries.nrows() >= LANES
             && k <= 128
