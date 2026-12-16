@@ -19,10 +19,16 @@
       "tests": [
         "tests/test_calibration.py",
         "tests/test_class_columns.py",
+        "tests/test_label_identity.py",
         "tests/test_native_cv.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "slot_identity",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "For distinct ordered calibration keys, two known targets use the same curve column exactly when they denote the same label."
+        },
         {
           "name": "owned_fold",
           "path": "proofs/SplitSnapshots.lean",
@@ -2247,11 +2253,27 @@
         "tests/test_cv_splits.py",
         "tests/test_class_columns.py",
         "tests/test_ensemble_members.py",
+        "tests/test_label_identity.py",
         "tests/test_native_cv.py",
         "tests/test_stacking.py",
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "batch_codes",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "For a fixed strictly ordered vocabulary, a hard prediction block can be recoded in row order exactly when all its labels are known."
+        },
+        {
+          "name": "valid_codes",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Given one integer prediction per row, decoding the whole final prediction succeeds exactly when every index is nonnegative and below the class count."
+        },
+        {
+          "name": "decode_roundtrip",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "With distinct ordered classes, encoding the reported labels of a successful final prediction recovers the original integer predictions in order."
+        },
         {
           "name": "task_keys",
           "path": "proofs/MemberOrder.lean",
@@ -2697,10 +2719,21 @@
       "tests": [
         "benchmarks/tests/ensemble_meta_reference.rs",
         "tests/test_ensemble_members.py",
+        "tests/test_label_identity.py",
         "tests/test_voting.py",
         "tests/test_class_columns.py"
       ],
       "theorems": [
+        {
+          "name": "valid_codes",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "The bounds check on a vector of integer hard votes admits exactly the vectors for which every entry denotes a fitted class."
+        },
+        {
+          "name": "decode_key",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "In the sorted class vocabulary a winning index decodes to a label exactly when the label is known and its slot is that index."
+        },
         {
           "name": "worker_limit",
           "path": "proofs/MemberOrder.lean",
@@ -4733,8 +4766,18 @@
       "module": "linear_model",
       "name": "LogisticRegressionCV",
       "source": ["src/linear_model/logistic/cv.rs", "python/sklearn_rust/linear_model.py", "src/linear_model/logistic.rs"],
-      "tests": ["tests/logistic_cv.rs", "tests/validation_plans.rs", "tests/test_native_cv.py"],
+      "tests": ["tests/logistic_cv.rs", "tests/validation_plans.rs", "tests/test_native_cv.py", "tests/test_label_identity.py"],
       "theorems": [
+        {
+          "name": "checked_lookup",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "A checked lower bound in strictly ordered classes returns the target's actual score column, rejecting both interior gaps and past-end positions."
+        },
+        {
+          "name": "batch_codes",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "A scoring batch need not contain all fitted classes. Every target must be known and repeated rows keep their fitted class indices."
+        },
         {
           "name": "loss_offset",
           "path": "proofs/LogitTail.lean",
@@ -4914,8 +4957,18 @@
     {
       "module": "linear_model",
       "name": "Perceptron",
-      "tests": ["tests/classify.rs", "tests/test_stochastic.py"],
+      "tests": ["tests/classify.rs", "tests/test_stochastic.py", "tests/test_label_identity.py"],
       "theorems": [
+        {
+          "name": "continued_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "After sorting and deduplication, an equivalent declaration sends the batch to the update in original row order with the fitted target codes."
+        },
+        {
+          "name": "rejected_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "With an ordered vocabulary, a changed declaration or an unknown label leaves the modeled state, including the sample clock, untouched."
+        },
         {
           "name": "first_best",
           "path": "proofs/Selection.lean",
@@ -5331,6 +5384,7 @@
       "tests": [
         "benchmarks/tests/continuation_reference.rs",
         "tests/test_stochastic.py",
+        "tests/test_label_identity.py",
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/stream_reference.rs",
         "benchmarks/tests/stream_reference/changes.rs",
@@ -5344,6 +5398,21 @@
         "cli/src/forecast/changes.rs"
       ],
       "theorems": [
+        {
+          "name": "batch_append",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "At fixed class order, coding successive batches and concatenating their codes agrees with joint coding, including failure. Optimization can still depend on the batch boundaries."
+        },
+        {
+          "name": "continued_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "A valid continuation uses the original class indices even with repeated targets and a reordering of the same declared keys."
+        },
+        {
+          "name": "rejected_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "No modeled parameter or clock update occurs if the sorted declaration changes or any batch target is absent from the fitted class list."
+        },
         {
           "name": "binary_residual",
           "path": "proofs/LogitTail.lean",
@@ -6089,9 +6158,20 @@
       "tests": [
         "src/model_selection/threshold.rs",
         "tests/test_cv_splits.py",
+        "tests/test_label_identity.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "slot_identity",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Given a common strict order, the selected known positive key shares a fitted slot only with itself."
+        },
+        {
+          "name": "threshold_codes",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Choosing between two class positions at an inclusive cutoff and then decoding gives the same labels as choosing between the corresponding keys, for either orientation."
+        },
         {
           "name": "cutoff_interval",
           "path": "proofs/Selection.lean",
@@ -6471,10 +6551,26 @@
       "tests": [
         "tests/grid_search.rs",
         "tests/test_cv_splits.py",
+        "tests/test_label_identity.py",
         "tests/test_native_cv.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "threshold_codes",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Given fixed responses, decoding the inclusive cutoff decisions commutes with choosing labels on every holdout row."
+        },
+        {
+          "name": "threshold_counts",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Exact fitted positions preserve each cutoff's accuracy counts, supported recall pairs and positive F1 counts, even if the holdout omits a fitted key."
+        },
+        {
+          "name": "threshold_winner",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "For an explicit common grid, fixed predictions and the same ranking function of fold counts, the encoded winner is the first best original candidate. Interpolation is separate."
+        },
         {
           "name": "owned_fold",
           "path": "proofs/SplitSnapshots.lean",
@@ -6838,8 +6934,23 @@
     {
       "module": "naive_bayes",
       "name": "BernoulliNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
+        {
+          "name": "class_count",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Before weighting, the number of updates addressed to each declared class equals its exact target multiplicity, including zero."
+        },
+        {
+          "name": "continued_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Equivalent sorted declarations preserve the original mapping of rows to class counts."
+        },
+        {
+          "name": "rejected_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "A changed sorted vocabulary or unknown batch target cannot advance the modeled counts."
+        },
         {
           "name": "retained_hits",
           "path": "proofs/NaiveBayes.lean",
@@ -6882,8 +6993,23 @@
     {
       "module": "naive_bayes",
       "name": "CategoricalNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
+        {
+          "name": "class_count",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Repeated target keys contribute exactly their multiplicity to the corresponding class before any sample weighting."
+        },
+        {
+          "name": "continued_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "When a class first appears in a later batch, its rows still use the original declared slot."
+        },
+        {
+          "name": "rejected_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "An unknown class or changed sorted declaration cannot reach the categorical-count update in the model."
+        },
         {
           "name": "declared_class_counts",
           "path": "proofs/NaiveBayes.lean",
@@ -6916,8 +7042,23 @@
     {
       "module": "naive_bayes",
       "name": "ComplementNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
+        {
+          "name": "class_count",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Each declared position counts exactly the rows of that class before weighting and forming complements."
+        },
+        {
+          "name": "continued_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "The continuation update receives the original ordered target codes when class sets agree and all batch targets are known."
+        },
+        {
+          "name": "rejected_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Changing the sorted declaration or supplying an unknown label preserves the modeled state before the complement tables are rebuilt."
+        },
         {
           "name": "declared_class_counts",
           "path": "proofs/NaiveBayes.lean",
@@ -6952,6 +7093,7 @@
       "name": "GaussianNB",
       "tests": [
         "tests/online_gaussian.rs",
+        "tests/test_label_identity.py",
         "benchmarks/tests/moment_reference.rs",
         "benchmarks/tests/online_gaussian_reference.rs",
         "benchmarks/tests/stream_reference.rs",
@@ -6960,6 +7102,21 @@
         "cli/src/forecast/changes/gaussian.rs"
       ],
       "theorems": [
+        {
+          "name": "class_count",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "The number of rows sent to each Gaussian class slot agrees with a direct count of that key in the batch."
+        },
+        {
+          "name": "continued_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "With the same declared keys and an exact common order, later rows reach the original moment accumulators."
+        },
+        {
+          "name": "rejected_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "An unrecognized target or changed sorted vocabulary cannot update the modeled class moments."
+        },
         {
           "name": "gaussian_append",
           "path": "proofs/Streaming.lean",
@@ -7057,8 +7214,23 @@
     {
       "module": "naive_bayes",
       "name": "MultinomialNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
+        {
+          "name": "class_count",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Counting encoded rows at the class slot gives the exact unweighted target count for each declared label."
+        },
+        {
+          "name": "continued_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "An equivalent declaration keeps previously accumulated feature counts aligned with the new batch codes."
+        },
+        {
+          "name": "rejected_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "If any target is unknown or the sorted class declaration changes, the modeled counts cannot advance."
+        },
         {
           "name": "declared_class_counts",
           "path": "proofs/NaiveBayes.lean",
@@ -7438,10 +7610,26 @@
       ],
       "tests": [
         "tests/test_neural_network.py",
+        "tests/test_label_identity.py",
         "tests/mlp.rs",
         "benchmarks/tests/rbm_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "same_declaration",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "For strictly ordered keys, equality of the fitted and proposed warm-start arrays is equivalent to equality of the entire label sets."
+        },
+        {
+          "name": "continued_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "An admitted incremental batch uses the original output positions even when it contains just one class."
+        },
+        {
+          "name": "rejected_batch",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "A changed sorted declaration or a target outside that vocabulary cannot advance the modeled training state."
+        },
         {
           "name": "tail_row",
           "path": "proofs/LogitTail.lean",
@@ -7772,8 +7960,13 @@
     {
       "module": "preprocessing",
       "name": "LabelBinarizer",
-      "tests": ["tests/encoding.rs"],
+      "tests": ["tests/encoding.rs", "tests/test_label_sequences.py"],
       "theorems": [
+        {
+          "name": "checked_lookup",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "For strictly ordered fitted labels, a checked binary lower bound gives the same known column or missing result as position lookup, before binarization."
+        },
         {
           "name": "first_gap",
           "path": "proofs/Selection.lean",
@@ -7789,8 +7982,43 @@
     {
       "module": "preprocessing",
       "name": "LabelEncoder",
-      "tests": ["tests/encoding.rs"],
+      "tests": ["tests/encoding.rs", "tests/test_label_sequences.py", "tests/test_label_identity.py"],
       "theorems": [
+        {
+          "name": "before_slot",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "In strictly ordered classes the entries before the insertion point are exactly those less than the query."
+        },
+        {
+          "name": "search_window",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "A halving search started in a valid interval enclosing the insertion point returns that point, including a gap or the end."
+        },
+        {
+          "name": "binary_cut",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "The modeled binary lower bound over the full ordered vocabulary equals the length of the strictly smaller prefix."
+        },
+        {
+          "name": "checked_lookup",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Checking the entry at that lower bound implements position lookup for known and unseen labels under exact comparison."
+        },
+        {
+          "name": "batch_roundtrip",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "With that checked binary lookup, a whole sequence including repeats decodes to the original labels, or fails on any unknown."
+        },
+        {
+          "name": "valid_code",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "An integer code decodes exactly when nonnegative and strictly below the vocabulary length, including for an empty vocabulary."
+        },
+        {
+          "name": "decode_roundtrip",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "For strictly ordered classes, every successfully decoded sequence contains only known labels and recodes to precisely the original indices."
+        },
         {
           "name": "label_roundtrip",
           "path": "proofs/Selection.lean",
@@ -7803,6 +8031,11 @@
       "name": "MultiLabelBinarizer",
       "tests": ["tests/encoding.rs"],
       "theorems": [
+        {
+          "name": "checked_lookup",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "On strictly ordered classes the checked insertion point gives the exact known position or no position before the row drops missing labels and duplicates."
+        },
         {
           "name": "multilabel_columns",
           "path": "proofs/Selection.lean",
@@ -8084,8 +8317,13 @@
       "module": "preprocessing",
       "name": "TargetEncoder",
       "source": ["src/preprocessing/target.rs", "python/sklearn_rust/preprocessing.py"],
-      "tests": ["tests/target_encoding.rs", "tests/test_target_encoding.py", "tests/test_native_cv.py"],
+      "tests": ["tests/target_encoding.rs", "tests/test_target_encoding.py", "tests/test_native_cv.py", "tests/test_label_identity.py"],
       "theorems": [
+        {
+          "name": "class_count",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "For a fixed strictly ordered discrete vocabulary, each encoded class count matches its original target count on any subset of rows."
+        },
         {
           "name": "owned_fold",
           "path": "proofs/SplitSnapshots.lean",
@@ -8333,8 +8571,18 @@
     {
       "module": "semi_supervised",
       "name": "SelfTrainingClassifier",
-      "tests": ["tests/semi_supervised.rs", "tests/test_semi_supervised.py"],
+      "tests": ["tests/semi_supervised.rs", "tests/test_semi_supervised.py", "tests/test_label_identity.py"],
       "theorems": [
+        {
+          "name": "same_declaration",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "For strictly ordered class lists, an exact class-order comparison accepts just the original set of keys before assigning pseudo-labels."
+        },
+        {
+          "name": "decode_key",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "After excluding unlabeled rows, each valid class index maps to the known key with exactly that position in the original vocabulary."
+        },
         {
           "name": "first_best",
           "path": "proofs/Selection.lean",

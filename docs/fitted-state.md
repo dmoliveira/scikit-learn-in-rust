@@ -115,6 +115,36 @@ records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
 
+## Can two class IDs share a count?
+
+Let the two IDs be `2**62` and `2**62 + 1`. The first batch can arrive as
+unsigned integers even when the declaration used signed integers. Both IDs
+round to the same `float64`, so a search on the promoted arrays can send
+all three rows below to the first slot.
+
+```python
+import numpy as np
+from sklearn_rust import MultinomialNB
+
+k = 2**62
+classes = np.array([k, k + 1], dtype=np.int64)
+y = np.array([k + 1, k + 1, k], dtype=np.uint64)
+m = MultinomialNB().partial_fit([[0, 2], [0, 3], [2, 0]], y, classes=classes)
+assert m.class_count_.tolist() == [1., 2.]
+```
+
+The [Python lookup](../python/sklearn_rust/_base.py) compares the original
+keys and checks the value at every insertion point. Repeating a label is
+fine. An unknown key, including one in a gap, rejects the batch before an
+update. Repeating the declaration in another order or an equivalent dtype
+keeps the fitted `classes_`. Pass exact keys to begin with: a previously
+rounded float cannot recover the ID it came from.
+
+[Lean](../proofs/LabelIdentity.lean) checks the search, counts and rejection
+rule assuming an exact common order. [Tests](../tests/test_label_identity.py)
+compare eight incremental classifiers with the same streams coded as
+small integers, including a class first seen in a later batch.
+
 ## What if the columns trade places?
 
 Take a classifier that adds **3** per mention of `goal` and subtracts

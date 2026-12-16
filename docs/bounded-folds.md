@@ -429,6 +429,16 @@ this check to the location and label of each held-out probability.
 [Python tests](../tests/test_class_columns.py) cover permutations, missing
 classes, overlapping splits and failed refits.
 
+For `stack_method="predict"` a prefit member can supply a hard label
+instead of a probability. Numeric labels such as 3 and 7 keep their scale
+when the whole vocabulary is exactly representable in `float64`. For
+strings or adjacent IDs such as `2**62` and `2**62 + 1`, the feature is
+the fitted class position. The choice uses the entire vocabulary even
+when a query contains a single class. The final estimator must return one
+integer index per row: `-1` is an error, not the last class. See the
+[decoding tests](../tests/test_label_identity.py) and
+[checked inverse](../proofs/LabelIdentity.lean).
+
 ### Can the next fold see a stale target?
 
 In the seven-reading example, the first split copies four training

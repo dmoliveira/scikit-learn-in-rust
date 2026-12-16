@@ -488,6 +488,23 @@ with `cv="prefit", refit=False` and call `fit` on a separate validation
 set. All those rows score the cutoffs. The tuner uses the fitted model
 directly, including when only one of its two labels appears in the holdout.
 
+### Can two wrong labels get a perfect score?
+
+For `k = 2**53`, suppose the true labels are `[k, k + 1]` as signed
+integers and the predictions are `[k + 1, k]` as unsigned integers.
+Accuracy and balanced accuracy are both **zero**. Joining the two arrays
+as `float64` would collapse both IDs and report **one** instead.
+
+The [scorers](../python/sklearn_rust/metrics.py) compare the original keys,
+including the positive key for F1. The tuner selects positions in the fitted
+vocabulary before looking up the labels. [Lean](../proofs/LabelIdentity.lean)
+shows that preserving hits on every possible pair requires distinct codes
+for distinct keys. Exact class positions also preserve the recall counts
+of every supported class and both F1 counts. With fixed responses and the
+same scoring rule on those counts, the first best explicit cutoff is
+unchanged. [Tests](../tests/test_label_identity.py) include both the score
+and the winning cutoff.
+
 ## Which rows teach the probability curve?
 
 Train a classifier on one part of the data and ask it for probabilities
