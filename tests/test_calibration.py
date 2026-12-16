@@ -40,6 +40,30 @@ def test_calibrated_multiclass_columns_and_normalization(base, method):
     assert_array_equal(model.predict(q), ref.predict(q))
 
 
+class _Margins(ClassifierMixin, BaseEstimator):
+    def fit(self, X, y):
+        self.classes_ = np.unique(y)
+        return self
+
+    def decision_function(self, X):
+        return X
+
+
+def test_normalize_each_curve_set_before_averaging_even_if_one_has_no_mass():
+    # The first holdout interpolates from 0 to 1, the second from 1 to 2.
+    x = np.vstack([np.eye(3), np.eye(3) + 1.])
+    y = [7, 13, 90] * 2
+    model = rust.CalibratedClassifierCV(_Margins(), method="isotonic", cv=2).fit(x, y)
+    q = np.array([[0., 0., 0.], [0., 0., np.nextafter(0., 1.)],
+                  [1.5, 1.5, 0.], [.5, 1.25, 1.75]])
+    # Even the smallest positive score gets the entire first fold's mass.
+    # Only the second fold contributes uniformly to that row.
+    assert_allclose(model.predict_proba(q), [
+        [1/3, 1/3, 1/3], [1/6, 1/6, 2/3], [.5, .5, 0.], [1/10, 13/40, 23/40],
+    ], rtol=0, atol=2e-16)
+    assert_array_equal(model.predict(q), [7, 90, 7, 90])
+
+
 class _ReportedProbability(ClassifierMixin, BaseEstimator):
     def __init__(self, reverse=False):
         self.reverse = reverse

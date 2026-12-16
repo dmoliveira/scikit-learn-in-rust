@@ -153,7 +153,15 @@ impl Curve {
                 let z = if slope == 0. {
                     intercept
                 } else {
-                    slope * ((v - center) / scale) + intercept
+                    let delta = v - center;
+                    // An extrapolated margin can have the opposite sign to a
+                    // large center. Scale first only if subtraction overflowed.
+                    let scaled = if delta.is_finite() {
+                        delta / scale
+                    } else {
+                        v / scale - center / scale
+                    };
+                    slope * scaled + intercept
                 };
                 logit::binary_probabilities(z)[1]
             })),
@@ -429,6 +437,29 @@ mod tests {
             let p = map.predict_proba(array![[-unit], [0.], [unit]])?;
             assert_eq!(p.row(1), array![0.5, 0.5]);
             assert!(p[[0, 1]] < 0.5 && p[[2, 1]] > 0.5);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn finite_extrapolation_does_not_trigger_uniform_fallback() -> Result<()> {
+        let predict = |unit: f64| {
+            let map = CalibrationMap::fit(
+                CalibrationMethod::Sigmoid,
+                CalibrationInput::DecisionScores,
+                array![[7., 4., 4.], [4., 7., 4.], [4., 4., 7.]] * unit,
+                &array![7, 13, 90],
+                &[7, 13, 90],
+            )?;
+            map.predict_proba(array![[-6., -5., -4.], [-4., -5., -6.]] * unit)
+        };
+        // Both units give identical scaled training margins. For the larger
+        // one the three differences from 5.5 units overflow before division.
+        let expected = predict(32.)?;
+        assert!(expected[[0, 2]] > 0.5 && expected[[1, 0]] > 0.5);
+        let actual = predict(2f64.powi(1021))?;
+        for (a, b) in actual.iter().zip(expected) {
+            assert!((a - b).abs() < 1e-14);
         }
         Ok(())
     }
