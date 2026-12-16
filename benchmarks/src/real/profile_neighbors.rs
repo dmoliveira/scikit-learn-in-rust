@@ -124,16 +124,19 @@ pub fn run() -> Result<()> {
         let queries = queries.as_standard_layout().into_owned();
         let data = x.as_standard_layout();
         let rows = data.as_slice().unwrap();
-        let packed: Vec<Panel> = (0..features * QUERIES / LANES)
-            .map(|i| std::array::from_fn(|j| queries[[i / features * LANES + j, i % features]]))
-            .collect();
+        let pack = |queries: &Matrix| -> Vec<Panel> {
+            (0..features * QUERIES / LANES)
+                .map(|i| std::array::from_fn(|j| queries[[i / features * LANES + j, i % features]]))
+                .collect()
+        };
+        let packed = pack(&queries);
         let mut reference = vec![[0.; LANES]; train * QUERIES / LANES];
         scalar(rows, &queries, &mut reference);
         let mut out = vec![[0.; LANES]; reference.len()];
         let mut graph = vec![Vec::new(); QUERIES];
         select(&reference, &mut graph);
         let predicted = vote(&graph, &labels);
-        let mut samples = [[0.; TRIALS]; 6];
+        let mut samples = [[0.; TRIALS]; 8];
         // Rotate through a warm-up and seven trials. Amortize the clock on
         // tiny votes; black_box prevents hoisting them out of the loop.
         for round in 0..=TRIALS {
@@ -153,10 +156,16 @@ pub fn run() -> Result<()> {
                         &mut out,
                     ),
                     4 => select(&reference, &mut graph),
-                    _ => {
+                    5 => {
                         for _ in 0..1024 {
                             black_box(vote(black_box(&graph), black_box(&labels)));
                         }
+                    }
+                    6 => {
+                        black_box(pack(black_box(&queries)));
+                    }
+                    _ => {
+                        black_box(black_box(&queries).clone());
                     }
                 }
                 let ms = start.elapsed().as_secs_f64() * 1e3;
@@ -188,9 +197,11 @@ pub fn run() -> Result<()> {
             "different labels on {name}"
         );
         println!("{name}: {train} × {features}, {QUERIES} queries, k={K}, exact matches");
-        for (label, mut times) in ["scalar", "panel", "tile 256", "tile 32", "select", "vote"]
-            .into_iter()
-            .zip(samples)
+        for (label, mut times) in [
+            "scalar", "panel", "tile 256", "tile 32", "select", "vote", "pack", "copy",
+        ]
+        .into_iter()
+        .zip(samples)
         {
             times.sort_by(f64::total_cmp);
             println!(
