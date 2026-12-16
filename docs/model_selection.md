@@ -424,6 +424,39 @@ Try the [native checks](../tests/validation_plans.rs), [Python comparisons](../t
 and `cargo xtask reference selection_reference`. The reference compares
 weighted sparse Lasso paths with scikit-learn on grouped and gapped rows.
 
+## Can an unused weight change the winner?
+
+Train a Lasso slope without an intercept on `(-1, -1)` and `(1, 1)`.
+For penalties below one the slope is `1 − alpha`. Validate at `x = 1`
+against targets `0` and `0.75` with equal weights. The midpoint prediction
+`0.375` wins:
+
+| `alpha` | Prediction | Validation MSE |
+|---:|---:|---:|
+| 0.625 | 0.375 | 0.140625 |
+| 0.500 | 0.500 | 0.156250 |
+
+Now give the training rows weight `1`, the validation rows `3e-16` and a
+fifth row outside both lists weight `1e308`. Scaling all five weights
+together used to round the two errors to `0.2` and `0.1`, reversing the
+winner. The [coordinate paths](../src/linear_model/coordinate/cv.rs)
+check the sign of every weight, then normalize each side from its own
+original entries. All nonzero weights must have the same sign, and each
+side must contain at least one. The fifth row still affects the refit.
+
+For several responses, divide the weighted sum of squared residuals by
+the validation mass **times the number of responses**. A residual can
+overflow when squared even though its weighted share fits. In those
+cases the scorer applies the square roots of the weight and scale
+separately and divides before the final multiplication. Ordinary rows
+and these exceptional terms use the same denominator.
+
+[Lean checks the row order and path resets](../proofs/IndexedTraining.lean)
+for fixed grids and deterministic solver steps, and the [weight identities](../proofs/FoldWeights.lean)
+in exact arithmetic. The [numerical tests](../tests/validation_plans.rs)
+include a zero-weight outlier and a nonzero weight too small to survive
+direct division by the largest one.
+
 ## Which penalty wins a tie?
 
 Consider this [logistic validation fold](../tests/logistic_cv.rs). Both axes

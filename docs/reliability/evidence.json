@@ -9301,6 +9301,16 @@
       ],
       "theorems": [
         {
+          "path": "proofs/FoldWeights.lean",
+          "name": "training_weights",
+          "scope": "For nonzero mass and scaling unit, normalizing weights in two stages gives each observation its original weight times the row count divided by total weight, in exact arithmetic."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "complete_iff",
+          "scope": "For sorted distinct stored row positions within the design, the sparse completeness check succeeds exactly when the column includes every active observation."
+        },
+        {
           "path": "proofs/Coordinate.lean",
           "name": "negative_curvature_step",
           "scope": "If mixed signs leave negative curvature even after the L2 penalty and the correlation covers the L1 threshold, every nonnegative integer step to the right lowers the scaled loss. This is a counterexample outside the accepted domain."
@@ -9365,6 +9375,51 @@
         "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "score_budget",
+          "scope": "For positive ratio and fold counts, the quotient check is equivalent to fitting all eight-byte scores of the rectangular validation table in the given byte limit."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "dense_column",
+          "scope": "A dense feature packed tile by tile is the corresponding column of the gathered training rows whenever the tiles concatenate to the requested order."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "column_count",
+          "scope": "Counting each stored column ID across the training list reserves exactly the entries scattered to that transposed column, even when the column is empty."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "sparse_column",
+          "scope": "Direct CSR scatter by local training position gives the same ordered column as transposing the gathered rows, including explicitly stored zeros."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "indexed_fold",
+          "scope": "With fixed grids, correct column packing and successful deterministic transitions, an indexed fold gives the same error stream as gathering both sides and running each ratio separately."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "ratio_reset",
+          "scope": "Restoring the initial coefficients and residuals at a ratio boundary preserves the earlier errors and appends exactly the path from a fresh state, for fixed solver steps."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "fold_column",
+          "scope": "With deterministic successful folds and a common grid, the positive-width indexed merge recovers each ratio's ordered error vector in its own fold column."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "validation_weights",
+          "scope": "For common-sign weights, excluding zeros and dividing magnitudes by any positive local unit preserves the exact weighted average, including its undefined case."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "holdout",
+          "scope": "Given common-sign weights and an attained positive magnitude, a shared mass pass and either division order for each row give the original weighted error under exact corrections."
+        },
         {
           "path": "proofs/PathWinners.lean",
           "name": "grid_order",
@@ -9582,6 +9637,16 @@
       ],
       "theorems": [
         {
+          "path": "proofs/FoldWeights.lean",
+          "name": "training_weights",
+          "scope": "In exact arithmetic with nonzero mass, the signed scaling unit cancels in the final training weights, so reversing every nonzero weight's sign preserves the normalized entries."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "anchor_hit",
+          "scope": "For a nonempty exact mean-one vector, the first entry at least one half exists and is an active row for choosing the centering origin."
+        },
+        {
           "path": "proofs/Coordinate.lean",
           "name": "negative_curvature_step",
           "scope": "With negative weighted curvature and correlation at least the L1 threshold, the scaled loss falls on every unit step from a nonnegative integer slope. Positive total mass alone cannot justify a mixed-sign fit."
@@ -9642,6 +9707,51 @@
         "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "score_budget",
+          "scope": "With a single ratio and a positive fold count, the divided size limit checks the bytes for every penalty and fold before building a virtual grid."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "tile_rows",
+          "scope": "Using the contiguous tile shortcut only on an exact consecutive run preserves the requested row stream across gaps and reversals."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "sparse_entry",
+          "scope": "A local training position and value occur in a transposed column exactly when that position names an original row storing the same feature and value."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "indexed_fold",
+          "scope": "For a fixed penalty path and correctly packed columns, indexed training and direct held-out scoring agree with an ordered gather using the same successful deterministic steps."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "gap_rows",
+          "scope": "When the ordered train and test samples agree, including original weights, other rows cannot alter a fixed path with correct packing and deterministic transitions. Automatic grids and the final refit can use those rows."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "warm_start",
+          "scope": "Each loss is evaluated after the prefix through its own penalty position, including earlier occurrences of the same penalty."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "zero_rows",
+          "scope": "Excluding zero-weight validation rows before scoring preserves both the exact numerator and total weight."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "retry_square",
+          "scope": "If the applied factor squares to the relative weight, scaling before or after subtraction and dividing before the last multiplication give the same exact weighted share."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "holdout",
+          "scope": "For original common-sign weights with an attained positive magnitude, the two loss sums and one mass pass recover weighted MSE under exact arithmetic, independently of which evaluations retry."
+        },
         {
           "path": "proofs/PathWinners.lean",
           "name": "coordinate_winner",
@@ -10889,6 +10999,16 @@
       ],
       "theorems": [
         {
+          "path": "proofs/FoldWeights.lean",
+          "name": "training_mass",
+          "scope": "For nonzero mass and scaling unit, the exact normalized weight vector shared by all responses retains the observation count and sums to that count."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "centered_entry",
+          "scope": "With nonzero training mass, exact normalization and strictly ordered CSR rows, a column complete on the active rows contains the selected origin and its original value."
+        },
+        {
           "path": "proofs/Coordinate.lean",
           "name": "block_minimum",
           "scope": "The supporting inequality for a group norm gives the minimum of one block objective with nonnegative curvature, in integer units."
@@ -10933,6 +11053,56 @@
         "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "score_budget",
+          "scope": "For positive ratio and fold counts, the quotient check bounds the full rectangular table with one eight-byte joint error per cell, independent of target count."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "training_triples",
+          "scope": "When feature and response tiles cover the same training list, even at different tile widths, each coordinate pair receives its own original sample weight."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "scatter_order",
+          "scope": "Strictly ordered stored feature indices within each training row imply strictly increasing local positions within each scattered column, even for reversed windows."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "local_positions",
+          "scope": "For canonical CSR rows the transposed positions form an ordered sublist of the training axis shared across all targets."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "indexed_fold",
+          "scope": "At fixed grids, correct column packing and deterministic successful joint updates, indexed windows and independent ratio paths on gathered rows produce the same loss stream."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "fresh_ratios",
+          "scope": "Resetting the mutable solver state at each ratio reproduces the concatenation of fresh joint paths, including repeated ratio and penalty positions."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "fold_column",
+          "scope": "Successful deterministic joint paths on shared grids supply exactly the lengths needed for the bounded merge to recover every fold's ratio and penalty columns."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_mass",
+          "scope": "With exact low parts and corrections, the compensated quotient holds for any positive divisor, including a fractional fold mass times the target count."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "split_loss",
+          "scope": "Separating ordinary row errors and already divided terms preserves the exact weighted quotient when both groups use the same denominator."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "holdout",
+          "scope": "With a positive target count, common-sign weights and an attained positive magnitude, exact mass and loss reductions give the original weighted joint error divided by the target count."
+        },
         {
           "path": "proofs/PathWinners.lean",
           "name": "coordinate_winner",
@@ -10998,6 +11168,16 @@
       ],
       "theorems": [
         {
+          "path": "proofs/FoldWeights.lean",
+          "name": "training_mass",
+          "scope": "For nonzero mass and scaling unit, exact normalization leaves one weight per row, summing to the sample count independently of the number of responses."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "centered_entry",
+          "scope": "For the full row sequence with strictly ordered CSR entries and nonzero mass, the exact mean-one anchor occurs with its original value in every column marked complete."
+        },
+        {
           "path": "proofs/Coordinate.lean",
           "name": "block_minimum",
           "scope": "The supporting inequality for a group norm gives the minimum of one block objective with nonnegative curvature, in integer units."
@@ -11043,6 +11223,51 @@
         "tests/validation_plans.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "score_budget",
+          "scope": "The single-ratio joint score table meets the byte limit exactly when its penalty count satisfies the quotient check for positive fold count."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "training_triples",
+          "scope": "For aligned training lists, independently tiled features and targets zip with the original weights in the requested order for every response."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "stored_anchor",
+          "scope": "On canonical CSR rows, any valid active anchor is present in a column marked complete, with the feature value at that training position's original row."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "indexed_fold",
+          "scope": "Correct packed columns, fixed penalties and deterministic successful joint steps suffice to reproduce the path on ordered physical training and test gathers."
+        },
+        {
+          "path": "proofs/IndexedTraining.lean",
+          "name": "gap_rows",
+          "scope": "For fixed grids and correctly packed inputs, changing only rows absent from both ordered lists leaves the deterministic fold path unchanged, including with zero-weight observations."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "validation_mass",
+          "scope": "For a positive unit attained by a validation weight magnitude, the exact scaled mass is at least one, whether zero rows are visited or skipped."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "retry_row",
+          "scope": "If the applied factor squares to the relative weight, the exact sum of pre-divided response shares equals the row's weighted squared norm divided once."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "validation_mse",
+          "scope": "With positive scaled mass and positive response count, the two corrected reductions recover the weighted mean of supplied row errors divided by response count in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldWeights.lean",
+          "name": "holdout",
+          "scope": "For common-sign validation weights and an attained positive unit, exact shared mass and mixed loss reductions agree with the original weighted mean across rows and responses."
+        },
         {
           "path": "proofs/PathWinners.lean",
           "name": "coordinate_winner",
