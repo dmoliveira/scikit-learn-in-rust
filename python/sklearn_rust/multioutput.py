@@ -1,8 +1,11 @@
 """Multioutput regression, classification, and chained predictions."""
+from numbers import Integral
+import warnings
+
 import numpy as np
 
 from ._base import (
-    _array, _Estimator, _fresh_estimator, _matrix, _member_response, _not_fitted, _Regressor,
+    _array, _Estimator, _fresh_estimator, _integer, _matrix, _member_response, _not_fitted, _Regressor,
     _seed, _tags_of,
 )
 
@@ -88,9 +91,20 @@ def _append_column(x, column):
     return np.column_stack([x, column])
 
 
-def _chain_response(model, x, method):
+def _chain_response(model, x, method, *, fold_y=None):
     """One numeric feature per link, using the positive class for probabilities."""
     response = np.asarray(getattr(model, method)(x))
+    if fold_y is not None and method != "predict" and len(model.classes_) != 2:
+        # Fold targets are encoded against the complete binary vocabulary.
+        # A one-column probability block can describe either class.
+        if (method == "decision_function" or response.shape != (x.shape[0], 1)
+                or not np.array_equal(model.classes_, np.unique(fold_y))):
+            raise ValueError("Cannot align binary responses from a fold with missing classes")
+        warnings.warn("Training fold is missing one of the two classes.", RuntimeWarning, stacklevel=3)
+        if model.classes_[0] == 1:
+            return response[:, 0]
+        fill = 0. if method == "predict_proba" else np.finfo(response.dtype).min
+        return np.full(x.shape[0], fill)
     if method in ("predict_proba", "predict_log_proba"):
         if response.shape != (x.shape[0], 2):
             raise ValueError("Expected probabilities for two classes per target")
@@ -100,13 +114,49 @@ def _chain_response(model, x, method):
     return response
 
 
+def _chain_folds(cv, x, y, classifier):
+    from .model_selection import _cv_splits
+
+    splits = _cv_splits(cv, x, y, classifier=classifier)
+    if isinstance(cv, Integral):
+        return splits  # Built-in folds are partitions; keep plain folds lazy.
+    # Custom folds must produce exactly one out-of-sample value per row.
+    owner = np.full(len(y), -1, dtype=np.intp)
+    count = 0
+    for fold, (train, test) in enumerate(splits):
+        owner[test] = fold
+        if np.any(owner[train] == fold):
+            raise ValueError("Expected disjoint training and validation rows")
+        count += np.count_nonzero(test) if test.dtype == bool else len(test)
+    if count != len(y) or np.any(owner < 0):
+        raise ValueError("Expected validation folds to form a partition")
+    return splits
+
+
+def _held_out_feature(estimator, x, y, splits, method):
+    from .model_selection import _fold_indices
+
+    if method != "predict":
+        labels, y = np.unique(y, return_inverse=True)
+        if len(labels) != 2:
+            raise ValueError("Expected two classes per target for held-out binary responses")
+    feature = np.empty(len(y), dtype=np.float64)
+    for train, test in splits:
+        fit_idx, query_idx = _fold_indices(estimator, x, train, test)
+        fold_y = y[train]
+        model = _fresh_estimator(estimator).fit(x[fit_idx], fold_y)
+        feature[test] = _chain_response(model, x[query_idx], method, fold_y=fold_y)
+    return feature
+
+
 class _ChainBase(_MultiOutput):
-    _params: tuple[str, ...] = ("base_estimator", "order", "random_state")
+    _params: tuple[str, ...] = ("base_estimator", "order", "cv", "random_state")
     _sparse_input = property(lambda self: _tags_of(self.base_estimator).input_tags.sparse)
 
-    def __init__(self, base_estimator, *, order=None, random_state=None):
+    def __init__(self, base_estimator, *, order=None, cv=None, random_state=None):
         self.base_estimator = base_estimator
         self.order = order
+        self.cv = cv
         self.random_state = random_state
 
     def _order(self, n_targets):
@@ -133,17 +183,29 @@ class _ChainBase(_MultiOutput):
     def fit(self, X, Y):
         y_arr = np.asarray(Y)
         x = _training_rows(X, y_arr)
+        estimator, cv = self.base_estimator, self.cv
+        if isinstance(cv, Integral):
+            _integer(cv, "cv", 2)
         order = self._order(y_arr.shape[1])
-        method = self._chain_method() if isinstance(self, ClassifierChain) else "predict"
+        classifier = isinstance(self, ClassifierChain)
+        method = self._chain_method() if classifier else "predict"
         estimators = []
+        splits = None
         aug = x
         for j in order:
             target = y_arr[:, j]
-            estimators.append(_fresh_estimator(self.base_estimator).fit(aug, target))
+            estimators.append(_fresh_estimator(estimator).fit(aug, target))
             if len(estimators) < len(order):
-                aug = _append_column(aug, target)
+                feature = target
+                if cv is not None:
+                    # Replay an iterable, but stratify each target separately and
+                    # pass the current augmented features to a custom splitter.
+                    if splits is None or hasattr(cv, "split") or (classifier and isinstance(cv, Integral)):
+                        splits = _chain_folds(cv, aug, target, classifier)
+                    feature = _held_out_feature(estimator, aug, target, splits, method)
+                aug = _append_column(aug, feature)
         # A fitted prefix cannot predict the remaining target columns.
-        if self._estimator_type == "classifier":
+        if classifier:
             self.classes_ = [m.classes_ for m in estimators]
             self.chain_method_ = method
         self.order_, self.estimators_, self.n_features_in_ = order, estimators, x.shape[1]
@@ -172,14 +234,15 @@ class ClassifierChain(_ChainBase):
     """A chain of binary classifiers, feeding earlier responses to later links.
 
     ``chain_method`` selects the feature appended at prediction time. A list
-    or tuple selects the first supported method in order of preference.
+    or tuple selects the first supported method in order of preference. Fit on
+    the previous labels by default, or on held-out responses when ``cv`` is set.
     """
-    _params = ("base_estimator", "order", "chain_method", "random_state")
+    _params = ("base_estimator", "order", "cv", "chain_method", "random_state")
     _estimator_type = "classifier"
     _requires_y = True
 
-    def __init__(self, base_estimator, *, order=None, chain_method="predict", random_state=None):
-        super().__init__(base_estimator, order=order, random_state=random_state)
+    def __init__(self, base_estimator, *, order=None, cv=None, chain_method="predict", random_state=None):
+        super().__init__(base_estimator, order=order, cv=cv, random_state=random_state)
         self.chain_method = chain_method
 
     def _chain_method(self):
@@ -214,4 +277,4 @@ class ClassifierChain(_ChainBase):
 
 
 class RegressorChain(_ChainBase, _Regressor):
-    """A multi-target model that arranges regressors into a chain."""
+    """Chain regressors using previous targets or, with ``cv``, held-out predictions."""

@@ -13,6 +13,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   in chain order and returns probabilities and decision scores in target order.
 - Python `ClassifierChain` accepts [`chain_method`](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)
   to pass labels, probabilities, log probabilities or margins to later classifiers.
+- Set [`cv`](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167) on Python
+  `ClassifierChain` or `RegressorChain` to train later links on held-out predictions.
 
 ### Fixed
 

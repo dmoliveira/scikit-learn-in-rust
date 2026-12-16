@@ -3,6 +3,7 @@ import pytest
 from scipy import sparse
 from sklearn import linear_model, multioutput, neighbors
 from sklearn.exceptions import NotFittedError
+from sklearn.model_selection import KFold
 
 import sklearn_rust as rust
 
@@ -128,6 +129,90 @@ def test_classifier_chain_uses_the_fitted_feature_method_even_after_rejected_ref
         # Both wrappers fit the same solver. Allow roundoff in the appended sparse column.
         np.testing.assert_allclose(getattr(model, response)(x), getattr(ref, response)(x),
                                    atol=1e-13, rtol=0)
+
+
+@pytest.mark.parametrize("storage", [np.asarray, sparse.csc_array, sparse.coo_matrix])
+def test_regressor_chain_held_out_means_reverse_the_second_slope(storage):
+    # The first link predicts [2,2,0,0] out of fold. After centering, the
+    # second slope is -4/(4+4), versus +4/(4+4) when trained on the truth.
+    x = storage(np.zeros((4, 1)))
+    y = np.array([[0., 0.], [0., 0.], [2., 2.], [2., 2.]])
+    model = rust.RegressorChain(rust.Ridge(alpha=4.)).fit(x, y)
+    np.testing.assert_allclose(model.estimators_[1].coef_, [0., .5], atol=1e-14, rtol=0)
+    model.set_params(cv=2).fit(x, y)
+    np.testing.assert_allclose(model.estimators_[1].coef_, [0., -.5], atol=1e-14, rtol=0)
+    assert model.estimators_[1].intercept_ == pytest.approx(1.5, abs=1e-14)
+    # Prediction must use the model fitted on all four rows.
+    np.testing.assert_allclose(model.predict([[1.]]), [[1., 1.]], atol=1e-14, rtol=0)
+
+
+def test_stratified_chain_margins_are_not_labels_or_in_sample_scores():
+    x = np.zeros((6, 1))
+    y = np.array([[0, 1], [1, 1], [1, 0], [0, 1], [0, 0], [1, 0]])
+    opts = dict(cv=2, chain_method="decision_function")
+    model = rust.ClassifierChain(rust.RidgeClassifier(), **opts).fit(x, y)
+    ref = multioutput.ClassifierChain(linear_model.RidgeClassifier(), **opts).fit(x, y)
+    # Rows 0,1,3 get +1/3 and the rest -1/3. The signed second target
+    # gives 2/(2/3+1) = 1.2; allow roundoff in the two Ridge solves.
+    np.testing.assert_allclose(model.estimators_[1].coef_, [[0., 1.2]], atol=1e-12, rtol=0)
+    np.testing.assert_allclose(model.decision_function(x), ref.decision_function(x), atol=1e-12, rtol=0)
+
+
+def test_chain_replays_a_one_shot_partition_in_original_row_order():
+    x = sparse.csr_array(X)
+    targets = np.c_[Y, X ** 2]
+    folds = [(a[::-1], b[::-1]) for a, b in KFold(3).split(x)][::-1]
+    opts = dict(order=[2, 0, 1])
+    masks = [(np.isin(X[:, 0], a), np.isin(X[:, 0], b)) for a, b in folds]
+    # A boolean mask selects rows in input order, not reversed index order.
+    for cv, indices in [(iter(folds), folds), (masks, [(np.sort(a), np.sort(b)) for a, b in folds])]:
+        ref = multioutput.RegressorChain(rust.Ridge(), cv=indices, **opts).fit(x, targets)
+        model = rust.RegressorChain(rust.Ridge(), cv=cv, **opts).fit(x, targets)
+        np.testing.assert_array_equal(model.predict(x), ref.predict(x))
+
+
+def test_splitter_sees_each_augmented_matrix_and_only_the_current_target():
+    class Splitter:
+        def split(self, x, y):
+            visited.append((x.shape[1], y.copy()))
+            return KFold(3).split(x, y)
+
+    visited = []
+    targets = np.c_[X ** 2, Y]
+    model = rust.RegressorChain(rust.Ridge(), order=[2, 0, 1], cv=Splitter()).fit(X, targets)
+    assert [width for width, _ in visited] == [1, 2]
+    np.testing.assert_array_equal([y for _, y in visited], targets[:, [2, 0]].T)
+    ref = multioutput.RegressorChain(rust.Ridge(), order=[2, 0, 1], cv=3).fit(X, targets)
+    np.testing.assert_array_equal(model.predict(X), ref.predict(X))
+
+
+def test_chain_aligns_a_missing_positive_or_negative_class_before_appending():
+    class RecordInputs(neighbors.KNeighborsClassifier):
+        def fit(self, X, y):
+            self.inputs_ = X.copy()
+            return super().fit(X, y)
+
+    y = np.c_[[3, 3, 3, 7, 7, 7], LABELS[:, 1]]
+    opts = dict(cv=KFold(2), chain_method="predict_proba")
+    for chain in (rust.ClassifierChain, multioutput.ClassifierChain):
+        with pytest.warns(RuntimeWarning, match="classes"):
+            model = chain(RecordInputs(1), **opts).fit(X, y)
+        np.testing.assert_array_equal(model.estimators_[1].inputs_[:, 1], [1, 1, 1, 0, 0, 0])
+
+
+@pytest.mark.parametrize("cv", [
+    1, 7, [([2, 3, 4, 5], [0, 1])],
+    [([3, 4, 5], [0, 0, 2]), ([0, 1, 2], [3, 4, 5])],
+    [([2, 3, 4, 5], [0, 1, 2]), ([0, 1, 2], [3, 4, 5])],
+], ids=["one-fold", "too-many", "missing", "repeated", "leakage"])
+def test_invalid_chain_folds_cannot_replace_a_complete_fit(cv):
+    model = rust.RegressorChain(rust.Ridge()).fit(X, Y)
+    before = model.predict(X)
+    members = tuple(model.estimators_)
+    with pytest.raises(ValueError):
+        model.set_params(cv=cv).fit(X, -Y)
+    assert tuple(model.estimators_) == members
+    np.testing.assert_array_equal(model.predict(X), before)
 
 
 @pytest.mark.parametrize("order", [None, [1, 0], np.array([1, 0]), "random"])
