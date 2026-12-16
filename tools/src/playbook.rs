@@ -204,16 +204,19 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
         )?;
         ensure!(ridge == true, "ridge residuals failed");
         for (id, _) in BOOKS {
-            let probe=format!("const id={};",json!(id)) + "
+            // Resizing keeps the final frame selected in the first pass.
+            let probe=format!("const id={}, firstPass={};",json!(id),width == 1280) + "
                 const card=el('book-'+id), img=card.querySelector('img');
                 card.scrollIntoView({block:'center'});await frame();
                 const end=performance.now()+5000;
                 while(!card.querySelector('.play') && performance.now()<end) await frame();
                 await img.decode();
                 const control=card.querySelector('.play'), input=card.querySelector('input');
-                 const {frames,initial}=await (await fetch('notebooks/'+id+'.json')).json();
-                 if (card.querySelector('[data-result]').hash!==`#result-${id}-${initial}`)
-                     throw Error('wrong poster link '+id);
+                const {frames,initial}=await (await fetch('notebooks/'+id+'.json')).json();
+                const expected=firstPass ? initial : frames.length-1;
+                const link=card.querySelector('[data-result]');
+                if (input.valueAsNumber!==expected || link.hash!==`#result-${id}-${expected}`)
+                    throw Error(`wrong initial setting ${id}: ${input.value}, ${link.hash}, expected ${expected}`);
                 control.click();
                 if (input.value!=='0' || control.textContent!=='Pause') throw Error('play '+id);
                 for (let i=0;i<frames.length;i++) {
@@ -221,10 +224,10 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                     await img.decode();
                     if(img.alt!==frames[i][0] || await (await fetch(img.src)).text()!==frames[i][1])
                         throw Error('wrong frame '+id+' '+i);
+                    if (link.hash!==`#result-${id}-${i}`)
+                        throw Error('wrong reproduction setting '+id+' '+i);
                 }
-                 if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
-                  if (card.querySelector('[data-result]').hash!==`#result-${id}-${input.value}`)
-                     throw Error('wrong reproduction setting '+id);
+                if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
                 if (id==='calibration-gap') {
                     if (card.querySelector('[data-lab]')) throw Error('unexpected 3D model');
                     return [id,card.querySelector('a').getAttribute('href')];
