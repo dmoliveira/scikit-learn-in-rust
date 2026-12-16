@@ -198,6 +198,46 @@ to 0.5: each prediction now moves halfway from 3, to **1.5** and **6**.
    observed values. Numeric cuts are capped at `1e300`; undefined
    interpolations give no usable cut. A `+∞` split isolates missing rows.
 
+### Why do two labels contribute the same curvature?
+
+Consider two binary training rows at the same position with opposite
+labels. At probability `p` the gradients are `p` and `p − 1`, but both
+rows contribute `p(1 − p)` before weighting. If the model is very sure
+of the wrong label for one row, that row’s gradient can round to `1`
+or `−1`. Computing curvature from its magnitude then gives zero.
+
+In the [three-row test](../tests/boosting.rs) the rare class starts
+with a 1% prior. The first tree pushes its score at the mixed pair to
+about 44.9. Each row still has curvature about `3.16e-20`. Losing one
+row doubles the next classic boosting step. With weight `2e16` per
+row the pair clears the histogram cutoff of `0.001`, but one alone
+falls short. Both estimators now [recover the smaller probability](../src/logit.rs)
+from the scores at the start of the stage when the gradient magnitude
+exceeds `1 − 1/1024`. In [exact arithmetic](../proofs/LogitTail.lean),
+only the true class and the winner can need this extra pass.
+
+### Can a small improvement disappear?
+
+Fit a histogram regressor at positions `[0, 1, 2]` with matching
+targets, weights `[1, 1e18, 1e18]`, learning rate 1 and one row allowed
+per leaf. After the cut at 1.5 the left node has a score of about
+`2.5e17`. Isolating the first row improves it by about **1** without
+a penalty. Subtracting two rounded scores of that size loses the gain.
+
+The [split search](../src/ensemble/histogram/tree.rs) instead uses the
+squared difference between the two proposed Newton steps. For child
+weights `a` and `b` and no penalty, the multiplier is `ab/(a+b)`.
+With L2, each child pays the penalty but the parent pays only once.
+The [regression test](../tests/histogram_boosting.rs) checks gains near
+1 and 0.25 at penalties 0 and 0.5, then rejection at penalty 1.
+
+The starting prediction matters with a penalty. Change the targets to
+`[0.75, 1, 2]`, the weights to `[1, m, m]` and the penalty to `1/8`.
+For every positive `m`, [Lean proves](../proofs/NewtonGain.lean) that
+splitting the first pair helps at the exact weighted mean but hurts at
+1.5. For large enough `m` those starting values can round to the same
+number. When checking the split, use the baseline the tree actually saw.
+
 ### Does stratification put every class on both sides?
 
 No. With **2 rare and 10 common** rows, set aside two for validation.

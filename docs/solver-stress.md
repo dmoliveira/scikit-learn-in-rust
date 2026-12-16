@@ -39,6 +39,30 @@ are `A` and `b`. A correct penalized fit can have a large residual and a
 small normal-equation residual. Recompute them directly when checking an
 ill-conditioned system; recurrence estimates can drift.
 
+## Can a probability of one still have a gradient?
+
+Yes, if it rounded to one. Suppose the correct class leads two others
+by 40 each. After subtracting the highest score, the exponential terms
+are `1, exp(-40), exp(-40)`. Let `t` be the sum of the last two, about
+`8.5e-18`. In double precision `1 + t` rounds to one.
+
+| Quantity | Subtracting from the rounded prediction | Using the tail |
+| --- | ---: | ---: |
+| Loss | 0 | `log1p(t)` |
+| Winning residual | 0 | `-t / (1 + t)` |
+| Each other residual | `exp(-40)` | `exp(-40) / (1 + t)` |
+
+The [shared kernel](../src/logit.rs) excludes **one position** from
+the sum. A tied maximum contributes another unit. Given the shifted
+terms, [Lean](../proofs/LogitTail.lean) shows that any tied maximum
+works and that the exact residuals sum to zero. The
+[solver test](../tests/solver_stress.rs) checks that Rust retains
+the small loss and gradient after one step.
+
+For a confidently *wrong* class the residual itself can round to one
+in magnitude. [Boosting](sample-weights.md#why-do-two-labels-contribute-the-same-curvature)
+also needs the small probability to compute the second derivative.
+
 ## Independent checks
 
 [`tests/solver_stress.rs`](../tests/solver_stress.rs) uses a symmetric

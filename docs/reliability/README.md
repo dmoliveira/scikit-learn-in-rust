@@ -91,6 +91,15 @@ example](../sample-weights.md#which-stage-ends-the-fit) shows how the
 same decision rule can give different stage counts on rounded losses.
 The reference tests exercise floating-point cuts, seeded draws and
 missing-value routing.
+
+The [softmax proofs](../../proofs/LogitTail.lean) explain why a
+[rounded unit probability](../solver-stress.md#can-a-probability-of-one-still-have-a-gradient)
+can conceal a gradient or a positive second derivative. The
+[gain proofs](../../proofs/NewtonGain.lean) start from the two child
+statistics and compare the factored expression with the optimal
+quadratic costs. The [light-child example](../sample-weights.md#can-a-small-improvement-disappear)
+shows why the starting prediction must match in numerical comparisons.
+
 For Adult and Bike, `a674098` is the corrected binning control and
 `b2ab6fd` changes the training loop. The earlier reports are retained
 to show the effect of the cut correction on held-out predictions.

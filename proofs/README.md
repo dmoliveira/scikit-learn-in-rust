@@ -22,6 +22,7 @@ cargo test --locked --test grid_search --test validation_plans --test encoding
 cargo test --locked --test stacking --test chains --test target_encoding
 cargo test --locked --test feature_selection --test variance_threshold --test selectors
 cargo test --locked --test tree --test forest --test boosting --test histogram_boosting
+cargo test --locked --test solver_stress --test logistic_cv --test classify --test discriminant
 cargo test --locked --lib ensemble::histogram::stopping:: -- --nocapture
 cargo test --locked --lib -- ensemble::bagging::tests:: ensemble::adaboost::tests::
 cargo test --locked --lib --test compose -- voting
@@ -46,6 +47,7 @@ class order, calibration and histogram histories:
 ```sh
 python -m pytest -q tests/test_cv_splits.py tests/test_native_cv.py tests/test_search_results.py tests/test_search_stream.py
 python -m pytest -q tests/test_histogram.py tests/test_stacking.py tests/test_target_encoding.py
+python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py
 python -m pytest -q tests/test_class_columns.py tests/test_calibration.py tests/test_voting.py tests/test_estimator_protocol.py
 ```
 
@@ -88,6 +90,11 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `zero_mass`, `positive_row`, `uniform_fallback`, `normalized_winner`, `keep_zero`, `require_mass` | For nonnegative estimates, zero mass means every column vanishes. Positive division preserves support and strict comparisons. On zero mass, calibration uses the training width, multiclass OvR keeps zeros and GP classification rejects the row. | On 167,832 [isotonic rows](../tests/test_calibration.py) of width 3–6 with ordinary, subnormal and large inputs, all 973,944 probability entries matched rounded rational proportions, including 70,302 ties and 12 all-zero inputs. [Training and query zeros](../tests/semi_supervised.rs) have different conventions. |
 | `accumulated_column`, `equal_votes`, `calibrated_ensemble`, `fallback_floor`, `independent_units` | Independent positive rescaling per fold preserves the exact ensemble. A single zero-total fold gives every class at least `1/(folds × classes)`. | On all 225 ordered pairs of nonempty four-class holdout subsets, 562,500 entries matched [normalizing before averaging](../docs/model_selection.md#what-if-every-calibration-curve-returns-zero). Of 140,625 queries, 4,657 used the fallback. Pooling raw rows first would have changed 17,522 winners. |
 | `logistic_tail`, `huber_row` | The binary log-loss kernel preserves both components for a supplied positive tail. Multiclass modified Huber takes the uniform branch exactly when every margin is at most −1. | [SGD](../tests/online_classifier.rs) with unit slopes on dense and CSR batches: 481,572 rows, 182 uniform fallbacks and maximum probability error `1.7e-16`. The 40,514 cases where clipped probability argmax differed from margin argmax all retained the raw-margin label. |
+| [LogitTail](LogitTail.lean) · `tail_denominator`, `tail_row`, `log_row`, `tied_maxima`, `samme_gap` | For supplied shifted terms in [0,1] with a unit maximum, omitting any one maximum recovers the same probabilities. Centering and the common log correction preserve exact gaps. SAMME can omit a common offset. | On [logistic models](../src/linear_model/logistic.rs) with 2–11 classes, 19,440 dense and CSR queries included 11,448 tied maxima. Compared 117,288 log probabilities and as many probabilities with 348-digit decimal evaluation of the unshifted scores. All 3,222 [rounded unit predictions](../docs/solver-stress.md#can-a-probability-of-one-still-have-a-gradient) with representably negative logs retained them. |
+| `binary_residual`, `residual_formula`, `balanced_residuals`, `weighted_delta`, `winning_residual`, `topic_assignment` | The winning target residual is negative exactly when some other term is positive. The weighted multiclass data gradient sums to zero. The same normalization followed by count scaling preserves token mass. | Across 912 one-step dense and CSR [fits](../tests/solver_stress.rs) with scaled basis rows, label permutations and positive weights, losses and gradient norms above `1e-301` agreed with decimal evaluation within `5.8e-14` relative error. Smaller results were within `1e-311` absolute. [Network](../src/neural_network.rs) and [topic](../src/decomposition/topics/inference.rs) checks assume the shifted terms, independently of the loss clipping and digamma calculations. |
+| `small_side`, `exceptional_columns`, `binary_curvature`, `multiclass_curvature`, `conflicting_pair` | Changing between residual magnitude and the smaller side leaves the exact diagonal curvature unchanged. Only the target and one winner can exceed a half in magnitude. Both labels contribute curvature in a mixed pair. | On 783 [classic](../tests/boosting.rs) and 783 [histogram](../tests/histogram_boosting.rs) fits with 2–9 classes, compared 18,252 second-stage scores with direct sums of the two complementary probabilities and weighted gradients. Errors above `1e-11 × max(1, abs(expected))` fell from 2,636 to 606 after [curvature recovery](../docs/sample-weights.md#why-do-two-labels-contribute-the-same-curvature), then to zero after the gain fix. Maximum scaled error: `4.4e-14`. |
+| [NewtonGain](NewtonGain.lean) · `leaf_minimum`, `gap_gain`, `scale_bounds`, `split_reduction`, `unpenalized_split` | With positive child Hessians and nonnegative L2, the squared step gap with its penalty correction equals the exact two-child improvement. Shrinkage by `t` scales that improvement by `t(2−t)` in the local quadratic. | Checked 16,038 three-row [regressions](../docs/sample-weights.md#can-a-small-improvement-disappear) with weight scales through 2⁹⁰⁵, both feature orientations and nine penalties. At the fitted baseline, prediction mismatches above `1e-12` against rational squared-error minimization fell from 6,496 to zero. Largest absolute error: `4.5e-16`. |
+| `initial_shift`, `cleared_gain`, `penalty_reversal` | A common shift preserves unpenalized gain. For `[3/4,1,2]` with weights `[1,m,m]` and penalty `1/8`, changing the starting mean to `3/2` reverses the sign for the first pair for every positive `m`. | Using the unrounded mean instead of the stored baseline changed 32 split decisions in the same grid. The [proof](NewtonGain.lean) concerns this candidate at fixed statistics; it assumes the first cut and makes no claim about floating-point rounding or the next classification loss. |
 | `flat_member`, `soft_layout`, [Voting](Voting.lean) · `flat_average`, `soft_lookup`, `winning_label` | Align each voter's full set of class codes. The same response appears in the member-first layout and flat column `j*k + c`. Weighting these values agrees with looking up each code separately. The first maximum in sorted order gives the smallest winning label. | On 1,848 [soft-voting fits](../tests/test_class_columns.py) with two voters, all pairs of column orders for 2–4 classes and every position of a drop slot, wrong transform entries fell from 85,632 to zero of 114,672. Wrong weighted entries fell from 224,700 to zero of 258,012 and wrong winners from 48,696 to zero of 65,340. |
 | `weight_pairs`, `active_position`, `active_average`, `signed_average`, `rescale_weights` | Dropping a member removes its weight at the same position. With exact rational values the weighted result exists iff the active total is nonzero. Multiplying every weight by a common nonzero factor preserves that outcome. | Across 9,375 [regression plans](../tests/test_voting.py), all 320,000 transform entries, 122,560 predictions and 1,715 cancellations agreed with direct evaluation and scikit-learn 1.10.0. Multiplying weights by −2 or 3 preserved all 15,320 nonzero-total cases. |
 | `voting_bounds`, `soft_mass` | Nonnegative weights with positive total preserve the individual bounds. With signed weights and nonzero total the exact sum of normalized rows stays one, even if some classes have negative values. | All 243,000 weighted rows from pairs of three-class distributions in eighths summed to one within `1e-15`; 12,000 extrapolated. The old [wrapper](../python/sklearn_rust/_voting.py) and scikit-learn 1.10.0 both picked 42,016 wrong labels for reversed column orders. The aligned wrapper agreed with direct lookup on every row, including 29,232 ties. |
@@ -126,10 +133,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 582 across 27 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **183 paths** (previously 55) to **531 distinct declarations**
-(previously 143) through 872 scoped links. Of the 699 added links, 148 point
-to existing declarations and 551 to new ones. A link can describe just one
+to 614 across 29 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **183 paths** (previously 55) to **563 distinct declarations**
+(previously 143) through 929 scoped links. Of the 756 added links, 148 point
+to existing declarations and 608 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -152,9 +159,11 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Histogram](Histogram.lean) | 13 | Byte bins, missingness, cached split decisions, best-first layout, packed prediction and stage order |
 | [Holdout](Holdout.lean) | 16 | Quota rounding bounds, shuffled ties, residual counts, training isolation and single-logit validation |
 | [Kernels](Kernels.lean) | 26 | Centering, pair updates, Gaussian process quadratic forms |
+| [LogitTail](LogitTail.lean) | 21 | Omitted maxima, balanced gradients, log-score gaps, weighted deltas and curvature recovery |
 | [NaiveBayes](NaiveBayes.lean) | 9 | Class counts, likelihoods, discriminants and topic mass |
 | [Neighbors](Neighbors.lean) | 18 | Pruning, ordered folds over sparse rows, votes and density |
-| [Normalization](Normalization.lean) | 25 | Support, zero-mass policies, fold averages, binary tails, missing positives and scaled margins |
+| [NewtonGain](NewtonGain.lean) | 10 | Step differences, optimal leaf costs, regularized gain, shrinkage and baseline sensitivity |
+| [Normalization](Normalization.lean) | 26 | Support, zero-mass policies, fold averages, scaling, binary tails, missing positives and scaled margins |
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [SearchRanks](SearchRanks.lean) | 14 | Stable ordering, tie-group scans, scattered ranks, missing scores, selected rows and full-budget enumeration |
@@ -173,11 +182,10 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 The next shared checks, in order:
 
-1. **Multiclass loss.** Check that excluding one maximum in the
-   [shared logit kernel](../src/logit.rs) preserves every residual,
-   including the winning-class tail and the curvature used in boosting.
-2. **Member order.** Check that [bounded Python ensemble fits](../python/sklearn_rust/_members.py)
+1. **Member order.** Check that [bounded Python ensemble fits](../python/sklearn_rust/_members.py)
    return models in active declaration order even if the last member finishes first.
+2. **Fold order.** Check the [bounded Rayon batches](../src/parallel.rs)
+   against sequential evaluation, including a partial last batch and the first error.
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -215,7 +223,7 @@ per-estimator assumptions.
 | neighbors | `RadiusNeighborsClassifier`, `RadiusNeighborsRegressor`, `RadiusNeighborsTransformer` | `prune_far_branch`, `ignore_distant` | Return every eligible boundary point exactly once; isolate empty neighborhoods from zero-distance matches. [Radius cases](../tests/neighbors.rs) |
 | ensemble | `VotingClassifier`, `VotingRegressor` | `hard_batch`, `soft_layout`, `flat_average`, `active_average`, `rescale_weights` | Show that bounded parallel fits place returned models at the same active positions as sequential fits, including the first failed member. [Votes](../tests/test_voting.py) |
 | tree | `DecisionTreeClassifier`, `DecisionTreeRegressor`, `ExtraTreeClassifier`, `ExtraTreeRegressor` | `sorted_scan`, `stored_decisions`, `stack_layout`, `fit_apply` | Check the feature-budget stop and strict gain tie rule against the full sequence of eligible proposed cuts, including constant columns. [Trees](../tests/tree.rs) |
-| ensemble | `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` | `two_pass_split`, `bin_cut`, `growth_prediction`, `first_window`, `retained_trees`, `final_prediction` | Match the gain heap against an exhaustive scan of pending leaves, including ties and the last split at the leaf budget. [Histogram tests](../tests/histogram_boosting.rs) |
+| ensemble | `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` | `two_pass_split`, `bin_cut`, `multiclass_curvature`, `gap_gain`, `growth_prediction`, `first_window`, `final_prediction` | Match the gain heap against an exhaustive scan of pending leaves, including ties and the last split at the leaf budget. [Histogram tests](../tests/histogram_boosting.rs) |
 
 Shared P1 work outside the inventory: connect `threshold_step` to the entire
 [confusion-matrix iterator](../src/metrics/binary_ranking.rs), including skipped
@@ -243,7 +251,7 @@ leaves stopping tolerances and finite-precision convergence to tests.
 | decomposition | `NMF`, `MiniBatchNMF`, `LatentDirichletAllocation` | `nmf_minimum`, `nmf_discount`, `assignment_mass` | Check discounted history against explicit weights and track mass for empty documents. [NMF](../tests/mini_batch_nmf.rs), [topics](../tests/topics.rs) |
 | ensemble | `RandomForestClassifier`, `RandomForestRegressor`, `ExtraTreesClassifier`, `ExtraTreesRegressor`, `BaggingClassifier`, `BaggingRegressor` | `forest_mean_bound`, `fit_apply`, `flat_traversal` | Bootstrap multiplicities sum to draw count; out-of-bag contributions use only absent rows where supported. [Forests](../tests/forest.rs), [bagging](../benchmarks/tests/ensemble_meta_reference.rs) |
 | ensemble | `RandomTreesEmbedding` | `shared_leaf_count` | Prove one active column per tree with offsets fitted only on training leaves. [Embedding](../tests/anomaly_forest.rs) |
-| ensemble | `GradientBoostingClassifier`, `GradientBoostingRegressor`, `AdaBoostClassifier` | `leaf_update`, `fit_apply`, `residual_shrinkage` | Match staged scores to prefix sums of weighted learners under each model's normalization. [Boosting](../tests/boosting.rs), [AdaBoost](../src/ensemble/adaboost.rs) |
+| ensemble | `GradientBoostingClassifier`, `GradientBoostingRegressor`, `AdaBoostClassifier` | `leaf_update`, `multiclass_curvature`, `samme_gap`, `fit_apply`, `residual_shrinkage` | Match staged scores to prefix sums of weighted learners under each model's normalization. [Boosting](../tests/boosting.rs), [AdaBoost](../src/ensemble/adaboost.rs) |
 | ensemble | `AdaBoostRegressor` | `flat_traversal` | The first cumulative weight at least half the total yields the lower weighted median for positive mass. [Weighted median](../src/ensemble/adaboost.rs) |
 | feature_extraction | `CountVectorizer`, `TfidfTransformer`, `TfidfVectorizer` | — | Count a token once per document for document frequency, even with repeated tokens and empty rows. [Text](../tests/test_text.py) |
 | impute | `SimpleImputer`, `KNNImputer` | `mean_excess`, `shared_distance_order` | Donors must observe the target feature; separate no overlap, zero distance and the column fallback. [Missing data](../tests/imputation.rs) |
@@ -252,7 +260,7 @@ leaves stopping tolerances and finite-precision convergence to tests.
 | kernel_ridge | `KernelRidge` | `weighted_dual`, `dot_intersection` | Show that omitting zero-mass rows preserves the positive-mass system under an invertibility assumption. [Kernels](../tests/kernels.rs) |
 | linear_model | `ElasticNet`, `Lasso`, `MultiTaskElasticNet`, `MultiTaskLasso` | `coordinate_minimum`, `block_minimum` | Compose coordinate steps; prove the cached residual equals recomputation after a sweep. [Linear](../tests/linear.rs), [multi-task](../tests/multitask.rs) |
 | linear_model | `LinearRegression`, `Ridge`, `RidgeClassifier` | `lsqr_adjoint`, `ridge_tradeoff`, `first_best` | Extend the single-feature adjoint to the full weighted operator and intercept. [Least squares](../tests/least_squares.rs), [ridge](../tests/ridge.rs) |
-| linear_model | `LogisticRegression`, `Perceptron` | `logistic_tail_gradient`, `first_best` | Connect binary label encoding, signed margins and class order at exactly zero. [Classification](../tests/classify.rs) |
+| linear_model | `LogisticRegression`, `Perceptron` | `binary_residual`, `winning_residual`, `balanced_residuals`, `first_best` | Connect binary label encoding, signed margins and class order at exactly zero. [Classification](../tests/classify.rs) |
 | linear_model | `Lars` | `equiangular_join` | Check knot order and endpoint interpolation during joins. [Paths](../tests/lars.rs) |
 | linear_model | `LassoLars`, `LassoLarsIC`, `OrthogonalMatchingPursuit` | `qr_rotation`, `equiangular_join`, `pursuit_energy` | Preserve the active-column map through insertions and, for Lasso paths, deletions. [Active sets](../tests/lars.rs), [pursuit](../tests/pursuit.rs) |
 | linear_model | `HuberRegressor`, `QuantileRegressor`, `RANSACRegressor` | `huber_clipped`, `pinball_support`, `consensus_pruning` | Check equality at clipping, pinball and inlier boundaries; compare pruning with exhaustive scoring. [Huber](../tests/huber.rs), [quantiles](../tests/quantile.rs), [consensus](../tests/ransac.rs) |
@@ -279,7 +287,7 @@ does not control eigensolver accuracy or convergence.
 | covariance | `EllipticEnvelope`, `MinCovDet` | `local_positions`, `sample_mask` | Contaminated, degenerate and nearly singular samples; seeded support selection. [Robust covariance](../tests/test_covariance.py) |
 | cross_decomposition | `CCA`, `PLSCanonical`, `PLSRegression`, `PLSSVD` | `deflated_score`, `centered_blocks` | Dependent blocks, rank loss and sign-equivalent projections. [Cross decomposition](../tests/cross_decomposition.rs) |
 | decomposition | `FactorAnalysis`, `FastICA`, `KernelPCA`, `SparsePCA`, `MiniBatchSparsePCA` | `factor_energy`, `ica_remix`, `centered_projection`, `sparse_score_gap` | Compare reconstruction, sign/rotation equivalence, conditioning and inactive components. [Factors](../tests/factor_analysis.rs), [ICA](../tests/ica.rs), [kernels](../tests/kernels.rs), [sparse axes](../tests/sparse_pca.rs) |
-| discriminant_analysis | `LinearDiscriminantAnalysis`, `QuadraticDiscriminantAnalysis` | `shared_covariance`, `opposite_slopes` | Nearly singular class covariance and probability normalization. [Discriminants](../tests/discriminant.rs) |
+| discriminant_analysis | `LinearDiscriminantAnalysis`, `QuadraticDiscriminantAnalysis` | `shared_covariance`, `opposite_slopes`, `log_row` | Nearly singular class covariance and probability normalization. [Discriminants](../tests/discriminant.rs) |
 | dummy | `DummyClassifier`, `DummyRegressor` | `majority_errors`, `mean_excess`, `median_minimizes_pairs` | Strategy defaults, ties and quantile interpolation. [Reference](../tests/test_reference.py) |
 | ensemble | `IsolationForest` | — | Seeded subsampling, path lengths and contamination thresholds. [Anomalies](../tests/anomaly_forest.rs) |
 | feature_extraction | `PatchExtractor` | — | Patch order, legal image boundaries and output shape. [Features](../tests/features.rs) |

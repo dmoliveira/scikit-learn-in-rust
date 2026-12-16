@@ -100,6 +100,11 @@
           "scope": "Given a single response for the second fitted class, reversing the class order requires a probability complement or a negated margin to recover the larger label's response in exact arithmetic."
         },
         {
+          "path": "proofs/LogitTail.lean",
+          "name": "binary_residual",
+          "scope": "Before adding the Platt smoothing offset, the signed hard-label kernel gives the positive-class probability minus the encoded label for either sign of the scaled logit."
+        },
+        {
           "path": "proofs/Normalization.lean",
           "name": "scaled_margin",
           "scope": "At positive scale, dividing the query and center separately gives the same exact sigmoid logit as subtracting first. The overflow branch is tested in Rust."
@@ -1297,7 +1302,8 @@
       "status": "passed",
       "imported": true,
       "source": [
-        "src/decomposition/topics.rs"
+        "src/decomposition/topics.rs",
+        "src/decomposition/topics/inference.rs"
       ],
       "tests": [
         "tests/topics.rs",
@@ -1306,6 +1312,16 @@
         "benchmarks/tests/continuation_reference/unsupervised.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "tail_denominator",
+          "scope": "When the product-space assignments underflow, shifting the log weights gives a normalizer of at least one provided the supplied exponentials lie in [0,1] and one is unity."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "topic_assignment",
+          "scope": "On that fallback row, normalizing and multiplying by a nonnegative word count assigns exactly that count across the topics, with each assignment between zero and the count."
+        },
         {
           "path": "proofs/Normalization.lean",
           "name": "constant_row",
@@ -1605,6 +1621,16 @@
       ],
       "theorems": [
         {
+          "path": "proofs/LogitTail.lean",
+          "name": "tail_denominator",
+          "scope": "For multiclass discriminants with shifted exponentials in [0,1] and a unit maximum, one plus the sum excluding that position recovers the full normalizer."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "log_row",
+          "scope": "Subtracting the maximum affine score and the common log correction preserves every exact class gap and tie. Covariance estimation and rounding are separate."
+        },
+        {
           "path": "proofs/NaiveBayes.lean",
           "name": "shared_covariance",
           "scope": "In shared whitened coordinates, the difference of squared class distances is affine."
@@ -1627,6 +1653,16 @@
         "tests/discriminant.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "tail_denominator",
+          "scope": "For shifted multiclass likelihood terms in [0,1] with a unit maximum, excluding its position leaves exactly the tail for the log normalizer."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "log_row",
+          "scope": "For supplied finite quadratic scores, common centering and log correction preserve their exact ordering, gaps and ties."
+        },
         {
           "path": "proofs/NaiveBayes.lean",
           "name": "opposite_slopes",
@@ -1706,6 +1742,16 @@
         "benchmarks/tests/ensemble_meta_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "samme_gap",
+          "scope": "With at least two classes, multiplying vote fractions by k/(k-1)² gives the same differences from the winning score as dividing the centered SAMME decision scores by k-1."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "log_row",
+          "scope": "In the multi-column probability link the common log correction preserves differences and ties between scaled vote scores in exact arithmetic."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "first_best",
@@ -1932,9 +1978,40 @@
         "src/tree/boosting.rs"
       ],
       "tests": [
-        "tests/boosting.rs"
+        "tests/boosting.rs",
+        "tests/test_boosting.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "winning_residual",
+          "scope": "For a correctly predicted class at a unit shifted maximum, the negative gradient fitted by the tree is strictly positive exactly when some other shifted term is positive."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "residual_curvature",
+          "scope": "Using the absolute negative gradient for either label gives p(1-p) when p is in [0,1] and the subtraction is exact."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "binary_curvature",
+          "scope": "On the one-logit path the supplied exponential tail recovers the same exact diagonal curvature as the negative gradient, including either sign of the margin."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "multiclass_curvature",
+          "scope": "From the same pre-stage row of shifted exponentials with unit maximum, either branch of the leaf denominator calculation gives the corresponding probability times its complement."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "exceptional_columns",
+          "scope": "For a strict cutoff of at least one half on the magnitude of an exact residual, only the true column and the selected winner can need another pass over the logits."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "conflicting_pair",
+          "scope": "For equal-weight rows with opposite labels and common odds t against the class, the Newton ratio is (t-1/t)/2 before the small-denominator guard, multiclass factor and learning rate."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "first_best",
@@ -1992,9 +2069,70 @@
       "tests": [
         "tests/histogram_boosting.rs",
         "tests/test_histogram.py",
+        "tests/boosting.rs",
         "benchmarks/tests/histogram_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "binary_curvature",
+          "scope": "With a fixed binary margin and supplied exponential tail, both curvature branches agree for either true label, before applying the row weight."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "remaining_mass",
+          "scope": "Summing all nonnegative shifted terms except one class gives a nonnegative value at least as large as each retained term, even when the omitted column is a maximum."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "small_side",
+          "scope": "With positive total, dividing the smaller of own and remaining mass by their sum gives p or its complement. The result is at most one half and positive exactly when both masses are positive."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "multiclass_curvature",
+          "scope": "At fixed pre-stage scores with a unit shifted maximum, both the first tree and later class trees may use the residual magnitude or recompute the smaller side. Both give p(1-p) exactly."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "curvature_bounds",
+          "scope": "Each unweighted diagonal curvature is in [0,1/4], zero only at a probability endpoint and maximal only at one half. The minimum child Hessian test uses weighted sums."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "exceptional_columns",
+          "scope": "With exact residuals a cutoff at least one half can trigger recovery for at most the true class and a single winning class, regardless of the number of trees per stage."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "conflicting_pair",
+          "scope": "For a mixed pair with equal positive weights, common odds t against the class and zero penalty, the unshrunk step is (t-1/t)/2. This assumes the leaf is eligible."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "leaf_minimum",
+          "scope": "For positive regularized curvature, the unshrunk leaf value uniquely minimizes the local quadratic and attains minus the split score in doubled cost units."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "scale_bounds",
+          "scope": "For two positive child curvatures and nonnegative penalty, the factor multiplying the squared step difference lies between one half and all of the smaller regularized curvature."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "gap_gain",
+          "scope": "Given positive child Hessians and a nonnegative penalty, the step-gap expression with its penalty correction equals the two child scores minus the parent score in exact arithmetic."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "unpenalized_split",
+          "scope": "With positive child Hessians and no penalty the local gain is nonnegative and strictly positive exactly when the two Newton ratios differ."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "split_reduction",
+          "scope": "Scaling the parent and both proposed child steps by the same learning rate t multiplies their doubled quadratic improvement by t(2-t). This does not bound the next log loss."
+        },
         {
           "path": "proofs/Holdout.lean",
           "name": "observed_groups",
@@ -2551,6 +2689,56 @@
         "benchmarks/tests/histogram_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "leaf_minimum",
+          "scope": "When the regularized leaf weight is positive, the unshrunk correction is the unique minimizer of the weighted squared-error change plus penalty."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "shrunk_leaf",
+          "scope": "For a positive denominator and learning rate t, the doubled regularized cost at the applied step is minus the leaf score times t(2-t)."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "scale_bounds",
+          "scope": "For positive child weights the squared gap is scaled by between half and all of the smaller regularized weight, even for arbitrarily unequal siblings."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "gap_gain",
+          "scope": "For positive child weights the factored gain equals the exact reduction in optimal doubled cost. With nonnegative L2 the parent denominator includes just one penalty."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "symmetric_gain",
+          "scope": "Exchanging left and right statistics preserves exact regularized gain. This does not exchange the tie rules for features or missing values."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "split_reduction",
+          "scope": "If both proposed children and their parent use learning rate t, the realized reduction in doubled regularized squared error is t(2-t) times the unshrunk gain."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "unpenalized_split",
+          "scope": "With positive child weights and no penalty the gain is strictly positive exactly when the two weighted residual means differ."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "initial_shift",
+          "scope": "For a fixed cut with positive child weights, adding the same offset to every squared-error prediction preserves unpenalized split gain."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "cleared_gain",
+          "scope": "With positive weights on both sides and nonnegative penalty, multiplying by the three denominators preserves the sign and gives a polynomial in the supplied sums."
+        },
+        {
+          "path": "proofs/NewtonGain.lean",
+          "name": "penalty_reversal",
+          "scope": "For targets [3/4,1,2], weights [1,m,m] with m positive and penalty 1/8, splitting the first pair has positive gain at the weighted mean and negative gain at 3/2. Reaching this node is assumed."
+        },
         {
           "path": "proofs/Holdout.lean",
           "name": "plain_holdout",
@@ -5142,6 +5330,16 @@
       "theorems": [
         {
           "path": "proofs/Normalization.lean",
+          "name": "logistic_tail",
+          "scope": "For a supplied exponential tail in [0,1], the two factors used in the binary Laplace iteration are complementary. This concerns the latent training scores before predictive integration."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "curvature_bounds",
+          "scope": "The product of the complementary latent probabilities under the square root in the Laplace system is between zero and one quarter, with equality at the upper bound only for a tie."
+        },
+        {
+          "path": "proofs/Normalization.lean",
           "name": "binary_row",
           "scope": "For a binary integrated probability in [0,1], complementing it gives unit mass. The classifier's label decision uses the latent sign separately."
         },
@@ -6026,6 +6224,61 @@
       ],
       "theorems": [
         {
+          "path": "proofs/LogitTail.lean",
+          "name": "split_mass",
+          "scope": "Omitting exactly one in-range column and adding back its term preserves the total, even with duplicate values."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "tail_denominator",
+          "scope": "Given shifted multinomial exponentials in [0,1] with a unit maximum, the denominator is one plus the remaining mass and is at least one."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "tail_row",
+          "scope": "Dividing by one plus the tail gives a distribution with the same first maximum as the supplied shifted terms in exact arithmetic."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "log_row",
+          "scope": "Centering by the winning score and subtracting a common log correction preserves all pairwise score gaps and ties exactly. Exponential and logarithm accuracy are separate."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "loss_offset",
+          "scope": "Given a winning score and nonnegative log correction, multinomial loss equals minus the true log probability and is zero only for a tied or winning target with zero correction."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "binary_residual",
+          "scope": "In either sign branch, the binary kernel with supplied nonnegative exponential tail computes the positive-class probability minus the encoded label."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "residual_formula",
+          "scope": "For shifted terms in [0,1] with a unit winner, the direct negative-tail branch and all other columns equal probability minus target indicator in exact arithmetic."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "balanced_residuals",
+          "scope": "The multinomial residuals of a single valid training label sum to zero over the fitted vocabulary before applying sample weights or regularization."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "weighted_delta",
+          "scope": "Applying a common sample weight across the class columns preserves the zero total of the exact data gradient, excluding the penalty."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "tied_maxima",
+          "scope": "Choosing any one of multiple unit maxima to omit gives the same exact tail, probabilities and residuals for a fixed label, even if the label is one of the maxima."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "winning_residual",
+          "scope": "When the target wins, its exact residual is strictly negative if and only if another shifted exponential is positive. This permits zero terms from prior underflow."
+        },
+        {
           "path": "proofs/Normalization.lean",
           "name": "logistic_tail",
           "scope": "For a supplied exponential tail in [0,1] the binary probability kernel gives complementary columns. The smaller component is tail times head and the two tie exactly at unit tail in exact arithmetic."
@@ -6238,7 +6491,8 @@
       "imported": true,
       "source": [
         "src/linear_model/logistic/cv.rs",
-        "python/sklearn_rust/linear_model.py"
+        "python/sklearn_rust/linear_model.py",
+        "src/linear_model/logistic.rs"
       ],
       "tests": [
         "tests/logistic_cv.rs",
@@ -6246,6 +6500,21 @@
         "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "loss_offset",
+          "scope": "For multinomial negative log loss scoring, negating the winning gap plus a common nonnegative log correction gives the held-out label's log probability. Fold aggregation is separate."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "tied_maxima",
+          "scope": "At a tied unit maximum, choosing any one such column for the omitted term preserves the exact tail used for validation and the training residuals at fixed scores."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "balanced_residuals",
+          "scope": "On each path fit, multinomial residuals from a valid training label and shifted terms with unit maximum sum to zero across classes, independently of the fold."
+        },
         {
           "path": "proofs/SplitSnapshots.lean",
           "name": "native_fold",
@@ -7207,6 +7476,11 @@
         "cli/src/forecast/changes.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "binary_residual",
+          "scope": "For the binary log loss in each one-vs-rest fit, negating the signed residual yields label indicator minus probability at the supplied margin tail."
+        },
         {
           "path": "proofs/Normalization.lean",
           "name": "logistic_tail",
@@ -12147,6 +12421,21 @@
         "benchmarks/tests/rbm_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "tail_row",
+          "scope": "The multiclass output layer's full sum and the one-plus-tail denominator give the same exact distribution and first maximum for supplied shifted exponentials in [0,1] with a unit maximum."
+        },
+        {
+          "path": "proofs/Normalization.lean",
+          "name": "scaled_mass",
+          "scope": "A single sample weight applied to each output coordinate scales the sum of that row's deltas by the same weight, even for signed weights."
+        },
+        {
+          "path": "proofs/LogitTail.lean",
+          "name": "weighted_delta",
+          "scope": "With an in-range target and a unit shifted maximum, the exact weighted multiclass output deltas sum to zero. The clipped loss and gradients propagated through hidden layers are separate."
+        },
         {
           "path": "proofs/Holdout.lean",
           "name": "observed_groups",
