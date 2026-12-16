@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
 from sklearn import cluster, feature_selection, impute, linear_model, naive_bayes, neighbors, preprocessing
 from sklearn.metrics import adjusted_rand_score
 from sklearn import dummy, metrics
@@ -230,6 +231,66 @@ def test_row_transforms(norm):
                        preprocessing.Binarizer(threshold=1).transform(x))
     with pytest.raises(ValueError):
         rust.Normalizer(norm).fit(x).transform([[1]])
+
+
+@pytest.mark.parametrize("storage", [sparse.csr_matrix, sparse.csc_matrix, sparse.csr_array,
+                                     sparse.csc_array, sparse.coo_array])
+@pytest.mark.parametrize("name, options", [
+    ("Normalizer", {"norm": "l1"}), ("Normalizer", {"norm": "l2"}),
+    ("Normalizer", {"norm": "max"}), ("Binarizer", {"threshold": 1.}),
+])
+def test_sparse_row_transforms(name, options, storage):
+    x = storage([[0, 0, 0], [-3, 0, 4], [1, 2, -1]], dtype=np.float32)
+    before = x.toarray()
+    expected = getattr(preprocessing, name)(**options).fit_transform(x)
+    model = getattr(rust, name)(**options)
+    direct = model.transform(x)
+    assert not hasattr(model, "n_features_in_")
+    for out in (direct, model.fit_transform(x)):
+        assert type(out) is type(expected)
+        assert out.nnz == expected.nnz and out.dtype == expected.dtype
+        assert_allclose(out.toarray(), expected.toarray(), rtol=2e-7)
+    assert_array_equal(x.toarray(), before)
+    assert model.n_features_in_ == 3
+    with pytest.raises(ValueError):
+        model.transform(sparse.csr_matrix((2, 4)))
+    with pytest.raises(ValueError):
+        model.fit(sparse.csr_matrix([[np.nan]]))
+    assert model.n_features_in_ == 3
+
+
+def test_sparse_rows_combine_duplicate_columns_on_a_copy():
+    # The two entries in column 2 cancel. Column 0 equals the threshold.
+    x = sparse.csr_matrix(([4., 3., -4., 0.], [2, 0, 2, 1], [0, 4, 4]), shape=(2, 3))
+    assert_array_equal(rust.Normalizer().transform(x).toarray(), [[1., 0., 0.], [0., 0., 0.]])
+    assert rust.Binarizer(threshold=3).transform(x).nnz == 0
+    assert_array_equal(x.indices, [2, 0, 2, 1])
+    assert_array_equal(x.data, [4., 3., -4., 0.])
+
+
+def test_implicit_zeros_stay_sparse_and_cannot_pass_a_negative_threshold():
+    x = sparse.csr_array((2, 10_000_000), dtype=np.int32)
+    for model in (rust.Normalizer(), rust.Binarizer()):
+        out = model.fit_transform(x)
+        assert out.shape == x.shape and out.nnz == 0
+    model = rust.Binarizer(threshold=-.5).fit(x)
+    with pytest.raises(ValueError, match="threshold"):
+        model.transform(x)
+    assert_array_equal(rust.Binarizer(threshold=-.5).transform([[-1., 0.]]), [[0., 1.]])
+
+
+def test_sparse_threshold_does_not_round_adjacent_integer_counts():
+    x = sparse.csc_array([[2**53, 2**53 + 1]], dtype=np.int64)
+    actual = rust.Binarizer(threshold=2**53).transform(x)
+    assert_array_equal(actual.toarray(), np.array([[0, 1]], dtype=x.dtype), strict=True)
+
+
+def test_sparse_threshold_respects_float32_comparison_precision():
+    x = sparse.csr_matrix([[1.]], dtype=np.float32)
+    for threshold in (1. - 1e-9, np.float64(1. - 1e-9)):
+        expected = preprocessing.Binarizer(threshold=threshold).transform(x)
+        actual = rust.Binarizer(threshold=threshold).transform(x)
+        assert_array_equal(actual.toarray(), expected.toarray(), strict=True)
 
 
 @pytest.mark.parametrize("strategy", ["mean", "median"])

@@ -36,6 +36,40 @@ fn normalize_extremes_without_overflow() -> Result<()> {
 }
 
 #[test]
+fn sparse_row_transforms_skip_implicit_zeros() -> Result<()> {
+    let x = CsrMatrix::new(
+        (4, 100_000_000),
+        vec![0, 2, 2, 4, 5],
+        vec![1, 99_999_999, 2, 3, 0],
+        vec![3e300, -4e300, 3e-300, 4e-300, 0.],
+    )?;
+    for (norm, first, second) in [
+        (Norm::L1, 3. / 7., 4. / 7.),
+        (Norm::L2, 0.6, 0.8),
+        (Norm::Max, 0.75, 1.),
+    ] {
+        let out = Normalizer(norm).transform_sparse(&x);
+        assert_eq!(out.shape(), x.shape());
+        let (offsets, indices, values) = out.into_parts();
+        assert_eq!(offsets, [0, 2, 2, 4, 5]);
+        assert_eq!(indices, [1, 99_999_999, 2, 3, 0]);
+        for (actual, expected) in values.iter().zip([first, -second, first, second, 0.]) {
+            assert!((actual - expected).abs() < 1e-15);
+        }
+    }
+    let mask = Binarizer(3e-300).transform_sparse(&x)?;
+    assert_eq!(mask.shape(), x.shape());
+    assert_eq!(
+        mask.into_parts(),
+        (vec![0, 1, 1, 2, 2], vec![1, 3], vec![1., 1.])
+    );
+    for threshold in [-1., f64::NAN, f64::INFINITY] {
+        assert!(Binarizer(threshold).transform_sparse(&x).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn extrema_merge_and_round_trip_outside_training_range() -> Result<()> {
     let x = array![[-1., 0.], [1., 0.]];
     let mut range = MinMaxScaler::fit(&x)?;

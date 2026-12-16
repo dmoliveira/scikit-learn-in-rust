@@ -85,6 +85,28 @@ def _dtype(x, dtype=None):
     return dtype
 
 
+def _sparse_row_transform(x, mode, threshold):
+    from scipy.sparse import csr_array, sparray  # type: ignore[import-untyped]
+
+    binary = mode == "binary"
+    if binary and x.dtype.kind in "iu" and x.dtype.itemsize == 8:
+        if isinstance(threshold, (int, np.integer)) and threshold >= 2**53:
+            # Adjacent integer counts can tie after conversion to native f64.
+            return (x.copy() > threshold).astype(x.dtype)
+    if binary and x.dtype == np.float32 and 0 < threshold < float(np.finfo(np.float32).max):
+        # NumPy compares a Python scalar in float32, but promotes for np.float64.
+        threshold = np.result_type(x.dtype, threshold).type(threshold)
+
+    # Thresholding is elementwise: use a CSC matrix's transpose as CSR.
+    transpose = binary and x.format == "csc"
+    rows = _features(x.T if transpose else x)
+    out = _unpack(_native.sparse_row_transform(rows, mode, threshold))
+    if isinstance(x, sparray):
+        out = csr_array(out)
+    out = out.astype(x.dtype if binary else _dtype(x), copy=False)
+    return out.T if transpose else out
+
+
 class _Expansion(_Transformer):
     def fit_transform(self, X, y=None, sample_weight=None):
         return self.fit(X, y, sample_weight).transform(X)

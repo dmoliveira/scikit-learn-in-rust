@@ -169,13 +169,13 @@ def test_import_does_not_load_sklearn():
 # Tracked in #162.
 PORT_GAPS = {
     "sparse": frozenset("""
-        AdaBoostClassifier AdaBoostRegressor BaggingClassifier BaggingRegressor Binarizer
+        AdaBoostClassifier AdaBoostRegressor BaggingClassifier BaggingRegressor
         CalibratedClassifierCV ClassifierChain ColumnTransformer DBSCAN DecisionTreeClassifier
         DecisionTreeRegressor DummyClassifier DummyRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
         KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer LinearSVC
         LinearSVR LocalOutlierFactor MissingIndicator
-        MultiOutputClassifier MultiOutputRegressor NearestCentroid NearestNeighbors Normalizer NuSVC NuSVR
+        MultiOutputClassifier MultiOutputRegressor NearestCentroid NearestNeighbors NuSVC NuSVR
         OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier
         RadiusNeighborsRegressor RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor
         RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel

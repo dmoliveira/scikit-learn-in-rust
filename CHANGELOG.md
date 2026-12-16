@@ -13,6 +13,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   such as `Normalizer` and `FeatureHasher` before their first fit.
 - Python estimator tags now identify [seven models that need nonnegative features](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/coverage.md#which-models-need-nonnegative-features).
   Zero values are allowed.
+- Python `Normalizer` and `Binarizer` now [accept sparse input](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
+  and return sparse results. Use a nonnegative threshold to keep implicit zeros at zero.
 
 ## 0.5.0 — 2026-12-16
 

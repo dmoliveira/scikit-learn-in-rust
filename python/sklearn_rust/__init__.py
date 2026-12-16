@@ -74,7 +74,7 @@ from .pipeline import FeatureUnion, Pipeline
 from .preprocessing import (
     FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
     OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
-    SplineTransformer, TargetEncoder, _OneToOne,
+    SplineTransformer, TargetEncoder, _OneToOne, _sparse_row_transform,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
@@ -145,18 +145,30 @@ __all__ = [
 
 class _Stateless(_OneToOne):
     _requires_fit = False
+    _sparse_input = True
+
+    @staticmethod
+    def _input(X):
+        if not hasattr(X, "tocsr"):
+            return _array(X)
+        if X.dtype.kind == "c":
+            raise ValueError("Expected real-valued features")
+        return X if X.format in ("csr", "csc") else X.tocsr()
 
     def fit(self, X, y=None):
-        x = _array(X)
-        if x.ndim != 2 or not x.size or not np.isfinite(x).all():
+        self._settings()
+        x = self._input(X)
+        values = x.data if hasattr(x, "tocsr") else x
+        if x.ndim != 2 or 0 in x.shape or not np.isfinite(values).all():
             raise ValueError("Expected a nonempty finite feature matrix")
         return self._store(True, x)
 
     def transform(self, X):
-        x = _array(X)
-        if x.ndim != 2 or x.shape[1] != getattr(self, "n_features_in_", x.shape[1]):
+        x = self._input(X)
+        if x.ndim != 2 or 0 in x.shape or x.shape[1] != getattr(self, "n_features_in_", x.shape[1]):
             raise ValueError("Expected a matrix with matching feature count")
-        return _native.row_transform(x, *self._settings())
+        transform = _sparse_row_transform if hasattr(x, "tocsr") else _native.row_transform
+        return transform(x, *self._settings())
 
 
 class Binarizer(_Stateless):

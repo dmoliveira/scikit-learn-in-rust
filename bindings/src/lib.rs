@@ -409,6 +409,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(selection::regression_scores, m)?)?;
     m.add_function(wrap_pyfunction!(selection::select_columns, m)?)?;
     m.add_function(wrap_pyfunction!(transforms::row_transform, m)?)?;
+    m.add_function(wrap_pyfunction!(transforms::sparse_row_transform, m)?)?;
     m.add_class::<NormalEquations>()?;
     m.add_class::<ridge::Margins>()?;
     m.add_function(wrap_pyfunction!(ridge::ridge, m)?)?;
