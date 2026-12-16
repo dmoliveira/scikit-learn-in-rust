@@ -26,7 +26,10 @@ pub use ferrolearn_preprocess::{
     self as backend, ColumnSelector, ColumnTransformer as BackendColumnTransformer, Remainder,
 };
 
+mod lineage;
+pub mod sampling;
 mod target;
+pub use lineage::{BranchInverse, ColumnLineage, InputColumn, LostColumn, PartialReconstruction};
 pub use target::{FittedTargetRegressor, InverseTransform, StandardTargetScaler, TargetScale};
 
 /// A regressor trained on transformed targets and predicting in original units.

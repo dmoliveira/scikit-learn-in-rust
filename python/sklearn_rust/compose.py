@@ -5,9 +5,10 @@ import numpy as np
 from ._base import (_Estimator, _feature_block, _fit_transform, _fresh_estimator, _not_fitted,
                     _Regressor, _responses, _stack_blocks, _tags_of, _Transformer)
 from .preprocessing import FunctionTransformer
+from ._column_inverse import _ColumnInverse
 
 
-class ColumnTransformer(_Transformer):
+class ColumnTransformer(_ColumnInverse, _Transformer):
     """Fit each column branch independently, even when templates are shared.
 
     Inspect ``transformers_`` for the fitted branches. Supervised encoders may
@@ -86,6 +87,7 @@ class ColumnTransformer(_Transformer):
             total = sum(b.shape[0] * b.shape[1] for b in blocks)
             sparse = total > 0 and stored / total < self.sparse_threshold
         result = _stack_blocks(blocks, len(arr), sparse=sparse)
+        self.lineage_ = self._column_lineage(fitted, blocks, arr.shape[1])
         self.sparse_output_ = sparse
         self.transformers_ = fitted
         self._remainder_cols = rem

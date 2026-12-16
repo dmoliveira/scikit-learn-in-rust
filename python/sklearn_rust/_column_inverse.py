@@ -1,0 +1,117 @@
+"""Invert only fitted branches with known loss semantics."""
+from typing import NamedTuple
+
+import numpy as np
+
+from ._base import _not_fitted
+from .preprocessing import OneHotEncoder
+
+
+class ColumnLineage(NamedTuple):
+    name: str
+    inputs: tuple[int, ...]
+    output: slice
+    capability: str
+
+
+class PartialColumns(NamedTuple):
+    values: np.ndarray
+    missing: np.ndarray
+    reasons: dict[int, str]
+
+
+def _capability(branch):
+    # Imported lazily because the public scalers live in the package initializer.
+    from . import MaxAbsScaler, MinMaxScaler, RobustScaler, StandardScaler
+    if isinstance(branch, str):
+        return branch
+    if type(branch) in (StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler):
+        return "scale"
+    if type(branch) is OneHotEncoder:
+        return "onehot"
+    return "unsupported"
+
+
+def _ambiguous_zeros(encoder, block):
+    """An ignored unknown is indistinguishable from a dropped reference."""
+    start = 0
+    for categories in encoder.categories_:
+        dropped = encoder.drop == "first" or (encoder.drop == "if_binary" and len(categories) == 2)
+        end = start + len(categories) - int(dropped)
+        yield np.all(block[:, start:end] == 0, axis=1)
+        start = end
+
+
+class _ColumnInverse:
+    def _column_lineage(self, fitted, blocks, width):
+        # Use actual training output widths. Recalling transform on this data
+        # would be incorrect for cross-fitted target encoders.
+        branches = list(fitted)
+        used = {i for _, _, cols in branches for i in cols}
+        rest = [i for i in range(width) if i not in used]
+        if rest:
+            action = "passthrough" if self.remainder == "passthrough" else "drop"
+            branches.append(("remainder", action, rest))
+        start = 0
+        widths = iter(block.shape[1] for block in blocks)
+        layout = []
+        for name, step, cols in branches:
+            kind = _capability(step)
+            end = start if kind == "drop" or not cols else start + next(widths)
+            layout.append(ColumnLineage(name, tuple(cols), slice(start, end), kind))
+            start = end
+        return tuple(layout)
+
+    def inverse_transform(self, X, *, partial=False):
+        """Restore original input order, raising on information loss by default.
+
+        ``partial=True`` returns ``PartialColumns(values, missing, reasons)``.
+        The boolean mask distinguishes an unavailable cell from a real None.
+        Inverse scaling uses floating point. Sparse inputs are materialized.
+        """
+        if not hasattr(self, "lineage_"):
+            raise _not_fitted()
+        values = X.toarray() if hasattr(X, "toarray") else np.asarray(X)
+        width = self.lineage_[-1].output.stop if self.lineage_ else 0
+        if values.ndim != 2 or not len(values) or values.shape[1] != width:
+            raise ValueError("Expected a nonempty matrix with the fitted output width")
+        shape = (len(values), self.n_features_in_)
+        decoded = np.full(shape, None, dtype=object)
+        missing = np.ones(shape, dtype=bool)
+        counts = np.zeros(shape[1], dtype=int)
+        for branch in self.lineage_:
+            if branch.capability != "drop":
+                for col in branch.inputs:
+                    counts[col] += 1
+        reasons = {j: "dropped input" if count == 0 else "repeated selection"
+                   for j, count in enumerate(counts) if count != 1}
+        for i, branch in enumerate(self.lineage_):
+            kind = branch.capability
+            if kind == "drop" or not branch.inputs:
+                continue
+            if kind == "unsupported":
+                for col in branch.inputs:
+                    reasons.setdefault(col, f"{branch.name!r} has no verified inverse")
+                continue
+            block = values[:, branch.output]
+            ambiguous = None
+            if kind != "passthrough":
+                step = self.transformers_[i][1]
+                if kind == "onehot" and step.handle_unknown == "ignore":
+                    ambiguous = list(_ambiguous_zeros(step, block))
+                block = step.inverse_transform(block)
+            for j, col in enumerate(branch.inputs):
+                if counts[col] != 1:
+                    continue
+                decoded[:, col] = block[:, j]
+                missing[:, col] = False
+                if ambiguous is not None and ambiguous[j].any():
+                    reasons[col] = "unknown or ambiguous all-zero category"
+                    decoded[ambiguous[j], col] = None
+                    missing[ambiguous[j], col] = True
+        if partial:
+            return PartialColumns(decoded, missing, reasons)
+        if reasons:
+            detail = "; ".join(f"column {k}: {v}" for k, v in sorted(reasons.items()))
+            raise ValueError(f"Cannot reconstruct inputs: {detail}")
+        return decoded
