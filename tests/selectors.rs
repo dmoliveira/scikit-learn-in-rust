@@ -97,6 +97,41 @@ fn cv_is_deterministic_and_fits_only_training_rows() -> Result<()> {
 }
 
 #[test]
+fn automatic_sequential_selection_takes_two_steps_for_five_columns() -> Result<()> {
+    let x = Matrix::zeros((6, 5));
+    let y = Vector::zeros(6);
+    let fit = |x: &Matrix, _: &Vector| Ok(x.ncols());
+    let score = |width: &usize, _: &Matrix, _: &Vector| Ok(*width as f64);
+    let mut selector = SequentialFeatureSelector::default();
+    let forward = selector.fit(&x, &y, fit, score)?;
+    assert_eq!(forward.indices, [0, 1]);
+    assert_eq!(forward.cv_scores, [1., 2.]);
+    selector.backward = true;
+    let backward = selector.fit(&x, &y, fit, score)?;
+    assert_eq!(backward.indices, [2, 3, 4]);
+    assert_eq!(backward.cv_scores, [4., 3.]);
+    Ok(())
+}
+
+#[test]
+fn invalid_sequential_widths_never_reach_a_candidate() {
+    let y = Vector::zeros(6);
+    for (width, n_features) in [(1, None), (3, Some(0)), (3, Some(3)), (3, Some(4))] {
+        let selector = SequentialFeatureSelector {
+            n_features,
+            ..Default::default()
+        };
+        let result = selector.fit(
+            &Matrix::zeros((6, width)),
+            &y,
+            |_, _| -> Result<()> { panic!("unexpected candidate") },
+            |_, _, _| Ok(0.),
+        );
+        assert!(result.is_err(), "width={width}, n_features={n_features:?}");
+    }
+}
+
+#[test]
 fn stratified_selection_preserves_labels_and_row_order_for_every_candidate() -> Result<()> {
     // The first two IDs would coincide if routed through f64. The singleton
     // class lands in the last fold, balancing the two extra rows of class A.

@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Fixed
+
+- Automatic backward `SequentialFeatureSelector` now keeps three of
+  [five input columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/selectors.rs)
+  instead of two. Python also accepts a fraction of columns to keep.
+
 ## 0.5.0 — 2026-12-16
 
 If you save a pipeline, you can now recover the same vocabulary, tree

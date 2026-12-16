@@ -38,12 +38,15 @@ pub struct SelectFromModel {
     pub threshold: f64,
 }
 
-/// Greedy forward or backward cross-validated selection. Defaults to forward,
-/// half the features and five unshuffled folds. Use
+/// Greedy forward or backward cross-validated selection. Defaults to forward
+/// selection and five unshuffled folds. Use
 /// [`SequentialFeatureSelector::fit_classification`] to stratify by label.
 /// Scores must be maximized; stopping by tolerance is not supported.
 #[derive(Clone, Copy, Debug)]
 pub struct SequentialFeatureSelector {
+    /// Number of columns to keep, strictly between zero and the input width.
+    /// `None` takes `width / 2` steps: five columns become two going forward
+    /// or three going backward.
     pub n_features: Option<usize>,
     pub backward: bool,
     pub folds: usize,

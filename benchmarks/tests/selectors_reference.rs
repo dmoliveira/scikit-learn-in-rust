@@ -188,10 +188,12 @@ fn sequential_ordered_classes() -> Result<()> {
             .import("sklearn.feature_selection")?
             .getattr("SequentialFeatureSelector")?;
         for (direction, backward) in [("forward", false), ("backward", true)] {
-            for n in [1, 2] {
+            for n in [None, Some(1), Some(2)] {
                 let kwargs = PyDict::new(py);
                 kwargs.set_item("direction", direction)?;
-                kwargs.set_item("n_features_to_select", n)?;
+                if let Some(count) = n {
+                    kwargs.set_item("n_features_to_select", count)?;
+                }
                 let estimator = py
                     .import("sklearn.linear_model")?
                     .getattr("LogisticRegression")?
@@ -202,7 +204,7 @@ fn sequential_ordered_classes() -> Result<()> {
                     .call_method1("get_support", (true,))?
                     .extract()?;
                 let native = SequentialFeatureSelector {
-                    n_features: Some(n),
+                    n_features: n,
                     backward,
                     folds: 5,
                 }
@@ -213,7 +215,7 @@ fn sequential_ordered_classes() -> Result<()> {
                     |m, x, y| accuracy_score(y, &m.predict(x)?),
                 )
                 .map_err(anyhow::Error::msg)?;
-                assert_eq!(native.indices, expected, "{direction}, {n} features");
+                assert_eq!(native.indices, expected, "{direction}, n_features={n:?}");
             }
         }
         Ok(())

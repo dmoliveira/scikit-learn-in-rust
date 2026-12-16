@@ -349,7 +349,7 @@ class SelectFromModel(_MaskSelector):
 
 
 class SequentialFeatureSelector(_MaskSelector):
-    """Transformer that performs Sequential Feature Selection."""
+    """Add or remove one feature per step. 'auto' takes half the input width in steps."""
     _params = ("estimator", "n_features_to_select", "direction", "cv")
 
     def __init__(self, estimator, *, n_features_to_select="auto", direction="forward", cv=5):
@@ -358,21 +358,42 @@ class SequentialFeatureSelector(_MaskSelector):
         self.direction = direction
         self.cv = cv
 
+    def _steps(self, width):
+        if self.direction not in ("forward", "backward"):
+            raise ValueError("Expected direction='forward' or 'backward'")
+        count = self.n_features_to_select
+        if isinstance(count, str) and count == "auto":
+            return width // 2
+        if isinstance(count, float):
+            if not 0 < count <= 1:
+                raise ValueError("Fractional n_features_to_select must be in (0, 1]")
+            count = int(count * width)
+        else:
+            count = _integer(count, "n_features_to_select", 1)
+            if count >= width:
+                raise ValueError("n_features_to_select must be less than the input width")
+        return width - count if self.direction == "backward" else count
+
     def fit(self, X, y=None, *, groups=None):
         from .model_selection import _cv_splits
         x = _array(X)
+        if x.ndim != 2 or x.shape[1] < 2:
+            raise ValueError("Sequential selection requires at least two features")
         y_arr = None if y is None else np.asarray(y)
+        if y_arr is not None and (y_arr.ndim == 0 or len(y_arr) != len(x)):
+            raise ValueError("Expected one target per row")
         n_features = x.shape[1]
-        target = n_features // 2 if self.n_features_to_select == "auto" else _integer(self.n_features_to_select, "n_features_to_select", 1)
+        steps = self._steps(n_features)
         splits = _cv_splits(self.cv, x, y_arr, classifier=_estimator_type_of(self.estimator) == "classifier",
                             groups=groups)
-        selected = np.zeros(n_features, dtype=bool) if self.direction == "forward" else np.ones(n_features, dtype=bool)
-        while selected.sum() != target:
-            candidates = np.flatnonzero(~selected if self.direction == "forward" else selected)
+        forward = self.direction == "forward"
+        selected = np.full(n_features, not forward, dtype=bool)
+        for _ in range(steps):
+            candidates = np.flatnonzero(~selected if forward else selected)
             best_score, best_idx = -np.inf, candidates[0]
             for c in candidates:
                 trial = selected.copy()
-                trial[c] = self.direction == "forward"
+                trial[c] = forward
                 cols = np.flatnonzero(trial)
                 scores = []
                 for train, test in splits:
@@ -381,7 +402,7 @@ class SequentialFeatureSelector(_MaskSelector):
                 m = float(np.mean(scores))
                 if m > best_score:
                     best_score, best_idx = m, c
-            selected[best_idx] = self.direction == "forward"
+            selected[best_idx] = forward
         self.support_ = selected
         self.n_features_to_select_ = int(selected.sum())
         return self._store(selected, x)

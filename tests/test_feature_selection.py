@@ -349,3 +349,42 @@ def test_rfecv_rejects_invalid_step(step):
     for cls in [ref.RFECV, rust.RFECV]:
         with pytest.raises(ValueError):
             cls(Ridge(), step=step).fit(np.ones((12, 3)), np.arange(12))
+
+
+@pytest.mark.parametrize("direction,count,kept", [
+    ("forward", "auto", [1, 3]), ("backward", "auto", [1, 2, 3]),
+    ("forward", .6, [1, 2, 3]), ("backward", .5, [1, 3]),
+    ("forward", .1, []), ("backward", 1., [0, 1, 2, 3, 4]),
+])
+def test_sequential_width_counts_steps_for_auto_and_columns_for_fractions(direction, count, kept):
+    # Every fold contains every sign pattern, so the five slopes have distinct importance.
+    x = np.tile(np.indices((2,) * 5).reshape(5, -1).T * 2. - 1., (3, 1))
+    y = x @ [1., 4., 2., 9., .5]
+    opts = dict(direction=direction, n_features_to_select=count, cv=3)
+    expected = ref.SequentialFeatureSelector(Ridge(), **opts).fit(x, y)
+    actual = rust.SequentialFeatureSelector(RustRidge(), **opts).fit(x, y)
+    assert_array_equal(expected.get_support(True), kept)
+    assert_array_equal(actual.support_, expected.support_)
+    assert actual.n_features_to_select_ == len(kept)
+    assert_array_equal(actual.transform(x[:2]), x[:2, kept])
+
+
+def test_sequential_rejects_impossible_paths_before_splitting_and_keeps_previous_fit():
+    x = np.arange(36.).reshape(12, 3)
+    y = np.arange(len(x))
+    model = rust.SequentialFeatureSelector(RustRidge(), cv=3).fit(x, y)
+    before = model.get_support()
+
+    class NoSplits:
+        def split(self, *args, **kwargs):
+            pytest.fail("invalid selector reached cross-validation")
+
+    for width, direction, count in [(1, "forward", "auto"), (3, "sideways", 1),
+                                    (3, "forward", 3), (3, "backward", 4),
+                                    (3, "forward", 0), (3, "backward", 1.1)]:
+        opts = dict(direction=direction, n_features_to_select=count)
+        with pytest.raises(ValueError):
+            ref.SequentialFeatureSelector(Ridge(), **opts).fit(x[:, :width], y)
+        with pytest.raises(ValueError):
+            model.set_params(cv=NoSplits(), **opts).fit(x[:, :width], y)
+        assert_array_equal(model.get_support(), before)

@@ -320,11 +320,18 @@ impl SequentialFeatureSelector {
         score: impl Fn(&M, &Matrix, &Array1<T>) -> Result<f64>,
     ) -> Result<FeatureSelection> {
         let p = x.ncols();
-        let n = target(self.n_features, p)?;
+        if p < 2 {
+            return Err("sequential selection requires at least two features");
+        }
+        let steps = match self.n_features {
+            None => p / 2,
+            Some(n) if n == 0 || n >= p => return Err("invalid feature count"),
+            Some(n) if self.backward => p - n,
+            Some(n) => n,
+        };
         let mut mask = vec![self.backward; p];
-        let mut count = if self.backward { p } else { 0 };
-        let mut cv_scores = Vec::new();
-        while count != n {
+        let mut cv_scores = Vec::with_capacity(steps);
+        for _ in 0..steps {
             let mut best = None;
             for candidate in 0..p {
                 if mask[candidate] != self.backward {
@@ -340,11 +347,6 @@ impl SequentialFeatureSelector {
             }
             let (chosen, value) = best.ok_or("no candidate features")?;
             mask[chosen] = !self.backward;
-            if self.backward {
-                count -= 1;
-            } else {
-                count += 1;
-            }
             cv_scores.push(value);
         }
         let indices = (0..p).filter(|&j| mask[j]).collect();
