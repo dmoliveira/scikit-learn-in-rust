@@ -409,6 +409,59 @@ fn narrow_top_k_keeps_late_ties_and_replaces_a_full_shortlist() -> Result<()> {
 }
 
 #[test]
+fn tie_quotas_cross_every_position_of_the_last_mask_word() -> Result<()> {
+    // The fractional extra 1/16 keeps the floored quota at k and puts
+    // both interpolation endpoints in the signed-zero plateau.
+    for width in 64..96 {
+        for offset in 0..8 {
+            let scores = Vector::from_shape_fn(width, |i| match (i + offset) % 8 {
+                7 => 1.,
+                6 => -1.,
+                5 => f64::NAN,
+                1 | 3 => -0.,
+                _ => 0.,
+            });
+            let above = scores.iter().filter(|&&v| v > 0.).count();
+            let equal = scores.iter().filter(|&&v| v == 0.).count();
+            let fit = |rule: GenericUnivariateSelect| {
+                rule.select(scores.clone(), Vector::ones(width))
+                    .map(|s| s.indices)
+            };
+            // Compare with a stable full ranking in each tie direction.
+            let mut early: Vec<_> = (0..width).collect();
+            let mut late: Vec<_> = (0..width).rev().collect();
+            for ids in [&mut early, &mut late] {
+                ids.sort_by_key(|&j| {
+                    if scores[j] > 0. {
+                        0
+                    } else if scores[j] == 0. {
+                        1
+                    } else {
+                        2
+                    }
+                });
+            }
+            for k in above + 1..above + equal {
+                let percent = (k as f64 + 0.0625) * 100. / width as f64;
+                for (rule, order) in [
+                    (GenericUnivariateSelect::KBest(k), &late),
+                    (GenericUnivariateSelect::Percentile(percent), &early),
+                ] {
+                    let mut expected = order[..k].to_vec();
+                    expected.sort_unstable();
+                    assert_eq!(
+                        fit(rule)?,
+                        expected,
+                        "{rule:?}, width={width}, offset={offset}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn wide_top_k_recovers_ties_in_input_order_across_blocks() -> Result<()> {
     let n = 163_841;
     let k = 16_384;
