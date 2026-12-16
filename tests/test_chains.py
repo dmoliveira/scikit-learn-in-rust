@@ -1,6 +1,8 @@
 import numpy as np
 import pytest
+from scipy import sparse
 from sklearn import linear_model, multioutput
+from sklearn.exceptions import NotFittedError
 
 import sklearn_rust as rust
 
@@ -8,6 +10,51 @@ import sklearn_rust as rust
 X = np.arange(6.)[:, None]
 Y = np.c_[X, 10 + X]
 LABELS = np.c_[X >= 2, X < 4].astype(int)
+
+
+@pytest.mark.parametrize("storage", [sparse.csr_matrix, sparse.csc_array, sparse.coo_matrix])
+@pytest.mark.parametrize("name,base,targets", [
+    ("MultiOutputRegressor", "Ridge", Y), ("RegressorChain", "Ridge", Y),
+    ("MultiOutputClassifier", "RidgeClassifier", LABELS), ("ClassifierChain", "RidgeClassifier", LABELS),
+])
+def test_sparse_multioutput_keeps_features_sparse_through_each_fit_and_query(monkeypatch, storage, name, base, targets):
+    options = {"order": [1, 0]} if name.endswith("Chain") else {}
+    train = storage(X)
+    query = np.array([[.25], [2.5], [4.75]])
+    reference = getattr(multioutput, name)(getattr(linear_model, base)(), **options).fit(train, targets)
+    expected = reference.predict(storage(query))
+    model = getattr(rust, name)(getattr(rust, base)(), **options)
+    with pytest.raises(NotFittedError):
+        model.predict(train)
+
+    def reject_dense(*args, **kwargs):
+        pytest.fail("expanded a sparse feature matrix")
+
+    for kind in {storage, sparse.csr_matrix, sparse.csr_array}:
+        monkeypatch.setattr(kind, "toarray", reject_dense)
+    model.fit(train, targets)
+    assert model.n_features_in_ == 1
+    assert [m.n_features_in_ for m in model.estimators_] == ([1, 2] if options else [1, 1])
+    with pytest.raises(ValueError):
+        model.fit(train, targets[:-1])
+    with pytest.raises(ValueError):
+        model.predict(storage(Y))
+    for rows in (query, storage(query)):
+        if base == "Ridge":
+            # Allow roundoff from the sparse and dense Ridge solves.
+            np.testing.assert_allclose(model.predict(rows), expected, atol=1e-12, rtol=0)
+        else:
+            np.testing.assert_array_equal(model.predict(rows), expected)
+
+
+def test_multioutput_probabilities_on_all_zero_sparse_rows():
+    # A feature matrix with no stored entries is still a valid training set.
+    x = sparse.csr_array((len(LABELS), 3))
+    query = sparse.csc_matrix((2, 3))
+    model = rust.MultiOutputClassifier(rust.LogisticRegression()).fit(x, LABELS)
+    ref = multioutput.MultiOutputClassifier(rust.LogisticRegression()).fit(x, LABELS)
+    for actual, expected in zip(model.predict_proba(query), ref.predict_proba(query), strict=True):
+        np.testing.assert_array_equal(actual, expected)
 
 
 @pytest.mark.parametrize("order", [None, [1, 0], np.array([1, 0]), "random"])
@@ -92,8 +139,6 @@ def test_second_target_nan_cannot_replace_a_ridge_chain_with_a_prefix():
     (rust.ClassifierChain, rust.RidgeClassifier, LABELS),
 ])
 def test_chain_publishes_only_complete_fits(chain_type, base, targets, monkeypatch):
-    from sklearn.exceptions import NotFittedError
-
     old = chain_type(base()).fit(X, targets)
     before = old.predict(X)
     members = tuple(old.estimators_)

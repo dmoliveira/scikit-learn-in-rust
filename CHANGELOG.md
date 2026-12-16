@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Fixed
+
+- Python `MultiOutputClassifier`, `MultiOutputRegressor`, `ClassifierChain`
+  and `RegressorChain` now keep [sparse features](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
+  sparse during fitting and prediction when the base estimator supports them.
+
 ## 0.5.0 — 2026-12-16
 
 If you save a pipeline, you can now recover the same vocabulary, tree

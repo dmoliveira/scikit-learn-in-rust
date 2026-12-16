@@ -20,6 +20,14 @@ def _array(x: ArrayLike) -> NDArray[np.float64]:
     return np.asarray(x, dtype=np.float64)
 
 
+def _matrix(X: Any) -> Any:
+    """Keep sparse rows indexable for Python estimators and their inner fits."""
+    x = X.tocsr() if hasattr(X, "tocsr") else _array(X)
+    if x.ndim != 2:
+        raise ValueError("Expected a feature matrix")
+    return x
+
+
 def _responses(y: ArrayLike) -> tuple[NDArray[np.float64], bool]:
     """Return a samples-by-targets matrix and whether the input was a vector."""
     values = _array(y)
