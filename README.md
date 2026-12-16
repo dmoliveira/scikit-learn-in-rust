@@ -1283,6 +1283,7 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
   [validation quotas, training isolation and single-label scoring](proofs/Holdout.lean),
   [held-out predictions and chain order](proofs/CrossFit.lean),
   [stacking partitions and class-column alignment](proofs/ClassColumns.lean),
+  [member order, dropped slots and failed ensemble refits](proofs/MemberOrder.lean),
   [signed votes, class ties and weighted member outputs](proofs/Voting.lean),
   [calibrated probabilities, zero totals and averaging across folds](proofs/Normalization.lean),
   [softmax tails, balanced gradients and probability curvature](proofs/LogitTail.lean),

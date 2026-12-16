@@ -2246,11 +2246,62 @@
         "tests/stacking.rs",
         "tests/test_cv_splits.py",
         "tests/test_class_columns.py",
+        "tests/test_ensemble_members.py",
         "tests/test_native_cv.py",
         "tests/test_stacking.py",
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "task_keys",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "The submitted Python jobs carry exactly the active names and estimators in declaration order, including when two names use the same template."
+        },
+        {
+          "name": "completed_slot",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "With at most one outcome per submission index, reading a future returns exactly the recorded result for that index."
+        },
+        {
+          "name": "ordered_results",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "For fixed member outcomes, gathering a permutation of indexed completions agrees with serial evaluation, including errors."
+        },
+        {
+          "name": "first_error",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "Once the successful prefix and its next error have arrived, missing or failed later members cannot change the reported error."
+        },
+        {
+          "name": "published_members",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "With fixed successful member results, the final classifier receives the results in active order and the proposed schema keeps the original slots."
+        },
+        {
+          "name": "stack_methods",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "Unpacking ordered triples and pairing fitted classifiers with stored methods recovers each original pairing. The training blocks keep that order too."
+        },
+        {
+          "name": "stack_column",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "An in-range score or probability column lies at its local position plus the sum of the preceding block widths, even when members use different methods."
+        },
+        {
+          "name": "input_tail",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "After the sum of the prediction widths, the row contains the original input columns in order exactly when the saved passthrough flag is set."
+        },
+        {
+          "name": "failed_member",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "A failed member following successful active members returns its error and preserves the previous fitted state, including an absent initial fit."
+        },
+        {
+          "name": "failed_final",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "After all member tasks succeed, rejection by the final classifier still leaves the previous fitted schema in place."
+        },
         {
           "name": "candidate_replay",
           "path": "proofs/SplitSnapshots.lean",
@@ -2444,11 +2495,62 @@
         "tests/stacking.rs",
         "tests/test_cv_splits.py",
         "tests/test_class_columns.py",
+        "tests/test_ensemble_members.py",
         "tests/test_native_cv.py",
         "tests/test_stacking.py",
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "task_index",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "The Python worker index is the count of earlier active regressors. Inserting a dropped slot leaves the entire job list unchanged."
+        },
+        {
+          "name": "worker_limit",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "For a nonempty active list and integer or absent n_jobs, only zero is rejected and the computed worker limit lies between one and the member count."
+        },
+        {
+          "name": "ordered_results",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "Gathering fixed indexed member outcomes in submission order has the same result as a serial scan for every completion permutation."
+        },
+        {
+          "name": "published_members",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "Successful members supply their held-out blocks to final training in active order. On success the corresponding full refits occupy the validated slots."
+        },
+        {
+          "name": "last_metadata",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "The last fitted member in active order exposing feature_names_in_ determines the input names. If no member exposes it, there is no metadata to keep."
+        },
+        {
+          "name": "stack_methods",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "Unpacking full refits, prediction methods and held-out blocks keeps the same member order for training and inference."
+        },
+        {
+          "name": "stack_column",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "Each supplied member column survives horizontal concatenation at the offset computed from previous widths, with or without original features."
+        },
+        {
+          "name": "input_tail",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "Using the fitted passthrough choice places every original feature after all member blocks or omits the entire suffix."
+        },
+        {
+          "name": "failed_member",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "A successful prefix followed by a failed task reports that task's error and keeps the previous stack even if later tasks have finished."
+        },
+        {
+          "name": "failed_final",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "A final regressor that rejects the ordered training results cannot publish the new member list over the previous fitted state."
+        },
         {
           "name": "candidate_replay",
           "path": "proofs/SplitSnapshots.lean",
@@ -2594,10 +2696,51 @@
       "source": ["src/ensemble/voting_classifier.rs", "python/sklearn_rust/_voting.py"],
       "tests": [
         "benchmarks/tests/ensemble_meta_reference.rs",
+        "tests/test_ensemble_members.py",
         "tests/test_voting.py",
         "tests/test_class_columns.py"
       ],
       "theorems": [
+        {
+          "name": "worker_limit",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "For a nonempty voter list and valid integer or default n_jobs, the requested fit width is positive and at most the active voter count."
+        },
+        {
+          "name": "ordered_results",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "For fixed indexed Python fit outcomes, gathering in submission order agrees with serial evaluation independently of completion order."
+        },
+        {
+          "name": "incomplete_prefix",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "If the next active task is missing after a successful prefix, the gather is incomplete. A callback exception must not become a shorter successful fit."
+        },
+        {
+          "name": "stored_schema",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "Installing a complete list preserves every named and dropped slot and pairs exactly the fitted models with the original active names."
+        },
+        {
+          "name": "named_model",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "With distinct validated names, lookup in the new schema gives the matching fitted voter or the original drop marker."
+        },
+        {
+          "name": "fitted_weights",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "For any current weight vector of the original width, filtering by the fitted slots pairs the same coefficients with the classifiers as filtering by the validated templates."
+        },
+        {
+          "name": "published_members",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "For successful fixed member outcomes, the fitted voter list is the direct replacement of active entries in the validated snapshot."
+        },
+        {
+          "name": "failed_member",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "The first failed active classifier determines the error without replacing the prior ensemble by any successful prefix."
+        },
         {
           "name": "weight_pairs",
           "path": "proofs/Voting.lean",
@@ -2754,8 +2897,53 @@
       "module": "ensemble",
       "name": "VotingRegressor",
       "source": ["src/ensemble.rs", "python/sklearn_rust/_voting.py"],
-      "tests": ["benchmarks/tests/ensemble_meta_reference.rs", "tests/compose.rs", "tests/test_voting.py"],
+      "tests": [
+        "benchmarks/tests/ensemble_meta_reference.rs",
+        "tests/compose.rs",
+        "tests/test_ensemble_members.py",
+        "tests/test_voting.py"
+      ],
       "theorems": [
+        {
+          "name": "cpu_relative",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "With integer arithmetic, n_jobs equal to minus one minus a reserve uses the CPU count less that reserve, floored at one and capped by active regressors."
+        },
+        {
+          "name": "ordered_results",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "Collecting fixed indexed outcomes from Python workers agrees with scanning the active regressors in order, including the first error."
+        },
+        {
+          "name": "all_success",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "When every outcome is successful, extracting the results preserves the entire list, including repeated equal fits."
+        },
+        {
+          "name": "strict_store",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "A result list can populate the validated slots exactly when it contains one model per active regressor, rejecting both missing and extra results."
+        },
+        {
+          "name": "independent_refits",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "Storing active results in order agrees with replacing each original active slot separately and leaving drops in place."
+        },
+        {
+          "name": "fitted_weights",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "The original drop mask and the fitted mask select the same coefficients from any full-width vector, paired with the ordered fitted regressors."
+        },
+        {
+          "name": "published_members",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "With fixed successful fits, any permutation of indexed completions yields the same proposed fitted slots and finalization result."
+        },
+        {
+          "name": "failed_member",
+          "path": "proofs/MemberOrder.lean",
+          "scope": "A failure after a successful prefix leaves the prior fitted ensemble intact, even when later indexed tasks returned results."
+        },
         {
           "name": "weight_pairs",
           "path": "proofs/Voting.lean",

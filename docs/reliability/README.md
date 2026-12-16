@@ -124,6 +124,13 @@ on every yield, including the final call that checks the length of a pair.
 The [Python tests](../../tests/test_native_cv.py) exercise all 20 consumers
 with work arrays reused for both training and validation.
 
+For Python voting and stacking, the [member-order proofs](../../proofs/MemberOrder.lean)
+follow each active name through indexed worker results, rejection and
+publication. The [weight example](../bounded-folds.md#which-member-finished-first)
+shows why fitting and prediction must use the same drop mask. The
+[callback tests](../../tests/test_ensemble_members.py) check the actual
+thread pool and the fitted attributes retained after a failed refit.
+
 The [class-column proof](../../proofs/ClassColumns.lean) checks the
 explicit Python stack partition and follows each probability to its
 global label. The [three-label example](../bounded-folds.md#which-class-owns-a-probability-column)

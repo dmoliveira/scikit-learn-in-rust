@@ -83,6 +83,37 @@ also have their own pools. Each member needs space for inputs and fitted
 state beyond its temporary fold buffers. Compare the [measured fit widths](#does-fitting-more-members-at-once-help)
 before increasing both levels of concurrency.
 
+### Which member finished first?
+
+Suppose a voting regressor has three slots: `west`, `east`, `offline`.
+The last one is `"drop"`. Its weights are `[3, 1, 100]`. If `east`
+finishes first, does it get weight 3? **No.** Both the order and the
+drop mask come from the slots validated before training.
+
+| Slot | Worker finishes | Query prediction | Weight used |
+|---|---|---:|---:|
+| `west` | second | 1 | 3 |
+| `east` | first | 0 | 1 |
+| `offline` | never submitted | — | — |
+
+The transform is `[1, 0]` and the prediction is `3/4`. A callback
+that reverses the caller's list changes `named_estimators` but
+`named_estimators_` still describes this fit. Future calls can change
+the weights; supply them in the fitted slot order, including the drop.
+Stacking also saves the response method of each member and the choice
+to append the inputs. The final estimator trains on that same layout.
+
+If two members raise exceptions, Python reports the first in **active
+declaration order**. A `StopIteration` inside a member raises a
+`RuntimeError` naming that member, with the original exception as its
+cause. Otherwise it could end the result iterator prematurely. A failed
+member or final estimator leaves the previous fitted schema in place.
+Other workers may already have run; this does not undo callback effects.
+
+[Lean](../proofs/MemberOrder.lean) compares indexed completions with
+serial collection for fixed outcomes. The [Python tests](../tests/test_ensemble_members.py)
+exercise the executor, callback changes and rejection during a refit.
+
 ## How many copies does a fold need?
 
 Suppose the training rows are `[4, 0, 2]`. The solver wants a feature
