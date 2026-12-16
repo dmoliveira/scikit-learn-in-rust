@@ -2,15 +2,49 @@
 from collections import Counter
 import json
 import pickle
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
 
 from replication import (DAY, PLAN, ROOT, START, Delayed, Reading, captures, check_calendar, check_sgd,
-                         day, intervals, replay, summarize)
+                         day, evaluate, intervals, replay, summarize)
 
 
 class ReplicationTests(unittest.TestCase):
+    def test_reproduce_all_eligible_scores_including_subgroups(self):
+        self.check_pilot("capture", 12)
+
+    def check_pilot(self, name, cells):
+        path = ROOT / "docs/streams" / name
+        saved = json.loads((path / "replay.json").read_bytes())
+        args = SimpleNamespace(captures=[path], calendar=path / "calendar.json",
+                               check_sgd=True, evaluation=False)
+        replayed = evaluate(args, None)
+        for key in ("mode", "protocol_sha256", "captures", "calendar", "reference_version"):
+            self.assertEqual(replayed[key], saved[key])
+        self.assertEqual(replayed["mode"], "pilot")
+        self.assertEqual(replayed["calendar"]["checked_days_by_feed_horizon"], cells)
+        for feed, run in replayed["feeds"].items():
+            archived = saved["feeds"][feed]
+            self.assertEqual(run["missing"], archived["missing"])
+            self.assertEqual(run["accepted"], archived["accepted"])
+            self.assertFalse(run["full_window"])
+            for horizon, scores in run["horizons"].items():
+                expected = archived["horizons"][str(horizon)]
+                self.assertFalse(scores["improvement"])
+                self.assertFalse(scores["block_intervals"])
+                self.assertEqual(scores["issues_all_periods"], expected["issues_all_periods"])
+                self.assertEqual(scores["sgd_reference"]["answered"], expected["sgd_reference"]["answered"])
+                for subset in ("descriptive", "steady", "transitions", "seasonal_intersection"):
+                    observed, want = scores[subset], expected[subset]
+                    self.assertEqual(observed["n"], want["n"])
+                    if want["n"]:
+                        for metric in ("mae", "paired_minus_last"):
+                            self.assertEqual(observed[metric].keys(), want[metric].keys())
+                            for method, value in observed[metric].items():
+                                self.assertAlmostEqual(value, want[metric][method], delta=1e-9)
+
     def test_recorded_primary_counts_and_errors(self):
         path = ROOT / "docs/streams/capture"
         rows, polls, missing, manifests = captures([path])

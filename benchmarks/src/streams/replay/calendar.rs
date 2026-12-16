@@ -264,5 +264,68 @@ pub(in crate::streams) fn run(paths: &[PathBuf], output: Option<&Path>) -> Resul
     }
 }
 
+/// Reconstruct a pilot's calendar and original scores without Python or the network.
+/// The additional level and long-horizon fits are checked by test_replication.py.
+pub(in crate::streams) fn verify_pilot(root: &Path, name: &str, input: &Snapshot) -> Result<()> {
+    use crate::streams::{read_bounded, verify::agrees};
+    use serde_json::{Value, from_slice, to_value};
+
+    let dir = root.join(name);
+    let saved = |file: &str| read_bounded(&dir.join(file), 128 * 1024);
+    let calendar = saved("calendar.json")?;
+    let reports = from_slice(&saved("report.json")?)?;
+    let audit = audit(std::slice::from_ref(&dir))?;
+    ensure!(
+        agrees(&to_value(&input.reports)?, &reports)
+            && agrees(&to_value(&audit)?, &from_slice(&calendar)?),
+        "stale pilot recorder or calendar"
+    );
+    let summary: Value = from_slice(&saved("replay.json")?)?;
+    ensure!(
+        summary["mode"] == "pilot"
+            && summary["captures"][0]["sha256"] == input.hash
+            && audit.captures[0].sha256 == input.hash
+            && summary["calendar"]["sha256"] == digest(&calendar)
+            && summary["protocol_sha256"]
+                == digest(&read_bounded(&root.join("replication.json"), 8192)?),
+        "pilot replay does not match the recording, calendar or protocol"
+    );
+    for record in &input.reports {
+        let name = to_value(record.feed)?;
+        let run = &summary["feeds"][name.as_str().context("invalid feed name")?];
+        let before = &run["horizons"][record.horizon_readings.to_string()];
+        let scores = &before["descriptive"];
+        ensure!(
+            run["full_window"] == false
+                && run["accepted"] == record.accepted
+                && before["issues_all_periods"]["checked_online"] == record.accepted
+                && scores["n"] == record.scored,
+            "different pilot cohort for {name}"
+        );
+        for (date, day) in &audit.feeds[&record.feed].days {
+            for (h, counts) in &day.by_issue_horizon {
+                let horizon = &run["horizons"][h.to_string()];
+                let daily = &horizon["daily"][date];
+                ensure!(
+                    horizon["improvement"] == false
+                        && daily["n"] == counts.scored
+                        && daily["scored_clocks_sha256"] == to_value(&counts.scored_clocks_sha256)?
+                        && agrees(&daily["mae"]["last"], &to_value(counts.persistence_mae)?),
+                    "different pilot questions for {name} on {date} at horizon {h}"
+                );
+            }
+        }
+        if record.scored > 0 {
+            for (key, baseline) in [("last", "persistence"), ("residual", "online")] {
+                ensure!(
+                    agrees(&scores["mae"][key], &to_value(record.errors[baseline].mae)?),
+                    "different pilot {key} MAE for {name}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

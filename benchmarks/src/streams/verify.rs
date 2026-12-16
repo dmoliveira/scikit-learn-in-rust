@@ -61,6 +61,7 @@ pub(super) fn agrees(a: &Value, b: &Value) -> bool {
 
 pub(super) fn archive(root: &Path) -> Result<()> {
     let input = replay::Snapshot::complete(&root.join("capture"))?;
+    replay::calendar::verify_pilot(root, "capture", &input)?;
     ensure!(
         input.reports.iter().all(|r| !r.timeline.is_empty()),
         "need held-out forecasts for every feed"

@@ -45,7 +45,7 @@ memory separately from point error.
 
 ## Pilot: what happens if we ask five readings ahead?
 
-The [replay](replication-pilot.json) of the original 600 minutes reproduces
+The [original replay](replication-pilot.json) of the 600 minutes reproduces
 all three short-horizon scorecard counts and errors. Residual SGD lost to
 the last reading on **all six** comparisons. Positive Δ means higher MAE.
 These are paired observations within a short recording, not independent
@@ -91,7 +91,7 @@ raw recordings and protocol by their hashes or version numbers.
 
 `--check-sgd` fits two additional scikit-learn regressors in River's event
 order. At each question it checks the **stored** level and residual predictions;
-only at the answer may the controls update. In a rerun of the original pilot
+only at the answer may the controls update. In a [rerun of the original pilot](capture/replay.json)
 with scikit-learn 1.10.0, the largest absolute gap across 2,108 answered
 questions (including warm-up) was `2.28e-13` or less. The comparison uses
 the same features, with an absolute tolerance of `1e-9`. Its cost is outside
@@ -100,7 +100,14 @@ the replay timer but included in process memory.
 Separately, all 1,082 original short-horizon issues matched the recorder,
 even those whose answers never arrived. This check applies to the first
 file only: the recorder starts over in each new file while the study keeps
-learning across files. The Rust calendar verifies each local recorder.
+learning across files. The [Rust calendar](capture/calendar.json) verifies
+each local recorder. `cargo xtask streams verify` recomputes the archived
+calendar, compares scored cohorts at both horizons and rechecks the original
+MAEs. The Python tests check the additional losses and subgroups.
+
+The [interrupted pilot on 16 December](pilot-2026-12-16/interrupted/README.md)
+had 14 polls in six complete minutes. No feed finished warm-up. Keep its
+prefix for debugging, outside the score tables.
 
 For a new series use [one recorder](README.md#run-fresh-experiments)
 with `--minutes 1440` in a fresh directory each UTC day. Pass completed

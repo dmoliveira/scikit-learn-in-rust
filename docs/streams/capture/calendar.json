@@ -1,0 +1,373 @@
+{
+  "captures": [
+    {
+      "version": 1,
+      "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
+      "minutes": 600,
+      "start_ms": 1797282614445,
+      "end_ms": 1797318556389,
+      "polls": 1381,
+      "sha256": "890debd35dc68b2148942398a938c01036698e261dc8604df4d1f7d7cbf22d7f",
+      "resumed": {
+        "through_minute": 583,
+        "prefix_polls": 1363,
+        "prefix_sha256": "13f9d774c73a95841dd098719d19c18d156bd18f7888739e71b0077ca3767660",
+        "resumed_ms": 1797318117880,
+        "start_estimated_from_first_fetch": true
+      }
+    }
+  ],
+  "warmup_answers": 12,
+  "minimum_scored_per_horizon": 12,
+  "minimum_poll_fraction": 0.8,
+  "feeds": {
+    "weather": {
+      "unit": "°C",
+      "polls_per_full_day": 480,
+      "days": {
+        "2026-12-14": {
+          "planned": 57,
+          "attempted": 57,
+          "skipped": 0,
+          "rejected": 28,
+          "repeated_at_join": 0,
+          "accepted": 29,
+          "peak_rss_bytes_at_polls": 12845056,
+          "fetch_us": {
+            "samples": 57,
+            "p50": 861187,
+            "p95": 1435191,
+            "p99": 1511639,
+            "max": 1511639
+          },
+          "by_issue_horizon": {
+            "3": {
+              "issued": 29,
+              "discarded_at_gap": 0,
+              "nonpositive_lead": 0,
+              "pending": 0,
+              "warmup": 14,
+              "scored": 15,
+              "scored_received_later_day": 3,
+              "scored_clocks_sha256": "6028bda7b05eeb088dc54ba4141f4f4a4811d71b095d28ce3bef0897b6a4d39c",
+              "persistence_mae": 0.17333333333333342,
+              "lead_ms": {
+                "samples": 15,
+                "p50": 644601,
+                "p95": 644871,
+                "p99": 644871,
+                "max": 644871
+              }
+            },
+            "5": {
+              "issued": 29,
+              "discarded_at_gap": 0,
+              "nonpositive_lead": 0,
+              "pending": 0,
+              "warmup": 16,
+              "scored": 13,
+              "scored_received_later_day": 5,
+              "scored_clocks_sha256": "601df6354d86440380c7a3f3077db76206033e62830250727a1fe7d46ce5b416",
+              "persistence_mae": 0.3000000000000003,
+              "lead_ms": {
+                "samples": 13,
+                "p50": 1364601,
+                "p95": 1364871,
+                "p99": 1364871,
+                "max": 1364871
+              }
+            }
+          },
+          "meets_daily_minima": false
+        },
+        "2026-12-15": {
+          "planned": 143,
+          "attempted": 140,
+          "skipped": 3,
+          "rejected": 71,
+          "repeated_at_join": 0,
+          "accepted": 69,
+          "peak_rss_bytes_at_polls": 15073280,
+          "fetch_us": {
+            "samples": 140,
+            "p50": 779071,
+            "p95": 1283906,
+            "p99": 2594132,
+            "max": 2904408
+          },
+          "by_issue_horizon": {
+            "3": {
+              "issued": 69,
+              "discarded_at_gap": 8,
+              "nonpositive_lead": 0,
+              "pending": 2,
+              "warmup": 0,
+              "scored": 59,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "4fc19070e090addaa72f500c5a6066cb8ff79516134d123208036ddbf39a22b4",
+              "persistence_mae": 0.17796610169491558,
+              "lead_ms": {
+                "samples": 59,
+                "p50": 644446,
+                "p95": 644875,
+                "p99": 644884,
+                "max": 644884
+              }
+            },
+            "5": {
+              "issued": 69,
+              "discarded_at_gap": 12,
+              "nonpositive_lead": 0,
+              "pending": 2,
+              "warmup": 0,
+              "scored": 55,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "1af33c9a6225c6acd4b549b150eebb46d5b00d0dad1ea2584afbac06feae8e16",
+              "persistence_mae": 0.2000000000000004,
+              "lead_ms": {
+                "samples": 55,
+                "p50": 1364446,
+                "p95": 1364872,
+                "p99": 1364884,
+                "max": 1364884
+              }
+            }
+          },
+          "meets_daily_minima": false
+        }
+      }
+    },
+    "traffic": {
+      "unit": "vehicles/h",
+      "polls_per_full_day": 1440,
+      "days": {
+        "2026-12-14": {
+          "planned": 170,
+          "attempted": 170,
+          "skipped": 0,
+          "rejected": 57,
+          "repeated_at_join": 0,
+          "accepted": 113,
+          "peak_rss_bytes_at_polls": 13303808,
+          "fetch_us": {
+            "samples": 170,
+            "p50": 665724,
+            "p95": 933404,
+            "p99": 1140678,
+            "max": 1245113
+          },
+          "by_issue_horizon": {
+            "1": {
+              "issued": 113,
+              "discarded_at_gap": 0,
+              "nonpositive_lead": 0,
+              "pending": 0,
+              "warmup": 12,
+              "scored": 101,
+              "scored_received_later_day": 1,
+              "scored_clocks_sha256": "90bc834a7f7d6dd864159e2f5795eded69503de7ce4ec61d5d44de7ef1f589c6",
+              "persistence_mae": 18.77227722772277,
+              "lead_ms": {
+                "samples": 101,
+                "p50": 40918,
+                "p95": 45179,
+                "p99": 45902,
+                "max": 45966
+              }
+            },
+            "5": {
+              "issued": 113,
+              "discarded_at_gap": 0,
+              "nonpositive_lead": 0,
+              "pending": 0,
+              "warmup": 16,
+              "scored": 97,
+              "scored_received_later_day": 5,
+              "scored_clocks_sha256": "072661d80f9c13cdab6a510165efaf0bbb1b27a968041b15626329216bba7c2b",
+              "persistence_mae": 33.52577319587629,
+              "lead_ms": {
+                "samples": 97,
+                "p50": 400902,
+                "p95": 405129,
+                "p99": 405925,
+                "max": 405925
+              }
+            }
+          },
+          "meets_daily_minima": false
+        },
+        "2026-12-15": {
+          "planned": 430,
+          "attempted": 422,
+          "skipped": 8,
+          "rejected": 143,
+          "repeated_at_join": 0,
+          "accepted": 279,
+          "peak_rss_bytes_at_polls": 15155200,
+          "fetch_us": {
+            "samples": 422,
+            "p50": 662409,
+            "p95": 896578,
+            "p99": 1136215,
+            "max": 1356434
+          },
+          "by_issue_horizon": {
+            "1": {
+              "issued": 279,
+              "discarded_at_gap": 2,
+              "nonpositive_lead": 2,
+              "pending": 1,
+              "warmup": 0,
+              "scored": 274,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "7ab37dd583de82249a1b778b66e73f6b20a0a1ab0d506d9c27b933174dd1dead",
+              "persistence_mae": 41.56204379562044,
+              "lead_ms": {
+                "samples": 274,
+                "p50": 43124,
+                "p95": 45910,
+                "p99": 104153,
+                "max": 164163
+              }
+            },
+            "5": {
+              "issued": 279,
+              "discarded_at_gap": 10,
+              "nonpositive_lead": 0,
+              "pending": 5,
+              "warmup": 0,
+              "scored": 264,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "b136282a7dc54f5e96007efcbf00e49b90c8895618fe59ac12d988820a5bc7b4",
+              "persistence_mae": 86.86363636363636,
+              "lead_ms": {
+                "samples": 264,
+                "p50": 403119,
+                "p95": 406176,
+                "p99": 523716,
+                "max": 524163
+              }
+            }
+          },
+          "meets_daily_minima": false
+        }
+      }
+    },
+    "bikes": {
+      "unit": "bikes",
+      "polls_per_full_day": 1440,
+      "days": {
+        "2026-12-14": {
+          "planned": 170,
+          "attempted": 170,
+          "skipped": 0,
+          "rejected": 0,
+          "repeated_at_join": 0,
+          "accepted": 170,
+          "peak_rss_bytes_at_polls": 13434880,
+          "fetch_us": {
+            "samples": 170,
+            "p50": 1287475,
+            "p95": 1556904,
+            "p99": 1783904,
+            "max": 1993651
+          },
+          "by_issue_horizon": {
+            "1": {
+              "issued": 170,
+              "discarded_at_gap": 0,
+              "nonpositive_lead": 0,
+              "pending": 0,
+              "warmup": 12,
+              "scored": 158,
+              "scored_received_later_day": 1,
+              "scored_clocks_sha256": "b48f416456a1118f944c6fcad541ab8380adab2a5d05f8918b3fd3cd5e5b7936",
+              "persistence_mae": 0.2848101265822785,
+              "lead_ms": {
+                "samples": 158,
+                "p50": 43593,
+                "p95": 58084,
+                "p99": 58647,
+                "max": 58672
+              }
+            },
+            "5": {
+              "issued": 170,
+              "discarded_at_gap": 0,
+              "nonpositive_lead": 0,
+              "pending": 0,
+              "warmup": 16,
+              "scored": 154,
+              "scored_received_later_day": 5,
+              "scored_clocks_sha256": "bdff051d0bbb73b524f6b7961866f588f6a72ff28219eb2a248cd50d9d3a652a",
+              "persistence_mae": 0.8441558441558441,
+              "lead_ms": {
+                "samples": 154,
+                "p50": 283533,
+                "p95": 298820,
+                "p99": 299144,
+                "max": 299149
+              }
+            }
+          },
+          "meets_daily_minima": false
+        },
+        "2026-12-15": {
+          "planned": 430,
+          "attempted": 422,
+          "skipped": 8,
+          "rejected": 0,
+          "repeated_at_join": 0,
+          "accepted": 422,
+          "peak_rss_bytes_at_polls": 15155200,
+          "fetch_us": {
+            "samples": 422,
+            "p50": 1289007,
+            "p95": 1548281,
+            "p99": 2114008,
+            "max": 3734676
+          },
+          "by_issue_horizon": {
+            "1": {
+              "issued": 422,
+              "discarded_at_gap": 1,
+              "nonpositive_lead": 0,
+              "pending": 1,
+              "warmup": 0,
+              "scored": 420,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "5b36856637f97fe8c100a41ffa2f1e66daba5c24717b99ccf24995e13209f8c6",
+              "persistence_mae": 0.42142857142857143,
+              "lead_ms": {
+                "samples": 420,
+                "p50": 43571,
+                "p95": 58580,
+                "p99": 59120,
+                "max": 59202
+              }
+            },
+            "5": {
+              "issued": 422,
+              "discarded_at_gap": 5,
+              "nonpositive_lead": 0,
+              "pending": 5,
+              "warmup": 0,
+              "scored": 412,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "2ac29b59e132d2dc45f626fdbfeb8791ca3c223e7220dfc895da77578f34649c",
+              "persistence_mae": 1.3446601941747574,
+              "lead_ms": {
+                "samples": 412,
+                "p50": 283524,
+                "p95": 299022,
+                "p99": 299172,
+                "max": 299208
+              }
+            }
+          },
+          "meets_daily_minima": false
+        }
+      }
+    }
+  }
+}
