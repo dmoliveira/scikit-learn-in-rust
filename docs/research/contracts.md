@@ -38,6 +38,13 @@ exercise the following boundaries.
   probabilities have distinct contracts. The [adapter](../model_selection.md#when-is-a-label-not-enough)
   landed on main in `1268d66`, after the original `20a2c6c` checks.
 
+## Did a training row see its own label?
+
+In the [binary target-encoding exercise](../reliability/README.md#is-that-label-change-leakage-or-rounding),
+separate `fit` and `transform` on the training rows change the ridge slope
+from −1 to +8/7. Both pipelines use the cross-fitted column, yet disagree
+on two labels when the exact intercept is zero.
+
 ## What can a search clone?
 
 A subclass that defines `__init__(self, alpha=1., *, threshold=0.)`

@@ -30,9 +30,18 @@ struct Measurement {
     tolerance: f64,
     observed: f64,
     reason: Option<String>,
+    rejection: Option<Rejection>,
     outputs: Option<Vec<String>>,
     rust: Vec<f64>,
     reference: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+struct Rejection {
+    stage: String,
+    condition: String,
+    rust: Option<String>,
+    reference: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -70,6 +79,40 @@ fn digest(input: impl AsRef<[u8]>) -> String {
 }
 
 impl Measurement {
+    fn verify_format(&self, format: u8) -> Result<()> {
+        ensure!(
+            self.outputs.is_some() == (format >= 2)
+                && self.rejection.is_some() == (format >= 3 && self.case == "invalid"),
+            "output labels or rejection details disagree with report format"
+        );
+        let Some(error) = &self.rejection else {
+            return Ok(());
+        };
+        let stage = match self.models.first().map(String::as_str) {
+            Some("impute.SimpleImputer" | "preprocessing.OneHotEncoder") => "transform",
+            Some("cluster.MiniBatchKMeans") => "partial_fit",
+            Some("preprocessing.TargetEncoder") => "fit_transform",
+            _ => "fit",
+        };
+        let message = |s: &str| {
+            s.strip_prefix("ValueError: ")
+                .is_some_and(|detail| !detail.trim().is_empty())
+        };
+        ensure!(
+            error.stage == stage
+                && !error.condition.trim().is_empty()
+                && self.operation == format!("{stage} → reject {} (ValueError)", error.condition)
+                && self.outputs == Some(vec![format!("ValueError at {stage} (1 = yes)")])
+                && message(&error.reference)
+                && match &error.rust {
+                    Some(detail) => self.rust == [1.] && message(detail),
+                    None => self.rust == [0.],
+                },
+            "invalid rejection stage or diagnostic"
+        );
+        Ok(())
+    }
+
     fn outcome(&self) -> Result<&'static str> {
         ensure!(
             matches!(
@@ -160,7 +203,7 @@ pub(super) fn load(
         let report_sha256 = digest(&bytes);
         let format = report.format.unwrap_or(1);
         ensure!(
-            matches!(format, 1 | 2)
+            matches!(format, 1..=3)
                 && valid_date(&report.date)
                 && hex_id(&report.revision, 40)
                 && !report.runtime.trim().is_empty()
@@ -174,11 +217,16 @@ pub(super) fn load(
         );
         ridge::verify(&report.records)?;
         for item in report.records {
-            ensure!(
-                item.outputs.is_some() == (format == 2),
-                "output labels disagree with report format: {path}"
-            );
+            item.verify_format(format).with_context(|| path.clone())?;
             let outcome = item.outcome()?;
+            if item.models
+                == [
+                    "preprocessing.TargetEncoder",
+                    "linear_model.RidgeClassifier",
+                ]
+            {
+                ridge::verify_crossfit(&item)?;
+            }
             let forest_replay = if item.fixture_sha256 == votes.fixture_sha256
                 && remaining.remove(&report.revision)
             {
@@ -242,6 +290,7 @@ mod tests {
             tolerance: 0.,
             observed: 0.,
             reason: None,
+            rejection: None,
             outputs: Some(vec!["Label".into()]),
             rust: vec![1.],
             reference: vec![1.],
@@ -263,5 +312,29 @@ mod tests {
         assert_eq!(sample.outcome().unwrap(), "known difference");
         sample.fixture.push(' ');
         assert!(sample.outcome().is_err());
+    }
+
+    #[test]
+    fn a_fit_error_is_not_a_transform_rejection() -> Result<()> {
+        let report: Report = serde_json::from_str(include_str!(
+            "../../../docs/reliability/runs/operations-ab9c0a3.json"
+        ))?;
+        let mut row = report
+            .records
+            .into_iter()
+            .find(|m| m.case == "invalid" && m.models == ["impute.SimpleImputer"])
+            .unwrap();
+        row.verify_format(3)?;
+        row.rejection.as_mut().unwrap().rust = None;
+        assert!(row.verify_format(3).is_err());
+        row.rust[0] = 0.;
+        row.observed = 1.;
+        row.verify_format(3)?;
+        assert_eq!(row.outcome()?, "failed");
+        row.rejection.as_mut().unwrap().stage = "fit".into();
+        row.operation = row.operation.replace("transform", "fit");
+        row.outputs = Some(vec!["ValueError at fit (1 = yes)".into()]);
+        assert!(row.verify_format(3).is_err());
+        Ok(())
     }
 }

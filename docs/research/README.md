@@ -9,7 +9,9 @@ specific Python version answer different questions.
 1. [Can I rely on an operation?](../reliability/README.md) The evidence
    viewer distinguishes exports and pipeline checks from direct comparisons.
    Ten estimators have ordinary, difficult and invalid cases. A bootstrap
-   forest differed by 1/7 in probability despite matching labels.
+   forest differed by 1/7 in probability despite matching labels. In a
+   [binary pipeline](../reliability/README.md#is-that-label-change-leakage-or-rounding),
+   a margin difference of just `5.55e−17` changed two labels.
 2. [Can an online model beat the last reading?](../streams/replication.md)
    All six historical comparisons favored persistence. In a [fresh 140-minute
    pilot](../streams/replication.md#fresh-pilot-which-signs-repeated-on-16-december)

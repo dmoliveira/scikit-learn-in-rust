@@ -76,6 +76,25 @@ Format 2 requires distinct output labels and supports the single-fixture
 command. The viewer verifies the archived file's SHA-256 against the index
 before showing values. A missing or changed revision cannot satisfy a link.
 
+**Which call rejected the input?** The [fourth archive](runs/operations-ab9c0a3.json)
+at `ab9c0a3ac2d02b77472eb2f8c7d42f262de38682` keeps all 34 previous
+fixture digests. The 24 non-rejection records repeated exactly. Both
+engines rejected all ten invalid inputs again, this time with the failing
+call isolated. Format 3 saves the condition and both diagnostics.
+
+| Call checked for `ValueError` | Invalid input |
+|---|---|
+| `fit` | RidgeClassifier: two weights for six rows; logistic regression: one class; TF-IDF: empty vocabulary; SVD: too many components; forest: missing label; RidgeCV: zero leave-one-out penalty |
+| `transform` | SimpleImputer: wrong query width; [OneHotEncoder](./?model=preprocessing.OneHotEncoder&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=6d5499dac17bdc6a4cc9d7d1cdab327c4ee89866688cb131f67d323bd79e1382): unseen category with errors enabled |
+| `fit_transform` | TargetEncoder: two targets for six rows |
+| `partial_fit` | MiniBatchKMeans: one initial sample for two clusters |
+
+Only the named call is inside the exception handler. An error constructing
+the estimator, preparing its input or fitting before `transform` aborts the
+experiment. Messages can differ. Earlier archives checked for a `ValueError`
+anywhere in the sequence, so their stage remains unknown. Run
+`python benchmarks/test_operations.py` for the negative controls.
+
 Limitations: numeric dense imputation only in the tabular pipeline; TF-IDF
 uses word unigrams and compares vocabulary before weights. SVD compares
 Gram matrices to avoid assuming a sign for each axis. The `1e-6` probability
@@ -139,6 +158,59 @@ preserved and each prediction wins its own margin comparison.
 ```sh
 python benchmarks/ridge_weights.py
 python benchmarks/operations.py --fixture 98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7
+```
+
+### Is that label change leakage or rounding?
+
+Open [the binary pipeline at α = 1](./?model=preprocessing.TargetEncoder&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6&training=Cross-fit&alpha=1).
+The training levels are `[1,1,2,2,3,3]`, labels `[3,3,41,41,3,3]`.
+Each pair is a fold. For training, estimate the frequency of class 41
+without that fold. The held-out level is absent, so the unsmoothed
+encoder uses the other four rows' mean. Both engines give exactly
+`[½,½,0,0,½,½]`. At prediction time the full training map gives
+`[0,1,0,⅓]` for levels 1 through 4, including an unseen fourth level.
+
+With signed targets −1 and +1 and an unpenalized intercept, the cross-fitted
+column has centered sum of squares ⅓ and centered target product −4/3.
+The ridge slope is `−4 / (1 + 3α)` and the intercept is
+`(1 − α) / (1 + 3α)`. **Levels 1 and 3 have encoding zero**, so their
+margin is the intercept. Both classifiers select 41 only for a strictly
+positive margin. At α = 1 the exact decision is 3.
+
+| Penalty | Rust margin | scikit-learn margin | Rust / Python labels at either level |
+|---|---:|---:|---:|
+| 0.99999999 | +2.50e−9 | +2.50e−9 | 41 / 41 |
+| Float immediately below 1 | +2.22e−16 | +5.55e−17 | 41 / 41 |
+| 1 | +5.55e−17 | 0 | **41 / 3** |
+| Float immediately above 1 | +5.55e−17 | 0 | **41 / 3** |
+| 1.00000001 | −2.50e−9 | −2.50e−9 | 3 / 3 |
+
+The [unseen level's mean](../../src/preprocessing/target.rs) differs by
+one binary64 step (`0.33333333333333337` versus `0.3333333333333333`).
+Replacing both query columns with the same correctly rounded means
+changes no labels. The two problematic levels have identical inputs.
+
+Now [let each training row encode its own label](./?model=linear_model.RidgeClassifier&revision=ab9c0a3ac2d02b77472eb2f8c7d42f262de38682&fixture=82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6&training=Full&alpha=1).
+This deliberately leaky `fit` followed by `transform` yields `[0,0,1,1,0,0]`.
+At α = 1 the slope changes from −1 to **+8/7**, the intercept becomes
+−5/7 and both engines predict `[3,41,3,3]`. The real pipelines agreed
+with independent fits on the cross-fitted rows at all seven penalties.
+
+The [rational calculation](../../benchmarks/ridge_crossfit.py) solves for
+the actual binary64 penalties. Across both paths and all queries the
+largest margin difference was `3.34e−16` or less. The runner checks
+numerical differences separately, then reports a changed positive-class
+indicator as a gap of **1**. The offline validator checks each label
+against its own margin and both lines against their closed forms.
+The fourth report contains **35 comparisons, 33 passes, two known
+differences and 603 named pairs**. The forest difference belongs to a
+direct check; the new one belongs to a two-step pipeline. The three
+affected inventory paths include both pipeline members. Ten paths were
+directly compared; seven have pipeline evidence.
+
+```sh
+python benchmarks/ridge_crossfit.py
+python benchmarks/operations.py --fixture 82b9cfaf142773f33892fb9f2ce02d31627ea992a8e131123fbb9a78ceff50a6
 ```
 
 ### Is the same probability the same vote?

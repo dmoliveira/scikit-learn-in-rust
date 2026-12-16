@@ -25,7 +25,7 @@ const text = (tag, value, className) => {
 };
 const number = value => Number(value.toPrecision(6)).toString();
 
-function comparisonTable(title, columns, rows) {
+function comparisonTable(title, columns, rows, format = number) {
   const table = document.createElement("table");
   table.className = "quality";
   table.append(text("caption", title));
@@ -43,7 +43,7 @@ function comparisonTable(title, columns, rows) {
     const row = document.createElement("tr");
     const label = text("th", name);
     label.scope = "row";
-    row.append(label, ...values.map(value => text("td", value == null ? "Not reported" : number(value))));
+    row.append(label, ...values.map(value => text("td", value == null ? "Not reported" : format(value))));
     body.append(row);
   }
   table.append(body);
@@ -141,9 +141,9 @@ async function inspectVotes(panel, item, model) {
   panel.replaceChildren(trace);
 }
 
-function outputTable(outputs, tolerance) {
+function outputTable(outputs, tolerance, format) {
   const table = comparisonTable("Recorded outputs in operation order",
-    ["Output", "Rust", "Python", "Absolute gap"], outputs);
+    ["Output", "Rust", "Python", "Absolute gap"], outputs, format);
   for (const [i, tr] of [...table.querySelectorAll("tbody tr")].entries()) {
     if (outputs[i][3] > tolerance) tr.className = "outside";
   }
@@ -203,26 +203,91 @@ function inspectWeights(model, item, fixture, outputs) {
   return panel;
 }
 
+function inspectCrossFit(model, item, fixture, outputs, pin) {
+  const panel = text("div", "", "votes crossfit");
+  const controls = text("div", "", "vote-controls");
+  const training = document.createElement("select"), alpha = document.createElement("select");
+  training.add(new Option("Cross-fit by fold", "Cross-fit"));
+  training.add(new Option("Use all labels (leakage)", "Full"));
+  for (const key of fixture.alphas) alpha.add(new Option(key, key));
+  training.value = pin ? pin.get("training") : "Cross-fit";
+  alpha.value = pin ? pin.get("alpha") : "1";
+  if (!training.value || !alpha.value) throw Error("The requested fit or penalty is unavailable.");
+  for (const [name, input] of [["Training means", training], ["Ridge penalty α", alpha]]) {
+    const field = text("label", name);
+    field.append(input);
+    controls.append(field);
+  }
+  const status = text("p", ""), results = text("div", ""), raw = text("div", "");
+  status.setAttribute("role", "status");
+  const details = document.createElement("details");
+  details.append(text("summary", "Training values and full precision outputs"), raw);
+  const share = text("a", "Link to this fit");
+  const rows = new Map(outputs.map(row => [row[0], row]));
+  function draw() {
+    const mode = training.value, key = alpha.value;
+    const prefix = `α ${key} · ${mode} · `;
+    const encoded = fixture.x.map((_, i) => rows.get(`${mode} training · row ${i+1}`)[1]);
+    const data = fixture.query.map(([level], i) => {
+      const [, rust, python] = rows.get(prefix + `Predict 41 · query ${i+1}`);
+      // For this fixture, the unseen level always scores -1/3. Among seen
+      // levels only those with encoding zero can win in the cross-fitted line.
+      const positive = mode === "Cross-fit" ? level !== 4 && level !== 2 && +key < 1
+        : level === 2 && +key < 4;
+      return [`${level}${level === 4 ? " (new)" : ""}`, positive ? 41 : 3, rust ? 41 : 3, python ? 41 : 3];
+    });
+    const table = comparisonTable("Predicted label · a positive margin selects 41, otherwise 3",
+      ["Level", "Exact", "Rust", "Python"], data);
+    const differences = data.filter(([, , r, p]) => r !== p).length;
+    table.querySelectorAll("tbody tr").forEach((tr, i) => {
+      if (data[i][2] !== data[i][3]) tr.className = "changed-vote";
+    });
+    const [, r, p] = rows.get(prefix + "Intercept");
+    status.textContent = `Training column: [${encoded.join(", ")}]. ` +
+      `At levels 1 and 3 the margin equals the intercept: Rust ${r}, Python ${p}. ` +
+      `${differences} of 4 labels differ between engines.`;
+    results.replaceChildren(table);
+    const fit = outputs.filter(([label]) => label.startsWith(prefix));
+    const common = outputs.filter(([label]) => label.startsWith(`${mode} training`) || label.startsWith("Query"));
+    raw.replaceChildren(outputTable([...common, ...fit], item.tolerance, String));
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256,
+      training:mode, alpha:key})}`;
+  }
+  training.onchange = alpha.onchange = draw;
+  draw();
+  panel.append(text("strong", "Does a tiny margin change the label?"),
+    text("p", "Each pair of training rows forms a fold. Try α = 1, then the next larger float. " +
+      "Compare with the shortcut that lets each row help encode its own label. These are recorded fits."),
+    controls, status, results, details, share, " · ",
+    link("benchmarks/ridge_crossfit.py", "Exact calculation", item.revision),
+    text("pre", "python benchmarks/ridge_crossfit.py"));
+  return panel;
+}
+
 async function inspectOperation(panel, model, item) {
   const report = await verifiedReport(item);
   const record = report.records.find(r => r.models.includes(model) && r.case === item.case &&
     r.operation === item.operation && r.fixture_sha256 === item.fixture_sha256);
   if ((report.format ?? 1) !== item.format ||
       report.revision !== item.revision || report.reference_version !== item.reference_version ||
-      !record || record.observed !== item.observed || record.tolerance !== item.tolerance)
+      !record || record.observed !== item.observed || record.tolerance !== item.tolerance ||
+      record.reason !== item.reason || record.representation !== item.representation)
     throw Error("Report and index disagree. Reload before interpreting this comparison.");
   const fixture = JSON.parse(record.fixture);
   const params = new URLSearchParams(location.search);
-  if (params.get("model") === model && params.get("revision") === item.revision &&
-      params.get("fixture") === item.fixture_sha256 && params.has("weight") &&
-      (!fixture.last_row_weights || params.has("trace")))
+  const pinned = params.get("model") === model && params.get("revision") === item.revision &&
+    params.get("fixture") === item.fixture_sha256;
+  const crossFitPin = pinned && (params.has("alpha") || params.has("training"));
+  if (crossFitPin && (!fixture.folds || params.has("weight") || params.has("trace") || params.has("query")))
+    throw Error("The requested fit or penalty is unavailable.");
+  if (pinned && params.has("weight") && (!fixture.last_row_weights || params.has("trace")))
     throw Error("The requested weight or query is unavailable.");
   const outputs = record.rust.map((v, i) => [
     record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
   ]);
   const estimator = record.models.at(-1).split(".").at(-1);
   const classes = new Set(fixture.y).size;
-  if (item.format === 2) {
+  if (item.format >= 2) {
     if (record.outputs.length !== outputs.length) throw Error("Unexpected output width.");
   } else if (item.case === "invalid") {
     outputs[0][0] = "Rejected (1 = yes)";
@@ -242,11 +307,18 @@ async function inspectOperation(panel, model, item) {
     });
   }
   const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs)
+    : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, crossFitPin && params)
     : outputTable(outputs, item.tolerance);
   const input = document.createElement("details");
   input.append(text("summary", "Training and query inputs"),
     text("pre", JSON.stringify(fixture, null, 2)));
   panel.replaceChildren(table, input);
+  if (item.case === "invalid") {
+    const error = record.rejection;
+    panel.prepend(text("pre", error ?
+      `Checked call: ${error.stage}\nRust: ${error.rust ?? "Accepted"}\nPython: ${error.reference}` :
+      "Earlier archive: rejection stage and messages were not recorded."));
+  }
   if (item.forest_replay) {
     const votes = text("div", "Checking the separate tree replay…", "votes");
     panel.prepend(votes);
@@ -297,7 +369,7 @@ function render(row, runs, operations) {
       ["Recorded", `${item.date} at ${item.revision}`],
       ["Fixture SHA-256", item.fixture_sha256],
       ["At this revision", "python benchmarks/operations.py" +
-        (item.format === 2 ? ` --fixture ${item.fixture_sha256}` : "")],
+         (item.format >= 2 ? ` --fixture ${item.fixture_sha256}` : "")],
     ]) details.append(text("p", `${label}: ${value}`, "detail"));
     if (item.reason) details.append(text("p", item.reason, "detail difference"));
     const panel = text("div", "Loading recorded outputs…", "record");

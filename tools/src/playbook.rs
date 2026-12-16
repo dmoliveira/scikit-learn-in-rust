@@ -510,6 +510,23 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 || !tfidf.textContent.includes('Transform · query 3, rain') ||
                 tfidf.querySelector('.outside') || document.documentElement.scrollWidth>innerWidth)
                 throw Error('missing sparse output details');
+            filter('search','reject ');
+            const invalid=[...cards.querySelectorAll('details[data-fixture]')];
+            for(const node of invalid) node.open=true;
+            const limit=performance.now()+5000;
+            while(!invalid.every(d=>d.querySelector('.record table')) && performance.now()<limit) await frame();
+            const checks=invalid.filter(d=>d.textContent.includes('Checked call:'));
+            if(cards.children.length!==10 || checks.length!==10 ||
+               !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
+                throw Error('invalid fixtures lost their revision-specific scope');
+            for(const row of checks) {
+                const stage=row.querySelector('summary').textContent.split(' →')[0].split(' · ').at(-1);
+                if(!row.textContent.includes(`Checked call: ${stage}`) ||
+                   !row.textContent.includes(`ValueError at ${stage} (1 = yes)`) ||
+                   !row.textContent.includes('Rust: ValueError:') || !row.textContent.includes('Python: ValueError:') ||
+                   row.querySelector('.outside') || document.documentElement.scrollWidth>innerWidth)
+                    throw Error('incorrect rejection stage: '+row.dataset.model);
+            }
             filter('search','KNeighborsClassifier');
             return cards.textContent.includes('panel_distance') && cards.querySelector('a[href^="https://github.com/"]').href.includes('/blob/main/');
         "#)?;
@@ -650,8 +667,60 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             "weight permalink did not preserve the requested setting"
         );
     }
+    let crossfit = browser.eval("return el('crossfit-example').href")?;
+    browser.open(crossfit.as_str().context("missing cross-fit example")?)?;
+    let selected = browser.eval(r#"
+        const end=performance.now()+5000;
+        while(!document.querySelector('.crossfit select') && performance.now()<end) await frame();
+        const panel=document.querySelector('.crossfit');
+        if(!panel?.textContent.includes('Rust 5.551115123125783e-17, Python 0.'))
+            throw Error('lost the rounded ridge intercept');
+        const [mode, alpha]=panel.querySelectorAll('select');
+        const raw=panel.querySelector('details');
+        raw.open=true;
+        let link;
+        for(const branch of ['Cross-fit','Full']) {
+            mode.value=branch;
+            for(const [i, expected] of [41,41,41,3,3,3,3].entries()) {
+                alpha.selectedIndex=i;
+                alpha.dispatchEvent(new Event('change'));
+                const rows=panel.querySelector('table').tBodies[0].rows;
+                const labels=j=>[...rows].map(row=>row.cells[j].textContent).join(',');
+                const changed=branch==='Cross-fit' && [3,4].includes(i);
+                const exact=branch==='Full'?'3,41,3,3':`${expected},3,${expected},3`;
+                if(labels(1)!==exact || labels(2)!==(changed?'41,3,41,3':exact) || labels(3)!==exact ||
+                   panel.querySelectorAll('.changed-vote').length!==(changed?2:0) ||
+                   raw.querySelectorAll('.outside').length!==(changed?2:0) ||
+                   raw.querySelectorAll('tbody tr').length!==20 ||
+                   !panel.textContent.includes('0.33333333333333337') || document.documentElement.scrollWidth>innerWidth)
+                    throw Error('wrong binary decision: '+branch+' '+alpha.value);
+                if(branch==='Full' && i===4) link=panel.querySelector('a').href;
+            }
+        }
+        return link;
+    "#)?;
+    let selected = selected.as_str().context("missing fit link")?;
+    for (url, expected) in [
+        (selected.to_owned(), "Training column: [0, 0, 1, 1, 0, 0]"),
+        (
+            selected.replace("1.0000000000000002", "1.0000000000000004"),
+            "requested fit or penalty is unavailable",
+        ),
+    ] {
+        browser.open(&url)?;
+        let result = browser.eval(
+            "const end=performance.now()+5000;
+             const response=()=>document.querySelector('details[open] .record')?.textContent;
+             while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
+             return response()",
+        )?;
+        ensure!(
+            result.as_str().is_some_and(|s| s.contains(expected)),
+            "cross-fit permalink did not preserve the requested setting"
+        );
+    }
     println!(
-        "Checked {links} evidence links, 32 weight settings, paired outputs and desktop/mobile filters"
+        "Checked {links} evidence links, 32 weight and 14 cross-fit settings, ten rejection stages, paired outputs and desktop/mobile filters"
     );
     Ok(())
 }
