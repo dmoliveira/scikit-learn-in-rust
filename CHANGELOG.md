@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Read [paired benchmark ratios and intervals](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
+  with `cargo xtask profile-summary`. The Rust summary checks the recorded
+  worker order before resampling two-round blocks.
 - Check [which forecasts cross midnight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#which-day-gets-the-answer)
   with `cargo xtask streams calendar`. Compare daily polling coverage,
   missing answers and repeat-last errors across completed recordings.
@@ -60,11 +63,17 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 - `StackingRegressor` defaults to `RidgeCV` for its final fit.
 - Python `RandomTreesEmbedding` returns SciPy CSR by default, with one
-  entry per tree per row. Pass `sparse_output=False` for the previous
-  dense NumPy result. Input is still dense.
+  entry per tree per row. Pass `sparse_output=False` **before fitting** for
+  the previous dense NumPy result. Input is still dense. For the number
+  of leaf columns use `n_features_out_` instead of `n_outputs_`, which
+  counts forest responses and is 1.
 
 ### Fixed
 
+- Python `RandomTreesEmbedding` accepts a fractional `min_samples_split`,
+  rounded up against the training size. Changing `sparse_output` takes
+  effect on the next successful fit
+  ([#375](https://github.com/dmoliveira/scikit-learn-in-rust/issues/375)).
 - Python `ColumnTransformer` now fits an estimator passed as `remainder`
   instead of silently dropping unselected columns. Empty selections are skipped
   ([#321](https://github.com/dmoliveira/scikit-learn-in-rust/issues/321)).
@@ -92,6 +101,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `GridSearchCV` and `RandomizedSearchCV` now [keep sparse features
   sparse](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162) through
   validation and refit. For unsupervised models, you can omit `y` in `fit` and `score`.
+- Before generating files, `cargo xtask` checks whether a shared Cargo
+  target supplied a command built from different launcher sources
+  ([#370](https://github.com/dmoliveira/scikit-learn-in-rust/issues/370)).
 
 ## 0.4.0 — 2026-12-16
 

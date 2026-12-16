@@ -183,8 +183,9 @@ radius searches and fractional image inputs such as pixels divided by
 Use a clean checkout with `uv` and Rust. The [worker](../benchmarks/examples/digits_scan.rs)
 uses the digits file in the pinned scikit-learn wheel. The following
 commands save the original worker once, then use it after switching commits.
-Choose new paths for each run. Keep the build directories separate so
-Cargo cannot reuse the other checkout's library.
+Choose new paths for each run. [Keep the build directories separate](../BENCHMARKS.md#comparing-two-native-builds)
+so Cargo cannot reuse the other checkout's library. These commands assume
+Cargo's default of keeping intermediate files in the selected target.
 
 The [Linux workflow](../.github/workflows/digits-scan.yml) also saves a
 worker at `5cf0d4b43aff4621a0c269190199d8bd10557bb1` for the first byte
@@ -198,8 +199,9 @@ cargo run --locked --release --target-dir target/panel-build \
   --save-worker target/original
 # At 5a83bdd48aa031630def1733ead012cc350d032f for the original M5 run
 # or b72e873d15cadca3eb9b496fef7a96b47220451c for the revised scan
-cargo xtask benchmark digits --output target/digits/reference
-cargo run --locked --release -p sklearn-bench --example digits_scan -- \
+CARGO_TARGET_DIR=target/scan-build cargo xtask benchmark digits --output target/digits/reference
+cargo run --locked --release --target-dir target/scan-build \
+  -p sklearn-bench --example digits_scan -- \
   --baseline target/original --threads 1 --order-seed 729 --rounds 10 \
   --repeats 7 --output target/digits/paired.json
 ```
@@ -222,25 +224,20 @@ to keep order balanced. Enumerating all `5⁵` resamples gives this
 descriptive percentile interval. Only five blocks were observed; the
 interval does not cover changes in machine, data or thread count.
 
-```python
-import itertools, json
-import numpy as np
+Back on current `main`, summarize your file or read the six archived
+comparisons directly. Both commands run in Rust without loading Python:
 
-with open("target/digits/paired.json") as f:
-    runs = json.load(f)["runs"]
-blocks = np.array(list(itertools.product(range(5), repeat=5)))
-for n, scaled in [(1, False), (32, False), (360, False), (4096, False), (360, True)]:
-    rows = [r for r in runs if (r["job"]["queries"], r["job"]["scaled"]) == (n, scaled)]
-    assert len(rows) == 20
-    assert len({r["result"]["graph_and_labels_sha256"] for r in rows}) == 1
-    for i, row in enumerate(rows):
-        assert row["round"] == 1 + i // 2
-        assert row["build"] != rows[i ^ 1]["build"]  # paired builds
-        assert row["build"] != rows[i ^ 2]["build"]  # reversed next round
-    a, b = [np.array([r["result"]["predict"]["median_ms"] for r in rows
-                      if r["build"] == build]) for build in ("baseline", "current")]
-    ratios = (a / b).reshape(5, 2)
-    samples = np.median(ratios[blocks], axis=(1, 2))
-    print(n, scaled, np.median(a), np.median(b), np.median(ratios),
-          np.quantile(samples, [.025, .975]))
+```sh
+cargo xtask profile-summary target/digits/paired.json
+cargo xtask profile-summary docs/profiles/digits-scan-m5.json \
+  docs/profiles/digits-scan-epyc-pilot.json docs/profiles/digits-scan-9v74.json \
+  docs/profiles/digits-scan-xeon-first.json docs/profiles/digits-scan-xeon-kernels.json \
+  docs/profiles/digits-scan-xeon.json
 ```
+
+Before reading the times, check for **100 workers**, **10 rounds**, seed
+**729** and five cases with **identical non-timing fields**, including
+the ordered graph and label hash. A changed graph invalidates the exact
+comparison. If the order cannot be verified, the command omits the interval.
+For a quick check, find the 32-query case in the last three files. The
+paired ratios are 0.9423, 1.4668 and 1.3835, in that order.

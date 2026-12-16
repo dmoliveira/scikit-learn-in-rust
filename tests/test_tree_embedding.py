@@ -21,7 +21,7 @@ def test_same_width_can_put_column_three_in_a_different_tree(seed, leaves, train
     model = RandomTreesEmbedding(n_estimators=2, max_depth=2, random_state=seed).fit(TRAIN)
     expected = [f"randomtreesembedding_{i}_{node}" for i, ids in enumerate(leaves) for node in ids]
     names = model.get_feature_names_out(["reading"])
-    assert names.dtype == object and len(names) == model.n_outputs_ == 7
+    assert names.dtype == object and len(names) == model.n_features_out_ == 7
     assert_array_equal(names, expected)
     for x, columns in [(TRAIN, train), (HELD, held)]:
         z = model.transform(x)
@@ -67,3 +67,37 @@ def test_names_need_a_fit_and_input_width_not_output_width():
         model.fit([[np.inf, 1.]])
     assert_array_equal(model.apply([[np.nan]]), [[0, 0]])
     assert model.n_features_in_ == 1
+
+
+@pytest.mark.parametrize("sparse", [True, False])
+def test_output_format_belongs_to_the_last_successful_fit(sparse):
+    from scipy.sparse import issparse
+
+    x = [[0.], [1.]]
+    opts = dict(n_estimators=3, sparse_output=np.bool_(sparse), random_state=0)
+    ours, ref = (cls(**opts).fit(x) for cls in (RandomTreesEmbedding, Reference))
+    for model in (ours, ref):
+        model.set_params(sparse_output=not sparse)
+    assert issparse(ours.transform(x)) == issparse(ref.transform(x)) == sparse
+    assert ours.n_outputs_ == ref.n_outputs_ == 1
+    assert ours.n_features_out_ == ref.transform(x).shape[1] == 6
+    with pytest.raises(ValueError):
+        ours.fit([[np.inf]])
+    assert issparse(ours.transform(x)) == sparse
+    assert issparse(ours.fit_transform(x)) == issparse(ref.fit_transform(x)) == (not sparse)
+
+
+@pytest.mark.parametrize("invalid", ["False", 1, None])
+def test_output_flag_must_be_boolean_before_fitting(invalid):
+    for cls in (Reference, RandomTreesEmbedding):
+        with pytest.raises(ValueError, match="sparse_output"):
+            cls(sparse_output=invalid, random_state=4).fit(TRAIN)
+
+
+def test_fractional_split_counts_round_up_on_the_training_rows():
+    # With seed 4 the root has two pairs. At exactly half, both can split.
+    model = RandomTreesEmbedding(n_estimators=1, random_state=4, min_samples_split=.5)
+    assert model.fit_transform(TRAIN).shape == (4, 4)
+    model.set_params(min_samples_split=np.nextafter(.5, 1.))
+    assert model.fit_transform(TRAIN).shape == (4, 2)
+    assert_array_equal(model.apply(HELD), [[1], [1], [2]])

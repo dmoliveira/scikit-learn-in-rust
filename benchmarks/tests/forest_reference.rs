@@ -15,6 +15,9 @@ use sklearn_rust::{
 };
 use std::{collections::BTreeMap, fs::File, io::Write};
 
+#[path = "forest_reference/classification.rs"]
+mod classification;
+
 const TREES: usize = 16;
 const DEPTH: usize = 10;
 const SEED: u32 = 42;

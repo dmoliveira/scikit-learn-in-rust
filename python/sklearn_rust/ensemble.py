@@ -9,7 +9,7 @@ from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._members import _EnsembleMembers
 from ._voting import VotingClassifier, VotingRegressor
-from .tree import _class_weights, _TreeClassification, _TreeRegression, _TreeSettings
+from .tree import _class_weights, _minimum, _TreeClassification, _TreeRegression, _TreeSettings
 
 
 class _Forest(_TreeSettings):
@@ -441,7 +441,9 @@ class IsolationForest(_Estimator):
 
 
 class RandomTreesEmbedding(_Transformer):
-    """One indicator per reached leaf. Set sparse_output=False for a dense array."""
+    """One indicator per reached leaf. Set sparse_output=False before fitting
+    for dense output. The fitted indicator width is ``n_features_out_``.
+    """
     _allow_nan = True
     _params = ("n_estimators", "max_depth", "min_samples_split", "sparse_output", "random_state")
 
@@ -454,14 +456,21 @@ class RandomTreesEmbedding(_Transformer):
         self.random_state = random_state
 
     def fit(self, X, y=None):
+        if not isinstance(self.sparse_output, (bool, np.bool_)):
+            raise ValueError("sparse_output must be a boolean")
         x = _array(X)
+        if x.ndim != 2 or not x.size:
+            raise ValueError("Expected a nonempty dense matrix")
         depth = None if self.max_depth is None else _integer(self.max_depth, "max_depth", 1)
         model = _native.TreeEmbedding(
             x, _integer(self.n_estimators, "n_estimators", 1),
-            depth, _integer(self.min_samples_split, "min_samples_split", 2),
+            depth, _minimum(self.min_samples_split, "min_samples_split", 2, len(x)),
             _seed(self.random_state),
         )
-        self.n_outputs_ = model.n_output_features
+        # The reference uses one random response per row, then encodes leaves.
+        self.n_outputs_ = 1
+        self.n_features_out_ = model.n_output_features
+        self.sparse_output_ = bool(self.sparse_output)
         return self._store(model, x)
 
     def apply(self, X):
@@ -469,7 +478,7 @@ class RandomTreesEmbedding(_Transformer):
         return self._fitted().apply(_array(X)).view(np.intp)
 
     def transform(self, X):
-        return _unpack(self._fitted().transform(_array(X), bool(self.sparse_output)))
+        return _unpack(self._fitted().transform(_array(X), self.sparse_output_))
 
     def get_feature_names_out(self, input_features=None):
         model = self._fitted()

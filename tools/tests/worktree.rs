@@ -9,12 +9,47 @@ fn launcher(dir: &Path) -> Command {
 }
 
 fn checkout(root: &Path) -> Result<()> {
-    fs::create_dir_all(root.join("tools/src"))?;
+    fn copy_sources(from: &Path, to: &Path) -> Result<()> {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            let dest = to.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                copy_sources(&entry.path(), &dest)?;
+            } else {
+                fs::copy(entry.path(), dest)?;
+            }
+        }
+        Ok(())
+    }
+    copy_sources(Path::new("src"), &root.join("tools/src"))?;
     fs::write(root.join("Cargo.toml"), "[workspace]\n")?;
+    fs::copy("Cargo.toml", root.join("tools/Cargo.toml"))?;
+    Ok(())
+}
+
+#[test]
+fn stale_command_cannot_publish_from_a_different_source_tree() -> Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let root = scratch.path();
+    checkout(root)?;
+    let version = env!("CARGO_PKG_VERSION");
     fs::write(
-        root.join("tools/Cargo.toml"),
-        "[package]\nname = \"xtask\"\n",
+        root.join("CHANGELOG.md"),
+        format!("## Unreleased\n\n## {version} — 2026-12-16\n\nExample.\n\n### Added\n\n- A.\n"),
     )?;
+    // The selected checkout is right, but Cargo reused the wrong executable.
+    let source = root.join("tools/src/profile_summary/ratios.rs");
+    let previous = fs::metadata(&source)?.modified()?;
+    fs::write(&source, "// Other checkout, same version and mtime.\n")?;
+    fs::File::options()
+        .write(true)
+        .open(source)?
+        .set_modified(previous)?;
+    let run = launcher(root).arg("release-notes").output()?;
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("CARGO_TARGET_DIR"));
+    assert!(!root.join("target").exists());
     Ok(())
 }
 

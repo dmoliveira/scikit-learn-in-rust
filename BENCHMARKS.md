@@ -154,6 +154,21 @@ release mode. No Python setup is needed for `cargo xtask benchmark` alone.
 
 ### Comparing two native builds
 
+**Build each revision in its own directory.** Selecting a checkout with
+`--manifest-path` tells Cargo which files to use. With a shared target,
+older source timestamps can still make the other revision's executable
+look current. In a [two-checkout test](https://github.com/dmoliveira/scikit-learn-in-rust/issues/370),
+requesting A → B → A ran A three times.
+
+Use fresh `--target-dir target/before` and `--target-dir target/after`
+paths on the respective `cargo run` commands. If you set a separate Cargo
+`build.build-dir`, isolate it as well. For `cargo xtask`, see the
+[environment settings](CONTRIBUTING.md#local-checks). Freeze the first
+worker outside both directories with `--save-worker`, then pass it as
+`--baseline`. Keep the commit IDs with the report: distinct hashes identify
+two binaries, but cannot tell you which source each came from.
+The [digits example](docs/byte-neighbors.md#reproduce) includes both builds.
+
 Use `cargo xtask profile-summary` to read a paired JSON report without
 repeating the experiment. Try the [stacking trace](docs/bounded-folds.md#how-much-does-reusing-the-split-save)
 where one change won three out of four pairs but lost on the overall median:

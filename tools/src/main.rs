@@ -15,6 +15,7 @@ mod profile_summary;
 mod release_notes;
 mod reliability;
 mod site;
+mod source;
 mod terrain;
 
 const HELP: &str = "\
@@ -151,6 +152,12 @@ fn external(source: &str, full: bool, test: bool) -> Result<()> {
 
 fn main() -> Result<()> {
     env::set_current_dir(root()?)?;
+    ensure!(
+        source::digest(Path::new("tools")).context("reading xtask sources")?
+            == *include_bytes!(concat!(env!("OUT_DIR"), "/source.sha256")),
+        "xtask was built from different sources. Rebuild with a fresh CARGO_TARGET_DIR \
+         and a separate CARGO_BUILD_BUILD_DIR if configured."
+    );
     fs::create_dir_all("target")?;
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();

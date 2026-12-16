@@ -74,3 +74,69 @@ SciPy 1.18.1. This checks predictions, without timing the replay.
    before following the query. Stop at a different partition, a leaf versus
    a split, or a different query assignment. For the two-row example,
    verify both predictions directly against the selected targets.
+
+## Can two forests agree on a probability for different reasons?
+
+Try a smaller example: seven classification trees, seed 42, classes
+`3` and `41`. The three queries are `[2, 1]`, `[5, 1]` and `[8, 2]`.
+Both forests predict **3, 3, 41**. On the first query both give class 41
+probability **1/7**. Did the same tree supply the one positive vote?
+
+No. It's tree **2** in Rust and tree **6** in scikit-learn, counting from
+zero. Two changes cancel in the average. In all, **6 of 21** tree–query
+pairs disagree. The forests average leaf probabilities; counting votes
+works here because every reached leaf is pure.
+
+Now exchange just the bootstrap counts. Keep each splitter’s original
+seeds. Each cell below counts trees voting for class 41; divide by seven
+for the corresponding probability.
+
+| Splitter | Bootstrap counts | `[2, 1]` | `[5, 1]` | `[8, 2]` |
+|---|---|---:|---:|---:|
+| Rust | Rust | 1 | 2 | 7 |
+| Rust | scikit-learn | 0 | 3 | 6 |
+| scikit-learn | Rust | 2 | 2 | 7 |
+| scikit-learn | scikit-learn | 1 | 3 | 6 |
+
+Giving Rust the scikit-learn counts removes the last two probability gaps
+but **opens a gap on the first query**. On each of the last two queries,
+two individual votes still differ in opposite directions.
+
+### Trace the first split in tree 4
+
+Use scikit-learn's counts in both trees. Training row `i` is `[i, i % 3]`.
+Only these seven distinct rows were drawn:
+
+| Row ID | 3 | 6 | 7 | 8 | 9 | 10 | 11 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Times drawn | 3 | 3 | 1 | 2 | 1 | 1 | 1 |
+| Class | 3 | 41 | 3 | 41 | 3 | 41 | 41 |
+
+With two features, `max_features="sqrt"` gives a budget of **one**
+nonconstant feature. Rust splits on **column 0 ≤ 4.5**, scikit-learn
+on **column 1 ≤ 1.5**. Query `[5, 1]` goes right in Rust and ultimately
+lands with row 6 (class 41). It goes left in scikit-learn and lands with
+row 7 (class 3). These roots are not tied on impurity: the sum of child
+mass times Gini impurity is `2 × 2 × 7 / 9 = 28/9` in Rust and
+`2 × 5 × 4 / 9 = 40/9` in scikit-learn. Neither root compared both cuts.
+
+What if the feature were fixed too? At each internal node in the seven
+scikit-learn trees, give a depth-one Rust tree **only** that node's chosen
+feature and positive bootstrap mass. All **28 of 28** thresholds agree.
+This checks cut selection conditional on those rows and features. It
+doesn't imply identical random sequences or accuracy on new data.
+
+[Raw votes, leaf rows, seeds and cuts](profiles/forest-votes.json) ·
+[Reference test](../benchmarks/tests/forest_reference/classification.rs)
+
+```sh
+SKLEARN_FOREST_VOTES_REPORT="$PWD/target/votes.json" cargo xtask reference forest_reference
+cmp target/votes.json docs/profiles/forest-votes.json
+```
+
+The classifier run used `17c5f355b98d85678710a723c7c01be61be653fc`
+with the same environment as the regression replay above. The test hashes
+the compact, key-sorted JSON fixture (`e10142a9…`), refits both original
+forests tree by tree, checks training and query leaf IDs, and reconstructs
+both probability columns. The two exchanged-count rows are interventions,
+not production predictions.
