@@ -25,6 +25,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python estimators now [validate empty NumPy slices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_reference.py)
+  like other empty arrays. Passing `X[:0]` or a transposed zero-column view
+  could previously trigger a native assertion before validation.
 - Python `OneVsRestClassifier` now requires [a probability above 0.5](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
   to predict a positive label when a classifier cannot supply its margin.
 - Python `OneVsRestClassifier`, `OneVsOneClassifier` and `OutputCodeClassifier`

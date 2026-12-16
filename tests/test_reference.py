@@ -195,6 +195,33 @@ def test_strided_scaling_and_independent_batches(data):
     assert_allclose(scaler.inverse_transform(z), query[:, ::2], atol=1e-12)
 
 
+@pytest.mark.parametrize("layout", ["rows", "columns", "reversed"])
+def test_empty_slices_follow_normal_validation_without_losing_the_fit(layout):
+    x = np.arange(24., dtype=float).reshape(8, 3)
+    empty = {"rows": x[:0], "columns": x.T[:, :0], "reversed": x[:0, ::-1]}[layout]
+    for transformer in (rust.StandardScaler, rust.KNeighborsTransformer,
+                        rust.Isomap, rust.VarianceThreshold):
+        model = transformer().fit(x)
+        expected = model.transform(x[:2])
+        with pytest.raises(ValueError):
+            model.fit(empty)
+        with pytest.raises(ValueError):
+            model.transform(empty)
+        actual = model.transform(x[:2])
+        if hasattr(expected, "toarray"):
+            expected, actual = expected.toarray(), actual.toarray()
+        assert_array_equal(actual, expected)
+
+
+def test_empty_native_matrix_views_keep_both_dimensions():
+    x = np.arange(24.).reshape(8, 3)
+    for empty in (x[:0], x.T[:, :0], x[:0, ::-1], x[:0, :0]):
+        for storage in (rust._native.Input, rust._native.MissingInput):
+            assert storage(empty).shape == empty.shape
+    votes = np.ones((4, 3), dtype=np.uintp)[:0]
+    assert rust._native.hard_vote_indices(votes, 2, [1., 1., 1.]).shape == (0,)
+
+
 def test_scaler_inverse_checks_width_and_tracks_only_accepted_samples():
     scaler = rust.StandardScaler()
     reference = preprocessing.StandardScaler()
