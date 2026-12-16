@@ -32,3 +32,43 @@ are decisions for **another experiment**, not statistical guarantees.
    and selection, rejection after changing one input and at least one
    third fewer fits after restart than rerunning from scratch. Account for
    checkpoint cost separately. Restoring model coefficients is out of scope.
+
+## 11. Which zeros belong in the loss?
+
+[Runner](../../benchmarks/studies/masked_nmf.py) · [All loss traces](masked-22ab0a9.json)
+
+| Test RMSE, mean across trials | Training mean | User + item bias | Zero-filled NMF | Masked NMF |
+|---|---:|---:|---:|---:|
+| Random observations | 1.370 | .462 | 2.710 | .0058 |
+| Popularity-dependent observations | 1.416 | .471 | 2.540 | .0068 |
+| MovieLens warm slice (stars) | 1.090 | .857 | 2.645 | .873 |
+
+In each noiseless 180 × 120 synthetic matrix the true rank is at most four.
+Reserve the same random 20% of entries before either mask. Retain remaining
+cells with probability .5 or .15–.85 according to the item's mean rank.
+With 100 rank-four updates, the mask won all 12 seeds under both mechanisms.
+On the uniform masks the mean prediction fell from **3.93 to 1.45** when
+missing entries were scored as zeros. Every training objective decreased;
+different objectives cannot be compared by their training loss.
+
+For [MovieLens 25M](ranking.md#reproduce-at-499e4fe), restrict the study to
+the first 8,192 user IDs. Select the 256 most rated titles **before** 2019
+(lower ID wins ties) and users with ≥5 ratings on those titles. This leaves
+7,560 users, 361,222 training ratings and just **1,501** later ratings by
+144 users out of 57,329 future prefix rows. This is a selected, warm slice.
+No matrix entries or user IDs are published. The bias baseline uses the
+[rating benchmark](../../BENCHMARKS.md#movielens-25m-how-well-can-simple-user-and-movie-biases-predict-later-ratings)
+settings with NumPy PCG64 row order, three epochs, no clipping. These
+numbers are not directly comparable with the full benchmark.
+
+Rank eight, 30 updates: the mask beat filling 5/5 times but beat the cheaper
+bias fit **0/5** times. Mean compute including training loss traces was
+.247 s for each factorization versus .046 s for bias including CSR setup.
+**Stop at the counterexample.** Changing the treatment of missing cells
+matters; it does not establish that NMF is the best model for ratings.
+
+```sh
+cargo xtask dataset fetch movielens
+cargo build --locked --release -p sklearn-bench --bin sklearn-bench
+python benchmarks/studies/masked_nmf.py
+```
