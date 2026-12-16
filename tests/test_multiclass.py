@@ -2,14 +2,53 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
+from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import RidgeClassifier
-from sklearn.multiclass import OneVsOneClassifier, OutputCodeClassifier
+from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier
 
 import sklearn_rust as sr
 
 
 X = np.array([[1, 3], [1, 2], [-1, 3], [-2, 0], [0, 2], [3, -2]])
 Y = np.array([10, 10, 20, 20, 30, 30])
+
+
+@pytest.mark.parametrize("storage", [sparse.coo_matrix, sparse.csc_array, sparse.csr_matrix])
+@pytest.mark.parametrize("strategy", [OneVsRestClassifier, OneVsOneClassifier, OutputCodeClassifier])
+def test_sparse_binary_fits_and_continuous_responses(monkeypatch, storage, strategy):
+    query = storage([[0., 0.], [4., 0.], [-1., 2.], [0., 1.]])
+    train = storage(X)
+    # Seed zero gives both informative and constant code columns.
+    options = {"random_state": 0} if strategy is OutputCodeClassifier else {}
+    base = sr.LogisticRegression if strategy is OneVsRestClassifier else sr.RidgeClassifier
+    ref = strategy(base(), **options).fit(train, Y)
+    expected = ref.predict(query)
+    if strategy is OneVsOneClassifier:
+        responses = ref.decision_function(query)
+    elif strategy is OneVsRestClassifier:
+        responses = ref.predict_proba(query)
+    else:
+        responses = _bit_scores(ref, query)
+
+    def reject_dense(*args, **kwargs):
+        pytest.fail("expanded sparse features to a dense matrix")
+
+    for kind in {storage, sparse.csr_array, sparse.csr_matrix}:
+        monkeypatch.setattr(kind, "toarray", reject_dense)
+    model = getattr(sr, strategy.__name__)(base(), **options).fit(train, Y)
+    with pytest.raises(ValueError):
+        model.fit(train, Y[:-1])
+    with pytest.raises(ValueError):
+        model.predict(storage((2, 3)))
+    assert_array_equal(model.predict(query), expected)
+    if strategy is OneVsOneClassifier:
+        assert_allclose(model.decision_function(query), responses, atol=1e-13)
+    elif strategy is OneVsRestClassifier:
+        assert_allclose(model.predict_proba(query), responses, atol=1e-13)
+    else:
+        assert_array_equal(model.code_book_, ref.code_book_)
+        assert_allclose(_bit_scores(model, query), responses, atol=1e-13)
 
 
 @pytest.mark.parametrize("base", [sr.RidgeClassifier, RidgeClassifier])
@@ -26,6 +65,57 @@ def test_pairwise_cycle_matches_each_margin_and_the_winning_label(base):
     assert model.predict(q)[0] == 30
     assert_array_equal(model.predict(q), ref.predict(q))
     assert_allclose(model.decision_function(q), ref.decision_function(q), atol=1e-13)
+
+
+@pytest.mark.parametrize("base", [
+    DummyClassifier(strategy="constant", constant=1), sr.LogisticRegression(),
+    sr.RidgeClassifier(), sr.Ridge(),
+])
+def test_binary_one_vs_rest_uses_one_positive_class_model(base):
+    y = np.array(["z", "z", "z", "a", "a", "a"])
+    x = sparse.csr_matrix(np.arange(6.)[:, None])
+    q = sparse.csc_array([[1.], [2.5], [4.]])
+    model = sr.OneVsRestClassifier(base).fit(x, y)
+    ref = OneVsRestClassifier(base).fit(x, y)
+    assert len(model.estimators_) == len(ref.estimators_) == 1
+    assert model.n_classes_ == 2 and not model.multilabel_
+    assert_array_equal(model.classes_, ref.classes_)
+    assert_array_equal(model.predict(q), ref.predict(q))
+    for name in ("decision_function", "predict_proba"):
+        assert hasattr(model, name) == hasattr(ref, name)
+        if hasattr(ref, name):
+            response = getattr(model, name)
+            assert response.__name__ == name
+            assert_allclose(response(q), getattr(ref, name)(q), atol=1e-13)
+    if isinstance(base, DummyClassifier):
+        # Two constant-positive fits would instead tie at [0.5, 0.5].
+        assert_array_equal(model.predict_proba(q), [[0., 1.]] * 3)
+        assert_array_equal(model.predict(q), ["z"] * 3)
+
+
+def test_one_vs_rest_uses_margins_even_when_probabilities_disagree():
+    class UniformProbabilities(sr.RidgeClassifier):
+        def predict_proba(self, X):
+            return np.full((X.shape[0], 2), .5)
+
+    model = sr.OneVsRestClassifier(UniformProbabilities()).fit(X, Y)
+    ref = OneVsRestClassifier(UniformProbabilities()).fit(X, Y)
+    assert np.unique(ref.predict(X)).size > 1
+    assert_array_equal(model.predict(X), ref.predict(X))
+    assert_array_equal(model.decision_function(X), ref.decision_function(X))
+    assert_allclose(model.predict_proba(X), 1 / 3)
+
+
+def test_single_observed_label_uses_a_constant_model():
+    x = sparse.csr_array(X)
+    model = sr.OneVsRestClassifier(sr.RidgeClassifier())
+    assert not hasattr(model, "predict_proba")
+    with pytest.warns(UserWarning, match="all training examples"):
+        model.fit(x, np.full(len(Y), 7))
+    assert_array_equal(model.predict(x), np.full(len(Y), 7))
+    assert_array_equal(model.predict_proba(x), [[1., 0.]] * len(Y))
+    model.fit(x, Y)
+    assert not hasattr(model, "predict_proba")
 
 
 @pytest.mark.parametrize("base", [sr.RidgeClassifier(), sr.LogisticRegression(),

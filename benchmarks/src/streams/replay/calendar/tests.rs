@@ -2,6 +2,42 @@ use super::*;
 use crate::streams::{Failure, Poll, Reading, Track};
 use std::fs;
 
+#[test]
+fn calendar_and_recorder_still_ask_the_frozen_questions() -> Result<()> {
+    // Pin the pre-collection bytes, then check the actual recorder and the
+    // independent calendar against them. Do not use the file to configure either.
+    let bytes = include_bytes!("../../../../../docs/streams/replication.json");
+    assert_eq!(
+        digest(bytes),
+        "08c6dc557bcb6b88765bdb6194df86815bf97ed757971b410bf07cdd71cab44f"
+    );
+    let plan: serde_json::Value = serde_json::from_slice(bytes)?;
+    assert_eq!(plan["warmup_answers"], WARMUP);
+    assert_eq!(plan["minimum_day_fraction"], MIN_POLL_FRACTION);
+    assert_eq!(plan["step"], sklearn_bench::online::RATE);
+    assert_eq!(plan["feeds"].as_object().unwrap().len(), FEEDS.len());
+    for feed in FEEDS {
+        let name = serde_json::to_value(feed)?;
+        let cfg = &plan["feeds"][name.as_str().unwrap()];
+        let period: u32 = serde_json::from_value(cfg["poll_minutes"].clone())?;
+        let gap: i64 = serde_json::from_value(cfg["gap_s"].clone())?;
+        let [level, change]: [f64; 2] = serde_json::from_value(cfg["scales"].clone())?;
+        let calendar = Series::default().finish(feed, 0, 0)?;
+        let horizons = &calendar.days["1970-01-01"].by_issue_horizon;
+        assert_eq!(cfg["unit"], calendar.unit);
+        assert_eq!(
+            cfg["horizons"],
+            serde_json::to_value(horizons.keys().collect::<Vec<_>>())?
+        );
+        assert!((0..1440).all(|m| feed.due(m) == m.is_multiple_of(period)));
+        assert!(feed.contiguous(gap) && !feed.contiguous(gap + 1));
+        assert_eq!(feed.contiguous(gap - 1), feed != Feed::Weather);
+        assert_eq!(feed.features(level / 2., -change / 4.), [0.5, -0.25]);
+        assert_eq!(feed.features(2. * level, -2. * change), [1., -1.]);
+    }
+    Ok(())
+}
+
 // Each directory comes from a new recorder. The local warm-up and predictions
 // are valid for that file, but not for the continuous multi-day comparison.
 fn capture(start: i64, minutes: u32, repeat_first: bool, valid: u32) -> Result<tempfile::TempDir> {

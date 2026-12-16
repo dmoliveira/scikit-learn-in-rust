@@ -5,7 +5,7 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _estimator_type_of, _features, _fresh_estimator, _input_names, _integer,
-                    _label_array, _unpack, _Classifier, _Estimator, _Transformer)
+                    _label_array, _matrix, _unpack, _Classifier, _Estimator, _Transformer)
 
 
 def f_classif(X, y):
@@ -22,13 +22,6 @@ def f_regression(X, y):
 
 def r_regression(X, y):
     return _native.regression_scores(_features(X), _array(y), True)
-
-
-def _matrix(X):
-    x = X.tocsr() if hasattr(X, "tocsr") else _array(X)
-    if x.ndim != 2:
-        raise ValueError("Expected a feature matrix")
-    return x
 
 
 class _Selector(_Transformer):

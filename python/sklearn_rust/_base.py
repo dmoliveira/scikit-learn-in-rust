@@ -21,6 +21,14 @@ def _array(x: ArrayLike) -> NDArray[np.float64]:
     return np.asarray(x, dtype=np.float64)
 
 
+def _matrix(X: Any) -> Any:
+    """Keep sparse rows indexable for Python estimators and their inner fits."""
+    x = X.tocsr() if hasattr(X, "tocsr") else _array(X)
+    if x.ndim != 2:
+        raise ValueError("Expected a feature matrix")
+    return x
+
+
 def _responses(y: ArrayLike) -> tuple[NDArray[np.float64], bool]:
     """Return a samples-by-targets matrix and whether the input was a vector."""
     values = _array(y)
@@ -308,6 +316,19 @@ def _estimator_type_of(estimator: Any) -> str | None:
     if isinstance(estimator, _Estimator) or not hasattr(estimator, "__sklearn_tags__"):
         return getattr(estimator, "_estimator_type", None)
     return estimator.__sklearn_tags__().estimator_type
+
+
+def _member_response(template: str):
+    """Expose a classifier response only when the template or fitted member has it."""
+    def decorate(method):
+        def get(self):
+            member = self.estimators_[0] if hasattr(self, "estimators_") else getattr(self, template)
+            getattr(member, method.__name__)
+            # scikit-learn identifies probabilities and margins by the bound method's name.
+            return method.__get__(self)
+
+        return property(get, doc=method.__doc__)
+    return decorate
 
 
 def _pairwise_input_of(estimator: Any) -> bool:

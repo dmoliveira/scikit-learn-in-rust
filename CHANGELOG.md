@@ -7,6 +7,40 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Python `ClassifierChain` exposes [fitted class labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
+  in chain order and returns probabilities and decision scores in target order.
+- Python `ClassifierChain` accepts [`chain_method`](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)
+  to pass labels, probabilities, log probabilities or margins to later classifiers.
+- Set [`cv`](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167) on Python
+  `ClassifierChain` or `RegressorChain` to train later links on held-out predictions.
+- Python chains expose [`estimator` and `verbose`](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+  Use `estimator__alpha` for nested settings. Older `base_estimator` keywords
+  and fitted checkpoints still work.
+- Python `ClassifierChain.score` accepts [sample weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
+  for the fraction of rows with every label correct.
+- Python `MultiOutputClassifier` and `MultiOutputRegressor` now pass
+  [sample weights and fit parameters](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multioutput.py)
+  to each output estimator.
+- Use [`n_jobs`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits)
+  to fit and predict independent outputs concurrently in Python
+  `MultiOutputClassifier` and `MultiOutputRegressor`.
+
+### Fixed
+
+- Python `MultiOutputClassifier` and `ClassifierChain` now reject
+  [incomplete score targets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
+  instead of repeating labels across rows or columns.
+- Python `OneVsRestClassifier` now fits [one binary model](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  for two labels and uses signed margins before probabilities to predict a class.
+- Python `MultiOutputClassifier`, `MultiOutputRegressor`, `ClassifierChain`
+  and `RegressorChain` now keep [sparse features](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
+  sparse during fitting and prediction when the base estimator supports them.
+- Python `OneVsRestClassifier`, `OneVsOneClassifier` and `OutputCodeClassifier`
+  now pass [sparse rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
+  to their binary classifiers, including when selecting pairs of classes.
+
 ## 0.5.0 — 2026-12-16
 
 If you save a pipeline, you can now recover the same vocabulary, tree

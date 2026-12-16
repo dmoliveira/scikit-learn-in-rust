@@ -1,0 +1,19 @@
+{
+  "protocol": "delayed-level-vs-change-v1",
+  "frozen_utc": "2026-12-16T05:51:00Z",
+  "start_utc": "2026-12-17T00:00:00Z",
+  "development_days": 14,
+  "evaluation_days": 14,
+  "minimum_days": 12,
+  "minimum_day_fraction": 0.8,
+  "warmup_answers": 12,
+  "step": 0.05,
+  "ewma_weight": 0.25,
+  "season_seconds": 86400,
+  "bootstrap": {"seed": 42, "replicates": 2000, "block_days": [1, 2, 4], "confidence": 0.95},
+  "feeds": {
+    "weather": {"unit": "°C", "poll_minutes": 3, "gap_s": 360, "horizons": [3, 5], "scales": [50, 1], "transition": 0.3, "practical_mae": 0.02},
+    "traffic": {"unit": "vehicles/h", "poll_minutes": 1, "gap_s": 180, "horizons": [1, 5], "scales": [6000, 120], "transition": 60, "practical_mae": 2.0},
+    "bikes": {"unit": "bikes", "poll_minutes": 1, "gap_s": 180, "horizons": [1, 5], "scales": [10000, 10], "transition": 1, "practical_mae": 0.05}
+  }
+}
