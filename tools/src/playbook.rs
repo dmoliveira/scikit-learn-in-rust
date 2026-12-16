@@ -211,7 +211,9 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                 while(!card.querySelector('.play') && performance.now()<end) await frame();
                 await img.decode();
                 const control=card.querySelector('.play'), input=card.querySelector('input');
-                const {frames}=await (await fetch('notebooks/'+id+'.json')).json();
+                 const {frames,initial}=await (await fetch('notebooks/'+id+'.json')).json();
+                 if (card.querySelector('[data-result]').hash!==`#result-${id}-${initial}`)
+                     throw Error('wrong poster link '+id);
                 control.click();
                 if (input.value!=='0' || control.textContent!=='Pause') throw Error('play '+id);
                 for (let i=0;i<frames.length;i++) {
@@ -221,8 +223,7 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                         throw Error('wrong frame '+id+' '+i);
                 }
                  if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
-                 if (['ridge-cv','variance-layout'].includes(id) &&
-                     card.querySelector('[data-result]').hash!==`#result-${id}-${input.value}`)
+                  if (card.querySelector('[data-result]').hash!==`#result-${id}-${input.value}`)
                      throw Error('wrong reproduction setting '+id);
                 if (id==='calibration-gap') {
                     if (card.querySelector('[data-lab]')) throw Error('unexpected 3D model');
@@ -1355,11 +1356,15 @@ fn check_anchor(browser: &mut Browser, id: &str) -> Result<()> {
         if (document.querySelectorAll('.anchors tbody tr').length !== Number(slider.max)+1)
             throw Error('missing settings');
         el('chart').querySelector('button').focus();
-        return slider.valueAsNumber;
+        return [slider.valueAsNumber, slider.valueAsNumber < Number(slider.max) ? 1 : -1];
     "#,
     )?;
     press(browser, "Tab", 9)?;
-    press(browser, "ArrowRight", 39)?;
+    if initial[1] == 1 {
+        press(browser, "ArrowRight", 39)?;
+    } else {
+        press(browser, "ArrowLeft", 37)?;
+    }
     press(browser, "Tab", 9)?;
     press(browser, "Enter", 13)?;
     let target = browser.eval(
@@ -1373,12 +1378,10 @@ fn check_anchor(browser: &mut Browser, id: &str) -> Result<()> {
         return row.id;
     "#,
     )?;
+    let selected = initial[0].as_i64().context("missing setting")?
+        + initial[1].as_i64().context("missing direction")?;
     ensure!(
-        target
-            == format!(
-                "result-{id}-{}",
-                initial.as_u64().context("missing setting")? + 1
-            ),
+        target == format!("result-{id}-{selected}"),
         "wrong keyboard target: {target}"
     );
     Ok(())
@@ -1424,9 +1427,7 @@ fn check_books(browser: &mut Browser, url: &str, dir: &std::path::Path) -> Resul
             visible == json!(expected),
             "reader changed the code in {id}"
         );
-        if matches!(id, "ridge-cv" | "variance-layout") {
-            check_anchor(browser, id)?;
-        }
+        check_anchor(browser, id)?;
         let replay = browser
             .download("document.querySelector('.reader a[download][href$=\".svg\"]').click()")?;
         ensure!(
@@ -1434,6 +1435,21 @@ fn check_books(browser: &mut Browser, url: &str, dir: &std::path::Path) -> Resul
             "wrong SVG replay"
         );
     }
+    browser.open(&format!("{url}notebooks/kde.html#result-kde-31"))?;
+    ensure!(
+        browser.eval(
+            r#"
+            const end=performance.now()+5000;
+            while(!el('chart').querySelector('input') && performance.now()<end) await frame();
+            const chart=el('chart');
+            return chart.querySelector('input').value==='31' &&
+                chart.querySelector('img').alt.includes('1.90 hours, 1 peak.') &&
+                document.querySelector(':target').id==='result-kde-31' &&
+                chart.nextElementSibling.querySelector('a').hash==='#result-kde-31';
+        "#
+        )? == true,
+        "landing on a recorded result must select its frame"
+    );
     browser.open(&format!("{url}notebooks/kmeans-motion.svg"))?;
     ensure!(
         browser
@@ -1697,15 +1713,25 @@ pub fn lessons() -> Result<()> {
 #[ignore = "requires Chrome and the public Pages deployment"]
 fn published_notebook_controls() -> Result<()> {
     let mut browser = Browser::launch()?;
-    let linked = check_published_readers(&mut browser)?;
-    println!("Deployed readers with the new result links: {linked}/2");
+    let public = BOOKS
+        .iter()
+        .filter(|(id, _)| *id != "calibration-gap")
+        .map(|(id, _)| *id);
+    let linked = check_published_readers(&mut browser, public)?;
+    println!(
+        "Deployed readers with the new result links: {linked}/{}",
+        BOOKS.len() - 1
+    );
     Ok(())
 }
 
-fn check_published_readers(browser: &mut Browser) -> Result<usize> {
+fn check_published_readers<'a>(
+    browser: &mut Browser,
+    books: impl Iterator<Item = &'a str>,
+) -> Result<usize> {
     let mut linked = 0;
     browser.resize(390, 844, 1.)?;
-    for id in ["ridge-cv", "variance-layout"] {
+    for id in books {
         browser.open(&format!(
             "https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/{id}.html"
         ))?;
@@ -1731,12 +1757,16 @@ fn check_published_readers(browser: &mut Browser) -> Result<usize> {
             // Also exercise the readers online before the first deployment of the tables.
             let old = browser.eval(
                 "const slider=el('chart').querySelector('input');
-                slider.focus();return slider.getAttribute('aria-valuetext')",
+                slider.focus();return [slider.getAttribute('aria-valuetext'),slider.value===slider.max]",
             )?;
-            press(browser, "ArrowRight", 39)?;
+            if old[1] == true {
+                press(browser, "ArrowLeft", 37)?;
+            } else {
+                press(browser, "ArrowRight", 39)?;
+            }
             ensure!(
                 browser.eval("return document.activeElement.getAttribute('aria-valuetext')")?
-                    != old,
+                    != old[0],
                 "published slider ignored keyboard input: {id}"
             );
         }
@@ -1873,7 +1903,7 @@ pub fn live() -> Result<()> {
         "docs",
     )?;
     ensure!(
-        check_published_readers(&mut browser)? == 2,
+        check_published_readers(&mut browser, BOOKS.iter().map(|(id, _)| *id))? == BOOKS.len(),
         "missing published reproduction links"
     );
     println!(

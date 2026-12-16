@@ -88,6 +88,20 @@ async function chart(box) {
   slider.oninput = render;
   slider.setAttribute("aria-valuetext",frames[slider.valueAsNumber][0]);
   player(button,slider,render);
+  if (box.id === "chart") {
+    // A landing link may target a table row below the lazy-loaded chart.
+    const follow = () => {
+      const prefix = `#result-${id}-`;
+      if (!location.hash.startsWith(prefix)) return;
+      const setting = location.hash.slice(prefix.length);
+      if (!/^\d+$/.test(setting) || Number(setting) >= frames.length) return;
+      pausePlayback();
+      slider.value = setting;
+      render();
+    };
+    follow();
+    addEventListener("hashchange",follow);
+  }
 }
 
 const visible = new IntersectionObserver(entries=>{
@@ -96,7 +110,10 @@ const visible = new IntersectionObserver(entries=>{
     chart(target).catch(()=>{}); // Retain the saved figure when offline.
   }
 },{rootMargin:"480px"});
-document.querySelectorAll("[data-chart]").forEach(box=>visible.observe(box));
+document.querySelectorAll("[data-chart]").forEach(box=>{
+  if (box.id === "chart" && location.hash.startsWith("#result-")) chart(box).catch(()=>{});
+  else visible.observe(box);
+});
 for (const row of document.querySelectorAll(".lab .timeline")) {
   const button = row.querySelector("button"), slider = row.querySelector("input");
   player(button,slider,()=>slider.oninput());

@@ -60,5 +60,6 @@ the checkout in Jupyter too, replace the `:dep` line with
 
 ## Reproducing a chart
 
-For the Ridge and variance exercises, [check all 35 settings independently](../docs/research/anchors.md)
+Move the slider and choose **Reproduce this result** to select the matching
+row of a static table. [Check all 288 settings independently](../docs/research/anchors.md)
 and see which mathematical assumptions the Rust tests exercise.

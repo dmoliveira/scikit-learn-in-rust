@@ -31,7 +31,7 @@ specific Python version answer different questions.
    ambiguous categories and repeated selections. Resample only training rows.
 9. [Shuffle a pair of correlated features](permutation.md): a duplicate
    can disguise dependence on a signal.
-10. [Check the displayed number](anchors.md): compare 35 chart settings
+10. [Check the displayed number](anchors.md): compare all 288 chart settings
     independently and exercise the boundaries of three Lean statements.
 
 ## Exploratory results

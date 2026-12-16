@@ -1,12 +1,20 @@
 # Which part of the chart is checked?
 
-The [Ridge notebook](../../notebooks/ridge-cv.ipynb) asks whether a sensor
+All [15 notebooks](../../notebooks/README.md) have checked tables for
+**288 settings**. The [Ridge notebook](../../notebooks/ridge-cv.ipynb) asks whether a sensor
 reading can hide its own error. The [variance notebook](../../notebooks/variance-layout.ipynb)
-asks whether layout alone can change a decision. On both readers, move the
+asks whether layout alone can change a decision. In any reader, move the
 slider with the arrow keys, then follow **Reproduce this result**. The link
 points to the selected row of a static table. Download the notebook to
 change the fixture. The slider plays saved Rust frames; a 3D browser
 illustration is not an independent model run.
+
+| Change just one assumption | What to check in the table |
+|---|---|
+| KDE, K-means, repeated sensor | The grid loses its second peak at bandwidth 1.90. With three centers, starting in the same neighborhood costs 0.601 instead of 0.171 km². Seven readings halve the one-reading signal standard deviation. |
+| Target encoding, RidgeCV, RFECV, SelectFdr | Omit the café's sole review: its prediction becomes 2.99 instead of 5.00 without smoothing. Omit the sensor's own reading: its prediction stays at 4.89. Removing two sensors skips the best width. At 5% FDR, rank two rescues rank one. |
+| Blank note, variance layout, sigmoid step, batch loss | Compare a centered projection to the zero vector, a rounded variance to ¼, a stationary point to the feasible endpoints, and the recorded loss to rescoring after the last update. |
+| Fourth row, signed votes, rain rule, calibration gap | Move a zero-weight row past the cut, include a zero vote total, change the cutoff without replay, and separate two probabilities into different bins. |
 
 ## Reproduce from the repository root
 
@@ -21,9 +29,13 @@ cargo test --locked --test proof_contracts
 
 Use CPython 3.12 and Chrome. The Rust runner executes the cells, checks
 the saved output and matches each summary to the [reference archive](notebook-anchors.json).
-The [independent check](../../benchmarks/notebook_anchors.py) compares all
-15 Ridge and 20 variance settings at display precision. It refits on five
-rows and checks against RidgeCV's stored squared error within `1e-10`.
+The [independent check](../../benchmarks/notebook_anchors.py) reproduces
+every frame's text at display precision, using the pinned Python estimators,
+an explicit constrained quadratic for the sigmoid step, and an independent
+two-epoch calculation with NumPy's MT19937 for batch loss. It checks the
+GP mean and variance against the closed form, refits Ridge on five rows
+and checks against RidgeCV's stored squared error within `1e-10`.
+The numbers cover captions, not every pixel or intermediate model state.
 For the layout test the exact variance is ¼, but NumPy's reduction order
 can change the mask. This is a version-specific numerical example.
 
@@ -38,7 +50,9 @@ frame. A generated table alone is not evidence of an independent rerun.
 
 [Rust boundary tests](../../tests/proof_contracts.rs) generate small integer
 cases, then change scales. Run `cargo xtask proofs` with the repository's
-Lean toolchain to check the mathematical proofs separately.
+Lean toolchain to check the mathematical proofs separately. The six
+libraries built with Lean 4.36.0 (`611c117`) on Apple Silicon, including
+the three statements below.
 
 | Statement and executable path | Hypothesis | Boundary case |
 |---|---|---|

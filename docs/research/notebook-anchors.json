@@ -1,5 +1,5 @@
 {
-  "revision": "b25c3927fd00985785f9c847ce815d500ac302aa",
+  "revision": "b9d5977d2149e6a8221ff581b74dd128a5dd0fe5",
   "books": {
     "ridge-cv": {
       "sha256": "0dee418006fcf08f85ed4265ad35948fe2d321aee87c06eed4e59a1b882f5da7",
@@ -288,6 +288,2084 @@
             "0.250000"
           ],
           "summary": "At 100000 rows and cutoff 0.4, row-major variance is 0.456874 (keep A) and column-major variance is 0.250000 (drop A)."
+        }
+      ]
+    },
+    "kde": {
+      "sha256": "bc60f740e52e0ecc494099c81cb1b503a65f3d294c5c0da843060c406e1d6fad",
+      "rows": [
+        {
+          "values": [
+            "0.35",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.35 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.40",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.40 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.45",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.45 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.50",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.50 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.55",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.55 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.60",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.60 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.65",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.65 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.70",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.70 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.75",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.75 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.80",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.80 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.85",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.85 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.90",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.90 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "0.95",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 0.95 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.00",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.00 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.05",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.05 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.10",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.10 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.15",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.15 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.20",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.20 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.25",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.25 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.30",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.30 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.35",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.35 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.40",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.40 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.45",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.45 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.50",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.50 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.55",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.55 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.60",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.60 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.65",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.65 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.70",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.70 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.75",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.75 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.80",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.80 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.85",
+            "2"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.85 hours, 2 peaks. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.90",
+            "1"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.90 hours, 1 peak. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "1.95",
+            "1"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 1.95 hours, 1 peak. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "2.00",
+            "1"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 2.00 hours, 1 peak. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "2.05",
+            "1"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 2.05 hours, 1 peak. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "2.10",
+            "1"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 2.10 hours, 1 peak. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "2.15",
+            "1"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 2.15 hours, 1 peak. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "2.20",
+            "1"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 2.20 hours, 1 peak. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "2.25",
+            "1"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 2.25 hours, 1 peak. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "2.30",
+            "1"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 2.30 hours, 1 peak. Mint ticks mark arrivals."
+        },
+        {
+          "values": [
+            "2.35",
+            "1"
+          ],
+          "summary": "Arrival density per hour. Bandwidth 2.35 hours, 1 peak. Mint ticks mark arrivals."
+        }
+      ]
+    },
+    "kmeans": {
+      "sha256": "a1ce95c07d932f0739fa4bddd82e2e88e809a876e970329d3f2970589cef738b",
+      "rows": [
+        {
+          "values": [
+            "1",
+            "1.469"
+          ],
+          "summary": "15 sites linked to 1 pickup center. Total squared distance 1.469 km\u00b2."
+        },
+        {
+          "values": [
+            "2",
+            "0.631"
+          ],
+          "summary": "15 sites linked to 2 pickup centers. Total squared distance 0.631 km\u00b2."
+        },
+        {
+          "values": [
+            "3",
+            "0.171"
+          ],
+          "summary": "15 sites linked to 3 pickup centers. Total squared distance 0.171 km\u00b2."
+        },
+        {
+          "values": [
+            "4",
+            "0.149"
+          ],
+          "summary": "15 sites linked to 4 pickup centers. Total squared distance 0.149 km\u00b2."
+        },
+        {
+          "values": [
+            "5",
+            "0.130"
+          ],
+          "summary": "15 sites linked to 5 pickup centers. Total squared distance 0.130 km\u00b2."
+        }
+      ]
+    },
+    "target-encoding": {
+      "sha256": "75870a990672ac5bbdc50af2ccc78b46d728369cd2df5e6c11a4ec9ddc5a0b57",
+      "rows": [
+        {
+          "values": [
+            "0",
+            "5.00",
+            "5.00"
+          ],
+          "summary": "0 prior reviews. One review: 5.00 stars. Sixty reviews: 5.00 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "1",
+            "4.00",
+            "4.97"
+          ],
+          "summary": "1 prior reviews. One review: 4.00 stars. Sixty reviews: 4.97 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "2",
+            "3.67",
+            "4.94"
+          ],
+          "summary": "2 prior reviews. One review: 3.67 stars. Sixty reviews: 4.94 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "3",
+            "3.50",
+            "4.90"
+          ],
+          "summary": "3 prior reviews. One review: 3.50 stars. Sixty reviews: 4.90 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "4",
+            "3.40",
+            "4.88"
+          ],
+          "summary": "4 prior reviews. One review: 3.40 stars. Sixty reviews: 4.88 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "5",
+            "3.33",
+            "4.85"
+          ],
+          "summary": "5 prior reviews. One review: 3.33 stars. Sixty reviews: 4.85 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "6",
+            "3.29",
+            "4.82"
+          ],
+          "summary": "6 prior reviews. One review: 3.29 stars. Sixty reviews: 4.82 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "7",
+            "3.25",
+            "4.79"
+          ],
+          "summary": "7 prior reviews. One review: 3.25 stars. Sixty reviews: 4.79 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "8",
+            "3.22",
+            "4.76"
+          ],
+          "summary": "8 prior reviews. One review: 3.22 stars. Sixty reviews: 4.76 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "9",
+            "3.20",
+            "4.74"
+          ],
+          "summary": "9 prior reviews. One review: 3.20 stars. Sixty reviews: 4.74 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "10",
+            "3.18",
+            "4.71"
+          ],
+          "summary": "10 prior reviews. One review: 3.18 stars. Sixty reviews: 4.71 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "11",
+            "3.17",
+            "4.69"
+          ],
+          "summary": "11 prior reviews. One review: 3.17 stars. Sixty reviews: 4.69 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "12",
+            "3.15",
+            "4.67"
+          ],
+          "summary": "12 prior reviews. One review: 3.15 stars. Sixty reviews: 4.67 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "13",
+            "3.14",
+            "4.64"
+          ],
+          "summary": "13 prior reviews. One review: 3.14 stars. Sixty reviews: 4.64 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "14",
+            "3.13",
+            "4.62"
+          ],
+          "summary": "14 prior reviews. One review: 3.13 stars. Sixty reviews: 4.62 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "15",
+            "3.12",
+            "4.60"
+          ],
+          "summary": "15 prior reviews. One review: 3.12 stars. Sixty reviews: 4.60 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "16",
+            "3.12",
+            "4.58"
+          ],
+          "summary": "16 prior reviews. One review: 3.12 stars. Sixty reviews: 4.58 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "17",
+            "3.11",
+            "4.56"
+          ],
+          "summary": "17 prior reviews. One review: 3.11 stars. Sixty reviews: 4.56 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "18",
+            "3.11",
+            "4.54"
+          ],
+          "summary": "18 prior reviews. One review: 3.11 stars. Sixty reviews: 4.54 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "19",
+            "3.10",
+            "4.52"
+          ],
+          "summary": "19 prior reviews. One review: 3.10 stars. Sixty reviews: 4.52 stars. City mean 3.00."
+        },
+        {
+          "values": [
+            "20",
+            "3.10",
+            "4.50"
+          ],
+          "summary": "20 prior reviews. One review: 3.10 stars. Sixty reviews: 4.50 stars. City mean 3.00."
+        }
+      ]
+    },
+    "select-fdr": {
+      "sha256": "511dec1d204dc70093c37703d06ef622abe56921a3ecb8f143e2db9ba310db0c",
+      "rows": [
+        {
+          "values": [
+            "0.00",
+            "0"
+          ],
+          "summary": "At \u03b1 = 0.00, 0 of 5 sensors pass. Sensors kept: none."
+        },
+        {
+          "values": [
+            "0.01",
+            "0"
+          ],
+          "summary": "At \u03b1 = 0.01, 0 of 5 sensors pass. Sensors kept: none."
+        },
+        {
+          "values": [
+            "0.02",
+            "0"
+          ],
+          "summary": "At \u03b1 = 0.02, 0 of 5 sensors pass. Sensors kept: none."
+        },
+        {
+          "values": [
+            "0.03",
+            "0"
+          ],
+          "summary": "At \u03b1 = 0.03, 0 of 5 sensors pass. Sensors kept: none."
+        },
+        {
+          "values": [
+            "0.04",
+            "0"
+          ],
+          "summary": "At \u03b1 = 0.04, 0 of 5 sensors pass. Sensors kept: none."
+        },
+        {
+          "values": [
+            "0.05",
+            "2"
+          ],
+          "summary": "At \u03b1 = 0.05, 2 of 5 sensors pass. Sensors kept: S1, S3."
+        },
+        {
+          "values": [
+            "0.06",
+            "4"
+          ],
+          "summary": "At \u03b1 = 0.06, 4 of 5 sensors pass. Sensors kept: S1, S3, S4, S5."
+        },
+        {
+          "values": [
+            "0.07",
+            "4"
+          ],
+          "summary": "At \u03b1 = 0.07, 4 of 5 sensors pass. Sensors kept: S1, S3, S4, S5."
+        },
+        {
+          "values": [
+            "0.08",
+            "4"
+          ],
+          "summary": "At \u03b1 = 0.08, 4 of 5 sensors pass. Sensors kept: S1, S3, S4, S5."
+        },
+        {
+          "values": [
+            "0.09",
+            "5"
+          ],
+          "summary": "At \u03b1 = 0.09, 5 of 5 sensors pass. Sensors kept: S1, S2, S3, S4, S5."
+        },
+        {
+          "values": [
+            "0.10",
+            "5"
+          ],
+          "summary": "At \u03b1 = 0.10, 5 of 5 sensors pass. Sensors kept: S1, S2, S3, S4, S5."
+        }
+      ]
+    },
+    "sigmoid-step": {
+      "sha256": "a177cb3a00eaabff8f4494dd3761592498d8b3c4c38393470abe78a5d92a5008",
+      "rows": [
+        {
+          "values": [
+            "0.0",
+            "100.0",
+            "0.462"
+          ],
+          "summary": "At d = 0.0, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.462."
+        },
+        {
+          "values": [
+            "0.1",
+            "100.0",
+            "0.466"
+          ],
+          "summary": "At d = 0.1, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.466."
+        },
+        {
+          "values": [
+            "0.2",
+            "100.0",
+            "0.478"
+          ],
+          "summary": "At d = 0.2, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.478."
+        },
+        {
+          "values": [
+            "0.3",
+            "100.0",
+            "0.497"
+          ],
+          "summary": "At d = 0.3, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.497."
+        },
+        {
+          "values": [
+            "0.4",
+            "100.0",
+            "0.523"
+          ],
+          "summary": "At d = 0.4, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.523."
+        },
+        {
+          "values": [
+            "0.5",
+            "100.0",
+            "0.555"
+          ],
+          "summary": "At d = 0.5, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.555."
+        },
+        {
+          "values": [
+            "0.6",
+            "100.0",
+            "0.592"
+          ],
+          "summary": "At d = 0.6, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.592."
+        },
+        {
+          "values": [
+            "0.7",
+            "100.0",
+            "0.632"
+          ],
+          "summary": "At d = 0.7, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.632."
+        },
+        {
+          "values": [
+            "0.8",
+            "100.0",
+            "0.675"
+          ],
+          "summary": "At d = 0.8, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.675."
+        },
+        {
+          "values": [
+            "0.9",
+            "100.0",
+            "0.719"
+          ],
+          "summary": "At d = 0.9, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.719."
+        },
+        {
+          "values": [
+            "1.0",
+            "100.0",
+            "0.762"
+          ],
+          "summary": "At d = 1.0, the fitted share on B is 100.0%. Twice the cost falls from 0.964 to 0.762."
+        },
+        {
+          "values": [
+            "1.1",
+            "83.3",
+            "0.795"
+          ],
+          "summary": "At d = 1.1, the fitted share on B is 83.3%. Twice the cost falls from 0.964 to 0.795."
+        },
+        {
+          "values": [
+            "1.2",
+            "72.2",
+            "0.818"
+          ],
+          "summary": "At d = 1.2, the fitted share on B is 72.2%. Twice the cost falls from 0.964 to 0.818."
+        },
+        {
+          "values": [
+            "1.3",
+            "64.5",
+            "0.833"
+          ],
+          "summary": "At d = 1.3, the fitted share on B is 64.5%. Twice the cost falls from 0.964 to 0.833."
+        },
+        {
+          "values": [
+            "1.4",
+            "59.1",
+            "0.844"
+          ],
+          "summary": "At d = 1.4, the fitted share on B is 59.1%. Twice the cost falls from 0.964 to 0.844."
+        },
+        {
+          "values": [
+            "1.5",
+            "55.3",
+            "0.852"
+          ],
+          "summary": "At d = 1.5, the fitted share on B is 55.3%. Twice the cost falls from 0.964 to 0.852."
+        },
+        {
+          "values": [
+            "1.6",
+            "52.5",
+            "0.858"
+          ],
+          "summary": "At d = 1.6, the fitted share on B is 52.5%. Twice the cost falls from 0.964 to 0.858."
+        },
+        {
+          "values": [
+            "1.7",
+            "50.5",
+            "0.862"
+          ],
+          "summary": "At d = 1.7, the fitted share on B is 50.5%. Twice the cost falls from 0.964 to 0.862."
+        },
+        {
+          "values": [
+            "1.8",
+            "49.1",
+            "0.865"
+          ],
+          "summary": "At d = 1.8, the fitted share on B is 49.1%. Twice the cost falls from 0.964 to 0.865."
+        },
+        {
+          "values": [
+            "1.9",
+            "48.1",
+            "0.867"
+          ],
+          "summary": "At d = 1.9, the fitted share on B is 48.1%. Twice the cost falls from 0.964 to 0.867."
+        },
+        {
+          "values": [
+            "2.0",
+            "47.4",
+            "0.868"
+          ],
+          "summary": "At d = 2.0, the fitted share on B is 47.4%. Twice the cost falls from 0.964 to 0.868."
+        }
+      ]
+    },
+    "batch-loss": {
+      "sha256": "06c157387cdf47b770eea47af2ba8ee90dfdc264e3bcec4468b0aae46b071592",
+      "rows": [
+        {
+          "values": [
+            "0.05",
+            "3.233",
+            "2.841"
+          ],
+          "summary": "Learning rate 0.05. Epoch two recorded 3.233 during fitting. Rescoring the same rows after the last update gives 2.841."
+        },
+        {
+          "values": [
+            "0.10",
+            "2.718",
+            "2.153"
+          ],
+          "summary": "Learning rate 0.10. Epoch two recorded 2.718 during fitting. Rescoring the same rows after the last update gives 2.153."
+        },
+        {
+          "values": [
+            "0.15",
+            "2.316",
+            "1.720"
+          ],
+          "summary": "Learning rate 0.15. Epoch two recorded 2.316 during fitting. Rescoring the same rows after the last update gives 1.720."
+        },
+        {
+          "values": [
+            "0.20",
+            "2.014",
+            "1.474"
+          ],
+          "summary": "Learning rate 0.20. Epoch two recorded 2.014 during fitting. Rescoring the same rows after the last update gives 1.474."
+        },
+        {
+          "values": [
+            "0.25",
+            "1.801",
+            "1.359"
+          ],
+          "summary": "Learning rate 0.25. Epoch two recorded 1.801 during fitting. Rescoring the same rows after the last update gives 1.359."
+        },
+        {
+          "values": [
+            "0.30",
+            "1.667",
+            "1.334"
+          ],
+          "summary": "Learning rate 0.30. Epoch two recorded 1.667 during fitting. Rescoring the same rows after the last update gives 1.334."
+        },
+        {
+          "values": [
+            "0.35",
+            "1.605",
+            "1.370"
+          ],
+          "summary": "Learning rate 0.35. Epoch two recorded 1.605 during fitting. Rescoring the same rows after the last update gives 1.370."
+        },
+        {
+          "values": [
+            "0.40",
+            "1.605",
+            "1.444"
+          ],
+          "summary": "Learning rate 0.40. Epoch two recorded 1.605 during fitting. Rescoring the same rows after the last update gives 1.444."
+        },
+        {
+          "values": [
+            "0.45",
+            "1.661",
+            "1.540"
+          ],
+          "summary": "Learning rate 0.45. Epoch two recorded 1.661 during fitting. Rescoring the same rows after the last update gives 1.540."
+        },
+        {
+          "values": [
+            "0.50",
+            "1.768",
+            "1.651"
+          ],
+          "summary": "Learning rate 0.50. Epoch two recorded 1.768 during fitting. Rescoring the same rows after the last update gives 1.651."
+        },
+        {
+          "values": [
+            "0.55",
+            "1.920",
+            "1.768"
+          ],
+          "summary": "Learning rate 0.55. Epoch two recorded 1.920 during fitting. Rescoring the same rows after the last update gives 1.768."
+        },
+        {
+          "values": [
+            "0.60",
+            "2.114",
+            "1.891"
+          ],
+          "summary": "Learning rate 0.60. Epoch two recorded 2.114 during fitting. Rescoring the same rows after the last update gives 1.891."
+        },
+        {
+          "values": [
+            "0.65",
+            "2.346",
+            "2.018"
+          ],
+          "summary": "Learning rate 0.65. Epoch two recorded 2.346 during fitting. Rescoring the same rows after the last update gives 2.018."
+        },
+        {
+          "values": [
+            "0.70",
+            "2.613",
+            "2.151"
+          ],
+          "summary": "Learning rate 0.70. Epoch two recorded 2.613 during fitting. Rescoring the same rows after the last update gives 2.151."
+        },
+        {
+          "values": [
+            "0.75",
+            "2.911",
+            "2.293"
+          ],
+          "summary": "Learning rate 0.75. Epoch two recorded 2.911 during fitting. Rescoring the same rows after the last update gives 2.293."
+        },
+        {
+          "values": [
+            "0.80",
+            "3.241",
+            "2.449"
+          ],
+          "summary": "Learning rate 0.80. Epoch two recorded 3.241 during fitting. Rescoring the same rows after the last update gives 2.449."
+        },
+        {
+          "values": [
+            "0.85",
+            "3.599",
+            "2.624"
+          ],
+          "summary": "Learning rate 0.85. Epoch two recorded 3.599 during fitting. Rescoring the same rows after the last update gives 2.624."
+        },
+        {
+          "values": [
+            "0.90",
+            "3.984",
+            "2.824"
+          ],
+          "summary": "Learning rate 0.90. Epoch two recorded 3.984 during fitting. Rescoring the same rows after the last update gives 2.824."
+        },
+        {
+          "values": [
+            "0.95",
+            "4.396",
+            "3.058"
+          ],
+          "summary": "Learning rate 0.95. Epoch two recorded 4.396 during fitting. Rescoring the same rows after the last update gives 3.058."
+        },
+        {
+          "values": [
+            "1.00",
+            "4.833",
+            "3.333"
+          ],
+          "summary": "Learning rate 1.00. Epoch two recorded 4.833 during fitting. Rescoring the same rows after the last update gives 3.333."
+        }
+      ]
+    },
+    "rfecv-step": {
+      "sha256": "c4da0f8a8ffc340719f6dba37065f3ebcc02c27af605260dfbafc000cae73129",
+      "rows": [
+        {
+          "values": [
+            "0.0",
+            "0.691",
+            "0.998",
+            "0.998"
+          ],
+          "summary": "At d = 0.0, validation R\u00b2 for one, two and three sensors is 0.691, 0.998 and 0.998. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "0.1",
+            "0.691",
+            "0.998",
+            "0.997"
+          ],
+          "summary": "At d = 0.1, validation R\u00b2 for one, two and three sensors is 0.691, 0.998 and 0.997. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "0.2",
+            "0.689",
+            "0.995",
+            "0.993"
+          ],
+          "summary": "At d = 0.2, validation R\u00b2 for one, two and three sensors is 0.689, 0.995 and 0.993. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "0.3",
+            "0.686",
+            "0.992",
+            "0.986"
+          ],
+          "summary": "At d = 0.3, validation R\u00b2 for one, two and three sensors is 0.686, 0.992 and 0.986. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "0.4",
+            "0.683",
+            "0.986",
+            "0.977"
+          ],
+          "summary": "At d = 0.4, validation R\u00b2 for one, two and three sensors is 0.683, 0.986 and 0.977. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "0.5",
+            "0.678",
+            "0.980",
+            "0.966"
+          ],
+          "summary": "At d = 0.5, validation R\u00b2 for one, two and three sensors is 0.678, 0.980 and 0.966. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "0.6",
+            "0.673",
+            "0.971",
+            "0.951"
+          ],
+          "summary": "At d = 0.6, validation R\u00b2 for one, two and three sensors is 0.673, 0.971 and 0.951. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "0.7",
+            "0.666",
+            "0.962",
+            "0.935"
+          ],
+          "summary": "At d = 0.7, validation R\u00b2 for one, two and three sensors is 0.666, 0.962 and 0.935. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "0.8",
+            "0.659",
+            "0.952",
+            "0.917"
+          ],
+          "summary": "At d = 0.8, validation R\u00b2 for one, two and three sensors is 0.659, 0.952 and 0.917. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "0.9",
+            "0.651",
+            "0.940",
+            "0.896"
+          ],
+          "summary": "At d = 0.9, validation R\u00b2 for one, two and three sensors is 0.651, 0.940 and 0.896. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "1.0",
+            "0.642",
+            "0.927",
+            "0.874"
+          ],
+          "summary": "At d = 1.0, validation R\u00b2 for one, two and three sensors is 0.642, 0.927 and 0.874. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "1.1",
+            "0.632",
+            "0.913",
+            "0.850"
+          ],
+          "summary": "At d = 1.1, validation R\u00b2 for one, two and three sensors is 0.632, 0.913 and 0.850. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "1.2",
+            "0.622",
+            "0.899",
+            "0.825"
+          ],
+          "summary": "At d = 1.2, validation R\u00b2 for one, two and three sensors is 0.622, 0.899 and 0.825. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "1.3",
+            "0.612",
+            "0.884",
+            "0.798"
+          ],
+          "summary": "At d = 1.3, validation R\u00b2 for one, two and three sensors is 0.612, 0.884 and 0.798. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "1.4",
+            "0.601",
+            "0.868",
+            "0.770"
+          ],
+          "summary": "At d = 1.4, validation R\u00b2 for one, two and three sensors is 0.601, 0.868 and 0.770. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "1.5",
+            "0.589",
+            "0.851",
+            "0.742"
+          ],
+          "summary": "At d = 1.5, validation R\u00b2 for one, two and three sensors is 0.589, 0.851 and 0.742. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "1.6",
+            "0.577",
+            "0.834",
+            "0.712"
+          ],
+          "summary": "At d = 1.6, validation R\u00b2 for one, two and three sensors is 0.577, 0.834 and 0.712. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "1.7",
+            "0.565",
+            "0.817",
+            "0.682"
+          ],
+          "summary": "At d = 1.7, validation R\u00b2 for one, two and three sensors is 0.565, 0.817 and 0.682. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "1.8",
+            "0.553",
+            "0.799",
+            "0.651"
+          ],
+          "summary": "At d = 1.8, validation R\u00b2 for one, two and three sensors is 0.553, 0.799 and 0.651. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "1.9",
+            "0.541",
+            "0.781",
+            "0.620"
+          ],
+          "summary": "At d = 1.9, validation R\u00b2 for one, two and three sensors is 0.541, 0.781 and 0.620. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "2.0",
+            "0.529",
+            "0.763",
+            "0.589"
+          ],
+          "summary": "At d = 2.0, validation R\u00b2 for one, two and three sensors is 0.529, 0.763 and 0.589. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "2.1",
+            "0.516",
+            "0.746",
+            "0.557"
+          ],
+          "summary": "At d = 2.1, validation R\u00b2 for one, two and three sensors is 0.516, 0.746 and 0.557. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "2.2",
+            "0.504",
+            "0.728",
+            "0.526"
+          ],
+          "summary": "At d = 2.2, validation R\u00b2 for one, two and three sensors is 0.504, 0.728 and 0.526. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "2.3",
+            "0.491",
+            "0.710",
+            "0.495"
+          ],
+          "summary": "At d = 2.3, validation R\u00b2 for one, two and three sensors is 0.491, 0.710 and 0.495. Step one keeps 2. Step two skips the middle width and keeps 3."
+        },
+        {
+          "values": [
+            "2.4",
+            "0.479",
+            "0.692",
+            "0.464"
+          ],
+          "summary": "At d = 2.4, validation R\u00b2 for one, two and three sensors is 0.479, 0.692 and 0.464. Step one keeps 2. Step two skips the middle width and keeps 1."
+        },
+        {
+          "values": [
+            "2.5",
+            "0.467",
+            "0.674",
+            "0.433"
+          ],
+          "summary": "At d = 2.5, validation R\u00b2 for one, two and three sensors is 0.467, 0.674 and 0.433. Step one keeps 2. Step two skips the middle width and keeps 1."
+        },
+        {
+          "values": [
+            "2.6",
+            "0.455",
+            "0.657",
+            "0.403"
+          ],
+          "summary": "At d = 2.6, validation R\u00b2 for one, two and three sensors is 0.455, 0.657 and 0.403. Step one keeps 2. Step two skips the middle width and keeps 1."
+        },
+        {
+          "values": [
+            "2.7",
+            "0.443",
+            "0.640",
+            "0.373"
+          ],
+          "summary": "At d = 2.7, validation R\u00b2 for one, two and three sensors is 0.443, 0.640 and 0.373. Step one keeps 2. Step two skips the middle width and keeps 1."
+        },
+        {
+          "values": [
+            "2.8",
+            "0.431",
+            "0.623",
+            "0.344"
+          ],
+          "summary": "At d = 2.8, validation R\u00b2 for one, two and three sensors is 0.431, 0.623 and 0.344. Step one keeps 2. Step two skips the middle width and keeps 1."
+        },
+        {
+          "values": [
+            "2.9",
+            "0.420",
+            "0.606",
+            "0.315"
+          ],
+          "summary": "At d = 2.9, validation R\u00b2 for one, two and three sensors is 0.420, 0.606 and 0.315. Step one keeps 2. Step two skips the middle width and keeps 1."
+        },
+        {
+          "values": [
+            "3.0",
+            "0.408",
+            "0.590",
+            "0.286"
+          ],
+          "summary": "At d = 3.0, validation R\u00b2 for one, two and three sensors is 0.408, 0.590 and 0.286. Step one keeps 2. Step two skips the middle width and keeps 1."
+        }
+      ]
+    },
+    "blank-note": {
+      "sha256": "efc1ff98be7664c6d51de99c72363222b388d9b9eb730872c525ba338cc0d9d6",
+      "rows": [
+        {
+          "values": [
+            "0",
+            "-0.700",
+            "2.400"
+          ],
+          "summary": "With 0 blank notes in training, the mean is (2.00, 1.50). A new blank note scores -0.700 and projects to (1.44, 1.92), a distance of 2.400."
+        },
+        {
+          "values": [
+            "1",
+            "-0.658",
+            "1.531"
+          ],
+          "summary": "With 1 blank notes in training, the mean is (1.33, 1.00). A new blank note scores -0.658 and projects to (0.76, 1.33), a distance of 1.531."
+        },
+        {
+          "values": [
+            "2",
+            "-0.601",
+            "1.096"
+          ],
+          "summary": "With 2 blank notes in training, the mean is (1.00, 0.75). A new blank note scores -0.601 and projects to (0.45, 1.00), a distance of 1.096."
+        },
+        {
+          "values": [
+            "3",
+            "-0.542",
+            "0.840"
+          ],
+          "summary": "With 3 blank notes in training, the mean is (0.80, 0.60). A new blank note scores -0.542 and projects to (0.29, 0.79), a distance of 0.840."
+        },
+        {
+          "values": [
+            "4",
+            "-0.489",
+            "0.675"
+          ],
+          "summary": "With 4 blank notes in training, the mean is (0.67, 0.50). A new blank note scores -0.489 and projects to (0.20, 0.64), a distance of 0.675."
+        },
+        {
+          "values": [
+            "5",
+            "-0.442",
+            "0.561"
+          ],
+          "summary": "With 5 blank notes in training, the mean is (0.57, 0.43). A new blank note scores -0.442 and projects to (0.14, 0.54), a distance of 0.561."
+        },
+        {
+          "values": [
+            "6",
+            "-0.402",
+            "0.478"
+          ],
+          "summary": "With 6 blank notes in training, the mean is (0.50, 0.38). A new blank note scores -0.402 and projects to (0.11, 0.47), a distance of 0.478."
+        },
+        {
+          "values": [
+            "7",
+            "-0.368",
+            "0.416"
+          ],
+          "summary": "With 7 blank notes in training, the mean is (0.44, 0.33). A new blank note scores -0.368 and projects to (0.08, 0.41), a distance of 0.416."
+        },
+        {
+          "values": [
+            "8",
+            "-0.339",
+            "0.367"
+          ],
+          "summary": "With 8 blank notes in training, the mean is (0.40, 0.30). A new blank note scores -0.339 and projects to (0.07, 0.36), a distance of 0.367."
+        },
+        {
+          "values": [
+            "9",
+            "-0.314",
+            "0.329"
+          ],
+          "summary": "With 9 blank notes in training, the mean is (0.36, 0.27). A new blank note scores -0.314 and projects to (0.05, 0.32), a distance of 0.329."
+        },
+        {
+          "values": [
+            "10",
+            "-0.292",
+            "0.297"
+          ],
+          "summary": "With 10 blank notes in training, the mean is (0.33, 0.25). A new blank note scores -0.292 and projects to (0.04, 0.29), a distance of 0.297."
+        },
+        {
+          "values": [
+            "11",
+            "-0.273",
+            "0.271"
+          ],
+          "summary": "With 11 blank notes in training, the mean is (0.31, 0.23). A new blank note scores -0.273 and projects to (0.04, 0.27), a distance of 0.271."
+        },
+        {
+          "values": [
+            "12",
+            "-0.256",
+            "0.249"
+          ],
+          "summary": "With 12 blank notes in training, the mean is (0.29, 0.21). A new blank note scores -0.256 and projects to (0.03, 0.25), a distance of 0.249."
+        },
+        {
+          "values": [
+            "13",
+            "-0.241",
+            "0.231"
+          ],
+          "summary": "With 13 blank notes in training, the mean is (0.27, 0.20). A new blank note scores -0.241 and projects to (0.03, 0.23), a distance of 0.231."
+        },
+        {
+          "values": [
+            "14",
+            "-0.227",
+            "0.214"
+          ],
+          "summary": "With 14 blank notes in training, the mean is (0.25, 0.19). A new blank note scores -0.227 and projects to (0.02, 0.21), a distance of 0.214."
+        },
+        {
+          "values": [
+            "15",
+            "-0.215",
+            "0.200"
+          ],
+          "summary": "With 15 blank notes in training, the mean is (0.24, 0.18). A new blank note scores -0.215 and projects to (0.02, 0.20), a distance of 0.200."
+        },
+        {
+          "values": [
+            "16",
+            "-0.205",
+            "0.188"
+          ],
+          "summary": "With 16 blank notes in training, the mean is (0.22, 0.17). A new blank note scores -0.205 and projects to (0.02, 0.19), a distance of 0.188."
+        },
+        {
+          "values": [
+            "17",
+            "-0.195",
+            "0.177"
+          ],
+          "summary": "With 17 blank notes in training, the mean is (0.21, 0.16). A new blank note scores -0.195 and projects to (0.02, 0.18), a distance of 0.177."
+        },
+        {
+          "values": [
+            "18",
+            "-0.186",
+            "0.167"
+          ],
+          "summary": "With 18 blank notes in training, the mean is (0.20, 0.15). A new blank note scores -0.186 and projects to (0.01, 0.17), a distance of 0.167."
+        }
+      ]
+    },
+    "repeat-sensor": {
+      "sha256": "5b64fe6d2a689d600971d7e65ceae0a72aeb0ab847ef933a7654d28c904924de",
+      "rows": [
+        {
+          "values": [
+            "1",
+            "0.500",
+            "0.707",
+            "0.995"
+          ],
+          "summary": "1 readings at position zero. Estimated signal 0.500, standard deviation 0.707. Two units away the standard deviation is 0.995."
+        },
+        {
+          "values": [
+            "2",
+            "0.667",
+            "0.577",
+            "0.994"
+          ],
+          "summary": "2 readings at position zero. Estimated signal 0.667, standard deviation 0.577. Two units away the standard deviation is 0.994."
+        },
+        {
+          "values": [
+            "3",
+            "0.750",
+            "0.500",
+            "0.993"
+          ],
+          "summary": "3 readings at position zero. Estimated signal 0.750, standard deviation 0.500. Two units away the standard deviation is 0.993."
+        },
+        {
+          "values": [
+            "4",
+            "0.800",
+            "0.447",
+            "0.993"
+          ],
+          "summary": "4 readings at position zero. Estimated signal 0.800, standard deviation 0.447. Two units away the standard deviation is 0.993."
+        },
+        {
+          "values": [
+            "5",
+            "0.833",
+            "0.408",
+            "0.992"
+          ],
+          "summary": "5 readings at position zero. Estimated signal 0.833, standard deviation 0.408. Two units away the standard deviation is 0.992."
+        },
+        {
+          "values": [
+            "6",
+            "0.857",
+            "0.378",
+            "0.992"
+          ],
+          "summary": "6 readings at position zero. Estimated signal 0.857, standard deviation 0.378. Two units away the standard deviation is 0.992."
+        },
+        {
+          "values": [
+            "7",
+            "0.875",
+            "0.354",
+            "0.992"
+          ],
+          "summary": "7 readings at position zero. Estimated signal 0.875, standard deviation 0.354. Two units away the standard deviation is 0.992."
+        },
+        {
+          "values": [
+            "8",
+            "0.889",
+            "0.333",
+            "0.992"
+          ],
+          "summary": "8 readings at position zero. Estimated signal 0.889, standard deviation 0.333. Two units away the standard deviation is 0.992."
+        },
+        {
+          "values": [
+            "9",
+            "0.900",
+            "0.316",
+            "0.992"
+          ],
+          "summary": "9 readings at position zero. Estimated signal 0.900, standard deviation 0.316. Two units away the standard deviation is 0.992."
+        },
+        {
+          "values": [
+            "10",
+            "0.909",
+            "0.302",
+            "0.992"
+          ],
+          "summary": "10 readings at position zero. Estimated signal 0.909, standard deviation 0.302. Two units away the standard deviation is 0.992."
+        },
+        {
+          "values": [
+            "11",
+            "0.917",
+            "0.289",
+            "0.992"
+          ],
+          "summary": "11 readings at position zero. Estimated signal 0.917, standard deviation 0.289. Two units away the standard deviation is 0.992."
+        },
+        {
+          "values": [
+            "12",
+            "0.923",
+            "0.277",
+            "0.992"
+          ],
+          "summary": "12 readings at position zero. Estimated signal 0.923, standard deviation 0.277. Two units away the standard deviation is 0.992."
+        },
+        {
+          "values": [
+            "13",
+            "0.929",
+            "0.267",
+            "0.991"
+          ],
+          "summary": "13 readings at position zero. Estimated signal 0.929, standard deviation 0.267. Two units away the standard deviation is 0.991."
+        },
+        {
+          "values": [
+            "14",
+            "0.933",
+            "0.258",
+            "0.991"
+          ],
+          "summary": "14 readings at position zero. Estimated signal 0.933, standard deviation 0.258. Two units away the standard deviation is 0.991."
+        },
+        {
+          "values": [
+            "15",
+            "0.937",
+            "0.250",
+            "0.991"
+          ],
+          "summary": "15 readings at position zero. Estimated signal 0.937, standard deviation 0.250. Two units away the standard deviation is 0.991."
+        }
+      ]
+    },
+    "signed-votes": {
+      "sha256": "33efd93ba34aa6c89b36c3bdf47e3c439a38ed87b13e02b002ef6847d87a8cab",
+      "rows": [
+        {
+          "values": [
+            "-2.00",
+            "7",
+            "12"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight -2.00, votes for 7 and 12 select 7. Votes for 7 and 41 select 12. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "-1.75",
+            "7",
+            "12"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight -1.75, votes for 7 and 12 select 7. Votes for 7 and 41 select 12. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "-1.50",
+            "7",
+            "12"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight -1.50, votes for 7 and 12 select 7. Votes for 7 and 41 select 12. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "-1.25",
+            "7",
+            "12"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight -1.25, votes for 7 and 12 select 7. Votes for 7 and 41 select 12. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "-1.00",
+            "7",
+            "12"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight -1.00, votes for 7 and 12 select 7. Votes for 7 and 41 select 12. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "-0.75",
+            "12",
+            "12"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight -0.75, votes for 7 and 12 select 12. Votes for 7 and 41 select 12. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "-0.50",
+            "12",
+            "12"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight -0.50, votes for 7 and 12 select 12. Votes for 7 and 41 select 12. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "-0.25",
+            "12",
+            "12"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight -0.25, votes for 7 and 12 select 12. Votes for 7 and 41 select 12. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "+0.00",
+            "12",
+            "12"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight +0.00, votes for 7 and 12 select 12. Votes for 7 and 41 select 12. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "+0.25",
+            "12",
+            "41"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight +0.25, votes for 7 and 12 select 12. Votes for 7 and 41 select 41. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "+0.50",
+            "12",
+            "41"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight +0.50, votes for 7 and 12 select 12. Votes for 7 and 41 select 41. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "+0.75",
+            "12",
+            "41"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight +0.75, votes for 7 and 12 select 12. Votes for 7 and 41 select 41. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "+1.00",
+            "12",
+            "41"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight +1.00, votes for 7 and 12 select 12. Votes for 7 and 41 select 41. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "+1.25",
+            "12",
+            "41"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight +1.25, votes for 7 and 12 select 12. Votes for 7 and 41 select 41. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "+1.50",
+            "12",
+            "41"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight +1.50, votes for 7 and 12 select 12. Votes for 7 and 41 select 41. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "+1.75",
+            "12",
+            "41"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight +1.75, votes for 7 and 12 select 12. Votes for 7 and 41 select 41. Only the second tally includes 12 at zero without a vote."
+        },
+        {
+          "values": [
+            "+2.00",
+            "12",
+            "41"
+          ],
+          "summary": "Weight on 7 is \u22121. With tree weight +2.00, votes for 7 and 12 select 12. Votes for 7 and 41 select 41. Only the second tally includes 12 at zero without a vote."
+        }
+      ]
+    },
+    "fourth-row": {
+      "sha256": "2d073c0ffc3df89713d51a6e4eb88e522117ae81ee90de98125b36a5220527c0",
+      "rows": [
+        {
+          "values": [
+            "0.00",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.00. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.05",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.05. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.10",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.10. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.15",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.15. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.20",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.20. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.25",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.25. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.30",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.30. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.35",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.35. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.40",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.40. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.45",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.45. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.50",
+            "3",
+            "3"
+          ],
+          "summary": "Zero-weight row at 0.50. The cut at 0.5 puts 3 rows on the left and 1 on the right. No split. Predictions at 0 and 1: 3 and 3."
+        },
+        {
+          "values": [
+            "0.55",
+            "0",
+            "9"
+          ],
+          "summary": "Zero-weight row at 0.55. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9."
+        },
+        {
+          "values": [
+            "0.60",
+            "0",
+            "9"
+          ],
+          "summary": "Zero-weight row at 0.60. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9."
+        },
+        {
+          "values": [
+            "0.65",
+            "0",
+            "9"
+          ],
+          "summary": "Zero-weight row at 0.65. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9."
+        },
+        {
+          "values": [
+            "0.70",
+            "0",
+            "9"
+          ],
+          "summary": "Zero-weight row at 0.70. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9."
+        },
+        {
+          "values": [
+            "0.75",
+            "0",
+            "9"
+          ],
+          "summary": "Zero-weight row at 0.75. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9."
+        },
+        {
+          "values": [
+            "0.80",
+            "0",
+            "9"
+          ],
+          "summary": "Zero-weight row at 0.80. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9."
+        },
+        {
+          "values": [
+            "0.85",
+            "0",
+            "9"
+          ],
+          "summary": "Zero-weight row at 0.85. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9."
+        },
+        {
+          "values": [
+            "0.90",
+            "0",
+            "9"
+          ],
+          "summary": "Zero-weight row at 0.90. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9."
+        },
+        {
+          "values": [
+            "0.95",
+            "0",
+            "9"
+          ],
+          "summary": "Zero-weight row at 0.95. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9."
+        },
+        {
+          "values": [
+            "1.00",
+            "0",
+            "9"
+          ],
+          "summary": "Zero-weight row at 1.00. The cut at 0.5 puts 2 rows on the left and 2 on the right. Split. Predictions at 0 and 1: 0 and 9."
+        }
+      ]
+    },
+    "rain-rule": {
+      "sha256": "efbe5cef4184c09797c277c765620459cc8295ac409fc21aace2989c1adfd172",
+      "rows": [
+        {
+          "values": [
+            "0.0",
+            "62.5",
+            "62.5"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 0.0. Keep counts: 62.5%. Replay: 62.5%."
+        },
+        {
+          "values": [
+            "0.1",
+            "62.5",
+            "62.5"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 0.1. Keep counts: 62.5%. Replay: 62.5%."
+        },
+        {
+          "values": [
+            "0.2",
+            "62.5",
+            "62.5"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 0.2. Keep counts: 62.5%. Replay: 62.5%."
+        },
+        {
+          "values": [
+            "0.3",
+            "62.5",
+            "62.5"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 0.3. Keep counts: 62.5%. Replay: 62.5%."
+        },
+        {
+          "values": [
+            "0.4",
+            "62.5",
+            "62.5"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 0.4. Keep counts: 62.5%. Replay: 62.5%."
+        },
+        {
+          "values": [
+            "0.5",
+            "62.5",
+            "62.5"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 0.5. Keep counts: 62.5%. Replay: 62.5%."
+        },
+        {
+          "values": [
+            "0.6",
+            "62.5",
+            "62.5"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 0.6. Keep counts: 62.5%. Replay: 62.5%."
+        },
+        {
+          "values": [
+            "0.7",
+            "62.5",
+            "62.5"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 0.7. Keep counts: 62.5%. Replay: 62.5%."
+        },
+        {
+          "values": [
+            "0.8",
+            "62.5",
+            "62.5"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 0.8. Keep counts: 62.5%. Replay: 62.5%."
+        },
+        {
+          "values": [
+            "0.9",
+            "62.5",
+            "62.5"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 0.9. Keep counts: 62.5%. Replay: 62.5%."
+        },
+        {
+          "values": [
+            "1.0",
+            "50.0",
+            "25.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 1.0. Keep counts: 50.0%. Replay: 25.0%."
+        },
+        {
+          "values": [
+            "1.1",
+            "50.0",
+            "25.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 1.1. Keep counts: 50.0%. Replay: 25.0%."
+        },
+        {
+          "values": [
+            "1.2",
+            "50.0",
+            "25.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 1.2. Keep counts: 50.0%. Replay: 25.0%."
+        },
+        {
+          "values": [
+            "1.3",
+            "50.0",
+            "25.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 1.3. Keep counts: 50.0%. Replay: 25.0%."
+        },
+        {
+          "values": [
+            "1.4",
+            "50.0",
+            "25.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 1.4. Keep counts: 50.0%. Replay: 25.0%."
+        },
+        {
+          "values": [
+            "1.5",
+            "50.0",
+            "25.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 1.5. Keep counts: 50.0%. Replay: 25.0%."
+        },
+        {
+          "values": [
+            "1.6",
+            "50.0",
+            "25.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 1.6. Keep counts: 50.0%. Replay: 25.0%."
+        },
+        {
+          "values": [
+            "1.7",
+            "50.0",
+            "25.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 1.7. Keep counts: 50.0%. Replay: 25.0%."
+        },
+        {
+          "values": [
+            "1.8",
+            "50.0",
+            "25.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 1.8. Keep counts: 50.0%. Replay: 25.0%."
+        },
+        {
+          "values": [
+            "1.9",
+            "50.0",
+            "25.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 1.9. Keep counts: 50.0%. Replay: 25.0%."
+        },
+        {
+          "values": [
+            "2.0",
+            "75.0",
+            "50.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 2.0. Keep counts: 75.0%. Replay: 50.0%."
+        },
+        {
+          "values": [
+            "2.1",
+            "75.0",
+            "50.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 2.1. Keep counts: 75.0%. Replay: 50.0%."
+        },
+        {
+          "values": [
+            "2.2",
+            "75.0",
+            "50.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 2.2. Keep counts: 75.0%. Replay: 50.0%."
+        },
+        {
+          "values": [
+            "2.3",
+            "75.0",
+            "50.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 2.3. Keep counts: 75.0%. Replay: 50.0%."
+        },
+        {
+          "values": [
+            "2.4",
+            "75.0",
+            "50.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 2.4. Keep counts: 75.0%. Replay: 50.0%."
+        },
+        {
+          "values": [
+            "2.5",
+            "75.0",
+            "50.0"
+          ],
+          "summary": "Rain probability for signal 3 at cutoff 2.5. Keep counts: 75.0%. Replay: 50.0%."
+        }
+      ]
+    },
+    "calibration-gap": {
+      "sha256": "86429b4d223fb171e438b0ffc97b91dc10897d3751246a2eddad506c5fce49c1",
+      "rows": [
+        {
+          "values": [
+            "1",
+            "0.00",
+            "0.81"
+          ],
+          "summary": "Observed rain frequency versus predicted probability. 1 bin, ECE 0.00, Brier loss 0.81."
+        },
+        {
+          "values": [
+            "2",
+            "0.90",
+            "0.81"
+          ],
+          "summary": "Observed rain frequency versus predicted probability. 2 bins, ECE 0.90, Brier loss 0.81."
+        },
+        {
+          "values": [
+            "3",
+            "0.90",
+            "0.81"
+          ],
+          "summary": "Observed rain frequency versus predicted probability. 3 bins, ECE 0.90, Brier loss 0.81."
+        },
+        {
+          "values": [
+            "4",
+            "0.90",
+            "0.81"
+          ],
+          "summary": "Observed rain frequency versus predicted probability. 4 bins, ECE 0.90, Brier loss 0.81."
+        },
+        {
+          "values": [
+            "5",
+            "0.90",
+            "0.81"
+          ],
+          "summary": "Observed rain frequency versus predicted probability. 5 bins, ECE 0.90, Brier loss 0.81."
         }
       ]
     }
