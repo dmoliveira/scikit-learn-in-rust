@@ -20,6 +20,7 @@ _G = TypeVar("_G", bound="MLPRegressor")
 
 class _MlpBase(_Estimator):
     _sparse_input = True
+    loss_curve_: list[float]
     _params = (
         "hidden_layer_sizes", "activation", "solver", "alpha", "batch_size",
         "learning_rate", "learning_rate_init", "power_t", "max_iter", "shuffle",
@@ -109,6 +110,8 @@ class _MlpBase(_Estimator):
 
 class MLPClassifier(_Classifier, _MlpBase):
     """Native feed-forward classifier with logistic or softmax output."""
+    classes_: NDArray[Any]
+
     def fit(self: _C, X: Any, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _C:
         classes, codes = self._labels(y)
         if self.warm_start and hasattr(self, "classes_") and not np.array_equal(classes, self.classes_):

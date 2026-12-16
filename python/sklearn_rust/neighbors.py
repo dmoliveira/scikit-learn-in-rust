@@ -39,7 +39,7 @@ class _Neighbors(_Estimator):
         return d, j.view(np.intp), ptr.view(np.intp)
 
     def _graph(self, X, mode, **kwargs):
-        from scipy.sparse import csr_matrix
+        from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
         if mode not in ("connectivity", "distance"):
             raise ValueError("Expected mode='connectivity' or 'distance'")
         d, j, ptr = self._query(X, **kwargs)

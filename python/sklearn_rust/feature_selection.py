@@ -133,7 +133,7 @@ class GenericUnivariateSelect(_Selector):
             raise ValueError("Expected one column per selected feature")
         shape = x.shape[0], self.n_features_in_
         if hasattr(x, "tocoo"):
-            from scipy.sparse import csr_matrix
+            from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
             z = x.tocoo()
             return csr_matrix((z.data, (z.row, columns[z.col])), shape=shape)
         result = np.zeros(shape)
