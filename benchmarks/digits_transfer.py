@@ -19,13 +19,18 @@ def expected(inputs, count, scaled):
         x, test = x/16, test/16
     rows = np.arange(count) % len(test)
     q = test[rows]
+    ids, distances = oracle(x, q)
+    return fingerprint(x, y, q, truth, ids, distances)
+
+
+def fingerprint(x, y, q, truth, ids, distances):
+    """Hash the worker's training rows, query batch, test labels and ordered answers."""
     digest = sha256()
     for values in (x, y, q, truth):
-        digest.update(values.astype("<f8", copy=False).tobytes())
-    ids, distances = oracle(x, q)
+        digest.update(np.ascontiguousarray(values, dtype="<f8"))
     graph = sha256()
     correct = 0
-    for indices, ds, target in zip(ids, distances, truth[rows], strict=True):
+    for indices, ds, target in zip(ids, distances, truth[np.arange(len(q)) % len(truth)], strict=True):
         for j, distance in zip(indices, ds, strict=True):
             graph.update(struct.pack("<Qd", j, distance))
         winner = np.bincount(y[indices], minlength=10).argmax()
