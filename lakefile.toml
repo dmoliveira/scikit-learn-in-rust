@@ -5,8 +5,13 @@ defaultTargets = [
     "Stratified", "TreeRouting", "Sampling", "Elimination", "BitMasks", "Histogram", "Holdout",
     "FoldBuffers", "SearchRanks", "Stopping", "ClassColumns", "Voting", "SplitSnapshots",
     "Normalization", "LogitTail", "NewtonGain", "MemberOrder", "LabelIdentity", "OutputColumns",
-    "Bounded",
+    "Bounded", "NativeColumns",
 ]
+
+[[lean_lib]]
+name = "NativeColumns"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "Bounded"
