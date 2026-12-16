@@ -1,11 +1,16 @@
 """Compare the individual binary responses as well as the decoded labels."""
+import pickle
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import RidgeClassifier
+from sklearn.model_selection import cross_val_score
 from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.utils import get_tags
 
 import sklearn_rust as sr
 
@@ -65,6 +70,62 @@ def test_pairwise_cycle_matches_each_margin_and_the_winning_label(base):
     assert model.predict(q)[0] == 30
     assert_array_equal(model.predict(q), ref.predict(q))
     assert_allclose(model.decision_function(q), ref.decision_function(q), atol=1e-13)
+
+
+def test_precomputed_pairs_keep_training_columns_in_target_order():
+    x = np.array([[-1., 0.], [0., 1.], [2., 0.], [-2., 0.], [0., 3.], [2.5, 0.]])
+    y = np.array(["a", "b", "c", "a", "b", "c"])
+    gram, query = x @ x.T, x[[5, 0, 4]] @ x.T
+    base = sr.Pipeline([("center", sr.KernelCenterer()), ("line", sr.RidgeClassifier())])
+    ref = OneVsOneClassifier(base).fit(gram, y)
+    model = sr.OneVsOneClassifier(base).fit(gram, y)
+    assert model.n_classes_ == 3 and model.n_features_in_ == len(y)
+    assert_array_equal(model.pairwise_indices_, [[0, 1, 3, 4], [0, 2, 3, 5], [1, 2, 4, 5]])
+    assert_array_equal(model.pairwise_indices_, ref.pairwise_indices_)
+    assert [m.n_features_in_ for m in model.estimators_] == [4, 4, 4]
+    with pytest.raises(ValueError, match="square"):
+        model.fit(gram[:, :-1], y)
+    with pytest.raises(ValueError):
+        model.predict(query[:, :4])
+    # Changing the template must not change the column layout of a fitted pair.
+    model.set_params(estimator=sr.RidgeClassifier())
+    assert_array_equal(model.predict(query), ["c", "a", "b"])
+    assert_allclose(model.decision_function(query), ref.decision_function(query), atol=1e-13, rtol=0)
+    model.fit(x, y)
+    assert model.pairwise_indices_ is None
+    assert_array_equal(model.predict(x), OneVsOneClassifier(sr.RidgeClassifier()).fit(x, y).predict(x))
+
+
+@pytest.mark.filterwarnings("ignore:Precomputed sparse input was not sorted:sklearn.exceptions.EfficiencyWarning")
+def test_sparse_precomputed_pairs_restore_different_column_counts():
+    x = np.array([2., 5., 1., 0., 4., 12., 1., 8., 10.])
+    y = np.array([0, 1, 0, 0, 1, 2, 0, 1, 2])
+    # Add a constant so even a zero distance is stored as a sparse edge.
+    train = 1 + np.abs(x[:, None] - x)
+    query = 1 + np.abs(np.array([[1.1], [4.4], [11.]]) - x)
+    base = KNeighborsClassifier(1, metric="precomputed")
+    ref = OneVsOneClassifier(base).fit(train, y)
+    model = sr.OneVsOneClassifier(base).fit(sparse.coo_matrix(train), y)
+    restored = pickle.loads(pickle.dumps(model))
+    assert [len(rows) for rows in restored.pairwise_indices_] == [7, 6, 5]
+    assert_array_equal(restored.predict(sparse.csr_array(query)), [0, 1, 2])
+    assert_array_equal(restored.decision_function(sparse.csc_matrix(query)), ref.decision_function(query))
+
+
+@pytest.mark.parametrize("strategy", [OneVsOneClassifier, OneVsRestClassifier])
+def test_precomputed_distances_follow_both_the_cv_fold_and_the_binary_fit(strategy):
+    x = np.array([-1., 3., 9., -2., 4., 10.])
+    distances = np.abs(x[:, None] - x)
+    y = np.array([1, 2, 3, 1, 2, 3])
+    folds = [([4, 5, 3], [1, 0, 2]), ([2, 0, 1], [5, 3, 4])]
+    base = KNeighborsClassifier(1, metric="precomputed")
+    model = getattr(sr, strategy.__name__)(base)
+    assert get_tags(model).input_tags.pairwise
+    ref = cross_val_score(strategy(base), distances, y, cv=folds, error_score="raise")
+    assert_array_equal(ref, [1., 1.])
+    assert_array_equal(cross_val_score(model, distances, y, cv=folds, error_score="raise"), ref)
+    search = sr.GridSearchCV(model, {}, cv=folds).fit(distances, y)
+    assert_array_equal(search.cv_results_["mean_test_score"], [ref.mean()])
 
 
 @pytest.mark.parametrize("base", [

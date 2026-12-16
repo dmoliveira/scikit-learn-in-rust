@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `OneVsOneClassifier` now selects the [training columns for each class pair](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  in precomputed kernels and distance matrices. It and `OneVsRestClassifier`
+  also select the correct training columns in cross-validation.
 - Python `OneVsRestClassifier` now fits [one binary model](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
   for two labels and uses signed margins before probabilities to predict a class.
 - Python `MultiOutputClassifier`, `MultiOutputRegressor`, `ClassifierChain`

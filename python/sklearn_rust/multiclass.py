@@ -8,7 +8,7 @@ import numpy as np
 from . import _native
 from ._base import (
     _array, _Classifier, _estimator_type_of, _fresh_estimator, _matrix, _member_response,
-    _not_fitted, _seed, _tags_of,
+    _not_fitted, _pairwise_input_of, _seed, _tags_of,
 )
 from .preprocessing import LabelBinarizer
 
@@ -45,12 +45,20 @@ class _Multiclass(_Classifier):
         return x
 
 
-class OneVsRestClassifier(_Multiclass):
-    """Use one positive-class model for two labels, or one per class for more."""
+class _OneVs(_Multiclass):
     _params = ("estimator",)
+    _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
 
     def __init__(self, estimator):
         self.estimator = estimator
+
+    @property
+    def n_classes_(self):
+        return len(self.classes_)
+
+
+class OneVsRestClassifier(_OneVs):
+    """Use one positive-class model for two labels, or one per class for more."""
 
     def fit(self, X, y):
         x, classes, codes = self._training_data(X, y)
@@ -69,10 +77,6 @@ class OneVsRestClassifier(_Multiclass):
         self.classes_, self.estimators_ = classes, estimators
         self.n_features_in_ = x.shape[1]
         return self
-
-    @property
-    def n_classes_(self):
-        return len(self.classes_)
 
     @property
     def multilabel_(self):
@@ -122,28 +126,35 @@ class OneVsRestClassifier(_Multiclass):
         return self.classes_[winners]
 
 
-class OneVsOneClassifier(_Multiclass):
+class OneVsOneClassifier(_OneVs):
     """Vote in sorted pair order, with class 1 denoting the larger label.
 
     Each margin (or positive probability) adds confidence to the larger
     class and subtracts it from the smaller. A bounded correction breaks
-    vote ties without overturning a strict lead.
+    vote ties without overturning a strict lead. For a precomputed kernel
+    or distance matrix, supply one query column per original training row.
     """
-    _params = ("estimator",)
-
-    def __init__(self, estimator):
-        self.estimator = estimator
 
     def fit(self, X, y):
         x, classes, codes = self._training_data(X, y)
         if len(classes) < 2:
             raise ValueError("OneVsOneClassifier requires at least two classes")
+        estimator = self.estimator
+        pairwise = _pairwise_input_of(estimator)
+        if pairwise and x.shape[0] != x.shape[1]:
+            raise ValueError("Expected a square pairwise matrix")
         estimators = []
+        indices = []
         for i, j in itertools.combinations(range(len(classes)), 2):
-            mask = (codes == i) | (codes == j)
-            yb = (codes[mask] == j).astype(np.intp)
-            estimators.append(_fresh_estimator(self.estimator).fit(x[mask], yb))
+            rows = np.flatnonzero((codes == i) | (codes == j))
+            yb = (codes[rows] == j).astype(np.intp)
+            # A pairwise column identifies a training row, not a feature.
+            if pairwise:
+                indices.append(rows)
+            subset = np.ix_(rows, rows) if pairwise else rows
+            estimators.append(_fresh_estimator(estimator).fit(x[subset], yb))
         self.classes_, self.estimators_ = classes, estimators
+        self.pairwise_indices_ = tuple(indices) if pairwise else None
         self.n_features_in_ = x.shape[1]
         return self
 
@@ -151,14 +162,16 @@ class OneVsOneClassifier(_Multiclass):
         """Adjusted votes per class, or just the larger class for binary data."""
         x = self._query(X)
         n = x.shape[0]
+        indices = getattr(self, "pairwise_indices_", None)  # Older fits used all columns.
 
         def responses():
-            for model in self.estimators_:
-                labels = np.asarray(model.predict(x))
+            for k, model in enumerate(self.estimators_):
+                block = x if indices is None else x[:, indices[k]]
+                labels = np.asarray(model.predict(block))
                 if labels.shape != (n,) or (labels.dtype.kind not in "biu"
                                             and not np.all((labels == 0) | (labels == 1))):
                     raise ValueError("Expected one binary prediction per sample")
-                yield labels.astype(np.uintp, copy=False), _binary_response(model, x)
+                yield labels.astype(np.uintp, copy=False), _binary_response(model, block)
 
         scores = _native.pairwise_decisions(n, len(self.classes_), responses())
         return scores[:, 0] if scores.shape[1] == 1 else scores
