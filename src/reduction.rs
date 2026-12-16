@@ -50,8 +50,12 @@ impl FoldSum {
         self.sum = next;
     }
 
-    pub fn mean(mut self, count: usize) -> f64 {
-        let n = count as f64;
+    pub fn mean(self, count: usize) -> f64 {
+        self.divided_by(count as f64)
+    }
+
+    /// Divide by a positive count or a scaled weight mass of at least one.
+    pub fn divided_by(mut self, n: f64) -> f64 {
         let mut total = self.sum + self.tail;
         if total.is_infinite() {
             self.halve();

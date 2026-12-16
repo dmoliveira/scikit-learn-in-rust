@@ -6,7 +6,7 @@ use crate::{
     folds::{Partition, Plan},
     model_selection::Split,
     parallel::try_map_bounded,
-    reduction::fold_mean,
+    reduction::{FoldSum, fold_mean},
 };
 use ndarray::ArrayView2;
 use std::num::NonZeroUsize;
@@ -169,6 +169,30 @@ struct Validation<'a> {
     positive: bool,
 }
 
+const INVALID_LOSS: &str = "validation requires positive mass and finite errors";
+
+// A positive weight divided by the largest can round to zero even
+// though its weighted square matters. Apply the two roots separately,
+// taking the shrinking operation first. Subtract first when possible
+// to retain small differences between large predictions and targets.
+fn weighted_residual(pred: f64, y: f64, weight: f64, scale: f64) -> f64 {
+    let root = weight.sqrt();
+    let unit = scale.sqrt();
+    let adjust = |v: f64| {
+        if weight <= 1. {
+            v * root / unit
+        } else {
+            v / unit * root
+        }
+    };
+    let delta = pred - y;
+    if delta.is_finite() {
+        adjust(delta)
+    } else {
+        adjust(pred) - adjust(y)
+    }
+}
+
 impl Validation<'_> {
     fn config(&self, alpha: f64, l1_ratio: f64) -> ElasticNet {
         ElasticNet {
@@ -183,12 +207,19 @@ impl Validation<'_> {
 
     // Score directly against the held-out rows. Avoid copying the test
     // matrix or retaining one fitted coefficient matrix for every alpha.
-    fn loss(&self, solver: &Solver, test: impl Iterator<Item = usize>, scale: f64) -> Result<f64> {
+    fn loss(
+        &self,
+        solver: &Solver,
+        test: impl Iterator<Item = usize>,
+        scale: f64,
+        divisor: f64,
+    ) -> Result<f64> {
         let intercept = solver.intercept()?;
         let mut pred = Vector::zeros(intercept.len());
-        let (mut loss, mut mass) = (0., 0.);
+        let mut loss = FoldSum::ZERO;
+        let mut divided = FoldSum::ZERO;
         for i in test {
-            let w = self.weight.map_or(1., |w| w[i].abs() / scale);
+            let w = self.weight.map_or(1., |w| w[i].abs());
             if w == 0. {
                 continue;
             }
@@ -205,19 +236,31 @@ impl Validation<'_> {
                     }
                 }
             }
-            loss += w * crate::distance2(pred.view(), self.y.row(i));
-            mass += w;
+            let relative = w / scale;
+            let squares = crate::distance2(pred.view(), self.y.row(i));
+            if relative.is_normal() && squares.is_finite() {
+                loss.add(relative * squares);
+            } else {
+                // An individual square or a multi-response row can exceed
+                // MAX even when the mean fits. Divide before multiplying.
+                for (&p, &y) in pred.iter().zip(self.y.row(i)) {
+                    let d = weighted_residual(p, y, w, scale);
+                    let share = d * (d / divisor);
+                    if !share.is_finite() {
+                        return Err(INVALID_LOSS);
+                    }
+                    divided.add(share);
+                }
+            }
         }
-        if mass == 0. || !loss.is_finite() {
-            return Err("validation requires positive mass and finite errors");
-        }
-        Ok(loss / mass / pred.len() as f64)
+        let mse = loss.divided_by(divisor) + divided.mean(1);
+        mse.is_finite().then_some(mse).ok_or(INVALID_LOSS)
     }
 
     fn fold(
         &self,
         ids: &[usize],
-        test: impl Iterator<Item = usize> + Clone,
+        test: impl ExactSizeIterator<Item = usize> + Clone,
         grids: &[(f64, Vector)],
     ) -> Result<Vec<f64>> {
         let mut solver = Solver::pack(
@@ -229,12 +272,20 @@ impl Validation<'_> {
         )?;
         // The training workspace normalizes its own rows. Give validation
         // its own scale as well, independent of both training and gap rows.
-        let scale = self
-            .weight
-            .map_or(1., |w| test.clone().map(|i| w[i].abs()).fold(0., f64::max));
-        if scale == 0. {
-            return Err("validation requires positive mass and finite errors");
-        }
+        let (scale, mass) = if let Some(w) = self.weight {
+            let scale = test.clone().map(|i| w[i].abs()).fold(0., f64::max);
+            if scale == 0. {
+                return Err(INVALID_LOSS);
+            }
+            let mut total = FoldSum::ZERO;
+            for i in test.clone() {
+                total.add(w[i].abs() / scale);
+            }
+            (scale, total.mean(1))
+        } else {
+            (1., test.len() as f64)
+        };
+        let divisor = mass * self.y.ncols() as f64;
         let initial = (grids.len() > 1).then(|| solver.residual.clone());
         let mut errors = path_buffer(grids.len() * self.options.alphas.len())?;
         for (r, (ratio, alphas)) in grids.iter().enumerate() {
@@ -244,7 +295,7 @@ impl Validation<'_> {
             }
             for &a in alphas {
                 solver.solve(self.config(a, *ratio))?;
-                errors.push(self.loss(&solver, test.clone(), scale)?);
+                errors.push(self.loss(&solver, test.clone(), scale, divisor)?);
             }
         }
         Ok(errors)

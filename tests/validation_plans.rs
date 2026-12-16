@@ -81,6 +81,73 @@ fn only_the_selected_rows_set_coordinate_weight_scales() -> Result<()> {
 }
 
 #[test]
+fn coordinate_loss_divides_by_each_fold_mass_and_target_count_before_overflow() -> Result<()> {
+    let scale = 2_f64.powi(500);
+    let x = array![[-1.], [1.], [4096.], [4096.]];
+    let y = array![-scale, scale, 0., 0.];
+    let joint = Matrix::from_shape_fn((4, 2), |(i, t)| if t == 0 { y[i] } else { 0. });
+    let split = [Split {
+        train: vec![1, 0],
+        test: vec![2, 3],
+    }];
+    let options = PathOptions {
+        fit_intercept: false,
+        alphas: AlphaGrid::Fixed(vec![0.5 * scale, 0.25 * scale]),
+        ..Default::default()
+    };
+    let single = LassoCV {
+        options: options.clone(),
+        ..Default::default()
+    };
+    let many = MultiTaskLassoCV { options };
+    // The larger residual has a finite square, but two copies overflow.
+    let expected = array![[(2048. * scale).powi(2)], [(3072. * scale).powi(2)]];
+    assert_eq!(
+        single.fit_with_splits(&x, &y, &split, None)?.paths[0].mse,
+        expected
+    );
+    // Even the first response's squared error alone can exceed MAX.
+    let mut x = x;
+    x.column_mut(0).slice_mut(ndarray::s![2..]).fill(6144.);
+    let fit = many.fit_with_splits(&x, &joint, &split, None)?;
+    assert_eq!(fit.alpha, 0.5 * scale);
+    assert_eq!(fit.paths[0].mse, expected * 1.125);
+    assert!(single.fit_with_splits(&x, &y, &split, None).is_err());
+    Ok(())
+}
+
+#[test]
+fn tiny_validation_weight_still_counts_against_a_large_prediction() -> Result<()> {
+    let cfg = LassoCV {
+        options: PathOptions {
+            fit_intercept: false,
+            alphas: AlphaGrid::Fixed(vec![1.5, 1.]),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let split = [Split {
+        train: vec![0, 1],
+        test: vec![2, 3, 4],
+    }];
+    // At slope b the weighted MSE rounds to (b-1)^2 + b^2. The tiny
+    // weight on row 3 can vanish under division by the largest weight.
+    let y = array![-2., 2., 1., 0., f64::MAX];
+    for power in [500, 512, 600, 900, 1022] {
+        let hi = 2_f64.powi(power);
+        let x = array![[-1.], [1.], [1.], [hi], [-f64::MAX]];
+        let w = array![1., 1., hi, hi.recip(), 0.];
+        let sparse = Features::from(&x).to_csr()?;
+        for input in [Features::from(&x), Features::from(&sparse)] {
+            let fit = cfg.fit_with_splits(input, &y, &split, Some(&w))?;
+            assert_eq!(fit.paths[0].mse, array![[0.5], [1.]]);
+            assert_eq!(fit.alpha, 1.5);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn lars_keeps_the_winning_knot_and_interpolated_penalty_on_repeated_folds() -> Result<()> {
     let (x, y, folds) = repeated_holdout();
     let opts = LarsOptions {
