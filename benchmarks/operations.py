@@ -22,9 +22,10 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from threadpoolctl import threadpool_limits
 
+import ridge_weights
+
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "benchmarks/requirements.txt"
-RIDGE = ROOT / "benchmarks/fixtures/ridge-classifier.json"
 
 
 def git(*args):
@@ -64,6 +65,15 @@ def sparse_response(model, query, *learned):
 def responses(api, name, data):
     x, q = data["x"], data.get("query")
     options = data.get("options", {})
+    if "last_row_weights" in data:
+        fits = []
+        for weight in data.pop("last_row_weights"):
+            if weight == "drop":
+                changes = {key: data[key][:-1] for key in ("x", "y", "weights")}
+            else:
+                changes = {"weights": [*data["weights"][:-1], float(weight)]}
+            fits.extend(responses(api, name, {**data, **changes}))
+        return fits
     if name == "TfidfVectorizer":
         model = api(name, sparse_output=True) if api.rust else api(name)
         model.fit(x)
@@ -136,10 +146,8 @@ def cases():
     y = [3, 3, 3, 41, 41, 41]
     query = [[-2, 0], [1, 1], [2, 1]]
     xy = dict(x=x, y=y, query=query)
-    ridge = json.loads(RIDGE.read_text())
-    ridge["options"] = {"alpha": ridge.pop("alpha")}
     margins = "fit → classes, predict, decision_function"
-    yield "RidgeClassifier", margins, 1e-10, xy, ridge, {**xy, "weights": [1, 2]}
+    yield "RidgeClassifier", margins, 1e-10, xy, ridge_weights.fixture(), {**xy, "weights": [1, 2]}
     missing = [[None, 0], [2, 1], [1, 1], [0, None], [0, 0], [3, 1]]
     fill = dict(x=missing, query=[[None, 1], [0, None]], options={"strategy": "median"})
     yield "SimpleImputer", "fit → transform", 1e-14, fill, {
@@ -272,7 +280,20 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
                 raise ValueError("invalid forest votes")
             np.testing.assert_allclose(probabilities.sum(axis=1), 1., atol=1e-12, rtol=0)
     actual, reference = vector(a), vector(b)
-    labels = output_labels(name, case, b, features)
+    if "last_row_weights" in data:
+        # Compare each estimator independently with rational arithmetic.
+        _, exact = ridge_weights.exact(data)
+        labels = []
+        for i, weight in enumerate(data["last_row_weights"]):
+            for values in a, b:
+                for j in (3*i, 3*i+1):
+                    np.testing.assert_array_equal(values[j], exact[j])
+            names = output_labels(name, case, b[3*i:3*i+3], features)
+            labels.extend(f"{weight} · {label}" for label in names)
+        for result in actual, reference:
+            np.testing.assert_allclose(result, vector(exact), atol=tolerance, rtol=0)
+    else:
+        labels = output_labels(name, case, b, features)
     if len(set(labels)) != len(labels) or len(labels) != len(reference):
         raise ValueError(f"ambiguous output labels: {name} {case}")
     gap = float(np.max(np.abs(actual - reference)))
@@ -309,6 +330,9 @@ def run(rust, selected=None):
         query=[[2, 1], [5, 1], [8, 2]], options=dict(n_estimators=7, random_state=42)),
         "bootstrap fit → classes, labels, probabilities", 1e-12,
         reason="Seed 42 controls each implementation separately; bootstrap and feature draws are not aligned.")
+    yield from compare("RidgeClassifier", "difficult", dict(
+        **ridge_weights.fixture(), last_row_weights=ridge_weights.WEIGHTS),
+        "drop or reweight the last row → classes, labels, margins vs exact arithmetic", 1e-10)
 
 
 def main():
@@ -322,7 +346,7 @@ def main():
         if importlib.metadata.version(package) != expected:
             raise SystemExit(f"install benchmarks/requirements.txt: expected {pin}")
     paths = ["src", "bindings", "python", "Cargo.toml", "Cargo.lock", "benchmarks/fixtures",
-             "benchmarks/operations.py", "benchmarks/requirements.txt"]
+             "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")
