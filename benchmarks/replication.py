@@ -1,0 +1,290 @@
+"""Replay the frozen delayed forecast study. No network access or model selection."""
+import argparse
+from bisect import bisect_right
+from collections import Counter, defaultdict, deque
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
+import importlib.metadata
+import json
+import math
+from pathlib import Path
+import resource
+import subprocess
+import sys
+from time import perf_counter_ns
+
+import numpy as np
+from river.stream import simulate_qa
+from sklearn_rust import SGDRegressor
+
+ROOT = Path(__file__).resolve().parents[1]
+PROTOCOL = ROOT / "docs/streams/replication.json"
+PLAN = json.loads(PROTOCOL.read_bytes())
+DAY = 86_400_000
+START = int(datetime.fromisoformat(PLAN["start_utc"]).timestamp() * 1000)
+METHODS = ("last", "ewma", "level", "residual")
+
+
+def day(ms):
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).date().isoformat()
+
+
+@dataclass(frozen=True)
+class Reading:
+    measured: int
+    received: int
+    issued: int
+    value: float
+
+
+class Delayed:
+    """Save predictions at issue and train in availability order, not issue order."""
+
+    def __init__(self):
+        settings = dict(learning_rate="constant", eta0=PLAN["step"], penalty=None,
+                        shuffle=False, random_state=42)
+        self.level, self.residual = SGDRegressor(**settings), SGDRegressor(**settings)
+        self.pending = {}
+        self.updates = 0
+        self.events = []
+
+    def issue(self, row, features, mean, seasonal, transition):
+        if row.issued in self.pending:
+            raise ValueError("duplicate issue")
+        level, residual = 0., row.value
+        if self.updates:
+            level = float(self.level.predict([features])[0])
+            residual += float(self.residual.predict([features])[0])
+        self.pending[row.issued] = dict(
+            measured_ms=row.measured, issued_ms=row.issued, features=features,
+            transition=transition, ready=self.updates >= PLAN["warmup_answers"],
+            prediction=dict(last=row.value, ewma=mean, level=level,
+                            residual=residual, seasonal=seasonal))
+        self.events.append(("question", row.issued))
+        return residual
+
+    def answer(self, issued, target):
+        if not issued < target.measured <= target.received:
+            raise ValueError("nonpositive lead or premature label")
+        pair = self.pending.pop(issued)
+        pair["absolute_error"] = {name: abs(value - target.value) for name, value in
+                                  pair["prediction"].items() if value is not None}
+        pair.update(target_ms=target.measured, available_ms=target.received, value=target.value)
+        self.events.append(("answer", issued))
+        self.level.partial_fit([pair["features"]], [target.value])
+        self.residual.partial_fit([pair["features"]], [target.value - pair["prediction"]["last"]])
+        self.updates += 1
+        return pair
+
+    def check_order(self, pairs):
+        # River's progressive validator uses simulate_qa to schedule label availability.
+        ordered = sorted(pairs, key=lambda p: p["issued_ms"])
+        data = [({"issue": p["issued_ms"], "delay": p["available_ms"] - p["issued_ms"]},
+                 p["value"]) for p in ordered]
+        expected = [("question" if y is None else "answer", x["issue"])
+                    for _, x, y in simulate_qa(data, moment="issue", delay="delay")]
+        answered = {p["issued_ms"] for p in pairs}
+        if expected != [event for event in self.events if event[1] in answered]:
+            raise ValueError("label schedule disagrees with River")
+
+
+def replay(feed, horizon, readings):
+    config = PLAN["feeds"][feed]
+    learner, queue, counts = Delayed(), deque(), Counter()
+    times, pairs, elapsed = [], [], []
+    previous, mean = None, 0.
+    for row in readings:
+        start = perf_counter_ns()
+        gap = row.measured - previous.measured if previous else None
+        if gap is not None and (gap > 1000 * config["gap_s"] or (feed == "weather" and gap != 360000)):
+            counts["discarded"] += len(queue)
+            counts["gaps"] += 1
+            learner.pending.clear()
+            queue.clear()
+            previous = None
+        if len(queue) == horizon:
+            issue = queue.popleft()
+            if row.measured > issue:
+                pairs.append(learner.answer(issue, row))
+            else:
+                del learner.pending[issue]
+                counts["nonpositive_lead"] += 1
+        change = row.value - previous.value if previous else 0.
+        alpha = PLAN["ewma_weight"]
+        mean = (1 - alpha) * mean + alpha * row.value if previous else row.value
+        features = [max(-1., min(1., v / s)) for v, s in zip((row.value, change), config["scales"])]
+        wanted = row.measured - 1000 * (PLAN["season_seconds"] - horizon * (360 if feed == "weather" else 60))
+        i = bisect_right(times, wanted) - 1
+        seasonal = readings[i].value if i >= 0 and wanted - times[i] <= 1000 * config["gap_s"] else None
+        learner.issue(row, features, mean, seasonal, abs(change) >= config["transition"])
+        queue.append(row.issued)
+        times.append(row.measured)
+        previous = row
+        elapsed.append(perf_counter_ns() - start)
+    learner.check_order(pairs)
+    counts["pending"] = len(queue)
+    counts["warmup"] = sum(not p["ready"] for p in pairs)
+    counts["scored"] = len(pairs) - counts["warmup"]
+    if sum(counts[k] for k in ("pending", "warmup", "scored", "discarded", "nonpositive_lead")) != len(readings):
+        raise ValueError("lost issue")
+    latency = np.percentile(elapsed, [50, 99]).tolist() if elapsed else []
+    return pairs, counts, latency
+
+
+def captures(paths):
+    """Require distinct, ordered, digest-verified captures. Retain every poll in the denominator."""
+    readings = defaultdict(list)
+    polls, reports, manifests = Counter(), defaultdict(Counter), []
+    last_end = -1
+    for path in paths:
+        meta = json.loads((path / "manifest.json").read_bytes())
+        raw = (path / "events.jsonl").read_bytes()
+        if meta["version"] != 1 or meta["sha256"] != sha256(raw).hexdigest() or meta["polls"] != len(raw.splitlines()):
+            raise ValueError(f"invalid capture digest or poll count: {path}")
+        if meta["start_ms"] <= last_end or meta["end_ms"] < meta["start_ms"]:
+            raise ValueError("overlapping or unordered captures")
+        last_end = meta["end_ms"]
+        manifests.append({k: meta[k] for k in ("start_ms", "end_ms", "minutes", "sha256", "polls")})
+        slots = set()
+        for line in raw.splitlines():
+            event = json.loads(line)
+            feed, minute = event["feed"], event["minute"]
+            cfg = PLAN["feeds"][feed]
+            if not 0 <= minute < meta["minutes"] or minute % cfg["poll_minutes"] or (feed, minute) in slots:
+                raise ValueError("invalid poll slot")
+            slots.add((feed, minute))
+            scheduled = meta["start_ms"] + 60000 * minute
+            polls[feed, day(scheduled)] += 1
+            result = event["reading"]
+            if not event["forecast"]:
+                reports[feed][result.get("Err", "rejected")] += 1
+                continue
+            value = result["Ok"]
+            row = Reading(value["event_s"] * 1000, event["received_ms"],
+                          event["forecast"]["issued_ms"], value["value"])
+            if not row.measured <= row.received <= row.issued or not math.isfinite(row.value):
+                raise ValueError("inconsistent observation")
+            if readings[feed]:
+                prev = readings[feed][-1]
+                # A new daily recorder can accept the previous day's final source tick.
+                if row.measured <= prev.measured:
+                    reports[feed]["repeat_across_captures"] += 1
+                    continue
+                if row.received <= prev.issued:
+                    raise ValueError("overlapping issue and next receipt")
+            readings[feed].append(row)
+        for feed, cfg in PLAN["feeds"].items():
+            due = (meta["minutes"] - 1) // cfg["poll_minutes"] + 1
+            reports[feed]["missed"] += due - sum(f == feed for f, _ in slots)
+    return readings, polls, reports, manifests
+
+
+def errors(pairs, methods=METHODS):
+    if not pairs:
+        return {"n": 0}
+    losses = np.asarray([[p["absolute_error"][m] for m in methods] for p in pairs])
+    return dict(n=len(pairs), mae=dict(zip(methods, losses.mean(axis=0).tolist())),
+                paired_minus_last=dict(zip(methods[1:], (losses[:, 1:] - losses[:, :1]).mean(axis=0).tolist())))
+
+
+def intervals(differences):
+    """Moving blocks on the calendar (NaN = excluded day); keep each paired difference together."""
+    cfg = PLAN["bootstrap"]
+    rng = np.random.default_rng(cfg["seed"])
+    values = np.asarray(differences)
+    n = len(values)
+    if np.isfinite(values).sum() < PLAN["minimum_days"]:
+        return {}
+    tail = (1. - cfg["confidence"]) / 2.
+    bounds = {}
+    for block in cfg["block_days"]:
+        starts = rng.integers(n - block + 1, size=(cfg["replicates"], math.ceil(n / block)))
+        idx = (starts[:, :, None] + np.arange(block)).reshape(cfg["replicates"], -1)[:, :n]
+        samples = values[idx]
+        samples = samples[np.isfinite(samples).any(axis=1)]
+        bounds[str(block)] = np.quantile(np.nanmean(samples, axis=1), [tail, 1. - tail]).tolist()
+    return bounds
+
+
+def summarize(feed, by_horizon, polls, manifests, pilot):
+    cfg = PLAN["feeds"][feed]
+    start = START + PLAN["development_days"] * DAY
+    duration = PLAN["evaluation_days"]
+    days = defaultdict(lambda: defaultdict(list))
+    for horizon, (pairs, _, _) in by_horizon.items():
+        for p in pairs:
+            if p["ready"] and (pilot or p["issued_ms"] >= start):
+                days[day(p["issued_ms"])][horizon].append(p)
+
+    def complete(d):
+        return (polls[feed, d] >= PLAN["minimum_day_fraction"] * 1440 / cfg["poll_minutes"]
+                and all(len(days[d][h]) >= PLAN["warmup_answers"] for h in by_horizon))
+
+    def calendar():
+        return [day(start + i * DAY) for i in range(duration)]
+
+    if pilot:
+        period = sorted({d for f, d in polls if f == feed})
+        full = False
+    else:
+        # The last poll in a complete day is at 23:59, never at 24:00.
+        until = manifests[-1]["end_ms"] + 60_000
+        while until >= start + (duration + 1) * DAY and sum(map(complete, calendar())) < PLAN["minimum_days"]:
+            duration += 7
+        period = calendar()
+        full = manifests[0]["start_ms"] <= START + 60_000 and until >= start + (duration + 1) * DAY
+    valid = {d for d in period if complete(d)}
+    results = {}
+    for h, (_, counts, latency) in by_horizon.items():
+        rows = [item for d in period for item in days[d][h]]
+        daily = {d: dict(polls=polls[feed, d], complete=d in valid, **errors(days[d][h])) for d in period}
+        deltas = [daily[d]["paired_minus_last"]["residual"] if d in valid else np.nan for d in period]
+        bounds = intervals(deltas) if full else {}
+        results[h] = dict(
+            issues_all_periods=counts, replay_ns_p50_p99=latency, daily=daily,
+            descriptive=errors(rows),
+            transitions=errors([p for p in rows if p["transition"]]),
+            steady=errors([p for p in rows if not p["transition"]]),
+            seasonal_intersection=errors([p for p in rows if p["prediction"]["seasonal"] is not None],
+                                         (*METHODS, "seasonal")),
+            complete_day_mean_delta=float(np.nanmean(deltas)) if valid else None,
+            block_intervals=bounds, improvement=bool(bounds) and all(
+                upper < -cfg["practical_mae"] for _, upper in bounds.values()))
+    return dict(unit=cfg["unit"], complete_days=len(valid), full_window=full, horizons=results)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("captures", type=Path, nargs="+")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--pairs", type=Path, help="optional issue-level JSONL")
+    parser.add_argument("--evaluation", action="store_true", help="apply the frozen calendar")
+    args = parser.parse_args()
+    readings, polls, missing, manifests = captures(args.captures)
+    if args.evaluation and not START <= manifests[0]["start_ms"] < START + 60_000:
+        raise SystemExit("evaluation must start at the frozen UTC boundary")
+    summary = dict(mode="evaluation" if args.evaluation else "pilot",
+                   revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+                   replay_sha256=sha256(Path(__file__).read_bytes()).hexdigest(),
+                   river=importlib.metadata.version("river"),
+                   protocol_sha256=sha256(PROTOCOL.read_bytes()).hexdigest(),
+                   captures=manifests, feeds={})
+    for index, (feed, cfg) in enumerate(PLAN["feeds"].items()):
+        runs = {h: replay(feed, h, readings[feed]) for h in cfg["horizons"]}
+        result = summarize(feed, runs, polls, manifests, not args.evaluation)
+        result.update(accepted=len(readings[feed]), missing=missing[feed])
+        summary["feeds"][feed] = result
+        if args.pairs:
+            with args.pairs.open("x" if index == 0 else "a") as out:
+                for horizon, (pairs, _, _) in runs.items():
+                    for pair in pairs:
+                        print(json.dumps(dict(feed=feed, horizon=horizon, **pair), allow_nan=False), file=out)
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    summary["process_peak_mib"] = rss / (2**20 if sys.platform == "darwin" else 1024)
+    with args.output.open("x") as out:
+        print(json.dumps(summary, indent=2, allow_nan=False), file=out)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,88 @@
+"""Offline regression checks for the delayed evaluation protocol."""
+from collections import Counter
+import json
+import pickle
+import unittest
+
+import numpy as np
+
+from replication import (DAY, PLAN, ROOT, START, Delayed, Reading, captures, day, intervals,
+                         replay, summarize)
+
+
+class ReplicationTests(unittest.TestCase):
+    def test_recorded_primary_counts_and_errors(self):
+        path = ROOT / "docs/streams/capture"
+        rows, polls, missing, manifests = captures([path])
+        for expected in json.loads((path / "report.json").read_text()):
+            feed = expected["feed"]
+            self.assertEqual(missing[feed]["missed"], expected["skipped"])
+            runs = {h: replay(feed, h, rows[feed]) for h in PLAN["feeds"][feed]["horizons"]}
+            result = summarize(feed, runs, polls, manifests, True)
+            self.assertFalse(result["full_window"])
+            primary = result["horizons"][expected["horizon_readings"]]
+            self.assertFalse(primary["improvement"])
+            self.assertFalse(primary["block_intervals"])
+            self.assertEqual(primary["descriptive"]["n"], expected["scored"])
+            for method, source in [("last", "persistence"), ("residual", "online")]:
+                self.assertAlmostEqual(primary["descriptive"]["mae"][method],
+                                       expected["errors"][source]["mae"], places=11)
+
+    def test_out_of_order_labels_across_restart_match_river(self):
+        def experiment(restart):
+            model = Delayed()
+            for t in (10, 20):
+                model.issue(Reading(t, t, t, t), [0.1, 0.2], t, None, False)
+            pairs = [model.answer(20, Reading(30, 31, 31, 23.))]
+            if restart:
+                model = pickle.loads(pickle.dumps(model))
+            model.issue(Reading(32, 33, 34, 17.), [-0.3, 0.1], 18., None, True)
+            pairs.append(model.answer(10, Reading(15, 40, 40, 14.)))
+            pairs.append(model.answer(34, Reading(42, 50, 50, 24.)))
+            model.check_order(pairs)
+            return pairs, model.residual.predict([[0.1, 0.2]]).item()
+
+        uninterrupted = experiment(False)
+        self.assertEqual(uninterrupted, experiment(True))
+        self.assertEqual([p["issued_ms"] for p in uninterrupted[0]], [20, 10, 34])
+        self.assertAlmostEqual(uninterrupted[0][1]["prediction"]["residual"], 10.)
+        self.assertAlmostEqual(uninterrupted[0][2]["prediction"]["residual"], 17.1485)
+
+    def test_stale_target_and_outage_never_train(self):
+        rows = [Reading(0, 12, 12, 8.), Reading(10, 15, 15, 9.),
+                Reading(181000, 181100, 181120, 100.)]
+        pairs, counts, _ = replay("bikes", 1, rows)
+        self.assertFalse(pairs)
+        self.assertEqual((counts["nonpositive_lead"], counts["discarded"], counts["pending"]), (1, 1, 1))
+
+    def test_calendar_blocks_and_no_early_win(self):
+        self.assertEqual(intervals([-1.] * 11), {})
+        self.assertEqual(intervals([-1.] * 12), {"1": [-1., -1.], "2": [-1., -1.], "4": [-1., -1.]})
+        feed = "bikes"
+        start = START + PLAN["development_days"] * DAY
+        polls = Counter({(feed, day(start + i * DAY)): 1440 for i in range(14)})
+        pairs = [dict(issued_ms=start + i * DAY + j, ready=True,
+                      prediction={"seasonal": None}, transition=False,
+                      absolute_error={"last": 1., "residual": 0., "level": 0., "ewma": 0.})
+                 for i in range(14) for j in range(12)]
+        runs = {h: (pairs, {}, []) for h in (1, 5)}
+        window = [dict(start_ms=START, end_ms=start + 14 * DAY)]
+        self.assertFalse(summarize(feed, runs, polls, window, False)["horizons"][1]["improvement"])
+        window[0]["end_ms"] += DAY
+        self.assertTrue(summarize(feed, runs, polls, window, False)["horizons"][1]["improvement"])
+        for i in range(3):
+            polls[feed, day(start + i * DAY)] = 0
+        self.assertFalse(summarize(feed, runs, polls, window, False)["horizons"][1]["improvement"])
+
+    def test_seasonal_intersection_uses_only_past(self):
+        rows = [Reading(t, t, t, float(i)) for i, t in
+                enumerate([0, 60000, DAY, DAY + 60000])]
+        pairs, _, _ = replay("traffic", 1, rows)
+        self.assertIsNone(pairs[0]["prediction"]["seasonal"])
+        self.assertEqual(pairs[1]["prediction"]["seasonal"], 1.)
+        self.assertFalse(pairs[1]["transition"])
+        np.testing.assert_allclose(pairs[1]["features"], [2. / 6000., 0.])
+
+
+if __name__ == "__main__":
+    unittest.main()
