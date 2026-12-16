@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy.sparse import csr_matrix, issparse
-from sklearn import feature_selection as ref
-from sklearn.base import clone
+from sklearn import feature_selection as ref, linear_model
+from sklearn.base import BaseEstimator, clone
 from sklearn.cluster import KMeans
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.model_selection import KFold
@@ -363,6 +363,95 @@ def test_sequential_without_targets_scores_held_out_rows(direction):
     actual = rust.SequentialFeatureSelector(sr.KMeans(1, random_state=4), **opts).fit(x)
     assert_array_equal(actual.get_support(True), [1, 3])
     assert_array_equal(actual.transform(x), expected.transform(x))
+
+
+def test_model_selector_publishes_estimator_and_mask_together():
+    class WrongWidth(Ridge):
+        def fit(self, X, y):
+            self.coef_ = np.ones(X.shape[1] + 1)
+            return self
+
+    x = np.arange(36.).reshape(12, 3)
+    y = np.arange(len(x))
+    model = rust.SelectFromModel(RustRidge(), threshold="invalid")
+    with pytest.raises(ValueError):
+        model.fit(x, y)
+    assert not hasattr(model, "estimator_")
+    model.set_params(threshold=0.).fit(x, y)
+    fitted, before = model.estimator_, model.transform(x)
+    with pytest.raises(ValueError):
+        model.set_params(threshold="invalid").fit(x[:, :2], y)
+    assert model.estimator_ is fitted
+    with pytest.raises(ValueError, match="one importance"):
+        model.set_params(threshold=0., estimator=WrongWidth()).fit(x[:, :2], y)
+    assert model.estimator_ is fitted
+    assert model.threshold_ == 0.
+    assert_array_equal(model.transform(x), before)
+
+
+@pytest.mark.parametrize("name,params,threshold,kept", [
+    ("Lasso", dict(alpha=.1), None, [0, 1, 3]),
+    ("LassoCV", dict(alphas=[.1], cv=2), None, [0, 1, 3]),
+    ("ElasticNet", dict(alpha=.1, l1_ratio=1.), None, [0, 1, 3]),
+    ("ElasticNet", dict(alpha=.1, l1_ratio=.7), None, [0]),
+    ("Lasso", dict(alpha=.1), "mean", [0]),
+    ("Ridge", {}, "0.5*mean", [0, 3]),
+    ("Ridge", {}, "1.25 * median", [0, 3]),
+])
+def test_model_selector_threshold_respects_penalty_and_scale(name, params, threshold, kept):
+    x = np.indices((2,) * 4).reshape(4, -1).T * 2. - 1.
+    y = x @ [4., .25, 0., 1.]
+    actual = rust.SelectFromModel(getattr(sr, name)(**params), threshold=threshold).fit(x, y)
+    expected = ref.SelectFromModel(getattr(linear_model, name)(**params), threshold=threshold).fit(x, y)
+    assert_array_equal(expected.get_support(True), kept)
+    assert_array_equal(actual.get_support(), expected.get_support())
+    assert_allclose(actual.threshold_, expected.threshold_, rtol=1e-13)
+
+
+def test_model_selector_uses_the_penalty_selected_by_cross_validation():
+    x = np.tile(np.indices((2,) * 4).reshape(4, -1).T * 2. - 1., (3, 1))
+    y = x @ [4., .25, 0., 1.]
+    opts = dict(cv=3, alphas=[.1], l1_ratio=1.)
+    model = rust.SelectFromModel(sr.ElasticNetCV(**opts)).fit(x, y)
+    expected = ref.SelectFromModel(linear_model.ElasticNetCV(**opts)).fit(x, y)
+    assert_array_equal(model.get_support(), expected.get_support())
+    # The pin's threshold_ reads the unfitted prototype, but its mask uses the fitted ratio.
+    assert model.threshold_ == 1e-5
+    assert_array_equal(model.get_support(), np.abs(model.estimator_.coef_) >= model.threshold_)
+
+
+def test_model_selector_stable_cap_includes_earliest_tied_features():
+    class FixedScores(BaseEstimator):
+        def fit(self, X, y=None):
+            self.coef_ = np.ones(X.shape[1])
+            self.coef_[-1] = -2.
+            return self
+
+    x = np.ones((2, 17))
+    model = rust.SelectFromModel(FixedScores(), threshold=1.)
+    for limit in (2, lambda X: X.shape[1] // 8, 0, 18):
+        expected = ref.SelectFromModel(FixedScores(), threshold=1., max_features=limit).fit(x)
+        model.set_params(max_features=limit).fit(x)
+        assert model.max_features_ == expected.max_features_
+        assert_array_equal(model.get_support(True), expected.get_support(True))
+        if model.max_features_ == 2:
+            assert_array_equal(model.get_support(True), [0, 16])
+    model.set_params(max_features=None).fit(x)
+    assert not hasattr(model, "max_features_")
+    assert model.get_support().all()
+
+
+@pytest.mark.parametrize("limit,exc", [
+    (-1, ValueError), (1.5, ValueError), (lambda X: -1, ValueError), (lambda X: 1.5, TypeError),
+])
+def test_model_selector_rejects_invalid_cap_before_fitting(limit, exc):
+    class NoFit(Ridge):
+        def fit(self, X, y):
+            pytest.fail("invalid cap reached the estimator")
+
+    for cls in (ref.SelectFromModel, rust.SelectFromModel):
+        with pytest.raises(exc):
+            cls(NoFit(), max_features=limit).fit(np.eye(3), np.arange(3.))
 
 
 @pytest.mark.parametrize("direction,count,kept", [

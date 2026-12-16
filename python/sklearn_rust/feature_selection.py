@@ -1,5 +1,6 @@
 """Dense and sparse feature scoring and selection."""
 import warnings
+from numbers import Integral, Real
 
 import numpy as np
 
@@ -322,8 +323,38 @@ class RFECV(RFE):
         return self
 
 
+def _selection_threshold(estimator, scores, threshold):
+    if threshold is None:
+        # L1 solvers can leave tiny nonzero coefficients at convergence.
+        name = type(estimator).__name__
+        if "Lasso" in name or getattr(estimator, "penalty", None) == "l1":
+            return 1e-5
+        if name in ("ElasticNet", "LogisticRegression", "ElasticNetCV", "LogisticRegressionCV"):
+            ratio = "l1_ratio_" if name.endswith("CV") else "l1_ratio"
+            if np.all(np.isclose(getattr(estimator, ratio, 0.), 1.)):
+                return 1e-5
+        threshold = "mean"
+    if isinstance(threshold, Real) and not np.isnan(float(threshold)):
+        return float(threshold)
+    if isinstance(threshold, str):
+        scale = 1.
+        if "*" in threshold:
+            factor, reference = threshold.split("*")
+            scale, threshold = float(factor), reference.strip()
+        if threshold == "mean":
+            return scale * float(np.mean(scores))
+        if threshold == "median":
+            return scale * float(np.median(scores))
+    raise ValueError("Expected a numeric threshold or a scaled mean or median")
+
+
 class SelectFromModel(_MaskSelector):
-    """Meta-transformer for selecting features based on importance weights."""
+    """Select by importance, favoring earlier columns when a feature cap breaks ties.
+
+    ``threshold_`` records the cutoff used for the mask, including when a
+    cross-validated estimator selected a pure L1 penalty. A multiplier such
+    as ``"1.5 * median"`` scales the corresponding importance statistic.
+    """
     _params = ("estimator", "threshold", "max_features")
 
     def __init__(self, estimator, *, threshold=None, max_features=None):
@@ -332,18 +363,27 @@ class SelectFromModel(_MaskSelector):
         self.max_features = max_features
 
     def fit(self, X, y=None):
+        limit = self.max_features
+        if callable(limit):
+            limit = limit(X)
+            if not isinstance(limit, Integral):
+                raise TypeError("max_features must return an integer")
+        if limit is not None and (not isinstance(limit, Integral) or limit < 0):
+            raise ValueError("max_features must be a nonnegative integer or callable")
         x = _array(X)
         model = _fresh_estimator(self.estimator)
         model = model.fit(x, y) if y is not None else model.fit(x)
         imp = _feature_importance(model)
-        thresh = float(np.mean(imp)) if self.threshold in (None, "mean") else (
-            float(np.median(imp)) if self.threshold == "median" else float(self.threshold)
-        )
+        if x.ndim != 2 or imp.shape != (x.shape[1],):
+            raise ValueError("Expected one importance per input feature")
+        thresh = _selection_threshold(model, imp, self.threshold)
         mask = imp >= thresh
-        if self.max_features is not None and mask.sum() > self.max_features:
-            keep = np.argsort(-imp)[:int(self.max_features)]
-            mask = np.zeros_like(mask)
-            mask[keep] = True
+        if limit is not None:
+            if mask.sum() > limit:
+                mask[np.argsort(-imp, kind="stable")[limit:]] = False
+            self.max_features_ = limit
+        else:
+            self.__dict__.pop("max_features_", None)
         self.estimator_, self.threshold_ = model, thresh
         return self._store(mask, x)
 

@@ -14,6 +14,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   instead of two. Python also accepts a fraction of columns to keep.
 - Python `SequentialFeatureSelector` now scores held-out rows without
   targets for [unsupervised estimators such as `KMeans`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_feature_selection.py).
+- Python `SelectFromModel` now uses the fitted L1 cutoff, accepts
+  [scaled thresholds and callable feature limits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_feature_selection.py)
+  and favors earlier columns when a limit breaks a tie.
 
 ## 0.5.0 — 2026-12-16
 
