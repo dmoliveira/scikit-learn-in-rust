@@ -3,8 +3,13 @@ defaultTargets = [
     "Streaming", "Neighbors", "Baselines", "NaiveBayes", "Coordinate", "Kernels",
     "Selection", "Sparse", "Continuation", "CrossFit", "StepUp", "Pending", "TargetEncoding",
     "Stratified", "TreeRouting", "Sampling", "Elimination", "BitMasks", "Histogram", "Holdout",
-    "FoldBuffers", "SearchRanks", "Stopping", "ClassColumns",
+    "FoldBuffers", "SearchRanks", "Stopping", "ClassColumns", "Voting",
 ]
+
+[[lean_lib]]
+name = "Voting"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "ClassColumns"

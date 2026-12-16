@@ -74,6 +74,40 @@ def test_hard_votes_only_count_bins_through_the_last_present_code(weights):
         assert_array_equal(ours.predict(q), ["a", "b", "b", "b"])
 
 
+class _FixedPredictions:
+    def __init__(self, predictions):
+        self.predictions = predictions
+
+    def fit(self, X, y):
+        return self
+
+    def predict(self, X):
+        return self.predictions
+
+
+def test_mixed_integer_votes_preserve_codes_and_row_local_gaps():
+    x = np.arange(4.)[:, None]
+    members = [("signed", _FixedPredictions(np.array([0, 1, 2, 1], dtype=np.int64))),
+               ("ignored", "drop"),
+               ("unsigned", _FixedPredictions(np.array([[2], [0], [0], [1]], dtype=np.uint64)))]
+    model = rust.VotingClassifier(members, weights=[-1, 10, -2]).fit(x, ["a", "c", "b", "a"])
+    assert_array_equal(model.transform(x), [[0, 2], [1, 0], [2, 0], [1, 1]])
+    assert_array_equal(model.predict(x), ["b", "b", "b", "a"])
+    model.named_estimators_.unsigned.predictions[2] = 2**64 - 1
+    with pytest.raises(ValueError, match="class index"):
+        model.transform(x)
+
+
+@pytest.mark.parametrize("kind", [rust.VotingRegressor, rust.VotingClassifier])
+@pytest.mark.parametrize("shape", [(1,), (1, 3), (3, 2), (3, 1, 1)])
+def test_one_active_voter_cannot_change_the_sample_or_member_axis(kind, shape):
+    x = np.arange(3.)[:, None]
+    model = kind([("bad", _FixedPredictions(np.zeros(shape, dtype=int)))]).fit(x, [1, 2, 1])
+    for method in (model.transform, model.predict):
+        with pytest.raises(ValueError, match="one prediction"):
+            method(x)
+
+
 @pytest.mark.parametrize("classifier", [True, False])
 def test_cancellation_allows_transform_but_not_normalization(classifier):
     x, y = [[0.], [1.], [2.]], [10, 10, 30]

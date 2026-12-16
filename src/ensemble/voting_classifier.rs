@@ -310,6 +310,31 @@ mod tests {
     }
 
     #[test]
+    fn reused_bins_match_fresh_signed_counts_in_voter_order() -> Result<()> {
+        // All ordered votes by four members, with a seventh trained class
+        // never predicted. Each batch mixes different row-local maxima.
+        let rows =
+            Array2::from_shape_fn((6_usize.pow(4), 4), |(i, j)| i / 6_usize.pow(j as u32) % 6);
+        for pattern in 0..5_usize.pow(4) {
+            let weights: [f64; 4] =
+                std::array::from_fn(|j| (pattern / 5_usize.pow(j as u32) % 5) as f64 - 2.);
+            let winners = hard_vote_indices(&rows, 7, &weights)?;
+            for (votes, &winner) in rows.rows().into_iter().zip(&winners) {
+                let mut counts = [0_i32; 7];
+                for (&code, weight) in votes.iter().zip(weights) {
+                    counts[code] += weight as i32;
+                }
+                let last = *votes.iter().max().unwrap();
+                let eligible = &counts[..=last];
+                let high = eligible.iter().max().unwrap();
+                let expected = eligible.iter().position(|s| s == high).unwrap();
+                assert_eq!(winner, expected, "{votes:?}, {weights:?}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn signed_soft_predictions_may_extrapolate_but_features_stay_probabilities() -> Result<()> {
         let x = array![[0.], [1.], [2.], [3.]];
         let y = array![9, 9, 9, 3];

@@ -89,6 +89,36 @@ def test_single_class_binary_links_put_all_mass_on_the_only_training_label():
     assert_array_equal(model.transform(x), np.hstack([m.predict_proba(x) for m in model.estimators_]))
 
 
+@pytest.mark.parametrize("flat", [False, True])
+def test_soft_voters_use_encoded_columns_before_transform_and_weighting(flat):
+    x = np.array([[1., 2., 5.], [2., 5., 1.], [4., 3., 1.]])
+    y = np.array(["owl", "cat", "dog"])
+    reported = x / x.sum(axis=1, keepdims=True)
+    prior = np.full_like(reported, 1. / 3.)
+    for order in itertools.permutations(range(3)):
+        bases = [("reordered", _Columns([0, 1, 2], order, unsigned=True)),
+                 ("unused", "drop"), ("prior", rust.DummyClassifier())]
+        model = rust.VotingClassifier(bases, voting="soft", weights=[2, 99, -1],
+                                      flatten_transform=flat).fit(x, y)
+        expected = np.hstack([reported, prior]) if flat else np.stack([reported, prior])
+        assert_array_equal(model.transform(x), expected)
+        assert_array_equal(model.predict_proba(x), 2. * reported - prior)
+        assert_array_equal(model.predict(x), ["owl", "dog", "cat"])
+
+
+def test_soft_vote_single_label_has_one_named_column_per_active_member():
+    x = np.arange(8.)[:, None]
+    y = np.repeat("only", len(x))
+    members = [("mlp", rust.MLPClassifier(max_iter=2, random_state=0)),
+               ("hist", rust.HistGradientBoostingClassifier(max_iter=1, random_state=0))]
+    model = rust.VotingClassifier(members, voting="soft").fit(x, y)
+    assert_array_equal(model.predict(x), y)
+    assert_array_equal(model.predict_proba(x), np.ones((8, 1)))
+    assert_array_equal(model.transform(x), np.ones((8, 2)))
+    assert len(model.get_feature_names_out()) == 2
+    assert_array_equal(model.set_params(flatten_transform=False).transform(x), np.ones((2, 8, 1)))
+
+
 @pytest.mark.parametrize("classifier", [True, False])
 def test_test_coverage_does_not_authorize_training_on_a_held_out_row(classifier):
     x = np.arange(8.)[:, None]
@@ -161,6 +191,17 @@ def test_a_shorter_vocabulary_must_match_the_actual_training_classes():
     with pytest.raises(ValueError, match="vocabulary"):
         rust.StackingClassifier([("bad", _Invalid([10, 20], (2, 2)))], _Recorder(),
                                 cv=splits).fit(x, y)
+
+
+@pytest.mark.parametrize("labels", [[0, 1], [0, 1, 1], [0, 1, 3], [10, 20, 30]])
+def test_a_soft_voter_must_report_each_encoded_class_once(labels):
+    x = np.arange(6.)[:, None]
+    y = np.repeat([10, 20, 30], 2)
+    voter = _Invalid(labels, (6, len(labels)))
+    model = rust.VotingClassifier([("bad", voter)], voting="soft").fit(x, y)
+    for method in (model.transform, model.predict_proba, model.predict):
+        with pytest.raises(ValueError, match="class"):
+            method(x)
 
 
 @pytest.mark.parametrize("method", ["isotonic", "sigmoid"])

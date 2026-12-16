@@ -6,7 +6,7 @@ from time import perf_counter
 import numpy as np
 
 from . import _native
-from ._base import (_array, _Classifier, _estimator_type_of, _fresh_estimator,
+from ._base import (_array, _class_probabilities, _Classifier, _estimator_type_of, _fresh_estimator,
                     _not_fitted, _Regressor, _tags_of, _Transformer)
 from .preprocessing import LabelEncoder
 
@@ -129,7 +129,22 @@ class _Voting(_Transformer):
 
     def transform(self, X):
         """One unweighted prediction column per active estimator."""
-        return np.column_stack([est.predict(X) for est in self._members()])
+        members = self._members()
+        rows = X.shape[0] if hasattr(X, "shape") else len(X)
+        columns = []
+        for est in members:
+            column = np.asarray(est.predict(X))
+            if column.shape not in ((rows,), (rows, 1)):
+                raise ValueError("Expected one prediction per sample from each voter")
+            if self._estimator_type == "classifier":
+                if column.dtype.kind not in "iu":
+                    raise ValueError("Expected integer class indices from each voter")
+                if column.size and (column.min() < 0 or column.max() >= len(self.classes_)):
+                    raise ValueError("Unknown class index from a voter")
+                # Mixing int64 and uint64 in column_stack would produce floats.
+                column = column.astype(np.intp, copy=False)
+            columns.append(column)
+        return np.column_stack(columns)
 
     def get_feature_names_out(self, input_features=None):
         self._members()
@@ -176,7 +191,10 @@ class VotingClassifier(_Classifier, _Voting):
         return self
 
     def _probabilities(self, X):
-        return [est.predict_proba(X) for est in self._members()]
+        members = self._members()
+        # Each member was trained on codes, not the original labels.
+        codes = np.arange(len(self.classes_))
+        return [_class_probabilities(est, X, codes) for est in members]
 
     @property
     def predict_proba(self):
@@ -192,12 +210,10 @@ class VotingClassifier(_Classifier, _Voting):
             indices = self.predict_proba(X).argmax(axis=1)
         else:
             votes = self.transform(X)
-            if votes.dtype.kind not in "iu":
-                raise ValueError("Expected integer class indices from each voter")
             weights = self._active_weights(self.named_estimators_)
             if weights is None:
                 weights = np.ones(len(self.estimators_))
-            indices = _native.hard_vote_indices(votes.astype(np.uintp, copy=False), len(self.classes_), weights)
+            indices = _native.hard_vote_indices(votes.view(np.uintp), len(self.classes_), weights)
         return self.classes_[indices]
 
     def transform(self, X):
