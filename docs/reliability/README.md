@@ -2,6 +2,10 @@
 
 ## Can I rely on this operation?
 
+[Pipeline contracts and remaining failures](../research/contracts.md) ·
+[Performance and quality controls](../research/performance.md) ·
+[Forecast replication](../streams/replication.md)
+
 Open [RidgeClassifier](./?model=linear_model.RidgeClassifier). The earlier
 [pipeline result](runs/classifier-pipeline-2026-12-16.txt) checked final class
 spaces and labels after variance filtering, separately for each output.

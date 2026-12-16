@@ -1,0 +1,151 @@
+{
+  "reference": "1.10.0",
+  "pipelines": {
+    "tabular": {
+      "summary": {
+        "passed": 39,
+        "failed": 13,
+        "skipped": 2
+      },
+      "reasons": {
+        "failed: Pipeline fits its supplied step objects in place.": [
+          "check_estimators_overwrite_params"
+        ],
+        "failed: Width validation does not name the estimator and expected width.": [
+          "check_n_features_in_after_fitting"
+        ],
+        "failed: Casting complex input to real drops the imaginary part.": [
+          "check_complex_data"
+        ],
+        "failed: Empty input diagnostic differs.": [
+          "check_estimators_empty_data_messages"
+        ],
+        "failed: NaN/inf handling or diagnostic does not satisfy the input tag.": [
+          "check_estimators_nan_inf"
+        ],
+        "failed: Dense first step; error does not identify the unsupported sparse representation.": [
+          "check_estimator_sparse_tag",
+          "check_estimator_sparse_array",
+          "check_estimator_sparse_matrix"
+        ],
+        "skipped: SCIPY_ARRAY_API is not set: not checking array_api input": [
+          "check_array_api_input"
+        ],
+        "skipped: pandas is not installed: not checking estimators for pandas objects.": [
+          "check_classifier_data_not_an_array"
+        ],
+        "failed: Continuous target rejection has a different message.": [
+          "check_classifiers_regression_target"
+        ],
+        "failed: Requires a 1-D target instead of flattening a single column with a warning.": [
+          "check_supervised_y_2d"
+        ],
+        "failed: Single-row validation message differs.": [
+          "check_fit2d_1sample"
+        ],
+        "failed: 1-D input raises a native conversion error instead of a reshape diagnostic.": [
+          "check_fit1d",
+          "check_fit2d_predict1d"
+        ]
+      }
+    },
+    "text": {
+      "summary": {
+        "passed": 13,
+        "failed": 33,
+        "skipped": 1
+      },
+      "reasons": {
+        "failed: Generic numeric matrix or array-like input; TF-IDF requires an iterable of strings.": [
+          "check_fit_score_takes_y",
+          "check_estimators_overwrite_params",
+          "check_dont_overwrite_parameters",
+          "check_estimators_fit_returns_self",
+          "check_readonly_memmap_input",
+          "check_n_features_in_after_fitting",
+          "check_positive_only_tag_during_fit",
+          "check_estimators_dtypes",
+          "check_complex_data",
+          "check_dtype_object",
+          "check_estimators_empty_data_messages",
+          "check_pipeline_consistency",
+          "check_estimators_nan_inf",
+          "check_estimators_pickle",
+          "check_estimators_pickle",
+          "check_f_contiguous_array_estimator",
+          "check_transformer_data_not_an_array",
+          "check_transformer_general",
+          "check_transformer_preserve_dtypes",
+          "check_transformer_general",
+          "check_methods_sample_order_invariance",
+          "check_methods_subset_invariance",
+          "check_fit2d_1sample",
+          "check_fit2d_1feature",
+          "check_dict_unchanged",
+          "check_fit_idempotent",
+          "check_fit_check_is_fitted",
+          "check_n_features_in",
+          "check_fit1d",
+          "check_fit2d_predict1d"
+        ],
+        "failed: Dense first step; error does not identify the unsupported sparse representation.": [
+          "check_estimator_sparse_tag",
+          "check_estimator_sparse_array",
+          "check_estimator_sparse_matrix"
+        ],
+        "skipped: SCIPY_ARRAY_API is not set: not checking array_api input": [
+          "check_array_api_input"
+        ]
+      }
+    },
+    "scaled_ridge": {
+      "summary": {
+        "passed": 39,
+        "failed": 13,
+        "skipped": 2
+      },
+      "reasons": {
+        "failed: Pipeline fits its supplied step objects in place.": [
+          "check_estimators_overwrite_params"
+        ],
+        "failed: Width validation does not name the estimator and expected width.": [
+          "check_n_features_in_after_fitting"
+        ],
+        "failed: Casting complex input to real drops the imaginary part.": [
+          "check_complex_data"
+        ],
+        "failed: Empty input diagnostic differs.": [
+          "check_estimators_empty_data_messages"
+        ],
+        "failed: NaN/inf handling or diagnostic does not satisfy the input tag.": [
+          "check_estimators_nan_inf"
+        ],
+        "failed: Dense first step; error does not identify the unsupported sparse representation.": [
+          "check_estimator_sparse_tag",
+          "check_estimator_sparse_array",
+          "check_estimator_sparse_matrix"
+        ],
+        "skipped: SCIPY_ARRAY_API is not set: not checking array_api input": [
+          "check_array_api_input"
+        ],
+        "skipped: pandas is not installed: not checking estimators for pandas objects.": [
+          "check_classifier_data_not_an_array"
+        ],
+        "failed: Continuous target rejection has a different message.": [
+          "check_classifiers_regression_target"
+        ],
+        "failed: Requires a 1-D target instead of flattening a single column with a warning.": [
+          "check_supervised_y_2d"
+        ],
+        "failed: Single-row validation message differs.": [
+          "check_fit2d_1sample"
+        ],
+        "failed: 1-D input raises a native conversion error instead of a reshape diagnostic.": [
+          "check_fit1d",
+          "check_fit2d_predict1d"
+        ]
+      }
+    }
+  },
+  "revision": "20a2c6c4ec84edd451f0a653fe8383b9fefd4bd6"
+}
