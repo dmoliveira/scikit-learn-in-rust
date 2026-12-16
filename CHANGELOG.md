@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Fit Rust k-neighbor and radius classifiers and regressors with
+  [`fit_sparse`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/sparse_neighbors.rs).
+  `predict_features` accepts dense or CSR queries on either kind of fit.
 - Rust `KNeighborsTransformer` and `RadiusNeighborsTransformer` can
   [fit CSR rows and transform mixed inputs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/sparse_neighbors.rs).
   Reloading keeps the fitted neighbor count or radius.

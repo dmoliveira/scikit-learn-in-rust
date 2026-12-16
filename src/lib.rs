@@ -114,7 +114,11 @@ fn check(x: &Matrix, width: usize) -> Result<()> {
 
 fn supervised(x: &Matrix, y: &Vector) -> Result<()> {
     check(x, x.ncols())?;
-    if x.nrows() != y.len() || y.iter().any(|v| !v.is_finite()) {
+    check_targets(x.nrows(), y)
+}
+
+fn check_targets(rows: usize, y: &Vector) -> Result<()> {
+    if rows != y.len() || y.iter().any(|v| !v.is_finite()) {
         return Err("expected one finite target per sample");
     }
     Ok(())
@@ -138,7 +142,11 @@ fn euclidean(a: ndarray::ArrayView1<f64>, b: ndarray::ArrayView1<f64>) -> f64 {
 
 fn classes(x: &Matrix, y: &Labels) -> Result<Vec<usize>> {
     check(x, x.ncols())?;
-    if x.nrows() != y.len() {
+    class_ids(x.nrows(), y)
+}
+
+fn class_ids(rows: usize, y: &Labels) -> Result<Vec<usize>> {
+    if rows != y.len() {
         return Err("expected one label per sample");
     }
     let mut labels = y.to_vec();

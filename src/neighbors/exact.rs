@@ -1,5 +1,9 @@
-use super::{Graph, Index};
-use crate::{Labels, Matrix, Result, Vector, argmax, check, classes, supervised};
+use super::{Graph, Index, SparseIndex, search::SupervisedIndex};
+use crate::{
+    Labels, Matrix, Result, Vector, argmax, check_targets, class_ids, classes,
+    csr::{CsrMatrix, Features},
+    supervised,
+};
 use ndarray::ArrayViewMut1;
 
 #[cfg(feature = "full")]
@@ -62,8 +66,8 @@ enum WeightState {
 
 #[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
-pub struct FittedKNeighborsClassifier {
-    index: Index,
+pub struct FittedKNeighborsClassifier<I = Index> {
+    index: I,
     #[cfg_attr(feature = "serde", serde(with = "WeightState"))]
     weights: Weights,
     classes: Vec<usize>,
@@ -73,28 +77,29 @@ pub struct FittedKNeighborsClassifier {
 
 #[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
-pub struct FittedKNeighborsRegressor {
-    index: Index,
+pub struct FittedKNeighborsRegressor<I = Index> {
+    index: I,
     #[cfg_attr(feature = "serde", serde(with = "WeightState"))]
     weights: Weights,
     targets: Vector,
 }
 
-pub type FittedRadiusNeighborsClassifier = FittedKNeighborsClassifier;
-pub type FittedRadiusNeighborsRegressor = FittedKNeighborsRegressor;
+pub type FittedRadiusNeighborsClassifier<I = Index> = FittedKNeighborsClassifier<I>;
+pub type FittedRadiusNeighborsRegressor<I = Index> = FittedKNeighborsRegressor<I>;
 
 #[cfg(feature = "serde")]
 mod checkpoint {
     use super::*;
     use serde::{Deserialize, Deserializer, de::Error};
 
-    impl<'de> Deserialize<'de> for FittedKNeighborsClassifier {
+    impl<'de, I: SupervisedIndex + Deserialize<'de>> Deserialize<'de>
+        for FittedKNeighborsClassifier<I>
+    {
         fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
             #[derive(Deserialize)]
             #[serde(rename = "FittedKNeighborsClassifier", deny_unknown_fields)]
-            struct State {
-                #[serde(deserialize_with = "Index::read_euclidean")]
-                index: Index,
+            struct State<I> {
+                index: I,
                 #[serde(with = "WeightState")]
                 weights: Weights,
                 classes: Vec<usize>,
@@ -107,10 +112,11 @@ mod checkpoint {
                 classes,
                 encoded,
                 outlier_label,
-            } = State::deserialize(d)?;
+            } = State::<I>::deserialize(d)?;
             let (k, radius) = index.limits();
-            let n = index.n_samples_fit();
-            if k > n
+            let n = index.training().shape().0;
+            if !index.is_euclidean()
+                || k > n
                 || (radius.is_infinite() && outlier_label.is_some())
                 || encoded.len() != n
                 || classes.len() > n
@@ -137,13 +143,12 @@ mod checkpoint {
         }
     }
 
-    impl<'de> Deserialize<'de> for FittedKNeighborsRegressor {
+    impl<'de, I: SupervisedIndex + Deserialize<'de>> Deserialize<'de> for FittedKNeighborsRegressor<I> {
         fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
             #[derive(Deserialize)]
             #[serde(rename = "FittedKNeighborsRegressor", deny_unknown_fields)]
-            struct State {
-                #[serde(deserialize_with = "Index::read_euclidean")]
-                index: Index,
+            struct State<I> {
+                index: I,
                 #[serde(with = "WeightState")]
                 weights: Weights,
                 targets: Vector,
@@ -152,10 +157,9 @@ mod checkpoint {
                 index,
                 weights,
                 targets,
-            } = State::deserialize(d)?;
-            if index.limits().0 > index.n_samples_fit()
-                || targets.len() != index.n_samples_fit()
-                || targets.iter().any(|v| !v.is_finite())
+            } = State::<I>::deserialize(d)?;
+            let n = index.training().shape().0;
+            if !index.is_euclidean() || index.limits().0 > n || check_targets(n, &targets).is_err()
             {
                 return Err(D::Error::custom("invalid neighbor regression state"));
             }
@@ -199,10 +203,13 @@ macro_rules! neighbor_options {
             }
         }
 
-        impl $fitted {
-            pub fn index(&self) -> &Index {
+        impl<I> $fitted<I> {
+            pub fn index(&self) -> &I {
                 &self.index
             }
+        }
+
+        impl $fitted {
             /// Sorted (training index, distance) pairs for each query.
             pub fn kneighbors(&self, x: &Matrix) -> Result<Graph> {
                 self.index.kneighbors(Some(x), None)
@@ -265,6 +272,20 @@ impl KNeighborsClassifier {
     pub fn fit_owned(&self, x: Matrix, y: Labels) -> Result<FittedKNeighborsClassifier> {
         FittedKNeighborsClassifier::new(Index::knn(x, self.n_neighbors)?, y, self.weights, None)
     }
+
+    /// Retain compressed training rows, including empty rows and duplicates.
+    pub fn fit_sparse(
+        &self,
+        x: &CsrMatrix,
+        y: &Labels,
+    ) -> Result<FittedKNeighborsClassifier<SparseIndex>> {
+        FittedKNeighborsClassifier::new(
+            SparseIndex::knn(x, self.n_neighbors)?,
+            y.clone(),
+            self.weights,
+            None,
+        )
+    }
 }
 
 impl RadiusNeighborsClassifier {
@@ -280,18 +301,29 @@ impl RadiusNeighborsClassifier {
             self.outlier_label,
         )
     }
+
+    pub fn fit_sparse(
+        &self,
+        x: &CsrMatrix,
+        y: &Labels,
+    ) -> Result<FittedRadiusNeighborsClassifier<SparseIndex>> {
+        FittedKNeighborsClassifier::new(
+            SparseIndex::radius(x, self.radius)?,
+            y.clone(),
+            self.weights,
+            self.outlier_label,
+        )
+    }
 }
 
 const EMPTY: &str = "no neighbors within radius; set outlier_label or increase radius";
 
-impl FittedKNeighborsClassifier {
-    fn new(
-        index: Index,
-        y: Labels,
-        weights: Weights,
-        outlier_label: Option<usize>,
-    ) -> Result<Self> {
-        let mut classes = classes(&index.train, &y)?;
+impl<I: SupervisedIndex> FittedKNeighborsClassifier<I> {
+    fn new(index: I, y: Labels, weights: Weights, outlier_label: Option<usize>) -> Result<Self> {
+        let mut classes = match index.training() {
+            Features::Dense(x) => classes(x, &y)?,
+            Features::Sparse(x) => class_ids(x.shape().0, &y)?,
+        };
         classes.shrink_to_fit();
         let encoded = y.mapv_into(|label| classes.binary_search(&label).unwrap());
         Ok(Self {
@@ -313,8 +345,13 @@ impl FittedKNeighborsClassifier {
     }
 
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
+        self.predict_features(x.into())
+    }
+
+    /// Predict from dense or CSR rows, regardless of training storage.
+    pub fn predict_features(&self, x: Features<'_>) -> Result<Labels> {
         self.index
-            .try_map_neighbors(x, |edges| {
+            .predict_rows(x, |edges| {
                 if edges.is_empty() {
                     return self.outlier_label.ok_or(EMPTY);
                 }
@@ -335,13 +372,15 @@ impl FittedKNeighborsClassifier {
 
     /// Columns are in ascending order of class ID.
     pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, self.index.train.ncols())?;
-        let mut out = Matrix::zeros((x.nrows(), self.classes.len()));
-        self.index.fill(
-            Some(x),
-            self.index.limits(),
-            out.as_slice_mut().unwrap(),
-            |edges, row| {
+        self.predict_proba_features(x.into())
+    }
+
+    /// Probabilities in ascending class order, for dense or CSR queries.
+    pub fn predict_proba_features(&self, x: Features<'_>) -> Result<Matrix> {
+        self.index.check_queries(x)?;
+        let mut out = Matrix::zeros((x.shape().0, self.classes.len()));
+        self.index
+            .fill_predictions(x, out.as_slice_mut().unwrap(), |edges, row| {
                 let mut row = ArrayViewMut1::from(row);
                 if edges.is_empty() {
                     let label = self.outlier_label.ok_or(EMPTY)?;
@@ -353,8 +392,7 @@ impl FittedKNeighborsClassifier {
                     row /= row.sum();
                 }
                 Ok(())
-            },
-        )?;
+            })?;
         Ok(out)
     }
 }
@@ -369,6 +407,19 @@ impl KNeighborsRegressor {
             targets: y,
         })
     }
+
+    pub fn fit_sparse(
+        &self,
+        x: &CsrMatrix,
+        y: &Vector,
+    ) -> Result<FittedKNeighborsRegressor<SparseIndex>> {
+        check_targets(x.shape().0, y)?;
+        Ok(FittedKNeighborsRegressor {
+            index: SparseIndex::knn(x, self.n_neighbors)?,
+            weights: self.weights,
+            targets: y.clone(),
+        })
+    }
 }
 
 impl RadiusNeighborsRegressor {
@@ -380,18 +431,36 @@ impl RadiusNeighborsRegressor {
             targets: y,
         })
     }
+
+    pub fn fit_sparse(
+        &self,
+        x: &CsrMatrix,
+        y: &Vector,
+    ) -> Result<FittedRadiusNeighborsRegressor<SparseIndex>> {
+        check_targets(x.shape().0, y)?;
+        Ok(FittedKNeighborsRegressor {
+            index: SparseIndex::radius(x, self.radius)?,
+            weights: self.weights,
+            targets: y.clone(),
+        })
+    }
 }
 
-impl FittedKNeighborsRegressor {
+impl<I: SupervisedIndex> FittedKNeighborsRegressor<I> {
     pub fn predict(&self, x: &Matrix) -> Result<Vector> {
+        self.predict_features(x.into())
+    }
+
+    /// Average the targets of dense or CSR queries without building a graph.
+    pub fn predict_features(&self, x: Features<'_>) -> Result<Vector> {
         self.index
-            .map_neighbors(x, |edges| {
+            .predict_rows(x, |edges| {
                 if edges.is_empty() {
-                    return f64::NAN;
+                    return Ok(f64::NAN);
                 }
                 let neighbors = weighted(edges, self.weights);
                 let total: f64 = neighbors.clone().map(|(_, w)| w).sum();
-                neighbors.map(|(i, w)| self.targets[i] * (w / total)).sum()
+                Ok(neighbors.map(|(i, w)| self.targets[i] * (w / total)).sum())
             })
             .map(Vector::from_vec)
     }

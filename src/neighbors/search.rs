@@ -5,7 +5,7 @@ use rayon::prelude::*;
 
 mod bytes;
 mod sparse;
-pub use sparse::SparseIndex;
+pub use sparse::{SparseIndex, SupervisedIndex};
 
 type Edge = (usize, f64);
 const LEAF: usize = 32;
@@ -86,6 +86,14 @@ impl NearestNeighbors {
             return Err("radius must be finite and nonnegative");
         }
         Ok(r)
+    }
+
+    fn limits(&self, by_radius: bool, rows: usize) -> (usize, f64) {
+        if by_radius {
+            (rows, self.radius)
+        } else {
+            (self.n_neighbors, f64::INFINITY)
+        }
     }
 }
 
@@ -398,11 +406,7 @@ impl Index {
         (!self.order.is_empty()).then_some(self.order)
     }
     pub(super) fn limits(&self) -> (usize, f64) {
-        if self.by_radius {
-            (self.train.nrows(), self.defaults.radius)
-        } else {
-            (self.defaults.n_neighbors, f64::INFINITY)
-        }
+        self.defaults.limits(self.by_radius, self.n_samples_fit())
     }
     fn gather(
         &self,
@@ -537,13 +541,6 @@ impl Index {
         f: impl Fn(&[Edge]) -> T + Sync,
     ) -> Result<Vec<T>> {
         self.map(Some(x), self.limits(), |edges| Ok(f(edges)))
-    }
-    pub(super) fn try_map_neighbors<T: Send + Default>(
-        &self,
-        x: &Matrix,
-        f: impl Fn(&[Edge]) -> Result<T> + Sync,
-    ) -> Result<Vec<T>> {
-        self.map(Some(x), self.limits(), f)
     }
     pub(super) fn leave_one_out<T: Send + Default>(
         &self,

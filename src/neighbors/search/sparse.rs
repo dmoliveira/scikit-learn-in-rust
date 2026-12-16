@@ -1,7 +1,7 @@
 //! Exact search with at least one compressed operand. Do not expand a
 //! sparse row to walk a dense tree, or form the pairwise distance matrix.
 use super::{
-    DistanceMetric, Graph, Index, Metric, NearestNeighbors, finish_neighbors, push_neighbor,
+    DistanceMetric, Edge, Graph, Index, Metric, NearestNeighbors, finish_neighbors, push_neighbor,
 };
 use crate::{
     Result, check,
@@ -165,39 +165,134 @@ fn scan(
     k: usize,
     radius: f64,
 ) -> Result<Graph> {
-    let (rows, width) = train.shape();
     let queries = x.unwrap_or(train);
-    match queries {
-        Features::Dense(q) => check(q, width)?,
-        Features::Sparse(q) if q.shape().1 != width => {
-            return Err("expected matching feature count");
-        }
-        Features::Sparse(_) => {}
-    }
+    check_queries(queries, train.shape().1)?;
     (0..queries.shape().0)
         .into_par_iter()
         .map(|i| {
             let mut edges = Vec::new();
-            let mut cutoff = radius;
-            for j in 0..rows {
-                if x.is_none() && i == j {
-                    continue;
-                }
-                let d = match metric {
-                    Metric::Euclidean => euclidean_distance(queries, i, train, j),
-                    Metric::Manhattan => minkowski_distance(queries, i, train, j, 1.),
-                };
-                if !d.is_finite() {
-                    return Err("distance overflow; rescale input features");
-                }
-                if d <= cutoff
-                    && let Some(bound) = push_neighbor(&mut edges, (j, d), k)
-                {
-                    cutoff = bound;
-                }
-            }
-            finish_neighbors(&mut edges, k);
+            scan_row(train, metric, x, i, (k, radius), &mut edges)?;
             Ok(edges)
         })
         .collect()
+}
+
+fn check_queries(queries: Features<'_>, width: usize) -> Result<()> {
+    match queries {
+        Features::Dense(q) => check(q, width),
+        Features::Sparse(q) if q.shape().1 != width => Err("expected matching feature count"),
+        Features::Sparse(_) => Ok(()),
+    }
+}
+
+fn scan_row(
+    train: Features<'_>,
+    metric: Metric,
+    x: Option<Features<'_>>,
+    i: usize,
+    (k, mut cutoff): (usize, f64),
+    edges: &mut Vec<Edge>,
+) -> Result<()> {
+    let queries = x.unwrap_or(train);
+    edges.clear();
+    for j in 0..train.shape().0 {
+        if x.is_none() && i == j {
+            continue;
+        }
+        let d = match metric {
+            Metric::Euclidean => euclidean_distance(queries, i, train, j),
+            Metric::Manhattan => minkowski_distance(queries, i, train, j, 1.),
+        };
+        if !d.is_finite() {
+            return Err("distance overflow; rescale input features");
+        }
+        if d <= cutoff
+            && let Some(bound) = push_neighbor(edges, (j, d), k)
+        {
+            cutoff = bound;
+        }
+    }
+    finish_neighbors(edges, k);
+    Ok(())
+}
+
+// Shared by the two fitted storage types. Dense pairs retain the accelerated
+// kernels. A mixed or sparse pair reduces each row before reusing its buffer,
+// so a large radius never requires a graph of all query/training pairs.
+pub trait SupervisedIndex: Sync {
+    fn training(&self) -> Features<'_>;
+    fn limits(&self) -> (usize, f64);
+    fn dense_index(&self) -> Option<&Index>;
+    #[cfg(feature = "serde")]
+    fn is_euclidean(&self) -> bool;
+
+    fn check_queries(&self, x: Features<'_>) -> Result<()> {
+        check_queries(x, self.training().shape().1)
+    }
+
+    fn fill_predictions<T: Send>(
+        &self,
+        x: Features<'_>,
+        out: &mut [T],
+        write: impl Fn(&[Edge], &mut [T]) -> Result<()> + Sync,
+    ) -> Result<()> {
+        let limits = self.limits();
+        if let (Some(index), Features::Dense(q)) = (self.dense_index(), x) {
+            return index.fill(Some(q), limits, out, write);
+        }
+        let train = self.training();
+        out.par_chunks_exact_mut(out.len() / x.shape().0)
+            .enumerate()
+            .try_for_each_init(Vec::new, |edges, (i, dst)| {
+                scan_row(train, Metric::Euclidean, Some(x), i, limits, edges)?;
+                write(edges, dst)
+            })
+    }
+
+    fn predict_rows<T: Default + Send>(
+        &self,
+        x: Features<'_>,
+        predict: impl Fn(&[Edge]) -> Result<T> + Sync,
+    ) -> Result<Vec<T>> {
+        self.check_queries(x)?;
+        let mut out = Vec::new();
+        out.resize_with(x.shape().0, T::default);
+        self.fill_predictions(x, &mut out, |edges, dst| {
+            dst[0] = predict(edges)?;
+            Ok(())
+        })?;
+        Ok(out)
+    }
+}
+
+impl SupervisedIndex for Index {
+    fn training(&self) -> Features<'_> {
+        (&self.train).into()
+    }
+    fn limits(&self) -> (usize, f64) {
+        Index::limits(self)
+    }
+    fn dense_index(&self) -> Option<&Index> {
+        Some(self)
+    }
+    #[cfg(feature = "serde")]
+    fn is_euclidean(&self) -> bool {
+        self.metric.is_euclidean()
+    }
+}
+
+impl SupervisedIndex for SparseIndex {
+    fn training(&self) -> Features<'_> {
+        (&self.train).into()
+    }
+    fn limits(&self) -> (usize, f64) {
+        self.defaults.limits(self.by_radius, self.n_samples_fit())
+    }
+    fn dense_index(&self) -> Option<&Index> {
+        None
+    }
+    #[cfg(feature = "serde")]
+    fn is_euclidean(&self) -> bool {
+        self.metric.is_euclidean()
+    }
 }
