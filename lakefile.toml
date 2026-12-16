@@ -4,8 +4,13 @@ defaultTargets = [
     "Selection", "Sparse", "Continuation", "CrossFit", "StepUp", "Pending", "TargetEncoding",
     "Stratified", "TreeRouting", "Sampling", "Elimination", "BitMasks", "Histogram", "Holdout",
     "FoldBuffers", "SearchRanks", "Stopping", "ClassColumns", "Voting", "SplitSnapshots",
-    "Normalization", "LogitTail", "NewtonGain", "MemberOrder", "LabelIdentity",
+    "Normalization", "LogitTail", "NewtonGain", "MemberOrder", "LabelIdentity", "OutputColumns",
 ]
+
+[[lean_lib]]
+name = "OutputColumns"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "LabelIdentity"
