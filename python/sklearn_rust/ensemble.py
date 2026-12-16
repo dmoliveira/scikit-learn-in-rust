@@ -350,7 +350,9 @@ class _Stacking(_EnsembleMembers):
                 if not _wrapped_is_fitted(est):
                     raise _not_fitted()
                 method = _stack_method(name, est, self.stack_method)
-                return est, method, _stack_predictions(est, x, method, classes)
+                # Unlike a fold assignment, retaining a view lets the next
+                # member overwrite this block if both reuse a work buffer.
+                return est, method, _stack_predictions(est, x, method, classes).copy()
             fitted = _fresh_estimator(est).fit(x, y, **params)
             method = _stack_method(name, fitted, self.stack_method)
             cols = None
@@ -390,7 +392,8 @@ class _Stacking(_EnsembleMembers):
         if x.ndim != 2 or x.shape[1] != self.n_features_in_:
             raise ValueError("Input width does not match the fitted stack")
         classes = getattr(self, "classes_", None)
-        blocks = [_stack_predictions(m, x, method, classes) for m, method in zip(members, self.stack_method_)]
+        blocks = [_stack_predictions(m, x, method, classes).copy()
+                  for m, method in zip(members, self.stack_method_)]
         if [b.shape[1] for b in blocks] != self._n_feature_outs:
             raise ValueError("Prediction widths do not match the fitted stack")
         return _stack_columns(blocks, x, self._passthrough)

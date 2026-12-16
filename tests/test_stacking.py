@@ -140,6 +140,26 @@ def test_member_parallelism_is_bounded_and_preserves_template_order():
     assert_allclose(parallel.predict(x), serial.predict(x))
 
 
+def test_prefit_and_query_keep_each_members_column_before_scratch_is_reused():
+    x = np.arange(6.)[:, None]
+    y = x[:, 0] ** 2
+    scratch = np.empty(len(x))
+
+    class Shared(rust.Ridge):
+        def predict(self, X):
+            scratch[:len(X)] = super().predict(X)
+            return scratch[:len(X)]
+
+    left = Shared().fit(x, y)
+    right = Shared().fit(x, -y)
+    stack = rust.StackingRegressor([("left", left), ("right", right)], cv="prefit",
+                                   final_estimator=rust.KernelRidge()).fit(x, y)
+    expected = rust.Ridge().fit(x, y).predict(x)
+    block = np.column_stack([expected, -expected])
+    assert_array_equal(stack.final_estimator_.X_fit_, block)
+    assert_array_equal(stack.transform(x[::2]), block[::2])
+
+
 def test_prefit_reuses_members_and_rejected_refits_keep_previous_schema():
     x = np.random.default_rng(3).normal(size=(45, 2))
     y = (x[:, 0] < x[:, 1]).astype(int)
