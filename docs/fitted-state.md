@@ -77,6 +77,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and `FactorAnalysis` keep their
   transforms and inverses. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).
+- `KernelPCA`, `Nystroem` and `SparsePCA` keep their
+  [fitted coordinates and names](#how-many-coordinates-should-a-worker-return).
 - `EmpiricalCovariance`, `ShrunkCovariance`, `LedoitWolf` and `OAS`
   can [resume a stream](#what-can-a-covariance-matrix-hide). `MinCovDet`,
   `EllipticEnvelope`, `GraphicalLasso` and `GraphicalLassoCV` retain
@@ -250,6 +252,37 @@ left and every missing reading goes right.
 - `cargo xtask reference sensor_reference` reloads a depth-two classifier
   and five unbagged regression trees. At two chronological cutoffs, it
   checks the leaf IDs on later readings against scikit-learn.
+
+## How many coordinates should a worker return?
+
+A centered linear kernel on these five rows has rank two. Asking for
+three axes keeps an all-zero third coordinate unless `remove_zero_eig`
+is set. Changing the request after fitting affects the **next fit**.
+
+```python
+import pickle
+from sklearn_rust import KernelPCA
+
+x = [[1., 2.], [2., 5.], [3., 1.], [7., 4.], [9., 1.]]
+model = KernelPCA(3, remove_zero_eig=True).fit(x)
+model.set_params(n_components=1)
+saved = pickle.loads(pickle.dumps(model))
+print(saved.get_feature_names_out())       # ['kernelpca0' 'kernelpca1']
+print(saved.transform([[4., 5.]]).shape)  # (1, 2)
+```
+
+`Nystroem(n_components=8)` on the same rows uses five landmarks. The
+worker gets those rows, their original indices and the normalization
+matrix in fitted order. It never draws another sample. `SparsePCA`
+uses the saved ridge encoder to score new rows and the loadings to
+reconstruct them. `KernelPCA` only has an inverse if it learned one;
+that reconstruction is approximate.
+
+The [restart checks](../tests/test_decomposition_state.py) require exact
+coordinates on the same build. For independent fits, the small kernel
+examples allow `1e-10` absolute error for rounding and sparse PCA allows
+`3e-6` for differences in the iterative dictionary solver. Equal nonzero
+eigenvalues can give different bases for the same subspace on a fresh fit.
 
 ## Can identical dictionaries learn differently?
 

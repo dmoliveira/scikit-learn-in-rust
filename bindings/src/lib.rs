@@ -393,6 +393,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<random_projection::RandomAxes>()?;
     m.add_function(wrap_pyfunction!(random_projection::jl_dimension, m)?)?;
     m.add_class::<kernels::FeatureMap>()?;
+    m.add_class::<kernels::Landmarks>()?;
     m.add_class::<kernels::DualRidge>()?;
     m.add_class::<kernels::KernelAxes>()?;
     m.add_function(wrap_pyfunction!(kernels::pairwise, m)?)?;

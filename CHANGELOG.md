@@ -23,6 +23,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `KernelPCA`, `Nystroem` and `SparsePCA` keep their
+  [fitted coordinates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#how-many-coordinates-should-a-worker-return)
+  and feature names through `deepcopy`, pickle and joblib.
 - The fitted `indicator_` on `KNNImputer` and `IterativeImputer` now selects
   flags from `np.isnan(query)` instead of returning all false. A standalone
   `MissingIndicator` still takes the raw `query`.
