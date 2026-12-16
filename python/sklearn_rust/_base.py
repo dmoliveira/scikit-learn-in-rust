@@ -62,6 +62,30 @@ def _class_factors(classes: NDArray[Any], weights: dict[Any, float]) -> list[flo
     return factors
 
 
+def _label_pair(a: NDArray[Any], b: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
+    """Keep comparisons and searches in a common, lossless label order."""
+    if a.dtype.kind == b.dtype.kind:
+        return a, b
+    # A common dtype for signed and unsigned integers can be float64.
+    # Boxing separately preserves the original integers even above 2**53.
+    return a.astype(object, copy=False), b.astype(object, copy=False)
+
+
+def _same_labels(a: NDArray[Any], b: NDArray[Any]) -> bool:
+    return np.array_equal(*_label_pair(a, b))
+
+
+def _checked_positions(labels: NDArray[Any], classes: NDArray[Any], message: str) -> NDArray[np.intp]:
+    """Check the actual insertion positions, including gaps in the vocabulary."""
+    try:
+        positions = np.searchsorted(classes, labels)
+    except TypeError as exc:
+        raise ValueError(message) from exc
+    if np.any(positions == classes.size) or not np.array_equal(classes[positions], labels):
+        raise ValueError(message)
+    return positions
+
+
 def _class_positions(labels: NDArray[Any], classes: NDArray[Any], *,
                      allow_missing: bool = False) -> NDArray[np.intp] | None:
     """Map fitted columns into a sorted vocabulary. None is the identity."""
@@ -69,21 +93,14 @@ def _class_positions(labels: NDArray[Any], classes: NDArray[Any], *,
         raise ValueError("Expected a nonempty vector of fitted classes")
     if not allow_missing and labels.size != classes.size:
         raise ValueError("Expected the fitted classifier to expose every class")
-    if labels.dtype != classes.dtype:
-        # Mixed signed/unsigned search can promote to float64 and conflate
-        # adjacent large labels. Compare the original scalar values instead.
-        labels, classes = labels.astype(object), classes.astype(object)
+    labels, classes = _label_pair(labels, classes)
     if np.array_equal(labels, classes):
         return None
-    try:
-        positions = np.searchsorted(classes, labels)
-    except TypeError as exc:
-        raise ValueError("Expected fitted classes from the target vocabulary") from exc
-    # An insertion point in a gap need not be a match. Repeated destinations
-    # would silently overwrite a column in the subsequent scatter.
-    if (np.any(positions == classes.size) or not np.array_equal(classes[positions], labels)
-            or np.unique(positions).size != labels.size):
-        raise ValueError("Expected distinct fitted classes from the target vocabulary")
+    message = "Expected distinct fitted classes from the target vocabulary"
+    positions = _checked_positions(labels, classes, message)
+    # Repeated targets are fine in a batch but not in a column scatter.
+    if np.unique(positions).size != labels.size:
+        raise ValueError(message)
     return positions
 
 
@@ -451,10 +468,27 @@ class _Classifier(_Estimator):
     @staticmethod
     def _known_labels(y: ArrayLike, classes: NDArray[Any]) -> NDArray[np.uintp]:
         """Encode `y` against `classes`, which must be sorted as `_labels` returns them."""
-        labels = np.asarray(y)
-        if labels.ndim != 1 or not np.isin(labels, classes).all():
-            raise ValueError("Expected a vector of known labels")
-        return np.searchsorted(classes, labels).astype(np.uintp)
+        labels, classes = _label_pair(np.asarray(y), classes)
+        message = "Expected a vector of known labels"
+        if labels.ndim != 1:
+            raise ValueError(message)
+        return _checked_positions(labels, classes, message).view(np.uintp)
+
+    def _partial_classes(self, classes: ArrayLike | None, *, unique: bool = False) -> NDArray[Any]:
+        """Validate a declaration without replacing a fitted vocabulary."""
+        known = getattr(self, "classes_", None)
+        if classes is None:
+            if known is None:
+                raise ValueError("Supply classes for the first batch")
+            return known
+        declared, codes = self._labels(classes)
+        if known is None:
+            if unique and len(declared) != len(codes):
+                raise ValueError("Declare each class only once")
+            return declared
+        if not _same_labels(declared, known):
+            raise ValueError("Classes cannot change during partial_fit")
+        return known
 
     def predict(self, X: ArrayLike) -> NDArray[Any]:
         codes = self._fitted().predict(_array(X))

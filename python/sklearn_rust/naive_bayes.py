@@ -16,16 +16,7 @@ class _IncrementalNB(_Classifier, _Estimator):
         return self._start(X, *self._labels(y))
 
     def partial_fit(self, X, y, classes=None):
-        if not hasattr(self, "_model"):
-            if classes is None:
-                raise ValueError("Supply classes for the first batch")
-            labels, _ = self._labels(classes)
-            if len(labels) != len(classes):
-                raise ValueError("Declare each class only once")
-        else:
-            labels = self.classes_
-            if classes is not None and not np.array_equal(np.unique(classes), labels):
-                raise ValueError("Classes cannot change during partial_fit")
+        labels = self._partial_classes(classes, unique=True)
         codes = self._known_labels(y, labels)
         if not hasattr(self, "_model"):
             return self._start(X, labels, codes)

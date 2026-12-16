@@ -299,14 +299,11 @@ class GaussianNB(_Classifier, _Estimator):
         return self._store(model, x)
 
     def partial_fit(self, X, y, classes=None):
+        labels = self._partial_classes(classes)
+        codes = self._known_labels(y, labels)
         if not hasattr(self, "_model"):
-            if classes is None:
-                raise ValueError("Supply classes for the first batch")
-            labels, _ = self._labels(classes)
-            return self._start(X, labels, self._known_labels(y, labels))
-        if classes is not None and not np.array_equal(np.unique(classes), self.classes_):
-            raise ValueError("Classes cannot change during partial_fit")
-        self._model.update(_array(X), self._known_labels(y, self.classes_))
+            return self._start(X, labels, codes)
+        self._model.update(_array(X), codes)
         return self
 
     def predict_proba(self, X):

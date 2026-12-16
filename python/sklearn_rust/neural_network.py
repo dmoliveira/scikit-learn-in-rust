@@ -9,7 +9,7 @@ from numpy.typing import ArrayLike, NDArray
 from . import _native
 from ._base import (
     _array, _Classifier, _Estimator, _features, _integer, _Regressor, _seed,
-    _Transformer, _weight_vector,
+    _same_labels, _Transformer, _weight_vector,
 )
 
 _R = TypeVar("_R", bound="BernoulliRBM")
@@ -111,7 +111,7 @@ class MLPClassifier(_Classifier, _MlpBase):
     """Native feed-forward classifier with logistic or softmax output."""
     def fit(self: _C, X: Any, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _C:
         classes, codes = self._labels(y)
-        if self.warm_start and hasattr(self, "classes_") and not np.array_equal(classes, self.classes_):
+        if self.warm_start and hasattr(self, "classes_") and not _same_labels(classes, self.classes_):
             raise ValueError("warm_start requires the same classes")
         self._train(X, codes, len(classes), sample_weight, False)
         self.classes_ = classes
@@ -119,14 +119,7 @@ class MLPClassifier(_Classifier, _MlpBase):
 
     def partial_fit(self: _C, X: Any, y: ArrayLike, sample_weight: ArrayLike | None = None,
                     classes: ArrayLike | None = None) -> _C:
-        known = getattr(self, "classes_", None)
-        if classes is not None:
-            declared, _ = self._labels(classes)
-            if known is not None and not np.array_equal(declared, known):
-                raise ValueError("classes differ from the previous call")
-            known = declared
-        if known is None:
-            raise ValueError("classes must be passed on the first call to partial_fit")
+        known = self._partial_classes(classes)
         codes = self._known_labels(y, known)
         self._train(X, codes, len(known), sample_weight, True)
         self.classes_ = known

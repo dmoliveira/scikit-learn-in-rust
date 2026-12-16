@@ -106,14 +106,7 @@ class SGDClassifier(_Online, _Classifier):
         return self._update(X, codes, sample_weight, False, classes)
 
     def partial_fit(self, X, y, classes=None, sample_weight=None):
-        known = getattr(self, "classes_", None)
-        if classes is not None:
-            supplied, _ = self._labels(classes)
-            if known is not None and not np.array_equal(supplied, known):
-                raise ValueError("Classes cannot change during partial_fit")
-            known = supplied
-        if known is None:
-            raise ValueError("Supply classes for the first batch")
+        known = self._partial_classes(classes)
         codes = self._known_labels(y, known)
         return self._update(X, codes, sample_weight, True, known)
 
