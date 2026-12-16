@@ -416,6 +416,27 @@ try duplicate rows and malformed records.
 `cargo xtask reference neighbor_restart_reference` compares restored 3- and 33-feature searches
 with scikit-learn's brute-force results.
 
+### Does an outlier need a probability column?
+
+Fit `RadiusNeighborsClassifier` with training labels `2**63` and
+`2**63 + 1` and `outlier_label=-1`. The decoder needs three labels,
+but the classifier has only two probability columns:
+
+| Neighborhood | Prediction | Probabilities |
+|---|---:|---|
+| Only the first training point | `2**63` | `[1, 0]` |
+| Only the second | `2**63 + 1` | `[0, 1]` |
+| Empty | `-1` | `[0, 0]` with a warning |
+
+Appending `-1` by converting both unsigned IDs to doubles would change
+the second prediction even for an exact match. The
+[Python wrapper](../python/sklearn_rust/neighbors.py) preserves the keys
+when it extends the decoder. A known fallback uses its existing column;
+`"most_frequent"` breaks ties in sorted label order.
+[Lean](../proofs/Neighbors.lean) checks these rules for exact keys and
+[restart tests](../tests/test_neighbor_state.py) check the labels and
+probability rows before and after saving.
+
 ## What does an empty indicator block mean?
 
 Two shops both show one column for **coffee** and one for **tea**.

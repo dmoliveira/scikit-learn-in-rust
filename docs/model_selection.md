@@ -638,6 +638,40 @@ The [test](../benchmarks/tests/multi_reference.rs) compares training
 masks, sorted label sets of sizes two, three and four, and all 12,291
 held-out labels with scikit-learn.
 
+### When does a whole row count?
+
+Suppose two parcels go to the same route but adjacent bins. If the
+predicted bins are swapped, **neither row is correct**, even though
+both routes are right. The distinction still matters when the bin IDs
+are too close to tell apart in double precision:
+
+```python
+from sklearn_rust import ClassifierChain, KNeighborsClassifier, MultiOutputClassifier
+
+x = [[0.], [1.]]
+k = 2**63
+y = [[-3, k], [-3, k + 1]]
+for model in (MultiOutputClassifier(KNeighborsClassifier(1)),
+              ClassifierChain(KNeighborsClassifier(1), order=[1, 0])):
+    model.fit(x, y)
+    assert model.predict(x).tolist() == y
+    assert model.score(x, y[::-1]) == 0.
+```
+
+An independent classifier has one sorted vocabulary and one probability
+matrix per target. A chain also needs a numeric feature for the next fit.
+Here the Python chain feeds positions `0` and `1` for the bins and returns
+the original IDs. It keeps numeric labels as features when every key in
+the column survives conversion to `float64`. The choice is fixed even
+for a query containing just one bin. The Rust chain takes binary
+indicators, so its hard labels already fit exactly.
+
+The [row-count proof](../proofs/OutputColumns.lean) relates comparison
+of complete rows to checking every separate output at the same index.
+A single target row cannot stand in for the full batch. The
+[tests](../tests/test_output_columns.py) also try an extra response
+column, reversed probability columns and a reused prediction buffer.
+
 ## Which neighbor gets closer after scaling?
 
 Train on `(0, 0)`, `(2, 200)`, `(4, 0)` and `(6, 200)`. Which row is

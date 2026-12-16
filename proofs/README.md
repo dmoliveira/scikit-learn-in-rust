@@ -10,7 +10,7 @@ trusted implementation on difficult inputs usually buys more confidence.
 |---|---:|---:|---|
 | [P1: Prove first](#p1-prove-first) | 66 | 66 | A shared rule has a precise specification and a mistake can look like a valid result. Examples: group isolation, sparse column maps and online state. |
 | [P2: Prove on change](#p2-prove-on-change) | 81 | 77 | A local identity justifies a shortcut or a solver step. Compare against a simple implementation on small inputs. |
-| [P3: Test first](#p3-test-first) | 60 | 40 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
+| [P3: Test first](#p3-test-first) | 60 | 42 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
 
 ## What is checked
 
@@ -20,6 +20,8 @@ From the repository root, with the [pinned Lean toolchain](../lean-toolchain):
 cargo xtask proofs                       # Lake build and reliability snapshot
 cargo test --locked --test grid_search --test validation_plans --test encoding
 cargo test --locked --test stacking --test chains --test target_encoding
+cargo test --locked --test multioutput --test classifier_pipeline --test composition --test neighbors
+cargo test --locked --features serde --test neighbor_state
 cargo test --locked --test feature_selection --test variance_threshold --test selectors
 cargo test --locked --test tree --test forest --test boosting --test histogram_boosting
 cargo test --locked --test solver_stress --test logistic_cv --test classify --test discriminant
@@ -50,6 +52,7 @@ python -m pytest -q tests/test_histogram.py tests/test_stacking.py tests/test_en
 python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py
 python -m pytest -q tests/test_class_columns.py tests/test_calibration.py tests/test_voting.py tests/test_estimator_protocol.py
 python -m pytest -q tests/test_label_identity.py tests/test_label_sequences.py tests/test_stochastic.py tests/test_logistic_cv.py
+python -m pytest -q tests/test_chains.py tests/test_output_columns.py tests/test_neighbors.py tests/test_neighbor_state.py
 ```
 
 Lean checks mathematical models of the algorithms. A proof can cover lists of
@@ -107,6 +110,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [TargetEncoding](TargetEncoding.lean) · `fold_complement`, `reverse_slice`, `scratch_slot`, `training_summary`, `target_isolation`, `training_prior`, `stratified_prior` | The prefix and suffix scans exclude the entire held fold from both prior and category summaries. The fallback prior uses exactly `n − foldQuota` rows under automatic stratification. Fix folds, features, target type, class vocabulary and deterministic operations; merges need not be associative. | [Rust checks](../tests/target_encoding.rs) change held targets on all 150 five-row and 540 six-row assignments to three nonempty folds. With three smoothing choices, all 78,750 continuous and 185,760 classification cell comparisons agree bit for bit. The [full inference map](../docs/model_selection.md#which-targets-can-change-an-encoding) can change. |
 | `run_moments`, `merge_moments`, `encoding_refit`, `constant_training`, `training_scatter`, `adaptive_weight` | In rational arithmetic the centered online update and merges give the same encoding as a refit in original row order. A constant training target survives blending. For positive prior scatter, normalizing by scatter gives the same adaptive weight in (0,1]. | Independent two-pass estimates check 156,510 training and 78,750 inference cells. [Numerical tests](../tests/target_encoding.rs) include a squared gap that overflows before halving, a tiny variance that rounds to zero, a constant subnormal and a reverse-only scatter overflow. Floating-point refits can differ by rounding. |
 | [Selection](Selection.lean) · `chain_order`, [CrossFit](CrossFit.lean) · `chain_prefix` | The length and bitmap checks accept exactly permutations. Each original output is written once, using the initial columns and precisely the preceding features in chain order. The requested output method can differ from the feature method. | [Chain tests](../tests/chains.rs) check all 256 four-entry in-range orders, including all 24 permutations with held-out training features and full-fit predictions. Row exclusion applies to each fixed design, not to indirect dependencies through earlier fits. |
+| [OutputColumns](OutputColumns.lean) · `output_shape`, `rejected_output`, `output_entry`, `independent_output`, `label_output`, `label_outputs` | A successful assembly returns each independent model's entire response at its target index. A label outside its target's vocabulary or an incorrect vector length rejects the result. Fit and prediction are opaque pure operations at fixed inputs. | On 312 [independent classifier fits](../python/sklearn_rust/multioutput.py), 36 wrong label matrices and 42 wrong probability blocks fell to zero against a direct three-neighbor scan. All 5,160 regression entries across 296 independent and chained fits matched separate Ridge solves. Across all four wrappers, 356 accepted malformed shapes and 204 accepted invalid vectors fell to zero. |
+| `feature_identity`, `chain_readout`, `chain_design` | In a hard-label chain, a feature scale chosen by round-trip on the whole vocabulary separates known labels. For the same input and order, reproducing the training design requires exactly the same preceding labels. Each step reports the original label. | On 2,574 [chain fits](../tests/test_output_columns.py) through four targets, the old wheel rejected 684 valid plans and returned 1,473 incorrect matrices. The corrected wheel matched all 64,974 labels, 282,204 training feature values and 219,492 query feature values. The scalar check sorted neighbors by squared distance and row ID and built each prefix independently. |
+| `score_shape`, `full_score`, `column_hits`, `subset_coding` | [Whole-row counts](../docs/model_selection.md#when-does-a-whole-row-count) equal a scan requiring agreement on every output. Per-target coding preserves these counts for known labels. A full count requires equal matrices. Finiteness and the final division are separate. | The same 2,886 classifier plans gave 9,990 exact score matches, including 1,332 comparisons with rounded targets. Previously, 1,278 of those rounded-target scores were wrong. All 11,388 malformed target shapes were rejected. |
+| [Neighbors](Neighbors.lean) · `retained_vote`, `fallback_key`, `fallback_columns`, `fallback_mass`, `frequent_fallback` | An extra [outlier key](../docs/fitted-state.md#does-an-outlier-need-a-probability-column) leaves training indices intact. The empty-neighborhood probability row has unit mass exactly for a known fallback. First-maximum counts select the least key in a frequency tie. | Against direct closed-radius scans on 10,800 fits, wrong nonempty predictions fell from 15,210 to zero of 129,600 and wrong fallback predictions from 3,000 to zero of 18,000, both live and [after reload](../tests/test_neighbor_state.py). All 295,200 probability rows and 7,200 required errors agreed. |
 | `label_roundtrip`, `multilabel_columns` | Given vocabulary lookup, ordinary labels round-trip in order or fail on any unknown. Multilabel rows instead keep exactly the known labels once in class order, assuming distinct classes. | [Encoding tests](../tests/encoding.rs) cover repeats, unknowns and empty rows. The proof models lookup by position, independently of Rust's binary search and label comparison. |
 | [LabelIdentity](LabelIdentity.lean) · `before_slot`, `search_window`, `binary_cut`, `checked_lookup`, `batch_codes`, `batch_roundtrip` | Under a common exact order, halving a valid search window finds the number of strictly smaller keys. Checking that position against the query implements position lookup. Repeated targets are allowed; one missing key rejects the whole vector. | On 502,500 three-label requests, the [Python lookup](../python/sklearn_rust/_base.py) previously misencoded 6,076 known batches and accepted 54,183 containing unknowns. Both fell to zero against independent scalar lookup. All 305,025 entries in reversed valid vectors also agreed. |
 | `slot_identity`, `class_count`, `batch_append`, `same_declaration`, `continued_batch`, `rejected_batch` | Sorting and deduplicating equivalent declarations gives identical slots. The code stream and unweighted counts compose across batches. A rejected declaration or batch cannot call the modeled update. The optimizer itself can depend on batching. | On 5,760 updates across [eight classifiers](../docs/fitted-state.md#can-two-class-ids-share-a-count), disagreements with small-integer streams fell from 1,920 to zero. All 288 bad batches or declarations now preserve the prior fit. On 8,505 list, tuple and strided object inputs, wrong vocabularies fell from 3,215 to zero. All 1,728 [fits](../tests/test_label_identity.py) across 12 estimators matched their small-key controls. |
@@ -142,15 +149,15 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 660 across 31 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **183 paths** (previously 55) to **603 distinct declarations**
-(previously 143) through 1013 scoped links. Of the 840 added links, 148 point
-to existing declarations and 692 to new ones. A link can describe just one
+to 678 across 32 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **185 paths** (previously 55) to **621 distinct declarations**
+(previously 143) through 1048 scoped links. Of the 875 added links, 148 point
+to existing declarations and 727 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
 The [reference results](../docs/reliability/README.md) are independent: 90 paths
-have recorded passes (85 also have a theorem link), 98 have mappings without
+have recorded passes (87 also have a theorem link), 98 have mappings without
 dated outcomes, and 19 are uncurated. Adding a proof or a test link does not
 record a new reference pass.
 Metrics and other shared code can have proofs without a corresponding estimator.
@@ -172,9 +179,10 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [LogitTail](LogitTail.lean) | 21 | Omitted maxima, balanced gradients, log-score gaps, weighted deltas and curvature recovery |
 | [MemberOrder](MemberOrder.lean) | 21 | Worker limits, indexed outcomes, first errors, named slots, weight alignment, stacked columns and refit rejection |
 | [NaiveBayes](NaiveBayes.lean) | 9 | Class counts, likelihoods, discriminants and topic mass |
-| [Neighbors](Neighbors.lean) | 18 | Pruning, ordered folds over sparse rows, votes and density |
+| [Neighbors](Neighbors.lean) | 23 | Pruning, ordered folds over sparse rows, exact votes, radius fallback labels, probability columns and density |
 | [NewtonGain](NewtonGain.lean) | 10 | Step differences, optimal leaf costs, regularized gain, shrinkage and baseline sensitivity |
 | [Normalization](Normalization.lean) | 26 | Support, zero-mass policies, fold averages, scaling, binary tails, missing positives and scaled margins |
+| [OutputColumns](OutputColumns.lean) | 13 | Checked output matrices, independent prediction recovery, chain features and whole-row scores |
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [SearchRanks](SearchRanks.lean) | 14 | Stable ordering, tie-group scans, scattered ranks, missing scores, selected rows and full-budget enumeration |
@@ -193,10 +201,10 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 The next shared checks, in order:
 
-1. **Output columns.** Check that [independent fits and chains](../python/sklearn_rust/multioutput.py)
-   return the original keys and score only complete, aligned target rows.
-2. **Fold order.** Check the [bounded Rayon batches](../src/parallel.rs)
+1. **Fold order.** Check the [bounded Rayon batches](../src/parallel.rs)
    against sequential evaluation, including a partial last batch and the first error.
+2. **Stack inference.** Check the [native prediction blocks](../src/ensemble/stacking.rs)
+   against the fitted member order and the final output vocabulary at every width.
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -214,7 +222,7 @@ per-estimator assumptions.
 | linear_model | `LarsCV`, `LassoLarsCV`, `OrthogonalMatchingPursuitCV` | `partition_scan`, `validation_interpolation` | Show each common path position is scored once per fold, including unequal path lengths. [Knots](../tests/lars.rs), [pursuit](../tests/pursuit.rs) |
 | linear_model | `RidgeCV`, `RidgeClassifierCV`, `LogisticRegressionCV` | `partition_scan`, `masked_fold`, `ridge_deleted_residual` | Preserve candidate identities when gathering parallel results. Specify the logistic two-index tie rule separately. [Ridge](../tests/ridge.rs), [logistic](../tests/logistic_cv.rs) |
 | ensemble | `StackingClassifier`, `StackingRegressor` | `stack_holdout`, `stacked_column`, `held_out_target`, `stack_methods`, `stack_column`, `failed_final` | Prove bounded Rust inference concatenates the refitted members in the training column order for every positive batch width. [Stacking](../tests/stacking.rs) |
-| multioutput | `ClassifierChain`, `RegressorChain` | `chain_order`, `chain_prefix`, `rolling_gather`, `scatter_gather` | Check constant-response substitution in a single-class fold, including hard labels, margins and probabilities. [Chains](../tests/chains.rs) |
+| multioutput | `ClassifierChain`, `RegressorChain` | `chain_order`, `chain_prefix`, `chain_readout`, `chain_design`, `column_hits`, `rolling_gather`, `scatter_gather` | Check constant-response substitution in a single-class fold, including hard labels, margins and probabilities. [Chains](../tests/chains.rs) |
 | compose | `ColumnTransformer` | `bin_disjoint` | Concatenation preserves branch order and feature identity after zero-width branches. [Mixed rows](../tests/mixed_pipeline.rs) |
 | pipeline | `FeatureUnion` | `bin_disjoint` | Splitting a nested union at its fitted widths recovers the branch outputs. [Composition](../tests/composition.rs) |
 | preprocessing | `LabelBinarizer`, `OneHotEncoder`, `OrdinalEncoder` | `sparse_argmax`, `bin_disjoint`, `ordinal_roundtrip` | Characterize exactly when dropping a category makes an unknown indistinguishable from the baseline. [Encoding](../tests/encoding.rs) |
@@ -231,7 +239,7 @@ per-estimator assumptions.
 | naive_bayes | `BernoulliNB`, `CategoricalNB`, `ComplementNB`, `MultinomialNB` | `class_count`, `continued_batch`, `declared_class_counts`, `retained_hits` | Extending categories or observing a previously absent class preserves prior counts in their original columns. [Discrete updates](../tests/discrete.rs) |
 | naive_bayes | `GaussianNB` | `class_count`, `rejected_batch`, `gaussian_append`, `restored_question`, `pending_restart` | Separate stored variance from smoothing when merging a batch with a missing class. [Online Gaussian](../tests/online_gaussian.rs) |
 | neighbors | `NearestNeighbors`, `KNeighborsClassifier`, `KNeighborsRegressor`, `KNeighborsTransformer` | `cutoff_safe`, `prune_far_branch` | Match exhaustive sorting by distance and training index through every prune, including self-exclusion. [Neighbors](../tests/neighbors.rs) |
-| neighbors | `RadiusNeighborsClassifier`, `RadiusNeighborsRegressor`, `RadiusNeighborsTransformer` | `prune_far_branch`, `ignore_distant` | Return every eligible boundary point exactly once; isolate empty neighborhoods from zero-distance matches. [Radius cases](../tests/neighbors.rs) |
+| neighbors | `RadiusNeighborsClassifier`, `RadiusNeighborsRegressor`, `RadiusNeighborsTransformer` | `prune_far_branch`, `ignore_distant`, `retained_vote`, `fallback_mass`, `frequent_fallback` | Return every eligible boundary point exactly once; isolate empty neighborhoods from zero-distance matches. [Radius cases](../tests/neighbors.rs) |
 | ensemble | `VotingClassifier`, `VotingRegressor` | `ordered_results`, `fitted_weights`, `valid_codes`, `hard_batch`, `soft_layout`, `active_average` | Connect the native bounded regression fit to the serial prediction order and the corresponding weight at each merge. [Native votes](../tests/compose.rs), [Python votes](../tests/test_voting.py) |
 | tree | `DecisionTreeClassifier`, `DecisionTreeRegressor`, `ExtraTreeClassifier`, `ExtraTreeRegressor` | `sorted_scan`, `stored_decisions`, `stack_layout`, `fit_apply` | Check the feature-budget stop and strict gain tie rule against the full sequence of eligible proposed cuts, including constant columns. [Trees](../tests/tree.rs) |
 | ensemble | `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` | `two_pass_split`, `bin_cut`, `multiclass_curvature`, `gap_gain`, `growth_prediction`, `first_window`, `final_prediction` | Match the gain heap against an exhaustive scan of pending leaves, including ties and the last split at the leaf budget. [Histogram tests](../tests/histogram_boosting.rs) |
@@ -312,7 +320,7 @@ does not control eigensolver accuracy or convergence.
 | linear_model | `TweedieRegressor`, `TheilSenRegressor` | `tweedie_square`, `median_minimizes_odd` | Deviance near the fitted mean; spatial median with coincident subset estimates. [Deviance](../tests/glm.rs), [robust regression](../tests/test_robust.py) |
 | manifold | `ClassicalMDS`, `Isomap`, `LocallyLinearEmbedding`, `MDS`, `SpectralEmbedding`, `TSNE` | `classical_scaling`, `stress_bound`, `laplacian_edge`, `tsne_pair_balance` | Measure distance, stress and neighborhood behavior across seeds, graph disconnections and repeated eigenvalues. [Geometry](../tests/manifold.rs), [t-SNE](../tests/tsne.rs) |
 | mixture | `BayesianGaussianMixture`, `GaussianMixture` | `first_best` | Component permutations, covariance regularization and convergence; the link covers assignment only. [Mixtures](../tests/mixture.rs) |
-| multioutput | `MultiOutputClassifier`, `MultiOutputRegressor` | — | Independent fits keep output order, widths and class vocabularies. [Multi-output](../tests/multioutput.rs) |
+| multioutput | `MultiOutputClassifier`, `MultiOutputRegressor` | `independent_output`, `output_entry`, `label_outputs`, `subset_coding`, `full_score` | Compare per-output R² and the uniform aggregate with separate fits on constant, varying and singleton targets. [Multi-output](../tests/multioutput.rs) |
 | neighbors | `KernelDensity`, `NeighborhoodComponentsAnalysis` | — | Log-density tails, bandwidth and gradient checks. [Neighbors](../tests/neighbors.rs) |
 | neural_network | `BernoulliRBM` | `rbm_flip_logit` | Seeded sampling, persistent chains and minibatch boundaries. [RBM](../tests/test_neural_network.py) |
 | pipeline | `Pipeline` | — | Actual fit/transform dispatch, training-only state and invalid shapes. [Integration](../tests/classifier_pipeline.rs) |

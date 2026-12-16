@@ -3459,6 +3459,11 @@
       ],
       "theorems": [
         {
+          "path": "proofs/OutputColumns.lean",
+          "name": "feature_identity",
+          "scope": "For a prefit hard-prediction feature, choosing numeric values only on a vocabulary-wide round trip, and sorted slots otherwise, keeps distinct known classes distinct."
+        },
+        {
           "path": "proofs/LabelIdentity.lean",
           "name": "batch_codes",
           "scope": "For a fixed strictly ordered vocabulary, a hard prediction block can be recoded in row order exactly when all its labels are known."
@@ -11073,14 +11078,66 @@
       "status": "passed",
       "imported": true,
       "source": [
-        "src/multioutput/chain.rs"
+        "src/multioutput/chain.rs",
+        "python/sklearn_rust/multioutput.py"
       ],
       "tests": [
         "tests/chains.rs",
         "tests/test_chains.py",
+        "tests/test_output_columns.py",
         "benchmarks/tests/multi_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "output_shape",
+          "scope": "After restoring target order, a successful assembly has one row per query and one column per chain step."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "rejected_output",
+          "scope": "A vector of the wrong length cannot be broadcast into a chain column. Every target must supply the same query count."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "label_output",
+          "scope": "For an ordered target vocabulary, a checked vector of the required length reads back exactly the original predictions, or fails on any unknown label."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "feature_identity",
+          "scope": "At fixed ordered keys, the choice between round-tripping numeric labels and class positions never merges two distinct known labels into one feature value."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "chain_readout",
+          "scope": "In a hard-label trace with a valid order, exactly one step reports each target's original label on the design extended by the preceding targets' features."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "chain_design",
+          "scope": "For the same input row, fixed vocabularies and order, a hard-prediction prefix reproduces the true-label training design exactly when every earlier prediction agrees."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "score_shape",
+          "scope": "Subset scoring requires both complete matrices at the same nonzero sample and target counts."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "full_score",
+          "scope": "With matching nonempty shapes, the exact number of whole-row hits reaches the sample count exactly when the two label matrices are equal."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "column_hits",
+          "scope": "Counting equal rows after assembly agrees with checking all target columns for each sample, counting any number of errors on the same row just once."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "subset_coding",
+          "scope": "Exact class positions relative to each target separately preserve subset counts on known labels, as well as rejection of mismatched shapes."
+        },
         {
           "path": "proofs/FoldBuffers.lean",
           "name": "scatter_gather",
@@ -11164,13 +11221,77 @@
       "status": "passed",
       "imported": true,
       "source": [
-        "src/multioutput.rs"
+        "src/multioutput.rs",
+        "python/sklearn_rust/multioutput.py"
       ],
       "tests": [
         "tests/classifier_pipeline.rs",
+        "tests/multioutput.rs",
+        "tests/test_output_columns.py",
         "benchmarks/tests/multi_reference.rs"
       ],
-      "theorems": [],
+      "theorems": [
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "output_shape",
+          "scope": "Every accepted label matrix has one row per query and one column per output model, including for a single target."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "rejected_output",
+          "scope": "The height check fails exactly when some prediction vector has a different length from the query batch."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "output_entry",
+          "scope": "Row i, target j of a successful result contains the label at position i of prediction vector j."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "independent_output",
+          "scope": "With a fixed pure fit-and-predict operation, extracting any output recovers the entire prediction from fitting just that target."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "label_outputs",
+          "scope": "Checking predictions against their own ordered vocabularies preserves every vector together, or rejects the batch if any target has the wrong length or an unknown key."
+        },
+        {
+          "path": "proofs/ClassColumns.lean",
+          "name": "complete_columns",
+          "scope": "Validating fitted probability labels at a target's full width accepts precisely permutations of that target's ordered classes."
+        },
+        {
+          "path": "proofs/ClassColumns.lean",
+          "name": "aligned_column",
+          "scope": "For each target's accepted probability block, reading the aligned column for a key agrees with direct lookup in the model's reported order."
+        },
+        {
+          "path": "proofs/ClassColumns.lean",
+          "name": "singleton_link",
+          "scope": "When both outcomes of a normalized binary link denote the sole observed label, all probability belongs to that one target column."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "score_shape",
+          "scope": "Subset scoring admits precisely complete nonempty label matrices with the requested row and output counts."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "full_score",
+          "scope": "An exact whole-row hit on every sample is equivalent to equality of the complete target and prediction matrices."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "column_hits",
+          "scope": "Comparing assembled rows gives the same count as requiring every separate prediction vector to agree with its target at that row."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "subset_coding",
+          "scope": "On known labels, separate exact class positions for each output preserve the complete subset score counts, even across targets with unrelated label spaces."
+        }
+      ],
       "checks": [
         {
           "test": "independent_class_spaces_and_probabilities",
@@ -11203,14 +11324,37 @@
       "status": "passed",
       "imported": true,
       "source": [
-        "src/multioutput.rs"
+        "src/multioutput.rs",
+        "python/sklearn_rust/multioutput.py"
       ],
       "tests": [
         "tests/composition.rs",
         "tests/multioutput.rs",
+        "tests/test_output_columns.py",
         "benchmarks/tests/multi_reference.rs"
       ],
-      "theorems": [],
+      "theorems": [
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "output_shape",
+          "scope": "A successful assembly produces one row per query and exactly one response column per fitted regressor."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "rejected_output",
+          "scope": "The length guard rejects precisely batches containing a response vector with too few or too many entries. Finiteness is checked separately."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "output_entry",
+          "scope": "Each returned matrix cell is the corresponding value of the original model response vector without reordering or broadcasting."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "independent_output",
+          "scope": "At fixed inputs, configuration and deterministic learner, the entire column for any target equals the result of a separate fit on that target alone."
+        }
+      ],
       "checks": [
         {
           "test": "independent_regression_and_ordered_regressor_chain",
@@ -11243,14 +11387,31 @@
       "status": "passed",
       "imported": true,
       "source": [
-        "src/multioutput/chain.rs"
+        "src/multioutput/chain.rs",
+        "python/sklearn_rust/multioutput.py"
       ],
       "tests": [
         "tests/chains.rs",
         "tests/test_chains.py",
+        "tests/test_output_columns.py",
         "benchmarks/tests/multi_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "output_shape",
+          "scope": "Once response vectors are in target order, a successful result has the requested query count and one column per target."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "rejected_output",
+          "scope": "A response vector with a missing or extra sample fails the shared height check, including a single value for multiple samples."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "output_entry",
+          "scope": "Reading a sample at an original target position after assembly recovers that entry of the corresponding chain response."
+        },
         {
           "path": "proofs/FoldBuffers.lean",
           "name": "advance_gather",
@@ -12658,12 +12819,40 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/neighbors/exact.rs"
+        "src/neighbors/exact.rs",
+        "python/sklearn_rust/neighbors.py"
       ],
       "tests": [
-        "tests/neighbors.rs"
+        "tests/neighbors.rs",
+        "tests/test_neighbors.py",
+        "tests/test_neighbor_state.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/Neighbors.lean",
+          "name": "retained_vote",
+          "scope": "With exact keys, extending the decoder for an outlier cannot change any ordinary vote's training label."
+        },
+        {
+          "path": "proofs/Neighbors.lean",
+          "name": "fallback_key",
+          "scope": "The empty-neighborhood prediction decodes to the supplied fallback, whether it uses a training position or a new final slot."
+        },
+        {
+          "path": "proofs/Neighbors.lean",
+          "name": "fallback_columns",
+          "scope": "An empty neighborhood marks exactly the fitted probability column for its fallback, with no extra column for an unseen key."
+        },
+        {
+          "path": "proofs/Neighbors.lean",
+          "name": "fallback_mass",
+          "scope": "With distinct training labels, an empty neighborhood has probability mass one for a known fallback and zero for an unseen one."
+        },
+        {
+          "path": "proofs/Neighbors.lean",
+          "name": "frequent_fallback",
+          "scope": "A first maximum of counts in sorted class positions selects the smallest original key among the most frequent training labels."
+        },
         {
           "path": "proofs/Neighbors.lean",
           "name": "ignore_distant",
