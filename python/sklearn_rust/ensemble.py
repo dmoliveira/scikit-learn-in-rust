@@ -3,8 +3,8 @@ import warnings
 import numpy as np
 
 from . import _native
-from ._base import (_array, _Classifier, _Estimator, _fresh_estimator, _integer,
-                    _Regressor, _require_full, _seed, _Transformer)
+from ._base import (_array, _class_probabilities, _Classifier, _Estimator, _fresh_estimator,
+                    _integer, _not_fitted, _Regressor, _require_full, _seed, _Transformer)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._voting import VotingClassifier, VotingRegressor
 from .tree import _TreeClassification, _TreeRegression, _TreeSettings
@@ -171,35 +171,32 @@ class GradientBoostingClassifier(_Classifier, _Boosting):
 
 def _stack_partition(splits, n):
     """The final estimator needs exactly one held-out prediction per row."""
-    visits = np.zeros(n, dtype=np.intp)
+    # _cv_splits has already checked the row bounds and mask lengths.
+    owner = np.full(n, -1, dtype=np.intp)
+    count = 0
     checked = []
-    for train, test in splits:
-        rows = np.asarray(test)
-        if rows.dtype == bool and rows.shape == (n,):
-            rows = np.flatnonzero(rows)
-        if (rows.ndim != 1 or rows.dtype.kind not in "iu" or not rows.size
-                or rows.min() < 0 or rows.max() >= n):
-            raise ValueError("Expected a partition of valid row indices")
-        np.add.at(visits, rows, 1)
-        checked.append((np.asarray(train), rows))
-    if not checked or np.any(visits != 1):
+    for fold, (train, test) in enumerate(splits):
+        rows = np.flatnonzero(test) if test.dtype == bool else test
+        owner[rows] = fold
+        if np.any(owner[train] == fold):
+            raise ValueError("Stacking needs disjoint training and validation rows in each fold")
+        count += len(rows)
+        checked.append((train, rows))
+    # Full coverage with exactly n writes excludes repeats, even within a fold.
+    if not checked or count != n or np.any(owner < 0):
         raise ValueError("Stacking requires validation folds to form a partition")
     return checked
 
 
-def _stack_predictions(model, x, classes):
-    if classes is None or not hasattr(model, "predict_proba"):
-        pred = np.asarray(model.predict(x))
-        return pred[:, None] if pred.ndim == 1 else pred
-    pred = model.predict_proba(x)
-    if np.array_equal(model.classes_, classes):
-        return pred
-    if len(model.classes_) < len(classes):
-        warnings.warn("Training fold is missing classes; their probabilities are zero.",
-                      RuntimeWarning, stacklevel=3)
-    aligned = np.zeros((len(x), len(classes)), dtype=np.float64)
-    aligned[:, np.searchsorted(classes, model.classes_)] = pred
-    return aligned
+def _stack_predictions(model, x, classes, train_y=None):
+    if classes is not None and hasattr(model, "predict_proba"):
+        return _class_probabilities(model, x, classes, train_y)
+    pred = np.asarray(model.predict(x))
+    if pred.ndim == 1:
+        pred = pred[:, None]
+    if pred.ndim != 2 or len(pred) != len(x) or not pred.shape[1]:
+        raise ValueError("Expected one prediction row per sample")
+    return pred
 
 
 class _Stacking(_Transformer):
@@ -210,41 +207,51 @@ class _Stacking(_Transformer):
         self.final_estimator = final_estimator
         self.cv = cv
 
-    def _fit_stack(self, X, y, is_classifier, groups):
+    def _fit_stack(self, X, y, classes, groups):
         from .model_selection import _cv_splits
         x = _array(X)
         if not self.estimators:
             raise ValueError("estimators must not be empty")
+        if x.ndim != 2 or not y.ndim or len(x) != len(y):
+            raise ValueError("Expected aligned features and targets")
         n = len(x)
-        splits = _cv_splits(self.cv, x, y, classifier=is_classifier, groups=groups)
+        splits = _cv_splits(self.cv, x, y, classifier=classes is not None, groups=groups)
         splits = _stack_partition(splits, n)
-        classes = self.classes_ if is_classifier else None
         oof_blocks = []
-        self.estimators_ = []
-        self.named_estimators_ = {}
+        models = []
+        named = {}
         for name, est in self.estimators:
             cols = None
             for train, test in splits:
-                m = _fresh_estimator(est).fit(x[train], y[train])
-                pred = _stack_predictions(m, x[test], classes)
+                train_y = y[train]
+                m = _fresh_estimator(est).fit(x[train], train_y)
+                pred = _stack_predictions(m, x[test], classes, train_y)
                 if cols is None:
                     cols = np.empty((n, pred.shape[1]), dtype=np.float64)
+                elif pred.shape[1] != cols.shape[1]:
+                    raise ValueError("Expected the same prediction width in every fold")
                 cols[test] = pred
             oof_blocks.append(cols)
             fitted = _fresh_estimator(est).fit(x, y)
-            self.estimators_.append(fitted)
-            self.named_estimators_[name] = fitted
+            models.append(fitted)
+            named[name] = fitted
         meta_x = np.hstack(oof_blocks)
         if self.final_estimator is None:
             from .linear_model import LogisticRegression, Ridge
-            final = LogisticRegression() if is_classifier else Ridge()
+            final = LogisticRegression() if classes is not None else Ridge()
         else:
             final = _fresh_estimator(self.final_estimator)
-        self.final_estimator_ = final.fit(meta_x, y)
+        final = final.fit(meta_x, y)
+        # Publish the vocabulary, refits and final model together.
+        self.estimators_, self.named_estimators_, self.final_estimator_ = models, named, final
+        if classes is not None:
+            self.classes_ = classes
         self.n_features_in_ = x.shape[1]
         return self
 
     def transform(self, X):
+        if not hasattr(self, "estimators_"):
+            raise _not_fitted()
         x = _array(X)
         classes = self.classes_ if isinstance(self, StackingClassifier) else None
         return np.hstack([_stack_predictions(m, x, classes) for m in self.estimators_])
@@ -253,7 +260,7 @@ class _Stacking(_Transformer):
 class StackingRegressor(_Stacking, _Regressor):
     """Stack of estimators with a final regressor."""
     def fit(self, X, y, *, groups=None):
-        return self._fit_stack(X, np.asarray(y, dtype=np.float64), False, groups)
+        return self._fit_stack(X, np.asarray(y, dtype=np.float64), None, groups)
 
     def predict(self, X):
         return self.final_estimator_.predict(self.transform(X))
@@ -263,14 +270,14 @@ class StackingClassifier(_Stacking, _Classifier):
     """Stack of estimators with a final classifier."""
     def fit(self, X, y, *, groups=None):
         y_arr = np.asarray(y)
-        self.classes_, _ = self._labels(y_arr)
-        return self._fit_stack(X, y_arr, True, groups)
+        classes, _ = self._labels(y_arr)
+        return self._fit_stack(X, y_arr, classes, groups)
 
     def predict(self, X):
         return self.final_estimator_.predict(self.transform(X))
 
     def predict_proba(self, X):
-        return self.final_estimator_.predict_proba(self.transform(X))
+        return _class_probabilities(self.final_estimator_, self.transform(X), self.classes_)
 
 
 class IsolationForest(_Estimator):

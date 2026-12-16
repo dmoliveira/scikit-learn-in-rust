@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _fresh_estimator, _not_fitted
+from ._base import _array, _class_positions, _Classifier, _Estimator, _fresh_estimator, _not_fitted
 from .linear_model import LogisticRegression
 from .model_selection import _cv_splits, _row_indices
 
@@ -16,15 +16,17 @@ def _responses(model, x, classes):
         scores = scores[:, None]
     if scores.ndim != 2 or len(scores) != len(x):
         raise ValueError("Expected one row of classifier responses per sample")
-    labels = np.asarray(model.classes_)
-    if not np.array_equal(labels, classes):
-        order = np.argsort(labels)
-        if not np.array_equal(labels[order], classes):
-            raise ValueError("Expected the fitted classifier to expose every class")
-        if len(classes) == 2 and scores.shape[1] == 1:
+    positions = _class_positions(np.asarray(model.classes_), classes)
+    if len(classes) == 2 and scores.shape[1] == 1:
+        # A single response refers to the classifier's second label.
+        if positions is not None:
             scores = 1. - scores if probabilities else -scores
-        elif scores.shape[1] == len(classes):
-            scores = scores[:, order]
+    elif scores.shape[1] != len(classes):
+        raise ValueError("Expected one response per class or one binary response")
+    elif positions is not None:
+        aligned = np.empty_like(scores)
+        aligned[:, positions] = scores
+        scores = aligned
     return scores, probabilities
 
 

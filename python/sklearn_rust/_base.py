@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 from numbers import Number
 from typing import TYPE_CHECKING, Any, TypeVar
+import warnings
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -59,6 +60,59 @@ def _class_factors(classes: NDArray[Any], weights: dict[Any, float]) -> list[flo
     if missing and len(weights) > len(classes) - len(missing):
         raise ValueError(f"The classes, {np.asarray(missing).tolist()}, are not in class_weight")
     return factors
+
+
+def _class_positions(labels: NDArray[Any], classes: NDArray[Any], *,
+                     allow_missing: bool = False) -> NDArray[np.intp] | None:
+    """Map fitted columns into a sorted vocabulary. None is the identity."""
+    if labels.ndim != 1 or not labels.size:
+        raise ValueError("Expected a nonempty vector of fitted classes")
+    if not allow_missing and labels.size != classes.size:
+        raise ValueError("Expected the fitted classifier to expose every class")
+    if labels.dtype != classes.dtype:
+        # Mixed signed/unsigned search can promote to float64 and conflate
+        # adjacent large labels. Compare the original scalar values instead.
+        labels, classes = labels.astype(object), classes.astype(object)
+    if np.array_equal(labels, classes):
+        return None
+    try:
+        positions = np.searchsorted(classes, labels)
+    except TypeError as exc:
+        raise ValueError("Expected fitted classes from the target vocabulary") from exc
+    # An insertion point in a gap need not be a match. Repeated destinations
+    # would silently overwrite a column in the subsequent scatter.
+    if (np.any(positions == classes.size) or not np.array_equal(classes[positions], labels)
+            or np.unique(positions).size != labels.size):
+        raise ValueError("Expected distinct fitted classes from the target vocabulary")
+    return positions
+
+
+def _class_probabilities(model: Any, x: Any, classes: NDArray[Any],
+                         train_y: NDArray[Any] | None = None) -> NDArray[Any]:
+    """Align one probability block. Only a held-out fit may omit classes."""
+    labels = np.asarray(getattr(model, "classes_", None))
+    positions = _class_positions(labels, classes, allow_missing=train_y is not None)
+    rows = x.shape[0] if hasattr(x, "shape") else len(x)
+    pred = np.asarray(model.predict_proba(x))
+    if labels.size == 1 and pred.shape == (rows, 2):
+        # Single-label MLP and histogram fits still have a binary link.
+        # Both outcomes denote the sole observed class.
+        if (not np.all((0. <= pred) & (pred <= 1.))
+                or not np.allclose(pred.sum(axis=1), 1., atol=1e-8, rtol=0.)):
+            raise ValueError("Expected normalized binary probabilities")
+        pred = np.ones((rows, 1))
+    if pred.shape != (rows, labels.size):
+        raise ValueError("Expected one probability per sample and fitted class")
+    if positions is None:
+        return pred
+    if labels.size < len(classes):
+        # Only classes actually absent from this training fold may be padded.
+        _class_positions(labels, np.unique(train_y))
+        warnings.warn("Training fold is missing classes; their probabilities are zero.",
+                      RuntimeWarning, stacklevel=4)
+    aligned = np.zeros((rows, len(classes)), dtype=pred.dtype)
+    aligned[:, positions] = pred
+    return aligned
 
 
 def _require_full(name: str) -> None:

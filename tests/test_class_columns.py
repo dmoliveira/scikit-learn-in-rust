@@ -1,0 +1,217 @@
+"""Class identity across fold fits, full-data refits and public predictions."""
+import itertools
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+from sklearn.base import BaseEstimator
+
+import sklearn_rust as rust
+
+
+class _Recorder(BaseEstimator):
+    """The final estimator deliberately reports probabilities in reverse order."""
+
+    def fit(self, X, y):
+        self.inputs_ = X.copy()
+        self.classes_ = np.unique(y)[::-1]
+        return self
+
+    def predict_proba(self, X):
+        weights = np.arange(len(self.classes_), 0, -1)
+        return np.tile(weights / weights.sum(), (len(X), 1))
+
+    def predict(self, X):
+        return np.full(len(X), self.classes_[0])
+
+
+class _Columns(BaseEstimator):
+    """Read a different feature for each fitted label, in the specified order."""
+
+    def __init__(self, vocabulary, order, unsigned=False):
+        self.vocabulary = vocabulary
+        self.order = order
+        self.unsigned = unsigned
+
+    def fit(self, X, y):
+        present = set(y.tolist())
+        self.ids_ = [i for i in self.order if self.vocabulary[i] in present]
+        self.classes_ = np.asarray([self.vocabulary[i] for i in self.ids_],
+                                   dtype=np.uint64 if self.unsigned else None)
+        return self
+
+    def predict_proba(self, X):
+        values = X[:, self.ids_]
+        return values / values.sum(axis=1, keepdims=True)
+
+    def predict(self, X):
+        return self.classes_[self.predict_proba(X).argmax(axis=1)]
+
+
+@pytest.mark.parametrize("labels,unsigned", [
+    (["cat", "dog", "owl", "yak"], False),
+    ([11, 22, 77, 99], False),
+    ([2**62 + i for i in range(4)], True),
+])
+def test_stacking_matches_label_lookup_in_every_column_order(labels, unsigned):
+    # Training folds have two or three classes, with gaps. Reversing
+    # validation rows also checks the scatter back to original row IDs.
+    x = np.arange(1., 33.).reshape(8, 4)[:, ::-1]
+    y = np.array(labels * 2)
+    rows = np.arange(len(x))
+    splits = [(np.setdiff1d(rows, test), test) for test in ([6, 0, 4, 2], [5, 1], [7, 3])]
+    expected = np.zeros_like(x)
+    for train, test in splits:
+        for i in test:
+            weights = [x[i, j] if label in y[train] else 0. for j, label in enumerate(labels)]
+            expected[i] = np.asarray(weights) / sum(weights)
+    for order in itertools.permutations(range(4)):
+        base = _Columns(labels, order, unsigned)
+        with pytest.warns(RuntimeWarning, match="missing classes"):
+            model = rust.StackingClassifier([("base", base)], _Recorder(), cv=splits).fit(x, y)
+        assert_array_equal(model.final_estimator_.inputs_, expected)
+        assert_array_equal(model.transform(x), x / x.sum(axis=1, keepdims=True))
+        assert_array_equal(model.predict_proba(x[:1]), [[.1, .2, .3, .4]])
+        assert_array_equal(model.predict(x), model.classes_[model.predict_proba(x).argmax(axis=1)])
+
+
+def test_single_class_binary_links_put_all_mass_on_the_only_training_label():
+    x = np.arange(8.)[:, None]
+    y = np.array(["high", "low"] * 4)
+    even = np.arange(len(x)) % 2 == 0
+    bases = [("hist", rust.HistGradientBoostingClassifier(max_iter=2, random_state=0)),
+             ("mlp", rust.MLPClassifier(max_iter=2, random_state=0)),
+             ("knn", rust.KNeighborsClassifier(1))]
+    with pytest.warns(RuntimeWarning, match="missing classes"):
+        model = rust.StackingClassifier(bases, _Recorder(), cv=[(even, ~even), (~even, even)]).fit(x, y)
+    votes = np.column_stack((~even, even))
+    assert_array_equal(model.final_estimator_.inputs_, np.tile(votes, (1, len(bases))))
+    assert_array_equal(model.transform(x), np.hstack([m.predict_proba(x) for m in model.estimators_]))
+
+
+@pytest.mark.parametrize("classifier", [True, False])
+def test_test_coverage_does_not_authorize_training_on_a_held_out_row(classifier):
+    x = np.arange(8.)[:, None]
+    y = np.arange(len(x)) % 2
+    model = (rust.StackingClassifier([("base", rust.KNeighborsClassifier(1))], _Recorder(), cv=2)
+             if classifier else rust.StackingRegressor([("base", rust.Ridge())], cv=2))
+    model.fit(x, y)
+    before = model.predict(x)
+    left = x[:, 0] < 4
+    for plan in [[(np.arange(3, 8), left), (left, ~left)],
+                 [(~left, left), (x[:, 0] < 5, np.arange(7, 3, -1))]]:
+        with pytest.raises(ValueError, match="disjoint"):
+            model.set_params(cv=plan).fit(x, y + 10)
+        assert_array_equal(model.predict(x), before)
+    with pytest.raises(ValueError, match="partition"):
+        model.set_params(cv=[(~left, [0, 1, 1, 3]), (left, ~left)]).fit(x, y)
+
+
+class _Invalid(BaseEstimator):
+    def __init__(self, labels, shape):
+        self.labels = labels
+        self.shape = shape
+
+    def fit(self, X, y):
+        self.classes_ = np.asarray(self.labels)
+        return self
+
+    def predict_proba(self, X):
+        return np.full(self.shape, 1. / self.shape[1])
+
+    def predict(self, X):
+        return np.full(len(X), self.classes_[0])
+
+
+@pytest.mark.parametrize("labels,shape", [
+    ([10, 19, 30], (3, 3)), ([10, 20, 31], (3, 3)), ([10, 10, 30], (3, 3)),
+    ([10, 30], (3, 2)), ([10, 20, 30], (1, 3)), ([10, 20, 30], (3, 1)),
+    ([], (3, 1)), ([[10, 20, 30]], (3, 3)),
+])
+def test_invalid_response_does_not_broadcast_or_publish_partial_refits(labels, shape):
+    x = np.arange(6.)[:, None]
+    y = np.array([10, 20, 30] * 2)
+    good = rust.KNeighborsClassifier(1)
+    bad = _Invalid(labels, shape)
+    stack = rust.StackingClassifier([("good", good), ("again", good)], _Recorder(), cv=2).fit(x, y)
+    before = stack.transform(x)
+    with pytest.raises(ValueError):
+        stack.set_params(estimators=[("good", good), ("bad", bad)]).fit(x, y)
+    assert_array_equal(stack.transform(x), before)
+    with pytest.raises(ValueError):
+        rust.CalibratedClassifierCV(bad, cv=2).fit(x, y)
+
+
+def test_rounded_float_labels_do_not_match_adjacent_integer_classes():
+    x = np.arange(6.)[:, None]
+    y = np.array([2**53, 2**53 + 1] * 3)
+    bad = _Invalid(y[:2].astype(float), (3, 2))
+    for model in [rust.StackingClassifier([("bad", bad)], _Recorder(), cv=2),
+                  rust.CalibratedClassifierCV(bad, cv=2)]:
+        with pytest.raises(ValueError, match="distinct"):
+            model.fit(x, y)
+
+
+def test_a_shorter_vocabulary_must_match_the_actual_training_classes():
+    x = np.arange(6.)[:, None]
+    y = np.repeat([10, 20, 30], 2)
+    # Training saw only 10 and 30, but this member claims to have seen 20.
+    # Both reported labels exist globally. Only the local check can catch it.
+    splits = [([0, 1, 4, 5], [2, 3]), ([2, 3], [0, 1, 4, 5])]
+    with pytest.raises(ValueError, match="vocabulary"):
+        rust.StackingClassifier([("bad", _Invalid([10, 20], (2, 2)))], _Recorder(),
+                                cv=splits).fit(x, y)
+
+
+@pytest.mark.parametrize("method", ["isotonic", "sigmoid"])
+def test_calibration_requires_complete_training_classes_but_not_complete_holdouts(method):
+    x = np.arange(1., 37.).reshape(12, 3)
+    labels = [11, 55, 77]
+    y = np.array(labels * 4)
+    for mask in range(1, 8):
+        test = [i for i in range(3, 12) if mask & (1 << (i % 3))]
+        cv = [([0, 1, 2], test)]
+        expected = None
+        for order in itertools.permutations(range(3)):
+            base = _Columns(labels, order)
+            model = rust.CalibratedClassifierCV(base, cv=cv, method=method).fit(x, y)
+            p = model.predict_proba(x)
+            assert_allclose(p.sum(axis=1), 1., atol=1e-14, rtol=0.)
+            if expected is None:
+                expected = p
+            else:
+                assert_array_equal(p, expected)
+        if mask < 7:
+            with pytest.raises(ValueError, match="training fold must contain every class"):
+                model.set_params(cv=[(test, [0, 1, 2])]).fit(x, y)
+            assert_array_equal(model.predict_proba(x), expected)
+
+
+class _Margin(BaseEstimator):
+    def __init__(self, reverse):
+        self.reverse = reverse
+
+    def fit(self, X, y):
+        self.classes_ = np.unique(y)
+        if self.reverse:
+            self.classes_ = self.classes_[::-1]
+        return self
+
+    def decision_function(self, X):
+        return (.5 - X[:, 0]) if self.reverse else (X[:, 0] - .5)
+
+
+class _Probability(_Margin):
+    def predict_proba(self, X):
+        return (1. - X[:, :1]) if self.reverse else X[:, :1]
+
+
+@pytest.mark.parametrize("base", [_Margin, _Probability])
+@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
+def test_reversing_one_binary_response_preserves_the_positive_class(base, method):
+    x = np.arange(1, 9)[:, None] / 8.
+    y = np.repeat(["cold", "hot"], 4)
+    actual = [rust.CalibratedClassifierCV(base(reverse), cv=2, method=method).fit(x, y)
+              .predict_proba(x) for reverse in [False, True]]
+    assert actual[0][0, 1] < actual[0][-1, 1]
+    assert_array_equal(*actual)
