@@ -21,6 +21,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `MultiOutputClassifier` and `ClassifierChain` now reject
+  [incomplete score targets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
+  instead of repeating labels across rows or columns.
 - Python `OneVsRestClassifier` now fits [one binary model](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
   for two labels and uses signed margins before probabilities to predict a class.
 - Python `MultiOutputClassifier`, `MultiOutputRegressor`, `ClassifierChain`

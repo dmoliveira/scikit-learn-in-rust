@@ -115,6 +115,34 @@ def test_multioutput_probabilities_on_all_zero_sparse_rows():
         np.testing.assert_array_equal(actual, expected)
 
 
+@pytest.mark.parametrize("name", ["MultiOutputClassifier", "ClassifierChain"])
+def test_subset_accuracy_never_broadcasts_labels_across_outputs_or_rows(name):
+    y = np.column_stack([X[:, 0] >= 3] * 2).astype(int)
+    query = np.zeros((4, 1))
+    model = getattr(rust, name)(rust.RidgeClassifier()).fit(X, y)
+    ref = getattr(multioutput, name)(linear_model.RidgeClassifier()).fit(X, y)
+    correct = np.zeros((4, 2), dtype=int)
+    assert model.score(query, correct) == ref.score(query, correct) == 1.
+    for partial in ([0], correct[:, 0], correct[:, :1], correct[:, :, None]):
+        with pytest.raises(ValueError):
+            model.score(query, partial)
+    # One row of labels is not a complete target matrix for four samples.
+    with pytest.raises(ValueError):
+        model.score(query, correct[:1])
+    correct[1, 0] = 1
+    assert model.score(query, correct) == ref.score(query, correct) == .75
+
+
+def test_only_a_single_link_chain_accepts_a_flat_accuracy_target():
+    y = LABELS[:, :1]
+    for module in (rust, multioutput):
+        chain = module.ClassifierChain(rust.RidgeClassifier()).fit(X, y)
+        assert chain.score(X, y.ravel()) == chain.score(X, y)
+        independent = module.MultiOutputClassifier(rust.RidgeClassifier()).fit(X, y)
+        with pytest.raises(ValueError):
+            independent.score(X, y.ravel())
+
+
 @pytest.mark.parametrize("storage", [np.asarray, sparse.csr_array, sparse.csc_matrix])
 def test_fitted_classes_follow_links_but_scores_follow_target_columns(storage):
     # Unequal labels make feeding a probability to the next link observable.

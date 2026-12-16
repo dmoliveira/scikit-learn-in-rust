@@ -67,7 +67,11 @@ class MultiOutputRegressor(_IndependentOutputs, _Regressor):
 
 
 def _subset_accuracy(pred, y):
-    return float(np.mean(np.all(pred == np.asarray(y), axis=1)))
+    # Comparing first would broadcast a single label, row or column to cover
+    # the missing targets, potentially reporting a perfect score.
+    if y.shape != pred.shape or not y.size:
+        raise ValueError("Expected one target per sample and output")
+    return float(np.mean(np.all(pred == y, axis=1)))
 
 
 class MultiOutputClassifier(_IndependentOutputs):
@@ -84,7 +88,7 @@ class MultiOutputClassifier(_IndependentOutputs):
         return [m.predict_proba(x) for m in self.estimators_]
 
     def score(self, X, y):
-        return _subset_accuracy(self.predict(X), y)
+        return _subset_accuracy(self.predict(X), np.asarray(y))
 
 
 def _append_column(x, column):
@@ -328,7 +332,11 @@ class ClassifierChain(_ChainBase):
         return self._responses(X, "decision_function")
 
     def score(self, X, y):
-        return _subset_accuracy(self.predict(X), y)
+        pred = self.predict(X)
+        targets = np.asarray(y)
+        if pred.shape[1] == 1 and targets.ndim == 1:
+            targets = targets[:, None]
+        return _subset_accuracy(pred, targets)
 
 
 class RegressorChain(_ChainBase, _Regressor):
