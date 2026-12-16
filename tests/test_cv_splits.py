@@ -12,7 +12,7 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import TargetEncoder
 
 import sklearn_rust as rust
-from sklearn_rust.model_selection import _kfold_splits
+from sklearn_rust.model_selection import _kfold_splits, _parameter_samples
 
 
 @pytest.mark.parametrize("positive", [None, "left"])
@@ -140,6 +140,7 @@ def test_search_only_delegates_to_the_current_refit(name, classifier):
         predict(query)
     fresh = _search(name, base, grid).fit(x, other)
     for search in (initial, model):
+        assert search.best_index_ == fresh.best_index_
         assert search.best_params_ == fresh.best_params_
         assert search.best_score_ == fresh.best_score_
         assert_array_equal(search.cv_results_["mean_test_score"], fresh.cv_results_["mean_test_score"])
@@ -169,11 +170,13 @@ def test_rejected_search_refit_preserves_both_results_and_predictions(name):
 
     x = np.arange(12.)[:, None]
     model = _search(name, RejectFinalFit(), {"alpha": [.1, 1., 10.]}).fit(x, x[:, 0])
-    results, params, score = model.cv_results_, model.best_params_, model.best_score_
+    results, index = model.cv_results_, model.best_index_
+    params, score = model.best_params_, model.best_score_
     before = model.predict(x)
     with pytest.raises(ValueError, match="rejected final fit"):
         model.fit(x, np.tile([-1., 1.], 6))
     assert model.cv_results_ is results
+    assert model.best_index_ == index
     assert model.best_params_ == params and model.best_score_ == score
     assert_array_equal(model.predict(x), before)
 
@@ -195,6 +198,7 @@ def test_finite_randomized_search_draws_scores_and_refit(space, draws, seed):
     actual = rust.RandomizedSearchCV(rust.Ridge(), space, cv=3, **opts).fit(x, y)
     assert actual.cv_results_["params"] == params
     assert_allclose(actual.cv_results_["mean_test_score"], expected.cv_results_["mean_test_score"], atol=1e-12)
+    assert actual.best_index_ == expected.best_index_
     assert actual.best_params_ == expected.best_params_
     assert_allclose(actual.predict(query), expected.predict(query), atol=1e-12)
 
@@ -211,6 +215,28 @@ def test_randomized_search_caps_budget_and_rejects_empty_values():
     for invalid in ([], {"alpha": []}, [{"alpha": []}, space]):
         with pytest.raises(ValueError, match="empty"):
             model.set_params(param_distributions=invalid).fit(x, y)
+
+
+def test_finite_draws_decode_product_blocks_in_sorted_key_order():
+    # Compare with independent enumeration, including empty dictionaries
+    # (one position each), repeated values, and adjacent block boundaries.
+    for rank in range(4):
+        for widths in itertools.product((1, 2, 3), repeat=rank):
+            block = {key: range(w) for key, w in zip("zab", widths)}
+            space = [{}, block, {"y": [5, 5], "x": [False, True]}, {}]
+            grid = list(ref.ParameterGrid(space))
+            assert list(_parameter_samples(space, len(grid), 0)) == grid
+            for budget in (1, len(grid) - 1):
+                ids = np.random.RandomState(17).permutation(len(grid))[:budget]
+                assert list(_parameter_samples(space, budget, 17)) == [grid[i] for i in ids]
+
+
+def test_virtual_grid_reports_unrepresentable_permutation_as_value_error():
+    size = int(np.iinfo(np.intp).max)
+    space = {"alpha": range(size)}
+    assert len(list(_parameter_samples(space, 3, 7))) == 3
+    with pytest.raises(ValueError, match="too large to store"):
+        next(_parameter_samples(space, size // 50, 7))
 
 
 @pytest.mark.parametrize("alphas", [
@@ -256,6 +282,99 @@ def test_search_ranks_nan_scores_as_tied_for_last_place():
     actual = rust.GridSearchCV(
         NanScore(), {"alpha": [10., 10.]}, cv=3, refit=False).fit(x, y)
     assert_array_equal(actual.cv_results_["rank_test_score"], [1, 1])
+
+
+@pytest.mark.parametrize("name,count,options", [
+    ("GridSearchCV", 4, {}),
+    ("RandomizedSearchCV", 5, {"n_iter": 4, "random_state": 17}),
+])
+@pytest.mark.parametrize("refit", [False, True])
+def test_search_refits_the_first_rank_one_position_even_without_a_finite_score(name, count, options, refit):
+    class Recorded(Ridge):
+        def fit(self, X, y):
+            if len(X) == len(x):
+                refits.append(self.alpha)
+            return self
+
+        def score(self, X, y):
+            return by_slot[self.alpha]
+
+    x = np.arange(6.)[:, None]
+    grid = {"alpha": list(range(count))}
+    params = list(ref.ParameterSampler(grid, **options) if options else ref.ParameterGrid(grid))
+    # Assign a score to each evaluated position, including separated ties.
+    # Count better opponents directly, without sorting or a numeric sentinel.
+    for means in itertools.product([np.nan, -np.inf, -1., 0., np.inf], repeat=len(params)):
+        by_slot = {p["alpha"]: v for p, v in zip(params, means)}
+        refits = []
+        ranks = [1 + sum(not np.isnan(b) and (np.isnan(a) or b > a) for b in means)
+                 for a in means]
+        best = ranks.index(1)
+        model = getattr(rust, name)(Recorded(), grid, cv=2, refit=refit, **options).fit(x, x[:, 0])
+        assert model.cv_results_["params"] == params
+        assert_array_equal(model.cv_results_["mean_test_score"], means)
+        assert_array_equal(model.cv_results_["rank_test_score"], ranks)
+        assert model.best_index_ == best
+        assert model.best_params_ == params[best]
+        np.testing.assert_equal(model.best_score_, means[best])
+        assert refits == ([params[best]["alpha"]] if refit else [])
+        if refit:
+            assert model.best_estimator_.alpha == params[best]["alpha"]
+
+
+@pytest.mark.parametrize("folds,ranks,best", [
+    ([(0., 0.), (2., 4.), (2., 0.), (4., 2.)], [4, 1, 3, 1], 1),
+    # Subtracting one from the worst finite mean would not lower it.
+    ([(np.nan, 0.), (-2.**54, -2.**54), (0., np.nan), (-np.inf, 0.)], [3, 1, 3, 2], 1),
+    ([(np.nan, 0.), (-0., -0.), (0., 0.), (5e-324, 5e-324)], [4, 2, 2, 1], 3),
+])
+def test_repeated_search_values_keep_their_own_fold_scores_and_positions(folds, ranks, best):
+    class Scripted(Ridge):
+        def score(self, X, y):
+            return next(scores)
+
+    x = np.arange(6.)[:, None]
+    for model in (rust.GridSearchCV(Scripted(), {"alpha": [1.] * 4}, cv=2),
+                  rust.RandomizedSearchCV(Scripted(), {"alpha": [1.] * 6},
+                                          n_iter=4, random_state=17, cv=2)):
+        scores = itertools.chain.from_iterable(folds)
+        model.fit(x, x[:, 0])
+        assert list(scores) == []
+        assert model.cv_results_["params"] == [{"alpha": 1.}] * 4
+        assert_array_equal(model.cv_results_["rank_test_score"], ranks)
+        assert model.best_index_ == best
+        assert model.best_score_ == sum(folds[best]) / 2
+
+
+def test_exhaustive_and_full_budget_search_break_ties_in_the_same_grid_order():
+    class Crossed(Ridge):
+        def score(self, X, y):
+            return float((self.alpha == 2.) != self.fit_intercept)
+
+    x = np.arange(6.)[:, None]
+    grid = [{"fit_intercept": [False, True], "alpha": [1., 2.]}, {}, {"alpha": [1.]}]
+    expected = ref.GridSearchCV(Crossed(), grid, cv=2).fit(x, x[:, 0])
+    assert expected.best_params_ == {"alpha": 1., "fit_intercept": True}
+    for model in (rust.GridSearchCV(Crossed(), grid, cv=2),
+                  rust.RandomizedSearchCV(Crossed(), grid, n_iter=6, random_state=0, cv=2)):
+        model.fit(x, x[:, 0])
+        assert model.cv_results_["params"] == expected.cv_results_["params"]
+        assert_array_equal(model.cv_results_["rank_test_score"], expected.cv_results_["rank_test_score"])
+        assert model.best_index_ == expected.best_index_ == 1
+        assert model.best_params_ == expected.best_params_
+        assert_allclose(model.predict(x), expected.predict(x))
+
+
+@pytest.mark.parametrize("grid", [[], {"alpha": []}, [{}, {"alpha": []}]])
+def test_empty_search_is_rejected_before_publishing_a_winner(grid):
+    x = np.arange(6.)[:, None]
+    model = rust.GridSearchCV(rust.Ridge(), {}, cv=2, refit=False).fit(x, x[:, 0])
+    assert model.best_index_ == 0 and model.best_params_ == {}
+    previous = model.cv_results_
+    with pytest.raises(ValueError, match="candidate|nonempty"):
+        model.set_params(param_grid=grid).fit(x, x[:, 0])
+    assert model.cv_results_ is previous
+    assert model.best_index_ == 0 and model.best_params_ == {}
 
 
 def test_randomized_search_distributions_still_draw_with_replacement():

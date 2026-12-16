@@ -155,36 +155,32 @@ class _BaseSearchCV(_Estimator):
         y_arr = np.asarray(y)
         splits = _cv_splits(self.cv, x, y_arr, classifier=_estimator_type_of(self.estimator) == "classifier",
                             groups=groups)
-        results = {"params": [], "mean_test_score": [], "rank_test_score": []}
-        best_score = -np.inf
-        best_params = None
+        results = {"params": [], "mean_test_score": []}
         for params in candidates:
-            scores = []
+            fold_scores = []
             for train, test in splits:
                 est = copy.deepcopy(self.estimator).set_params(**params)
                 est.fit(x[train], y_arr[train])
-                scores.append(float(est.score(x[test], y_arr[test])))
-            mean_score = float(np.mean(scores))
+                fold_scores.append(float(est.score(x[test], y_arr[test])))
             results["params"].append(params)
-            results["mean_test_score"].append(mean_score)
-            if mean_score > best_score:
-                best_score = mean_score
-                best_params = params
+            results["mean_test_score"].append(float(np.mean(fold_scores)))
+        if not results["params"]:
+            raise ValueError("Expected at least one search candidate")
+
+        # The first sorted position is also the first rank-one candidate,
+        # even when every mean is NaN or the largest defined mean is -inf.
         scores = np.asarray(results["mean_test_score"])
         order = np.argsort(-scores, kind="stable")
+        best_index = int(order[0])
+        best_params = results["params"][best_index]
+        # Each tie shares its first one-based position (one plus the number
+        # of strictly better scores). NaNs form one final group.
+        ranked = scores[order]
+        first = np.r_[True, (ranked[1:] != ranked[:-1])
+                      & ~(np.isnan(ranked[1:]) & np.isnan(ranked[:-1]))]
         ranks = np.empty(len(order), dtype=np.intp)
-        if len(order):
-            # Tied scores share the best rank they span, like rankdata's
-            # "min" method: a rank is one plus the number of strictly
-            # better scores. The stable sort keeps tied candidates in
-            # their original order, so the first best set still wins.
-            # NaN scores sort last and tie with each other (NaN != NaN),
-            # so they share the worst rank instead of taking one each.
-            ranked = scores[order]
-            first = np.r_[True, (ranked[1:] != ranked[:-1])
-                          & ~(np.isnan(ranked[1:]) & np.isnan(ranked[:-1]))]
-            ranks[order] = np.maximum.accumulate(
-                np.where(first, np.arange(1, len(order) + 1), 0))
+        ranks[order] = np.maximum.accumulate(
+            np.where(first, np.arange(1, len(order) + 1), 0))
         results["rank_test_score"] = ranks
         # Publish results only once the requested full-data fit succeeds.
         # A search without refitting has scores, but no prediction model.
@@ -193,8 +189,9 @@ class _BaseSearchCV(_Estimator):
         else:
             self.__dict__.pop("best_estimator_", None)
         self.cv_results_ = results
+        self.best_index_ = best_index
         self.best_params_ = best_params
-        self.best_score_ = best_score
+        self.best_score_ = results["mean_test_score"][best_index]
         return self
 
     def _refitted(self):
@@ -238,9 +235,14 @@ class GridSearchCV(_BaseSearchCV):
         grids = self.param_grid if isinstance(self.param_grid, list) else [self.param_grid]
         candidates = []
         for g in grids:
-            keys = list(g.keys())
+            # Match ParameterGrid and finite randomized draws: the last
+            # key in sorted order changes fastest. This breaks score ties.
+            keys = sorted(g.keys())
+            start = len(candidates)
             for vals in itertools.product(*(g[k] for k in keys)):
                 candidates.append(dict(zip(keys, vals)))
+            if len(candidates) == start:
+                raise ValueError("Expected nonempty parameter values in each grid")
         return self._run_search(X, y, candidates, groups)
 
 
