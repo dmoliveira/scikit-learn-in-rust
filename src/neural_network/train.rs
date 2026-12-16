@@ -92,8 +92,8 @@ impl Network {
             // sklearn stratifies a single binary output, not a multiclass
             // indicator matrix. Initialization has already advanced the RNG.
             let classes = match y {
-                Targets::Classes(labels) if self.layers.last().unwrap().weights.ncols() == 1 => {
-                    Some((labels, 1 + *labels.iter().max().unwrap()))
+                Targets::Classes(labels, k) if self.layers.last().unwrap().weights.ncols() == 1 => {
+                    Some((labels, k))
                 }
                 _ => None,
             };
@@ -156,7 +156,7 @@ impl Network {
                 loss
             } else {
                 let prediction = batch::selected(x, &held, |b| {
-                    self.forward(b, matches!(y, Targets::Classes(_)), false)
+                    self.forward(b, matches!(y, Targets::Classes(..)), false)
                         .pop()
                         .unwrap()
                 });
@@ -197,7 +197,10 @@ fn score(
         return Err("invalid MLP validation weights or predictions");
     }
     let score = match targets {
-        Targets::Classes(labels) => {
+        // Match predict: even a positive logit decodes to the sole label.
+        // A one-class holdout of a binary model still needs the threshold.
+        Targets::Classes(_, 1) => 1.,
+        Targets::Classes(labels, _) => {
             let mut hits = 0.;
             for (&i, row) in ids.iter().zip(prediction.rows()) {
                 let class = if row.len() == 1 {

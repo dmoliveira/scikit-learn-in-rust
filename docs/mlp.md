@@ -71,10 +71,10 @@ let training = MlpTraining {
 * Python `fit` with `warm_start=True` calls Rust `refit`. It keeps the
   weights but initializes a fresh optimizer. Native `warm_start` instead
   continues the optimizer and the shuffle stream.
-* With validation enabled, split **after** initializing the layers. A
-  binary classifier stratifies the split. Track accuracy or R² on these
-  rows and restore the best layers. The loss curve still describes the
-  training rows. Python rejects validation stopping during `partial_fit`.
+* With validation enabled, split **after** initializing the layers. Track
+  accuracy or R² on the held-out rows and restore the first best layers.
+  The loss curve still describes the training rows. Python rejects
+  validation stopping during `partial_fit`.
 
 Why can these paths disagree even on the same two rows? Let the old
 velocity be 0.4, momentum 0.5 and the rate times gradient 0.1. The new
@@ -88,6 +88,37 @@ and its gradient. With sample weights each batch divides its loss and
 gradient by that batch’s weight sum, including the penalty. The epoch
 still weights batch losses by **row count**. A rejected update leaves
 the model and optimizer available for the next call.
+
+## Which labels count for validation?
+
+The [splitter](../src/holdout.rs) uses the labels present in this call.
+A single logistic output uses a [stratified split](sample-weights.md#does-stratification-put-every-class-on-both-sides).
+Regression and classifiers with several output columns, including a
+two-column softmax, take the validation rows from the front of a shuffled
+list. MLP requires at least two validation rows. Even with `shuffle=False`
+for minibatches, the initial split still shuffles rows.
+
+The [score](../src/neural_network/train.rs) uses the **fitted vocabulary**,
+just like `predict`. Consider three rows labeled `13` and one logistic
+output. Setting aside two rows gives one observed group, with one row
+left for training. If the positive probability is 0.6:
+
+| Declared labels | Predicted label | Validation accuracy |
+|---|---:|---:|
+| `[13]` | 13 | 1 |
+| `[13, 29]` | 29 | 0 |
+
+With two declared labels a tie at 0.5 predicts the first label. With only
+one, every valid epoch gets full accuracy and early stopping restores the
+first epoch. Previously, a probability above 0.5 could count as an error
+even when `predict` returned the only possible label.
+
+[Lean](../proofs/Holdout.lean) checks the decoding rule in exact probability
+units and the first-best result for positive validation mass. [Rust tests](../tests/mlp.rs)
+compare the learned layer with a separate fit on just the training rows.
+[Python checks](../tests/test_neural_network.py) compare validation histories,
+restored probabilities and iteration counts with scikit-learn on dense and
+CSR inputs, with and without sample weights.
 
 ## What does one flipped pixel tell us?
 

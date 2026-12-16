@@ -56,6 +56,24 @@ def test_mlp_weighted_minibatches_and_validation(out, storage, settings):
     compare_mlp(a, b, q)
 
 
+@pytest.mark.parametrize("storage", [np.asarray, sparse.csr_array])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_single_label_validation_restores_the_first_epoch(storage, weighted):
+    x = storage(np.zeros((12, 1)))
+    y = np.full(12, 13)
+    w = np.arange(1., 13.) if weighted else None
+    kw = dict(hidden_layer_sizes=(), solver="sgd", learning_rate_init=.5, momentum=0.,
+              early_stopping=True, validation_fraction=.25, n_iter_no_change=2, random_state=0)
+    # The positive logit starts above zero and crosses it during training.
+    # Only one label is legal throughout, so every epoch is a perfect tie.
+    fit = rust.MLPClassifier(max_iter=7, **kw).fit(x, y, sample_weight=w)
+    first = rust.MLPClassifier(max_iter=1, **kw).fit(x, y, sample_weight=w)
+    assert first.predict_proba(x)[0, 1] > .5
+    assert_array_equal(fit.validation_scores_, np.ones(4))
+    assert_array_equal(fit.predict_proba(x), first.predict_proba(x))
+    compare_mlp(fit, ref.MLPClassifier(max_iter=7, **kw).fit(x, y, sample_weight=w), x)
+
+
 @pytest.mark.parametrize("solver", ["sgd", "adam"])
 @pytest.mark.parametrize("name", ["MLPRegressor", "MLPClassifier"])
 @pytest.mark.parametrize("warm", [True, False])

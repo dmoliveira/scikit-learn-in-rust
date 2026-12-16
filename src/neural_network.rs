@@ -98,7 +98,8 @@ pub struct Layer {
 #[derive(Clone, Copy)]
 enum Targets<'a> {
     Regression(&'a Vector),
-    Classes(&'a Labels),
+    // A single logit can represent either one or two declared labels.
+    Classes(&'a Labels, usize),
 }
 
 impl Targets<'_> {
@@ -107,7 +108,7 @@ impl Targets<'_> {
             Self::Regression(y) if y.len() != n || y.iter().any(|v| !v.is_finite()) => {
                 return Err("expected one finite target per sample");
             }
-            Self::Classes(y) if y.len() != n => return Err("expected one label per sample"),
+            Self::Classes(y, _) if y.len() != n => return Err("expected one label per sample"),
             _ => {}
         }
         sample_weight::check(
@@ -141,7 +142,7 @@ impl Targets<'_> {
                 }
                 0.5 * (squared / n)
             }
-            Self::Classes(indices) if output.ncols() == 1 => {
+            Self::Classes(indices, _) if output.ncols() == 1 => {
                 let mut loss = 0.;
                 for (p, i) in output.column_mut(0).iter_mut().zip(rows) {
                     let clipped = p.clamp(f64::EPSILON, 1. - f64::EPSILON);
@@ -155,7 +156,7 @@ impl Targets<'_> {
                 }
                 loss / n
             }
-            Self::Classes(indices) => {
+            Self::Classes(indices, _) => {
                 let mut log_likelihood = 0.;
                 for (mut row, i) in output.rows_mut().into_iter().zip(rows) {
                     // Only the observed class contributes to cross-entropy
@@ -272,7 +273,7 @@ impl Network {
         rows: impl Iterator<Item = usize> + Clone,
         sample_weights: Option<&Vector>,
     ) -> (f64, Vec<Layer>) {
-        let mut acts = self.forward(x, matches!(y, Targets::Classes(_)), true);
+        let mut acts = self.forward(x, matches!(y, Targets::Classes(..)), true);
         let mut delta = acts.pop().unwrap();
         let n = sample_weights.map_or_else(
             || delta.nrows() as f64,
@@ -524,7 +525,7 @@ impl MLPClassifier {
         };
         let network = Network::fit(
             x,
-            Targets::Classes(&indices),
+            Targets::Classes(&indices, labels.len()),
             weights,
             outputs,
             &self.options,
@@ -569,7 +570,7 @@ impl MlpClassifierFit {
         let indices = class_indices(y, &self.classes)?;
         self.network.resume(
             x.into(),
-            Targets::Classes(&indices),
+            Targets::Classes(&indices, self.classes.len()),
             None,
             train::Resume::Continue,
         )
@@ -585,7 +586,7 @@ impl MlpClassifierFit {
         let indices = class_indices(y, &self.classes)?;
         self.network.resume(
             x.into(),
-            Targets::Classes(&indices),
+            Targets::Classes(&indices, self.classes.len()),
             weights,
             train::Resume::Partial(options),
         )
@@ -602,7 +603,7 @@ impl MlpClassifierFit {
         let indices = class_indices(y, &self.classes)?;
         self.network.resume(
             x.into(),
-            Targets::Classes(&indices),
+            Targets::Classes(&indices, self.classes.len()),
             weights,
             train::Resume::Refit(options, training),
         )
@@ -655,7 +656,7 @@ mod tests {
                 let labels = array![0, 1, 0];
                 let values = array![0.1, -0.2, 0.4];
                 let targets = if classification {
-                    Targets::Classes(&labels)
+                    Targets::Classes(&labels, 2)
                 } else {
                     Targets::Regression(&values)
                 };
@@ -720,7 +721,7 @@ mod tests {
         let x = array![[1.]];
         let (loss, grad) = net.backprop(
             Batch::Dense(x.view()),
-            Targets::Classes(&array![1]),
+            Targets::Classes(&array![1], 2),
             0..1,
             None,
         );

@@ -1,7 +1,110 @@
 use sklearn_rust::{
-    array,
-    neural_network::{Activation, MLPClassifier, MLPRegressor, MlpOptions},
+    Axis, Labels, Matrix, Vector, array,
+    neural_network::{Activation, MLPClassifier, MLPRegressor, MlpOptions, MlpTraining},
 };
+
+#[test]
+fn validation_stratifies_observed_labels_but_scores_the_declared_vocabulary() {
+    // Two held rows leave just one for training. Either observed class is
+    // a valid single stratum, even if the label encoder has two entries.
+    let x = Matrix::zeros((3, 1));
+    let cfg = MLPClassifier {
+        options: MlpOptions {
+            hidden_layer_sizes: vec![],
+            max_iter: 1,
+            seed: 0,
+            ..Default::default()
+        },
+    };
+    let training = MlpTraining {
+        validation_fraction: Some(0.5),
+        binary_logit: true,
+        ..Default::default()
+    };
+    for label in [13, 29] {
+        let y = Labels::from_elem(3, label);
+        let binary = cfg
+            .fit_with_classes(&x, &y, &[13, 29], None, training)
+            .unwrap();
+        let single = cfg.fit_with_training(&x, &y, None, training).unwrap();
+        assert_eq!(binary.samples_seen(), 1);
+        assert_eq!(binary.predict(&x).unwrap(), Labels::from_elem(3, 29));
+        assert_eq!(binary.validation_scores(), [f64::from(label == 29)]);
+        assert_eq!(single.predict(&x).unwrap(), y);
+        assert_eq!(single.validation_scores(), [1.]);
+        // After two initialization draws, rows 2 and 1 are held out.
+        // The constant score still requires nonzero validation mass.
+        assert!(matches!(
+            cfg.fit_with_training(&x, &y, Some(&array![1., 0., 0.]), training),
+            Err("invalid MLP validation weights or predictions")
+        ));
+    }
+}
+
+#[test]
+fn validation_gradients_match_compacted_training_after_initialization() {
+    // RandomState(0) after initializing one affine layer. The first and
+    // last minibatches differ in size; compare the entire learned layer.
+    let x = Matrix::from_shape_fn((12, 1), |(i, _)| (i as f64 - 6.) / 3.);
+    let w = Vector::from_shape_fn(12, |i| 1. + (i % 5) as f64);
+    let options = MlpOptions {
+        hidden_layer_sizes: vec![],
+        max_iter: 1,
+        batch_size: 4,
+        shuffle: false,
+        seed: 0,
+        ..Default::default()
+    };
+    let training = MlpTraining {
+        validation_fraction: Some(0.25),
+        binary_logit: true,
+        ..Default::default()
+    };
+    let compact = MlpTraining {
+        validation_fraction: None,
+        ..training
+    };
+    let cls = MLPClassifier {
+        options: options.clone(),
+    };
+    // Binary logit: two draws, then stratify. Three outputs: six draws,
+    // then shuffle without stratifying the indicator matrix.
+    for (k, train) in [
+        (2, [9, 7, 8, 3, 0, 4, 2, 10, 1]),
+        (3, [5, 1, 2, 11, 0, 8, 6, 7, 4]),
+    ] {
+        let y = Labels::from_shape_fn(12, |i| (i % k) * 13 + 7);
+        let fit = cls.fit_with_training(&x, &y, Some(&w), training).unwrap();
+        let direct = cls
+            .fit_with_training(
+                &x.select(Axis(0), &train),
+                &y.select(Axis(0), &train),
+                Some(&w.select(Axis(0), &train)),
+                compact,
+            )
+            .unwrap();
+        assert_eq!(fit.samples_seen(), train.len());
+        assert_eq!(fit.loss_curve(), direct.loss_curve());
+        assert_eq!(fit.layers()[0].weights, direct.layers()[0].weights);
+        assert_eq!(fit.layers()[0].biases, direct.layers()[0].biases);
+    }
+    let reg = MLPRegressor { options };
+    let train = [9, 0, 4, 2, 5, 10, 7, 11, 3];
+    let y = Vector::from_shape_fn(12, |i| (i * i) as f64);
+    let fit = reg.fit_with_training(&x, &y, Some(&w), training).unwrap();
+    let direct = reg
+        .fit_with_training(
+            &x.select(Axis(0), &train),
+            &y.select(Axis(0), &train),
+            Some(&w.select(Axis(0), &train)),
+            compact,
+        )
+        .unwrap();
+    assert_eq!(fit.samples_seen(), train.len());
+    assert_eq!(fit.loss_curve(), direct.loss_curve());
+    assert_eq!(fit.layers()[0].weights, direct.layers()[0].weights);
+    assert_eq!(fit.layers()[0].biases, direct.layers()[0].biases);
+}
 
 #[test]
 fn classification_minibatches_and_continuation() {

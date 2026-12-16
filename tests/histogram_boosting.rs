@@ -645,6 +645,72 @@ fn seeded_stratified_holdout_is_excluded_from_binning_and_fitting() -> Result<()
 }
 
 #[test]
+fn holdout_prefixes_match_refits_on_only_the_seeded_training_rows() -> Result<()> {
+    // RandomState(77) gives split seed 3947543255. Use train_test_split's
+    // row order directly, including the four-way tie for two extra places.
+    let x = Matrix::from_shape_fn((12, 2), |(i, j)| ((i * (1 + 6 * j)) % 13) as f64);
+    let w = Vector::from_shape_fn(12, |i| 1. + (i % 5) as f64);
+    let check = |fit: &HistBoostedTrees, compact: &HistBoostedTrees| {
+        assert_eq!(fit.baseline(), compact.baseline());
+        assert_eq!(fit.bin_thresholds(), compact.bin_thresholds());
+        assert_eq!(fit.train_loss, compact.train_loss);
+        assert_eq!(fit.trees().len(), compact.trees().len());
+        for (a, b) in fit.trees().iter().zip(compact.trees()) {
+            assert_eq!(a.nodes(), b.nodes());
+        }
+    };
+    let labels = Labels::from_shape_fn(12, |i| 7 + 5 * (i % 4));
+    let train = [10, 9, 11, 5, 4, 6];
+    let cls = HistGradientBoostingClassifier::new()
+        .with_max_iter(4)
+        .with_min_samples_leaf(1)
+        .with_max_bins(3)
+        .with_random_state(77)
+        .with_early_stopping(true)
+        .with_validation_fraction(Some(0.5));
+    let fit = cls.fit_with_sample_weight(&x, &labels, &w)?;
+    let compact = cls.with_early_stopping(false).fit_with_sample_weight(
+        &x.select(Axis(0), &train),
+        &labels.select(Axis(0), &train),
+        &w.select(Axis(0), &train),
+    )?;
+    check(&fit, &compact);
+    for held in [3, 0, 2, 1, 7, 8] {
+        let mut features = x.clone();
+        features.row_mut(held).fill(f64::NAN);
+        let mut weights = w.clone();
+        weights[held] = 1000.;
+        let other = cls.fit_with_sample_weight(&features, &labels, &weights)?;
+        check(&other, &compact);
+        assert_ne!(other.validation_loss, fit.validation_loss);
+    }
+
+    let train = [9, 6, 7, 2, 0, 3, 8, 4, 11];
+    let y = Vector::from_shape_fn(12, |i| (i * i) as f64);
+    let reg = regressor()
+        .with_max_iter(4)
+        .with_max_bins(3)
+        .with_random_state(77)
+        .with_early_stopping(true)
+        .with_validation_fraction(Some(0.25));
+    let fit = reg.fit_with_sample_weight(&x, &y, &w)?;
+    let compact = reg.with_early_stopping(false).fit_with_sample_weight(
+        &x.select(Axis(0), &train),
+        &y.select(Axis(0), &train),
+        &w.select(Axis(0), &train),
+    )?;
+    check(&fit, &compact);
+    for held in [10, 5, 1] {
+        let mut targets = y.clone();
+        targets[held] = -1000.;
+        let other = reg.fit_with_sample_weight(&x, &targets, &w)?;
+        check(&other, &compact);
+        assert_ne!(other.validation_loss, fit.validation_loss);
+    }
+    Ok(())
+}
+
+#[test]
 fn adjacent_floats_and_the_last_byte_bin_stay_distinct_from_nan() -> Result<()> {
     let lo = 1_f64.next_up();
     let x = array![[lo], [lo.next_up()]];

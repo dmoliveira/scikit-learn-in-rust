@@ -1,6 +1,9 @@
 //! Seeded validation membership and row order, before weighting or binning.
 use crate::{Labels, Result, mt19937::Mt19937};
 
+#[cfg(test)]
+mod tests;
+
 // Allocate the largest fractional remainders first, shuffling equal
 // remainders in class order. This is the stratified shuffle split's
 // approximate multivariate hypergeometric mode.
@@ -46,12 +49,15 @@ pub(crate) fn split(
         rng.shuffle(train);
         return Ok(train.drain(..count).collect());
     };
-    if count < k || n - count < k {
-        return Err("training and validation sizes must be at least the number of classes");
-    }
     let mut groups = vec![Vec::new(); k];
     for i in train.drain(..) {
         groups[labels[i]].push(i);
+    }
+    // A declared binary vocabulary may contain a class absent from this
+    // batch. Only observed groups need a place in the split.
+    groups.retain(|group| !group.is_empty());
+    if count < groups.len() || n - count < groups.len() {
+        return Err("training and validation sizes must be at least the number of classes");
     }
     let mut counts: Vec<_> = groups.iter().map(Vec::len).collect();
     if counts.contains(&1) {
