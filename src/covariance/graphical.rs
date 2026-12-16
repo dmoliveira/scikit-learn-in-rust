@@ -293,10 +293,14 @@ fn likelihood(test: &Matrix, theta: &Precision) -> f64 {
 }
 
 fn grid(hi: f64, lo: f64, count: usize, interior: bool) -> Vec<f64> {
+    // Extending the low end by two decades can round it to zero.
+    // Repeated positive penalties are valid; zero is reserved for the
+    // empirical baseline and would make the next ratio 0/0.
+    let lo = lo.max(f64::from_bits(1));
     let padding = usize::from(interior);
     let steps = count - 1 + 2 * padding;
     (0..count)
-        .map(|i| hi * (lo / hi).powf((i + padding) as f64 / steps as f64))
+        .map(|i| (hi * (lo / hi).powf((i + padding) as f64 / steps as f64)).clamp(lo, hi))
         .collect()
 }
 
@@ -317,23 +321,37 @@ impl GraphicalLassoCV {
             return Err("expected at least two features");
         }
         let plan = Plan::new(n, self.cv, splits)?;
-        let (location, s) = empirical(&[x.view()], self.solver.assume_centered);
-        let (mut alphas, rounds) = match &self.alphas {
+        let (count, rounds) = match &self.alphas {
             AlphaGrid::Fixed(v) if !v.is_empty() && v.iter().all(|a| a.is_finite() && *a > 0.) => {
-                (v.clone(), 1)
+                (v.len(), 1)
             }
-            AlphaGrid::Refine { count, rounds } if *count >= 2 && *rounds > 0 => {
-                let hi = s
-                    .indexed_iter()
-                    .filter(|((i, j), _)| i != j)
-                    .map(|(_, v)| v.abs())
-                    .fold(0., f64::max);
-                if hi == 0. {
-                    return Err("supply a fixed alpha grid for uncorrelated features");
-                }
-                (grid(hi, hi * 0.01, *count, false), *rounds)
-            }
+            AlphaGrid::Refine { count, rounds } if *count >= 2 && *rounds > 0 => (*count, *rounds),
             _ => return Err("expected positive alphas or a grid with at least two values"),
+        };
+        // Reserve all rounds plus the nonselectable row before constructing
+        // even the first grid. The final dense table also needs one column per fold.
+        let too_large = "graphical validation path is too large";
+        let rows = count
+            .checked_mul(rounds)
+            .and_then(|n| n.checked_add(1))
+            .filter(|&n| n <= isize::MAX as usize / size_of::<f64>() / plan.count)
+            .ok_or(too_large)?;
+        let mut path: Vec<(f64, Vector)> = Vec::new();
+        path.try_reserve_exact(rows).map_err(|_| too_large)?;
+        let (location, s) = empirical(&[x.view()], self.solver.assume_centered);
+        check(&s, p)?;
+        let mut alphas = if let AlphaGrid::Fixed(v) = &self.alphas {
+            v.clone()
+        } else {
+            let hi = s
+                .indexed_iter()
+                .filter(|((i, j), _)| i != j)
+                .map(|(_, v)| v.abs())
+                .fold(0., f64::max);
+            if hi == 0. {
+                return Err("supply a fixed alpha grid for uncorrelated features");
+            }
+            grid(hi, hi * 0.01, count, false)
         };
         let folds: Vec<_> = (0..plan.count)
             .into_par_iter()
@@ -356,7 +374,6 @@ impl GraphicalLassoCV {
                 Ok::<_, crate::Error>((train, test, baseline))
             })
             .collect::<Result<_>>()?;
-        let mut path: Vec<(f64, Vector)> = Vec::new();
         let mut best = 0;
         let mut cfg = self.solver;
         cfg.max_iter = (cfg.max_iter / 10).max(1);

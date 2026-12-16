@@ -49,6 +49,51 @@ fn graphical_lasso_satisfies_stationarity_and_keeps_diagonal() -> Result<()> {
 }
 
 #[test]
+fn refined_penalties_stay_positive_when_a_decade_rounds_to_zero() -> Result<()> {
+    // Both variances are 1/2 but the largest off-diagonal is subnormal.
+    // Once no smaller positive float exists we can only repeat a penalty.
+    for bits in [2, 16, 150, 300, 2048] {
+        let tiny = f64::from_bits(bits);
+        let x = Matrix::from_shape_fn((8, 2), |(i, j)| {
+            [[1., tiny], [-1., -tiny], [0., 1.], [0., -1.]][i % 4][j]
+        });
+        let fit = GraphicalLassoCV {
+            cv: 2,
+            alphas: AlphaGrid::Refine {
+                count: 3,
+                rounds: 4,
+            },
+            ..Default::default()
+        }
+        .fit(&x)?;
+        assert_eq!(fit.scores.dim(), (13, 2));
+        assert_eq!(fit.alphas[12], 0.);
+        assert_eq!(fit.alpha, f64::from_bits(1));
+        for i in 0..12 {
+            assert!(fit.alphas[i] >= fit.alphas[i + 1] && fit.alphas[i] >= fit.alpha);
+            assert_eq!(fit.scores.row(i), fit.scores.row(0));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn impossible_graphical_path_sizes_are_errors_before_the_first_fold() {
+    let x = array![[1., 0.], [2., 1.], [0., 2.], [3., 4.]];
+    for (count, rounds) in [(usize::MAX, 1), (2, usize::MAX), (usize::MAX / 3, 3)] {
+        let cfg = GraphicalLassoCV {
+            cv: 2,
+            alphas: AlphaGrid::Refine { count, rounds },
+            ..Default::default()
+        };
+        assert!(matches!(
+            cfg.fit(&x),
+            Err("graphical validation path is too large")
+        ));
+    }
+}
+
+#[test]
 fn shifted_shards_recover_ledoit_wolf_fourth_moment() -> Result<()> {
     let x = array![[0., 1.], [2., 4.], [3., 6.], [5., 8.]];
     let mut shards = CovarianceStats::from_batch(&array![[0., 1.]], false)?;
