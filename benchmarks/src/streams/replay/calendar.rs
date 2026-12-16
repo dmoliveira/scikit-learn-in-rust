@@ -16,6 +16,8 @@ const DAY: i64 = 1440 * MINUTE;
 const MIN_SCORED: usize = 12;
 const MIN_POLL_FRACTION: f64 = 0.8;
 
+mod pilot;
+
 #[derive(Default, Serialize)]
 struct Horizon {
     issued: usize,
@@ -264,8 +266,7 @@ pub(in crate::streams) fn run(paths: &[PathBuf], output: Option<&Path>) -> Resul
     }
 }
 
-/// Reconstruct a pilot's calendar and original scores without Python or the network.
-/// The additional level and long-horizon fits are checked by test_replication.py.
+/// Reconstruct the pilot calendar and all four forecast scores offline.
 pub(in crate::streams) fn verify_pilot(
     root: &Path,
     name: &str,
@@ -286,6 +287,7 @@ pub(in crate::streams) fn verify_pilot(
         "stale pilot recorder or calendar"
     );
     let summary: Value = from_slice(&saved(replay_file)?)?;
+    let legacy = name == "capture" && replay_file == "replay.json";
     ensure!(
         summary["mode"] == "pilot"
             && summary["captures"].as_array().is_some_and(|v| v.len() == 1)
@@ -296,6 +298,7 @@ pub(in crate::streams) fn verify_pilot(
                 == digest(&read_bounded(&root.join("replication.json"), 8192)?),
         "pilot replay does not match the recording, calendar or protocol"
     );
+    pilot::check(input, &summary, legacy)?;
     for record in &input.reports {
         let name = to_value(record.feed)?;
         let run = &summary["feeds"][name.as_str().context("invalid feed name")?];
