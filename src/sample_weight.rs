@@ -50,7 +50,7 @@ pub(crate) fn check(w: Option<&Vector>, n: usize, rules: Rules) -> Result<f64> {
         return Err(if rules.negative {
             "sample weights must not all be zero"
         } else {
-            "sample weights must have positive mass"
+            "sample weights must have positive mass; all weights are zero"
         });
     }
     Ok(total)
@@ -110,7 +110,7 @@ mod tests {
         let zeros = array![0., 0., 0.];
         assert_eq!(
             check(Some(&zeros), 3, Rules::POSITIVE),
-            Err("sample weights must have positive mass")
+            Err("sample weights must have positive mass; all weights are zero")
         );
         assert_eq!(check(Some(&zeros), 3, streaming), Ok(0.));
         assert_eq!(

@@ -61,7 +61,10 @@ fn kernel_ridge_rejects_weights_without_positive_mass() {
     let x = array![[0.], [1.], [3.]];
     let y = array![[1.], [2.], [-1.]];
     let fit = KernelRidge::new(0.2).fit_targets(&x, &y, Some(&array![0., 0., 0.]), None);
-    assert_eq!(fit.err(), Some("sample weights must have positive mass"));
+    assert_eq!(
+        fit.err(),
+        Some("sample weights must have positive mass; all weights are zero")
+    );
 }
 
 #[test]

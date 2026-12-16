@@ -564,8 +564,10 @@ or inspect the [weighted fits and optimality checks](tests/glm.rs).
 
 `NearestNeighbors` defaults to Euclidean distance. Try [changing the closest
 row](docs/fitted-state.md#can-one-setting-reverse-the-nearest-neighbor)
-with `metric="manhattan"`. For low-dimensional data it builds a KD-tree over
-row IDs. Omit `X` in `kneighbors` or `radius_neighbors`
+with `metric="manhattan"`. Low-dimensional dense rows can use a KD-tree.
+If either input is sparse, the search scans rows without expanding them.
+Try [an unseen word and an empty document](docs/fitted-state.md#what-is-the-nearest-document-to-an-unseen-word).
+Omit `X` in `kneighbors` or `radius_neighbors`
 to exclude each training row from its own neighborhood. The graph methods
 and both neighbor transformers return SciPy CSR matrices, including explicit
 zero distances for duplicates. [Reference checks](tests/test_neighbors.py)

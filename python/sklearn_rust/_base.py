@@ -409,6 +409,22 @@ class _Estimator:
             raise _not_fitted()
         return self._model
 
+    def _checked_matrix(self, X: Any, width: int | None = None) -> Any:
+        """Validate shape and dtype before conversion, retaining sparse storage."""
+        x = X if hasattr(X, "tocsr") else np.asarray(X)
+        if np.iscomplexobj(x):
+            raise ValueError("Complex data not supported")
+        if x.ndim != 2:
+            raise ValueError("Reshape your data into a matrix of samples by features")
+        if not x.shape[0]:
+            raise ValueError(f"{type(self).__name__} needs at least one sample")
+        if not x.shape[1]:
+            raise ValueError(f"Found 0 feature(s) (shape={x.shape}) while a minimum of 1 is required.")
+        if width is not None and x.shape[1] != width:
+            raise ValueError(f"X has {x.shape[1]} features, but {type(self).__name__} "
+                             f"is expecting {width} features as input")
+        return x
+
     def _store(self: _E, model: Any, x: Any) -> _E:
         self._model = model
         self.n_features_in_: int = x.shape[1]

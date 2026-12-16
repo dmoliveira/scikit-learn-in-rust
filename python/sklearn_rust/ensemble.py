@@ -470,20 +470,8 @@ class IsolationForest(_Estimator):
         self.contamination = contamination
         self.random_state = random_state
 
-    @staticmethod
-    def _input(X, width=None):
-        x = X if hasattr(X, "tocsr") else np.asarray(X)
-        if np.iscomplexobj(x):
-            raise ValueError("Complex data not supported")
-        if x.ndim != 2:
-            raise ValueError("Reshape your data into a matrix of samples by features")
-        if not x.shape[0]:
-            raise ValueError("IsolationForest needs at least one sample")
-        if not x.shape[1]:
-            raise ValueError(f"Found 0 feature(s) (shape={x.shape}) while a minimum of 1 is required.")
-        if width is not None and x.shape[1] != width:
-            raise ValueError(f"X has {x.shape[1]} features, but IsolationForest is expecting {width} features as input")
-        return _features(x, allow_nan=True)
+    def _input(self, X, width=None):
+        return _features(self._checked_matrix(X, width), allow_nan=True)
 
     def fit(self, X, y=None):
         x = self._input(X)

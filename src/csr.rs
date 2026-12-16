@@ -257,7 +257,7 @@ impl Features<'_> {
             Self::Sparse(x) => x.values.iter().all(valid),
         };
         if !ok {
-            return Err("empty matrix or invalid feature values");
+            return Err("expected a nonempty matrix without NaN, infinity or out-of-domain values");
         }
         Ok(())
     }

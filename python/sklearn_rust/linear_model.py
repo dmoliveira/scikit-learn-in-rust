@@ -6,7 +6,7 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _class_factors, _Classifier, _Estimator, _features, _integer,
-                    _parallel_limit, _Regressor, _responses, _seed)
+                    _parallel_limit, _Regressor, _responses, _seed, _weight_vector)
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
 from .model_selection import _native_cv
 
@@ -253,6 +253,14 @@ def _linear_weights(classes, codes, class_weight, sample_weight):
 
 class _RidgeLabels(_Classifier, _Estimator):
     def _fit(self, X, y, sample_weight, grid=None):
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
+        X = self._checked_matrix(X)
+        if sample_weight is not None and not isinstance(sample_weight, Real):
+            sample_weight = np.asarray(sample_weight)
+            if np.iscomplexobj(sample_weight):
+                raise ValueError("Complex data not supported")
+        sample_weight = _weight_vector(sample_weight, X.shape[0])
         x = _features(X)
         classes, codes = _linear_labels(y)
         w = _linear_weights(classes, codes, self.class_weight, sample_weight)
@@ -267,11 +275,11 @@ class _RidgeLabels(_Classifier, _Estimator):
         return self._store(model, x)
 
     def decision_function(self, X):
-        scores = self._fitted().decision(_features(X))
+        scores = self._fitted().decision(_features(self._checked_matrix(X, self.n_features_in_)))
         return scores[:, 0] if scores.shape[1] == 1 else scores
 
     def predict(self, X):
-        codes = self._fitted().predict(_features(X))
+        codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
         return self.classes_[codes]
 
 

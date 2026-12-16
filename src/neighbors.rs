@@ -13,7 +13,7 @@ pub use exact::{
     RadiusNeighborsClassifier, RadiusNeighborsRegressor, Weights,
 };
 pub use outlier::{FittedLocalOutlierFactor, LocalOutlierFactor};
-pub use search::{Index, NearestNeighbors};
+pub use search::{Index, NearestNeighbors, SparseIndex};
 pub(crate) use search::{finish_neighbors, push_neighbor};
 
 /// The optional backend retains its KD-tree, ball-tree and generic estimators.

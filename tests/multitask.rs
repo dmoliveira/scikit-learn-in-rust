@@ -334,7 +334,7 @@ fn penalty_path_ties_invalid_grids_and_empty_folds() -> Result<()> {
     assert_eq!(
         cfg.fit_with_sample_weight(&x, &y, &array![1., 1., 1., 0., 0.])
             .unwrap_err(),
-        "sample weights must have positive mass"
+        "sample weights must have positive mass; all weights are zero"
     );
     cfg.options.alphas = AlphaGrid::Fixed(vec![0.01, f64::NAN]);
     assert!(cfg.fit(&x, &y).is_err());

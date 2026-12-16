@@ -8,6 +8,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import linear_model as ref
 from sklearn.base import clone
+from sklearn.exceptions import DataConversionWarning
 from sklearn.metrics import r2_score
 from sklearn.model_selection import KFold
 
@@ -67,6 +68,50 @@ def test_one_feature_explains_the_zero_weight_reversal(cls):
             assert_array_equal(fit.classes_, [3, 41, 97])
             assert_allclose(fit.decision_function([[.5]])[0], margins, rtol=0, atol=1e-12)
             assert_array_equal(fit.predict([[.5]]), [label])
+
+
+@pytest.mark.parametrize("cls", ["RidgeClassifier", "RidgeClassifierCV"])
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_matrix])
+def test_column_labels_and_a_scalar_weight_keep_the_class_order(cls, rows):
+    x = rows([[1., 0.], [0., 2.], [1., -1.], [0., 1.], [-1., 0.], [1., 1.]])
+    y = np.array(["red", "blue", "green", "blue", "blue", "red"])
+    query = rows([[.1, 1.], [.9, -.5]])
+    opts = dict(class_weight={"red": 1.5})
+    expected = getattr(ref, cls)(**opts).fit(x, y, sample_weight=np.full(len(y), 2.5))
+    with pytest.warns(DataConversionWarning, match="column-vector"):
+        model = getattr(rust, cls)(**opts).fit(x, y[:, None], sample_weight=2.5)
+    assert_array_equal(model.classes_, expected.classes_)
+    assert_array_equal(model.predict(query), expected.predict(query))
+    assert_allclose(model.decision_function(query), expected.decision_function(query), atol=1e-10)
+    if cls == "RidgeClassifierCV":
+        assert model.alpha_ == expected.alpha_
+
+
+@pytest.mark.parametrize("cls", [rust.RidgeClassifier, rust.RidgeClassifierCV])
+def test_invalid_ridge_rows_do_not_overwrite_a_fitted_classifier(cls):
+    x = np.arange(24.).reshape(6, 4)[:, ::2]
+    y = np.array([3, 3, 41, 41, 97, 97])
+    model = cls().fit(x, y)
+    margins, labels = model.decision_function(x), model.predict(x)
+    for bad, error in [(x[:, :0], "0 feature"), (x[:0], "one sample"),
+                       (x[0], "Reshape"), (x + 1j, "Complex"),
+                       (sparse.csc_array(x + 1j), "Complex"), (x * np.nan, "NaN")]:
+        with pytest.raises(ValueError, match=error):
+            model.fit(bad, y)
+        for method in (model.predict, model.decision_function):
+            with pytest.raises(ValueError, match=error):
+                method(bad)
+    for method in (model.predict, model.decision_function):
+        with pytest.raises(ValueError, match=rf"1 features, but {cls.__name__} is expecting 2"):
+            method(sparse.csr_array(x[:, :1]))
+    for bad_y in (None, y + .1, y + 1j, np.column_stack([y, y])):
+        with pytest.raises(ValueError):
+            model.fit(x, bad_y)
+    for bad_weight in (0., -1., np.ones(len(y)) + 1j):
+        with pytest.raises(ValueError):
+            model.fit(x, y, sample_weight=bad_weight)
+    assert_array_equal(model.predict(x), labels)
+    assert_array_equal(model.decision_function(x), margins)
 
 
 def data(n, p):

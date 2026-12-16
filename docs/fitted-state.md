@@ -346,11 +346,64 @@ modes. `sort_results` orders radius **distances**; connectivity rows
 keep training-column order. With exact ties, the reference can return
 different IDs depending on its search method.
 
-This choice applies to dense `NearestNeighbors`. Extending it to
+This choice applies to dense and sparse `NearestNeighbors`. Extending it to
 k and radius classifiers, regressors and graph transformers needs
 checks of votes, weighting and graph columns. LOF and DBSCAN also need
 density and cluster checks. Backend selection, leaf size and job counts
 are separate controls.
+
+## What is the nearest document to an unseen word?
+
+Train on two documents and an empty string. The word *green* is outside
+the saved vocabulary. How many entries does its feature row have? How
+many edges does a graph with radius zero store?
+
+```python
+import pickle
+from sklearn_rust import CountVectorizer, NearestNeighbors
+
+words = CountVectorizer(sparse_output=True)
+x = words.fit_transform(["red red red", "red red blue blue", ""])
+search = NearestNeighbors(n_neighbors=3, p=1, radius=0.).fit(x)
+encoder, saved = pickle.loads(pickle.dumps((words, search)))
+q = encoder.transform(["green"])
+print(q.nnz, saved.kneighbors(q)[1].tolist())  # 0 [[2, 0, 1]]
+graph = saved.radius_neighbors_graph(q, mode="distance")
+print(graph.nnz, graph.indices.tolist(), graph.data.tolist())  # 1 [2] [0.0]
+```
+
+An absent feature means **zero occurrences**. The query and document 2
+both have no known words, so they are at distance zero. In the graph,
+that zero is a **stored edge**. Removing it would discard the closest
+document. Change `p` to 2 and rerun: rows 0 and 1 swap places.
+
+SciPy inputs are converted to CSR, summing duplicate coordinates.
+Values must be finite. In Rust, `NearestNeighbors::fit_sparse` and
+`fit_sparse_with_metric` return a `SparseIndex` that takes dense or CSR
+queries. A dense `Index` accepts CSR via `kneighbors_sparse` and
+`radius_neighbors_sparse`. A sparse operand selects an exact scan, even
+if a dense fit has a KD-tree. The v1 record stores the compressed rows,
+their shape, the metric and defaults. The [Rust checks](../tests/sparse_neighbors.rs)
+fit four rows wider than any dense allocation and reject damaged records.
+
+### Can shifting every point change a radius-zero graph?
+
+Query `(a, 0)` against `(a, 2)`, `(a, 1)` and `(a, 0)`. Only row 2
+coincides with the query. Change **only** the common coordinate:
+
+| `a` | Spacing above `a²` in `f64` | Rust IDs at radius 0 | scikit-learn 1.10.0 Euclidean brute-force IDs |
+|---:|---:|---|---|
+| 2²⁶ | 1 | 2 | 2 |
+| 2²⁷ | 4 | 2 | 1, 2 |
+| 2²⁸ | 16 | 2 | 0, 1, 2 |
+
+With squared norms and a dot product, `a² + 1` can round to `a²`
+before the common term cancels. At the next scale even `a² + 4` rounds
+away. Subtracting coordinates first keeps the gaps 2, 1 and 0 in this
+example. Manhattan distance also keeps all three gaps in both libraries.
+Run `python -m pytest -q tests/test_sparse_neighbors.py` with the
+[benchmark pins](../benchmarks/requirements.txt) to reproduce the dense
+and CSR cases and compare ordinary mixed inputs.
 
 ## Which neighbor is me?
 

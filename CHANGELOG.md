@@ -14,6 +14,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   dropped categories, retained imputer values and missing-value flags.
   Use `feature_name_combiner` to name one-hot indicators and
   `feature_names_out` to name the results of a `FunctionTransformer`.
+- Fit `NearestNeighbors` on [sparse documents](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-is-the-nearest-document-to-an-unseen-word)
+  and query with sparse or dense rows. Exact Euclidean and Manhattan
+  scans keep zero-distance edges, including after a reload.
 - Append missing-value flags in training column order with Python
   `SimpleImputer(add_indicator=True)` or Rust `SimpleImputer::fit_with_options`.
   A column dropped because every training value was missing still gets a flag.
@@ -23,6 +26,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - The fitted `indicator_` on `KNNImputer` and `IterativeImputer` now selects
   flags from `np.isnan(query)` instead of returning all false. A standalone
   `MissingIndicator` still takes the raw `query`.
+- Python `RidgeClassifier` and `RidgeClassifierCV` now reject complex
+  inputs before casting, warn on single-column targets and accept
+  [scalar sample weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_ridge.py).
 
 ## 0.5.0 — 2026-12-16
 
