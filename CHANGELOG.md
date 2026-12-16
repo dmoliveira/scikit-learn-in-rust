@@ -20,6 +20,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   and fitted checkpoints still work.
 - Python `ClassifierChain.score` accepts [sample weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
   for the fraction of rows with every label correct.
+- Python `MultiOutputClassifier` and `MultiOutputRegressor` now pass
+  [sample weights and fit parameters](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multioutput.py)
+  to each output estimator.
 
 ### Fixed
 

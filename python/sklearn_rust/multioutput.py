@@ -1,5 +1,6 @@
 """Multioutput regression, classification, and chained predictions."""
 from functools import wraps
+from inspect import signature
 from numbers import Integral
 from time import perf_counter
 from typing import Callable, ParamSpec, TypeVar
@@ -45,9 +46,17 @@ class _IndependentOutputs(_MultiOutput):
     def __init__(self, estimator):
         self.estimator = estimator
 
-    def _fit_outputs(self, X, targets):
+    def _fit_outputs(self, X, targets, sample_weight, fit_params):
         x = _training_rows(X, targets)
-        estimators = [_fresh_estimator(self.estimator).fit(x, column) for column in targets.T]
+        estimator = self.estimator
+        if not callable(getattr(estimator, "fit", None)):
+            raise ValueError("The base estimator must implement fit")
+        if sample_weight is not None:
+            if "sample_weight" not in signature(estimator.fit).parameters:
+                raise ValueError("Underlying estimator does not support sample weights")
+            fit_params["sample_weight"] = sample_weight
+        # Each fit uses every row. Only the target column varies.
+        estimators = [_fresh_estimator(estimator).fit(x, column, **fit_params) for column in targets.T]
         if self._estimator_type == "classifier":
             self.classes_ = [m.classes_ for m in estimators]
         self.estimators_ = estimators
@@ -60,10 +69,10 @@ class _IndependentOutputs(_MultiOutput):
 
 
 class MultiOutputRegressor(_IndependentOutputs, _Regressor):
-    """Multi target regression."""
+    """Fit one regressor per output, forwarding weights and fit parameters to each."""
 
-    def fit(self, X, y):
-        return self._fit_outputs(X, _array(y))
+    def fit(self, X, y, sample_weight=None, **fit_params):
+        return self._fit_outputs(X, _array(y), sample_weight, fit_params)
 
 
 def _subset_accuracy(pred, y, sample_weight=None):
@@ -82,12 +91,12 @@ def _subset_accuracy(pred, y, sample_weight=None):
 
 
 class MultiOutputClassifier(_IndependentOutputs):
-    """Multi target classification."""
+    """Fit one classifier per output, forwarding weights and fit parameters to each."""
     _estimator_type = "classifier"
     _requires_y = True
 
-    def fit(self, X, Y):
-        return self._fit_outputs(X, np.asarray(Y))
+    def fit(self, X, Y, sample_weight=None, **fit_params):
+        return self._fit_outputs(X, np.asarray(Y), sample_weight, fit_params)
 
     @_member_response("estimator")
     def predict_proba(self, X):
