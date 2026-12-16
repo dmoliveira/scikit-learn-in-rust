@@ -53,6 +53,7 @@ class _IncrementalNB(_Classifier, _Estimator):
 
 class CategoricalNB(_IncrementalNB):
     """Dense nonnegative integer category codes, one code per feature."""
+    _positive_only = True
     _input = staticmethod(_array)
     _factory = _native.Categories
     _params = ("alpha", "fit_prior", "min_categories")
@@ -106,6 +107,7 @@ class BernoulliNB(_DiscreteNB):
 class MultinomialNB(_DiscreteNB):
     """Train on nonnegative feature counts or fractional weights."""
     _sparse_input = True
+    _positive_only = True
     _params = ("alpha", "fit_prior")
 
     def __init__(self, *, alpha=1.0, fit_prior=True):
@@ -119,6 +121,7 @@ class MultinomialNB(_DiscreteNB):
 class ComplementNB(_DiscreteNB):
     """Classify by feature counts outside each class, optionally normalizing weights."""
     _sparse_input = True
+    _positive_only = True
     _params = ("alpha", "norm")
 
     def __init__(self, *, alpha=1.0, norm=False):

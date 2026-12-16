@@ -116,16 +116,12 @@ class AdditiveChi2Sampler(_Transformer):
     """Map nonnegative coordinates to bands. Fit only records the input width."""
     _requires_fit = False
     _sparse_input = True
+    _positive_only = True
     _params = ("sample_steps", "sample_interval")
 
     def __init__(self, *, sample_steps=2, sample_interval=None):
         self.sample_steps = sample_steps
         self.sample_interval = sample_interval
-
-    def __sklearn_tags__(self):
-        tags = super().__sklearn_tags__()
-        tags.input_tags.positive_only = True
-        return tags
 
     def _map(self, x=None):
         steps = _integer(self.sample_steps, "sample_steps", 1)

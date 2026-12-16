@@ -52,6 +52,19 @@ resume](fitted-state.md#resume-a-fitted-python-model). Support depends on
 every component in the saved model
 ([#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)).
 
+### Which models need nonnegative features?
+
+`get_tags(model).input_tags.positive_only` means that zeros are valid
+but negative training values are not. This applies to `AdditiveChi2Sampler`,
+`CategoricalNB`, `ComplementNB`, `MultinomialNB`, `NMF`, `MiniBatchNMF`
+and `LatentDirichletAllocation`. `CategoricalNB` also requires integer codes.
+See the [dense and sparse checks](../tests/test_estimator_protocol.py).
+
+Use nonnegative features for later batches and queries too. Rust rejects
+negative inputs in `MiniBatchNMF.partial_fit` and `transform` and in
+`ComplementNB` and `MultinomialNB` prediction, even where scikit-learn
+1.10.0 accepts them.
+
 ### How can I repeat a randomized fit?
 
 Pass an integer `random_state` between 0 and 2³²−1. In Python the default

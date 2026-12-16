@@ -237,6 +237,7 @@ class _Estimator:
     _transformer: bool | None = None
     _sparse_input: bool = False
     _pairwise_input: bool = False
+    _positive_only: bool = False
     _allow_nan: bool = False
     _params: tuple[str, ...] = ()
 
@@ -265,6 +266,7 @@ class _Estimator:
         )
         tags.input_tags.sparse = self._sparse_input
         tags.input_tags.pairwise = self._pairwise_input
+        tags.input_tags.positive_only = self._positive_only
         tags.input_tags.allow_nan = self._allow_nan
         tags.requires_fit = self._requires_fit
         return tags

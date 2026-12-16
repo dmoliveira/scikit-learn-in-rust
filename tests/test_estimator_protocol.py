@@ -196,6 +196,7 @@ def _capabilities(estimator):
         "regressor": tags.regressor_tags is not None,
         "sparse": tags.input_tags.sparse,
         "pairwise": tags.input_tags.pairwise,
+        "positive_only": tags.input_tags.positive_only,
         "allow_nan": tags.input_tags.allow_nan,
     }
 
@@ -210,6 +211,28 @@ def test_tags_match_reference(name):
                 assert expected[field], f"scikit-learn no longer declares {field} for {name}"
                 expected[field] = False
         assert ours == expected, inner
+
+
+@pytest.mark.parametrize("name,options", [
+    ("AdditiveChi2Sampler", {}), ("CategoricalNB", {}), ("ComplementNB", {}), ("MultinomialNB", {}),
+    ("LatentDirichletAllocation", dict(n_components=1, random_state=42)),
+    ("MiniBatchNMF", dict(n_components=1, random_state=42)),
+    ("NMF", dict(n_components=1, init="random", random_state=42)),
+])
+def test_positive_only_accepts_zeros_but_rejects_a_negative_training_value(name, options):
+    from scipy.sparse import csr_array
+
+    x = np.array([[1., 0.], [0., 1.], [2., 1.], [1., 2.]])
+    y = [0, 1, 0, 1]
+    bad = x.copy()
+    bad[-1, 0] = -1.
+    for factory in (REFERENCE[name], getattr(rust, name)):
+        model = factory(**options)
+        assert get_tags(model).input_tags.positive_only
+        for store in ([np.asarray] if name == "CategoricalNB" else [np.asarray, csr_array]):
+            model.fit(store(x), y)
+            with pytest.raises(ValueError):
+                model.fit(store(bad), y)
 
 
 @pytest.mark.parametrize("wrap", [

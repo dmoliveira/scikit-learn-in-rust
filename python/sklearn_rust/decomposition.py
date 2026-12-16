@@ -270,6 +270,7 @@ class MiniBatchSparsePCA(_Components):
 class LatentDirichletAllocation(_ComponentNames):
     """Variational Bayes topics for dense and sparse document counts."""
     _sparse_input = True
+    _positive_only = True
     _params = ("n_components", "doc_topic_prior", "topic_word_prior", "learning_method",
                "learning_decay", "learning_offset", "max_iter", "batch_size", "evaluate_every",
                "total_samples", "perp_tol", "mean_change_tol", "max_doc_update_iter", "random_state")
@@ -329,6 +330,7 @@ class LatentDirichletAllocation(_ComponentNames):
 
 
 class _Nmf(_Components):
+    _positive_only = True
     _params = ("n_components", "init", "beta_loss", "tol", "max_iter", "alpha_W",
                "alpha_H", "l1_ratio", "random_state")
 
