@@ -66,12 +66,19 @@ class MultiOutputRegressor(_IndependentOutputs, _Regressor):
         return self._fit_outputs(X, _array(y))
 
 
-def _subset_accuracy(pred, y):
+def _subset_accuracy(pred, y, sample_weight=None):
     # Comparing first would broadcast a single label, row or column to cover
     # the missing targets, potentially reporting a perfect score.
     if y.shape != pred.shape or not y.size:
         raise ValueError("Expected one target per sample and output")
-    return float(np.mean(np.all(pred == y, axis=1)))
+    correct = np.all(pred == y, axis=1)
+    if sample_weight is None:
+        return float(correct.mean())
+    weights = np.asarray(sample_weight)
+    if (weights.shape != correct.shape or weights.dtype.kind not in "biuf"
+            or not np.isfinite(weights).all() or not weights.any()):
+        raise ValueError("Expected one finite sample_weight per row and at least one nonzero weight")
+    return float(np.average(correct, weights=weights))
 
 
 class MultiOutputClassifier(_IndependentOutputs):
@@ -331,12 +338,13 @@ class ClassifierChain(_ChainBase):
         """Return each signed margin in the original target order."""
         return self._responses(X, "decision_function")
 
-    def score(self, X, y):
+    def score(self, X, y, sample_weight=None):
+        """Weighted fraction of samples whose entire label set is correct."""
         pred = self.predict(X)
         targets = np.asarray(y)
         if pred.shape[1] == 1 and targets.ndim == 1:
             targets = targets[:, None]
-        return _subset_accuracy(pred, targets)
+        return _subset_accuracy(pred, targets, sample_weight)
 
 
 class RegressorChain(_ChainBase, _Regressor):

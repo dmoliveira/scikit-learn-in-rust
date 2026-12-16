@@ -143,6 +143,31 @@ def test_only_a_single_link_chain_accepts_a_flat_accuracy_target():
             independent.score(X, y.ravel())
 
 
+@pytest.mark.parametrize("weights,expected", [
+    ([1, 4, 2, 3], .4), ([0, 4, 2, 0], 0.), ([-1, 4, 2, 3], .25),
+])
+def test_chain_accuracy_weights_whole_rows_not_individual_labels(weights, expected):
+    # Rows 1 and 2 both fail, whether one or both of their labels is wrong.
+    y = np.column_stack([X[:, 0] >= 3] * 2).astype(int)
+    query = sparse.csr_array((4, 1))
+    targets = np.array([[0, 0], [1, 0], [1, 1], [0, 0]])
+    for chain in (rust.ClassifierChain, multioutput.ClassifierChain):
+        model = chain(rust.RidgeClassifier(), order=[1, 0]).fit(X, y)
+        assert model.score(query, targets) == .5
+        assert model.score(query, targets, sample_weight=weights) == expected
+
+
+@pytest.mark.parametrize("weights", [
+    1., [1.], [[1.]] * len(X), np.zeros(len(X)), np.full(len(X), np.nan),
+    np.full(len(X), np.inf), np.ones(len(X), dtype=complex),
+])
+def test_chain_rejects_invalid_score_weights(weights):
+    for chain in (rust.ClassifierChain, multioutput.ClassifierChain):
+        model = chain(rust.RidgeClassifier()).fit(X, LABELS)
+        with pytest.raises(ValueError):
+            model.score(X, LABELS, sample_weight=weights)
+
+
 @pytest.mark.parametrize("storage", [np.asarray, sparse.csr_array, sparse.csc_matrix])
 def test_fitted_classes_follow_links_but_scores_follow_target_columns(storage):
     # Unequal labels make feeding a probability to the next link observable.

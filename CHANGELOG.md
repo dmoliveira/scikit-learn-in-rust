@@ -18,6 +18,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python chains expose [`estimator` and `verbose`](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
   Use `estimator__alpha` for nested settings. Older `base_estimator` keywords
   and fitted checkpoints still work.
+- Python `ClassifierChain.score` accepts [sample weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
+  for the fraction of rows with every label correct.
 
 ### Fixed
 
