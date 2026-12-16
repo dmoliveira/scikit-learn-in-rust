@@ -9,6 +9,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Python `accuracy_score` accepts [dense and sparse multilabel indicators](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_workflow_contracts.py).
+  A row counts toward the score only when all its labels match.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).

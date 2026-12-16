@@ -299,6 +299,38 @@ def test_weighted_accuracy_keeps_the_exact_label_and_row_together():
     weights = np.arange(8.)[::2]
     assert rust.metrics.accuracy_score(actual, predicted, sample_weight=weights) == pytest.approx(8 / 12)
     assert rust.metrics.accuracy_score(actual, predicted, sample_weight=weights[::-1]) == pytest.approx(4 / 12)
+    assert rust.metrics.accuracy_score(actual[:, None], predicted, sample_weight=weights) == pytest.approx(8 / 12)
+
+
+def test_multilabel_accuracy_counts_a_row_only_when_every_label_matches():
+    sparse = pytest.importorskip("scipy.sparse")
+    actual = [[1, 0, 1], [1, 0, 0], [0, 0, 0], [1, 1, 0]]
+    predicted = [[1, 0, 1], [1, 1, 0], [0, 0, 1], [1, 1, 0]]
+    for a in (actual, sparse.coo_array(actual)):
+        for b in (np.asarray(predicted, dtype=bool), sparse.csc_matrix(predicted)):
+            assert rust.metrics.accuracy_score(a, b) == .5
+            assert rust.metrics.accuracy_score(a, b, sample_weight=[1., 1., 1., 5.]) == .75
+    for bad in (actual[:-1], [actual[0]], np.ones((4, 1)), np.eye(4), np.full((4, 3), .5)):
+        with pytest.raises(ValueError):
+            rust.metrics.accuracy_score(actual, bad)
+    for bad in ([0.] * 4, [1., -1., 1., 1.], np.ones((4, 3))):
+        with pytest.raises(ValueError):
+            rust.metrics.accuracy_score(actual, predicted, sample_weight=bad)
+
+
+def test_sparse_multilabel_accuracy_compares_coordinates_without_expanding_rows(monkeypatch):
+    sparse = pytest.importorskip("scipy.sparse")
+    # One duplicated coordinate sums to one. A stored zero is absent.
+    a = sparse.csr_matrix(([.75, .25, 0.], [9, 9, 6], [0, 2, 3]), shape=(2, 100_000_000))
+    b = sparse.csr_array(([1, 1], [9, 5], [0, 1, 2]), shape=a.shape)
+
+    def reject_dense(*args, **kwargs):
+        pytest.fail("expanded the sparse labels")
+
+    for cls in (sparse.csr_matrix, sparse.csr_array):
+        monkeypatch.setattr(cls, "toarray", reject_dense)
+    assert rust.metrics.accuracy_score(a, b, sample_weight=[1., 3.]) == .25
+    np.testing.assert_array_equal(a.data, [.75, .25, 0.])
 
 
 def test_fit_transform_routes_nested_weights_to_each_distance_map():

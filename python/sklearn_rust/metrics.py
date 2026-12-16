@@ -42,9 +42,27 @@ def _classification(metric, y_true, y_pred, pos_label=None):
     return metric, codes[:len(a)], codes[len(a):]
 
 
+def _accuracy_codes(y_true, y_pred):
+    from .preprocessing import _as_csr, _binarizer_input, _indicator_matrix
+    a, b = _binarizer_input(y_true), _binarizer_input(y_pred)
+    sparse = hasattr(a, "tocsr") or hasattr(b, "tocsr")
+    if not sparse and all(getattr(y, "ndim", None) != 2 for y in (a, b)):
+        return _classification("accuracy", a, b)
+    a, b = _indicator_matrix(a), _indicator_matrix(b)
+    if a.shape != b.shape:
+        raise ValueError("Expected multilabel indicators with matching shapes")
+    if sparse:
+        # A correct row has no stored differences, even when both rows are empty.
+        correct = np.diff((_as_csr(a) != _as_csr(b)).indptr) == 0
+    else:
+        correct = np.all(a == b, axis=1)
+    # Reuse the native accuracy reduction and its checks on evaluation mass.
+    return "accuracy", np.ones(a.shape[0], dtype=np.uintp), correct.astype(np.uintp)
+
+
 def accuracy_score(y_true, y_pred, *, sample_weight=None):
-    """Correct fraction of the evaluation mass, using nonnegative row weights."""
-    args = _classification("accuracy", y_true, y_pred)
+    """Fraction of correct rows by weight. Multilabel rows must match exactly."""
+    args = _accuracy_codes(y_true, y_pred)
     if sample_weight is None:
         return _native.classification_score(*args)
     weights = np.asarray(sample_weight)
