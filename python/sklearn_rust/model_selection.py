@@ -73,9 +73,16 @@ def _split_source(cv, x, y, groups):
     return cv
 
 
-def _split_pairs(cv, x, y, groups):
+def _split_pairs(cv, x, y, groups, *, native=False):
     for pair in _split_source(cv, x, y, groups):
         try:
+            # Unpacking an iterator requests a third item to check its length.
+            # Either that call or the second yield can overwrite a previous
+            # side. Copy at each yield, before advancing even the inner iterator.
+            # For ordinary containers only, Splits can borrow both sides until
+            # it copies them into Rust, before requesting the next pair.
+            if not native or type(pair) not in (tuple, list, np.ndarray):
+                pair = (np.array(rows, copy=True) for rows in pair)
             train, test = pair
         except (ValueError, TypeError) as exc:
             raise ValueError("Expected (train, test) index pairs") from exc
@@ -90,9 +97,8 @@ def _cv_splits(cv, x, y=None, classifier=False, *, groups=None):
     if isinstance(cv, numbers.Integral) and groups is None:
         return _kfold_splits(n, cv, y=y, stratified=classifier)
 
-    def snapshot(rows):
-        # One owned array per side, preserving compact masks and narrow indices.
-        rows = np.array(rows, copy=True)
+    def checked(rows):
+        # The snapshot preserves compact masks and narrow indices.
         if rows.dtype.kind == "b" and rows.shape == (n,) and rows.any():
             return rows
         if rows.ndim != 1 or rows.dtype.kind not in "iu" or not rows.size:
@@ -101,9 +107,7 @@ def _cv_splits(cv, x, y=None, classifier=False, *, groups=None):
             raise ValueError("Split indices out of range")
         return rows
 
-    # Finish both copies before requesting another pair, even the final
-    # next() call that lets a generator clean up its work arrays.
-    splits = [(snapshot(a), snapshot(b)) for a, b in _split_pairs(cv, x, y, groups)]
+    splits = [(checked(a), checked(b)) for a, b in _split_pairs(cv, x, y, groups)]
     if not splits:
         raise ValueError("Expected at least one validation split")
     return splits
@@ -117,11 +121,12 @@ def _row_indices(rows, n):
         raise ValueError("Expected nonempty integer row indices or one boolean per row")
     # Common splitter output is signed intp. A view avoids an extra copy;
     # negative indices become out of range in the native bounds check.
-    if rows.dtype == np.intp:
+    if rows.dtype == np.intp and rows.flags.aligned:
         return rows.view(np.uintp)
     if rows.dtype.itemsize > np.dtype(np.uintp).itemsize and (rows.min() < 0 or rows.max() >= n):
         raise ValueError("Split indices out of range")
-    return rows.astype(np.uintp, copy=False)
+    # An offset byte buffer is valid NumPy input but not an aligned Rust view.
+    return rows.astype(np.uintp, copy=not rows.flags.aligned)
 
 
 def _native_cv(cv, x, y, groups, *, default=5):
@@ -133,7 +138,7 @@ def _native_cv(cv, x, y, groups, *, default=5):
             return None  # Ridge leave-one-out
         if isinstance(cv, numbers.Integral):
             return _integer(cv, "cv", 2)
-    pairs = _split_pairs(cv, x, y, groups)
+    pairs = _split_pairs(cv, x, y, groups, native=True)
     n = x.shape[0] if hasattr(x, "shape") else len(x)
     return _native.Splits((_row_indices(a, n), _row_indices(b, n)) for a, b in pairs)
 

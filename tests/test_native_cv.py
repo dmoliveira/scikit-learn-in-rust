@@ -40,7 +40,8 @@ def test_weighted_one_shot_paths_and_refit(name, data):
     splits = windows(x)
     expected = getattr(lm, name)(cv=splits, **args).fit(x, y, sample_weight=w)
     for design in (x, sparse.csc_array(x)):
-        fit = getattr(rust, name)(cv=iter(splits), n_jobs=-1, **args).fit(design, y, sample_weight=w)
+        cv = _lazy_pairs(splits, len(x), np.intp) if sparse.issparse(design) else iter(splits)
+        fit = getattr(rust, name)(cv=cv, n_jobs=-1, **args).fit(design, y, sample_weight=w)
         assert_allclose(fit.mse_path_, expected.mse_path_, rtol=3e-8, atol=1e-9)
         assert fit.alpha_ == expected.alpha_
         assert_allclose(fit.predict(x), expected.predict(x), atol=2e-8)
@@ -52,7 +53,8 @@ def test_active_columns_follow_window_order(name, data):
     splits = windows(x)
     expected = getattr(lm, name)(cv=splits).fit(x, y)
     for design in (x, sparse.csr_array(x)):
-        fit = getattr(rust, name)(cv=splits).fit(design, y)
+        cv = _lazy_pairs(splits, len(x), np.uintp) if sparse.issparse(design) else splits
+        fit = getattr(rust, name)(cv=cv).fit(design, y)
         if name.startswith("Orthogonal"):
             assert fit.n_nonzero_coefs_ == expected.n_nonzero_coefs_
             for fold, (a, b) in enumerate(splits):
@@ -83,7 +85,8 @@ def test_grouped_weighted_selection_with_original_targets(name, data):
             def split(self, X, target, *, groups):
                 assert X is design and target is y
                 self.calls += 1
-                return GroupKFold(4).split(X, target, groups)
+                pairs = GroupKFold(4).split(X, target, groups)
+                return _lazy_pairs(pairs, len(x), np.intp) if sparse.issparse(X) else pairs
 
         cv = Inspect()
         fit = getattr(rust, name)(cv=cv, **opts).fit(design, y, sample_weight=w, groups=groups)
@@ -172,6 +175,8 @@ def test_group_routing_for_search_stacking_and_encoding(data):
         expected = make(splits).fit(x, y)
         fit = make(GroupKFold(3)).fit(x, y, groups=groups)
         assert_allclose(result(fit), result(expected))
+        lazy = make(_lazy_pairs(splits, len(x), bool)).fit(x, y)
+        assert_allclose(result(lazy), result(expected))
     categories = np.round(x[:, :2])
     expected = rust.TargetEncoder(cv=splits).fit_transform(categories, y)
     fit = rust.TargetEncoder(cv=GroupKFold(3)).fit_transform(categories, y, groups=groups)
@@ -216,7 +221,8 @@ def test_search_owns_each_fold_before_resuming_the_splitter(masks, randomized):
             return _reuse_folds(masks)
 
     splitter = Splitter()
-    for cv in (explicit, _reuse_folds(masks), splitter):
+    plan = [([0, 1, 2], [3, 4, 5]), ([3, 4, 5], [0, 1, 2])]
+    for cv in (explicit, _reuse_folds(masks), splitter, _lazy_pairs(plan, len(x), bool if masks else np.intp)):
         if randomized:
             search = rust.RandomizedSearchCV(rust.Ridge(), grid, cv=cv, n_iter=3, random_state=0)
         else:
@@ -251,6 +257,86 @@ def test_search_keeps_strided_row_order_and_omitted_rows():
     x = np.arange(8.)[:, None]
     rust.GridSearchCV(Trace(), {"alpha": [1.]}, cv=gaps(), refit=False).fit(x, x[:, 0])
     assert seen == [[2, 1, 0], [5, 4], [3, 2, 1], [6, 5]]
+
+
+def _lazy_pairs(plan, n, dtype):
+    # One strided work array, shared by both sides and by all folds.
+    buf = np.empty(n * 2, dtype=dtype)[::-2]
+
+    def pair(rows):
+        for indices in rows:
+            if dtype == bool:
+                buf[:] = False
+                buf[indices] = True
+                yield buf
+            else:
+                buf[:len(indices)] = indices
+                yield buf[:len(indices)]
+        buf.fill(0)  # The call checking that the pair has no third item.
+
+    for fold in plan:
+        yield pair(fold)
+    buf.fill(0)  # Exhausting the outer iterator must also be harmless.
+
+
+@pytest.mark.parametrize("dtype", [bool, np.int16, np.intp, np.uintp])
+def test_a_lazy_pair_owns_each_side_before_asking_for_the_other(dtype):
+    x = np.arange(6.)[:, None]
+    y = np.array([0., 1., 3., 2., 4., 3.])
+    plan = [([0, 1, 2], [3, 4, 5]), ([3, 4, 5], [0, 1, 2])]
+    alphas = [.1, 1., 10.]
+    grid = rust.GridSearchCV(rust.Ridge(), {"alpha": alphas}, cv=_lazy_pairs(plan, 6, dtype)).fit(x, y)
+    native = rust.RidgeCV(alphas=alphas, cv=_lazy_pairs(plan, 6, dtype)).fit(x, y)
+    assert native.alpha_ == grid.best_params_["alpha"] == 10.
+    for i, (a, b) in enumerate(plan):
+        scores = [lm.Ridge(alpha).fit(x[a], y[a]).score(x[b], y[b]) for alpha in alphas]
+        assert_allclose(grid.cv_results_[f"split{i}_test_score"], scores, atol=1e-12)
+    assert native.best_score_ == pytest.approx(grid.best_score_)
+    encoded = rust.TargetEncoder(cv=_lazy_pairs(plan, 6, dtype), target_type="continuous", smooth=0.)
+    assert_allclose(encoded.fit_transform(x, y)[:, 0], [3.] * 3 + [4. / 3.] * 3)
+
+
+def test_refinements_replay_strided_lazy_pairs_with_gaps(data):
+    x = data[0][:48, :4]
+    plan = [(a[::-1], b[::-1]) for a, b in TimeSeriesSplit(3, gap=2).split(x)]
+    opts = dict(alphas=4, n_refinements=3)
+    expected = rust.GraphicalLassoCV(cv=plan, **opts).fit(x)
+    actual = rust.GraphicalLassoCV(cv=_lazy_pairs(plan, len(x), np.intp), **opts).fit(x)
+    for name, scores in expected.cv_results_.items():
+        assert_array_equal(actual.cv_results_[name], scores)
+
+
+def test_classifiers_and_selectors_replay_the_original_folds(data):
+    x, y, _ = data
+    x, y = x[:48, :4], (y[:48] > 0).astype(int)
+    plan = list(ms.StratifiedKFold(3, shuffle=True, random_state=7).split(x, y))
+    classifier = rust.LogisticRegression()
+    for model, read in [
+        (rust.CalibratedClassifierCV(classifier, method="isotonic"), lambda m: m.predict_proba(x)),
+        (rust.StackingClassifier([("p", classifier)]), lambda m: m.predict_proba(x)),
+        (rust.TunedThresholdClassifierCV(classifier, thresholds=[.25, .5, .75], store_cv_results=True),
+         lambda m: m.cv_results_["scores"]),
+        (rust.RFECV(rust.RidgeClassifier()), lambda m: m.cv_results_["mean_test_score"]),
+        (rust.SequentialFeatureSelector(classifier), lambda m: m.get_support()),
+    ]:
+        expected = read(model.set_params(cv=plan).fit(x, y)).copy()
+        for dtype in (bool, np.intp):
+            model.set_params(cv=_lazy_pairs(plan, len(x), dtype)).fit(x, y)
+            assert_array_equal(read(model), expected)
+
+
+@pytest.mark.parametrize("dtype", [np.intp, np.uintp])
+def test_native_split_accepts_unaligned_integer_views(dtype):
+    x = np.arange(12.)[:, None]
+    y = np.sin(x[:, 0])
+    rows = np.ndarray((12,), dtype=dtype, buffer=bytearray(1 + 12 * np.dtype(dtype).itemsize), offset=1)
+    rows[:] = np.arange(12)
+    train, test = rows[::2], rows[::-2]
+    assert not train.flags.aligned and not test.flags.aligned
+    expected = rust.RidgeCV(cv=[(train.copy(), test.copy())]).fit(x, y)
+    actual = rust.RidgeCV(cv=[(train, test)]).fit(x, y)
+    assert actual.best_score_ == expected.best_score_
+    assert actual.alpha_ == expected.alpha_
 
 
 @pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV"])
