@@ -549,7 +549,16 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         await frame();
         selectFeed('traffic');
         if(attempts!==2) throw Error('successful study fetched again');
+        const pilot=el('replication-panel');
+        window.fetch = async (path,...args) => path==='capture/replay.json'
+            ? new Response('{"mode":"pilot"}') : original(path,...args);
+        pilot.open=true;
+        await until(()=>pilot.dataset.study==='error','mismatched replay digest');
+        if(!pilot.querySelector('[role=status]').textContent.includes('different SHA-256'))
+            throw Error('unexpected error for a replaced replay');
         window.fetch = original;
+        pilot.querySelector('[role=status] button').click();
+        await until(()=>ready(pilot),'verified replay retry');
         location.hash = 'match-panel';
         await until(()=>el('match-panel').open && ready(el('load-pairs')), 'nested link to paired windows');
         const panels = [...document.querySelectorAll('[data-study]')];
@@ -560,7 +569,7 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         }
         await until(()=>panels.every(ready),'load all studies');
         const once = file=>fetched().filter(r=>r.name.endsWith('/streams/'+file)).length===1;
-        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl'].every(once))
+        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json','capture/replay.json'].every(once))
             throw Error('repeated shared study fetch');
         window.scrollTo({top:0,behavior:'instant'});
         return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length];
@@ -570,6 +579,18 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         sizes[0], sizes[1], sizes[2]
     );
     Ok(())
+}
+
+#[test]
+#[ignore = "requires Chrome; uses the archived streams directly from docs"]
+fn stream_studies() -> Result<()> {
+    let root = super::root()?.join("docs");
+    let url = site::preview(root.clone(), 0)?;
+    check_streams(
+        &mut Browser::launch()?,
+        &url,
+        root.to_str().context("non-UTF-8 docs path")?,
+    )
 }
 
 fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
@@ -611,8 +632,32 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             const recent = await json('recent.json');
             const gaussian = await json('gaussian.json');
             const blend = await json('blend.json');
+            const pilot = await json('capture/replay.json');
             for (const feed of ['weather','traffic','bikes']) {
                 select('feed', feed);
+                const run = pilot.feeds[feed];
+                for(const [h, scores] of Object.entries(run.horizons)) {
+                    select('pilot-horizon', h);
+                    for(const key of ['descriptive','steady','transitions', ...Object.keys(scores.daily)]) {
+                        select('pilot-group',key);
+                        const expected = scores.daily[key] ?? scores[key];
+                        const rows = el('pilot-scores').rows;
+                        if(!el('pilot-caption').textContent.includes(`${expected.n} shared targets · ${run.unit}`) ||
+                           !el('pilot-coverage').textContent.includes(`${scores.descriptive.n} were scored`) ||
+                           rows.length!==(expected.n ? 4 : 0)) throw Error(`wrong pilot cohort ${feed} ${h} ${key}`);
+                        if(!expected.n) continue;
+                        for(const [i, method] of ['last','ewma','level','residual'].entries()) {
+                            const cells=rows[i].cells;
+                            const matches=(cell, number)=>Math.abs(Number(cell.textContent.replaceAll(',',''))-number)<.000051;
+                            if(!matches(cells[1],expected.mae[method]) ||
+                               (i && !matches(cells[2],expected.mae[method]-expected.mae.last)))
+                                throw Error(`wrong ${method} pilot loss ${feed} ${h} ${key}`);
+                        }
+                        if(expected.scored_received_later_day &&
+                           !el('pilot-answer').textContent.includes(`${expected.scored_received_later_day} answers arrived`))
+                            throw Error('lost issues across midnight');
+                    }
+                }
                 el('sensitivity-panel').open = true;
                 const omissions = sensitivity.feeds[feed];
                 if (+el('sensitivity-index').max !== omissions.blocks.length)
@@ -1313,6 +1358,9 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
     )?;
     let downloads = [
         "SCORES.md",
+        "replication.json",
+        "capture/replay.json",
+        "capture/calendar.json",
         "sensitivity.json",
         "traffic.json",
         "horizon.json",

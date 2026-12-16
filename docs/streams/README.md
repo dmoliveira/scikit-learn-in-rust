@@ -12,6 +12,13 @@ in a synthetic stream, and timed a synthetic workload in separate processes.
 The browser shows a fixed archive. No public feed is called by the page, tests,
 default benchmarks or offline replay.
 
+In [What if we ask five readings ahead?](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#replication-panel)
+select traffic and compare **All scored** with **Transitions**. Decide which
+way the error difference will move before switching. Try a UTC issue day
+to see why an answer arriving tomorrow can still count today. The
+[pilot replay](replication.md) checks every scored clock against a Rust
+calendar and both fits against scikit-learn.
+
 The [replay](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#replay)
 starts with three files: the capture manifest, feed reports and timeline.
 Open a question to fetch its results. The drift and load charts load as

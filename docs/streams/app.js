@@ -13,10 +13,21 @@ const stamp = ms => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
 const clock = ms => new Date(ms).toISOString().slice(11, 23);
 const methods = {online: 'Online', frozen: 'Frozen', persistence: 'Last reading'};
 const colors = ['var(--orange)', 'var(--mint)', 'var(--muted)'];
+const pilotHashes = {
+  'replication.json': '08c6dc557bcb6b88765bdb6194df86815bf97ed757971b410bf07cdd71cab44f',
+  'capture/replay.json': '599d84bbc46e85e89f542722adef72a466fda8f941ba1c5e67be97606c549f79'
+};
 
 async function load(path) {
   const res = await fetch(path);
   if (!res.ok) throw Error(`${path}: ${res.status}`);
+  if (pilotHashes[path]) {
+    const bytes = await res.arrayBuffer();
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+    if (hex !== pilotHashes[path]) throw Error(`${path}: different SHA-256`);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
   if (path.endsWith('.jsonl')) return (await res.text()).trim().split('\n').map(line => JSON.parse(line));
   return res.json();
 }
@@ -532,6 +543,51 @@ function sensitivityStudy(study, report) {
   el('sensitivity-panel').ontoggle = draw;
   select();
   return draw;
+}
+
+function pilotStudy(plan, pilot, feed) {
+  const cfg = plan.feeds[feed], run = pilot.feeds[feed];
+  const horizon = el('pilot-horizon'), group = el('pilot-group');
+  const [capture] = pilot.captures;
+  if (pilot.mode !== 'pilot' || run.full_window || pilot.captures.length !== 1 ||
+      run.unit !== cfg.unit || pilot.protocol_sha256 !== pilotHashes['replication.json'])
+    throw Error('Unexpected pilot or protocol');
+  const choices = (menu, items) => {
+    const previous = menu.value;
+    menu.replaceChildren(...items.map(([value,label]) => new Option(label, value)));
+    if (items.some(([value]) => value === previous)) menu.value = previous;
+  };
+  choices(horizon, cfg.horizons.map(n => [String(n), String(n)]));
+  text('pilot-rule', `A transition means the last reading changed by at least ${cfg.transition} ${run.unit} in either direction. The weighted mean gives each new reading ${100 * plan.ewma_weight}% of the weight. After a gap we reset the mean to the new reading and the change to zero. Level SGD predicts the reading directly. Online SGD predicts a change and adds it to the last reading.`);
+  function draw() {
+    const result = run.horizons[horizon.value];
+    const scores = result.daily[group.value] ?? result[group.value];
+    const when = stamp(capture.start_ms).slice(0, 10);
+    text('pilot-caption', `${feed} · pilot started ${when} UTC · ${number(scores.n)} shared targets · ${run.unit}`);
+    el('pilot-scores').replaceChildren();
+    const signed = value => (value > 0 ? '+' : '') + number(value, 4);
+    if (scores.n) {
+      for (const [method,label] of [['last','Repeat last'],['ewma','Weighted mean'],['level','Level SGD'],['residual','Online SGD']])
+        row('pilot-scores', [label, number(scores.mae[method], 4),
+          method === 'last' ? '—' : signed(scores.paired_minus_last[method])], method === 'residual');
+    }
+    const later = scores.scored_received_later_day;
+    const delta = scores.paired_minus_last?.residual;
+    const sign = delta < 0 ? 'lower' : 'higher';
+    const answer = !scores.n ? 'No shared targets. There is no error estimate for this selection.'
+      : delta === 0 ? 'Online SGD and the last reading have the same mean absolute error.'
+      : `Online SGD had ${number(Math.abs(delta), 4)} ${run.unit} ${sign} mean absolute error than repeating the last reading.`;
+    text('pilot-answer', answer + (later ? ` ${later} answers arrived on a later UTC day. They count on the issue day.` : ''));
+    const days = Object.values(result.daily);
+    const total = key => days.reduce((sum,d) => sum + d[key], 0);
+    const lost = result.issues_all_periods;
+    text('pilot-coverage', `Whole pilot: ${total('polls')} of ${total('planned')} scheduled polls attempted, ${run.accepted} accepted readings. At this horizon ${lost.warmup} answers were for warm-up, ${lost.discarded ?? 0} issues were lost to gaps, ${lost.nonpositive_lead ?? 0} had no advance warning and ${lost.pending} remained open. ${lost.scored} were scored.`);
+  }
+  const dates = Object.keys(run.horizons[horizon.value].daily);
+  choices(group, [['descriptive','All scored'], ['transitions','Transitions'], ['steady','Smaller changes'],
+    ...dates.map(date => [date, `Issued ${date} UTC`])]);
+  group.onchange = horizon.onchange = draw;
+  draw();
 }
 
 function holdoutStudy(panel, holdout, report) {
@@ -1254,6 +1310,8 @@ function study(id, paths, mount, available) {
 function optionalStudies(reports) {
   const feed = () => el('feed').value;
   const all = () => true, transport = f => f !== 'weather';
+  study('replication-panel', ['replication.json', 'capture/replay.json'], (plan, pilot) =>
+    pilotStudy(plan, pilot, feed()), all);
   study('sensitivity-panel', ['sensitivity.json'], data =>
     sensitivityStudy(data, reports.find(r => r.feed === feed())), all);
   for (const key of ['split', 'change', 'warning']) {
