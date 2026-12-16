@@ -1,5 +1,8 @@
 //! Copy potentially strided Python inputs once before detaching from the interpreter.
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{
+    Element, IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
+    ndarray::ArrayView2,
+};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{
     cluster::DBSCAN,
@@ -68,7 +71,24 @@ mod transforms;
 mod tree;
 mod tree_embedding;
 
-type X<'a> = PyReadonlyArray2<'a, f64>;
+#[derive(FromPyObject)]
+#[pyo3(transparent)]
+struct MatrixInput<'py, T: Element>(PyReadonlyArray2<'py, T>);
+
+impl<T: Element> MatrixInput<'_, T> {
+    fn as_array(&self) -> ArrayView2<'_, T> {
+        let dim = self.0.dims();
+        if dim[0] == 0 || dim[1] == 0 {
+            // Empty NumPy slices can retain the parent's strides. They have no
+            // elements to address, and those strides may be invalid for an
+            // owned zero-length buffer. Keep the shape for estimator validation.
+            return ArrayView2::from_shape(dim, &[]).expect("empty matrix");
+        }
+        self.0.as_array()
+    }
+}
+
+type X<'a> = MatrixInput<'a, f64>;
 type Y<'a> = PyReadonlyArray1<'a, f64>;
 type Classes<'a> = PyReadonlyArray1<'a, usize>;
 
@@ -333,7 +353,7 @@ impl Density {
 #[pyfunction]
 fn hard_vote_indices<'py>(
     py: Python<'py>,
-    predictions: PyReadonlyArray2<'_, usize>,
+    predictions: MatrixInput<'_, usize>,
     classes: usize,
     weights: Vec<f64>,
 ) -> PyResult<Bound<'py, PyArray1<usize>>> {

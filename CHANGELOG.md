@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Fixed
+
+- Python estimators now [validate empty NumPy slices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_reference.py)
+  like other empty arrays. Passing `X[:0]` or a transposed zero-column view
+  could previously trigger a native assertion before validation.
+
 ## 0.5.0 — 2026-12-16
 
 If you save a pipeline, you can now recover the same vocabulary, tree
