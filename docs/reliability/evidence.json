@@ -2830,12 +2830,35 @@
       ],
       "imported": true,
       "source": [
-        "src/dummy.rs"
+        "src/dummy.rs",
+        "python/sklearn_rust/dummy.py"
       ],
       "tests": [
-        "tests/test_reference.py"
+        "tests/test_reference.py",
+        "tests/test_dummy.py",
+        "tests/test_label_identity.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/LabelIdentity.lean",
+          "name": "class_count",
+          "scope": "In each output's sorted vocabulary, counting the slot of a known key gives its original unweighted frequency. The conversion must preserve exact keys."
+        },
+        {
+          "path": "proofs/LabelIdentity.lean",
+          "name": "checked_lookup",
+          "scope": "Checking the insertion position for a requested constant returns its class index or rejects the missing key, independently for each target."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "column_hits",
+          "scope": "For aligned nonempty outputs, counting matches of the assembled prediction rows agrees with requiring every column to match, before any sample weighting."
+        },
+        {
+          "path": "proofs/OutputColumns.lean",
+          "name": "subset_coding",
+          "scope": "A separate exact coding for each output preserves the unweighted whole-row count when targets and predictions belong to those vocabularies."
+        },
         {
           "path": "proofs/Baselines.lean",
           "name": "majority_errors",
@@ -2857,10 +2880,12 @@
       ],
       "imported": true,
       "source": [
-        "src/dummy.rs"
+        "src/dummy.rs",
+        "python/sklearn_rust/dummy.py"
       ],
       "tests": [
-        "tests/test_reference.py"
+        "tests/test_reference.py",
+        "tests/test_dummy.py"
       ],
       "theorems": [
         {
@@ -9168,9 +9193,15 @@
         "tests/linear.rs",
         "tests/multitask.rs",
         "tests/test_linear_model.py",
-        "benchmarks/tests/coordinate_reference.rs"
+        "benchmarks/tests/coordinate_reference.rs",
+        "benchmarks/tests/solver_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/Coordinate.lean",
+          "name": "negative_curvature_step",
+          "scope": "If mixed signs leave negative curvature even after the L2 penalty and the correlation covers the L1 threshold, every nonnegative integer step to the right lowers the scaled loss. This is a counterexample outside the accepted domain."
+        },
         {
           "path": "proofs/Coordinate.lean",
           "name": "centered_coordinate",
@@ -9324,9 +9355,16 @@
         "src/linear_model/robust/huber.rs"
       ],
       "tests": [
-        "tests/huber.rs"
+        "tests/huber.rs",
+        "tests/test_robust.py",
+        "benchmarks/tests/solver_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/Coordinate.lean",
+          "name": "signed_huber_unbounded",
+          "scope": "In the three-row signed-weight counterexample at unit scale, epsilon two and no penalty, even integer slopes beat every proposed lower bound. Rust rejects these weights."
+        },
         {
           "path": "proofs/Coordinate.lean",
           "name": "huber_clipped",
@@ -9436,9 +9474,15 @@
         "tests/linear.rs",
         "tests/multitask.rs",
         "tests/test_linear_model.py",
-        "benchmarks/tests/coordinate_reference.rs"
+        "benchmarks/tests/coordinate_reference.rs",
+        "benchmarks/tests/solver_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/Coordinate.lean",
+          "name": "negative_curvature_step",
+          "scope": "With negative weighted curvature and correlation at least the L1 threshold, the scaled loss falls on every unit step from a nonnegative integer slope. Positive total mass alone cannot justify a mixed-sign fit."
+        },
         {
           "path": "proofs/Coordinate.lean",
           "name": "centered_coordinate",
@@ -14963,6 +15007,7 @@
         "benchmarks/tests/stream_reference/sparse.rs",
         "benchmarks/tests/stream_reference/traffic.rs",
         "tests/checkpoints.rs",
+        "tests/solver_stress.rs",
         "tests/stochastic.rs"
       ],
       "theorems": [
@@ -14975,6 +15020,11 @@
           "path": "proofs/Coordinate.lean",
           "name": "sgd_prediction_step",
           "scope": "For squared loss with no intercept, clipping or decay truncation, the one-row update scales displacement from the penalized fixed point."
+        },
+        {
+          "path": "proofs/Coordinate.lean",
+          "name": "sgd_opposite_steps",
+          "scope": "On the same squared-error example with no intercept, penalty or clipping, opposite effective steps move the score by the squared step times the initial residual in exact arithmetic."
         },
         {
           "path": "proofs/Continuation.lean",
@@ -19699,9 +19749,15 @@
         "src/preprocessing.rs"
       ],
       "tests": [
-        "tests/features.rs"
+        "tests/features.rs",
+        "tests/test_kernel_map_state.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "centered_cross_kernel",
+          "scope": "Per linear-kernel coordinate, double centering a new query using training totals gives the product of centered values after clearing the squared training count."
+        },
         {
           "path": "proofs/Kernels.lean",
           "name": "centered_linear",
@@ -20586,9 +20642,15 @@
         "src/preprocessing/quantiles.rs"
       ],
       "tests": [
-        "tests/quantile_map.rs"
+        "tests/quantile_map.rs",
+        "tests/test_marginals.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "tied_rank_center",
+          "scope": "For an interior block of tied landmarks, the midpoint uniquely minimizes the largest distance to its extreme ranks in half-rank units."
+        },
         {
           "path": "proofs/Sampling.lean",
           "name": "permutation_prefix",

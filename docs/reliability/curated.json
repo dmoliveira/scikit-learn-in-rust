@@ -1152,8 +1152,29 @@
     {
       "module": "dummy",
       "name": "DummyClassifier",
-      "tests": ["tests/test_reference.py"],
+      "source": ["src/dummy.rs", "python/sklearn_rust/dummy.py"],
+      "tests": ["tests/test_reference.py", "tests/test_dummy.py", "tests/test_label_identity.py"],
       "theorems": [
+        {
+          "name": "class_count",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "In each output's sorted vocabulary, counting the slot of a known key gives its original unweighted frequency. The conversion must preserve exact keys."
+        },
+        {
+          "name": "checked_lookup",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "Checking the insertion position for a requested constant returns its class index or rejects the missing key, independently for each target."
+        },
+        {
+          "name": "column_hits",
+          "path": "proofs/OutputColumns.lean",
+          "scope": "For aligned nonempty outputs, counting matches of the assembled prediction rows agrees with requiring every column to match, before any sample weighting."
+        },
+        {
+          "name": "subset_coding",
+          "path": "proofs/OutputColumns.lean",
+          "scope": "A separate exact coding for each output preserves the unweighted whole-row count when targets and predictions belong to those vocabularies."
+        },
         {
           "name": "majority_errors",
           "path": "proofs/Baselines.lean",
@@ -1164,7 +1185,8 @@
     {
       "module": "dummy",
       "name": "DummyRegressor",
-      "tests": ["tests/test_reference.py"],
+      "source": ["src/dummy.rs", "python/sklearn_rust/dummy.py"],
+      "tests": ["tests/test_reference.py", "tests/test_dummy.py"],
       "theorems": [
         {
           "name": "mean_excess",
@@ -4497,8 +4519,13 @@
     {
       "module": "linear_model",
       "name": "ElasticNet",
-      "tests": ["tests/linear.rs", "tests/multitask.rs", "tests/test_linear_model.py", "benchmarks/tests/coordinate_reference.rs"],
+      "tests": ["tests/linear.rs", "tests/multitask.rs", "tests/test_linear_model.py", "benchmarks/tests/coordinate_reference.rs", "benchmarks/tests/solver_reference.rs"],
       "theorems": [
+        {
+          "name": "negative_curvature_step",
+          "path": "proofs/Coordinate.lean",
+          "scope": "If mixed signs leave negative curvature even after the L2 penalty and the correlation covers the L1 threshold, every nonnegative integer step to the right lowers the scaled loss. This is a counterexample outside the accepted domain."
+        },
         {
           "name": "centered_coordinate",
           "path": "proofs/Coordinate.lean",
@@ -4604,8 +4631,13 @@
     {
       "module": "linear_model",
       "name": "HuberRegressor",
-      "tests": ["tests/huber.rs"],
+      "tests": ["tests/huber.rs", "tests/test_robust.py", "benchmarks/tests/solver_reference.rs"],
       "theorems": [
+        {
+          "name": "signed_huber_unbounded",
+          "path": "proofs/Coordinate.lean",
+          "scope": "In the three-row signed-weight counterexample at unit scale, epsilon two and no penalty, even integer slopes beat every proposed lower bound. Rust rejects these weights."
+        },
         {
           "name": "huber_clipped",
           "path": "proofs/Coordinate.lean",
@@ -4666,8 +4698,13 @@
     {
       "module": "linear_model",
       "name": "Lasso",
-      "tests": ["tests/linear.rs", "tests/multitask.rs", "tests/test_linear_model.py", "benchmarks/tests/coordinate_reference.rs"],
+      "tests": ["tests/linear.rs", "tests/multitask.rs", "tests/test_linear_model.py", "benchmarks/tests/coordinate_reference.rs", "benchmarks/tests/solver_reference.rs"],
       "theorems": [
+        {
+          "name": "negative_curvature_step",
+          "path": "proofs/Coordinate.lean",
+          "scope": "With negative weighted curvature and correlation at least the L1 threshold, the scaled loss falls on every unit step from a nonnegative integer slope. Positive total mass alone cannot justify a mixed-sign fit."
+        },
         {
           "name": "centered_coordinate",
           "path": "proofs/Coordinate.lean",
@@ -6219,6 +6256,7 @@
         "benchmarks/tests/stream_reference/sparse.rs",
         "benchmarks/tests/stream_reference/traffic.rs",
         "tests/checkpoints.rs",
+        "tests/solver_stress.rs",
         "tests/stochastic.rs"
       ],
       "theorems": [
@@ -6231,6 +6269,11 @@
           "name": "sgd_prediction_step",
           "path": "proofs/Coordinate.lean",
           "scope": "For squared loss with no intercept, clipping or decay truncation, the one-row update scales displacement from the penalized fixed point."
+        },
+        {
+          "name": "sgd_opposite_steps",
+          "path": "proofs/Coordinate.lean",
+          "scope": "On the same squared-error example with no intercept, penalty or clipping, opposite effective steps move the score by the squared step times the initial residual in exact arithmetic."
         },
         {
           "name": "active_clock",
@@ -8679,8 +8722,13 @@
     {
       "module": "preprocessing",
       "name": "KernelCenterer",
-      "tests": ["tests/features.rs"],
+      "tests": ["tests/features.rs", "tests/test_kernel_map_state.py"],
       "theorems": [
+        {
+          "name": "centered_cross_kernel",
+          "path": "proofs/Baselines.lean",
+          "scope": "Per linear-kernel coordinate, double centering a new query using training totals gives the product of centered values after clearing the squared training count."
+        },
         {
           "name": "centered_linear",
           "path": "proofs/Kernels.lean",
@@ -8838,8 +8886,13 @@
     {
       "module": "preprocessing",
       "name": "QuantileTransformer",
-      "tests": ["tests/quantile_map.rs"],
+      "tests": ["tests/quantile_map.rs", "tests/test_marginals.py"],
       "theorems": [
+        {
+          "name": "tied_rank_center",
+          "path": "proofs/Baselines.lean",
+          "scope": "For an interior block of tied landmarks, the midpoint uniquely minimizes the largest distance to its extreme ranks in half-rank units."
+        },
         {
           "name": "permutation_prefix",
           "path": "proofs/Sampling.lean",
