@@ -389,8 +389,11 @@ def test_neighbors_duplicate_rows_and_failed_refit():
         rust.KNeighborsRegressor(0).fit(x, [1, 2, 3, 4])
     with pytest.raises(ValueError):
         rust.KNeighborsClassifier(1, weights="bad").fit(x, y)
-    with pytest.raises(ValueError):
-        model.score(x, np.asarray(y).reshape(-1, 1))
+    column = np.asarray(y)[:, None]
+    assert model.score(x, column) == ref.score(x, column) == .75
+    for bad in (column.T, np.column_stack([y, y])):
+        with pytest.raises(ValueError):
+            model.score(x, bad)
 
 
 def test_reject_bad_batches_without_corrupting_model():
