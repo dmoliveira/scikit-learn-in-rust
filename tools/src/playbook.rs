@@ -439,10 +439,33 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             r#"
             const end=performance.now()+5000;
             while(!document.querySelector('.votes details[open]') && performance.now()<end) await frame();
-            return document.querySelector('.votes details[open]')?.textContent.includes('Rust 3/7, Python 3/7');
+            const votes=document.querySelector('.votes details[open]');
+            if(!votes?.textContent.includes('Rust 3/7, Python 3/7')) return false;
+            // A cached report is still bound to its digest. A different
+            // index entry must not borrow the first entry's verification.
+            try {
+                await verifiedReport({report:'docs/profiles/forest-votes.json',report_sha256:'0'.repeat(64)});
+                throw Error('reused a vote report despite a different digest');
+            } catch(error) {
+                if(!error.message.includes('SHA-256 differs')) throw error;
+            }
+            return true;
         "#,
         )? == true,
         "bootstrap intervention lost from permalink"
+    );
+    browser.open(&trace.replace("17c5f355b98d85678710a723c7c01be61be653fc", &"0".repeat(40)))?;
+    ensure!(
+        browser.eval(
+            r#"
+            const end=performance.now()+5000;
+            const missing=()=>document.querySelector('.votes')?.textContent.includes('experiment is unavailable');
+            while(!missing() && performance.now()<end) await frame();
+            return missing() && !document.querySelector('.vote-controls') &&
+                document.querySelectorAll('.record tr.outside').length===4;
+        "#,
+        )? == true,
+        "stale tree replay silently fell back or hid the original comparison"
     );
     let permalink = browser.eval(
         r#"
