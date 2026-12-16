@@ -50,21 +50,34 @@ impl Grove {
         py: Python<'_>,
         x: X<'_>,
         y: Classes<'_>,
-        settings: Settings,
+        settings: (Settings, Option<String>),
         random: bool,
         name: &str,
         w: Option<Y<'_>>,
     ) -> PyResult<Self> {
         let criterion = tree::criterion(name)?;
+        let (settings, balance) = settings;
+        let balance = match balance.as_deref() {
+            None => ForestClassWeight::None,
+            Some("balanced") => ForestClassWeight::Balanced,
+            Some("balanced_subsample") => ForestClassWeight::BalancedSubsample,
+            _ => {
+                return Err(invalid(
+                    "expected class_weight=None, a dictionary, 'balanced' or 'balanced_subsample'",
+                ));
+            }
+        };
         let options = options(settings);
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let w = tree::weights(w, y.len());
         py.detach(|| {
             if random {
-                ExtraTreesClassifier { options, criterion }.fit_with_sample_weight(&x, &y, &w)
+                ExtraTreesClassifier { options, criterion }
+                    .fit_with_class_weight(&x, &y, &w, balance)
             } else {
-                RandomForestClassifier { options, criterion }.fit_with_sample_weight(&x, &y, &w)
+                RandomForestClassifier { options, criterion }
+                    .fit_with_class_weight(&x, &y, &w, balance)
             }
         })
         .map(|m| Self(Model::Classes(m)))

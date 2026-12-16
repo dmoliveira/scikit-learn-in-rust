@@ -11,8 +11,10 @@ from ._column_inverse import _ColumnInverse
 class ColumnTransformer(_ColumnInverse, _Transformer):
     """Fit each column branch independently, even when templates are shared.
 
-    Inspect ``transformers_`` for the fitted branches. Supervised encoders may
-    return cross-fitted training values that differ from ``transform(X)``.
+    Inspect ``transformers_`` for the fitted branches, including any
+    ``remainder`` applied to unselected columns in their original order.
+    Supervised encoders may return cross-fitted training values that differ
+    from ``transform(X)``.
     With a sparse branch, training density strictly below ``sparse_threshold``
     selects CSR for training and later queries. Dense branches count as full.
     """
@@ -47,10 +49,24 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
             return np.flatnonzero(seq).tolist()
         return [_norm(c) for c in seq.tolist()]
 
-    @staticmethod
-    def _select(X, idx):
-        sub = np.asarray(X)[:, idx]
-        return sub[:, None] if sub.ndim == 1 else sub
+    def _branches(self, arr):
+        remainder = self.remainder
+        if isinstance(remainder, str):
+            valid = remainder in ("drop", "passthrough")
+        else:
+            valid = hasattr(remainder, "transform") and (
+                hasattr(remainder, "fit") or hasattr(remainder, "fit_transform")
+            )
+        if not valid:
+            raise ValueError("remainder must be 'drop', 'passthrough' or a transformer")
+        used = set()
+        for name, trans, cols in self.transformers:
+            idx = self._col_indices(arr, cols)
+            used.update(idx)
+            yield name, trans, idx
+        remaining = [j for j in range(arr.shape[1]) if j not in used]
+        if remaining:
+            yield "remainder", remainder, remaining
 
     def fit(self, X, y=None):
         self.fit_transform(X, y)
@@ -60,27 +76,18 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         if not isinstance(self.sparse_threshold, numbers.Real) or not 0 <= self.sparse_threshold <= 1:
             raise ValueError("sparse_threshold must be between 0 and 1")
         arr = np.asarray(X)
-        n_cols = arr.shape[1]
-        used = set()
+        if arr.ndim != 2:
+            raise ValueError("Expected a feature matrix")
         blocks = []
         fitted = []
-        for name, trans, cols in self.transformers:
-            idx = self._col_indices(arr, cols)
-            used.update(idx)
-            if trans == "drop":
-                fitted.append((name, trans, idx))
-                continue
-            sub = self._select(arr, idx)
-            if trans == "passthrough":
-                out = sub
-            else:
-                trans = _fresh_estimator(trans)
-                out = _feature_block(_fit_transform(trans, sub, y))
-            blocks.append(out)
+        for name, trans, idx in self._branches(arr):
+            if idx and trans != "drop":
+                sub = arr[:, idx]
+                if trans != "passthrough":
+                    trans = _fresh_estimator(trans)
+                    sub = _feature_block(_fit_transform(trans, sub, y))
+                blocks.append(sub)
             fitted.append((name, trans, idx))
-        rem = [j for j in range(n_cols) if j not in used]
-        if rem and self.remainder == "passthrough":
-            blocks.append(arr[:, rem])
         sparse = False
         if any(hasattr(b, "tocsr") for b in blocks):
             stored = sum(b.nnz if hasattr(b, "tocsr") else b.size for b in blocks)
@@ -90,24 +97,21 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         self.lineage_ = self._column_lineage(fitted, blocks, arr.shape[1])
         self.sparse_output_ = sparse
         self.transformers_ = fitted
-        self._remainder_cols = rem
-        self.n_features_in_ = n_cols
+        self.n_features_in_ = arr.shape[1]
         return result
 
     def transform(self, X):
+        if not hasattr(self, "transformers_"):
+            raise _not_fitted()
         arr = np.asarray(X)
+        if arr.ndim != 2 or arr.shape[1] != self.n_features_in_:
+            raise ValueError("Expected a matrix with matching feature count")
         blocks = []
         for _, trans, idx in self.transformers_:
-            if trans == "drop":
+            if not idx or trans == "drop":
                 continue
-            sub = self._select(arr, idx)
-            if trans == "passthrough":
-                out = sub
-            else:
-                out = _feature_block(trans.transform(sub))
-            blocks.append(out)
-        if self._remainder_cols and self.remainder == "passthrough":
-            blocks.append(arr[:, self._remainder_cols])
+            sub = arr[:, idx]
+            blocks.append(sub if trans == "passthrough" else _feature_block(trans.transform(sub)))
         return _stack_blocks(blocks, len(arr), sparse=self.sparse_output_)
 
 

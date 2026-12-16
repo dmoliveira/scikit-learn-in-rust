@@ -3,11 +3,13 @@ import warnings
 import numpy as np
 
 from . import _native
-from ._base import (_array, _Classifier, _Estimator, _fresh_estimator, _integer,
-                    _Regressor, _require_full, _seed, _Transformer)
+from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
+                    _integer, _not_fitted, _Regressor, _require_full, _seed,
+                    _Transformer, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+from ._members import _EnsembleMembers
 from ._voting import VotingClassifier, VotingRegressor
-from .tree import _TreeClassification, _TreeRegression, _TreeSettings
+from .tree import _class_weights, _TreeClassification, _TreeRegression, _TreeSettings
 
 
 class _Forest(_TreeSettings):
@@ -55,9 +57,21 @@ class _Forest(_TreeSettings):
 
 
 class RandomForestClassifier(_TreeClassification, _Forest):
-    """Average class probabilities across bootstrapped CART trees."""
+    """Average class probabilities across bootstrapped CART trees.
+
+    ``class_weight="balanced_subsample"`` balances each tree's own draw.
+    ``"balanced"`` uses the weighted class frequencies before sampling.
+    """
     _features = "sqrt"
     _params = _Forest._params + ("class_weight",)
+
+    def _training_settings(self, x, classes, codes, sample_weight):
+        # Resolve dictionaries against original labels here. The forest needs
+        # the original row weights to balance either before or after sampling.
+        balance = self.class_weight if isinstance(self.class_weight, str) else None
+        factors = self.class_weight if balance is None else None
+        w = _class_weights(classes, codes, factors, sample_weight)
+        return (self._settings(x, w), balance), w
 
 
 class RandomForestRegressor(_TreeRegression, _Forest):
@@ -171,6 +185,8 @@ class GradientBoostingClassifier(_Classifier, _Boosting):
 
 def _stack_partition(splits, n):
     """The final estimator needs exactly one held-out prediction per row."""
+    if isinstance(splits, _native.PlainFolds):
+        return splits  # Already a partition; each member can replay the compact plan.
     visits = np.zeros(n, dtype=np.intp)
     checked = []
     for train, test in splits:
@@ -187,90 +203,209 @@ def _stack_partition(splits, n):
     return checked
 
 
-def _stack_predictions(model, x, classes):
-    if classes is None or not hasattr(model, "predict_proba"):
-        pred = np.asarray(model.predict(x))
+def _stack_method(name, model, requested):
+    methods = ("predict_proba", "decision_function", "predict")
+    for method in methods:
+        if requested in ("auto", method) and callable(getattr(model, method, None)):
+            return method
+    raise ValueError(f"Estimator {name!r} does not support stack_method={requested!r}")
+
+
+def _stack_predictions(model, x, method, classes, *, fold=False):
+    """Use the same column layout for held-out predictions and inference."""
+    pred = np.asarray(getattr(model, method)(x))
+    if pred.ndim not in (1, 2) or len(pred) != x.shape[0]:
+        raise ValueError("Expected one prediction per row")
+    if method == "predict":
+        # Prefit classifiers can predict labels rather than encoded indices.
+        if classes is not None and pred.dtype.kind not in "biuf":
+            pred = _Classifier._known_labels(pred, classes)
         return pred[:, None] if pred.ndim == 1 else pred
-    pred = model.predict_proba(x)
-    if np.array_equal(model.classes_, classes):
-        return pred
-    if len(model.classes_) < len(classes):
-        warnings.warn("Training fold is missing classes; their probabilities are zero.",
+    if method == "predict_proba" and (pred.ndim != 2 or pred.shape[1] != len(model.classes_)):
+        raise ValueError("Expected one probability column per class")
+    if len(model.classes_) != len(classes):
+        if not fold:
+            raise ValueError("Fitted member and stack disagree on the number of classes")
+        if pred.ndim != 2 or pred.shape[1] != len(model.classes_):
+            raise ValueError("Cannot align decision scores from a fold with missing classes")
+        warnings.warn("Training fold is missing classes; padding its prediction columns.",
                       RuntimeWarning, stacklevel=3)
-    aligned = np.zeros((len(x), len(classes)), dtype=np.float64)
-    aligned[:, np.searchsorted(classes, model.classes_)] = pred
-    return aligned
+        fill = 0. if method == "predict_proba" else np.finfo(np.float64).min
+        aligned = np.full((len(pred), len(classes)), fill)
+        # Training class labels are indices into the full sorted vocabulary.
+        aligned[:, model.classes_] = pred
+        pred = aligned
+    if method == "predict_proba" and len(classes) == 2:
+        return pred[:, 1:]  # The two probabilities sum to one.
+    return pred[:, None] if pred.ndim == 1 else pred
 
 
-class _Stacking(_Transformer):
-    _params = ("estimators", "final_estimator", "cv")
+def _stack_columns(blocks, x, passthrough):
+    if passthrough:
+        if hasattr(x, "tocsr"):
+            from scipy.sparse import hstack  # type: ignore[import-untyped]
+            return hstack([*blocks, x], format=x.format)
+        blocks = [*blocks, x]
+    return np.hstack(blocks)
 
-    def __init__(self, estimators, final_estimator=None, *, cv=None):
+
+class _Stacking(_EnsembleMembers):
+    _params: tuple[str, ...] = ("estimators", "final_estimator", "cv", "n_jobs", "passthrough", "verbose")
+    stack_method = "predict"
+
+    def __init__(self, estimators, final_estimator=None, *, cv=None, n_jobs=None,
+                 passthrough=False, verbose=0):
         self.estimators = estimators
         self.final_estimator = final_estimator
         self.cv = cv
+        self.n_jobs = n_jobs
+        self.passthrough = passthrough
+        self.verbose = verbose
 
-    def _fit_stack(self, X, y, is_classifier, groups):
-        from .model_selection import _cv_splits
-        x = _array(X)
-        if not self.estimators:
-            raise ValueError("estimators must not be empty")
-        n = len(x)
-        splits = _cv_splits(self.cv, x, y, classifier=is_classifier, groups=groups)
-        splits = _stack_partition(splits, n)
-        classes = self.classes_ if is_classifier else None
-        oof_blocks = []
-        self.estimators_ = []
-        self.named_estimators_ = {}
-        for name, est in self.estimators:
-            cols = None
-            for train, test in splits:
-                m = _fresh_estimator(est).fit(x[train], y[train])
-                pred = _stack_predictions(m, x[test], classes)
-                if cols is None:
-                    cols = np.empty((n, pred.shape[1]), dtype=np.float64)
-                cols[test] = pred
-            oof_blocks.append(cols)
-            fitted = _fresh_estimator(est).fit(x, y)
-            self.estimators_.append(fitted)
-            self.named_estimators_[name] = fitted
-        meta_x = np.hstack(oof_blocks)
+    def _fit_stack(self, X, y, groups, sample_weight):
+        from .model_selection import _cv_splits, _fold_indices
+        active = self._validate_members()
+        if not isinstance(self.passthrough, (bool, np.bool_)):
+            raise ValueError("passthrough must be boolean")
+        if not isinstance(self.verbose, (int, np.integer)) or self.verbose < 0:
+            raise ValueError("verbose must be a nonnegative integer")
+        x = X if hasattr(X, "tocsr") else _array(X)
+        n = x.shape[0] if x.ndim == 2 else 0
+        if not n or not y.ndim or len(y) != n:
+            raise ValueError("Expected a feature matrix with one target per row")
+        weight = _weight_vector(sample_weight, n)
+        if weight is not None and weight.shape != (n,):
+            raise ValueError("Expected one sample weight per row")
+        params = {} if weight is None else {"sample_weight": weight}
+        classifier = isinstance(self, _Classifier)
         if self.final_estimator is None:
-            from .linear_model import LogisticRegression, Ridge
-            final = LogisticRegression() if is_classifier else Ridge()
+            from .linear_model import LogisticRegression, RidgeCV
+            final = LogisticRegression() if classifier else RidgeCV()
         else:
             final = _fresh_estimator(self.final_estimator)
-        self.final_estimator_ = final.fit(meta_x, y)
+            if _estimator_type_of(final) not in (None, self._estimator_type):
+                raise ValueError(f"Expected a {self._estimator_type} as final_estimator")
+
+        prefit = isinstance(self.cv, str) and self.cv == "prefit"
+        if prefit:
+            if groups is not None:
+                raise ValueError("groups requires a cv splitter")
+        else:
+            splits = _cv_splits(self.cv, x, y, classifier=classifier, groups=groups)
+            splits = _stack_partition(splits, n)
+            rows = x.tocsr() if hasattr(x, "tocsr") else x
+
+        classes = None
+        if classifier:
+            classes, codes = self._labels(y)
+            y = codes.view(np.intp)
+
+        def fit_member(name, est):
+            if prefit:
+                if not _wrapped_is_fitted(est):
+                    raise _not_fitted()
+                method = _stack_method(name, est, self.stack_method)
+                return est, method, _stack_predictions(est, x, method, classes)
+            fitted = _fresh_estimator(est).fit(x, y, **params)
+            method = _stack_method(name, fitted, self.stack_method)
+            cols = None
+            for train, test in splits:
+                # One member may use a Gram matrix while another treats the
+                # same columns as ordinary features. Targets always follow rows.
+                fit_idx, predict_idx = _fold_indices(est, rows, train, test)
+                fold_params = {} if weight is None else {"sample_weight": weight[train]}
+                m = _fresh_estimator(est).fit(rows[fit_idx], y[train], **fold_params)
+                pred = _stack_predictions(m, rows[predict_idx], method, classes, fold=True)
+                if cols is None:
+                    cols = np.empty((n, pred.shape[1]), dtype=np.float64)
+                elif cols.shape[1] != pred.shape[1]:
+                    raise ValueError(f"Inconsistent prediction width for {name!r} across folds")
+                cols[test] = pred
+            return fitted, method, cols
+
+        results = self._map_members(active, fit_member, "Stacking")
+        fitted, methods, blocks = zip(*results)
+        final.fit(_stack_columns(blocks, x, self.passthrough), y, **params)
+        # Publish the complete schema only after every fit has succeeded.
+        self._store_members(active, fitted)
+        self.stack_method_, self.final_estimator_ = list(methods), final
+        self._n_feature_outs = [block.shape[1] for block in blocks]
+        self._passthrough = self.passthrough
+        if classes is not None:
+            self.classes_ = classes
         self.n_features_in_ = x.shape[1]
         return self
 
+    def fit_transform(self, X, y, *, groups=None, sample_weight=None):
+        return self.fit(X, y, groups=groups, sample_weight=sample_weight).transform(X)
+
     def transform(self, X):
-        x = _array(X)
-        classes = self.classes_ if isinstance(self, StackingClassifier) else None
-        return np.hstack([_stack_predictions(m, x, classes) for m in self.estimators_])
+        members = self._members()
+        x = X if hasattr(X, "tocsr") else _array(X)
+        if x.ndim != 2 or x.shape[1] != self.n_features_in_:
+            raise ValueError("Input width does not match the fitted stack")
+        classes = getattr(self, "classes_", None)
+        blocks = [_stack_predictions(m, x, method, classes) for m, method in zip(members, self.stack_method_)]
+        if [b.shape[1] for b in blocks] != self._n_feature_outs:
+            raise ValueError("Prediction widths do not match the fitted stack")
+        return _stack_columns(blocks, x, self._passthrough)
+
+    def get_feature_names_out(self, input_features=None):
+        self._members()
+        if self._passthrough or input_features is not None:
+            inputs = self._member_inputs(input_features)
+        names = []
+        active = (name for name, est in self.named_estimators_.items() if est != "drop")
+        for name, width in zip(active, self._n_feature_outs):
+            prefix = f"{type(self).__name__.lower()}_{name}"
+            if width == 1:
+                names.append(prefix)
+            else:
+                names.extend(f"{prefix}{j}" for j in range(width))
+        if self._passthrough:
+            names.extend(inputs)
+        return np.asarray(names, dtype=object)
 
 
 class StackingRegressor(_Stacking, _Regressor):
-    """Stack of estimators with a final regressor."""
-    def fit(self, X, y, *, groups=None):
-        return self._fit_stack(X, np.asarray(y, dtype=np.float64), False, groups)
+    """Train a regressor on held-out member predictions and optional input columns."""
+    def fit(self, X, y, *, groups=None, sample_weight=None):
+        return self._fit_stack(X, _array(y), groups, sample_weight)
 
     def predict(self, X):
-        return self.final_estimator_.predict(self.transform(X))
+        features = self.transform(X)
+        return self.final_estimator_.predict(features)
 
 
 class StackingClassifier(_Stacking, _Classifier):
-    """Stack of estimators with a final classifier."""
-    def fit(self, X, y, *, groups=None):
-        y_arr = np.asarray(y)
-        self.classes_, _ = self._labels(y_arr)
-        return self._fit_stack(X, y_arr, True, groups)
+    """Stack probabilities, decision scores or predictions in declaration order."""
+    _params = _Stacking._params + ("stack_method",)
+
+    def __init__(self, estimators, final_estimator=None, *, cv=None, stack_method="auto",
+                 n_jobs=None, passthrough=False, verbose=0):
+        super().__init__(estimators, final_estimator, cv=cv, n_jobs=n_jobs,
+                         passthrough=passthrough, verbose=verbose)
+        self.stack_method = stack_method
+
+    def fit(self, X, y, *, groups=None, sample_weight=None):
+        return self._fit_stack(X, np.asarray(y), groups, sample_weight)
 
     def predict(self, X):
-        return self.final_estimator_.predict(self.transform(X))
+        features = self.transform(X)
+        return self.classes_[self.final_estimator_.predict(features)]
 
-    def predict_proba(self, X):
-        return self.final_estimator_.predict_proba(self.transform(X))
+    def _response(self, method):
+        final = getattr(self, "final_estimator_", self.final_estimator)
+        if final is not None and not hasattr(final, method):
+            raise AttributeError(f"The final estimator has no {method}")
+
+        def response(X):
+            features = self.transform(X)
+            return getattr(self.final_estimator_, method)(features)
+        return response
+
+    predict_proba = property(lambda self: self._response("predict_proba"))
+    decision_function = property(lambda self: self._response("decision_function"))
 
 
 class IsolationForest(_Estimator):

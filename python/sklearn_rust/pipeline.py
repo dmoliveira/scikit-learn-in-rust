@@ -5,7 +5,7 @@ from typing import Any, TypeVar
 import numpy as np
 from numpy.typing import NDArray
 
-from ._base import (_Estimator, _estimator_type_of, _feature_block, _fit_transform,
+from ._base import (_Estimator, _estimator_type_of, _feature_block, _fit_transform, _pairwise_input_of,
                     _stack_blocks, _tags_of, _Transformer, _wrapped_is_fitted)
 
 
@@ -22,6 +22,10 @@ class Pipeline(_Estimator):
     @property
     def _estimator_type(self):
         return _estimator_type_of(self.steps[-1][1]) if self.steps else None
+
+    @property
+    def _pairwise_input(self):
+        return _pairwise_input_of(self.steps[0][1]) if self.steps else False
 
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
@@ -49,8 +53,9 @@ class Pipeline(_Estimator):
             raise AttributeError("Empty pipeline has no classes_")
         return self.steps[-1][1].classes_
 
+    # Unlike estimators that use _store, a pipeline delegates its width and cannot set it.
     @property
-    def n_features_in_(self) -> int:
+    def n_features_in_(self) -> int:  # type: ignore[override]
         """Input width before the first transformation."""
         if not self.steps:
             raise AttributeError("Empty pipeline has no n_features_in_")

@@ -28,6 +28,43 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Save or copy fitted decision trees, extra trees and their forests for
   classification and regression. `apply` keeps the same leaf IDs, and
   [out-of-bag counts distinguish a zero from a missing vote](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#when-does-zero-mean-no-votes).
+- Python stacking accepts `passthrough`, `cv="prefit"`, sparse inputs,
+  dropped members and [bounded parallel fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits).
+  Inspect the fitted columns with `get_feature_names_out()` or select a
+  classifier response with `stack_method`
+  ([#334](https://github.com/dmoliveira/scikit-learn-in-rust/issues/334)).
+- Python `TunedThresholdClassifierCV` can [tune decision margins and report scores for each cutoff](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-reversing-a-threshold-list-change-the-winner).
+  Use `cv="prefit", refit=False` to tune an existing classifier on a separate holdout.
+
+### Changed
+
+- `StackingRegressor` defaults to `RidgeCV` for its final fit.
+
+### Fixed
+
+- Python `ColumnTransformer` now fits an estimator passed as `remainder`
+  instead of silently dropping unselected columns. Empty selections are skipped
+  ([#321](https://github.com/dmoliveira/scikit-learn-in-rust/issues/321)).
+- With unequal sample weights, `RandomForestClassifier` and `ExtraTreesClassifier`
+  now balance by class weight totals. `class_weight="balanced_subsample"`
+  balances each tree’s own draw. [Reference comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_forest.py)
+  check the unbagged result; individual bootstrap draws can differ
+  ([#322](https://github.com/dmoliveira/scikit-learn-in-rust/issues/322)).
+- `StackingClassifier` now uses [one probability column per binary member](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-redundant-probability-change-a-prediction)
+  in training and prediction. It prefers decision scores over hard
+  predictions when probabilities are unavailable
+  ([#323](https://github.com/dmoliveira/scikit-learn-in-rust/issues/323)).
+- Python stacking now [selects training columns for each member](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_stacking.py)
+  that uses a precomputed kernel or distance matrix. Other members and
+  passthrough features keep all columns.
+- Python searches and threshold tuning now [slice precomputed kernels by training columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search).
+  `KernelRidge(kernel="precomputed")` also works in scikit-learn
+  cross-validation, including after `set_params`.
+- Python threshold classifiers can now [use the refitted winner of a grid or randomized search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-row-won-the-search).
+- Python `TunedThresholdClassifierCV` can tune a classifier on [sparse data](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162).
+- Python `GridSearchCV` and `RandomizedSearchCV` now [keep sparse features
+  sparse](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162) through
+  validation and refit. For unsupervised models, you can omit `y` in `fit` and `score`.
 
 ## 0.4.0 — 2026-12-16
 

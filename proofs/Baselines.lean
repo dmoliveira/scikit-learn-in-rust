@@ -49,6 +49,14 @@ theorem target_line_units (rows : List (Int × Int)) (m s w b alpha : Int) :
     simp only [lineCost, List.map_cons, List.sum_cons] at *
     grind
 
+-- The two binary probability columns are (unit-p, p) in integer units.
+-- With a free intercept the slope is b-a. Twice the sum of squared
+-- coefficients exceeds the squared slope by exactly (a+b)^2.
+theorem binary_stack_penalty (a b c p unit : Int) :
+    c*unit + a*(unit-p) + b*p = (c+a)*unit + (b-a)*p ∧
+    2*(a*a + b*b) = (b-a)*(b-a) + (a+b)*(a+b) := by
+  constructor <;> grind
+
 -- Completing the square for a constant predictor: n times its squared error
 -- exceeds the optimum by (n*c - total)^2. No division or integral mean needed.
 theorem mean_excess (n total squares c : Int) :

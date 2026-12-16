@@ -136,14 +136,13 @@ PORT_GAPS = {
         CalibratedClassifierCV ClassifierChain ColumnTransformer DBSCAN DecisionTreeClassifier
         DecisionTreeRegressor DummyClassifier DummyRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
-        GridSearchCV IsolationForest KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer LinearSVC
+        IsolationForest KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer LinearSVC
         LinearSVR LocalOutlierFactor MaxAbsScaler MissingIndicator
         MultiOutputClassifier MultiOutputRegressor NearestCentroid NearestNeighbors Normalizer NuSVC NuSVR
         OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier
         RadiusNeighborsRegressor RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor
-        RandomizedSearchCV RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel
-        SequentialFeatureSelector SimpleImputer StackingClassifier StackingRegressor SVC SVR
-        TunedThresholdClassifierCV
+        RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel
+        SequentialFeatureSelector SimpleImputer SVC SVR
     """.split()),
     "allow_nan": frozenset(
         "IsolationForest MaxAbsScaler MinMaxScaler RobustScaler StandardScaler".split()),
@@ -159,6 +158,7 @@ def _capabilities(estimator):
         "classifier": tags.classifier_tags is not None,
         "regressor": tags.regressor_tags is not None,
         "sparse": tags.input_tags.sparse,
+        "pairwise": tags.input_tags.pairwise,
         "allow_nan": tags.input_tags.allow_nan,
     }
 
@@ -176,14 +176,23 @@ def test_tags_match_reference(name):
 
 
 @pytest.mark.parametrize("wrap", [
+    lambda inner: rust.GridSearchCV(inner, {}),
+    lambda inner: rust.RandomizedSearchCV(inner, {}),
+    lambda inner: rust.TunedThresholdClassifierCV(inner),
     lambda inner: rust.Pipeline([("model", inner)]),
     lambda inner: rust.FrozenEstimator(inner),
     lambda inner: rust.SelfTrainingClassifier(inner),
     lambda inner: rust.FixedThresholdClassifier(inner),
-], ids=["Pipeline", "FrozenEstimator", "SelfTrainingClassifier", "FixedThresholdClassifier"])
+], ids=["GridSearchCV", "RandomizedSearchCV", "TunedThresholdClassifierCV",
+        "Pipeline", "FrozenEstimator", "SelfTrainingClassifier", "FixedThresholdClassifier"])
 def test_meta_estimators_report_inner_sparse_support(wrap):
     assert get_tags(wrap(rust.LogisticRegression())).input_tags.sparse
     assert not get_tags(wrap(rust.DecisionTreeClassifier())).input_tags.sparse
+
+
+@pytest.mark.parametrize("wrap", [rust.FixedThresholdClassifier, rust.TunedThresholdClassifierCV])
+def test_threshold_wrappers_only_advertise_binary_classification(wrap):
+    assert not get_tags(wrap(rust.LogisticRegression())).classifier_tags.multi_class
 
 
 def test_multioutput_classifier_pipeline_keeps_input_width_and_label_sets():
@@ -294,15 +303,13 @@ def _stack_members():
     return [("small", rust.Ridge(alpha=0.1)), ("large", rust.Ridge(alpha=10.0))]
 
 
-def test_stacking_params_match_reference():
+@pytest.mark.parametrize("name", ["StackingClassifier", "StackingRegressor"])
+def test_stacking_params_match_reference(name):
     members, final = _stack_members(), rust.Ridge()
-    ours = rust.StackingRegressor(members, final, cv=3)
-    ref = ensemble.StackingRegressor(members, final, cv=3)
+    ours = getattr(rust, name)(members, final, cv=3)
+    ref = getattr(ensemble, name)(members, final, cv=3)
     for deep in (False, True):
-        expected = ref.get_params(deep=deep)
-        for key in ("n_jobs", "passthrough", "verbose"):
-            del expected[key]
-        assert ours.get_params(deep=deep) == expected
+        assert ours.get_params(deep=deep) == ref.get_params(deep=deep)
 
 
 def test_stacking_grid_search_matches_reference():

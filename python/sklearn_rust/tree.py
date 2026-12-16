@@ -3,7 +3,8 @@ import math
 import numpy as np
 
 from . import _native
-from ._base import _array, _class_factors, _Classifier, _Estimator, _integer, _Regressor, _seed
+from ._base import (_array, _class_factors, _Classifier, _Estimator, _integer, _Regressor,
+                    _seed, _weight_vector)
 
 
 def _feature_count(value, p):
@@ -25,7 +26,7 @@ def _minimum(value, name, minimum, n):
 
 
 def _class_weights(classes, codes, class_weight, sample_weight):
-    weights = None if sample_weight is None else _array(sample_weight)
+    weights = _weight_vector(sample_weight, len(codes))
     if weights is not None and weights.shape != codes.shape:
         raise ValueError("Expected one weight per training row")
     if class_weight is None:
@@ -40,10 +41,12 @@ def _class_weights(classes, codes, class_weight, sample_weight):
 
 
 class _TreeSettings(_Estimator):
-    _params = ("criterion", "splitter", "max_depth", "min_samples_split", "min_samples_leaf",
-               "max_features", "random_state", "min_impurity_decrease")
+    _params: tuple[str, ...] = (
+        "criterion", "splitter", "max_depth", "min_samples_split", "min_samples_leaf",
+        "max_features", "random_state", "min_impurity_decrease",
+    )
     _splitter = "best"
-    _features = None
+    _features: str | float | None = None
 
     def __init__(self, *, criterion=None, splitter=None, max_depth=None, min_samples_split=2,
                  min_samples_leaf=1, max_features=..., random_state=None, min_impurity_decrease=0.0):
@@ -96,11 +99,14 @@ class _TreeClassification(_Classifier):
         super().__init__(*args, **kwargs)
         self.class_weight = class_weight
 
+    def _training_settings(self, x, classes, codes, sample_weight):
+        w = _class_weights(classes, codes, self.class_weight, sample_weight)
+        return self._settings(x, w), w
+
     def fit(self, X, y, sample_weight=None):
         x = _array(X)
         classes, codes = self._labels(y)
-        w = _class_weights(classes, codes, self.class_weight, sample_weight)
-        settings = self._settings(x, w)
+        settings, w = self._training_settings(x, classes, codes, sample_weight)
         model = self._factory.classifier(x, codes, settings, self.splitter == "random",
                                          self.criterion, w)
         self._finish(model, x, settings)

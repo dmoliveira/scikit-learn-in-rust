@@ -123,6 +123,21 @@ zero, the consensus contains many rows but no information for the refit.
 The [independent cases](../benchmarks/tests/sample_weight_reference.rs)
 distinguish this error from a failed draw.
 
+## When does a forest balance classes?
+
+For `RandomForestClassifier` and `ExtraTreesClassifier`, try one constant
+feature, labels `[0, 0, 1, 1]` and weights `[1, 1, 9, 9]`. Without
+bootstrapping, the leaf assigns class 1 a probability of **18/20**.
+`class_weight="balanced"` gives each class total weight 10, so the
+probability becomes **1/2** and the tie goes to class 0.
+
+With bootstrapping, `"balanced"` adjusts the draw probabilities first.
+`"balanced_subsample"` instead draws from the original weights and
+balances just the classes present in each draw. This preserves which
+rows were out of bag. Without bootstrapping the two modes agree.
+See the [prediction comparison](../tests/test_forest.py) and
+[draw replay check](../tests/forest.rs).
+
 ## Can a row with zero weight unlock a split?
 
 Try the [fourth row notebook](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/fourth-row.html)

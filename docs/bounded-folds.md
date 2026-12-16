@@ -19,11 +19,12 @@ separate memory. Concurrent fits each have their own cap.
 
 `n_jobs` counts different things depending on where you set it. For
 [coordinate and logistic CV](../python/sklearn_rust/linear_model.py),
-count fold workspaces per fit (`F` folds). For [voting](../python/sklearn_rust/_voting.py),
+count fold workspaces per fit (`F` folds). For [voting](../python/sklearn_rust/_voting.py)
+and [stacking](../python/sklearn_rust/ensemble.py),
 count concurrent member fits (`M` estimators after removing `"drop"`).
 Let `C` be `os.cpu_count()` or 1 if unavailable.
 
-| `n_jobs` | LassoCV, ElasticNetCV, their MultiTask variants and LogisticRegressionCV | VotingClassifier and VotingRegressor |
+| `n_jobs` | LassoCV, ElasticNetCV, their MultiTask variants and LogisticRegressionCV | Voting and stacking classifiers and regressors |
 |---|---|---|
 | `None` | Up to `min(2, F)` folds | One member at a time |
 | `1` | One fold at a time | One member at a time |
@@ -62,7 +63,20 @@ would allow all three members, each still limited to two folds. Voting
 keeps fitted members in declaration order; its `n_jobs` applies to fit,
 not prediction.
 
-These limits don't cap total threads or RAM. Voting uses Python worker
+For Python stacking, each worker trains one member and handles its folds
+one at a time. The final estimator learns from held-out predictions. With
+`cv="prefit"` the supplied members instead predict directly on the provided
+rows; use a separate training set for the members. `get_feature_names_out()`
+lists prediction columns in member order, then input names if
+`passthrough=True`. For binary probabilities, only the second column is
+needed. See [examples checked against scikit-learn](../tests/test_stacking.py).
+
+For a member that uses a [precomputed kernel](model_selection.md#which-row-won-the-search)
+or distance matrix, both parts of a fold use only the training columns,
+in training target order. Other members and `passthrough=True` keep all
+input columns. At prediction time, supply one column per original training row.
+
+These limits don't cap total threads or RAM. Both ensembles use Python worker
 threads; a native fit can itself use Rayon. Set `RAYON_NUM_THREADS` before
 starting the process to size its default Rayon pool. BLAS libraries can
 also have their own pools. Each member needs space for inputs and fitted

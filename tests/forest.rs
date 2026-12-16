@@ -1,6 +1,72 @@
 use sklearn_rust::{ensemble::*, *};
 
 #[test]
+fn global_balance_changes_the_draw_distribution_before_sampling() -> Result<()> {
+    let x = array![[0.], [1.], [2.], [3.]];
+    let y = array![2, 2, 2, 7];
+    let forest = ExtraTreesClassifier::new()
+        .with_bootstrap(true)
+        .with_n_estimators(64)
+        .with_random_state(37)
+        .with_oob_score(true);
+    // Masses 4 and 12 become 8 apiece, keeping 1:1:2 within the first class.
+    let model = forest.fit_with_class_weight(
+        &x,
+        &y,
+        &array![1., 1., 2., 12.],
+        ForestClassWeight::Balanced,
+    )?;
+    let explicit = forest.fit_with_sample_weight(&x, &y, &array![2., 2., 4., 8.])?;
+    assert_eq!(model.apply(&x)?, explicit.apply(&x)?);
+    assert_eq!(model.predict_proba(&x)?, explicit.predict_proba(&x)?);
+    assert_eq!(
+        model.out_of_bag.as_ref().unwrap().counts,
+        explicit.out_of_bag.as_ref().unwrap().counts
+    );
+    // The needed class multiplier can overflow even though every final
+    // row weight is representable.
+    let tiny = forest
+        .with_bootstrap(false)
+        .with_oob_score(false)
+        .fit_with_class_weight(
+            &Matrix::ones((4, 1)),
+            &y,
+            &array![1., 2., 1., 5e-324],
+            ForestClassWeight::Balanced,
+        )?;
+    assert_eq!(tiny.predict_proba(&array![[1.]])?, array![[0.5, 0.5]]);
+    Ok(())
+}
+
+#[test]
+fn bootstrap_balance_uses_draw_counts_and_preserves_out_of_bag_membership() -> Result<()> {
+    // Two identical feature rows with distinct labels. Each tree containing
+    // both labels must vote 50/50, even when one was sampled more often.
+    let x = array![[1.], [1.]];
+    let y = array![4, 99];
+    let weights = array![2., 1.];
+    let forest = RandomForestClassifier::new()
+        .with_n_estimators(128)
+        .with_random_state(12)
+        .with_max_samples(Some(5))
+        .with_oob_score(true);
+    let original = forest.fit_with_sample_weight(&x, &y, &weights)?;
+    let balanced =
+        forest.fit_with_class_weight(&x, &y, &weights, ForestClassWeight::BalancedSubsample)?;
+    let counts = &balanced.out_of_bag.as_ref().unwrap().counts;
+    assert_eq!(counts, &original.out_of_bag.as_ref().unwrap().counts);
+    let both = 128 - counts[0] - counts[1];
+    assert!(both > 0 && both < 128);
+    let p = (counts[1] as f64 + both as f64 / 2.) / 128.;
+    assert_eq!(
+        balanced.predict_proba(&x)?,
+        array![[p, 1. - p], [p, 1. - p]]
+    );
+    assert_ne!(balanced.predict_proba(&x)?, original.predict_proba(&x)?);
+    Ok(())
+}
+
+#[test]
 fn out_of_bag_replays_draws_without_leaking_the_query() -> Result<()> {
     // With one row per draw, a tree predicts that row's target everywhere.
     // OOB rows must average exactly the trees whose target is not their own.

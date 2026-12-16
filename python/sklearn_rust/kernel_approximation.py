@@ -146,6 +146,7 @@ class AdditiveChi2Sampler(_Map):
 
 class KernelCenterer(_Map):
     """Center training and test Gram matrices using the training mean."""
+    _pairwise_input = True
 
     def _fit_map(self, x):
         return _native.FeatureMap.center(x)
