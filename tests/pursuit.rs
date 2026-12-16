@@ -4,6 +4,7 @@ use sklearn_rust::{
     linear_model::{
         LinearRegression, OrthogonalMatchingPursuit as Omp, OrthogonalMatchingPursuitCV as Cv,
     },
+    model_selection::Split,
 };
 
 fn samples() -> (Matrix, Vector) {
@@ -86,6 +87,41 @@ fn validation_projections_equal_independent_training_only_fits() -> Result<()> {
             mse[fit.n_nonzero_coefs - 1],
             mse.iter().copied().fold(f64::INFINITY, f64::min)
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn only_steps_reached_by_every_fold_can_win() -> Result<()> {
+    // Orthogonal training columns enter with slopes 4, 2, 1. On the
+    // held-out row the successive predictions are therefore 4, 6 and 7.
+    let x = array![
+        [1., 0., 0.],
+        [0., 1., 0.],
+        [0., 0., 1.],
+        [0., 0., 0.],
+        [1., 1., 1.]
+    ];
+    let csr = Features::from(&x).to_csr()?;
+    for plan in 0..64 {
+        let lengths = [plan % 4, plan / 4 % 4, plan / 16];
+        let folds = lengths.map(|n| Split {
+            train: (0..n).chain([3]).collect(),
+            test: vec![4],
+        });
+        let common = *lengths.iter().min().unwrap();
+        // At 5 and 6.5 the two closest predictions are equally good.
+        for (target, optimum) in [(4., 1), (5., 1), (6., 2), (6.5, 2), (7., 3)] {
+            let y = array![4., 2., 1., 0., target];
+            for design in [Features::from(&x), Features::from(&csr)] {
+                let fit = Cv::default().select_with_splits(design, &y, &folds, Some(3), false)?;
+                assert_eq!(fit.n_nonzero_coefs, common.min(optimum));
+                assert_eq!(fit.mse_path.dim(), (common, 3));
+                for ((i, _), &v) in fit.mse_path.indexed_iter() {
+                    assert_eq!(v, (target - [4., 6., 7.][i]).powi(2));
+                }
+            }
+        }
     }
     Ok(())
 }

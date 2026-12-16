@@ -170,5 +170,17 @@ fn ties_rank_deficiency_and_empty_support() -> Result<()> {
     let blank = LassoLars::new().with_alpha(3.).fit(&x, &y)?;
     assert!(blank.active().is_empty());
     assert_eq!(blank.alphas, array![3.]);
+    // Both penalties leave the support empty. Information criteria keep
+    // supplied order, unlike the ascending candidate grid of LassoLarsCV.
+    for alphas in [vec![3., 5.], vec![5., 3.]] {
+        let cfg = LassoLarsIC {
+            alphas,
+            noise_variance: 1.,
+            ..Default::default()
+        };
+        let fit = cfg.select(&x, &y, LarsOptions::default())?;
+        assert_eq!(fit.criterion[0], fit.criterion[1]);
+        assert_eq!(fit.alpha, cfg.alphas[0]);
+    }
     Ok(())
 }
