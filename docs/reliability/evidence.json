@@ -6186,6 +6186,21 @@
       ],
       "theorems": [
         {
+          "path": "proofs/PathWinners.lean",
+          "name": "grid_order",
+          "scope": "The rectangular path visits ratio positions first, then the penalty positions within each ratio, irrespective of numerical values."
+        },
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "coordinate_winner",
+          "scope": "On a nonempty rectangular grid with fixed finite loss ranks, strict improvement chooses the first minimizing ratio, then its first minimizing penalty."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "For each path cell, accumulating fold errors with common changes of units returns the equal-fold mean under exact scaling and correction arithmetic."
+        },
+        {
           "path": "proofs/Bounded.lean",
           "name": "batch_range",
           "scope": "With representable fold counts, the saturated batch end and the positive step give consecutive fold intervals, with only the final interval possibly shorter."
@@ -6308,9 +6323,20 @@
       ],
       "tests": [
         "tests/lars.rs",
-        "tests/test_native_cv.py"
+        "tests/test_native_cv.py",
+        "tests/validation_plans.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "first_minimum",
+          "scope": "Among the retained ascending knots, the first smallest finite mean error selects the least minimizing penalty. The knot generator and interpolation are separate."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "Given the interpolated loss on each fold, exact corrections and rescaling preserve the arithmetic mean at each retained knot."
+        },
         {
           "path": "proofs/SplitSnapshots.lean",
           "name": "native_fold",
@@ -6399,6 +6425,21 @@
         "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "coordinate_winner",
+          "scope": "With a single mixing ratio and finite mean-loss ranks, the first minimizing penalty position in the nonempty path wins."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_comparison",
+          "scope": "For equal positive fold counts, exact mean squared errors have the same order and ties as their totals, regardless of the sizes of the holdouts."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "The compensated path reduction, with exact residuals and changes of units, gives the arithmetic mean even if intermediate totals require repeated halving."
+        },
         {
           "path": "proofs/Bounded.lean",
           "name": "batch_at",
@@ -6489,9 +6530,20 @@
       ],
       "tests": [
         "tests/lars.rs",
-        "tests/test_native_cv.py"
+        "tests/test_native_cv.py",
+        "tests/validation_plans.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "first_minimum",
+          "scope": "For a nonempty sorted penalty grid and fixed finite criterion ranks, the earliest minimum wins, whether the penalties were supplied or drawn from knots."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "The interpolated losses for one penalty reduce to their equal-fold mean assuming exact changes of units and residual arithmetic."
+        },
         {
           "path": "proofs/SplitSnapshots.lean",
           "name": "native_fold",
@@ -6525,6 +6577,11 @@
         "tests/lars.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "first_minimum",
+          "scope": "Given nonempty finite AIC or BIC ranks, the earliest minimum in knot order or the supplied penalty order wins. This does not derive the ranks or the noise estimate."
+        },
         {
           "path": "proofs/Coordinate.lean",
           "name": "equiangular_join",
@@ -6869,6 +6926,66 @@
       ],
       "theorems": [
         {
+          "path": "proofs/PathWinners.lean",
+          "name": "grid_positions",
+          "scope": "Candidate positions are exactly the pairs of in-range penalty and mixing-ratio indices. Equal parameter values at different positions are allowed."
+        },
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "path_permutation",
+          "scope": "Walking the full penalty path for each ratio visits exactly the positions of the penalty-first refit grid, with multiplicity."
+        },
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "unique_position",
+          "scope": "At most one position can maximize the score while admitting no earlier equally good penalty and ratio pair."
+        },
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "priority_scan",
+          "scope": "A finite per-fold maximum with explicit lexicographic tie replacement is a visited position with no earlier tied competitor."
+        },
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "strict_path",
+          "scope": "Starting the aggregate score scan at (0,0) and revisiting it first preserves the earliest maximizer in penalty-first order on a nonempty rectangle."
+        },
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "same_winner",
+          "scope": "Any permutation with explicit penalty-first tie replacement selects the same position as strict refit order on the same fixed scores."
+        },
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "fold_payload",
+          "scope": "Copying a fold's current coefficients only when replacing its incumbent retains the winning vector, including when a tie changes the incumbent."
+        },
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "logistic_winner",
+          "scope": "On identical finite score tables, the ratio-major solver scan retains the penalty, ratio and coefficients at the strict penalty-major winner. Individual and aggregate scores can differ."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "equal_count_winner",
+          "scope": "Comparing all candidates by exact means instead of totals preserves the selected refit position for a common positive number of folds, including ties."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "In exact arithmetic the average of the selected mixing ratios stays in [0,1], and penalties stay in the range of the fold winners."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "repeated_mean",
+          "scope": "A positive number of identical winning parameter values has that exact mean. Tests separately cover subnormal and maximal penalties."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "winner_average",
+          "scope": "With exact scaling and correction arithmetic, streaming one field of each saved fold winner equals averaging that field at independently chosen penalty-first maxima, even on different score tables."
+        },
+        {
           "path": "proofs/Bounded.lean",
           "name": "batch_order",
           "scope": "Partitioning an explicit or stratified plan into positive-width native batches preserves every fold in order."
@@ -7020,6 +7137,16 @@
       ],
       "theorems": [
         {
+          "path": "proofs/PathWinners.lean",
+          "name": "coordinate_winner",
+          "scope": "Given joint finite loss ranks on a nonempty rectangular path, ties select the earliest ratio and then the earliest penalty in its path."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "The equal-fold mean of the supplied multi-response losses is invariant to halving the running total, its low part and future terms together, assuming exact corrections."
+        },
+        {
           "path": "proofs/Bounded.lean",
           "name": "workspace_bound",
           "scope": "Each positive-width batch bounds the number of joint-response fold jobs including temporary results waiting for merge, independently of the number of targets."
@@ -7107,9 +7234,20 @@
       ],
       "tests": [
         "tests/multitask.rs",
-        "tests/test_native_cv.py"
+        "tests/test_native_cv.py",
+        "tests/validation_plans.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "coordinate_winner",
+          "scope": "The single-ratio joint path returns its first minimizing penalty given fixed finite error ranks and a nonempty grid."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "With exact scaling and correction arithmetic, the supplied multi-response errors reduce to their mean independently of the number of rescalings."
+        },
         {
           "path": "proofs/Bounded.lean",
           "name": "workspace_bound",
@@ -7180,9 +7318,25 @@
       ],
       "tests": [
         "tests/pursuit.rs",
-        "tests/test_native_cv.py"
+        "tests/test_native_cv.py",
+        "tests/validation_plans.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "common_steps",
+          "scope": "A positive budget lies within the shortest validation path exactly when every fold reached it."
+        },
+        {
+          "path": "proofs/PathWinners.lean",
+          "name": "pursuit_budget",
+          "scope": "Given finite loss ranks, the budget is zero exactly when a fold has no steps. Otherwise it is the smallest minimizing positive budget common to all folds."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "For each common step, the scaled reduction computes the mean of the supplied validation losses under exact changes of units and residual arithmetic."
+        },
         {
           "path": "proofs/SplitSnapshots.lean",
           "name": "native_fold",
@@ -7789,7 +7943,8 @@
       "imported": true,
       "source": [
         "src/linear_model/ridge/cv.rs",
-        "python/sklearn_rust/linear_model.py"
+        "python/sklearn_rust/linear_model.py",
+        "src/linear_model/ridge/press.rs"
       ],
       "tests": [
         "tests/ridge.rs",
@@ -7797,6 +7952,66 @@
         "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "stream_total",
+          "scope": "At fixed validation scores, the running high and low parts track all folds in the current positive units given exact scaling and residual arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "repeated_mean",
+          "scope": "Repeating a fixed held-out R² any positive number of times leaves the exact mean unchanged."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "plane_size",
+          "scope": "The deleted-error plane for one penalty has exactly one entry per observation and selected response, including zero-weight positions."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "skipped_rows",
+          "scope": "Skipping inactive rows during accumulation preserves the plane total when all their stored losses are zero."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "deleted_mean",
+          "scope": "For positive sizes and exact correction arithmetic, reducing active deletion losses with the full denominator matches the mean of the stored plane, including masked zeros."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "single_response",
+          "scope": "With a separate penalty per response, reducing one response of the deletion plane uses exactly that column in row order."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "column_totals",
+          "scope": "For a fixed penalty, the exact total of the row-major deletion plane equals the sum of the individual response totals."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "shared_loss",
+          "scope": "The shared deletion loss is the mean of the per-response losses in exact arithmetic. Separate floating-point rounding can change this equality."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "ranked_penalty",
+          "scope": "Whenever the finite score ordering reverses the cost ordering including ties, the first maximum selects the earliest minimum-cost supplied penalty."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "separate_optima",
+          "scope": "The exact average of optimal response costs is no greater than any shared candidate's cost, with equality exactly when it minimizes every column."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "unanimous_penalty",
+          "scope": "If every response first minimizes its exact loss at the same grid position, the shared loss first minimizes there too."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "refit_penalty",
+          "scope": "The spectral refit reads the single shared penalty for every response or exactly the matching response's own penalty, depending on the stored width."
+        },
         {
           "path": "proofs/SplitSnapshots.lean",
           "name": "native_fold",
@@ -7872,9 +8087,35 @@
       ],
       "tests": [
         "tests/ridge.rs",
-        "tests/test_native_cv.py"
+        "tests/test_native_cv.py",
+        "tests/validation_plans.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "If every fold accuracy belongs to [0,1], so does the exact unweighted mean of these accuracies."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "repeated_mean",
+          "scope": "A nonempty sequence of perfect validation folds has exact mean accuracy one regardless of fold count."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "deleted_mean",
+          "scope": "In leave-one-out mode, the exact corrected average across signed responses includes zero-weight observations as zeros in the full denominator."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "shared_loss",
+          "scope": "The exact shared leave-one-out criterion gives each signed target column equal weight; it is not a fold accuracy."
+        },
+        {
+          "path": "proofs/DeletedScores.lean",
+          "name": "refit_penalty",
+          "scope": "In the shared spectral refit, every signed target reads the same selected penalty through the modulo index."
+        },
         {
           "path": "proofs/SplitSnapshots.lean",
           "name": "native_fold",
@@ -10732,6 +10973,36 @@
       ],
       "theorems": [
         {
+          "path": "proofs/FoldMeans.lean",
+          "name": "residual_pair",
+          "scope": "In either magnitude order the high sum plus the exactly evaluated residual recovers the two native score terms. This does not bound floating-point error."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "power_shift",
+          "scope": "Halving both running parts and their positive scale preserves the represented fold total under exact rescaling."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "compensated_step",
+          "scope": "A native score added in the new units extends the represented prefix by that score, assuming exact correction and scaling arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "corrected_quotient",
+          "scope": "Combining the low total with the exact division residual recovers the original total divided by a positive fold count, independent of the high approximations."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "The native reduction with arbitrary halving decisions returns the equal-fold mean under exact residual arithmetic and exact changes of units."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "equal_count_winner",
+          "scope": "With a common positive fold count, strict maximization of exact means and totals picks the same candidate, including ties. Negating costs covers minimization."
+        },
+        {
           "path": "proofs/SplitSnapshots.lean",
           "name": "lazy_overwrite",
           "scope": "If a lazy pair reuses one slot for different row lists and clears it at exhaustion, unpacking first and copying later cannot recover the two yields."
@@ -10906,6 +11177,16 @@
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "For each sampled native candidate and a positive fold count, exact scaling and residual arithmetic recover the mean of its supplied scores."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "equal_count_winner",
+          "scope": "On a fixed draw order with equal positive fold counts, the first exact mean maximizer coincides with the first total maximizer."
+        },
         {
           "path": "proofs/SplitSnapshots.lean",
           "name": "snapshot_size",
@@ -11100,6 +11381,16 @@
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "Given native fold scores for one cutoff, exact rescaling and residual arithmetic preserve the mean, including cancellation of signed terms."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "equal_count_winner",
+          "scope": "With identical positive fold counts, strict maximization by exact totals and equal-fold means chooses the same first cutoff, including ties."
+        },
         {
           "path": "proofs/LabelIdentity.lean",
           "name": "threshold_codes",

@@ -70,11 +70,13 @@ scores `[10¹⁶, 1, −10¹⁶]` and `[0.4, 0.4, 0.4]`. The first mean is
 score by three before adding can give the first candidate `0.5`:
 the small middle term rounds to one full step between large numbers.
 The native search and cutoff tuner keep the rounding residuals and
-divide after adding. If the sum overflows, they retry in smaller
-power-of-two units. The original fold scores stay in caller order.
-[Lean checks the exact margin under permutations](../proofs/Baselines.lean);
-[Rust exercises all six orders](../tests/grid_search.rs). Compensation
-reduces rounding error but cannot guarantee exact sums for every input.
+divide after adding. If the next addition overflows, the [reducer](../src/reduction.rs)
+halves the running sum, its correction and the units of incoming scores
+together. It restores the original units after division. The stored
+scores stay in caller order. Lean checks the [exact margin under
+permutations](../proofs/Baselines.lean) and the [changes of units](../proofs/FoldMeans.lean)
+assuming exact residual arithmetic. [Rust exercises all six orders](../tests/grid_search.rs).
+Compensation reduces rounding error but cannot guarantee exact sums for every input.
 
 Stratification uses seeded MT19937 and the crate's class allocation.
 `group_k_fold` places whole groups from largest to smallest, using the seed
@@ -405,6 +407,67 @@ when [refining a covariance grid](../src/covariance/graphical.rs).
 Try the [native checks](../tests/validation_plans.rs), [Python comparisons](../tests/test_native_cv.py)
 and `cargo xtask reference selection_reference`. The reference compares
 weighted sparse Lasso paths with scikit-learn on grouped and gapped rows.
+
+## Which penalty wins a tie?
+
+Consider this [logistic validation fold](../tests/logistic_cv.rs). Both axes
+are in the order supplied to the estimator. The cells are accuracies:
+
+| `l1_ratio` | `alpha = 2` | `alpha = 0.5` |
+|---|---:|---:|
+| 1 | 0 | 1 |
+| 0 | 1 | 1 |
+
+Reading across the first row finds a perfect score at `alpha = 0.5`.
+`LogisticRegressionCV` chooses **`alpha = 2`, `l1_ratio = 0`** instead.
+An earlier penalty position takes precedence over an earlier ratio.
+With `refit=True` the aggregate scan visits penalties first. With
+`refit=False` the solver visits ratios first, replacing the current
+winner on a tie if the new pair of indices is earlier. It averages the
+winning coefficients, intercepts, penalties and ratios across folds.
+The [two scans agree](../proofs/PathWinners.lean) on the same score table.
+Different folds can have different winners.
+
+`ElasticNetCV` and `MultiTaskElasticNetCV` give the **ratio** position
+priority when mean errors tie. `LarsCV` and `LassoLarsCV` use the first
+minimum in ascending penalty order. `OrthogonalMatchingPursuitCV` chooses
+the smallest minimizing budget reached by every fold. If any training
+path has no steps, [the common budget is zero](../tests/pursuit.rs).
+
+**Can every candidate lose?** Repeat a Lasso holdout eight times with
+residuals `1e154` and `8e153` at two penalties. Their mean squared errors
+are `1e308` and `6.4e307`. Both sums overflow, but the second penalty
+clearly wins. These [regression paths](../tests/validation_plans.rs) use
+the scaled fold mean. Logistic refitting normally compares score totals;
+if a total overflows, it switches **all** candidates to mean scores.
+This handles overflow across finite folds. It still matters whether each
+fold can compute a finite loss.
+
+## Can a shared penalty win without winning a column?
+
+Yes. Take eight rows with one feature `x = [1, 1, −1, −1]` repeated
+twice, no intercept, and two responses: `x` itself and alternating
+`1.5, −1.5`. Here are the leave-one-out losses from [RidgeCV](../tests/ridge.rs),
+rounded for display:
+
+| `alpha` | First response | Second response | Shared mean |
+|---:|---:|---:|---:|
+| 16 | 0.484 | **2.450** | 1.467 |
+| 4 | 0.132 | 2.678 | **1.405** |
+| 1 | **0.016** | 2.848 | 1.432 |
+
+`alpha_per_target=True` picks `[1, 16]`. The default shared fit picks
+`4`. If the second response is all zeros it ties everywhere, so its
+separate winner remains `16`. The shared fit can then choose `1` at
+no extra cost.
+
+Each stored entry is the weighted squared error for one omitted row,
+response and penalty. A zero-weight row contributes zero and still
+counts in the denominator. [Lean](../proofs/DeletedScores.lean) shows
+when skipping those rows gives the same exact mean as reading the whole
+array, and when separate penalties improve on a shared one. The proof
+starts with the deletion losses. [Rust checks](../tests/ridge.rs)
+compare them to individual refits, including on sparse designs.
 
 ## Which targets can change an encoding?
 

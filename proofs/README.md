@@ -19,6 +19,7 @@ From the repository root, with the [pinned Lean toolchain](../lean-toolchain):
 ```sh
 cargo xtask proofs                       # Lake build and reliability snapshot
 cargo test --locked --test grid_search --test validation_plans --test encoding
+cargo test --locked --test lars --test pursuit --test ridge
 cargo test --locked --lib -- parallel::tests:: ensemble::tests::bounded_voting
 cargo test --locked --test multitask --test compose
 cargo test --locked --test stacking --test chains --test target_encoding
@@ -50,6 +51,7 @@ class order, calibration and histogram histories:
 
 ```sh
 python -m pytest -q tests/test_cv_splits.py tests/test_native_cv.py tests/test_search_results.py tests/test_search_stream.py
+python -m pytest -q tests/test_ridge.py tests/test_multitask.py tests/test_active.py
 python -m pytest -q tests/test_histogram.py tests/test_stacking.py tests/test_ensemble_members.py tests/test_target_encoding.py
 python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py
 python -m pytest -q tests/test_class_columns.py tests/test_calibration.py tests/test_voting.py tests/test_estimator_protocol.py
@@ -94,6 +96,12 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `ordered_refits`, `weighted_models` | Successful full-data fits append the independent models in declaration order. Each prediction keeps the corresponding weight, including signed and zero weights. The proof stops at the inputs to the dot product. | Across 5,080 [native voter fits](../src/ensemble.rs) with one to six members, weights from {−2, 0, 3} and five widths, all 251,280 transform entries and 45,720 weighted answers matched a scalar scan. All 380 zero-total cases were rejected. |
 | `slice_owner`, `stack_inference`, `stack_address`, `one_hot_cell` | A [native stack](../src/ensemble/stacking.rs) writes each query feature once at the held-out member and local column, even with independent fit and query widths. A hard-vote bit records exact label equality. This assumes a valid holdout and fixed, shaped blocks. | Across 1,080 classifier fits with two to four classes, five fit widths and five independently chosen query widths, the original and corrected code matched 94,570 training cells, 248,500 query cells and 27,000 predicted labels from a direct class deal and training-row bitsets. |
 | `response_domain`, `final_classes` | At fixed per-value checks a vector passes unchanged exactly when its length and every entry are valid. A native final classifier returns original training labels. [Rust tests](../tests/stacking.rs) cover IEEE finiteness and callbacks. | On matched inputs, 1,350 missed unknown-label errors and 1,035 missed nonfinite regression errors fell to zero. No invalid feature reached the next stage, down from 900 calls. All 675 valid final label vectors passed. |
+| [PathWinners](PathWinners.lean) · `grid_positions`, `grid_order`, `path_permutation`, `priority_scan`, `strict_path`, `same_winner`, `fold_payload`, `logistic_winner` | Given one finite score table, the ratio-major solver scan with explicit index comparison saves the same position and coefficients as a strict penalty-major scan. [Ties](../docs/model_selection.md#which-penalty-wins-a-tie) depend on positions, even if parameter values repeat. | On 800 weighted and unweighted binary and three-class fits, independent maxima checked 2,400 decisions, including 930 ties. In 30 decisions simply taking the first maximum in storage order would change the chosen pair. [Rust fixture](../tests/logistic_cv.rs) |
+| `coordinate_winner`, `first_minimum`, `common_steps`, `pursuit_budget` | Coordinate paths prioritize the ratio index. LARS takes the first minimum in the scored grid. Pursuit compares only positive budgets reached in every fold and returns zero exactly when a fold took no steps. These results assume finite loss ranks. | [Pursuit](../tests/pursuit.rs) checks all 64 triples of path lengths through three steps on dense and sparse designs with five response values. Of 640 fits, 370 have no common step and 18 tie for first. The [information criterion](../tests/lars.rs) retains supplied order on an empty-support tie. |
+| [FoldMeans](FoldMeans.lean) · `residual_pair`, `power_shift`, `compensated_step`, `stream_total`, `corrected_quotient`, `scaled_fold` | For arbitrary high approximations and halving decisions, exact correction arithmetic and common changes of units recover the original sum divided by the supplied positive count. This specifies the [reduction](../src/reduction.rs), not an IEEE error bound. | Across 5,700 [regression paths](../tests/validation_plans.rs), overflow caused 640 coordinate and 104 LARS rejections and 50 spurious zero budgets before the fix. Afterward every winner matched exact rational totals of the same scores, including 1,960 ties. All 274,560 error cells matched independent single-fold calls. |
+| `mean_comparison`, `equal_count_winner`, `mean_interval`, `repeated_mean`, `winner_average` | Exact means preserve bounds and repeated values. With common positive fold counts, switching **all** candidates to means preserves the first total maximizer. Averaging the saved winners gives the mean of their independently selected fields. | Across 3,072 logistic refits with 47,104 matching score cells, wrong penalties fell from 496 to zero. Of 2,912 repeated-winner fits without refitting, 96 failed and 1,728 returned a changed penalty before the fix. All now match, as do all 280 perfect Ridge scores. On the 800 mixed fits above, discrepancies from correctly rounded rational means fell from 1,420 to zero of 3,200 averaged coefficients and intercepts. |
+| [DeletedScores](DeletedScores.lean) · `plane_size`, `skipped_rows`, `deleted_mean`, `single_response`, `column_totals`, `shared_loss` | Given each weighted deleted loss, omitting zero-weight rows from the numerator but keeping the full count matches the stored plane. In exact arithmetic the shared criterion averages the target criteria. | On 3,840 dense and CSR [Ridge fits](../tests/ridge.rs) with one to three targets and both spectral branches, 1,776 rejections fell to zero. All 10,080 scores with stored losses matched rounded rational means exactly. Against closed-form deletions the largest loss error after dividing out the squared response scale was below `7.2e-15` across 147,840 entries. |
+| `ranked_penalty`, `separate_optima`, `unanimous_penalty`, `refit_penalty` | Given faithful score ranks, separate optima match a common penalty's cost exactly when that penalty minimizes every response, including tied columns. If all first choices agree the shared winner agrees. The refit reads the corresponding stored penalty. | All 5,760 choices (624 ties) and 84,480 predictions agreed with the orthogonal-design calculation, with scaled prediction error below `2.6e-15`. [Two responses](../docs/model_selection.md#can-a-shared-penalty-win-without-winning-a-column) can choose 1 and 16 separately but 4 together. |
 | [MemberOrder](MemberOrder.lean) · `task_index`, `worker_limit`, `cpu_relative`, `ordered_results`, `first_error`, `incomplete_prefix` | For fixed outcomes, reading indexed completions in active order agrees with serial collection. A successful prefix without its next result is incomplete. Later outcomes cannot displace the first error. The computed limit bounds workers, not submitted jobs. | Across 1,664 [refit attempts](../tests/test_ensemble_members.py) with one or more failures, 272 partial successes and 144 incorrect errors fell to zero. All prior fitted schemas survived. Across 1,404 worker limits, widening NumPy integers before CPU arithmetic removed 168 overflows. |
 | `strict_store`, `stored_schema`, `named_model`, `fitted_weights`, `published_members`, `failed_member` | A complete list fits the validated slots exactly. Each distinct key retains its own refit or drop marker. The original and fitted masks pair the same weights with the same models. A failed task cannot replace the previous state. | On 2,688 [fits](../docs/bounded-folds.md#which-member-finished-first) with four drop positions, 24 callback permutations and serial or six parallel orders, wrong slot orders fell from 2,576 to zero, wrong feature orders from 2,240 to zero and wrong weighted predictions from 2,520 to zero of 6,720. All 40,320 transform and 48,384 held-out cells agreed. |
 | `last_metadata`, `stack_methods`, `stack_column`, `input_tail`, `failed_final` | Recombining separately stored models and methods recovers each original pair. With fixed widths and passthrough choice, a block starts at the sum of the preceding widths. A rejected final fit cannot publish the new schema. | In 864 [classifier stacks](../python/sklearn_rust/ensemble.py) with 2–4 classes, callbacks changed both requested method and passthrough. Freezing those options cut incorrect training and query layouts from 864 each to zero. Checked 76,032 cells each way, all eight patterns of input-name availability and 864 final rejections. |
@@ -157,10 +165,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 697 across 34 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **185 paths** (previously 55) to **640 distinct declarations**
-(previously 143) through 1091 scoped links. Of the 918 added links, 148 point
-to existing declarations and 770 to new ones. A link can describe just one
+to 731 across 37 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **185 paths** (previously 55) to **674 distinct declarations**
+(previously 143) through 1148 scoped links. Of the 975 added links, 148 point
+to existing declarations and 827 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -179,8 +187,10 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Continuation](Continuation.lean) | 7 | Epoch limits, per-class sample counts, PA-I skips, paused averages and staged updates |
 | [Coordinate](Coordinate.lean) | 47 | Conditional minima, residuals, regularization and block inversion |
 | [CrossFit](CrossFit.lean) | 6 | Unique holdouts, member columns, prediction placement, target exclusion and chain order |
+| [DeletedScores](DeletedScores.lean) | 10 | Masked deletion losses, shared and per-target optima, equality cases and Ridge refit lookup |
 | [Elimination](Elimination.lean) | 14 | Original IDs, magnitude ties, removal dates, reachable widths, fold snapshots and first-best refitting |
 | [FoldBuffers](FoldBuffers.lean) | 15 | Rolling splits, stratified capacity, column projection, target alignment, first errors and copy counts |
+| [FoldMeans](FoldMeans.lean) | 11 | Exact correction arithmetic, rescaled totals, mean comparisons, bounds and averaging saved fold winners |
 | [Histogram](Histogram.lean) | 13 | Byte bins, missingness, cached split decisions, best-first layout, packed prediction and stage order |
 | [Holdout](Holdout.lean) | 16 | Quota rounding bounds, shuffled ties, residual counts, training isolation and single-logit validation |
 | [Kernels](Kernels.lean) | 26 | Centering, pair updates, Gaussian process quadratic forms |
@@ -193,6 +203,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [NewtonGain](NewtonGain.lean) | 10 | Step differences, optimal leaf costs, regularized gain, shrinkage and baseline sensitivity |
 | [Normalization](Normalization.lean) | 26 | Support, zero-mass policies, fold averages, scaling, binary tails, missing positives and scaled margins |
 | [OutputColumns](OutputColumns.lean) | 13 | Checked output matrices, independent prediction recovery, chain features and whole-row scores |
+| [PathWinners](PathWinners.lean) | 13 | Rectangular candidate order, two-index tie rules, saving winning coefficients and common pursuit budgets |
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [SearchRanks](SearchRanks.lean) | 14 | Stable ordering, tie-group scans, scattered ranks, missing scores, selected rows and full-budget enumeration |
@@ -211,10 +222,10 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 The next shared checks, in order:
 
-1. **Path winners.** Compare the two scans in [logistic CV](../src/linear_model/logistic/cv.rs)
-   when equal scores occur at different penalty and ratio positions.
-2. **Fold means.** Check the [coordinate CV](../src/linear_model/coordinate/cv.rs)
-   decision when all fold losses are finite but their sum overflows.
+1. **Adaptive grids.** Check the last finite maximum in [graphical Lasso](../src/covariance/graphical.rs)
+   and the neighboring penalties that seed the next round, including failed fits.
+2. **Indexed training.** Compare [coordinate CV](../src/linear_model/coordinate/cv.rs)
+   with physically gathered folds under fixed weights, penalties and training order.
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -228,9 +239,9 @@ per-estimator assumptions.
 | model_selection | `FixedThresholdClassifier`, `TunedThresholdClassifierCV` | `cutoff_interval`, `unique_winner_perm`, `threshold_counts`, `threshold_winner` | Coalescing equivalent cutoffs preserves the original first-best index for a fixed prediction-based scorer. [Cutoff orders](../tests/grid_search.rs) |
 | calibration | `CalibratedClassifierCV` | `training_vocabulary`, `binary_response`, `isotonic_curve`, `calibrated_ensemble`, `fallback_floor` | Connect the pooled out-of-fold matrix to each calibration curve's input column and the one full-data refit, including nonconsecutive labels. [Calibration](../src/calibration.rs) |
 | covariance | `GraphicalLassoCV` | `partition_scan`, `native_fold`, `refinement_cache` | Check the last finite maximum after stable sorting, including equal penalties from successive refinement grids. [Covariance](../tests/test_covariance.py) |
-| linear_model | `ElasticNetCV`, `LassoCV`, `MultiTaskElasticNetCV`, `MultiTaskLassoCV` | `partition_scan`, `fold_gap_invariance`, `workspace_bound`, `first_failure`, `path_column` | Check score aggregation near overflow. For fixed grids and weights, relate an indexed fold to physically slicing its rows, including gaps. [Paths](../tests/multitask.rs), [windows](../tests/validation_plans.rs) |
-| linear_model | `LarsCV`, `LassoLarsCV`, `OrthogonalMatchingPursuitCV` | `partition_scan`, `validation_interpolation` | Show each common path position is scored once per fold, including unequal path lengths. [Knots](../tests/lars.rs), [pursuit](../tests/pursuit.rs) |
-| linear_model | `RidgeCV`, `RidgeClassifierCV`, `LogisticRegressionCV` | `partition_scan`, `masked_fold`, `ridge_deleted_residual`, `indexed_write`, `complete_merge` | Specify the logistic two-index tie rule separately from coordinate paths. Check target-specific versus shared Ridge winners. [Ridge](../tests/ridge.rs), [logistic](../tests/logistic_cv.rs) |
+| linear_model | `ElasticNetCV`, `LassoCV`, `MultiTaskElasticNetCV`, `MultiTaskLassoCV` | `partition_scan`, `fold_gap_invariance`, `path_column`, `coordinate_winner`, `scaled_fold` | For fixed grids and weights, relate an indexed fold to physically slicing its rows, including gaps and zero-weight observations. [Paths](../tests/multitask.rs), [windows](../tests/validation_plans.rs) |
+| linear_model | `LarsCV`, `LassoLarsCV`, `OrthogonalMatchingPursuitCV` | `validation_interpolation`, `first_minimum`, `common_steps`, `pursuit_budget` | Relate the merged and subsampled knot grid to its fold paths; check the scored residual vectors after dependent columns drop out. [Knots](../tests/lars.rs), [pursuit](../tests/pursuit.rs) |
+| linear_model | `RidgeCV`, `RidgeClassifierCV`, `LogisticRegressionCV` | `ridge_deleted_residual`, `deleted_mean`, `separate_optima`, `logistic_winner`, `winner_average` | Check dual versus primal predictions at the sample/feature boundary, and class-major to solver-major indexing when initializing the logistic refit. [Ridge](../tests/ridge.rs), [logistic](../tests/logistic_cv.rs) |
 | ensemble | `StackingClassifier`, `StackingRegressor` | `stack_holdout`, `stacked_column`, `held_out_target`, `stack_methods`, `stack_address`, `one_hot_cell`, `final_classes`, `failed_final` | Check the first error across held-out calls and full refits under both training schedules, including a later member failing in an earlier fold. [Stacking](../tests/stacking.rs) |
 | multioutput | `ClassifierChain`, `RegressorChain` | `chain_order`, `chain_prefix`, `chain_readout`, `chain_design`, `column_hits`, `rolling_gather`, `scatter_gather` | Check constant-response substitution in a single-class fold, including hard labels, margins and probabilities. [Chains](../tests/chains.rs) |
 | compose | `ColumnTransformer` | `bin_disjoint` | Concatenation preserves branch order and feature identity after zero-width branches. [Mixed rows](../tests/mixed_pipeline.rs) |

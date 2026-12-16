@@ -154,6 +154,15 @@ scores. The [refit examples](../model_selection.md#which-python-search-result-ge
 include repeated values, undefined scores and a nonfinite case where
 scikit-learn 1.10.0 disagrees with the NaN-last rule.
 
+For native validation, the [path proofs](../../proofs/PathWinners.lean)
+specify [which index wins a tie](../model_selection.md#which-penalty-wins-a-tie)
+at fixed finite score ranks. The [fold proofs](../../proofs/FoldMeans.lean)
+assume exact residual arithmetic and scaling. Test overflow separately
+on [finite regression losses](../../tests/validation_plans.rs) and
+[negative log scores](../../tests/logistic_cv.rs). The [Ridge proofs](../../proofs/DeletedScores.lean)
+connect the optional deleted-error array to the streamed criteria and
+the [shared or separate refit](../model_selection.md#can-a-shared-penalty-win-without-winning-a-column).
+
 For the streaming experiments, start with the [one-row checks](runs/online-2026-12-15.txt)
 and the [benchmark notes](../streams/online.md). Some checks cover metrics
 or order statistics rather than an estimator, so they appear in the log
