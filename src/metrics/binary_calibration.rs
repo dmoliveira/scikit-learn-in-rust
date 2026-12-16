@@ -1,4 +1,4 @@
-//! Unweighted binary probability scores and uniform-width reliability diagrams.
+//! Unweighted binary probability scores and reliability diagrams.
 use crate::{Labels, Result, Vector};
 
 #[cfg(feature = "serde")]
@@ -61,6 +61,50 @@ fn batch_loss(actual: &Labels, probability: &Vector) -> Result<Sum> {
 /// observed class is valid. The unweighted binary loss ranges from 0 to 1.
 pub fn brier_score_loss(actual: &Labels, probability: &Vector) -> Result<f64> {
     Ok(batch_loss(actual, probability)?.mean(actual.len()))
+}
+
+/// Bin rule for a batch of class-1 probabilities. Each variant takes a bin
+/// count in `1..=BinaryCalibration::MAX_BINS`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalibrationBins {
+    /// Same fixed edges as [`BinaryCalibration`]; mergeable across batches.
+    Uniform(usize),
+    /// Empirical quantiles: edge j is the smallest value with cumulative
+    /// frequency at least j / bins. Ties stay together, so sizes may differ.
+    EqualFrequency(usize),
+}
+
+/// Binary expected calibration error (ECE), **not** multiclass confidence.
+/// Supply the probability of label 1. Each row has weight one. Sum each
+/// nonempty bin's fraction of rows times its absolute difference between
+/// mean prediction and event rate. Zero is included; internal edges belong
+/// to the lower bin and the final bin includes one. Empty bins contribute 0.
+///
+/// Equal-frequency cut points depend on this entire batch (O(n log n) time,
+/// O(n) extra space). For streaming use [`BinaryCalibration::mean_absolute_gap`].
+pub fn expected_calibration_error(
+    actual: &Labels,
+    probability: &Vector,
+    bins: CalibrationBins,
+) -> Result<f64> {
+    let mut state = match bins {
+        CalibrationBins::Uniform(count) => BinaryCalibration::new(count)?,
+        CalibrationBins::EqualFrequency(count) => {
+            let mut state = BinaryCalibration::new(count)?;
+            if probability.is_empty() || actual.len() != probability.len() {
+                return Err("expected two nonempty vectors of equal length");
+            }
+            let mut sorted = probability.to_vec();
+            sorted.sort_unstable_by(f64::total_cmp);
+            for (i, edge) in state.edges.iter_mut().enumerate() {
+                let rank = ((i + 1) as u128 * sorted.len() as u128).div_ceil(count as u128);
+                *edge = sorted[rank as usize - 1];
+            }
+            state
+        }
+    };
+    state.partial_fit(actual, probability)?;
+    state.mean_absolute_gap()
 }
 
 /// One uniform probability interval. Both averages are `None` exactly
