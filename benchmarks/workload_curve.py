@@ -101,7 +101,7 @@ def python_worker(engine, kind, n, width, batch, repeats):
     print(json.dumps(out, allow_nan=False))
 
 
-def image_data(name, n):
+def image_data(name, n, *, test_rows=360):
     if name == "digits":
         from sklearn.datasets import load_digits
         ids = json.loads(subprocess.check_output([WORKER, "permutation"]))
@@ -117,7 +117,7 @@ def image_data(name, n):
         with gzip.open(root / f"{part}-labels-idx1-ubyte.gz") as f:
             y = np.frombuffer(f.read(8 + count), dtype=np.uint8, offset=8)
         return x.reshape(count, 784) / 255., y
-    return *read("train", n), *read("t10k", 360)
+    return *read("train", n), *read("t10k", test_rows)
 
 
 def workloads(suite):

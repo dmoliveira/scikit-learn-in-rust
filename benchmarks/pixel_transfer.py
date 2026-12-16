@@ -1,4 +1,5 @@
 """Independent full-sort audit: can integer pixel ranking replace normalized f64 ranking?"""
+import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -30,8 +31,10 @@ def rank(x, y, queries):
         distances = cdist(q, x)
         # Every sum of squares here is an exactly representable integer.
         squared = cdist(raw, pixels, "sqeuclidean")
-        kept = np.argsort(distances, kind="stable")[:, :5]
-        nearest = np.argsort(squared, kind="stable")[:, :6]
+        # Retaining a view here would keep both entire 60,000-column sorts
+        # alive for all 10,000 queries.
+        kept = np.argsort(distances, kind="stable")[:, :5].copy()
+        nearest = np.argsort(squared, kind="stable")[:, :6].copy()
         ds = np.take_along_axis(distances, kept, axis=1)
         shells = np.take_along_axis(squared, nearest, axis=1)
         # Recheck the reported distances in original feature order. A vectorized
@@ -51,10 +54,13 @@ def rank(x, y, queries):
                   different_distances=int((ds != np.sqrt(shells[:, :5]) / 255).sum()),
                   max_distance_gap=float(np.max(abs(ds - np.sqrt(shells[:, :5]) / 255))))
     model = KNeighborsClassifier(n_neighbors=5).fit(x, y)
-    actual, ordered = model.kneighbors(queries)
-    np.testing.assert_array_equal(ordered, ids)
-    np.testing.assert_array_equal(actual, ds)
-    np.testing.assert_array_equal(model.predict(queries), vote(y, ids))
+    batch = 256 if len(queries) == 10000 else len(queries)
+    for start in range(0, len(queries), batch):
+        rows = slice(start, start + batch)
+        actual, ordered = model.kneighbors(queries[rows])
+        np.testing.assert_array_equal(ordered, ids[rows])
+        np.testing.assert_array_equal(actual, ds[rows])
+        np.testing.assert_array_equal(model.predict(queries[rows]), vote(y, ids[rows]))
     return ids, ds, counts
 
 
@@ -87,14 +93,60 @@ def audit(name, n):
     return dict(dataset=name, train=n, distinct_queries=counts, batches=digests)
 
 
+def voting(y, ids, truth):
+    """Hold the selected neighbors fixed. Reverse only the priority of the ten labels."""
+    votes = np.array([np.bincount(y[row], minlength=10) for row in ids])
+    winners = votes == votes.max(axis=1, keepdims=True)
+    first = winners.argmax(axis=1)
+    last = 9 - winners[:, ::-1].argmax(axis=1)
+    tied = first != last
+    examples = [dict(query=int(i), neighbors=ids[i].tolist(), labels=y[ids[i]].tolist(),
+                     truth=int(truth[i]), first=int(first[i]), last=int(last[i]))
+                for i in np.flatnonzero(tied)[:3]]
+    confusion = np.zeros((10, 10), dtype=int)
+    np.add.at(confusion, (truth, first), 1)
+    tp = confusion.diagonal()
+    support = confusion.sum(axis=1)
+    return last, dict(
+        tied=int(tied.sum()), five_way=int((winners.sum(axis=1) == 5).sum()),
+        first_only=int((tied & (first == truth)).sum()), last_only=int((tied & (last == truth)).sum()),
+        original_correct=int((first == truth).sum()), reversed_correct=int((last == truth).sum()),
+        class_errors=(support - tp).tolist(), test_counts=support.tolist(),
+        balanced_accuracy=float(np.mean(tp / support)),
+        macro_f1=float(np.mean(2 * tp / (support + confusion.sum(axis=0)))),
+        examples=examples)
+
+
+def full(name):
+    x, y, q, truth = image_data(name, 60000, test_rows=10000)
+    ids, ds, counts = rank(x, y, q)
+    last, results = voting(y, ids, truth)
+    # These are actual refits with a bijective recoding, not alternative votes
+    # obtained by sorting the original predictions.
+    model = KNeighborsClassifier(n_neighbors=5).fit(x, 9 - y)
+    for start in range(0, len(q), 256):
+        rows = slice(start, start + 256)
+        np.testing.assert_array_equal(9 - model.predict(q[rows]), last[rows])
+    root = Path("target/datasets") / name
+    archives = {p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(root.glob("*.gz"))}
+    return dict(dataset=name, train=len(x), archives=archives, distinct_queries=counts,
+                voting=results, **fingerprint(x, y, q, truth, ids, ds))
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--full", action="store_true",
+                        help="all 10,000 official queries per dataset, including reversed class order")
+    args = parser.parse_args()
+    datasets = ("mnist", "fashion-mnist")
     print(json.dumps(dict(
         revision=subprocess.check_output(["git", "--no-pager", "rev-parse", "HEAD"], text=True).strip(),
         runner_sha256=sha256(Path(__file__).read_bytes()).hexdigest(),
         extension_sha256=sha256(Path(_native.__file__).read_bytes()).hexdigest(),
         python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
         host=platform.platform(), challenge=challenge(),
-        cases=[audit(name, n) for name in ("mnist", "fashion-mnist") for n in (1437, 60000)]),
+        cases=([full(name) for name in datasets] if args.full else
+               [audit(name, n) for name in datasets for n in (1437, 60000)])),
         indent=2, allow_nan=False))
 
 
