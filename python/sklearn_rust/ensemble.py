@@ -3,10 +3,10 @@ import warnings
 import numpy as np
 
 from . import _native
-from ._base import (_array, _class_positions, _class_probabilities, _Classifier, _Estimator,
-                    _estimator_type_of, _features, _fresh_estimator, _input_names,
-                    _integer, _label_array, _not_fitted, _Regressor, _require_full, _seed,
-                    _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
+from ._base import (_array, _class_indices, _class_positions, _class_probabilities, _Classifier,
+                    _Estimator, _estimator_type_of, _features, _fresh_estimator, _input_names,
+                    _integer, _label_array, _not_fitted, _Regressor, _require_full, _same_labels,
+                    _seed, _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._members import _EnsembleMembers, _is_drop
 from ._voting import VotingClassifier, VotingRegressor
@@ -289,12 +289,21 @@ def _stack_predictions(model, x, method, classes, train_y=None):
     if method == "decision_function":
         pred = _stack_decision(model, x, classes, train_y)
     else:
-        pred = np.asarray(model.predict(x))
+        values = model.predict(x)
+        pred = _label_array(values) if classes is not None else np.asarray(values)
         if pred.ndim not in (1, 2) or len(pred) != x.shape[0]:
             raise ValueError("Expected one prediction per row")
-        # Prefit classifiers can predict labels rather than encoded indices.
-        if classes is not None and pred.dtype.kind not in "biuf":
-            pred = _Classifier._known_labels(pred, classes)
+        if classes is not None:
+            if pred.shape == (x.shape[0], 1):
+                pred = pred[:, 0]
+            codes = _Classifier._known_labels(pred, classes)
+            # Prefit members may return original labels. Preserve numeric
+            # features only when the entire vocabulary survives float64,
+            # so the scale cannot change on a single-class query.
+            if classes.dtype.kind in "biuf" and _same_labels(classes, _array(classes)):
+                pred = classes[codes]
+            else:
+                pred = codes.view(np.intp)
     return pred[:, None] if pred.ndim == 1 else pred
 
 
@@ -456,7 +465,10 @@ class StackingClassifier(_Stacking, _Classifier):
 
     def predict(self, X):
         features = self.transform(X)
-        return self.classes_[self.final_estimator_.predict(features)]
+        codes = _label_array(self.final_estimator_.predict(features))
+        if codes.shape != (features.shape[0],):
+            raise ValueError("Expected one class index per row from the final estimator")
+        return self.classes_[_class_indices(codes, len(self.classes_))]
 
     def _response(self, method):
         final = getattr(self, "final_estimator_", self.final_estimator)

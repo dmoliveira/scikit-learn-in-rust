@@ -6,8 +6,8 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _features, _input_names, _integer, _label_array, _seed, _Transformer,
-                    _unpack, _valid_label_numbers, _wide_id)
+from ._base import (_array, _class_indices, _features, _input_names, _integer, _label_array,
+                    _seed, _Transformer, _unpack, _valid_label_numbers, _wide_id)
 
 
 def _names(model: _Transformer, input_features: ArrayLike | None) -> NDArray[np.object_]:
@@ -410,8 +410,14 @@ class LabelEncoder(_Transformer):
         return self._fit(y, True)
 
     def inverse_transform(self, y):
-        codes = np.asarray(y, dtype=np.uintp)
-        out = self._fitted().inverse(codes)
+        model = self._fitted()
+        codes = _label_array(y)
+        if codes.ndim != 1:
+            raise ValueError("Expected a vector of class indices")
+        # Boolean codes here mean 0 and 1, never a row mask. [] infers float.
+        if not codes.size or codes.dtype.kind == "b":
+            codes = codes.astype(np.intp)
+        out = model.inverse(_class_indices(codes, len(self.classes_)).view(np.uintp))
         return np.asarray(out, dtype=self.classes_.dtype)
 
 

@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import (_array, _class_probabilities, _Classifier, _estimator_type_of,
+from ._base import (_array, _class_indices, _class_probabilities, _Classifier, _estimator_type_of,
                     _fresh_estimator, _label_array, _Regressor)
 from ._members import _EnsembleMembers, _is_drop
 from .preprocessing import LabelEncoder
@@ -56,16 +56,13 @@ class _Voting(_EnsembleMembers):
         rows = X.shape[0] if hasattr(X, "shape") else len(X)
         columns = []
         for est in members:
-            column = np.asarray(est.predict(X))
+            values = est.predict(X)
+            column = _label_array(values) if self._estimator_type == "classifier" else np.asarray(values)
             if column.shape not in ((rows,), (rows, 1)):
                 raise ValueError("Expected one prediction per sample from each voter")
             if self._estimator_type == "classifier":
-                if column.dtype.kind not in "iu":
-                    raise ValueError("Expected integer class indices from each voter")
-                if column.size and (column.min() < 0 or column.max() >= len(self.classes_)):
-                    raise ValueError("Unknown class index from a voter")
                 # Mixing int64 and uint64 in column_stack would produce floats.
-                column = column.astype(np.intp, copy=False)
+                column = _class_indices(column, len(self.classes_))
             columns.append(column)
         return np.column_stack(columns)
 

@@ -112,6 +112,15 @@ def _same_labels(a: NDArray[Any], b: NDArray[Any]) -> bool:
     return np.array_equal(*_label_pair(a, b))
 
 
+def _class_indices(codes: NDArray[Any], width: int) -> NDArray[np.intp]:
+    """Validate before narrowing: negative and wrapped indices can select real classes."""
+    if codes.dtype.kind not in "iu":
+        raise ValueError("Expected integer class indices")
+    if codes.size and (int(codes.min()) < 0 or int(codes.max()) >= width):
+        raise ValueError("Unknown class index")
+    return codes.astype(np.intp, copy=not codes.flags.aligned)
+
+
 def _checked_positions(labels: NDArray[Any], classes: NDArray[Any], message: str) -> NDArray[np.intp]:
     """Check the actual insertion positions, including gaps in the vocabulary."""
     try:

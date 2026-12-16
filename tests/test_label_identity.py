@@ -215,3 +215,63 @@ def test_self_training_decodes_original_keys_and_preserves_the_unknown_marker():
     model = rust.SelfTrainingClassifier(rust.GaussianNB(), max_iter=0).fit(x, values)
     assert model.transduction_.tolist() == values
     assert model.classes_.tolist() == [2**63, 2**63 + 1]
+
+
+@pytest.mark.parametrize("bad", [
+    [-1, 0], [0, 2], np.array([2**64 - 1, 0], dtype=np.uint64),
+    [0., 1.25], [1., -.2], ["1", "0"], [np.nan, 1.],
+])
+def test_class_codes_are_checked_before_indexing_or_narrowing(bad):
+    y = ["cat", "dog"] * 3
+    x = np.arange(6.)[:, None]
+    encoder = rust.LabelEncoder().fit(y)
+    with pytest.raises(ValueError):
+        encoder.inverse_transform(bad)
+    stack = rust.StackingClassifier([("d", rust.DummyClassifier())], cv=2).fit(x, y)
+    stack.final_estimator_.predict = lambda _: bad
+    with pytest.raises(ValueError, match="class ind"):
+        stack.predict(x[:2])
+
+
+def test_predictions_have_one_integer_class_per_row_and_are_never_masks():
+    x = np.arange(6.)[:, None]
+    y = [2**63, 2**63 + 1] * 3
+    stack = rust.StackingClassifier([("d", rust.DummyClassifier())], cv=2).fit(x, y)
+    for bad in [[1], [1, 0, 1], [[1, 0], [0, 1]], [False, True]]:
+        stack.final_estimator_.predict = lambda _: bad
+        with pytest.raises(ValueError):
+            stack.predict(x[:2])
+    raw = np.ndarray((2,), dtype=np.intp, buffer=bytearray(17), offset=1)
+    raw[:] = [1, 0]
+    encoder = rust.LabelEncoder().fit(y)
+    for ids in (raw, raw.astype(">u8"), [np.int64(1), np.uint64(0)]):
+        stack.final_estimator_.predict = lambda _: ids
+        assert stack.predict(x[:2]).tolist() == [2**63 + 1, 2**63]
+        assert encoder.inverse_transform(ids).tolist() == [2**63 + 1, 2**63]
+    assert encoder.inverse_transform([False, True]).tolist() == y[:2]
+    assert encoder.inverse_transform([]).size == 0
+
+
+@pytest.mark.parametrize("values,expected", [
+    ([3, 7], [3, 7]),
+    ([2**53, 2**53 + 2], [2**53, 2**53 + 2]),
+    ([2**62, 2**62 + 1], [0, 1]),
+    (["a", "b"], [0, 1]),
+])
+def test_prefit_stack_uses_one_lossless_hard_prediction_scale(values, expected):
+    class Record(rust.DummyClassifier):
+        def fit(self, X, y):
+            self.inputs_ = X.copy()
+            return super().fit(X, y)
+
+    x = np.arange(6.)[:, None]
+    y = values * 3
+    member = rust.KNeighborsClassifier(1).fit(x, y)
+    stack = rust.StackingClassifier([("member", member)], Record(), cv="prefit",
+                                    stack_method="predict", passthrough=True).fit(x, y)
+    assert stack.final_estimator_.inputs_[:, 0].tolist() == expected * 3
+    # A query containing just one label must use the same coding as the fit.
+    assert stack.transform(x[1::2])[:, 0].tolist() == [expected[1]] * 3
+    member.predict = lambda X: np.full(len(X), 19)
+    with pytest.raises(ValueError, match="known labels"):
+        stack.transform(x)
