@@ -3,9 +3,9 @@
 use super::{MultiLinearModel, RegressionData, RidgeCV, RidgeSelection};
 use crate::{
     Matrix, Result, Vector, covariance::symmetric_eigen, csr::Features,
-    linear_model::least_squares::Centering, metrics::pairwise,
+    linear_model::least_squares::Centering, metrics::pairwise, reduction::FoldSum,
 };
-use ndarray::{Array3, linalg::general_mat_mul, s};
+use ndarray::{Array2, Array3, linalg::general_mat_mul, s};
 
 // A = diag(root) (X - mx), B = diag(root) (Y - my).
 // Tall: return AᵀA and AᵀB. Wide: return AAᵀ and B, avoiding p² storage.
@@ -160,7 +160,8 @@ pub(super) fn fit(
     let inverse = Matrix::from_shape_fn((count, dim), |(a, j)| {
         1. / (values[j] + opts.alphas[a] / c.scale)
     });
-    let mut scores = Matrix::zeros((count, if opts.alpha_per_target { k } else { 1 }));
+    let columns = if opts.alpha_per_target { k } else { 1 };
+    let mut totals = Array2::from_elem((count, columns), FoldSum::ZERO);
     let mut errors = opts.store_cv_results.then(|| Array3::zeros((n, k, count)));
     let mut q = Vector::zeros(dim);
     let mut residual = Vector::zeros(k);
@@ -220,18 +221,17 @@ pub(super) fn fit(
             }
             for (t, &v) in residual.iter().enumerate() {
                 let loss = c.scale * (v / denom).powi(2);
-                scores[[a, if opts.alpha_per_target { t } else { 0 }]] -= loss;
+                totals[[a, if opts.alpha_per_target { t } else { 0 }]].add(loss);
                 if let Some(out) = &mut errors {
                     out[[i, t, a]] = loss;
                 }
             }
         }
     }
-    scores /= if opts.alpha_per_target {
-        n as f64
-    } else {
-        (n * k) as f64
-    };
+    // A skipped zero-weight row contributes zero to each response but
+    // still counts in the mean, just as in the optional deleted-error cube.
+    let observations = if opts.alpha_per_target { n } else { n * k };
+    let scores = totals.mapv(|sum| -sum.mean(observations));
     opts.finish(scores, errors, |alpha| {
         for ((j, t), v) in z.indexed_iter_mut() {
             *v /= values[j] + alpha[t % alpha.len()] / c.scale;

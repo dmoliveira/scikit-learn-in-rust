@@ -141,6 +141,47 @@ fn press_matches_refitting_every_deleted_row_including_zero_weights() -> Result<
 }
 
 #[test]
+fn press_keeps_the_shared_and_per_target_winners_when_only_totals_overflow() -> Result<()> {
+    // The first response follows x, the second is orthogonal to x.
+    // Deleting any active row leaves |residual| / scale equal to
+    // a/(3+a) and (4+a)/(3+a) respectively. Row five has zero weight.
+    let scale = 8e153;
+    let x = array![[1.], [1.], [-1.], [-1.], [1.]];
+    let y = array![[1., 1.], [1., -1.], [-1., 1.], [-1., -1.], [0., 0.]] * scale;
+    let weights = array![1., 1., 1., 1., 0.];
+    for alpha_per_target in [false, true] {
+        let cfg = RidgeCV {
+            alpha_per_target,
+            fit_intercept: false,
+            store_cv_results: true,
+            ..RidgeCV::new([16., 4., 1.])
+        };
+        let fit = cfg.solve(&x, y.view(), Some(&weights))?;
+        let errors = fit.cv_results.as_ref().unwrap();
+        assert!(errors.iter().all(|v| v.is_finite()));
+        assert!(errors.index_axis(Axis(0), 4).iter().all(|&v| v == 0.));
+        for (a, &alpha) in cfg.alphas.iter().enumerate() {
+            let loss = |v: f64| (v / (3. + alpha)).powi(2) * 4. / 5.;
+            let first = loss(alpha);
+            let second = loss(4. + alpha);
+            let expected = if alpha_per_target {
+                array![first, second]
+            } else {
+                array![(first + second) / 2.]
+            };
+            let actual = fit.scores.row(a).mapv(|v| -v / scale / scale);
+            assert!((actual - expected).mapv(f64::abs).sum() < 1e-14);
+        }
+        if alpha_per_target {
+            assert_eq!(fit.alpha, array![1., 16.]);
+        } else {
+            assert_eq!(fit.alpha, array![1.]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn stratified_folds_keep_class_blocks_and_ties_use_first_penalty() -> Result<()> {
     let y = array![19, 19, 19, 19, 19, 19, 1, 1, 1, 1, 1, 1, 7, 7, 7, 7, 7, 7];
     let x = Matrix::from_shape_fn((y.len(), 3), |(i, j)| f64::from(i / 6 == j));
