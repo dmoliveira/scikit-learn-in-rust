@@ -11,8 +11,9 @@ specific Python version answer different questions.
    Ten estimators have ordinary, difficult and invalid cases. A bootstrap
    forest differed by 1/7 in probability despite matching labels.
 2. [Can an online model beat the last reading?](../streams/replication.md)
-   The six historical residual-SGD comparisons all favored persistence.
-   The later-week evaluation is a separate, predeclared study.
+   All six historical comparisons favored persistence. In a [fresh 140-minute
+   pilot](../streams/replication.md#fresh-pilot-which-signs-repeated-on-16-december)
+   three changed sign. The later-week evaluation is a separate, predeclared study.
 3. [How large a batch changes the result?](performance.md) The digits k-NN
    crossover fell between one and 32 queries on Apple Silicon. Neither
    784-pixel dataset crossed over. At 32 queries the first byte loop lost

@@ -15,7 +15,8 @@ const methods = {online: 'Online', frozen: 'Frozen', persistence: 'Last reading'
 const colors = ['var(--orange)', 'var(--mint)', 'var(--muted)'];
 const pilotHashes = {
   'replication.json': '08c6dc557bcb6b88765bdb6194df86815bf97ed757971b410bf07cdd71cab44f',
-  'capture/replay-72d8c14.json': 'b38a90822061af8cc20c7e927e199fa8d71688cafa75b4b5e8f04ee62eb7743e'
+  'capture/replay-72d8c14.json': 'b38a90822061af8cc20c7e927e199fa8d71688cafa75b4b5e8f04ee62eb7743e',
+  'pilot-2026-12-16/replay.json': 'c3cff9ef13209afbe986ec4be42d6be4fc1fe273142cdb71b4bc1fbcfd108b02'
 };
 
 async function load(path) {
@@ -545,27 +546,39 @@ function sensitivityStudy(study, report) {
   return draw;
 }
 
-function pilotStudy(plan, pilot, feed) {
-  const cfg = plan.feeds[feed], run = pilot.feeds[feed];
+function pilotStudy(plan, pilots, feed, pinned) {
+  const cfg = plan.feeds[feed], recording = el('pilot-recording');
   const horizon = el('pilot-horizon'), group = el('pilot-group');
-  const [capture] = pilot.captures;
-  if (pilot.mode !== 'pilot' || run.full_window || pilot.captures.length !== 1 ||
-      run.unit !== cfg.unit || pilot.protocol_sha256 !== pilotHashes['replication.json'])
-    throw Error('Unexpected pilot or protocol');
+  for (const pilot of pilots) {
+    const run = pilot.feeds[feed];
+    if (pilot.mode !== 'pilot' || run.full_window || pilot.captures.length !== 1 ||
+        run.unit !== cfg.unit || pilot.protocol_sha256 !== pilotHashes['replication.json'])
+      throw Error('Unexpected pilot or protocol');
+  }
   const choices = (menu, items) => {
     const previous = menu.value;
     menu.replaceChildren(...items.map(([value,label]) => new Option(label, value)));
     if (items.some(([value]) => value === previous)) menu.value = previous;
   };
+  const date = capture => stamp(capture.start_ms).slice(0, 10);
+  choices(recording, pilots.map(({captures:[c]}) => [c.sha256, `${date(c)} · ${c.minutes} min`]));
   choices(horizon, cfg.horizons.map(n => [String(n), String(n)]));
-  text('pilot-rule', `A transition means the last reading changed by at least ${cfg.transition} ${run.unit} in either direction. The weighted mean gives each new reading ${100 * plan.ewma_weight}% of the weight. After a gap we reset the mean to the new reading and the change to zero. Level SGD predicts the reading directly. Online SGD predicts a change and adds it to the last reading.`);
+  const unavailable = 'This exact recording, revision or cohort is unavailable';
+  if (pinned) {
+    recording.value = pinned.get('pilot');
+    horizon.value = pinned.get('horizon');
+    if (!recording.value || !horizon.value || pinned.get('feed') !== feed ||
+        pinned.get('revision') !== pilots[recording.selectedIndex].revision) throw Error(unavailable);
+  }
+  text('pilot-rule', `A transition means the last reading changed by at least ${cfg.transition} ${cfg.unit} in either direction. The weighted mean gives each new reading ${100 * plan.ewma_weight}% of the weight. After a gap we reset the mean to the new reading and the change to zero. Level SGD predicts the reading directly. Online SGD predicts a change and adds it to the last reading.`);
+  const signed = value => (value > 0 ? '+' : '') + number(value, 4);
   function draw() {
+    const pilot = pilots[recording.selectedIndex], run = pilot.feeds[feed];
     const result = run.horizons[horizon.value];
     const scores = result.daily[group.value] ?? result[group.value];
-    const when = stamp(capture.start_ms).slice(0, 10);
+    const when = date(pilot.captures[0]);
     text('pilot-caption', `${feed} · pilot started ${when} UTC · ${number(scores.n)} shared targets · ${run.unit}`);
     el('pilot-scores').replaceChildren();
-    const signed = value => (value > 0 ? '+' : '') + number(value, 4);
     if (scores.n) {
       for (const [method,label] of [['last','Repeat last'],['ewma','Weighted mean'],['level','Level SGD'],['residual','Online SGD']])
         row('pilot-scores', [label, number(scores.mae[method], 4),
@@ -578,14 +591,33 @@ function pilotStudy(plan, pilot, feed) {
       : delta === 0 ? 'Online SGD and the last reading have the same mean absolute error.'
       : `Online SGD had ${number(Math.abs(delta), 4)} ${run.unit} ${sign} mean absolute error than repeating the last reading.`;
     text('pilot-answer', answer + (later ? ` ${later} answers arrived on a later UTC day. They count on the issue day.` : ''));
+    // A dated subset belongs only to the selected recording. Compare the
+    // same feed, horizon and subgroup across periods, never across units.
+    const other = pilots.find(p => p !== pilot);
+    const subset = other.feeds[feed].horizons[horizon.value][group.value];
+    text('pilot-other', subset ? `Same selection in the ${date(other.captures[0])} pilot: ` +
+      (subset.n ? `Δ online vs last ${signed(subset.paired_minus_last.residual)} ${run.unit} on ${subset.n} targets.`
+        : 'no shared targets.') : '');
+    const pin = new URLSearchParams({pilot:recording.value, revision:pilot.revision, feed,
+      horizon:horizon.value, group:group.value});
+    el('pilot-link').href = `?${pin}#replication-panel`;
     const days = Object.values(result.daily);
     const total = key => days.reduce((sum,d) => sum + d[key], 0);
     const lost = result.issues_all_periods;
     text('pilot-coverage', `Whole pilot: ${total('polls')} of ${total('planned')} scheduled polls attempted, ${run.accepted} accepted readings. At this horizon ${lost.warmup} answers were for warm-up, ${lost.discarded ?? 0} issues were lost to gaps, ${lost.nonpositive_lead ?? 0} had no advance warning and ${lost.pending} remained open. ${lost.scored} were scored.`);
   }
-  const dates = Object.keys(run.horizons[horizon.value].daily);
-  choices(group, [['descriptive','All scored'], ['transitions','Transitions'], ['steady','Smaller changes'],
-    ...dates.map(date => [date, `Issued ${date} UTC`])]);
+  function refresh() {
+    const run = pilots[recording.selectedIndex].feeds[feed];
+    const dates = Object.keys(run.horizons[horizon.value].daily);
+    choices(group, [['descriptive','All scored'], ['transitions','Transitions'], ['steady','Smaller changes'],
+      ...dates.map(date => [date, `Issued ${date} UTC`])]);
+  }
+  refresh();
+  if (pinned) {
+    group.value = pinned.get('group');
+    if (!group.value) throw Error(unavailable);
+  }
+  recording.onchange = () => { refresh(); draw(); };
   group.onchange = horizon.onchange = draw;
   draw();
 }
@@ -1310,8 +1342,17 @@ function study(id, paths, mount, available) {
 function optionalStudies(reports) {
   const feed = () => el('feed').value;
   const all = () => true, transport = f => f !== 'weather';
-  study('replication-panel', ['replication.json', 'capture/replay-72d8c14.json'], (plan, pilot) =>
-    pilotStudy(plan, pilot, feed()), all);
+  let pinned = new URLSearchParams(location.search);
+  if (!pinned.has('pilot')) pinned = null;
+  if (pinned && reports.some(r => r.feed === pinned.get('feed'))) {
+    el('feed').value = pinned.get('feed');
+    el('feed').dispatchEvent(new Event('change'));
+  }
+  study('replication-panel', ['replication.json', 'capture/replay-72d8c14.json',
+    'pilot-2026-12-16/replay.json'], (plan, ...pilots) => {
+    pilotStudy(plan, pilots, feed(), pinned);
+    pinned = null;
+  }, all);
   study('sensitivity-panel', ['sensitivity.json'], data =>
     sensitivityStudy(data, reports.find(r => r.feed === feed())), all);
   for (const key of ['split', 'change', 'warning']) {

@@ -64,6 +64,10 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     for file in ["replay.json", "replay-72d8c14.json"] {
         replay::calendar::verify_pilot(root, "capture", file, &input)?;
     }
+    let fresh = "pilot-2026-12-16";
+    let independent = replay::Snapshot::complete(&root.join(fresh))?;
+    replay::calendar::verify_pilot(root, fresh, "replay.json", &independent)?;
+    ensure!(independent.hash != input.hash, "duplicate pilot recording");
     ensure!(
         input.reports.iter().all(|r| !r.timeline.is_empty()),
         "need held-out forecasts for every feed"

@@ -90,6 +90,56 @@ exactly. Only the weather subgroup summaries and timings changed. Try
 at `72d8c14` precedes the frozen study start; the split, threshold and
 decision rule in the original plan are unchanged.
 
+## Fresh pilot: which signs repeated on 16 December?
+
+The 140-minute run started with **fresh models** at 07:54 UTC on
+16 December, after the first pilot had finished. The source times do not
+overlap. **Three of six** residual-minus-last differences changed sign.
+Neither pilot covers a complete day. The targets overlap across horizons
+and neither a confidence interval nor a seasonal comparison is available.
+
+| Feed | Readings ahead | Pairs | Last | EWMA | Level SGD | Residual SGD | Δ residual |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Weather (°C) | 3 | 7 | 0.3571 | 0.6836 | 3.5122 | 0.1650 | −0.1921 |
+| Weather (°C) | 5 | 3 | 0.7000 | 0.9935 | 3.7684 | 0.2921 | −0.4079 |
+| Traffic (vehicles/h) | 1 | 77 | 54.7013 | 61.3580 | 137.9349 | 55.7319 | +1.0306 |
+| Traffic (vehicles/h) | 5 | 65 | 92.3077 | 79.1372 | 145.3100 | 92.9400 | +0.6323 |
+| Bikes | 1 | 127 | 1.1181 | 2.6297 | 61.4956 | 1.2026 | +0.0845 |
+| Bikes | 5 | 119 | 3.5126 | 4.9549 | 63.8522 | 3.4642 | −0.0484 |
+
+* **Traffic:** try [five readings ahead after a transition](./?pilot=3f397ce9f6da978f0c94f008fe3ba1109ccfd8646fb28ed52b19bea351b14e52&revision=b7d130345bb0a66a628c45802e8b24f2cfaeeda6&feed=traffic&horizon=5&group=transitions#replication-panel).
+  Residual SGD had lower MAE on transitions in both runs (−1.8881 on 67
+  targets, −10.3883 on 26). It lost on smaller changes in both (+2.8035
+  on 294, +7.9794 on 39). Weight the second pair by **26 and 39**, not
+  equally, to recover +0.6323 overall. The weighted mean beat both methods
+  in the second run. These are descriptive subgroups.
+* **Weather:** temperatures fell from 12.2 to 8.8 °C. All three five-step
+  targets were lower than their last reading, and **none** was issued at
+  a transition. The tiny score cannot test an advantage during jumps.
+* **Bikes:** the five-step difference is smaller in magnitude than the
+  frozen practical threshold of 0.05 bikes. The one-step difference went
+  the other way.
+
+All **327** planned polls were attempted. Weather had one network failure
+and 22 duplicates; traffic had two failures and 47 duplicates. A 242-second
+traffic source gap discarded one short and five long issues. Bikes accepted
+all 140 readings. Median fetch times were 764, 141 and 1,256 ms respectively;
+the recorder peaked at 20.3 MiB at polls. Median replay work took 16–18 µs
+per accepted reading per horizon, with p99 from 20 to 707 µs and process
+peak 136.7 MiB including the reference libraries.
+
+[Raw events](pilot-2026-12-16/events.jsonl) · [Manifest](pilot-2026-12-16/manifest.json) ·
+[Recorder](pilot-2026-12-16/report.json) · [Calendar](pilot-2026-12-16/calendar.json) ·
+[Paired results](pilot-2026-12-16/replay.json) · [Provider credits and terms](README.md#source-credits-and-transformations)
+
+The debug recorder and calendar worker `bfc5d1e` had SHA-256
+`999e8aa31453068a064c68e5ab09ba469cc244099101b7b23a6ee726e40a9125`.
+The release binding and replay at `b7d1303` matched all **255** original
+short-horizon predictions and all six calendar cells. Across **484**
+answered questions including warm-up, neither SGD control differed from
+its scikit-learn counterpart by more than `1.14e-13`. The two pilots
+are kept separate from each other and from the evaluation.
+
 ### Reproduce offline
 
 From a clean checkout with a Python 3.12 virtual environment, install the
@@ -100,6 +150,10 @@ python -m pip install -r benchmarks/requirements.txt river==0.27.0 maturin
 maturin develop --release --locked
 python benchmarks/test_replication.py
 python benchmarks/replication.py docs/streams/capture --check-sgd --output target/pilot.json --pairs target/pairs.jsonl
+fresh=docs/streams/pilot-2026-12-16
+cargo xtask streams calendar "$fresh" --output target/dec16-calendar.json
+python benchmarks/replication.py "$fresh" --calendar target/dec16-calendar.json \
+  --check-sgd --output target/dec16-replay.json --pairs target/dec16-pairs.jsonl
 ```
 
 The script checks the SHA-256 and poll slots of each input, reuses
@@ -123,7 +177,7 @@ even those whose answers never arrived. This check applies to the first
 file only: the recorder starts over in each new file while the study keeps
 learning across files. The [Rust calendar](capture/calendar.json) verifies
 each local recorder. `cargo xtask streams verify` recomputes the archived
-calendar, compares scored cohorts at both horizons and rechecks the original
+calendars, compares scored cohorts at both horizons and rechecks the original
 MAEs. The Python tests check the additional losses and subgroups.
 
 The [interrupted pilot on 16 December](pilot-2026-12-16/interrupted/README.md)

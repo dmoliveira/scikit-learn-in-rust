@@ -14,6 +14,15 @@ from replication import (DAY, PLAN, ROOT, START, Delayed, Reading, captures, che
 class ReplicationTests(unittest.TestCase):
     def test_reproduce_all_eligible_scores_including_subgroups(self):
         self.check_pilot("capture", 12, "replay-72d8c14.json")
+        self.check_pilot("pilot-2026-12-16", 6)
+
+    def test_pilots_have_disjoint_source_and_issue_times(self):
+        before, _, _, first = captures([ROOT / "docs/streams/capture"])
+        after, _, _, second = captures([ROOT / "docs/streams/pilot-2026-12-16"])
+        self.assertLess(first[0]["end_ms"], second[0]["start_ms"])
+        self.assertLess(second[0]["end_ms"], START)
+        for feed in PLAN["feeds"]:
+            self.assertLess(before[feed][-1].measured, after[feed][0].measured)
 
     def check_pilot(self, name, cells, filename="replay.json"):
         path = ROOT / "docs/streams" / name

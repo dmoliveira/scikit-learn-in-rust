@@ -1,0 +1,604 @@
+{
+  "mode": "pilot",
+  "revision": "b7d130345bb0a66a628c45802e8b24f2cfaeeda6",
+  "replay_sha256": "2bc8dfbc1320aeb8194360558b4214b7feec4b7e6b90fa58ad6c44b1867a9d13",
+  "extension_sha256": "cb5cdcf75119c4e5f44df884b1c0d509e67425faf8e2ea77634e6238743df40a",
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "river": "0.27.0",
+  "protocol_sha256": "08c6dc557bcb6b88765bdb6194df86815bf97ed757971b410bf07cdd71cab44f",
+  "transition_rule": "absolute difference of recorded decimal levels >= threshold; false on reset",
+  "captures": [
+    {
+      "start_ms": 1797407685548,
+      "end_ms": 1797416027143,
+      "minutes": 140,
+      "sha256": "3f397ce9f6da978f0c94f008fe3ba1109ccfd8646fb28ed52b19bea351b14e52",
+      "polls": 327
+    }
+  ],
+  "feeds": {
+    "weather": {
+      "unit": "\u00b0C",
+      "development": {},
+      "complete_days": 0,
+      "full_window": false,
+      "horizons": {
+        "3": {
+          "issues_all_periods": {
+            "checked_online": 24,
+            "pending": 3,
+            "warmup": 14,
+            "scored": 7
+          },
+          "replay_ns_p50_p99": [
+            17437.5,
+            706607.9099999997
+          ],
+          "daily": {
+            "2026-12-16": {
+              "planned": 47,
+              "polls": 47,
+              "missed": 0,
+              "outside_recordings": 433,
+              "complete": false,
+              "scored_clocks_sha256": "508f34091a23b6fc5aaf8e908c93ce8fdb1e0a1812268fa9ff13c3adb27048f7",
+              "scored_received_later_day": 0,
+              "n": 7,
+              "mae": {
+                "last": 0.35714285714285715,
+                "ewma": 0.6835541942882897,
+                "level": 3.512173149546601,
+                "residual": 0.16501269239794172
+              },
+              "paired_minus_last": {
+                "ewma": 0.3264113371454326,
+                "level": 3.1550302924037448,
+                "residual": -0.19213016474491543
+              }
+            }
+          },
+          "outside_evaluation": {},
+          "descriptive": {
+            "n": 7,
+            "mae": {
+              "last": 0.35714285714285715,
+              "ewma": 0.6835541942882897,
+              "level": 3.512173149546601,
+              "residual": 0.16501269239794172
+            },
+            "paired_minus_last": {
+              "ewma": 0.3264113371454326,
+              "level": 3.1550302924037448,
+              "residual": -0.19213016474491543
+            }
+          },
+          "transitions": {
+            "n": 1,
+            "mae": {
+              "last": 0.3999999999999986,
+              "ewma": 0.8093172538883664,
+              "level": 2.338706720753576,
+              "residual": 0.13062890294572327
+            },
+            "paired_minus_last": {
+              "ewma": 0.4093172538883678,
+              "level": 1.9387067207535775,
+              "residual": -0.2693710970542753
+            }
+          },
+          "steady": {
+            "n": 6,
+            "mae": {
+              "last": 0.35000000000000026,
+              "ewma": 0.6625936843549436,
+              "level": 3.707750887678772,
+              "residual": 0.17074332397331146
+            },
+            "paired_minus_last": {
+              "ewma": 0.31259368435494334,
+              "level": 3.3577508876787725,
+              "residual": -0.1792566760266888
+            }
+          },
+          "seasonal_intersection": {
+            "n": 0
+          },
+          "complete_day_mean_delta": null,
+          "block_intervals": {},
+          "improvement": false,
+          "sgd_reference": {
+            "answered": 21,
+            "max_absolute_gap": {
+              "level": 0.0,
+              "residual": 0.0
+            }
+          }
+        },
+        "5": {
+          "issues_all_periods": {
+            "pending": 5,
+            "warmup": 16,
+            "scored": 3
+          },
+          "replay_ns_p50_p99": [
+            16937.5,
+            239722.33999999997
+          ],
+          "daily": {
+            "2026-12-16": {
+              "planned": 47,
+              "polls": 47,
+              "missed": 0,
+              "outside_recordings": 433,
+              "complete": false,
+              "scored_clocks_sha256": "623b02b93ac5a563f92d289caa7bb24a6db23b27af6ca4625a6787d02a091faa",
+              "scored_received_later_day": 0,
+              "n": 3,
+              "mae": {
+                "last": 0.6999999999999993,
+                "ewma": 0.9934807172918229,
+                "level": 3.768360005560195,
+                "residual": 0.2920740359423461
+              },
+              "paired_minus_last": {
+                "ewma": 0.2934807172918236,
+                "level": 3.0683600055601956,
+                "residual": -0.4079259640576532
+              }
+            }
+          },
+          "outside_evaluation": {},
+          "descriptive": {
+            "n": 3,
+            "mae": {
+              "last": 0.6999999999999993,
+              "ewma": 0.9934807172918229,
+              "level": 3.768360005560195,
+              "residual": 0.2920740359423461
+            },
+            "paired_minus_last": {
+              "ewma": 0.2934807172918236,
+              "level": 3.0683600055601956,
+              "residual": -0.4079259640576532
+            }
+          },
+          "transitions": {
+            "n": 0
+          },
+          "steady": {
+            "n": 3,
+            "mae": {
+              "last": 0.6999999999999993,
+              "ewma": 0.9934807172918229,
+              "level": 3.768360005560195,
+              "residual": 0.2920740359423461
+            },
+            "paired_minus_last": {
+              "ewma": 0.2934807172918236,
+              "level": 3.0683600055601956,
+              "residual": -0.4079259640576532
+            }
+          },
+          "seasonal_intersection": {
+            "n": 0
+          },
+          "complete_day_mean_delta": null,
+          "block_intervals": {},
+          "improvement": false,
+          "sgd_reference": {
+            "answered": 19,
+            "max_absolute_gap": {
+              "level": 0.0,
+              "residual": 0.0
+            }
+          }
+        }
+      },
+      "accepted": 24,
+      "missing": {
+        "rejected": 22,
+        "network": 1,
+        "missed": 0
+      }
+    },
+    "traffic": {
+      "unit": "vehicles/h",
+      "development": {},
+      "complete_days": 0,
+      "full_window": false,
+      "horizons": {
+        "1": {
+          "issues_all_periods": {
+            "checked_online": 91,
+            "discarded": 1,
+            "gaps": 1,
+            "pending": 1,
+            "warmup": 12,
+            "scored": 77
+          },
+          "replay_ns_p50_p99": [
+            17209.0,
+            194412.49999999403
+          ],
+          "daily": {
+            "2026-12-16": {
+              "planned": 140,
+              "polls": 140,
+              "missed": 0,
+              "outside_recordings": 1300,
+              "complete": false,
+              "scored_clocks_sha256": "149f4f0ad3d79c59977a4eef88e275136005c820cc0a6c3b4604d1db5235f201",
+              "scored_received_later_day": 0,
+              "n": 77,
+              "mae": {
+                "last": 54.701298701298704,
+                "ewma": 61.357959135562,
+                "level": 137.93489669390138,
+                "residual": 55.73188111317507
+              },
+              "paired_minus_last": {
+                "ewma": 6.656660434263278,
+                "level": 83.23359799260264,
+                "residual": 1.0305824118763622
+              }
+            }
+          },
+          "outside_evaluation": {},
+          "descriptive": {
+            "n": 77,
+            "mae": {
+              "last": 54.701298701298704,
+              "ewma": 61.357959135562,
+              "level": 137.93489669390138,
+              "residual": 55.73188111317507
+            },
+            "paired_minus_last": {
+              "ewma": 6.656660434263278,
+              "level": 83.23359799260264,
+              "residual": 1.0305824118763622
+            }
+          },
+          "transitions": {
+            "n": 30,
+            "mae": {
+              "last": 59.6,
+              "ewma": 76.11455196015304,
+              "level": 141.46140320137582,
+              "residual": 60.486257109772744
+            },
+            "paired_minus_last": {
+              "ewma": 16.51455196015304,
+              "level": 81.86140320137585,
+              "residual": 0.8862571097727331
+            }
+          },
+          "steady": {
+            "n": 47,
+            "mae": {
+              "last": 51.57446808510638,
+              "ewma": 51.938857332631514,
+              "level": 135.68393509338577,
+              "residual": 52.69717303024039
+            },
+            "paired_minus_last": {
+              "ewma": 0.3643892475251331,
+              "level": 84.10946700827942,
+              "residual": 1.1227049451339979
+            }
+          },
+          "seasonal_intersection": {
+            "n": 0
+          },
+          "complete_day_mean_delta": null,
+          "block_intervals": {},
+          "improvement": false,
+          "sgd_reference": {
+            "answered": 89,
+            "max_absolute_gap": {
+              "level": 1.1368683772161603e-13,
+              "residual": 1.1368683772161603e-13
+            }
+          }
+        },
+        "5": {
+          "issues_all_periods": {
+            "discarded": 5,
+            "gaps": 1,
+            "pending": 5,
+            "warmup": 16,
+            "scored": 65
+          },
+          "replay_ns_p50_p99": [
+            16708.0,
+            33687.19999999999
+          ],
+          "daily": {
+            "2026-12-16": {
+              "planned": 140,
+              "polls": 140,
+              "missed": 0,
+              "outside_recordings": 1300,
+              "complete": false,
+              "scored_clocks_sha256": "b04826366e7d2b21692c97c9531c0894b7a8fcb015938681bd2440dfd57f5ed7",
+              "scored_received_later_day": 0,
+              "n": 65,
+              "mae": {
+                "last": 92.3076923076923,
+                "ewma": 79.13716322055546,
+                "level": 145.31000971300318,
+                "residual": 92.94000635440959
+              },
+              "paired_minus_last": {
+                "ewma": -13.170529087136853,
+                "level": 53.002317405310855,
+                "residual": 0.6323140467172992
+              }
+            }
+          },
+          "outside_evaluation": {},
+          "descriptive": {
+            "n": 65,
+            "mae": {
+              "last": 92.3076923076923,
+              "ewma": 79.13716322055546,
+              "level": 145.31000971300318,
+              "residual": 92.94000635440959
+            },
+            "paired_minus_last": {
+              "ewma": -13.170529087136853,
+              "level": 53.002317405310855,
+              "residual": 0.6323140467172992
+            }
+          },
+          "transitions": {
+            "n": 26,
+            "mae": {
+              "last": 79.84615384615384,
+              "ewma": 62.707194949665634,
+              "level": 159.4057172771865,
+              "residual": 69.45786731777736
+            },
+            "paired_minus_last": {
+              "ewma": -17.138958896488212,
+              "level": 79.5595634310327,
+              "residual": -10.388286528376502
+            }
+          },
+          "steady": {
+            "n": 39,
+            "mae": {
+              "last": 100.61538461538461,
+              "ewma": 90.09047540114865,
+              "level": 135.91287133688095,
+              "residual": 108.59476571216445
+            },
+            "paired_minus_last": {
+              "ewma": -10.524909214235945,
+              "level": 35.29748672149628,
+              "residual": 7.979381096779834
+            }
+          },
+          "seasonal_intersection": {
+            "n": 0
+          },
+          "complete_day_mean_delta": null,
+          "block_intervals": {},
+          "improvement": false,
+          "sgd_reference": {
+            "answered": 81,
+            "max_absolute_gap": {
+              "level": 2.842170943040401e-14,
+              "residual": 1.1368683772161603e-13
+            }
+          }
+        }
+      },
+      "accepted": 91,
+      "missing": {
+        "rejected": 47,
+        "network": 2,
+        "missed": 0
+      }
+    },
+    "bikes": {
+      "unit": "bikes",
+      "development": {},
+      "complete_days": 0,
+      "full_window": false,
+      "horizons": {
+        "1": {
+          "issues_all_periods": {
+            "checked_online": 140,
+            "pending": 1,
+            "warmup": 12,
+            "scored": 127
+          },
+          "replay_ns_p50_p99": [
+            16208.0,
+            89150.12999999984
+          ],
+          "daily": {
+            "2026-12-16": {
+              "planned": 140,
+              "polls": 140,
+              "missed": 0,
+              "outside_recordings": 1300,
+              "complete": false,
+              "scored_clocks_sha256": "af3755470c7431a209ca6967ac460aa79bf9f1bcc9bf4dfeec2af3ddfa61ecd3",
+              "scored_received_later_day": 0,
+              "n": 127,
+              "mae": {
+                "last": 1.1181102362204725,
+                "ewma": 2.629651153051405,
+                "level": 61.495605296650616,
+                "residual": 1.2025899594608491
+              },
+              "paired_minus_last": {
+                "ewma": 1.5115409168309326,
+                "level": 60.37749506043014,
+                "residual": 0.08447972324037666
+              }
+            }
+          },
+          "outside_evaluation": {},
+          "descriptive": {
+            "n": 127,
+            "mae": {
+              "last": 1.1181102362204725,
+              "ewma": 2.629651153051405,
+              "level": 61.495605296650616,
+              "residual": 1.2025899594608491
+            },
+            "paired_minus_last": {
+              "ewma": 1.5115409168309326,
+              "level": 60.37749506043014,
+              "residual": 0.08447972324037666
+            }
+          },
+          "transitions": {
+            "n": 80,
+            "mae": {
+              "last": 1.1625,
+              "ewma": 2.978055355655921,
+              "level": 60.97007385411621,
+              "residual": 1.2450878111100863
+            },
+            "paired_minus_last": {
+              "ewma": 1.8155553556559212,
+              "level": 59.80757385411621,
+              "residual": 0.08258781111008631
+            }
+          },
+          "steady": {
+            "n": 47,
+            "mae": {
+              "last": 1.0425531914893618,
+              "ewma": 2.036622723086271,
+              "level": 62.390126900964475,
+              "residual": 1.1302531906961901
+            },
+            "paired_minus_last": {
+              "ewma": 0.9940695315969094,
+              "level": 61.347573709475114,
+              "residual": 0.08769999920682833
+            }
+          },
+          "seasonal_intersection": {
+            "n": 0
+          },
+          "complete_day_mean_delta": null,
+          "block_intervals": {},
+          "improvement": false,
+          "sgd_reference": {
+            "answered": 139,
+            "max_absolute_gap": {
+              "level": 0.0,
+              "residual": 0.0
+            }
+          }
+        },
+        "5": {
+          "issues_all_periods": {
+            "pending": 5,
+            "warmup": 16,
+            "scored": 119
+          },
+          "replay_ns_p50_p99": [
+            16166.0,
+            19934.87
+          ],
+          "daily": {
+            "2026-12-16": {
+              "planned": 140,
+              "polls": 140,
+              "missed": 0,
+              "outside_recordings": 1300,
+              "complete": false,
+              "scored_clocks_sha256": "2a54a6ac2d7a4fd37c91a231108494df5ec9ded947e6e01d849d2ecaa42730fd",
+              "scored_received_later_day": 0,
+              "n": 119,
+              "mae": {
+                "last": 3.5126050420168067,
+                "ewma": 4.95493422048812,
+                "level": 63.85223901399563,
+                "residual": 3.4641809672314854
+              },
+              "paired_minus_last": {
+                "ewma": 1.4423291784713128,
+                "level": 60.33963397197882,
+                "residual": -0.04842407478532118
+              }
+            }
+          },
+          "outside_evaluation": {},
+          "descriptive": {
+            "n": 119,
+            "mae": {
+              "last": 3.5126050420168067,
+              "ewma": 4.95493422048812,
+              "level": 63.85223901399563,
+              "residual": 3.4641809672314854
+            },
+            "paired_minus_last": {
+              "ewma": 1.4423291784713128,
+              "level": 60.33963397197882,
+              "residual": -0.04842407478532118
+            }
+          },
+          "transitions": {
+            "n": 78,
+            "mae": {
+              "last": 3.7051282051282053,
+              "ewma": 5.513616619232746,
+              "level": 70.02380814926697,
+              "residual": 3.5512485642558578
+            },
+            "paired_minus_last": {
+              "ewma": 1.8084884141045405,
+              "level": 66.3186799441388,
+              "residual": -0.15387964087234743
+            }
+          },
+          "steady": {
+            "n": 41,
+            "mae": {
+              "last": 3.1463414634146343,
+              "ewma": 3.892075022876392,
+              "level": 52.11120504933309,
+              "residual": 3.298540172892436
+            },
+            "paired_minus_last": {
+              "ewma": 0.7457335594617578,
+              "level": 48.964863585918465,
+              "residual": 0.15219870947780192
+            }
+          },
+          "seasonal_intersection": {
+            "n": 0
+          },
+          "complete_day_mean_delta": null,
+          "block_intervals": {},
+          "improvement": false,
+          "sgd_reference": {
+            "answered": 135,
+            "max_absolute_gap": {
+              "level": 0.0,
+              "residual": 0.0
+            }
+          }
+        }
+      },
+      "accepted": 140,
+      "missing": {
+        "missed": 0
+      }
+    }
+  },
+  "reference_version": "1.10.0",
+  "calendar": {
+    "sha256": "d30d958f7fade055ba44fb4397b74ea7a5f142482b3e5d90a0155d9648320a95",
+    "checked_days_by_feed_horizon": 6
+  },
+  "process_peak_mib": 136.703125
+}
