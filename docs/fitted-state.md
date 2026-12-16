@@ -50,6 +50,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `MinMaxScaler` and `MaxAbsScaler` can resume too. `RobustScaler`,
   `VarianceThreshold`, `SimpleImputer`, `MissingIndicator`, `KNNImputer`
   and `IterativeImputer` keep their fitted transforms.
+- `QuantileTransformer` and `PowerTransformer` keep the [fitted mapping](#which-rank-does-a-tie-get)
+  in both directions, even after a change to the constructor settings.
 - `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
   class order. `OrdinalEncoder` remembers which columns saw a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
@@ -412,6 +414,31 @@ occurred only in the first column, a pair of NaNs in a new row can
 encode as `[-2, -1]`: one learned missing value and one unknown.
 `cargo xtask reference ordinal_reference` checks the restored codes
 and sparse one-hot columns against scikit-learn on 4,097 held-out rows.
+
+## Which rank does a tie get?
+
+Fit nine landmarks to eight readings. Two adjacent landmarks equal `2`,
+at ranks `2/8` and `3/8`. The fitted transformer uses their midpoint,
+`0.3125`. A reading above the largest landmark gets rank `1`.
+
+```python
+import pickle
+from sklearn_rust import QuantileTransformer
+
+rank = QuantileTransformer(n_quantiles=9).fit([[1.], [2.], [2.], [2.], [3.], [4.], [6.], [10.]])
+rank.set_params(n_quantiles=2)  # for the next fit
+saved = pickle.loads(pickle.dumps(rank))
+z = saved.transform([[2.], [20.]])
+print(z.ravel())                            # [0.3125 1.    ]
+print(saved.inverse_transform(z).ravel())   # [ 2. 10.]
+```
+
+The inverse recovers the upper landmark `10`, not the out-of-range
+reading `20`. The saved columns determine the rank grid. Sparse queries
+keep their implicit zeros. A fitted `PowerTransformer` instead saves
+one exponent per feature and, when standardized, its log origin, mean
+and scale. The [restart checks](../tests/test_marginals.py) include a
+worker that applies a power fitted on negatives to a positive reading.
 
 ## What does a scale of one mean?
 

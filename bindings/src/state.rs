@@ -8,6 +8,7 @@ use super::{
     covariance::{Covariance, Moments},
     decomposition::Axes,
     discriminant::GaussianRule,
+    distributions::Marginals,
     encoders::{LabelBin, LabelEnc, MultiLabelBin, OneHotEnc, OrdinalEnc},
     expansions::Poly,
     features::{DictVec, Tfidf, Vocabulary},
@@ -95,6 +96,7 @@ pub(super) fn _restore_fitted<'py>(
     models!(
         Scale,
         Scaler,
+        Marginals,
         Impute,
         Indicator,
         NeighborFill,

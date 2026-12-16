@@ -23,6 +23,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - The fitted `indicator_` on `KNNImputer` and `IterativeImputer` now selects
   flags from `np.isnan(query)` instead of returning all false. A standalone
   `MissingIndicator` still takes the raw `query`.
+- Python `QuantileTransformer` and `PowerTransformer` now keep their
+  [fitted mappings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#which-rank-does-a-tie-get)
+  through `deepcopy`, pickle and joblib, including inverse transforms.
 
 ## 0.5.0 — 2026-12-16
 
