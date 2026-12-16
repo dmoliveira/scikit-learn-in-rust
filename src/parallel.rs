@@ -102,4 +102,47 @@ mod tests {
         assert_eq!(result, Err("first"));
         assert_eq!(merged, [0, 1, 2, 3]);
     }
+
+    #[test]
+    fn every_failure_mask_drains_only_the_successful_prefix() {
+        // The first failure chooses the error and the last batch started.
+        // All jobs in that batch finish, even ones past the first error.
+        for workers in [1, 3] {
+            let pool = ThreadPoolBuilder::new()
+                .num_threads(workers)
+                .build()
+                .unwrap();
+            pool.install(|| {
+                for len in 0..=8 {
+                    for mask in 0..1_usize << len {
+                        let failed = |i: usize| mask & (1 << i) != 0;
+                        let first = (0..len).find(|&i| failed(i)).unwrap_or(len);
+                        for width in [1, 2, 3, 4, 5, 7, 9, usize::MAX] {
+                            let calls: Vec<_> = (0..len).map(|_| AtomicUsize::new(0)).collect();
+                            let mut merged = Vec::new();
+                            let result = try_map_bounded(
+                                len,
+                                NonZeroUsize::new(width).unwrap(),
+                                |i| {
+                                    calls[i].fetch_add(1, Relaxed);
+                                    if failed(i) {
+                                        Err(if i == first { "first" } else { "later" })
+                                    } else {
+                                        Ok(2 * i + 1)
+                                    }
+                                },
+                                |i, value| merged.push((i, value)),
+                            );
+                            assert_eq!(result, if first < len { Err("first") } else { Ok(()) });
+                            assert!(merged.into_iter().eq((0..first).map(|i| (i, 2 * i + 1))));
+                            let stop = (first + 1..len).find(|i| i % width == 0).unwrap_or(len);
+                            for (i, count) in calls.into_iter().enumerate() {
+                                assert_eq!(count.into_inner(), usize::from(i < stop));
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    }
 }
