@@ -3,9 +3,9 @@ import warnings
 import numpy as np
 
 from . import _native
-from ._base import (_array, _class_indices, _class_positions, _class_probabilities, _Classifier,
-                    _Estimator, _estimator_type_of, _features, _fresh_estimator, _input_names,
-                    _integer, _label_array, _not_fitted, _Regressor, _require_full, _same_labels,
+from ._base import (_array, _class_feature, _class_indices, _class_positions, _class_probabilities,
+                    _Classifier, _Estimator, _estimator_type_of, _features, _fresh_estimator,
+                    _input_names, _integer, _label_array, _not_fitted, _Regressor, _require_full,
                     _seed, _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._members import _EnsembleMembers, _is_drop
@@ -296,14 +296,8 @@ def _stack_predictions(model, x, method, classes, train_y=None):
         if classes is not None:
             if pred.shape == (x.shape[0], 1):
                 pred = pred[:, 0]
-            codes = _Classifier._known_labels(pred, classes)
-            # Prefit members may return original labels. Preserve numeric
-            # features only when the entire vocabulary survives float64,
-            # so the scale cannot change on a single-class query.
-            if classes.dtype.kind in "biuf" and _same_labels(classes, _array(classes)):
-                pred = classes[codes]
-            else:
-                pred = codes.view(np.intp)
+            # Prefit members may return original labels rather than codes.
+            pred = _class_feature(classes, _Classifier._known_labels(pred, classes))
     return pred[:, None] if pred.ndim == 1 else pred
 
 

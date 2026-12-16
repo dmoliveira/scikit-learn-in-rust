@@ -69,6 +69,12 @@ def _wide_id(value: Any) -> bool:
 def _label_array(y: ArrayLike) -> NDArray[Any]:
     """Preserve integer keys before splitting, sorting or comparing labels."""
     labels = np.asarray(y)
+    if labels.ndim == 2 and labels.dtype.kind in "US" and isinstance(y, (list, tuple)):
+        # An unrelated text output must not turn numeric keys into strings.
+        raw = np.asarray(y, dtype=object)
+        text = str if labels.dtype.kind == "U" else bytes
+        if any(not isinstance(v, text) for v in raw.flat):
+            labels = raw
     if labels.dtype.kind == "f" and labels.itemsize >= 8 and isinstance(y, (list, tuple)) and labels.size:
         # Even [0, 2**63, 2**63 + 1] infers float64. Recover from the
         # source, never by casting the rounded result back to integers.
@@ -110,6 +116,21 @@ def _label_pair(a: NDArray[Any], b: NDArray[Any]) -> tuple[NDArray[Any], NDArray
 
 def _same_labels(a: NDArray[Any], b: NDArray[Any]) -> bool:
     return np.array_equal(*_label_pair(a, b))
+
+
+def _class_feature(classes: NDArray[Any], codes: NDArray[np.uintp]) -> NDArray[Any]:
+    """Choose the feature scale using the entire vocabulary, even for one-label queries."""
+    if classes.dtype.kind in "biuf" and _same_labels(classes, _array(classes)):
+        return classes[codes]
+    # Another target may have forced an otherwise numeric column into object storage.
+    if classes.dtype.kind == "O" and all(isinstance(v, (Integral, float)) for v in classes):
+        try:
+            numeric = _array(classes)
+        except OverflowError:
+            return codes.view(np.intp)
+        if _same_labels(classes, numeric):
+            return numeric[codes]
+    return codes.view(np.intp)
 
 
 def _class_indices(codes: NDArray[Any], width: int) -> NDArray[np.intp]:
