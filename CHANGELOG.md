@@ -15,6 +15,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `LabelBinarizer` keeps one column per label in [dense and sparse
+  indicator matrices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_label_sequences.py),
+  including labels absent at fit. Sparse targets decode to CSR. Custom codes
+  retain their values even with boolean or unsigned inputs.
 - Python `Pipeline` exposes the final step's supported responses by name.
   Scikit-learn scorers can select the right binary probability or margin.
   Cloning also preserves subclass constructor settings
