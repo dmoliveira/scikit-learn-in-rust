@@ -18,8 +18,9 @@ and scikit-learn 1.10.0. No thermal warning was recorded at launch; load
 was high and variable. Use the paired comparisons within a row. Neither
 absolute times nor differences between datasets isolate a CPU effect.
 See the [two-host digits check](#does-the-32-query-speedup-transfer-to-linux)
-for a separate Linux measurement. The matching 784-pixel and linear
-curves still need a Linux x86-64 host.
+and the [full image tests](#which-tie-affects-the-full-test-sets) for
+separate Linux measurements. The original three-engine sweeps, including
+the linear fits, still need a matched Linux x86-64 run.
 
 ## Exact k-NN: ask one question or a whole class?
 
@@ -176,6 +177,85 @@ cover every matched batch, including cycled queries. The larger reference
 checks use the first 256 official queries and the same first 360 labels in
 the input digest. These are correctness checks, independent of timing.
 
+### Which tie affects the full test sets?
+
+**The class vote.** With 60,000 training images and all 10,000 official
+test images per dataset, no integer distances tied at the fifth-neighbor
+boundary. No ordered ID changed. Yet reversing the priority of the **labels**
+changed 372 predictions. In a five-neighbor vote among ten classes, two
+classes can each get two votes, or five classes can get one each.
+
+| Data | Different distances / 50,000 | Tied votes (five-way) | Only smaller ID correct | Only larger ID correct | Correct, smaller → larger ID |
+|---|---:|---:|---:|---:|---:|
+| MNIST | 35,674 | 63 (0) | 22 | 25 | 9,688 → 9,691 |
+| Fashion-MNIST | 40,968 | 309 (2) | 142 | 104 | 8,554 → 8,516 |
+
+For Fashion-MNIST query 11 (zero-based) the five labels are **7, 5, 5,
+9, 9**. Label 5 is correct. Recode every training label as `9 − y`,
+refit Rust, then undo the coding after prediction: label 9 wins instead.
+For MNIST query 318, `[2, 0, 3, 0, 3]` votes for 0 or 3. Both miss the
+true 2. The direction of the aggregate change depends on the examples.
+
+The [full-sort control](pixel-full-800e0d7.json) at `800e0d7` used
+SciPy 1.18.1 in blocks of 16 queries. Rank all 60,000 candidates twice;
+check each selected distance by adding from left to right. Both sets of
+Rust IDs and normalized distances matched exactly. The largest change from
+using `sqrt(integer sum) / 255` was `1.78e-14`. This predates the optimized
+normalized scan on this branch. The constructed one-step tie above remains
+necessary even after checking all 20,000 real queries.
+
+### Does the faster scan beat scikit-learn?
+
+**No on these full MNIST or Fashion-MNIST passes.** The timing archive
+contains two different experiments. The [auditor](../../benchmarks/pixel_profiles.py)
+checks their inputs and outputs separately against the independent sorts.
+
+| Host and threads | Data | Earlier / revised Rust, 256 queries [95%] | scikit-learn / revised Rust, all 10,000 | Rust peak / extra MiB, all 10,000 |
+|---|---|---:|---:|---:|
+| [Apple M5 Pro](pixel-profiles-m5-8b79709.json), 1 | MNIST | 5.802 [5.360, 6.574] | 0.475 | 776.0 / 49.1 |
+| | Fashion-MNIST | 6.030 [5.927, 6.125] | 0.874 | 776.2 / 49.8 |
+| M5 Pro, 8 | MNIST | 8.588 [6.765, 9.988] | 0.819 | 776.6 / 49.2 |
+| | Fashion-MNIST | 6.534 [5.108, 6.534] | 0.932 | 776.4 / 49.5 |
+| [AMD EPYC 9V45](pixel-profiles-epyc-8b79709.json), 1 | MNIST | 3.079 [2.915, 3.106] | 0.474 | 413.2 / 47.2 |
+| | Fashion-MNIST | 3.180 [3.158, 3.224] | 0.462 | 413.3 / 46.9 |
+
+* **Which Rust build?** Compare all 420 Apple and 340 Linux fresh-process
+  records, including digits controls, to the independent prefix input,
+  ordered ID, distance and vote hashes. All matched. At every normalized
+  batch of 32 or more queries the revision won 10/10 pairs. Check the same
+  two executable hashes throughout each host, group consecutive opposite-order
+  rounds, then take the 2.5th and 97.5th percentiles of the median ratios
+  over all `5⁵` ordered block resamples. The full training matrix was
+  repacked for every prediction call.
+* **Which library?** A separate pair of processes per setting measured
+  three calls each. The nine reference reports (including digits) matched
+  full-sort accuracy. For the six image reports we also checked the four
+  compressed-file digests, support, per-class errors, balanced accuracy
+  and macro F1 for both engines. The reports give 100% label agreement,
+  not per-query distances or independent timing intervals. Ratios below
+  one here favor scikit-learn. Do not divide the two ratio columns.
+* The [raw profiles and revisions](../pixel-neighbors.md#did-the-extra-neighbor-pay-for-itself)
+  include the failed first attempt and [Linux job](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49744235937).
+  Both hosts used rustc 1.100.1 release and scikit-learn 1.10.0. Apple
+  used Accelerate and reported no thermal warnings. Linux used one thread
+  per numerical library, OpenBLAS 0.3.30 / 0.3.31.dev, with no thermal
+  data. The RSS columns use each process's own baseline. Allocators and
+  operating systems can account for resident pages differently.
+
+After the setup below, `--full` recomputes the slow oracle. `--check-full`
+uses its saved fingerprints to check the current release binding, including
+the final 16 queries outside the optimized batch path. The last two commands
+only need NumPy and a clone containing the archived revision. Omit `--revision`
+to read local profile files instead.
+
+```sh
+python benchmarks/pixel_transfer.py --full
+python benchmarks/pixel_transfer.py --check-full docs/research/pixel-full-800e0d7.json
+rev=8b79709c68aa5a61416d64f3164b6a59d16f5f47
+python benchmarks/pixel_profiles.py docs/profiles/pixels/m5 --revision "$rev" --eight
+python benchmarks/pixel_profiles.py docs/profiles/pixels/epyc --revision "$rev"
+```
+
 ## How many batches repay a more expensive fit?
 
 For native vs scikit-learn take the median paired fit difference (native
@@ -263,7 +343,9 @@ and maturin manifests respectively, with their default features.
 
 The manual [Matched image and linear workloads](../../.github/workflows/workload-curves.yml)
 workflow builds the same commit on Ubuntu x86-64 and macOS arm64, verifies
-the dataset archives and runs ten fresh-process rounds. It uploads raw
+the dataset archives and runs ten fresh-process rounds. It also checks
+the full ordered graph fingerprints and reversed-label predictions
+outside the timing loop. It uploads raw
 reports for 30 days. Only use **successful** jobs for complete curves;
 failed jobs can retain partial files to diagnose mismatches. These are
 shared runners, so compare paired timings within a host. Each header records

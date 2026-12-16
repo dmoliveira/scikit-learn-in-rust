@@ -55,6 +55,10 @@ jobs:
           target/release/sklearn-bench profile-neighbors > target/curves/probes.txt
           benchmarks/.venv/bin/python benchmarks/workload_curve.py images --rounds 10 \
             --match docs/research/images-curve-aa2865e.jsonl --output target/curves/images.jsonl
+      - name: Check all 20,000 held-out images and the class-order control
+        run: |
+          benchmarks/.venv/bin/python benchmarks/pixel_transfer.py \
+            --check-full docs/research/pixel-full-800e0d7.json > target/curves/full-images.json
       - uses: actions/upload-artifact@v7
         if: "!cancelled()"
         with:

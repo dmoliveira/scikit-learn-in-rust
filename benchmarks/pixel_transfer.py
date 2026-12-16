@@ -117,9 +117,24 @@ def voting(y, ids, truth):
         examples=examples)
 
 
-def full(name):
+def check_graph(x, y, queries):
+    """Read the production binding's graph in the same batches as the reference run."""
+    model = KNeighborsClassifier(n_neighbors=5).fit(x, y)
+    graph = []
+    for start in range(0, len(queries), 256):
+        q = queries[start:start+256]
+        distances, ids = model.kneighbors(q)
+        np.testing.assert_array_equal(model.predict(q), vote(y, ids))
+        graph.append((ids, distances))
+    return tuple(np.concatenate(chunks) for chunks in zip(*graph, strict=True))
+
+
+def full(name, reference=None):
     x, y, q, truth = image_data(name, 60000, test_rows=10000)
-    ids, ds, counts = rank(x, y, q)
+    if reference is None:
+        ids, ds, counts = rank(x, y, q)
+    else:
+        ids, ds = check_graph(x, y, q)
     last, results = voting(y, ids, truth)
     # These are actual refits with a bijective recoding, not alternative votes
     # obtained by sorting the original predictions.
@@ -129,23 +144,45 @@ def full(name):
         np.testing.assert_array_equal(9 - model.predict(q[rows]), last[rows])
     root = Path("target/datasets") / name
     archives = {p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(root.glob("*.gz"))}
-    return dict(dataset=name, train=len(x), archives=archives, distinct_queries=counts,
-                voting=results, **fingerprint(x, y, q, truth, ids, ds))
+    case = dict(dataset=name, train=len(x), archives=archives)
+    if reference is None:
+        case["distinct_queries"] = counts
+    hashes = fingerprint(x, y, q, truth, ids, ds)
+    case.update(voting=results, **hashes)
+    if reference is None:
+        return case
+    for key, value in case.items():
+        if reference[key] != value:
+            raise ValueError(f"{name} disagrees with the full sort: {key}")
+    return dict(dataset=name, queries=len(q), ordered_distances=ids.size, batch=256,
+                reversed_correct=results["reversed_correct"], **hashes)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--full", action="store_true",
-                        help="all 10,000 official queries per dataset, including reversed class order")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--full", action="store_true",
+                       help="all 10,000 official queries per dataset, including reversed class order")
+    group.add_argument("--check-full", type=Path, metavar="ORACLE",
+                       help="compare the current classifier against saved --full fingerprints")
     args = parser.parse_args()
     datasets = ("mnist", "fashion-mnist")
+    reference = {}
+    source = {}
+    if args.check_full:
+        raw = args.check_full.read_bytes()
+        oracle = json.loads(raw)
+        if [r["dataset"] for r in oracle["cases"]] != list(datasets):
+            parser.error("expected a full-sort oracle for both datasets")
+        reference = {r["dataset"]: r for r in oracle["cases"]}
+        source = dict(oracle_revision=oracle["revision"], oracle_sha256=sha256(raw).hexdigest())
     print(json.dumps(dict(
         revision=subprocess.check_output(["git", "--no-pager", "rev-parse", "HEAD"], text=True).strip(),
         runner_sha256=sha256(Path(__file__).read_bytes()).hexdigest(),
         extension_sha256=sha256(Path(_native.__file__).read_bytes()).hexdigest(),
         python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
-        host=platform.platform(), challenge=challenge(),
-        cases=([full(name) for name in datasets] if args.full else
+        host=platform.platform(), challenge=challenge(), **source,
+        cases=([full(name, reference.get(name)) for name in datasets] if args.full or reference else
                [audit(name, n) for name in datasets for n in (1437, 60000)])),
         indent=2, allow_nan=False))
 

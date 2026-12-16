@@ -17,6 +17,8 @@ specific Python version answer different questions.
    crossover fell between one and 32 queries on Apple Silicon. Neither
    784-pixel dataset crossed over. At 32 queries the first byte loop lost
    on Linux, but a revised x86 loop beat the baseline on the same Xeon.
+   [Reverse class priority](performance.md#which-tie-affects-the-full-test-sets)
+   on 20,000 images: 372 tied votes change even with identical neighbors.
 4. [Which pipeline contracts survive?](contracts.md) Clone, names, sparse
    zeros, sample weights and next-update tests, plus failures from running
    scikit-learn's estimator checks.
