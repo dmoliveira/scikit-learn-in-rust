@@ -291,6 +291,67 @@ mod tests {
     }
 
     #[test]
+    fn stratified_ids_match_a_continuous_deal_across_class_boundaries() -> Result<()> {
+        use crate::{model_selection::stratified_k_fold, mt19937::Mt19937};
+
+        // Seven rows allow both branches to wrap: with k=3, the second
+        // class wraps for sizes (2, 2, 3) and for sizes (2, 5).
+        for code in 0..3_usize.pow(7) {
+            let y = Labels::from_shape_fn(7, |i| code / 3_usize.pow(i as u32) % 3);
+            let renamed = y.mapv(|c| [usize::MAX, 17, 0][c]);
+            let classes: Vec<Vec<_>> = (0..7)
+                .filter(|&i| (0..i).all(|j| y[j] != y[i]))
+                .map(|i| (i..7).filter(|&j| y[j] == y[i]).collect())
+                .collect();
+            for k in 2..=7 {
+                let allowed = classes.iter().any(|rows| rows.len() >= k);
+                let strict = allowed && classes.iter().all(|rows| rows.len() >= 2);
+                for seed in [None, Some(0), Some(u32::MAX)] {
+                    let assign = |labels| {
+                        let mut rng = seed.map(Mt19937::new);
+                        stratified_ids(labels, k, rng.as_mut(), false)
+                    };
+                    let result = assign(&y);
+                    assert_eq!(result.is_ok(), allowed);
+                    let splits = match seed {
+                        None => stratified_folds(&y, k),
+                        Some(seed) => stratified_k_fold(&y, k, seed)
+                            .map(|splits| splits.into_iter().map(|split| split.test).collect()),
+                    };
+                    assert_eq!(splits.is_ok(), strict);
+                    if !allowed {
+                        continue;
+                    }
+                    let ids = result?;
+                    assert_eq!(assign(&renamed)?, ids);
+                    // Allocate one card at a time, without either quota
+                    // formula. A shuffle can only reorder one class's cards.
+                    let mut cards = (0..7).map(|i| i % k);
+                    for rows in &classes {
+                        let mut want: Vec<_> = cards.by_ref().take(rows.len()).collect();
+                        want.sort_unstable();
+                        let mut got: Vec<_> = rows.iter().map(|&i| ids[i]).collect();
+                        if seed.is_some() {
+                            got.sort_unstable();
+                        }
+                        assert_eq!(got, want);
+                        let survives = (0..k).all(|f| rows.iter().any(|&i| ids[i] != f));
+                        assert_eq!(survives, rows.len() >= 2);
+                    }
+                    for f in 0..k {
+                        let test: Vec<_> = (0..7).filter(|&i| ids[i] == f).collect();
+                        assert_eq!(test.len(), validation_range(7, k, f).len());
+                        if let Ok(folds) = &splits {
+                            assert_eq!(folds[f], test);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn stratified_rows_match_indexing_for_strided_inputs_and_wrapped_classes() -> Result<()> {
         use ndarray::s;
         let base = Matrix::from_shape_fn((43, 9), |(i, j)| (100 * i + j) as f64);
