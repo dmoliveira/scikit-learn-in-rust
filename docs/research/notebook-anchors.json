@@ -1,0 +1,295 @@
+{
+  "revision": "b25c3927fd00985785f9c847ce815d500ac302aa",
+  "books": {
+    "ridge-cv": {
+      "sha256": "0dee418006fcf08f85ed4265ad35948fe2d321aee87c06eed4e59a1b882f5da7",
+      "rows": [
+        {
+          "values": [
+            "5.0",
+            "4.92",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 5.0. Ridge predicts 4.92 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "5.5",
+            "5.06",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 5.5. Ridge predicts 5.06 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "6.0",
+            "5.21",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 6.0. Ridge predicts 5.21 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "6.5",
+            "5.35",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 6.5. Ridge predicts 5.35 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "7.0",
+            "5.50",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 7.0. Ridge predicts 5.50 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "7.5",
+            "5.64",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 7.5. Ridge predicts 5.64 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "8.0",
+            "5.78",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 8.0. Ridge predicts 5.78 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "8.5",
+            "5.93",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 8.5. Ridge predicts 5.93 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "9.0",
+            "6.07",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 9.0. Ridge predicts 6.07 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "9.5",
+            "6.22",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 9.5. Ridge predicts 6.22 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "10.0",
+            "6.36",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 10.0. Ridge predicts 6.36 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "10.5",
+            "6.50",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 10.5. Ridge predicts 6.50 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "11.0",
+            "6.65",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 11.0. Ridge predicts 6.65 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "11.5",
+            "6.79",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 11.5. Ridge predicts 6.79 with this reading and 4.89 without it."
+        },
+        {
+          "values": [
+            "12.0",
+            "6.94",
+            "4.89"
+          ],
+          "summary": "Sensor 5 read 12.0. Ridge predicts 6.94 with this reading and 4.89 without it."
+        }
+      ]
+    },
+    "variance-layout": {
+      "sha256": "42b181cb0a3cca8f5288d8128ec7c74e2078830f4443844d97b524f734ba100c",
+      "rows": [
+        {
+          "values": [
+            "5000",
+            "0.250000",
+            "0.250000"
+          ],
+          "summary": "At 5000 rows and cutoff 0.4, row-major variance is 0.250000 (drop A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "10000",
+            "0.252456",
+            "0.250000"
+          ],
+          "summary": "At 10000 rows and cutoff 0.4, row-major variance is 0.252456 (drop A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "15000",
+            "0.289883",
+            "0.250000"
+          ],
+          "summary": "At 15000 rows and cutoff 0.4, row-major variance is 0.289883 (drop A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "20000",
+            "0.325504",
+            "0.250000"
+          ],
+          "summary": "At 20000 rows and cutoff 0.4, row-major variance is 0.325504 (drop A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "25000",
+            "0.352288",
+            "0.250000"
+          ],
+          "summary": "At 25000 rows and cutoff 0.4, row-major variance is 0.352288 (drop A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "30000",
+            "0.372397",
+            "0.250000"
+          ],
+          "summary": "At 30000 rows and cutoff 0.4, row-major variance is 0.372397 (drop A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "35000",
+            "0.387892",
+            "0.250000"
+          ],
+          "summary": "At 35000 rows and cutoff 0.4, row-major variance is 0.387892 (drop A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "40000",
+            "0.400118",
+            "0.250000"
+          ],
+          "summary": "At 40000 rows and cutoff 0.4, row-major variance is 0.400118 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "45000",
+            "0.409922",
+            "0.250000"
+          ],
+          "summary": "At 45000 rows and cutoff 0.4, row-major variance is 0.409922 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "50000",
+            "0.418028",
+            "0.250000"
+          ],
+          "summary": "At 50000 rows and cutoff 0.4, row-major variance is 0.418028 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "55000",
+            "0.424800",
+            "0.250000"
+          ],
+          "summary": "At 55000 rows and cutoff 0.4, row-major variance is 0.424800 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "60000",
+            "0.430563",
+            "0.250000"
+          ],
+          "summary": "At 60000 rows and cutoff 0.4, row-major variance is 0.430563 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "65000",
+            "0.435472",
+            "0.250000"
+          ],
+          "summary": "At 65000 rows and cutoff 0.4, row-major variance is 0.435472 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "70000",
+            "0.439807",
+            "0.250000"
+          ],
+          "summary": "At 70000 rows and cutoff 0.4, row-major variance is 0.439807 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "75000",
+            "0.443441",
+            "0.250000"
+          ],
+          "summary": "At 75000 rows and cutoff 0.4, row-major variance is 0.443441 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "80000",
+            "0.446784",
+            "0.250000"
+          ],
+          "summary": "At 80000 rows and cutoff 0.4, row-major variance is 0.446784 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "85000",
+            "0.449719",
+            "0.250000"
+          ],
+          "summary": "At 85000 rows and cutoff 0.4, row-major variance is 0.449719 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "90000",
+            "0.452346",
+            "0.250000"
+          ],
+          "summary": "At 90000 rows and cutoff 0.4, row-major variance is 0.452346 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "95000",
+            "0.454770",
+            "0.250000"
+          ],
+          "summary": "At 95000 rows and cutoff 0.4, row-major variance is 0.454770 (keep A) and column-major variance is 0.250000 (drop A)."
+        },
+        {
+          "values": [
+            "100000",
+            "0.456874",
+            "0.250000"
+          ],
+          "summary": "At 100000 rows and cutoff 0.4, row-major variance is 0.456874 (keep A) and column-major variance is 0.250000 (drop A)."
+        }
+      ]
+    }
+  }
+}

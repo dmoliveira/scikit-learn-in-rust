@@ -6,6 +6,8 @@ use pulldown_cmark::{Parser, html};
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Stdio};
 
+mod anchors;
+
 // Notebook ID and the frame shown before the visitor presses Play.
 pub const BOOKS: [(&str, usize); 15] = [
     ("kde", 2),
@@ -100,7 +102,7 @@ fn outputs(record: &str) -> Result<Value> {
 
 // The fast reader uses the notebook's own prose, code and outputs. Its first
 // chart can also play the full series, starting at the saved cell's setting.
-fn reader(id: &str, book: &Value, frames: &[(&str, &str)]) -> Result<String> {
+fn reader(id: &str, book: &Value, frames: &[(&str, &str)], reference: &str) -> Result<String> {
     let (intro, cells) = book["cells"]
         .as_array()
         .and_then(|cells| cells.split_first())
@@ -114,6 +116,10 @@ fn reader(id: &str, book: &Value, frames: &[(&str, &str)]) -> Result<String> {
     let src = serde_json::from_value::<Vec<String>>(intro["source"].clone())?.concat();
     html::push_html(&mut heading, Parser::new(&src));
     let mut body = String::new();
+    body.push_str(&format!(
+        "<p class=\"prediction\"><strong>Before you play:</strong> {}</p>",
+        anchors::question(id)
+    ));
     let mut interactive = true;
     for cell in cells {
         let src = serde_json::from_value::<Vec<String>>(cell["source"].clone())?.concat();
@@ -149,8 +155,18 @@ fn reader(id: &str, book: &Value, frames: &[(&str, &str)]) -> Result<String> {
                 r#"<div class="chart" {attrs}><img src="data:image/svg+xml;base64,{}" width="480" height="308" alt="{}"></div>"#,
                 BASE64_STANDARD.encode(svg),frames[idx].0
             ));
+            body.push_str(
+                r#"<p class="provenance">Recorded Rust output · the slider selects a saved frame."#,
+            );
+            if !reference.is_empty() {
+                body.push_str(&format!(
+                    r##" <a href="#result-{id}-{idx}">Reproduce this result</a>"##
+                ));
+            }
+            body.push_str("</p>");
         }
     }
+    body.push_str(reference);
     Ok(include_str!("reader.html")
         .replace("{id}", id)
         .replace("{title}", title)
@@ -208,7 +224,13 @@ pub fn build(out: &Path, write: bool) -> Result<()> {
             out.join(format!("{id}.json")),
             serde_json::to_vec(&json!({"initial":initial,"frames":frames}))?,
         )?;
-        fs::write(out.join(format!("{id}.html")), reader(id, book, &frames)?)?;
+        // Allow a refresh to produce the new frames before rerunning Python.
+        // Publication always takes the checked path.
+        let reference = anchors::table(id, &frames, write)?;
+        fs::write(
+            out.join(format!("{id}.html")),
+            reader(id, book, &frames, &reference)?,
+        )?;
         if write {
             fs::write(&path, format!("{}\n", serde_json::to_string_pretty(book)?))?;
         }

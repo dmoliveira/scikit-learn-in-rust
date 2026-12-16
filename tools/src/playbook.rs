@@ -220,7 +220,10 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                     if(img.alt!==frames[i][0] || await (await fetch(img.src)).text()!==frames[i][1])
                         throw Error('wrong frame '+id+' '+i);
                 }
-                if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
+                 if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
+                 if (['ridge-cv','variance-layout'].includes(id) &&
+                     card.querySelector('[data-result]').hash!==`#result-${id}-${input.value}`)
+                     throw Error('wrong reproduction setting '+id);
                 if (id==='calibration-gap') {
                     if (card.querySelector('[data-lab]')) throw Error('unexpected 3D model');
                     return [id,card.querySelector('a').getAttribute('href')];
@@ -1280,12 +1283,84 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
+#[test]
+#[ignore = "requires Chrome and cargo xtask notebooks"]
+fn notebook_readers() -> Result<()> {
+    let root = super::root()?;
+    let temp = tempfile::tempdir_in(root.join("target"))?;
+    let dir = temp.path();
+    for file in [
+        "motion.js",
+        "highlight.js",
+        "style.css",
+        "notebooks.css",
+        "space.woff2",
+        "plex.woff2",
+        "mark.svg",
+    ] {
+        fs::copy(root.join("docs").join(file), dir.join(file))?;
+    }
+    site::copy_tree(&root.join("target/notebooks"), &dir.join("notebooks"))?;
+    let url = site::preview(dir.to_owned(), 0)?;
+    let mut browser = Browser::launch()?;
+    browser.resize(390, 844, 1.)?;
+    check_books(&mut browser, &url, dir)
+}
+
+fn press(browser: &mut Browser, key: &str, code: u8) -> Result<()> {
+    for event in ["keyDown", "keyUp"] {
+        browser.call(
+            "Input.dispatchKeyEvent",
+            json!({"type":event,"key":key,"code":key,"windowsVirtualKeyCode":code}),
+        )?;
+    }
+    Ok(())
+}
+
+fn check_anchor(browser: &mut Browser, id: &str) -> Result<()> {
+    let initial = browser.eval(
+        r#"
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches ||
+            el('chart').querySelector('.playing')) throw Error('unexpected motion');
+        const slider=el('chart').querySelector('input');
+        if (document.querySelectorAll('.anchors tbody tr').length !== Number(slider.max)+1)
+            throw Error('missing settings');
+        el('chart').querySelector('button').focus();
+        return slider.valueAsNumber;
+    "#,
+    )?;
+    press(browser, "Tab", 9)?;
+    press(browser, "ArrowRight", 39)?;
+    press(browser, "Tab", 9)?;
+    press(browser, "Enter", 13)?;
+    let target = browser.eval(
+        r#"
+        await frame();
+        const row=document.querySelector(':target');
+        const slider=el('chart').querySelector('input');
+        if (!row || row!==document.activeElement ||
+            ![...row.cells].every(c=>slider.getAttribute('aria-valuetext').includes(c.textContent)))
+            throw Error('keyboard link does not select the displayed values');
+        return row.id;
+    "#,
+    )?;
+    ensure!(
+        target
+            == format!(
+                "result-{id}-{}",
+                initial.as_u64().context("missing setting")? + 1
+            ),
+        "wrong keyboard target: {target}"
+    );
+    Ok(())
+}
+
+fn check_books(browser: &mut Browser, url: &str, dir: &std::path::Path) -> Result<()> {
     for (id, _) in BOOKS {
         browser.open(&format!("{url}notebooks/{id}.html"))?;
         let downloaded = browser.download("document.querySelector('a[download]').click()")?;
         ensure!(
-            downloaded == fs::read(format!("notebooks/{id}.ipynb"))?,
+            downloaded == fs::read(super::root()?.join(format!("notebooks/{id}.ipynb")))?,
             "wrong {id} download"
         );
         let cells: Value = serde_json::from_slice(&downloaded)?;
@@ -1320,9 +1395,13 @@ fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
             visible == json!(expected),
             "reader changed the code in {id}"
         );
-        let replay = browser.download("document.querySelector('.reader a[download]').click()")?;
+        if matches!(id, "ridge-cv" | "variance-layout") {
+            check_anchor(browser, id)?;
+        }
+        let replay = browser
+            .download("document.querySelector('.reader a[download][href$=\".svg\"]').click()")?;
         ensure!(
-            replay == fs::read(format!("{}/notebooks/{id}-motion.svg", site::SITE))?,
+            replay == fs::read(dir.join(format!("notebooks/{id}-motion.svg")))?,
             "wrong SVG replay"
         );
     }
@@ -1549,7 +1628,7 @@ pub fn lessons() -> Result<()> {
     check_benchmarks(&mut browser, &url)?;
     check_evidence(&mut browser, &url)?;
     check_streams(&mut browser, &url, site::SITE)?;
-    check_books(&mut browser, &url)?;
+    check_books(&mut browser, &url, site::SITE.as_ref())?;
     browser.call("Page.addScriptToEvaluateOnNewDocument",json!({"source":"
         const get=HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext=function(type,...opts){return type==='webgl2'?null:get.call(this,type,...opts)}"}))?;
@@ -1583,6 +1662,57 @@ pub fn lessons() -> Result<()> {
         BOOKS.len()
     );
     Ok(())
+}
+
+#[test]
+#[ignore = "requires Chrome and the public Pages deployment"]
+fn published_notebook_controls() -> Result<()> {
+    let mut browser = Browser::launch()?;
+    let linked = check_published_readers(&mut browser)?;
+    println!("Deployed readers with the new result links: {linked}/2");
+    Ok(())
+}
+
+fn check_published_readers(browser: &mut Browser) -> Result<usize> {
+    let mut linked = 0;
+    browser.resize(390, 844, 1.)?;
+    for id in ["ridge-cv", "variance-layout"] {
+        browser.open(&format!(
+            "https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/{id}.html"
+        ))?;
+        let downloaded = browser.download("document.querySelector('a[download]').click()")?;
+        ensure!(
+            downloaded == fs::read(super::root()?.join(format!("notebooks/{id}.ipynb")))?,
+            "published {id} download differs from checkout"
+        );
+        let anchored = browser.eval(r#"
+            const chart=el('chart');
+            chart.scrollIntoView({block:'center'});
+            const end=performance.now()+5000;
+            while (!chart.querySelector('input') && performance.now()<end) await frame();
+            if (!chart.querySelector('input') || document.documentElement.scrollWidth>innerWidth ||
+                !matchMedia('(prefers-reduced-motion: reduce)').matches || chart.querySelector('.playing'))
+                throw Error('missing controls, unexpected animation or overflow');
+            return !!el('reproduce');
+        "#)?;
+        if anchored == true {
+            check_anchor(browser, id)?;
+            linked += 1;
+        } else {
+            // Also exercise the readers online before the first deployment of the tables.
+            let old = browser.eval(
+                "const slider=el('chart').querySelector('input');
+                slider.focus();return slider.getAttribute('aria-valuetext')",
+            )?;
+            press(browser, "ArrowRight", 39)?;
+            ensure!(
+                browser.eval("return document.activeElement.getAttribute('aria-valuetext')")?
+                    != old,
+                "published slider ignored keyboard input: {id}"
+            );
+        }
+    }
+    Ok(linked)
 }
 
 pub fn live() -> Result<()> {
@@ -1713,6 +1843,10 @@ pub fn live() -> Result<()> {
         "https://dmoliveira.github.io/scikit-learn-in-rust/",
         "docs",
     )?;
+    ensure!(
+        check_published_readers(&mut browser)? == 2,
+        "missing published reproduction links"
+    );
     println!(
         "Published inventory, paired benchmarks, {} interactive models, {} notebooks and {count} lessons verified",
         ids.len(),

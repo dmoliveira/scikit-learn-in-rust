@@ -80,7 +80,7 @@
   </div>
   <dialog id="modelLab" aria-labelledby="labTitle">
     <div class="lab-top">
-      <h2 class="eyebrow" id="labTitle">3D model lab</h2>
+      <h2 class="eyebrow" id="labTitle">3D model lab · Browser illustrations</h2>
       <button id="closeModels" aria-label="Close model lab" autofocus>×</button>
     </div>
     <div class="model-layout">
@@ -114,7 +114,7 @@
   <section class="wrap" id="notebooks">
     <div class="eyebrow">01 / Visual notebooks</div>
     <h2>One question. Three minutes.</h2>
-    <p>Play a chart or drag its slider. Read the Rust cells here, or download the notebook to change the data in Jupyter.</p>
+    <p>Drag a slider to explore recorded Rust outputs. Read the cells here, or download the notebook to change the data in Jupyter.</p>
     <div class="bookshelf">
       <article id="book-kde">
         <div class="eyebrow">Kernel density</div>
@@ -164,6 +164,7 @@
         <p>Raise one sensor reading. Compare the prediction from all six sensors with the one from the other five.</p>
         <div class="book-links">
           <a href="notebooks/ridge-cv.html">Read notebook →</a>
+          <a data-result href="notebooks/ridge-cv.html#result-ridge-cv-4">Reproduce this result</a>
           <a href="#models/ridge-cv" data-lab="ridge-cv" aria-label="Open ridge leave-one-out in 3D">3D ↗</a>
           <a href="notebooks/ridge-cv.ipynb" download aria-label="Download the ridge leave-one-out notebook">.ipynb ↓</a>
         </div>
@@ -203,6 +204,7 @@
         <p>Repeat the same pair of readings. Watch two ways of adding them up give different answers, then see how a new sensor changes distances in 3D.</p>
         <div class="book-links">
           <a href="notebooks/variance-layout.html">Read notebook →</a>
+          <a data-result href="notebooks/variance-layout.html#result-variance-layout-7">Reproduce this result</a>
           <a href="#models/variance-layout" data-lab="variance-layout" aria-label="Open variance threshold in 3D">3D ↗</a>
           <a href="notebooks/variance-layout.ipynb" download aria-label="Download the variance threshold notebook">.ipynb ↓</a>
         </div>
@@ -478,7 +480,7 @@ cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
   </section>
   <section class="wrap lab" id="lab">
     <div>
-      <div class="eyebrow">03 / Regression lab</div>
+      <div class="eyebrow">03 / Regression lab · Recomputed in your browser</div>
       <h2>What does ridge shrink?</h2>
       <p>Increase the penalty α to pull the slope toward zero. The intercept stays unpenalized, so the line pivots around the sample mean. Watch the dashed errors stretch as the line flattens.</p>
       <label for="alpha">Penalty α <output id="penalty" for="alpha">5</output></label>

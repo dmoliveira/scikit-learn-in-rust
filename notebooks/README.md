@@ -57,3 +57,8 @@ cargo xtask notebooks
 This runs the Rust cells locally and checks their saved results. To use
 the checkout in Jupyter too, replace the `:dep` line with
 `:dep sklearn_notebooks = { path = "/absolute/path/to/notebooks" }`.
+
+## Reproducing a chart
+
+For the Ridge and variance exercises, [check all 35 settings independently](../docs/research/anchors.md)
+and see which mathematical assumptions the Rust tests exercise.

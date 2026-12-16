@@ -74,11 +74,14 @@ async function chart(box) {
   slider.max = frames.length-1;
   slider.value = box.dataset.frame ?? initial;
   slider.setAttribute("aria-label",button.dataset.subject);
+  const link = box.closest("article")?.querySelector("[data-result]")
+    ?? box.nextElementSibling?.querySelector("a[href^='#result-']");
   function render() {
     const [summary,svg] = frames[slider.valueAsNumber];
     image.alt = summary;
     image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
     slider.setAttribute("aria-valuetext",summary);
+    if (link) link.hash = `result-${id}-${slider.value}`;
   }
   controls.append(button,slider);
   box.append(controls);
