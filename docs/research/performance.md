@@ -103,6 +103,34 @@ worker and Python setup below, run `python benchmarks/digits_transfer.py`
 in a clone containing `5cf0d4b`, or supply `--profiles` pointing to its
 `docs/profiles` directory.
 
+### Did changing the x86 loop fix that reversal?
+
+On **one Xeon 6973P-C**, the original panel won all ten 32-query
+pairs against the first byte loop and lost all ten against the revised
+loop. The [second audit](digits-transfer-f363c29.json) independently
+checked **400 more** process records, including the [three-way Xeon
+job](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49740565923)
+and a separate AMD EPYC 9V74 run. Every graph and vote matched. The
+Xeon comparisons used exactly three executable digests, each repeated
+in the two comparisons that require it. Substituting another panel
+digest in one comparison fails the check.
+
+| Numerator / denominator | 32 queries | 360 queries | 360 relative to fractional control [95%] |
+|---|---:|---:|---:|
+| Xeon panel / first loop | 0.942 | 1.271 | 1.272 [1.245, 1.307] |
+| Xeon first / revised | 1.467 | 1.706 | 1.703 [1.673, 1.740] |
+| Xeon panel / revised | 1.384 | 2.107 | 2.110 [2.086, 2.117] |
+| EPYC 9V74 panel / revised | 1.292 | 1.921 | 1.906 [1.894, 1.921] |
+
+Each row is paired separately. Dividing by 16 bypasses the byte loop;
+the first-to-revised comparison still shows a large gain after adjusting
+for that control. The separate 360-query comparison with scikit-learn
+still favored Python: 2.868 vs 2.187 ms (Rust vs Python) on Xeon and
+3.202 vs 2.505 ms on 9V74. The [original report and raw data](https://github.com/dmoliveira/scikit-learn-in-rust/blob/f363c29c1f630550ca145a485f25a8d9b639ef35/docs/byte-neighbors.md)
+identify the tested builds and missing thermal data. Run
+`python benchmarks/digits_transfer.py --revised` with `f363c29` in
+the local Git history or `--profiles` pointing to its `docs/profiles`.
+
 ## How many batches repay a more expensive fit?
 
 For native vs scikit-learn take the median paired fit difference (native

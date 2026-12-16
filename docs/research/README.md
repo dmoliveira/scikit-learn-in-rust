@@ -15,8 +15,8 @@ specific Python version answer different questions.
    The later-week evaluation is a separate, predeclared study.
 3. [How large a batch changes the result?](performance.md) The digits k-NN
    crossover fell between one and 32 queries on Apple Silicon. Neither
-   784-pixel dataset crossed over. At 32 queries a separate byte shortcut
-   sped up the M5 but slowed down a Linux EPYC host.
+   784-pixel dataset crossed over. At 32 queries the first byte loop lost
+   on Linux, but a revised x86 loop beat the baseline on the same Xeon.
 4. [Which pipeline contracts survive?](contracts.md) Clone, names, sparse
    zeros, sample weights and next-update tests, plus failures from running
    scikit-learn's estimator checks.
