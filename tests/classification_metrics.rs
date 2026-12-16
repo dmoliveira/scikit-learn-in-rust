@@ -4,6 +4,27 @@ use sklearn_rust::{
 };
 
 #[test]
+fn weighted_accuracy_counts_evaluation_mass_and_rejects_invalid_denominators() {
+    use native::accuracy_score_with_sample_weight as score;
+    let actual = array![17, 3, 17, 42];
+    let predicted = array![17, 17, 17, 3];
+    // Reverse a strided view to put mass 3 on a miss and zero on the last row.
+    let mut weights = array![0., 0.5, 3., 1.5];
+    weights.invert_axis(sklearn_rust::Axis(0));
+    assert_eq!(score(&actual, &predicted, &weights), Ok(2. / 5.));
+    assert_eq!(score(&actual, &actual, &weights), Ok(1.));
+    for bad in [
+        array![1., 2.],
+        array![0., 0., 0., 0.],
+        array![0., 3., -1., 1.],
+        array![f64::NAN, 1., 1., 1.],
+        array![f64::MAX, f64::MAX, 0., 0.],
+    ] {
+        assert!(score(&actual, &predicted, &bad).is_err());
+    }
+}
+
+#[test]
 fn uneven_chunks_and_shards_match_whole_vector_scores() {
     let actual = array![9, 1, 1, 9, 9, 2, 2];
     let predicted = array![9, 1, 9, 9, 1, 2, usize::MAX];

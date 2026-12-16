@@ -23,8 +23,12 @@ def _vectors(y_true, y_pred, dtype=None):
     return a, b
 
 
-def _classification(metric, y_true, y_pred, pos_label=None):
+def _classification(metric, y_true, y_pred, pos_label=None, sample_weight=None):
+    from ._base import _array
     a, b = _vectors(y_true, y_pred)
+    w = None if sample_weight is None else _array(sample_weight)
+    if w is not None and w.shape != a.shape:
+        raise ValueError("Expected one weight per observation")
     if (a.dtype.kind in "US") != (b.dtype.kind in "US"):
         raise ValueError("Incompatible label types")
     labels = np.concatenate([a, b])
@@ -35,11 +39,12 @@ def _classification(metric, y_true, y_pred, pos_label=None):
     else:
         _, codes = np.unique(labels, return_inverse=True)
         codes = codes.astype(np.uintp, copy=False)
-    return _native.classification_score(metric, codes[:len(a)], codes[len(a):])
+    return _native.classification_score(metric, codes[:len(a)], codes[len(a):], w)
 
 
-def accuracy_score(y_true, y_pred):
-    return _classification("accuracy", y_true, y_pred)
+def accuracy_score(y_true, y_pred, *, sample_weight=None):
+    """Correct fraction of the evaluation mass, using nonnegative row weights."""
+    return _classification("accuracy", y_true, y_pred, sample_weight=sample_weight)
 
 
 def balanced_accuracy_score(y_true, y_pred):

@@ -52,6 +52,28 @@ pub mod native {
         Ok(hits as f64 / actual.len() as f64)
     }
 
+    /// Fraction of the evaluation weight on correctly classified rows.
+    /// Zero-weight rows contribute to neither sum. Require finite, nonnegative
+    /// weights with finite, positive total mass.
+    pub fn accuracy_score_with_sample_weight(
+        actual: &Labels,
+        predicted: &Labels,
+        weights: &Vector,
+    ) -> Result<f64> {
+        use crate::sample_weight::{self, Rules};
+        validate(actual, predicted)?;
+        sample_weight::check(Some(weights), actual.len(), Rules::POSITIVE)?;
+        let mut mass = [0.; 2];
+        for ((a, b), w) in actual.iter().zip(predicted).zip(weights) {
+            mass[usize::from(a == b)] += w;
+        }
+        let total = mass[0] + mass[1];
+        if !total.is_finite() {
+            return Err("sample weight overflow");
+        }
+        Ok(mass[1] / total)
+    }
+
     /// Unweighted mean of recall over classes present in the actual labels.
     pub fn balanced_accuracy_score(actual: &Labels, predicted: &Labels) -> Result<f64> {
         validate(actual, predicted)?;

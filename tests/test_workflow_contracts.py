@@ -132,6 +132,60 @@ def test_weight_domains_across_classification_and_robust_regression(sparse):
     np.testing.assert_allclose(fit.predict(x), [2.] * 4)
 
 
+def test_fitting_weights_and_evaluation_weights_ask_different_questions():
+    pipeline = pytest.importorskip("sklearn.pipeline").Pipeline
+    from sklearn.linear_model import RidgeClassifier
+    from sklearn.preprocessing import StandardScaler
+
+    x = np.array([[-2., 0.], [-1., 1.], [-1., 0.], [1., 1.], [2., 0.], [3., 1.]])
+    y = [3, 3, 3, 41, 41, 3]
+    train = [1., 0., 1., 2., 3., 0.]
+    evaluation = [1., 1., 1., 1., 1., 5.]
+    model = rust.Pipeline([("scale", rust.StandardScaler()), ("ridge", rust.RidgeClassifier())])
+    ref = pipeline([("scale", StandardScaler()), ("ridge", RidgeClassifier())])
+    for estimator in (ref, model):
+        estimator.fit(x, y, ridge__sample_weight=train)
+        # Both zero-weight training rows are errors. They still count on evaluation.
+        np.testing.assert_allclose(estimator.named_steps["scale"].mean_, [1 / 3, 1 / 2])
+        np.testing.assert_array_equal(estimator.predict(x), [3, 41, 3, 41, 41, 41])
+        assert estimator.score(x, y) == pytest.approx(4 / 6)
+        assert estimator.score(x, y, sample_weight=train) == 1.
+        assert estimator.score(x, y, sample_weight=evaluation) == pytest.approx(4 / 10)
+    np.testing.assert_allclose(model.decision_function(x), ref.decision_function(x), atol=1e-12)
+    for invalid in (train[:-1], np.ones((6, 1)), np.zeros(6), [-1.] * 6, [np.nan] * 6):
+        with pytest.raises(ValueError):
+            model.score(x, y, sample_weight=invalid)
+
+
+def test_fit_transform_routes_nested_weights_to_each_distance_map():
+    def distance():
+        return rust.KMeans(n_clusters=1, init=[[0.]], n_init=1, random_state=42)
+
+    first, second = distance(), distance()
+    model = rust.Pipeline([("inner", rust.Pipeline([("map", first)])), ("outer", second)])
+    x = [[0.], [2.], [8.]]
+    args = dict(inner__map__sample_weight=[1., 1., 0.], outer__sample_weight=[1., 0., 2.])
+    output = model.fit_transform(x, **args)
+    # First distances: 1, 1, 7. Center them at (1 + 2*7) / 3 = 5.
+    np.testing.assert_allclose(first.cluster_centers_, [[1.]])
+    np.testing.assert_allclose(second.cluster_centers_, [[5.]])
+    np.testing.assert_allclose(output, [[4.], [4.], [2.]])
+    np.testing.assert_allclose(model.fit(x, **args).transform(x), output)
+
+
+def test_bad_weight_destinations_fail_before_fitting_the_prefix():
+    scale = rust.StandardScaler()
+    x, y = [[0.], [1.]], [3, 7]
+    model = rust.Pipeline([("scale", scale), ("skip", None), ("ridge", rust.RidgeClassifier())])
+    for key in ("sample_weight", "skip__sample_weight", "other__sample_weight", "ridge__"):
+        with pytest.raises(ValueError, match=key):
+            model.fit(x, y, **{key: [1., 1.]})
+    for name in ("scale", "steps", "model__ridge"):
+        with pytest.raises(ValueError, match="step name"):
+            rust.Pipeline([("scale", scale), (name, rust.RidgeClassifier())]).fit(x, y)
+    assert not hasattr(scale, "mean_")
+
+
 def test_fresh_process_preserves_preprocessing_and_next_random_center_draw():
     # Fixed starting centers; the first batch replaces the empty center.
     # The next batch triggers a second permutation after the saved RNG position.

@@ -35,6 +35,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   fitted columns with explicit partial reconstruction in Rust and Python.
 - [Reload a Python text pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-text-pipeline-keep-its-coordinates)
   with the fitted vocabulary, IDF weights and `TruncatedSVD` coordinates.
+- Send training weights to a named Python `Pipeline` step and [score the
+  same predictions with different evaluation weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
+  Rust exposes `accuracy_score_with_sample_weight` for single-label accuracy.
 - Save or copy fitted `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and
   `FactorAnalysis` in Python. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` can also resume training. Try [two identical

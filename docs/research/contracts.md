@@ -38,6 +38,42 @@ exercise the following boundaries.
   probabilities have distinct contracts. The [adapter](../model_selection.md#when-is-a-label-not-enough)
   landed on main in `1268d66`, after the original `20a2c6c` checks.
 
+## Which rows count toward the score?
+
+Fit a scaled classifier. Ignore two rows **only** when fitting the ridge
+coefficients. Predict all six. Before running this, which rows would you
+expect to be wrong?
+
+```python
+from sklearn_rust import Pipeline, RidgeClassifier, StandardScaler
+
+x = [[-2, 0], [-1, 1], [-1, 0], [1, 1], [2, 0], [3, 1]]
+y = [3, 3, 3, 41, 41, 3]
+train = [1, 0, 1, 2, 3, 0]
+model = Pipeline([("scale", StandardScaler()), ("ridge", RidgeClassifier())])
+model.fit(x, y, ridge__sample_weight=train)
+print(model.predict(x))                                     # 3 41 3 41 41 41
+print(model.score(x, y))                                    # 4/6
+print(model.score(x, y, sample_weight=train))               # 7/7
+print(model.score(x, y, sample_weight=[1, 1, 1, 1, 1, 5]))  # 4/10
+```
+
+The scaler saw **every** row; its first mean is 1/3. Both mistakes have
+zero training weight. Reusing those weights hides both mistakes. Counting
+the last row five times makes them cost six units out of ten. This is a
+check on the meaning of weights, not a validation score.
+
+Use `step__parameter` for `fit` or `fit_transform`, repeating the prefix
+for nested pipelines. Each step must accept the specified argument.
+Duplicate names, unknown destinations and arguments directed at a skipped
+step are errors. This supports explicit destinations, not automatic
+metadata routing. `score` passes evaluation weights only to the final
+estimator. For single-label accuracy supply a vector of finite nonnegative
+weights with finite positive sum. This also applies to Rust
+`accuracy_score_with_sample_weight`. The
+[paired test](../../tests/test_workflow_contracts.py) checks all six margins
+against scikit-learn and separately tests two weighted distance transforms.
+
 ## Can a text pipeline keep its coordinates?
 
 The old `TfidfVectorizer → TruncatedSVD` pipeline raised `TypeError`
