@@ -88,6 +88,23 @@ zero, the consensus contains many rows but no information for the refit.
 The [independent cases](../benchmarks/tests/sample_weight_reference.rs)
 distinguish this error from a failed draw.
 
+## Where does a new NaN go in a decision tree?
+
+Fit a `DecisionTreeRegressor` to positions `0, 2, 0, NaN`, targets
+`0, 1, 0, 9` and weights `1, 100, 1, 0`. The cut is **1**. The left
+child has two active rows of total weight 2. The right has one row of
+weight 100. The training NaN has zero weight, so the split never saw
+a missing value. A new NaN goes **left**, to the larger child by row
+count. Give the third row zero weight too and the tie goes **right**.
+
+The [CART and extra-tree builder](../src/tree/split.rs) removes zero-weight
+rows before checking minimum child sizes. If a split does see missing
+readings, prediction uses its stored direction. One possible split sends
+all finite features left and missing ones right. The [routing proof](../proofs/TreeRouting.lean)
+connects the training slices to the returned leaf indices for fixed cuts.
+The [Rust checks](../tests/tree.rs) also cover rounding: just above 1,
+the next `float64` still rounds to `float32` 1 and goes left.
+
 ## Can a row with zero weight unlock a split?
 
 Try the [fourth row notebook](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/fourth-row.html)
@@ -130,6 +147,107 @@ to 0.5: each prediction now moves halfway from 3, to **1.5** and **6**.
    new NaNs follow the larger child, right on a tie. Infinities are
    observed values. Numeric cuts are capped at `1e300`; undefined
    interpolations give no usable cut. A `+∞` split isolates missing rows.
+
+### Does stratification put every class on both sides?
+
+No. With **2 rare and 10 common** rows, set aside two for validation.
+The training shares are `10 × 2/12` and `10 × 10/12`. Their floors
+give one rare and eight common rows. The larger remainder belongs to
+the rare class, so its second row also goes into training. Both validation
+rows are common. Reverse the sizes and the two training rows are common.
+
+The [splitter](../src/holdout.rs) requires two rows per observed class
+and space for at least the number of classes on each side. These checks
+allow both examples. It shuffles classes with equal computed remainders,
+then splits one shuffled list per class into adjacent training and
+validation slices. It shuffles each combined list once more.
+
+Even when the second quota pass takes **all** remaining rows, it can
+affect the seeded order. For residual counts `[15, 15, 14]`,
+`15 / 44 × 44` rounds to `14.999999999999998`. Both short counts
+get an extra row, but shuffling that tie consumes a draw before the
+row permutations. [Split tests](../src/holdout/tests.rs) check the
+selected IDs and the next draw.
+
+For a fixed split and number of stages, changing validation rows alone
+cannot change a fit computed from the training rows. It can change the
+loss used to stop. [Rust tests](../tests/histogram_boosting.rs) compare
+the baseline, cuts, training losses and every tree node against fits on
+the training rows alone, then change held-out readings and weights or
+regression targets one row at a time. [Lean](../proofs/Holdout.lean)
+checks both quota passes under explicit rounding bounds and proves the
+two lists cover each row once.
+
+### Which stage ends the fit?
+
+Suppose the losses are **0.5, 0, 0, 0** and `n_iter_no_change=2`,
+`tol=0`. The first number is the baseline, before any trees. At stage
+two, at least one of the last two losses beats 0.5. At stage three,
+neither beats the new reference of 0. The model keeps **three** stages,
+including the one that ended the fit. With `max_iter=3`, monitoring was
+active but Rust's `stopped_early` is false: no iteration was saved.
+
+The [training loop](../src/ensemble/histogram.rs) uses validation loss
+when available, otherwise training loss. Improvement means **strictly
+below** the computed `reference_loss - tol`. Any stage in the window can
+beat that cutoff. With fixed losses, more patience cannot shorten the run
+and a larger tolerance cannot extend it. [Lean](../proofs/Stopping.lean)
+proves these rules given the loss and cutoff order. It also relates the
+last staged prediction to the packed prediction, including a stop partway
+through a block of trees.
+
+The rounding matters. For targets `[0, 0, 2, 2]` on four ordered rows, with
+learning rate 0.5 and one row allowed per leaf, the first training loss
+after the baseline of 0.5 was 0.125 here and 0.1250000000000001 in
+scikit-learn 1.10.0. With patience one and `tol=0.37499999999999994`,
+only the former beats the cutoff. Across 105 comparisons at five such
+boundaries and their adjacent floats, the separate fits stopped at
+different stages 11 times. Replaying the same scores through both rules
+gave **zero** disagreements. [Rust fixtures](../tests/histogram_boosting.rs)
+check both neighbors of each tie and the exact retained prefix.
+
+In [Python](../python/sklearn_rust/_histogram.py), `validation_fraction=8`
+requests eight rows. With eight inputs that leaves no training rows, so
+the split fails if enabled. With `early_stopping=False` or `"auto"` on
+these eight rows, no split runs and all rows train the model. A floating
+fraction must still be strictly between zero and one. A positive patience
+larger than the stage budget never fills, even if the Python integer is
+too large to store in a native index.
+
+### Can 64 queries share a split?
+
+Consider training rows `[0, 0]`, `[0, NaN]`, `[1, 1]` and `[1, 2]`
+with targets `0, 3, 10, 10`. The second column has cuts `0.5` and `1.5`.
+After splitting on the first column, the left child sees just `0` and
+`NaN` in the second. A cut at `0.5` would separate them in training.
+But what should happen to a new row `[0, 1]`?
+
+Since **no larger observed bin** reached that child, the
+[builder](../src/ensemble/histogram/tree.rs) stores a `+∞` cut there.
+It separates observed from missing, even for values that previously
+appeared only in the sibling. With learning rate 1, no penalty and
+one row allowed per leaf, `[0, 1]` and `[0, +∞]` predict **0**;
+`[0, NaN]` predicts **3**. For these three queries the low three bits
+of the split mask are `011`, with the first query in the low bit.
+
+For packed input with at least 256 rows, at least eight trees and no
+tree larger than 63 nodes, the [batch loop](../src/ensemble/histogram/batch.rs)
+shares comparisons across up to 64 trees and 64 rows at a time. It can
+reuse a result only when the feature, threshold bits **and missing
+direction** agree. A three-row tail starts with just `111` active.
+In the example the two children receive `011` and `100`; each row gets
+one leaf update. A 65th tree in a five-class model still updates class
+index 4, even though it starts a new block.
+
+[Lean](../proofs/Histogram.lean) checks that ordered cuts give the same
+bin and raw decisions. Starting at a root, any sequence of leaf splits
+with appended child pairs gives matching scalar and packed leaf IDs.
+The [bit-loop proof](../proofs/BitMasks.lean) checks that each set bit
+is visited once. These arguments assume the fitted cuts and leaf choices.
+[Rust checks](../tests/histogram_boosting.rs) instead count how many cuts
+lie below each reading and reconstruct the leaf counts and weighted means.
+They check all final block lengths against 65-tree regression and
+five-class fits, comparing every output bit.
 
 ### What can I predict in Python?
 

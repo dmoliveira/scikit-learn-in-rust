@@ -591,6 +591,191 @@ fn stopping_counts_from_baseline_and_keeps_the_last_stage() -> Result<()> {
 }
 
 #[test]
+fn the_tolerance_boundary_and_the_last_iteration_are_inclusive() -> Result<()> {
+    // The residual halves at every stage. These exact dyadic losses put
+    // the tolerance at and on both sides of one particular comparison.
+    let x = array![[0.], [1.], [2.], [3.]];
+    let y = array![0., 0., 2., 2.];
+    let cfg = regressor()
+        .with_learning_rate(0.5)
+        .with_early_stopping(true)
+        .with_validation_fraction(None);
+    for p in 1..=5 {
+        let loss = |t: usize| 0.5 / (1 << (2 * t)) as f64;
+        let gap = loss(0) - loss(p);
+        for (tol, first) in [(gap.next_down(), p + 1), (gap, p), (gap.next_up(), p)] {
+            for cap in 1..=7 {
+                let fit = cfg
+                    .with_max_iter(cap)
+                    .with_n_iter_no_change(p)
+                    .with_tol(tol)
+                    .fit(&x, &y)?;
+                assert_eq!(fit.n_iter(), first.min(cap));
+                assert_eq!(fit.stopped_early, first < cap);
+                assert!(
+                    fit.train_loss
+                        .iter()
+                        .copied()
+                        .eq((0..=fit.n_iter()).map(loss))
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_stop_does_not_evaluate_an_overflowing_future_stage() -> Result<()> {
+    let x = array![[0.], [1.], [2.], [3.]];
+    let y = array![0., 0., 2., 2.];
+    let cfg = regressor()
+        .with_learning_rate(1e90)
+        .with_early_stopping(true)
+        .with_validation_fraction(None)
+        .with_n_iter_no_change(1)
+        .with_tol(0.);
+    let first = cfg.fit(&x, &y)?;
+    assert!(!first.stopped_early);
+    assert!(first.train_loss[1] > first.train_loss[0]);
+    let stopped = cfg.with_max_iter(usize::MAX).fit(&x, &y)?;
+    assert!(stopped.stopped_early);
+    assert_eq!(stopped.n_iter(), 1);
+    assert_eq!(stopped.train_loss, first.train_loss);
+    assert_eq!(stopped.predict(&x)?, first.predict(&x)?);
+    assert_eq!(
+        cfg.with_max_iter(2)
+            .with_n_iter_no_change(2)
+            .fit(&x, &y)
+            .unwrap_err(),
+        "histogram loss overflow"
+    );
+    Ok(())
+}
+
+#[test]
+fn stopping_keeps_the_first_failing_window_of_the_same_uninterrupted_fit() -> Result<()> {
+    // Neither the cap nor patience affects the split, random feature draws
+    // or stage updates. Use an unfillable window to get all seven stages.
+    fn check<M: std::ops::Deref<Target = HistBoostedTrees>>(
+        x: &Matrix,
+        options: HistBoostingOptions,
+        fit: impl Fn(HistBoostingOptions) -> Result<M>,
+        counts: &mut [usize; 4],
+    ) -> Result<()> {
+        let full = fit(options)?;
+        let scores: Vec<_> = full.staged_raw_predict(x.clone())?.collect();
+        assert_eq!(scores.len(), options.max_iter);
+        assert!(!full.stopped_early);
+        assert!(full.do_early_stopping);
+        assert_eq!(
+            full.validation_loss.is_some(),
+            options.validation_fraction.is_some()
+        );
+        let stop = |history: &[f64], patience: usize, tol: f64| {
+            history
+                .windows(patience + 1)
+                .position(|window| {
+                    let best = window[1..].iter().copied().fold(f64::INFINITY, f64::min);
+                    -best <= -window[0] + tol
+                })
+                .map_or(usize::MAX, |start| start + patience)
+        };
+        for patience in 1..=8 {
+            for tol in [0., 0.02, 0.5, 100.] {
+                let training = stop(&full.train_loss, patience, tol);
+                let first = full
+                    .validation_loss
+                    .as_ref()
+                    .map_or(training, |loss| stop(loss, patience, tol));
+                for cap in [1, 3, 7] {
+                    let actual = fit(HistBoostingOptions {
+                        max_iter: cap,
+                        n_iter_no_change: patience,
+                        tol,
+                        ..options
+                    })?;
+                    let n = first.min(cap);
+                    assert_eq!(actual.n_iter(), n);
+                    assert!(actual.do_early_stopping);
+                    assert_eq!(actual.stopped_early, first < cap);
+                    assert_eq!(actual.train_loss, full.train_loss[..=n]);
+                    assert_eq!(
+                        actual.validation_loss.as_deref(),
+                        full.validation_loss.as_ref().map(|l| &l[..=n])
+                    );
+                    assert_eq!(actual.trees().len(), n * full.n_trees_per_iteration());
+                    for (a, b) in actual.trees().iter().zip(full.trees()) {
+                        assert_eq!(a.nodes(), b.nodes());
+                    }
+                    assert!(
+                        actual
+                            .staged_raw_predict(x.clone())?
+                            .eq(scores[..n].iter().cloned())
+                    );
+                    counts[0] += 1;
+                    counts[1] += usize::from(first < cap);
+                    counts[2] += usize::from(first == cap);
+                    counts[3] += usize::from(training.min(cap) != n);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    let x = Matrix::from_shape_fn((24, 3), |(i, j)| match j {
+        0 => (i % 7) as f64,
+        1 if i % 5 == 0 => f64::NAN,
+        1 => (i % 3) as f64,
+        _ => (i * i % 13) as f64,
+    });
+    let w = Vector::from_shape_fn(24, |i| (i % 5) as f64);
+    let y = Vector::from_shape_fn(24, |i| (i % 7 + 2 * (i % 3)) as f64);
+    let mut counts = [0; 4];
+    for validation_fraction in [None, Some(0.25)] {
+        for random_state in [7, 77] {
+            for learning_rate in [0.25, 1.5] {
+                let cfg = HistBoostingOptions {
+                    max_iter: 7,
+                    n_iter_no_change: usize::MAX,
+                    early_stopping: Some(true),
+                    validation_fraction,
+                    learning_rate,
+                    random_state,
+                    min_samples_leaf: 2,
+                    max_leaf_nodes: Some(3),
+                    max_features: 0.67,
+                    ..Default::default()
+                };
+                check(
+                    &x,
+                    cfg,
+                    |options| {
+                        HistGradientBoostingRegressor { options }.fit_with_sample_weight(&x, &y, &w)
+                    },
+                    &mut counts,
+                )?;
+                for classes in [2, 3] {
+                    let labels = Labels::from_shape_fn(24, |i| 7 + 5 * (i % classes));
+                    check(
+                        &x,
+                        cfg,
+                        |options| {
+                            HistGradientBoostingClassifier { options }
+                                .fit_with_sample_weight(&x, &labels, &w)
+                        },
+                        &mut counts,
+                    )?;
+                }
+            }
+        }
+    }
+    let [fits, early, at_cap, different] = counts;
+    assert!(early > 0 && at_cap > 0 && different > 0);
+    eprintln!("{fits} fits: {early} early, {at_cap} hit at cap, {different} changed by validation");
+    Ok(())
+}
+
+#[test]
 fn validation_can_stop_while_training_loss_is_falling() -> Result<()> {
     // Whichever row is held out, both nearest neighbors (or the only
     // neighbor at an endpoint) have the opposite sign.

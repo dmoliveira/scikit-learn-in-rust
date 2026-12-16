@@ -61,14 +61,18 @@ class _Histogram(_Estimator):
         fraction = self.validation_fraction
         if isinstance(fraction, (int, np.integer)):
             count = _integer(fraction, "validation_fraction", 1)
-            # Rust rounds up. Aim halfway inside the requested row's interval.
-            fraction = (count - .5) / len(x) if count < len(x) else 1.
+            # Rust rounds up. Requesting all rows leaves no training data,
+            # an error only when the early-stopping split actually runs.
+            fraction = (min(count, len(x)) - .5) / len(x)
+        iterations = _integer(self.max_iter, "max_iter", 1)
+        # A longer window cannot fill. Bound it before conversion to usize.
+        patience = min(_integer(self.n_iter_no_change, "n_iter_no_change", 1), iterations + 1)
         depth = None if self.max_depth is None else _integer(self.max_depth, "max_depth", 1)
         leaves = None if self.max_leaf_nodes is None else _integer(self.max_leaf_nodes, "max_leaf_nodes", 2)
-        tree = (_integer(self.max_iter, "max_iter", 1), self.learning_rate, leaves, depth,
+        tree = (iterations, self.learning_rate, leaves, depth,
                 _integer(self.min_samples_leaf, "min_samples_leaf", 1), self.l2_regularization,
                 self.max_features, _integer(self.max_bins, "max_bins", 2), _seed(self.random_state))
-        return tree, (stopping, fraction, _integer(self.n_iter_no_change, "n_iter_no_change", 1), self.tol)
+        return tree, (stopping, fraction, patience, self.tol)
 
     def _finish(self, model: Any, x: NDArray[np.float64]) -> None:
         self.n_iter_, self.n_trees_per_iteration_, self.train_score_, self.validation_score_ = model.stats()

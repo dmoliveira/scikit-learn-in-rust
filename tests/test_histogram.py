@@ -210,10 +210,85 @@ def test_validation_count_or_fraction_and_no_holdout(validation):
     assert_allclose(fit.predict(x), ref.predict(x), atol=1e-7)
 
 
+@pytest.mark.parametrize("name", ["HistGradientBoostingRegressor", "HistGradientBoostingClassifier"])
+@pytest.mark.parametrize("stopping,n,enabled", [
+    ("auto", 10_000, False), ("auto", 10_001, True), (False, 10_001, False), (True, 8, True),
+])
+def test_integer_holdout_needs_training_space_only_when_monitoring(name, stopping, n, enabled):
+    x = (np.arange(n) % 4)[:, None]
+    y = (x[:, 0] >= 2).astype(int)
+    # Weightless rows still count toward the auto threshold.
+    weights = np.ones(n)
+    weights[::4] = 0.
+    options = dict(max_iter=3, early_stopping=stopping, validation_fraction=None,
+                   random_state=19, n_iter_no_change=1, tol=100.)
+    for module in (ensemble, rust):
+        fit = getattr(module, name)(**options).fit(x, y, sample_weight=weights)
+        expected = fit.predict(x)
+        assert fit.do_early_stopping_ == enabled
+        assert fit.n_iter_ == (1 if enabled else 3)
+        assert len(fit.train_score_) == (2 if enabled else 0)
+        assert not len(fit.validation_score_)
+        for count in [n, np.int64(n + 1), 10**32]:
+            fit.set_params(validation_fraction=count)
+            if enabled:
+                with pytest.raises(ValueError):
+                    fit.fit(x, y, sample_weight=weights)
+            else:
+                fit.fit(x, y, sample_weight=weights)
+                assert fit.n_iter_ == 3
+                assert not len(fit.train_score_) and not len(fit.validation_score_)
+                assert_array_equal(fit.predict(x), expected)
+
+
+@pytest.mark.parametrize("name", ["HistGradientBoostingRegressor", "HistGradientBoostingClassifier"])
+@pytest.mark.parametrize("validation", [None, 4])
+def test_unfillable_patience_keeps_all_stages_and_baseline(name, validation):
+    x = np.arange(16.)[:, None]
+    y = (x[:, 0] % 3).astype(int)
+    options = dict(max_iter=4, min_samples_leaf=2, n_iter_no_change=10**32, tol=100.,
+                   early_stopping=True, validation_fraction=validation, random_state=37)
+    model = getattr(rust, name)(**options).fit(x, y)
+    ref = getattr(ensemble, name)(**options).fit(x, y)
+    assert model.n_iter_no_change == 10**32
+    assert model.n_iter_ == ref.n_iter_ == 4
+    assert len(model.train_score_) == len(ref.train_score_) == 5
+    assert len(model.validation_score_) == len(ref.validation_score_) == (0 if validation is None else 5)
+    stages = list(model.staged_predict(x))
+    assert len(stages) == 4
+    assert_array_equal(stages[-1], model.predict(x))
+
+
+@pytest.mark.parametrize("name", ["HistGradientBoostingRegressor", "HistGradientBoostingClassifier"])
+@pytest.mark.parametrize("validation", [None, .25])
+def test_histogram_stopping_matches_first_window_in_uninterrupted_score_trace(name, validation):
+    x = np.arange(48.).reshape(-1, 2)
+    x[::4, 1] = np.nan
+    y = np.arange(len(x)) % 3
+    opts = dict(early_stopping=True, validation_fraction=validation, learning_rate=.6,
+                max_iter=7, min_samples_leaf=2, max_leaf_nodes=3, random_state=42)
+    make = getattr(rust, name)
+    full = make(n_iter_no_change=8, **opts).fit(x, y)
+    scores = full.train_score_ if validation is None else full.validation_score_
+    stages = list(full.staged_predict(x))
+    assert len(scores) == len(stages) + 1 == 8
+    for patience in [1, 2, 4, 7]:
+        for tol in [0., .01, .125, 1.]:
+            blocked = [start + patience for start in range(len(scores) - patience)
+                       if max(scores[start + 1:start + patience + 1]) <= scores[start] + tol]
+            end = min(blocked, default=len(stages))
+            actual = make(n_iter_no_change=patience, tol=tol, **opts).fit(x, y)
+            assert actual.n_iter_ == end
+            assert_array_equal(actual.train_score_, full.train_score_[:end + 1])
+            assert_array_equal(actual.validation_score_, full.validation_score_[:end + 1])
+            assert_array_equal(actual.predict(x), stages[end - 1])
+
+
 @pytest.mark.parametrize("bad", [
     dict(max_bins=256), dict(max_depth=0), dict(early_stopping="yes"),
     dict(random_state=2**32), dict(loss="poisson"), dict(scoring="r2"),
     dict(max_features=0.), dict(max_features=1), dict(n_iter_no_change=0),
+    dict(validation_fraction=0), dict(validation_fraction=-1), dict(validation_fraction=1.),
 ])
 def test_invalid_parameters_fail_at_fit(bad):
     with pytest.raises(ValueError):

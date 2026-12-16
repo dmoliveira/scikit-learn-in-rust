@@ -4,6 +4,8 @@
 //! child (right on a tie). Infinite features are ordered observations.
 mod batch;
 mod bins;
+#[cfg(test)]
+mod stopping;
 mod tree;
 
 use crate::{
@@ -93,6 +95,17 @@ impl HistBoostingOptions {
         }
         Ok(())
     }
+
+    // The initial loss is entry zero. A full window needs one additional
+    // entry for its pivot; avoid adding one to an unbounded patience.
+    fn should_stop(&self, history: &[f64]) -> bool {
+        if history.len() <= self.n_iter_no_change {
+            return false;
+        }
+        let pivot = history.len() - self.n_iter_no_change - 1;
+        let cutoff = history[pivot] - self.tol;
+        history[pivot + 1..].iter().all(|&loss| loss >= cutoff)
+    }
 }
 
 /// Histogram gradient boosting for binary and multiclass log loss.
@@ -149,6 +162,7 @@ pub struct HistBoostedTrees {
     pub validation_loss: Option<Vec<f64>>,
     /// Loss monitoring was enabled, even if every stage was fitted.
     pub do_early_stopping: bool,
+    /// The loss window ended the fit strictly before `max_iter`.
     pub stopped_early: bool,
 }
 
@@ -457,18 +471,11 @@ fn train(
         if let Some(loss) = &mut validation_loss {
             loss.push(y.evaluate(&held, weights, &scores, &mut grad)?);
         }
-        // Keep the last fitted stage. Compare the entire patience window
-        // to the loss immediately before it, including the initial baseline.
+        // Monitor validation when present. Keep the entire triggering stage.
         let history = validation_loss.as_ref().unwrap_or(&train_loss);
-        if stopping && history.len() > cfg.n_iter_no_change {
-            let pivot = history.len() - cfg.n_iter_no_change - 1;
-            if history[pivot + 1..]
-                .iter()
-                .all(|&v| v >= history[pivot] - cfg.tol)
-            {
-                stopped_early = iter + 1 < cfg.max_iter;
-                break;
-            }
+        if stopping && cfg.should_stop(history) {
+            stopped_early = iter + 1 < cfg.max_iter;
+            break;
         }
     }
     let total = importance.sum();
