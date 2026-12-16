@@ -86,13 +86,17 @@ accepted observations and checks each horizon's issue/answer order against
 River `simulate_qa`. The restart test delivers the second label first.
 `--pairs` includes warm-up answers (`ready=false`), timestamps, past-only
 features, predictions and errors. Choose fresh output paths for every run.
+The report identifies the replay code, loaded native extension, versions,
+raw recordings and protocol by their hashes or version numbers.
 
 For a new series use [one recorder](README.md#run-fresh-experiments)
 with `--minutes 1440` in a fresh directory each UTC day. Pass completed
 capture directories in chronological order, including the follow-up
 day. Use `--evaluation --calendar target/calendar.json` for the frozen
 calendar, giving the Rust and Python commands the same ordered directories.
-A wrong start, overlap or incomplete window cannot produce a positive claim.
+The evaluation command checks the protocol bytes frozen at `49941c1`.
+A changed threshold, wrong start, overlap or incomplete window cannot
+produce a positive claim under this protocol.
 Daily `missed` counts scheduled slots the recorder skipped; `outside_recordings`
 counts slots with no recorder, including whole missing days. The development
 table gives coverage and scored counts but contributes no losses to the
@@ -100,6 +104,24 @@ held-out mean. A development day with no polls at all or absent follow-up
 leaves the window incomplete. A laptop waking up a day late cannot create
 an extra scheduled day. Keep
 the original raw files with their checksums and [provider credits](README.md#source-credits-and-transformations).
+
+For example, put each day's capture in its own `YYYY-MM-DD` directory
+under `target/study` with no other files at that level. For the initial
+window use 17 December 2026 through 14 January 2027 inclusive (the last
+day is follow-up). Extend by seven directories at a time if needed.
+
+```sh
+cargo xtask streams calendar target/study/????-??-?? --output target/study-calendar.json
+python benchmarks/replication.py target/study/????-??-?? --evaluation \
+  --calendar target/study-calendar.json --output target/study-summary.json \
+  --pairs target/study-pairs.jsonl
+```
+
+Only `daily` contributes to evaluation. `outside_evaluation` provides
+clock digests and persistence controls for development, follow-up and
+any extra days collected for other feeds. The audit covers these dates
+too. An altered development cohort aborts both outputs, even if every
+held-out timestamp agrees.
 
 ### Are both implementations scoring the same questions?
 
@@ -117,3 +139,20 @@ clocks. A discrepancy stops publication of the score summary. All twelve
 historical feed × date × horizon cells matched. On 14 December three of
 15 scored short weather questions and five of 13 longer ones received
 their answers **the next day**. Resetting at midnight changes this cohort.
+
+### Rehearse a whole study without a network
+
+```sh
+cargo build --release --locked -p sklearn-bench --bin sklearn-bench
+python benchmarks/test_replication_calendar.py
+```
+
+The [integration test](../../benchmarks/test_replication_calendar.py)
+creates 36 artificial daily recordings in temporary storage. Each day's
+level is constant, so a local recorder predicts zero change. Across a
+midnight jump of one unit exactly the last *h* issues of a continuous
+day miss by one at horizon *h*. The test checks that identity, seasonal
+predictions and all **216** feed × day × horizon cells against the Rust
+calendar. One repeated source tick is ignored at a join. Three days of
+failed bike polls extend just that feed to 21 evaluation days, of which
+18 count. This checks the protocol, not whether any feed is predictable.

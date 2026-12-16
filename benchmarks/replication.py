@@ -13,15 +13,19 @@ import resource
 import struct
 import subprocess
 import sys
+import tempfile
 from time import perf_counter_ns
 
 import numpy as np
 from river.stream import simulate_qa
 from sklearn_rust import SGDRegressor
+from sklearn_rust import _native
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = ROOT / "docs/streams/replication.json"
-PLAN = json.loads(PROTOCOL.read_bytes())
+FROZEN_SHA256 = "08c6dc557bcb6b88765bdb6194df86815bf97ed757971b410bf07cdd71cab44f"
+PROTOCOL_BYTES = PROTOCOL.read_bytes()
+PLAN = json.loads(PROTOCOL_BYTES)
 DAY = 86_400_000
 START = int(datetime.fromisoformat(PLAN["start_utc"]).timestamp() * 1000)
 METHODS = ("last", "ewma", "level", "residual")
@@ -239,6 +243,10 @@ def cohort(rows):
 
 def check_calendar(report, audit):
     manifests = report["captures"]
+    if (audit["warmup_answers"] != PLAN["warmup_answers"]
+            or audit["minimum_scored_per_horizon"] != PLAN["warmup_answers"]
+            or audit["minimum_poll_fraction"] != PLAN["minimum_day_fraction"]):
+        raise ValueError("Rust calendar eligibility rules differ from the frozen protocol")
     if len(manifests) != len(audit["captures"]) or any(
             any(meta[k] != saved[k] for k in meta)
             for meta, saved in zip(manifests, audit["captures"])):
@@ -246,8 +254,14 @@ def check_calendar(report, audit):
     checked = 0
     for feed, run in report["feeds"].items():
         days = audit["feeds"][feed]["days"]
+        if (audit["feeds"][feed]["unit"] != run["unit"]
+                or sum(d["accepted"] for d in days.values()) != run["accepted"]
+                or sum(d["skipped"] for d in days.values()) != run["missing"]["missed"]
+                or sum(d["repeated_at_join"] for d in days.values())
+                != run["missing"].get("repeat_across_captures", 0)):
+            raise ValueError(f"Rust calendar disagrees with {feed} totals")
         for horizon, scores in run["horizons"].items():
-            for date, daily in scores["daily"].items():
+            for date, daily in (scores["daily"] | scores["outside_evaluation"]).items():
                 if date not in days and not daily["polls"] and not daily["n"]:
                     # An evaluation summary may include as-yet unrecorded dates.
                     continue
@@ -297,11 +311,12 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
     def calendar():
         return [day(start + i * DAY) for i in range(duration)]
 
+    first = manifests[0]["start_ms"] // DAY
+    last = max(final["end_ms"], until - 1) // DAY
+    recorded = [day(i * DAY) for i in range(first, last+1)]
     development = {}
     if pilot:
-        first = manifests[0]["start_ms"] // DAY
-        last = max(final["end_ms"], until - 1) // DAY
-        period = [day(i * DAY) for i in range(first, last+1)]
+        period = recorded
         full = False
     else:
         for i in range(PLAN["development_days"]):
@@ -315,15 +330,20 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
                 and until >= start + (duration + 1) * DAY
                 and polls[feed, day(start + duration * DAY)] > 0)
     valid = {d for d in period if complete(d)}
+    outside = sorted(set(recorded).difference(period))
     results = {}
     for h, (_, counts, latency) in by_horizon.items():
         rows = [item for d in period for item in days[d][h]]
         daily = {d: dict(**coverage(d), **cohort(days[d][h]),
                          **errors(days[d][h])) for d in period}
+        # Also audit the training history and any follow-up. These clocks
+        # affect the fit, but their losses never enter the held-out estimate.
+        other = {d: dict(**coverage(d), **cohort(days[d][h]), **errors(days[d][h], ("last",)))
+                 for d in outside}
         deltas = [daily[d]["paired_minus_last"]["residual"] if d in valid else np.nan for d in period]
         bounds = intervals(deltas) if full else {}
         results[h] = dict(
-            issues_all_periods=counts, replay_ns_p50_p99=latency, daily=daily,
+            issues_all_periods=counts, replay_ns_p50_p99=latency, daily=daily, outside_evaluation=other,
             descriptive=errors(rows),
             transitions=errors([p for p in rows if p["transition"]]),
             steady=errors([p for p in rows if not p["transition"]]),
@@ -336,6 +356,39 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
                 full_window=full, horizons=results)
 
 
+def evaluate(args, output):
+    if args.evaluation and sha256(PROTOCOL_BYTES).hexdigest() != FROZEN_SHA256:
+        raise ValueError("evaluation requires the unchanged protocol frozen at 49941c1")
+    readings, polls, missing, manifests = captures(args.captures)
+    if args.evaluation and not START <= manifests[0]["start_ms"] < START + 60_000:
+        raise ValueError("evaluation must start at the frozen UTC boundary")
+    summary = dict(mode="evaluation" if args.evaluation else "pilot",
+                   revision=subprocess.check_output(["git", "--no-pager", "rev-parse", "HEAD"],
+                                                    cwd=ROOT, text=True).strip(),
+                   replay_sha256=sha256(Path(__file__).read_bytes()).hexdigest(),
+                   extension_sha256=sha256(Path(_native.__file__).read_bytes()).hexdigest(),
+                   python=sys.version.split()[0], numpy=np.__version__,
+                   river=importlib.metadata.version("river"),
+                   protocol_sha256=sha256(PROTOCOL_BYTES).hexdigest(),
+                   captures=manifests, feeds={})
+    for feed, cfg in PLAN["feeds"].items():
+        runs = {h: replay(feed, h, readings[feed]) for h in cfg["horizons"]}
+        result = summarize(feed, runs, polls, manifests, not args.evaluation)
+        result.update(accepted=len(readings[feed]), missing=missing[feed])
+        summary["feeds"][feed] = result
+        if output is not None:
+            for horizon, (pairs, _, _) in runs.items():
+                for pair in pairs:
+                    print(json.dumps(dict(feed=feed, horizon=horizon, **pair), allow_nan=False), file=output)
+    if args.calendar:
+        audit = args.calendar.read_bytes()
+        summary["calendar"] = dict(sha256=sha256(audit).hexdigest(),
+                                   checked_days_by_feed_horizon=check_calendar(summary, json.loads(audit)))
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    summary["process_peak_mib"] = rss / (2**20 if sys.platform == "darwin" else 1024)
+    return summary
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("captures", type=Path, nargs="+")
@@ -346,31 +399,19 @@ def main():
     args = parser.parse_args()
     if args.evaluation and not args.calendar:
         parser.error("--evaluation requires the independent Rust --calendar for these captures")
-    readings, polls, missing, manifests = captures(args.captures)
-    if args.evaluation and not START <= manifests[0]["start_ms"] < START + 60_000:
-        raise SystemExit("evaluation must start at the frozen UTC boundary")
-    summary = dict(mode="evaluation" if args.evaluation else "pilot",
-                   revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-                   replay_sha256=sha256(Path(__file__).read_bytes()).hexdigest(),
-                   river=importlib.metadata.version("river"),
-                   protocol_sha256=sha256(PROTOCOL.read_bytes()).hexdigest(),
-                   captures=manifests, feeds={})
-    for index, (feed, cfg) in enumerate(PLAN["feeds"].items()):
-        runs = {h: replay(feed, h, readings[feed]) for h in cfg["horizons"]}
-        result = summarize(feed, runs, polls, manifests, not args.evaluation)
-        result.update(accepted=len(readings[feed]), missing=missing[feed])
-        summary["feeds"][feed] = result
-        if args.pairs:
-            with args.pairs.open("x" if index == 0 else "a") as out:
-                for horizon, (pairs, _, _) in runs.items():
-                    for pair in pairs:
-                        print(json.dumps(dict(feed=feed, horizon=horizon, **pair), allow_nan=False), file=out)
-    if args.calendar:
-        audit = args.calendar.read_bytes()
-        summary["calendar"] = dict(sha256=sha256(audit).hexdigest(),
-                                   checked_days_by_feed_horizon=check_calendar(summary, json.loads(audit)))
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    summary["process_peak_mib"] = rss / (2**20 if sys.platform == "darwin" else 1024)
+    if args.output.exists() or (args.pairs and (
+            args.pairs.exists() or args.pairs.resolve() == args.output.resolve())):
+        parser.error("choose distinct new output paths")
+    if args.pairs:
+        # Stream to a private sibling; expose the pair log only after River
+        # and the Rust audit have both succeeded. Never replace a prior run.
+        with tempfile.TemporaryDirectory(dir=args.pairs.parent) as tmp:
+            staged = Path(tmp) / "pairs.jsonl"
+            with staged.open("x") as out:
+                summary = evaluate(args, out)
+            args.pairs.hardlink_to(staged)
+    else:
+        summary = evaluate(args, None)
     with args.output.open("x") as out:
         print(json.dumps(summary, indent=2, allow_nan=False), file=out)
 

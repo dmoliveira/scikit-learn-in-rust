@@ -35,13 +35,15 @@ class ReplicationTests(unittest.TestCase):
     def test_matching_count_and_loss_do_not_prove_matching_questions(self):
         daily = dict(planned=20, polls=20, n=2, complete=False, scored_received_later_day=0,
                      scored_clocks_sha256="a"*64, mae={"last": .5})
-        report = dict(captures=[], feeds={"bikes": {"horizons": {
-            1: {"daily": {"2026-12-14": daily}}}}})
+        report = dict(captures=[], feeds={"bikes": dict(
+            accepted=20, unit="bikes", missing={"missed": 0},
+            horizons={1: {"daily": {"2026-12-14": daily}, "outside_evaluation": {}}})})
         other = dict(scored=2, persistence_mae=.5, scored_received_later_day=0,
                      scored_clocks_sha256="b"*64)
-        rust = dict(captures=[], feeds={"bikes": {"days": {
-            "2026-12-14": dict(planned=20, attempted=20, meets_daily_minima=False,
-                               by_issue_horizon={"1": other})
+        rust = dict(captures=[], warmup_answers=12, minimum_scored_per_horizon=12,
+                    minimum_poll_fraction=.8, feeds={"bikes": {"unit": "bikes", "days": {
+            "2026-12-14": dict(planned=20, attempted=20, accepted=20, repeated_at_join=0,
+                               skipped=0, meets_daily_minima=False, by_issue_horizon={"1": other})
         }}})
         with self.assertRaisesRegex(ValueError, "bikes horizon 1"):
             check_calendar(report, rust)
