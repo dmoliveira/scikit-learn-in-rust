@@ -32,12 +32,12 @@ def _positive_probability(model, x):
 
 
 def _binary_response(model, x):
-    """Prefer signed margins; a probability is already in the [0, 1] space."""
+    """Return scores and the cutoff for the response that actually succeeded."""
     try:
         scores = model.decision_function(x)
     except (AttributeError, NotImplementedError):
-        return _array(_positive_probability(model, x))
-    return _array(_binary_scores(scores, x.shape[0])).reshape(-1)
+        return _array(_positive_probability(model, x)), .5
+    return _array(_binary_scores(scores, x.shape[0])).reshape(-1), 0.
 
 
 class _Multiclass(_Classifier):
@@ -97,10 +97,10 @@ def _fit_indicator(estimator, x, targets, k):
 def _ovr_scores(model, x):
     """Choose the threshold from this response, independent of other labels."""
     kind = _estimator_type_of(model)
-    margin = hasattr(model, "decision_function")
-    if kind == "regressor" or not (margin or hasattr(model, "predict_proba")):
+    if kind == "regressor" or not (hasattr(model, "decision_function") or hasattr(model, "predict_proba")):
         return _binary_scores(model.predict(x), x.shape[0]).reshape(-1), .5
-    return _binary_response(model, x), 0. if kind == "classifier" and margin else .5
+    scores, threshold = _binary_response(model, x)
+    return scores, threshold if kind == "classifier" else .5
 
 
 def _predict_indicators(models, x, sparse):
@@ -294,7 +294,8 @@ class OneVsOneClassifier(_OneVs):
                 # The score callback may overwrite the model's prediction
                 # buffer, even when its labels already have the native dtype.
                 votes = labels.astype(np.uintp, copy=True)
-                yield votes, _binary_response(model, block)
+                scores, _ = _binary_response(model, block)
+                yield votes, scores
 
         scores = _native.pairwise_decisions(n, len(self.classes_), responses())
         return scores[:, 0] if scores.shape[1] == 1 else scores
@@ -375,5 +376,5 @@ class OutputCodeClassifier(_Multiclass):
 
     def predict(self, X):
         x = self._query(X)
-        responses = (_binary_response(model, x) for model in self.estimators_)
+        responses = (_binary_response(model, x)[0] for model in self.estimators_)
         return self.classes_[_native.decode_output_codes(x.shape[0], self.code_book_, responses)]

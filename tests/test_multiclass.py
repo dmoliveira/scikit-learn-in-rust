@@ -232,6 +232,23 @@ def test_one_vs_rest_uses_margins_even_when_probabilities_disagree():
     assert_allclose(model.predict_proba(X), 1 / 3)
 
 
+@pytest.mark.parametrize("error", [AttributeError, NotImplementedError])
+def test_one_vs_rest_uses_the_probability_cutoff_when_a_margin_is_unavailable(error):
+    class ProbabilityFallback(sr.LogisticRegression):
+        def decision_function(self, X):
+            raise error("no margins for this fit")
+
+        def predict_proba(self, X):
+            p = np.array([.2, .5, np.nextafter(.5, 1.)])
+            return np.column_stack([1. - p, p])
+
+    model = sr.OneVsRestClassifier(ProbabilityFallback())
+    labels = np.where(Y == 10, "a", "b")
+    assert_array_equal(model.fit(X, labels).predict(X[:3]), ["a", "a", "b"])
+    indicators = sparse.csr_matrix(np.column_stack([Y == 10, Y == 20]))
+    assert_array_equal(model.fit(X, indicators).predict(X[:3]).toarray(), [[0, 0], [0, 0], [1, 1]])
+
+
 @pytest.mark.parametrize("storage", [np.asarray, sparse.csr_matrix, sparse.coo_array])
 @pytest.mark.parametrize("base", [sr.LogisticRegression(), sr.Ridge(), KNeighborsClassifier(1)])
 def test_two_indicator_columns_are_independent_labels_not_one_binary_fit(storage, base):
