@@ -4,8 +4,13 @@ defaultTargets = [
     "Selection", "Sparse", "Continuation", "CrossFit", "StepUp", "Pending", "TargetEncoding",
     "Stratified", "TreeRouting", "Sampling", "Elimination", "BitMasks", "Histogram", "Holdout",
     "FoldBuffers", "SearchRanks", "Stopping", "ClassColumns", "Voting", "SplitSnapshots",
-    "Normalization",
+    "Normalization", "LogitTail",
 ]
+
+[[lean_lib]]
+name = "LogitTail"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "Normalization"

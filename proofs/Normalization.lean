@@ -88,6 +88,10 @@ private theorem scaled_sum (ids : List Nat) (x : Row) (a : Rat) :
   | nil => simp
   | cons i ids ih => simp only [List.map_cons, List.sum_cons, ih, Rat.add_mul]
 
+theorem scaled_mass (x : Row) (k : Nat) (a : Rat) :
+    mass k (fun j => x j * a) = mass k x * a :=
+  scaled_sum (List.range k) x a
+
 theorem positive_row (h : Nonnegative k x) (pos : 0 < mass k x) :
     Distribution k (share k x) ∧
       ∀ i, share k x i * mass k x = x i ∧ (share k x i = 0 ↔ x i = 0) := by
