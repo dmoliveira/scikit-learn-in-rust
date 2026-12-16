@@ -57,6 +57,46 @@ def test_multioutput_probabilities_on_all_zero_sparse_rows():
         np.testing.assert_array_equal(actual, expected)
 
 
+@pytest.mark.parametrize("storage", [np.asarray, sparse.csr_array, sparse.csc_matrix])
+def test_fitted_classes_follow_links_but_scores_follow_target_columns(storage):
+    # Unequal labels make feeding a probability to the next link observable.
+    x = storage(np.arange(12.)[:, None])
+    q = storage([[1.5], [5.], [10.]])
+    y = np.c_[np.arange(12) % 2 + 2, np.arange(12) % 2 * 5 + 3, np.arange(12) % 2 + 9]
+    base = rust.LogisticRegression()
+    order = [2, 0, 1]
+    model = rust.ClassifierChain(base, order=order).fit(x, y)
+    ref = multioutput.ClassifierChain(base, order=order).fit(x, y)
+    np.testing.assert_array_equal(model.classes_, [[9, 10], [2, 3], [3, 8]])
+    np.testing.assert_array_equal(model.classes_, ref.classes_)
+    assert model.chain_method_ == ref.chain_method_ == "predict"
+    for method in ("predict", "predict_proba", "predict_log_proba", "decision_function"):
+        # Both wrappers fit the same binary solver, so only stacking roundoff is allowed.
+        np.testing.assert_allclose(getattr(model, method)(q), getattr(ref, method)(q), atol=1e-13, rtol=0.)
+    with pytest.raises(ValueError):
+        model.fit(x, np.c_[y[:, :2] + 50, y[:, 2] * 0])
+    np.testing.assert_array_equal(model.classes_, ref.classes_)
+    np.testing.assert_allclose(model.predict_proba(q), ref.predict_proba(q), atol=1e-13, rtol=0.)
+
+
+@pytest.mark.parametrize("wrap", [rust.MultiOutputClassifier, rust.ClassifierChain])
+def test_probability_availability_follows_the_fitted_classifier(wrap):
+    model = wrap(rust.RidgeClassifier())
+    assert not hasattr(model, "predict_proba")
+    model.fit(X, LABELS)
+    assert not hasattr(model, "predict_proba")
+    if isinstance(model, rust.ClassifierChain):
+        ref = multioutput.ClassifierChain(rust.RidgeClassifier()).fit(X, LABELS)
+        np.testing.assert_array_equal(model.decision_function(X), ref.decision_function(X))
+
+
+def test_chain_rejects_an_ambiguous_probability_column():
+    model = rust.ClassifierChain(rust.DummyClassifier()).fit(X, np.c_[X[:, 0] % 3, LABELS])
+    assert not hasattr(model, "decision_function")
+    with pytest.raises(ValueError, match="two classes"):
+        model.predict_proba(X)
+
+
 @pytest.mark.parametrize("order", [None, [1, 0], np.array([1, 0]), "random"])
 def test_chain_predictions_in_original_column_order(order):
     params = dict(order=order, random_state=0)
@@ -157,7 +197,7 @@ def test_chain_publishes_only_complete_fits(chain_type, base, targets, monkeypat
         for model in (old, fresh):
             with pytest.raises(RuntimeError, match="second fit"):
                 model.fit(new_x, targets)
-    for name in ("order_", "estimators_", "n_features_in_"):
+    for name in ("order_", "estimators_", "n_features_in_", "classes_", "chain_method_"):
         assert not hasattr(fresh, name)
     with pytest.raises(NotFittedError):
         fresh.predict(new_x)

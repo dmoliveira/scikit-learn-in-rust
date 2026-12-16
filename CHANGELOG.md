@@ -7,6 +7,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Python `ClassifierChain` exposes [fitted class labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
+  in chain order and returns probabilities and decision scores in target order.
+
 ### Fixed
 
 - Python `OneVsRestClassifier` now fits [one binary model](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)

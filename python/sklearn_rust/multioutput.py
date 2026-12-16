@@ -1,7 +1,10 @@
 """Multioutput regression, classification, and chained predictions."""
 import numpy as np
 
-from ._base import _array, _Estimator, _fresh_estimator, _matrix, _not_fitted, _Regressor, _seed, _tags_of
+from ._base import (
+    _array, _Estimator, _fresh_estimator, _matrix, _member_response, _not_fitted, _Regressor,
+    _seed, _tags_of,
+)
 
 
 def _training_rows(X, targets):
@@ -69,6 +72,7 @@ class MultiOutputClassifier(_IndependentOutputs):
     def fit(self, X, Y):
         return self._fit_outputs(X, np.asarray(Y))
 
+    @_member_response("estimator")
     def predict_proba(self, X):
         x = self._query(X)
         return [m.predict_proba(x) for m in self.estimators_]
@@ -126,25 +130,51 @@ class _ChainBase(_MultiOutput):
             if len(estimators) < len(order):
                 aug = _append_column(aug, target)
         # A fitted prefix cannot predict the remaining target columns.
+        if self._estimator_type == "classifier":
+            self.classes_ = [m.classes_ for m in estimators]
+            self.chain_method_ = "predict"
         self.order_, self.estimators_, self.n_features_in_ = order, estimators, x.shape[1]
         return self
 
-    def predict(self, X):
+    def _responses(self, X, method):
         x = self._query(X)
         out = np.zeros((x.shape[0], len(self.order_)), dtype=np.float64)
         aug = x
         for step, (j, m) in enumerate(zip(self.order_, self.estimators_, strict=True)):
-            pred = m.predict(aug)
-            out[:, j] = pred
+            response = np.asarray(getattr(m, method)(aug))
+            if method == "predict_proba":
+                if response.shape != (x.shape[0], 2):
+                    raise ValueError("Expected probabilities for two classes per target")
+                response = response[:, 1]
+            out[:, j] = response
             if step + 1 < len(self.order_):
-                aug = _append_column(aug, pred)
+                # Later links were fitted on target labels, even when a caller
+                # asks for the positive-class probability or margin.
+                feature = response if method == "predict" else m.predict(aug)
+                aug = _append_column(aug, feature)
         return out
+
+    def predict(self, X):
+        return self._responses(X, "predict")
 
 
 class ClassifierChain(_ChainBase):
     """A multi-label model that arranges binary classifiers into a chain."""
     _estimator_type = "classifier"
     _requires_y = True
+
+    @_member_response("base_estimator")
+    def predict_proba(self, X):
+        """Return each positive class probability in the original target order."""
+        return self._responses(X, "predict_proba")
+
+    def predict_log_proba(self, X):
+        return np.log(self.predict_proba(X))
+
+    @_member_response("base_estimator")
+    def decision_function(self, X):
+        """Return each signed margin in the original target order."""
+        return self._responses(X, "decision_function")
 
     def score(self, X, y):
         return _subset_accuracy(self.predict(X), y)
