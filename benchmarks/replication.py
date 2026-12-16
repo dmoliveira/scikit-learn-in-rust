@@ -153,18 +153,23 @@ def captures(paths):
         last_minute = start // 60_000 + minutes - 1
         last_weather = start // 180_000 + (minutes - 1) // 3
         manifests.append({k: meta[k] for k in ("start_ms", "end_ms", "minutes", "sha256", "polls")})
-        slots = set()
+        attempted = Counter()
+        prior_slot, prior_clock = (-1, -1), start
         own_ticks = {}
         for line in raw.splitlines():
             event = json.loads(line)
             feed, minute = event["feed"], event["minute"]
             cfg = PLAN["feeds"][feed]
-            if not 0 <= minute < meta["minutes"] or minute % cfg["poll_minutes"] or (feed, minute) in slots:
+            slot = minute, ("weather", "traffic", "bikes").index(feed)
+            if not 0 <= minute < minutes or minute % cfg["poll_minutes"] or slot <= prior_slot:
                 raise ValueError("invalid poll slot")
-            slots.add((feed, minute))
-            scheduled = meta["start_ms"] + 60000 * minute
-            if event["received_ms"] // 60_000 < scheduled // 60_000 or event["received_ms"] > end:
+            prior_slot = slot
+            attempted[feed] += 1
+            scheduled = start + 60000 * minute
+            if (not prior_clock <= event["received_ms"] <= end
+                    or event["received_ms"] // 60_000 < scheduled // 60_000):
                 raise ValueError("receipt outside scheduled capture")
+            prior_clock = event["received_ms"]
             polls[feed, day(scheduled)] += 1
             result = event["reading"]
             if not event["forecast"]:
@@ -175,6 +180,7 @@ def captures(paths):
                           event["forecast"]["issued_ms"], value["value"])
             if not row.measured <= row.received <= row.issued <= end or not math.isfinite(row.value):
                 raise ValueError("inconsistent observation")
+            prior_clock = row.issued
             if feed in own_ticks and row.measured <= own_ticks[feed]:
                 raise ValueError("non-increasing accepted time inside a capture")
             own_ticks[feed] = row.measured
@@ -189,7 +195,7 @@ def captures(paths):
             readings[feed].append(row)
         for feed, cfg in PLAN["feeds"].items():
             due = (meta["minutes"] - 1) // cfg["poll_minutes"] + 1
-            reports[feed]["missed"] += due - sum(f == feed for f, _ in slots)
+            reports[feed]["missed"] += due - attempted[feed]
     return readings, polls, reports, manifests
 
 
@@ -248,6 +254,7 @@ def check_calendar(report, audit):
                 observed = days[date]
                 reference = observed["by_issue_horizon"][str(horizon)]
                 if (observed["attempted"] != daily["polls"]
+                        or observed["planned"] != daily["planned"]
                         or observed["meets_daily_minima"] != daily["complete"]
                         or reference["scored"] != daily["n"]
                         or any(reference[k] != daily[k] for k in (
@@ -263,36 +270,55 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
     cfg = PLAN["feeds"][feed]
     start = START + PLAN["development_days"] * DAY
     duration = PLAN["evaluation_days"]
+    planned = Counter()
+    for meta in manifests:
+        for minute in range(0, meta["minutes"], cfg["poll_minutes"]):
+            planned[day(meta["start_ms"] + minute * 60_000)] += 1
+    per_day = 1440 // cfg["poll_minutes"]
+    # A recorder can wake up late. Its wall-clock end does not create any
+    # scheduled polls after its last nominal slot.
+    final = manifests[-1]
+    until = (final["start_ms"] // 60_000 + final["minutes"]) * 60_000
     days = defaultdict(lambda: defaultdict(list))
     for horizon, (pairs, _, _) in by_horizon.items():
         for p in pairs:
-            if p["ready"] and (pilot or p["issued_ms"] >= start):
+            if p["ready"]:
                 days[day(p["issued_ms"])][horizon].append(p)
 
     def complete(d):
-        return (polls[feed, d] >= PLAN["minimum_day_fraction"] * 1440 / cfg["poll_minutes"]
+        return (polls[feed, d] >= PLAN["minimum_day_fraction"] * per_day
                 and all(len(days[d][h]) >= PLAN["warmup_answers"] for h in by_horizon))
+
+    def coverage(d):
+        return dict(planned=planned[d], polls=polls[feed, d],
+                    missed=planned[d] - polls[feed, d], outside_recordings=per_day - planned[d],
+                    complete=complete(d))
 
     def calendar():
         return [day(start + i * DAY) for i in range(duration)]
 
+    development = {}
     if pilot:
         first = manifests[0]["start_ms"] // DAY
-        last = manifests[-1]["end_ms"] // DAY
+        last = max(final["end_ms"], until - 1) // DAY
         period = [day(i * DAY) for i in range(first, last+1)]
         full = False
     else:
-        # The last poll in a complete day is at 23:59, never at 24:00.
-        until = manifests[-1]["end_ms"] + 60_000
+        for i in range(PLAN["development_days"]):
+            d = day(START + i * DAY)
+            development[d] = dict(**coverage(d), scored={h: len(days[d][h]) for h in by_horizon})
         while until >= start + (duration + 1) * DAY and sum(map(complete, calendar())) < PLAN["minimum_days"]:
             duration += 7
         period = calendar()
-        full = manifests[0]["start_ms"] <= START + 60_000 and until >= start + (duration + 1) * DAY
+        full = (START <= manifests[0]["start_ms"] < START + 60_000
+                and all(row["polls"] for row in development.values())
+                and until >= start + (duration + 1) * DAY
+                and polls[feed, day(start + duration * DAY)] > 0)
     valid = {d for d in period if complete(d)}
     results = {}
     for h, (_, counts, latency) in by_horizon.items():
         rows = [item for d in period for item in days[d][h]]
-        daily = {d: dict(polls=polls[feed, d], complete=d in valid, **cohort(days[d][h]),
+        daily = {d: dict(**coverage(d), **cohort(days[d][h]),
                          **errors(days[d][h])) for d in period}
         deltas = [daily[d]["paired_minus_last"]["residual"] if d in valid else np.nan for d in period]
         bounds = intervals(deltas) if full else {}
@@ -306,7 +332,8 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
             complete_day_mean_delta=float(np.nanmean(deltas)) if valid else None,
             block_intervals=bounds, improvement=bool(bounds) and all(
                 upper < -cfg["practical_mae"] for _, upper in bounds.values()))
-    return dict(unit=cfg["unit"], complete_days=len(valid), full_window=full, horizons=results)
+    return dict(unit=cfg["unit"], development=development, complete_days=len(valid),
+                full_window=full, horizons=results)
 
 
 def main():
@@ -317,6 +344,8 @@ def main():
     parser.add_argument("--calendar", type=Path, help="verify cohorts against a Rust streams calendar")
     parser.add_argument("--evaluation", action="store_true", help="apply the frozen calendar")
     args = parser.parse_args()
+    if args.evaluation and not args.calendar:
+        parser.error("--evaluation requires the independent Rust --calendar for these captures")
     readings, polls, missing, manifests = captures(args.captures)
     if args.evaluation and not START <= manifests[0]["start_ms"] < START + 60_000:
         raise SystemExit("evaluation must start at the frozen UTC boundary")

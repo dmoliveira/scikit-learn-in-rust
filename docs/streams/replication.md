@@ -90,8 +90,15 @@ features, predictions and errors. Choose fresh output paths for every run.
 For a new series use [one recorder](README.md#run-fresh-experiments)
 with `--minutes 1440` in a fresh directory each UTC day. Pass completed
 capture directories in chronological order, including the follow-up
-day. Only `--evaluation` enables the frozen calendar; a wrong start,
-overlap or an incomplete window cannot produce a positive claim. Keep
+day. Use `--evaluation --calendar target/calendar.json` for the frozen
+calendar, giving the Rust and Python commands the same ordered directories.
+A wrong start, overlap or incomplete window cannot produce a positive claim.
+Daily `missed` counts scheduled slots the recorder skipped; `outside_recordings`
+counts slots with no recorder, including whole missing days. The development
+table gives coverage and scored counts but contributes no losses to the
+held-out mean. A development day with no polls at all or absent follow-up
+leaves the window incomplete. A laptop waking up a day late cannot create
+an extra scheduled day. Keep
 the original raw files with their checksums and [provider credits](README.md#source-credits-and-transformations).
 
 ### Are both implementations scoring the same questions?

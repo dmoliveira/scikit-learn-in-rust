@@ -33,14 +33,15 @@ class ReplicationTests(unittest.TestCase):
                     self.assertEqual(daily["scored_received_later_day"], expected_cross)
 
     def test_matching_count_and_loss_do_not_prove_matching_questions(self):
-        daily = dict(polls=20, n=2, complete=False, scored_received_later_day=0,
+        daily = dict(planned=20, polls=20, n=2, complete=False, scored_received_later_day=0,
                      scored_clocks_sha256="a"*64, mae={"last": .5})
         report = dict(captures=[], feeds={"bikes": {"horizons": {
             1: {"daily": {"2026-12-14": daily}}}}})
         other = dict(scored=2, persistence_mae=.5, scored_received_later_day=0,
                      scored_clocks_sha256="b"*64)
         rust = dict(captures=[], feeds={"bikes": {"days": {
-            "2026-12-14": dict(attempted=20, meets_daily_minima=False, by_issue_horizon={"1": other})
+            "2026-12-14": dict(planned=20, attempted=20, meets_daily_minima=False,
+                               by_issue_horizon={"1": other})
         }}})
         with self.assertRaisesRegex(ValueError, "bikes horizon 1"):
             check_calendar(report, rust)
@@ -77,20 +78,44 @@ class ReplicationTests(unittest.TestCase):
         self.assertEqual(intervals([-1.] * 12), {"1": [-1., -1.], "2": [-1., -1.], "4": [-1., -1.]})
         feed = "bikes"
         start = START + PLAN["development_days"] * DAY
-        polls = Counter({(feed, day(start + i * DAY)): 1440 for i in range(14)})
+        polls = Counter({(feed, day(START + i * DAY)): 1440 for i in range(36)})
         pairs = [dict(issued_ms=start + i * DAY + j, target_ms=start + i * DAY + j + 1,
                       available_ms=start + i * DAY + j + 2, ready=True,
                       prediction={"seasonal": None}, transition=False,
                       absolute_error={"last": 1., "residual": 0., "level": 0., "ewma": 0.})
-                 for i in range(14) for j in range(12)]
+                 for i in range(-14, 22) for j in range(12)]
         runs = {h: (pairs, {}, []) for h in (1, 5)}
-        window = [dict(start_ms=START, end_ms=start + 14 * DAY)]
-        self.assertFalse(summarize(feed, runs, polls, window, False)["horizons"][1]["improvement"])
-        window[0]["end_ms"] += DAY
-        self.assertTrue(summarize(feed, runs, polls, window, False)["horizons"][1]["improvement"])
+        window = [dict(start_ms=START + i * DAY, end_ms=START + (i+1) * DAY - 59000,
+                       minutes=1440) for i in range(36)]
+        result = summarize(feed, runs, polls, window[:28], False)
+        self.assertFalse(result["horizons"][1]["improvement"])
+        result = summarize(feed, runs, polls, window[:29], False)
+        self.assertTrue(result["horizons"][1]["improvement"])
+        self.assertEqual(result["horizons"][1]["descriptive"]["n"], 14 * 12)
+        self.assertTrue(all(row["complete"] for row in result["development"].values()))
+        # Evaluation has two good weeks, but the development history has a hole.
+        missing = polls.copy()
+        del missing[feed, day(START + DAY)]
+        result = summarize(feed, runs, missing, window[:1] + window[2:29], False)
+        self.assertEqual(result["development"][day(START + DAY)]["outside_recordings"], 1440)
+        self.assertFalse(result["horizons"][1]["improvement"])
+        # The recorder woke up one day late; wall time alone cannot finish follow-up.
+        late = window[:27] + [dict(window[27], end_ms=window[28]["end_ms"])]
+        self.assertFalse(summarize(feed, runs, polls, late, False)["full_window"])
         for i in range(3):
             polls[feed, day(start + i * DAY)] = 0
-        self.assertFalse(summarize(feed, runs, polls, window, False)["horizons"][1]["improvement"])
+        self.assertFalse(summarize(feed, runs, polls, window[:29], False)["horizons"][1]["improvement"])
+        result = summarize(feed, runs, polls, window, False)
+        self.assertEqual((len(result["horizons"][1]["daily"]), result["complete_days"]), (21, 18))
+        self.assertTrue(result["horizons"][1]["improvement"])
+
+    def test_whole_missing_day_differs_from_skipped_polls_inside_a_capture(self):
+        window = [dict(start_ms=t, end_ms=t + 120000, minutes=3) for t in (START, START + 2*DAY)]
+        polls = Counter({("traffic", day(t["start_ms"])): 2 for t in window})
+        result = summarize("traffic", {1: ([], {}, [])}, polls, window, True)
+        daily = list(result["horizons"][1]["daily"].values())
+        self.assertEqual([(d["outside_recordings"], d["missed"]) for d in daily],
+                         [(1437, 1), (1440, 0), (1437, 1)])
 
     def test_seasonal_intersection_uses_only_past(self):
         rows = [Reading(t, t, t, float(i)) for i, t in
