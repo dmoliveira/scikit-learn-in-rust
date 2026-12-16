@@ -190,6 +190,7 @@ class DictVectorizer(_Transformer):
 
 class FeatureHasher(_Transformer):
     """Implements feature hashing (hashing trick) on mapping inputs."""
+    _requires_fit = False
     _params = ("n_features", "sparse_output")
 
     def __init__(self, n_features=2**20, *, sparse_output=True):
@@ -205,6 +206,7 @@ class FeatureHasher(_Transformer):
 
 class HashingVectorizer(_Transformer):
     """Convert a collection of text documents to a matrix of token occurrences."""
+    _requires_fit = False
     _params = ("n_features", "sparse_output")
 
     def __init__(self, *, n_features=2**20, sparse_output=True):
@@ -220,6 +222,7 @@ class HashingVectorizer(_Transformer):
 
 class PatchExtractor(_Transformer):
     """Extract 2D patches from a single-channel image."""
+    _requires_fit = False
     _params = ("patch_size",)
 
     def __init__(self, *, patch_size=None):

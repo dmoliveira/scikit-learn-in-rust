@@ -189,6 +189,7 @@ def _capabilities(estimator):
     tags = get_tags(estimator)
     return {
         "estimator_type": tags.estimator_type,
+        "requires_fit": tags.requires_fit,
         "target_required": tags.target_tags.required,
         "transformer": tags.transformer_tags is not None,
         "classifier": tags.classifier_tags is not None,

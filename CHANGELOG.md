@@ -7,6 +7,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Fixed
+
+- Python `FrozenEstimator` now accepts [stateless transformers](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
+  such as `Normalizer` and `FeatureHasher` before their first fit.
+
 ## 0.5.0 — 2026-12-16
 
 If you save a pipeline, you can now recover the same vocabulary, tree

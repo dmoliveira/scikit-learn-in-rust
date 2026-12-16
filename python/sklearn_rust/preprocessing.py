@@ -616,6 +616,7 @@ class OneHotEncoder(_Transformer):
 
 class FunctionTransformer(_Transformer):
     """Constructs a transformer from an arbitrary callable."""
+    _requires_fit = False
     _sparse_input = True
     _params = ("func", "inverse_func", "validate")
 

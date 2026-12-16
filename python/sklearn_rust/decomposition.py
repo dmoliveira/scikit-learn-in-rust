@@ -145,6 +145,7 @@ class _Coding(_Transformer):
 
 class SparseCoder(_Coding):
     """Encode rows against a fixed dictionary; no fitting is required."""
+    _requires_fit = False
     _params = ("dictionary",) + _Coding._params
 
     def __init__(self, dictionary, *, transform_algorithm="omp", transform_n_nonzero_coefs=None,

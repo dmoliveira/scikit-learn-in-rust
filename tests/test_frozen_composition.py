@@ -56,6 +56,24 @@ def test_freezing_an_untrained_step_does_not_train_it():
     assert not hasattr(scaler, "mean_")
 
 
+@pytest.mark.parametrize("step, data", [
+    (rust.Binarizer(), [[-2., 3.]]),
+    (rust.Normalizer(), [[3., -4.]]),
+    (rust.FunctionTransformer(np.abs, validate=True), [[-2., 3.]]),
+    (rust.SparseCoder(np.eye(2), transform_n_nonzero_coefs=1), [[3., -4.]]),
+    (rust.FeatureHasher(16, sparse_output=False), [{"rose": 2.}]),
+    (rust.HashingVectorizer(n_features=16, sparse_output=False), ["summer rain"]),
+    (rust.PatchExtractor(patch_size=(2, 2)), np.arange(9.).reshape(1, 3, 3)),
+], ids=lambda item: type(item).__name__)
+def test_stateless_step_can_be_frozen_before_fit(step, data):
+    frozen = rust.FrozenEstimator(step)
+    pipeline = rust.Pipeline([("step", frozen)])
+    actual = pipeline.fit_transform(data)
+    assert not hasattr(step, "n_features_in_")
+    np.testing.assert_array_equal(actual, step.transform(data))
+    np.testing.assert_array_equal(FrozenEstimator(step).fit(data, None).transform(data), actual)
+
+
 def test_native_freeze_needs_no_sklearn_at_fit_time(monkeypatch):
     import sys
 

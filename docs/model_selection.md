@@ -42,6 +42,9 @@ returns cross-fitted training values. See the [four composition tests](../tests/
 
 Only freeze a mapping learned independently of your validation rows.
 Otherwise its stored statistics can leak information into every fold.
+Steps such as `Normalizer`, `FeatureHasher` and `SparseCoder` already have
+everything they need to transform a row. They can be frozen before fitting.
+In contrast, `StandardScaler` needs training data to learn its mean.
 
 `sklearn_rust::model_selection` provides seeded stratified and grouped folds,
 expanding and fixed-width time splits, and `GridSearchCV`. See `examples/grid_search.rs`.

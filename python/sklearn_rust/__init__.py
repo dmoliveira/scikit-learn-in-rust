@@ -144,6 +144,8 @@ __all__ = [
 
 
 class _Stateless(_OneToOne):
+    _requires_fit = False
+
     def fit(self, X, y=None):
         x = _array(X)
         if x.ndim != 2 or not x.size or not np.isfinite(x).all():
