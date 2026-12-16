@@ -362,7 +362,7 @@ In Rust, pass the new configuration to the fitted model's
 | Birch | New root splits take the current radius and capacity. Children of other splits inherit their parent’s settings. | Existing nodes keep their own limits. |
 | IncrementalPCA | Choose whitening at readout with `transform_with_whitening` and `inverse_with_whitening`. | The learned axes and rank. Changing the rank requires a new fit. |
 | LatentDirichletAllocation | Batch size, estimated corpus size, learning schedule and document iteration limits. | The original priors, learned topics and random stream. |
-| MiniBatchNMF | Penalties, stopping tolerance and iterations for fresh codes. | The dictionary, rank, loss, initial discount and transform iteration limit. |
+| MiniBatchNMF | Penalties, stopping tolerance and iterations for fresh codes. | The dictionary, [two running totals per loading](../fitted-state.md#can-identical-dictionaries-learn-differently), rank, loss, initial discount and transform iteration limit. |
 | SGD | Penalty, rate, shuffle settings and whether to update the intercept. | The learning clock. Turning off intercept updates freezes the bias used by the solver; a running average can still move. |
 
 #### Which SGD average?

@@ -1,4 +1,4 @@
-use super::{close, csr};
+use super::{close, csr, reload};
 use numpy::{PyReadonlyArray2, ToPyArray};
 use pyo3::prelude::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
@@ -81,6 +81,7 @@ pub(super) fn whitening(py: Python<'_>) -> PyResult<()> {
     model.call_method1("partial_fit", (a.to_pyarray(py),))?;
     let mut fit = IncrementalPCA::new(5).fit_matrix(&a).unwrap();
     for (whiten, shift) in [(true, 2.), (false, -1.)] {
+        fit = reload(&fit);
         model.setattr("whiten", whiten)?;
         let readout = |fit: &sklearn_rust::decomposition::StreamingPCA| -> PyResult<()> {
             let scores = fit.transform_with_whitening(&q, whiten).unwrap();
@@ -149,6 +150,7 @@ pub(super) fn nmf(py: Python<'_>) -> PyResult<()> {
     model.setattr("forget_factor", cfg.forget_factor)?;
     model.setattr("transform_max_iter", cfg.transform_max_iter)?;
     for (seed, alpha) in [(175, 0.), (176, 0.04)] {
+        fit = reload(&fit);
         let x = corpus(seed, 1536);
         cfg.options.alpha_w = alpha;
         cfg.options.alpha_h = Some(0.3 * alpha);
@@ -198,6 +200,7 @@ pub(super) fn topics(py: Python<'_>) -> PyResult<()> {
     model.setattr("doc_topic_prior", cfg.doc_topic_prior)?;
     model.setattr("topic_word_prior", cfg.topic_word_prior)?;
     for (seed, size, decay) in [(175, 128, 0.7), (176, 97, 0.4)] {
+        fit = reload(&fit);
         let x = corpus(seed, 1536);
         cfg.batch_size = size;
         cfg.learning_decay = decay;

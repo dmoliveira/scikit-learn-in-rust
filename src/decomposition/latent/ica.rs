@@ -69,14 +69,69 @@ impl Default for FastICA {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct IndependentSources {
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     components: Matrix,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     mixing: Matrix,
     mean: Vector,
     whitening: Option<Matrix>,
     pub n_iter: usize,
     pub converged: bool,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for IndependentSources {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "IndependentSources", deny_unknown_fields)]
+        struct State {
+            #[serde(with = "crate::matrix_state::layout")]
+            components: Matrix,
+            #[serde(with = "crate::matrix_state::layout")]
+            mixing: Matrix,
+            mean: Vector,
+            whitening: Option<Matrix>,
+            n_iter: usize,
+            converged: bool,
+        }
+        let s = State::deserialize(d)?;
+        let (k, p) = s.components.dim();
+        check(&s.components, p).map_err(D::Error::custom)?;
+        check(&s.mixing, k).map_err(D::Error::custom)?;
+        if k > p
+            || s.mixing.nrows() != p
+            || s.mean.len() != p
+            || s.n_iter == 0
+            || s.mean.iter().any(|v| !v.is_finite())
+        {
+            return Err(D::Error::custom("invalid independent component dimensions"));
+        }
+        if let Some(white) = &s.whitening {
+            if white.dim() != (k, p)
+                || white.iter().any(|v| !v.is_finite())
+                || white
+                    .rows()
+                    .into_iter()
+                    .any(|row| row.iter().all(|&v| v == 0.))
+            {
+                return Err(D::Error::custom("invalid ICA whitening map"));
+            }
+        } else if k != p || s.mean.iter().any(|&v| v != 0.) || s.components.t() != s.mixing {
+            return Err(D::Error::custom("invalid prewhitened ICA map"));
+        }
+        Ok(Self {
+            components: s.components,
+            mixing: s.mixing,
+            mean: s.mean,
+            whitening: s.whitening,
+            n_iter: s.n_iter,
+            converged: s.converged,
+        })
+    }
 }
 
 impl IndependentSources {

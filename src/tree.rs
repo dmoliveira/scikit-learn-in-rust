@@ -6,6 +6,8 @@ use rayon::prelude::*;
 use std::ops::Deref;
 
 pub(crate) mod boosting;
+#[cfg(feature = "serde")]
+mod checkpoint;
 pub(crate) mod forest;
 mod split;
 use split::Target;
@@ -65,10 +67,13 @@ impl Default for TreeOptions {
 }
 
 /// Stored in depth-first order. The left child immediately follows its parent.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub enum Node {
     Split {
         feature: usize,
+        #[cfg_attr(feature = "serde", serde(with = "crate::float_bits"))]
         threshold: f64,
         missing_left: bool,
         right: usize,
@@ -77,7 +82,8 @@ pub enum Node {
     Leaf(Vector),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Tree {
     nodes: Vec<Node>,
     importance: Vector,
@@ -209,12 +215,14 @@ pub struct ExtraTreeRegressor {
     pub options: TreeOptions,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedDecisionTreeClassifier {
     tree: Tree,
     classes: Vec<usize>,
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedDecisionTreeRegressor(Tree);
 
 impl Deref for FittedDecisionTreeClassifier {

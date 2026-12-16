@@ -1,5 +1,12 @@
 # Measuring Rust machine learning
 
+| Question | Where to start |
+|---|---|
+| How does Rust compare with scikit-learn? | [Seven workloads](#seven-default-experiments) · [Fit, inference and memory](#what-this-early-run-shows) · [How to read the comparison](#how-the-comparison-works) |
+| What changes on larger inputs? | [Public datasets](#opt-in-public-datasets) · [Sparse rows](#a-million-rows-of-sparse-preprocessing) · [Streaming](#when-rows-outgrow-memory) |
+| Did a code change help? | [Match two builds](#comparing-two-native-builds) · [Cross-validation](#what-does-an-integer-cv-search-keep-in-memory) · [HDBSCAN](#matched-fit-costs) |
+| What does restoring a model cost? | [Copy or reload](#does-copying-a-fitted-model-need-a-file-format) · [Ridge](#how-much-does-the-new-ridge-reader-save) · [Neighbor searches](#what-does-one-extra-training-row-cost) |
+
 ## Native Rust vs Python scikit-learn
 
 [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) ·
@@ -430,7 +437,7 @@ After 128 loads and drops at 1,024 features, the next load peaked at
 **94.51 MiB instead of 574.69 MiB**. The following loads took **4.45
 instead of 12.57 ms**. All 18 wide pairs had lower peaks and faster
 loads. The [new reader](bindings/src/state.rs) uses `minicbor-serde`
-to decode typed values from a slice. The [Ridge reader](src/linear_model/checkpoint.rs)
+to decode typed values from a slice. The [matrix reader](src/matrix_state.rs)
 reserves up to 8 MiB for the matrix. The writer still produces the
 same bytes, including shorter encodings of exactly representable floats.
 
@@ -496,6 +503,70 @@ For the adapter experiment, rebuild the second extension with
 The driver samples the peak on a separate call before timing seven more
 loads. Each experiment's 108 workers reproduced the earlier inputs, protocol-5
 bytes and held-out predictions before and after the next batch.
+
+### What does one extra training row cost?
+
+`NearestNeighbors` saves its training rows. With 64 features, each row
+adds **512 bytes** of numbers. Row 16,385 takes the matrix just past
+8 MiB. The protocol-5 pickle grew by 576 bytes, from 9,437,552 to
+9,438,128 bytes. How much did that change the process's memory use?
+
+**First try: stop reserving at 8 MiB.** The [first comparison](docs/profiles/fitted-neighbors-reserve.json)
+reused the [Ridge reader](#how-much-does-the-new-ridge-reader-save). At
+exactly 8 MiB all 12 pairs loaded faster and peaked lower. With one
+extra row only 5 of 12 loaded faster. Within that new build, the extra
+row raised the first-load peak in all six rounds, by a median **8.09 MiB**.
+Starting with space for 8 MiB can mean growing to 16 MiB for that row.
+The 4-feature control also peaked higher in 9 of 12 pairs.
+
+**Second try: work backwards from the length.** The [new reader](src/matrix_state.rs)
+halves a larger count, rounding up until it fits the initial limit.
+Here it requests **4 MiB + 256 bytes**. One doubling then covers the
+whole matrix. The [capacity proof](proofs/Neighbors.lean) explains the
+arithmetic; Rust does not guarantee a particular growth factor.
+
+In the [second comparison](docs/profiles/fitted-neighbors-halved.json),
+**all 24 wide pairs** loaded faster and peaked lower. After 128 drops,
+the extra row raised the old build's peak by a median 4.06 MiB. The new
+build's paired difference was **−8 KiB**, with changes in both directions.
+At 16,385 rows, median growth from the start through drop 128 fell from
+11.67 to 0.17 MiB. Both builds then added zero RSS at the median on the
+next load. The difference was already present when that load started.
+
+| Rows × features | Prior drops | Peak MiB, original → new | Later load ms, original → new | Lower peak / 6 | Faster / 6 |
+|---:|---:|---:|---:|---:|---:|
+| 16,384 × 4 | 0 | 35.84 → 35.91 | 1.065 → 1.088 | 4 | 2 |
+| 16,384 × 4 | 128 | 37.64 → 37.64 | 1.067 → 1.042 | 3 | 2 |
+| 16,384 × 12 | 0 | 42.91 → 42.89 | 1.781 → 1.796 | 4 | 3 |
+| 16,384 × 12 | 128 | 47.23 → 46.38 | 1.744 → 1.678 | 5 | 3 |
+| 16,384 × 64 | 0 | 73.84 → 69.24 | 5.999 → 3.882 | 6 | 6 |
+| 16,384 × 64 | 128 | 76.66 → 69.03 | 5.550 → 3.736 | 6 | 6 |
+| 16,385 × 64 | 0 | 78.53 → 69.11 | 7.629 → 4.042 | 6 | 6 |
+| 16,385 × 64 | 128 | 80.73 → 69.18 | 7.447 → 3.961 | 6 | 6 |
+
+The 4- and 12-feature cases rebuild a tree. At 4 features **8 of 12**
+pairs were slower; at 12 the timings split evenly. The 64-feature
+searches use a scan. Compare builds within each run: even the original's
+timings moved on this shared Mac. Each worker profiled one load for RSS,
+then timed seven more. Queries were outside both passes. RSS includes
+allocator reuse, and a 0.5 ms sampler can miss short peaks.
+
+**Repeat.** Build the [driver](benchmarks/examples/fitted_copy/neighbors.rs)
+at `dab969f`. Use the [snapshot instructions](#does-copying-a-fitted-model-need-a-file-format)
+to freeze the original extension at `3542d49` and the alternatives at
+`237bf78` and `b70447d`. Keep the same driver. Run the comparison once
+per alternative with fresh paths.
+
+```sh
+OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 target/release/examples/fitted_copy --extension target/fitted-neighbors-halved.dylib --baseline target/fitted-neighbors-before.dylib --neighbors --load-after 0,128 --rounds 6 --repeats 7 --threads 1 --output target/neighbor-loads.json
+cargo xtask profile-summary docs/profiles/fitted-neighbors-reserve.json docs/profiles/fitted-neighbors-halved.json
+```
+
+Across both runs 192 workers matched on inputs, pickle bytes and the
+IDs and distance bits of five neighbors for each of 127 independent
+queries per shape. All 12,288 weak references cleared. The archives
+include all 1,344 timed calls. To check against scikit-learn rather
+than another build, run `cargo xtask reference neighbor_restart_reference`.
 
 ### What does a validation plan cost during fit?
 
@@ -1680,7 +1751,9 @@ Times are per batch; memory is sampled peak process RSS.
 - **Forests:** Rust and Python achieved R² of **0.8240** and **0.8221**.
   A shared seed does not produce the same bootstrap draws in different
   random number generators. The RMSE between predictions was 6.87, distinct
-  from either model's RMSE against the test targets.
+  from either model's RMSE against the test targets. [Replaying the same
+  bootstrap rows](docs/forest-draws.md) narrowed that gap to 2.15 while
+  **increasing** Rust's error against the targets.
 
 ### What changed in Rust
 

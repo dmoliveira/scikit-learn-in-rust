@@ -75,3 +75,57 @@ where
         FittedPipeline::predict(self, x)
     }
 }
+
+/// Opt a dense [`Pipeline`] into the final [`Classifier`]'s response contract.
+/// Unlike the label-only bridge, this accepts a classifier fit closure directly.
+/// Every response uses the same fitted transformer. Unsupported responses
+/// return the underlying model's error; labels are never treated as scores.
+///
+/// ```
+/// use sklearn_rust::{array, linear_model::RidgeClassifier,
+///     multiclass::OneVsRestClassifier, pipeline::{Pipeline, Standardize, WithResponses}};
+/// let step = WithResponses(Pipeline::new(Standardize, RidgeClassifier::default()));
+/// let model = OneVsRestClassifier::new(step)
+///     .fit(&array![[8.], [12.]], &array![7, 42])?;
+/// assert_eq!(model.predict(&array![[9.], [11.]])?, array![7, 42]);
+/// # Ok::<_, sklearn_rust::Error>(())
+/// ```
+pub struct WithResponses<P>(pub P);
+
+impl<T, C> Classifier for WithResponses<Pipeline<T, C>>
+where
+    T: FitTransform<Matrix, Output = Matrix>,
+    C: Classifier,
+{
+    type Model = WithResponses<FittedPipeline<T::Fitted, C::Model>>;
+
+    fn fit(&self, x: &Matrix, y: &Labels) -> Result<Self::Model> {
+        self.0
+            .fit_with(x, |features| self.0.estimator.fit(features, y))
+            .map(WithResponses)
+    }
+}
+
+impl<T, M> ClassifierModel for WithResponses<FittedPipeline<T, M>>
+where
+    T: Transform<Matrix, Output = Matrix>,
+    M: ClassifierModel,
+{
+    const HAS_DECISION_FUNCTION: bool = M::HAS_DECISION_FUNCTION;
+
+    fn predict(&self, x: &Matrix) -> Result<Labels> {
+        self.0.estimator.predict(&self.0.transformer.transform(x)?)
+    }
+
+    fn decision_function(&self, x: &Matrix) -> Result<Matrix> {
+        self.0
+            .estimator
+            .decision_function(&self.0.transformer.transform(x)?)
+    }
+
+    fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
+        self.0
+            .estimator
+            .predict_proba(&self.0.transformer.transform(x)?)
+    }
+}

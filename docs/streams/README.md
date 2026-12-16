@@ -2267,6 +2267,66 @@ for an overlap, or use the same commands with shorter durations (e.g.
 `--seconds 15 --window-seconds 5`) to check the harness.
 Use the current checkout for timeline export and offline verification.
 
+### Which day gets the answer?
+
+Suppose a question goes out at 23:59 UTC and its answer arrives at
+00:01. Count it against **yesterday's** forecast, but don't train on it
+until **today**. How many questions in the original run crossed midnight?
+
+```sh
+cargo xtask streams calendar docs/streams/capture --output target/calendar.json
+```
+
+Open `feeds.weather.days.2026-12-14.by_issue_horizon` in the JSON.
+Of **15** scored weather forecasts three readings ahead, **3** received
+their label on 15 December. At five readings ahead, **5 of 13** crossed
+midnight. A file boundary that threw away pending questions would change
+the comparison. These are **two partial dates**, not two independent days.
+
+| Feed | Polls attempted / planned, 14 Dec | 15 Dec | Short horizon: scored by issue date | Five readings ahead |
+|---|---:|---:|---:|---:|
+| Weather | 57 / 57 | 140 / 143 | 15 + 59 | 13 + 55 |
+| Traffic | 170 / 170 | 422 / 430 | 101 + 274 | 97 + 264 |
+| Bikes | 170 / 170 | 422 / 430 | 158 + 420 | 154 + 412 |
+
+The [offline audit](../../benchmarks/src/streams/replay/calendar.rs)
+accepts multiple **completed** directories in time order. It verifies each
+manifest, restart prefix, acceptance decision and stored prediction before
+joining files. Don't pass overlapping schedules or two fragments starting
+polls in the same three-minute weather slot. A fresh recorder can accept a
+source tick already seen in the previous file. `repeated_at_join` counts
+such repeats or older ticks separately from rejections within each file.
+
+- The **scheduled** UTC day owns polling attempts, including failures,
+  fetch times and peak process RSS sampled at polls. `skipped` counts
+  missing attempts inside a recording. Subtract `planned` from
+  `polls_per_full_day` for slots outside the recorded schedules. Whole
+  missing days between files are included.
+- The **issue** day owns each forecast. Within a continuous source run,
+  take the first (third for weather) and fifth subsequent accepted reading.
+  Count prior answers available at issue, even across midnight. The
+  [gap and lead rules](#what-counts-as-a-forecast) still apply.
+  `issued = warmup + scored + pending + discarded_at_gap + nonpositive_lead`.
+  Only scored issues enter lead quantiles and the repeat-last MAE.
+- `meets_daily_minima` requires **80% of a full day's** polls attempted
+  and at least **12 scored answers per horizon**, after the 12-update
+  warm-up. Even a complete day on its own cannot establish a model win.
+
+To check whether another replay used exactly the same scored questions,
+group its answers by feed, UTC issue date and horizon. In issue order,
+concatenate three little-endian signed 64-bit millisecond clocks per row:
+issue, target measurement and label receipt. Compare the SHA-256 with
+`scored_clocks_sha256` (`null` when empty). For example, in Python:
+
+```python
+import hashlib, struct
+
+def scored_clocks(rows):
+    data = b"".join(struct.pack("<qqq", r["issued_ms"], r["target_ms"], r["available_ms"])
+                    for r in rows if r["ready"])
+    return hashlib.sha256(data).hexdigest() if data else None
+```
+
 ### Check a partial run
 
 Once both processes have written a complete interval, use a new output

@@ -67,6 +67,12 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   and graph transformers keep [training row identities](#which-neighbor-is-me).
   `LocalOutlierFactor`, `KernelDensity`, `NearestCentroid` and
   `NeighborhoodComponentsAnalysis` retain scores, centers or coordinates.
+- `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and `FactorAnalysis` keep their
+  transforms and inverses. `IncrementalPCA`, `MiniBatchNMF` and
+  `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).
+- The classifier and regressor versions of `DecisionTree`, `ExtraTree`,
+  `RandomForest` and `ExtraTrees` keep their leaf IDs, feature importances
+  and [out-of-bag votes](#when-does-zero-mean-no-votes).
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.
@@ -92,6 +98,91 @@ records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
 
+## When does zero mean no votes?
+
+Train eight regression trees on three rows. Give only the middle row a
+positive sampling weight. Every bootstrap draw picks that row, so every
+tree predicts its target, **0**. A tree may vote on a training row only
+when it left that row out of its draw.
+
+| Row | Target | Weight | Out-of-bag votes | Stored prediction |
+|---|---:|---:|---:|---:|
+| 0 | 4 | 0 | 8 | 0 |
+| 1 | 0 | 1 | 0 | 0 |
+| 2 | 9 | 0 | 8 | 0 |
+
+Which prediction looks perfect? Row 1 has zero error on paper, but no
+tree voted on it. Check `oob_counts_` before interpreting `oob_prediction_`.
+The [Python test](../tests/test_tree_state.py) saves both arrays, changes
+no draws and reads the vote counts back from the restored forest.
+
+### How does a leaf keep its number?
+
+`apply` returns a node's position in the tree. In a seven-node tree with
+two levels of splits, the root is **0**, its left subtree occupies **1–3**
+and its right subtree occupies **4–6**. If node 1 points to node 4, the
+index is inside the tree but outside its own subtree. The reader checks
+each subtree's range using a stack. The [Lean proof](../proofs/Baselines.lean)
+`preorder_span` shows why these ranges cover each position exactly once.
+
+A split can also separate **2, 2, missing, missing**. A cutoff at 2 would
+send an unseen 3 the wrong way. The tree uses positive infinity for the
+cutoff and a separate rule for missing values: every finite reading goes
+left and every missing reading goes right.
+
+- `cargo test --locked --features serde --test tree_state` tries a shared
+  child, a missing-only split and a path 8,192 levels deep.
+- `cargo xtask reference sensor_reference` reloads a depth-two classifier
+  and five unbagged regression trees. At two chronological cutoffs, it
+  checks the leaf IDs on later readings against scikit-learn.
+
+## Can identical dictionaries learn differently?
+
+Give two `MiniBatchNMF` models the same starting dictionary `[1, 1]`.
+Use one component, squared error and no forgetting. One model sees a
+row `[1, 1]`, the other `[2, 2]`. Both still have the dictionary `[1, 1]`.
+Save them and give each the same new row `[2, 0]`. Which moves further?
+
+| First row | First loading before saving | After `[2, 0]` | New dictionary |
+|---|---:|---:|---|
+| `[1, 1]` | 2/2 | (2 + 2)/(2 + 1) | `[4/3, 2/3]` |
+| `[2, 2]` | 5/5 | (5 + 2)/(5 + 1) | `[7/6, 5/6]` |
+
+The best weight for `[s, s]` is `s`. Starting at `1/1`, each loading
+adds `s²` to both totals. The new row has weight 1: add `[2, 0]` to the
+numerators and 1 to both denominators. The smaller totals move further.
+The [Lean proof](../proofs/Coordinate.lean) `nmf_resume_gap` compares the
+two first loadings by clearing denominators. The [restart tests](../tests/test_decomposition_state.py)
+check the fractions with all three ways to save or copy.
+
+In a longer stream, `MiniBatchNMF` also needs its original discount.
+`IncrementalPCA` needs the old feature counts and scatter to combine
+batches with different means. For `LatentDirichletAllocation`, the next
+random draw and batch number determine the starting document weights
+and how strongly the next batch changes the topics.
+
+Two checks to try:
+
+- `cargo test --locked --features serde --test decomposition_state` starts
+  with zero variance and adds a row. It also checks that a rejected topic
+  update leaves the posterior and sampler untouched.
+- `cargo xtask reference continuation_reference` reloads each of the
+  three Rust models before two updates, then compares against uninterrupted
+  scikit-learn on 1,025 held-out rows. Try [changing the settings](streams/online.md#what-survives-a-change-of-settings).
+
+### Which parts can be rebuilt?
+
+`PCA` centers incoming rows. `TruncatedSVD` does not. The record keeps
+that choice and the order of the learned axes. A sparse PCA query can
+rebuild its centering plan from those axes and the training mean.
+`cargo xtask reference pca_reference` compares both dense and sparse
+queries after a restart, including 397 held-out handwritten digits.
+
+`FastICA(whiten=False)` expects already whitened data and keeps no
+whitening map. `FactorAnalysis` rebuilds the posterior map from the
+loadings and noise variances. With zero factors the posterior has no
+columns, but each feature still has a mean and a noise variance.
+
 ## Which neighbor is me?
 
 Train on three readings: **1, 1, 4**. The first two readings have
@@ -115,9 +206,15 @@ different visit order preserves rank when the same distance and row ID
 pairs are considered. The [restart tests](../tests/test_neighbor_state.py)
 also return a fitted index from a separate worker.
 
+How much memory does one more row need? With 64 features per row,
+16,384 rows fill 8 MiB. Adding 512 bytes can force a full buffer to
+grow. The [reload experiment](../BENCHMARKS.md#what-does-one-extra-training-row-cost)
+shows why starting with **less** space can help when the next allocation
+doubles the capacity.
+
 Run `cargo test --locked --features serde --test neighbor_state` to
-try duplicate rows and malformed records. `cargo xtask reference
-neighbor_restart_reference` compares restored 3- and 33-feature searches
+try duplicate rows and malformed records.
+`cargo xtask reference neighbor_restart_reference` compares restored 3- and 33-feature searches
 with scikit-learn's brute-force results.
 
 ## What does an empty indicator block mean?

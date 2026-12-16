@@ -244,6 +244,15 @@ enum Command {
         #[arg(long)]
         timeline: Option<PathBuf>,
     },
+    /// Audit UTC coverage and delayed answer eligibility across completed captures.
+    Calendar {
+        /// Completed capture directories in chronological order.
+        #[arg(required = true)]
+        directories: Vec<PathBuf>,
+        /// Write the checked calendar to a new JSON file instead of stdout.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Print a Markdown scorecard of paired losses at the original issue cutoffs.
     Scorecard {
         /// Completed capture or immutable preview. Short recordings show fewer studies.
@@ -416,6 +425,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             output,
             resume,
         } => capture(minutes, &output, resume.as_deref()),
+        Command::Calendar {
+            directories,
+            output,
+        } => replay::calendar::run(&directories, output.as_deref()),
         Command::Scorecard { directory } => {
             let input = replay::Snapshot::open(&directory)?;
             print!("{}", replay::scorecard::render(&input)?);

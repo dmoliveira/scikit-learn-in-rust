@@ -2,11 +2,16 @@
 
 //! Independent centered sparse projections. The reference selects ARPACK
 //! on CSR input; Rust applies the centered operator without a dense copy.
+//! Restore the learned basis before scoring the held-out rows.
 use anyhow::{Error, Result};
 use numpy::{PyReadonlyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use rand::{Rng, SeedableRng, rngs::StdRng};
-use sklearn_rust::{Matrix, csr::Features, decomposition::PCA};
+use sklearn_rust::{
+    Matrix,
+    csr::Features,
+    decomposition::{PCA, Projection},
+};
 
 fn compare(py: Python<'_>, x: &Matrix, query: &Matrix, k: usize, whiten: bool) -> Result<()> {
     let sparse = py.import("scipy.sparse")?.getattr("csr_matrix")?;
@@ -48,9 +53,11 @@ fn compare(py: Python<'_>, x: &Matrix, query: &Matrix, k: usize, whiten: bool) -
     ))?;
     let scores = reference.call_method1("transform", (sparse.call1((query.to_pyarray(py),))?,))?;
     let recon = reference.call_method1("inverse_transform", (&scores,))?;
+    let loaded: Projection = serde_json::from_slice(&serde_json::to_vec(&fit)?)?;
     for layout in [Features::from(query), Features::from(&held)] {
-        let z = fit.transform(layout).map_err(Error::msg)?;
-        let restored = fit.inverse_transform(&z).map_err(Error::msg)?;
+        let z = loaded.transform(layout).map_err(Error::msg)?;
+        assert_eq!(z, fit.transform(layout).map_err(Error::msg)?);
+        let restored = loaded.inverse_transform(&z).map_err(Error::msg)?;
         close.call1((z.to_pyarray(py), &scores, 1e-9, 1e-8))?;
         close.call1((restored.to_pyarray(py), &recon, 1e-9, 1e-8))?;
     }

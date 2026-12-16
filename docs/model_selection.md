@@ -398,3 +398,41 @@ Ridge classifier per output, 32,768 training rows and 4,097 queries.
 The [test](../benchmarks/tests/multi_reference.rs) compares training
 masks, sorted label sets of sizes two, three and four, and all 12,291
 held-out labels with scikit-learn.
+
+## When is a label not enough?
+
+One-vs-rest compares the strength of several binary predictions. A hard
+vote needs only labels. A soft vote averages class probabilities. Use
+[`WithResponses`](../src/pipeline/classification.rs) to let all three
+ask the **same dense pipeline** for the responses its classifier supports:
+
+```rust
+use sklearn_rust::{
+    array, ensemble::{VotingClassifier, classifier_trainer, probability_trainer},
+    linear_model::LogisticRegression, multiclass::OneVsRestClassifier,
+    pipeline::{Pipeline, Standardize, WithResponses},
+};
+
+let x = array![[8.], [12.]];
+let y = array![7, 42];
+let q = array![[9.], [11.]];
+let scaled = || WithResponses(Pipeline::new(Standardize, LogisticRegression::new()));
+let ovr = OneVsRestClassifier::new(scaled()).fit(&x, &y)?;
+let hard = VotingClassifier::new(vec![classifier_trainer(scaled())]).fit(&x, &y)?;
+let soft = VotingClassifier::soft(vec![probability_trainer(scaled())]).fit(&x, &y)?;
+assert_eq!(ovr.predict(&q)?, array![7, 42]);
+assert_eq!(hard.predict(&q)?, soft.predict(&q)?);
+```
+
+Each fit learns mean 10 and scale 2 from the training data. The queries
+become −0.5 and +0.5. Try replacing logistic regression with
+`RidgeClassifier::default()`: its margins are −⅓ and +⅓. The hard vote
+and one-vs-rest still work, but the soft vote returns an error at prediction.
+A signed margin doesn't tell us the probability of class 42.
+
+The [trainer adapters](../src/ensemble/adapters.rs) also accept fit
+closures. `regressor_trainer(Ridge::new(2.))` fits a new single-target
+model for each call from voting or stacking. Only the boxed predictors
+require `Send + Sync`; the configurations may keep serial state. See the
+[classification](../tests/classifier_pipeline.rs) and
+[regression](../tests/compose.rs) comparisons with explicit fits.

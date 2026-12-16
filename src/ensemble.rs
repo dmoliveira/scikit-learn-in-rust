@@ -1,5 +1,6 @@
 //! Tree ensembles, weighted voting and stacking with out-of-fold predictions.
 mod adaboost;
+mod adapters;
 mod bagging;
 mod stacking;
 mod voting_classifier;
@@ -7,6 +8,7 @@ pub use adaboost::{
     AdaBoostClassifier, AdaBoostLoss, AdaBoostOptions, AdaBoostRegressor, FittedAdaBoostClassifier,
     FittedAdaBoostRegressor,
 };
+pub use adapters::{classifier_trainer, probability_trainer, regressor_trainer};
 pub use bagging::{
     BaggingClassifier, BaggingOptions, BaggingRegressor, FittedBaggingClassifier,
     FittedBaggingRegressor,

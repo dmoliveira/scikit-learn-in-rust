@@ -172,6 +172,25 @@ inductive MaskTree where
   | leaf (id : Nat)
   | split (mask : BitVec 64) (left right : MaskTree)
 
+-- A saved tree numbers every node in preorder. Its left child follows
+-- immediately; the right child skips exactly the entire left subtree.
+def MaskTree.nodes : MaskTree → Nat
+  | .leaf _ => 1
+  | .split _ l r => l.nodes + r.nodes + 1
+
+def MaskTree.preorder (start : Nat) : MaskTree → List Nat
+  | .leaf _ => [start]
+  | .split _ l r =>
+      start :: (l.preorder (start + 1) ++ r.preorder (start + 1 + l.nodes))
+
+-- Every subtree consumes one contiguous range, with no aliases or gaps.
+theorem preorder_span (t : MaskTree) (start : Nat) :
+    t.preorder start = List.range' start t.nodes := by
+  induction t generalizing start with
+  | leaf => rfl
+  | split mask l r hl hr =>
+    rw [MaskTree.preorder, hl, hr, List.range'_append_1, MaskTree.nodes, List.range'_succ]
+
 def MaskTree.walk (row : Nat) : MaskTree → Nat
   | .leaf id => id
   | .split mask l r => if mask.getLsbD row then l.walk row else r.walk row

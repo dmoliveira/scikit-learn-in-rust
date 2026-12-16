@@ -4,6 +4,37 @@ use serde_json::{Value, from_value, json, to_value};
 use sklearn_rust::{Matrix, array, neighbors::*};
 
 #[test]
+fn version_one_rows_load_with_or_without_a_length_hint() -> Result<(), Box<dyn std::error::Error>> {
+    // A search can be fitted before its default k is usable. An explicit
+    // smaller query still works; the row order breaks the tie at [1, 4].
+    let record = json!({
+        "train": {"v":1, "dim":[3,2], "data":[1.,3.,1.,5.,4.,3.]},
+        "defaults": {"n_neighbors":5, "radius":1.},
+        "by_radius": false,
+    });
+    let q = array![[1., 4.]];
+    for saved in [
+        from_value::<Index>(record.clone())?,
+        serde_json::from_slice(&serde_json::to_vec(&record)?)?,
+    ] {
+        assert_eq!(to_value(&saved)?, record);
+        assert!(saved.kneighbors(Some(&q), None).is_err());
+        assert_eq!(saved.kneighbors(Some(&q), Some(2))?[0], [(0, 1.), (1, 1.)]);
+    }
+    for (field, value) in [
+        ("v", json!(2)),
+        ("dim", json!([usize::MAX, 2])),
+        ("dim", json!([3, 1])),
+        ("data", json!([1., 3., 1., 5., 4.])),
+    ] {
+        let mut bad = record.clone();
+        bad["train"][field] = value;
+        assert!(from_value::<Index>(bad).is_err(), "{field}");
+    }
+    Ok(())
+}
+
+#[test]
 fn rebuild_uses_original_row_ids_even_when_the_tree_splits_ties()
 -> Result<(), Box<dyn std::error::Error>> {
     // The row IDs, not the KD-tree visit order, choose among exact matches.

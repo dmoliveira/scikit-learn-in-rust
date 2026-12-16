@@ -1,4 +1,4 @@
-use super::{Classes, X, Y, invalid};
+use super::{Classes, X, Y, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::{Vector, tree::*};
@@ -36,12 +36,14 @@ pub(super) fn criterion(name: &str) -> PyResult<ClassificationCriterion> {
     }
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Class(FittedDecisionTreeClassifier),
     Number(FittedDecisionTreeRegressor),
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Branches(Model);
 
 impl Branches {
@@ -55,6 +57,14 @@ impl Branches {
 
 #[pymethods]
 impl Branches {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn classifier(
         py: Python<'_>,

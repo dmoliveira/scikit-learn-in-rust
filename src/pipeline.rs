@@ -11,6 +11,7 @@ use crate::{
     Labels, Matrix, Result, Vector,
     compose::{ColumnTransform, ColumnTransformer, MixedData, Transformed},
     linear_model::{LinearModel, LinearRegression, LogisticModel, LogisticRegression, Ridge},
+    preprocessing::StandardScaler,
 };
 
 #[cfg(feature = "full")]
@@ -21,7 +22,7 @@ pub use ferrolearn_model_sel::{FeatureUnion as BackendFeatureUnion, make_pipelin
 mod union;
 pub use union::{DenseBlock, FittedFeatureUnion, RowCount};
 mod classification;
-pub use classification::{ClassifierStep, FittedClassifierStep};
+pub use classification::{ClassifierStep, FittedClassifierStep, WithResponses};
 
 /// Two typed transformer branches concatenated in left-to-right order.
 ///
@@ -68,13 +69,35 @@ pub trait Predict<X> {
     fn predict(&self, x: &X) -> Result<Self::Output>;
 }
 
+/// Fit a fresh [`StandardScaler`] on the training rows of a dense pipeline.
+#[derive(Clone, Copy, Default)]
+pub struct Standardize;
+
+impl FitTransform<Matrix> for Standardize {
+    type Output = Matrix;
+    type Fitted = StandardScaler;
+
+    fn fit(&self, x: &Matrix) -> Result<StandardScaler> {
+        StandardScaler::fit(x)
+    }
+}
+
+impl Transform<Matrix> for StandardScaler {
+    type Output = Matrix;
+
+    fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        StandardScaler::transform(self, x)
+    }
+}
+
 /// Configuration for a transformer followed by an estimator.
 ///
 /// Dense-input pipelines whose final step predicts labels also implement
 /// [`crate::multiclass::Classifier`], allowing independent fitting inside
 /// [`crate::multioutput::MultiOutputClassifier`]. This bridge exposes labels
 /// only: it does not forward decision scores or probabilities. Use
-/// [`ClassifierStep`] to adapt existing classifier fit closures.
+/// [`ClassifierStep`] to adapt existing classifier fit closures, or
+/// [`WithResponses`] to opt into the classifier's optional responses.
 pub struct Pipeline<T, E> {
     pub transformer: T,
     pub estimator: E,
@@ -99,9 +122,19 @@ impl<T, E> Pipeline<T, E> {
         T: FitTransform<X>,
         E: FitEstimator<T::Output, Y>,
     {
+        self.fit_with(x, |features| self.estimator.fit(features, y))
+    }
+
+    fn fit_with<X, M>(
+        &self,
+        x: &X,
+        fit: impl FnOnce(&T::Output) -> Result<M>,
+    ) -> Result<FittedPipeline<T::Fitted, M>>
+    where
+        T: FitTransform<X>,
+    {
         let transformer = self.transformer.fit(x)?;
-        let transformed = transformer.transform(x)?;
-        let estimator = self.estimator.fit(&transformed, y)?;
+        let estimator = fit(&transformer.transform(x)?)?;
         Ok(FittedPipeline {
             transformer,
             estimator,

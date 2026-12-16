@@ -67,6 +67,7 @@ impl<'de> serde::Deserialize<'de> for Index {
         #[derive(serde::Deserialize)]
         #[serde(rename = "Index", deny_unknown_fields)]
         struct State {
+            #[serde(deserialize_with = "crate::matrix_state::read")]
             train: Matrix,
             defaults: NearestNeighbors,
             by_radius: bool,

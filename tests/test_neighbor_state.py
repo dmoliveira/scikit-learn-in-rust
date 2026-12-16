@@ -1,5 +1,6 @@
 """Restored search graphs still refer to the original training rows."""
 import os
+import pickle
 
 import joblib
 import numpy as np
@@ -14,6 +15,28 @@ def _same_graph(result, expected):
     assert result.format == "csr" and result.shape == expected.shape
     for attr in ("data", "indices", "indptr"):
         assert_array_equal(getattr(result, attr), getattr(expected, attr))
+
+
+def test_truncated_matrix_does_not_reserve_the_claimed_length():
+    # The CBOR sequence claims 2**64 - 1 doubles, then ends immediately.
+    # Even a malformed record must report an error instead of overflowing
+    # a capacity calculation or requesting an unbounded allocation.
+    search = rust.NearestNeighbors().fit([[1.]])
+    restore, (version, cls, record) = search._model.__reduce__()
+    prefix, key, data = record.partition(b"ddata")
+    assert data.startswith(b"\x81")
+    truncated = prefix + key + b"\x9b" + b"\xff" * 8
+    with pytest.raises(ValueError, match="invalid fitted model"):
+        restore(version, cls, truncated)
+
+
+def test_odd_matrix_beyond_the_initial_reservation_keeps_its_last_cell():
+    # Only the final value distinguishes the answer from 1,024 other rows.
+    x = np.zeros((1025, 1025))
+    x[-1, -1] = .5
+    model = rust.NearestNeighbors(n_neighbors=1).fit(x)
+    saved = pickle.loads(pickle.dumps(model, protocol=5))
+    assert_array_equal(saved.kneighbors(x[-1:], return_distance=False), [[1024]])
 
 
 @pytest.mark.parametrize("width", [3, 17])

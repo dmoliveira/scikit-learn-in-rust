@@ -1,16 +1,18 @@
-use super::{X, features::Input, invalid};
+use super::{X, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::decomposition::{
     MiniBatchNMF, NMF, NmfInit, NmfModel, NmfOptions, NmfSolver, OnlineNmf,
 };
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Batch(NmfModel),
     Online(Box<OnlineNmf>),
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Nonnegative(Model);
 
 type Settings<'a> = (
@@ -29,6 +31,14 @@ type Codes<'py> = Bound<'py, PyArray2<f64>>;
 
 #[pymethods]
 impl Nonnegative {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn fit<'py>(
         py: Python<'py>,

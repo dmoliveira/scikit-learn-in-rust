@@ -2,15 +2,16 @@
 
 //! Direct checks of the five frozen batch estimators in `--example traffic`.
 //! Both libraries get the same chronological split and feature units.
+//! Reload the Rust tree and forest before following any held-out paths.
 use numpy::{PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_bench::online::traffic::{Questions, initial_centers, split};
 use sklearn_rust::{
     Labels, Matrix, Vector,
     cluster::{CentroidInit, KMeans},
-    ensemble::RandomForestRegressor,
+    ensemble::{FittedForestRegressor, RandomForestRegressor},
     neighbors::{KNeighborsClassifier, KernelDensity, Weights},
-    tree::DecisionTreeClassifier,
+    tree::{DecisionTreeClassifier, FittedDecisionTreeClassifier},
 };
 
 fn both_cuts(check: impl Fn(Python<'_>, &Questions, &Questions) -> PyResult<()>) -> PyResult<()> {
@@ -211,16 +212,20 @@ fn depth_two_direction_tree_on_repeated_levels() -> PyResult<()> {
             .fit(&train.level, &train.direction)
             .unwrap();
         let x = &test.level;
+        let saved: FittedDecisionTreeClassifier =
+            serde_json::from_slice(&serde_json::to_vec(&fit).unwrap()).unwrap();
+        let leaves = saved.apply(x).unwrap();
+        assert_eq!(leaves, fit.apply(x).unwrap());
         labels(
-            fit.apply(x).unwrap().as_slice().unwrap(),
+            leaves.as_slice().unwrap(),
             &model.call_method1("apply", (x.to_pyarray(py),))?,
         )?;
         votes(
             &model,
             x,
-            fit.classes(),
-            fit.predict(x).unwrap(),
-            fit.predict_proba(x).unwrap(),
+            saved.classes(),
+            saved.predict(x).unwrap(),
+            saved.predict_proba(x).unwrap(),
         )
     })
 }
@@ -251,7 +256,10 @@ fn later_flow_from_a_nonbootstrap_forest() -> PyResult<()> {
             .fit(&train.level, &train.next)
             .unwrap();
         let x = &test.level;
-        let leaves = fit.apply(x).unwrap();
+        let saved: FittedForestRegressor =
+            serde_json::from_slice(&serde_json::to_vec(&fit).unwrap()).unwrap();
+        let leaves = saved.apply(x).unwrap();
+        assert_eq!(leaves, fit.apply(x).unwrap());
         let expected = model
             .call_method1("apply", (x.to_pyarray(py),))?
             .call_method0("tolist")?
@@ -261,7 +269,7 @@ fn later_flow_from_a_nonbootstrap_forest() -> PyResult<()> {
             assert_eq!(row.as_slice().unwrap(), reference);
         }
         vector(
-            &fit.predict(x).unwrap(),
+            &saved.predict(x).unwrap(),
             &model.call_method1("predict", (x.to_pyarray(py),))?,
         )
     })

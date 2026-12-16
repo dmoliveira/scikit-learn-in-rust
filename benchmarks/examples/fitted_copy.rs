@@ -1,5 +1,5 @@
 //! Compare two compiled extensions on in-memory copies and a pickle control.
-//! Each process measures one operation on one already-fitted Ridge model.
+//! Each process measures one operation on one fitted Ridge or neighbor model.
 use anyhow::{Result, ensure};
 use clap::Parser;
 use numpy::IntoPyArray;
@@ -11,6 +11,8 @@ use sklearn_bench::{Phase, binding, builds, measure, rss_mib};
 use sklearn_rust::{Matrix, Vector};
 use std::{collections::BTreeMap, path::PathBuf};
 
+#[path = "fitted_copy/neighbors.rs"]
+mod neighbors;
 mod paired;
 
 const TRAIN: usize = 2_049;
@@ -38,6 +40,9 @@ struct Args {
     /// buffers. Every worker still profiles and times pickle.loads.
     #[arg(long, requires = "load_after")]
     drop_controls: bool,
+    /// Load fitted neighbor indices below, at and just above 8 MiB of rows.
+    #[arg(long, requires = "load_after", conflicts_with = "drop_controls")]
+    neighbors: bool,
     #[command(flatten)]
     pairs: paired::Options,
 }
@@ -63,6 +68,8 @@ enum Prefix {
 #[derive(Serialize, Deserialize)]
 struct Job {
     features: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    neighbor_rows: Option<usize>,
     method: Method,
     #[serde(skip_serializing_if = "Option::is_none")]
     prefix: Option<Prefix>,
@@ -70,11 +77,20 @@ struct Job {
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
-struct Control {
-    input_sha256: String,
-    before_sha256: String,
-    after_sha256: String,
-    pickle_sha256: String,
+#[serde(untagged)]
+enum Control {
+    Ridge {
+        input_sha256: String,
+        before_sha256: String,
+        after_sha256: String,
+        pickle_sha256: String,
+    },
+    Neighbors {
+        input_sha256: String,
+        indices_sha256: String,
+        distances_sha256: String,
+        pickle_sha256: String,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -169,6 +185,9 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
             py.import("platform")?.call_method0("python_version")?,
             py.import("numpy")?.getattr("__version__")?
         );
+        if let Some(rows) = job.neighbor_rows {
+            return neighbors::reload(py, lib, rows, &job, sources_sha256, versions);
+        }
         let x = features(SEED, TRAIN, job.features);
         let next = features(SEED + 1, NEXT, job.features);
         let q = features(SEED + 2, HOLDOUT, job.features);
@@ -277,7 +296,7 @@ fn worker((extension, expected, job): (PathBuf, String, Job)) -> Result<Trial> {
             sources_sha256,
             versions,
             pickle_bytes: bytes.len(),
-            outcome: Control {
+            outcome: Control::Ridge {
                 input_sha256,
                 before_sha256,
                 after_sha256,
@@ -309,11 +328,31 @@ fn main() -> Result<()> {
     } else {
         vec![Method::Deepcopy, Method::Pickle]
     };
+    let (shapes, mut report) = if args.neighbors {
+        (
+            neighbors::SHAPES.as_slice(),
+            serde_json::json!({
+                "model": "NearestNeighbors", "n_neighbors": neighbors::K, "seeds": [SEED, SEED+2]
+            }),
+        )
+    } else {
+        (
+            [(TRAIN, 8), (TRAIN, 128), (TRAIN, 1024)].as_slice(),
+            serde_json::json!({
+                "train": TRAIN, "next": NEXT, "seeds": [SEED, SEED+1, SEED+2]
+            }),
+        )
+    };
+    report["system"] = builds::system()?.into();
+    report["holdout"] = HOLDOUT.into();
+    report["blas_threads"] = 1.into();
+    report["pickle_protocol"] = PROTOCOL.into();
     let mut jobs = Vec::new();
-    for features in [8, 128, 1024] {
+    for &(rows, features) in shapes {
         for &method in &methods {
             let job = Job {
                 features,
+                neighbor_rows: args.neighbors.then_some(rows),
                 method,
                 prefix: None,
                 repeats: args.pairs.repeats.get(),
@@ -337,14 +376,8 @@ fn main() -> Result<()> {
     }
     let mut controls = BTreeMap::new();
     let mut package = None;
-    args.pairs.run(
-        &jobs,
-        serde_json::json!({
-            "system": builds::system()?, "seeds": [SEED, SEED+1, SEED+2],
-            "train": TRAIN, "next": NEXT, "holdout": HOLDOUT, "blas_threads": 1,
-            "pickle_protocol": PROTOCOL
-        }),
-        |build, round, job, t: &Trial| {
+    args.pairs
+        .run(&jobs, report, |build, round, job, t: &Trial| {
             let (sources, versions) =
                 package.get_or_insert_with(|| (t.sources_sha256.clone(), t.versions.clone()));
             ensure!(
@@ -352,18 +385,21 @@ fn main() -> Result<()> {
                 "Python package changed"
             );
             let (control, size) = controls
-                .entry(job.features)
+                .entry((job.neighbor_rows, job.features))
                 .or_insert_with(|| (t.outcome.clone(), t.pickle_bytes));
             ensure!(
                 *control == t.outcome && *size == t.pickle_bytes,
-                "inputs, predictions or saved state changed"
+                "inputs, fitted outputs or saved state changed"
             );
             let prefix = job.prefix.map_or_else(String::new, |p| format!(" {p:?}"));
             println!(
-                "{build} round {round}, {} features, {:?}{prefix}: {:.4} ms ({:.2} MiB peak)",
-                job.features, job.method, t.copy.median_ms, t.copy.peak_mib
+                "{build} round {round}, {} × {}, {:?}{prefix}: {:.4} ms ({:.2} MiB peak)",
+                job.neighbor_rows.unwrap_or(TRAIN),
+                job.features,
+                job.method,
+                t.copy.median_ms,
+                t.copy.peak_mib
             );
             Ok(())
-        },
-    )
+        })
 }

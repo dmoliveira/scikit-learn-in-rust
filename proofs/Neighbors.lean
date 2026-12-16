@@ -46,6 +46,23 @@ theorem rebuild_rank (old new : List (Nat × Nat)) (same : old.Perm new)
     (new.filter (fun p => some p.2 != exclude)).countP (before candidate) := by
   exact (same.filter (fun p => some p.2 != exclude)).countP_eq (before candidate)
 
+-- Plan the initial buffer for the restored rows. Round up on every
+-- halving, including for odd counts. This models doubling, not the
+-- actual allocation strategy or resident memory of a particular host.
+def initialCells (cells : Nat) : Nat → Nat
+  | 0 => cells
+  | k + 1 => (initialCells cells k + 1) / 2
+
+-- The result is the least capacity that suffices after k doublings.
+theorem initial_cells_minimal (cells k capacity : Nat) :
+    initialCells cells k ≤ capacity ↔ cells ≤ 2 ^ k * capacity := by
+  induction k generalizing capacity with
+  | zero => simp [initialCells]
+  | succ k ih =>
+    have step : (initialCells cells k + 1) / 2 ≤ capacity ↔
+        initialCells cells k ≤ 2 * capacity := by omega
+    rw [initialCells, step, ih, Nat.pow_succ, Nat.mul_assoc]
+
 -- After partitioning, k retained rows are at or below the cutoff.
 -- A later row at the cutoff loses the tie, even if more rows arrive.
 theorem cutoff_safe (kept rest : List (Nat × Nat)) (k cutoff d i : Nat)

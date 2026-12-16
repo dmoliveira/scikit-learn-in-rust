@@ -1,4 +1,4 @@
-use super::{Classes, X, Y, invalid, tree};
+use super::{Classes, X, Y, invalid, state, tree};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::ensemble::*;
@@ -16,12 +16,14 @@ fn options((base, n_estimators, bootstrap, max_samples, oob_score): Settings) ->
     }
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Classes(FittedForestClassifier),
     Numbers(FittedForestRegressor),
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Grove(Model);
 
 impl Grove {
@@ -35,6 +37,14 @@ impl Grove {
 
 #[pymethods]
 impl Grove {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn classifier(
         py: Python<'_>,

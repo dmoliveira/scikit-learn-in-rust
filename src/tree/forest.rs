@@ -14,6 +14,9 @@ use rand::{
 use rayon::prelude::*;
 use std::ops::Deref;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 /// Shared settings for a collection of independently seeded trees.
 #[derive(Clone, Copy, Debug)]
 pub struct ForestOptions {
@@ -57,22 +60,36 @@ pub struct ExtraTreesRegressor {
 
 /// Predictions averaged over trees that never sampled a given row.
 /// Rows without votes contain zeros; inspect `counts` before using the score.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct OutOfBag {
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "crate::matrix_state::read")
+    )]
     pub predictions: Matrix,
     pub counts: Labels,
+    #[cfg_attr(feature = "serde", serde(with = "crate::float_bits"))]
     pub score: f64,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Forest {
     trees: Vec<Tree>,
     importance: Vector,
     pub out_of_bag: Option<OutOfBag>,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedForestClassifier {
     forest: Forest,
     classes: Vec<usize>,
 }
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedForestRegressor(Forest);
 
 impl Deref for FittedForestClassifier {

@@ -9,42 +9,75 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
-- Compare memory on the first and second Ridge load with
-  `fitted_copy --load-control`. The [narrow-model comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-the-first-load-cost-more-memory)
-  shows why less growth during a call can still mean a higher peak.
+- Check [which forecasts cross midnight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#which-day-gets-the-answer)
+  with `cargo xtask streams calendar`. Compare daily polling coverage,
+  missing answers and repeat-last errors across completed recordings.
+- Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
+  in one-vs-rest and voting with `WithResponses`. Voting and stacking can
+  also fit dense regressors through `regressor_trainer`.
+- [Trace two forest predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/forest-draws.md)
+  after matching the bootstrap draws. On the published split, closer
+  agreement with scikit-learn came with a higher test error.
+- Save or copy fitted `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and
+  `FactorAnalysis` in Python. `IncrementalPCA`, `MiniBatchNMF` and
+  `LatentDirichletAllocation` can also resume training. Try [two identical
+  dictionaries that learn differently](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-identical-dictionaries-learn-differently).
+- Save or copy fitted decision trees, extra trees and their forests for
+  classification and regression. `apply` keeps the same leaf IDs, and
+  [out-of-bag counts distinguish a zero from a missing vote](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#when-does-zero-mean-no-votes).
+
+## 0.4.0 — 2026-12-16
+
+You can now save or copy **24 more fitted Python estimators** with
+`pickle`, `joblib` or `copy.deepcopy`. Try the [three readings 1, 1, 4](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.4.0/docs/fitted-state.md#which-neighbor-is-me):
+after a restart, each duplicate still finds the other as its nearest neighbor.
+
+### Added
+
 - Save fitted numeric pipelines with imputation, variance selection and
   robust scaling. `MinMaxScaler` and `MaxAbsScaler` can also resume
-  training after a reload. See [what a scale of one can hide](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-a-scale-of-one-mean).
+  training after a reload. See [what a scale of one can hide](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.4.0/docs/fitted-state.md#what-does-a-scale-of-one-mean).
 - Save or copy fitted `LabelEncoder`, `LabelBinarizer`, `MultiLabelBinarizer`,
   `OrdinalEncoder` and `OneHotEncoder` in Python pipelines. The fitted
   vocabulary preserves class order, missing codes and the meaning of
-  [empty indicator blocks](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-an-empty-indicator-block-mean).
-- Save fitted neighbor searches, classifiers, regressors and graph
-  transformers without losing [duplicate rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#which-neighbor-is-me).
-  Local outlier scores, kernel densities, class centroids and learned
-  neighborhood projections also survive a Python restart.
-- Trace memory before and after releasing each fitted copy with
-  `fitted_copy --load-after 0,1,128`. The [Ridge study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#does-memory-keep-growing-after-a-copy-is-dropped)
-  shows how memory can level off far above its starting point.
-- Compare model loads with deep copies and plain Rust buffers using
-  `--drop-controls`. `cargo xtask profile-summary` now shows the
-  [total memory change](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-a-buffer-reproduce-the-increase) since the first reading.
+  [empty indicator blocks](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.4.0/docs/fitted-state.md#what-does-an-empty-indicator-block-mean).
+- Return a fitted neighbor index from a joblib worker. Searches, classifiers,
+  regressors and graph transformers keep row IDs. Local outlier scores,
+  kernel densities, class centroids and learned neighborhood projections
+  also survive a restart. Run `cargo xtask reference neighbor_restart_reference`
+  to compare restored Rust searches with scikit-learn.
+- The [benchmark index](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.4.0/BENCHMARKS.md)
+  links the seven reference workloads, larger datasets and paired builds.
+  `fitted_copy` can trace repeated loads and compare them with deep copies
+  or plain buffers. `cargo xtask profile-summary` reports how much memory
+  changed since the first reading.
 
 ### Changed
 
-- Reloading `RidgeStats` now reserves up to 8 MiB for its square matrix
-  when the input provides a length. Python reads the same fitted records
-  directly from a byte slice. In the [repeated-load study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-much-does-the-new-ridge-reader-save),
-  wide Ridge loads took less time and memory. Narrow peaks varied.
+- Python reads fitted records directly from a byte slice. After 128 loads
+  and drops of a [1,024-feature Ridge](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.4.0/BENCHMARKS.md#how-much-does-the-new-ridge-reader-save),
+  median peak RSS on the next load fell from 574.69 to 94.51 MiB.
+  Later loads took 12.57 → 4.45 ms. Narrow peaks varied.
+- Ridge and neighbor searches use the saved matrix length to plan an
+  initial allocation of at most 8 MiB. In [matched neighbor reloads](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.4.0/BENCHMARKS.md#what-does-one-extra-training-row-cost),
+  all 24 pairs at 64 features used less peak memory and loaded faster.
+  At 4 features, 8 of 12 pairs loaded more slowly.
 
 ### Fixed
 
-- Python encoders preserve [raw bytes and Boolean categories](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_reference.py)
+- Python encoders preserve [raw bytes and Boolean categories](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.4.0/tests/test_reference.py)
   on inverse transform. Mixed label lists and public vocabularies keep
   adjacent large integer IDs distinct when combined with floats.
 - `cargo xtask` now checks the active worktree when multiple checkouts
   share a build directory. A reused executable could previously read the
   other checkout's proofs and evidence or write release notes there.
+
+### Known limits
+
+Use the same package version to save and restore. Every fitted step in
+a pipeline must [support the operation](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.4.0/docs/fitted-state.md#resume-a-fitted-python-model).
+Thanks to @wevonosky for reporting the failed saves and worker returns
+in [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161).
 
 ## 0.3.0 — 2026-12-16
 

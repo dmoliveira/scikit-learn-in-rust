@@ -5,15 +5,21 @@
 use super::{
     Bayes, Density, Linear, NormalEquations, Scale,
     centroid::Centroids,
+    decomposition::Axes,
     encoders::{LabelBin, LabelEnc, MultiLabelBin, OneHotEnc, OrdinalEnc},
+    forest::Grove,
     invalid,
+    latent::Latent,
     logistic::Logit,
     naive_bayes::{Categories, Discrete},
     neighbors::{ClassMeans, Nca, NeighborIndex},
+    nonnegative::Nonnegative,
     ridge::Margins,
     robust::Responses,
     stochastic::Online,
+    topics::Topics,
     transforms::{Chain, Impute, Indicator, NeighborFill, Scaler, Variance},
+    tree::Branches,
 };
 use pyo3::{
     PyClass,
@@ -105,7 +111,13 @@ pub(super) fn _restore_fitted<'py>(
         ClassMeans,
         Density,
         Nca,
-        NeighborIndex
+        NeighborIndex,
+        Axes,
+        Latent,
+        Nonnegative,
+        Topics,
+        Branches,
+        Grove
     );
     Err(invalid("unknown fitted model type"))
 }

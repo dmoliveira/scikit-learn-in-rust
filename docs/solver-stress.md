@@ -74,6 +74,9 @@ as follows:
   `10⁻²⁰⁰` and `10²⁰⁰`, compare predictions divided by target scale against
   dense SVD so squaring a target cannot invalidate the reference.
 - **Logistic regression:** compare converged binary probabilities to `10⁻⁸`.
+  The [signed intercept example](sample-weights.md#can-a-positive-total-hide-an-unbounded-loss)
+  keeps the total weight fixed and shows why one negative row can make
+  the loss unbounded on both dense and CSR inputs.
   The one-step multinomial case checks `ConvergenceWarning` and `n_iter_`.
   At a logit gap of 40 the winning probability rounds to one, so use the
   two losing probabilities to recover loss and gradient (`10⁻¹²` relative
