@@ -35,6 +35,11 @@ Take the most recent dated result for each suite and test name. Any failure
 in that set means `failed`; otherwise a nonempty set means `passed`.
 “Imported” counts curated paths, not positive results.
 
+The [Lean verification map](../../proofs/README.md) lists the next priority
+for each inventory path and explains the assumptions behind the proofs.
+One theorem can support several estimators, and shared metrics such as ROC AUC
+have proofs without an estimator entry.
+
 The December 14, 2026 [reference log](runs/reference-2026-12-14.txt)
 records `cargo xtask reference`. A check can cover multiple estimators;
 the number of paths and the number of tests are different. The named
@@ -65,14 +70,55 @@ for the arithmetic and [the measured slope changes](../scaling.md#how-much-does-
 For histogram boosting, reproduce the [eight comparisons](runs/histogram-2026-12-16.txt)
 with `cargo xtask reference histogram_reference`. The [fourth row](../sample-weights.md#can-a-row-with-zero-weight-unlock-a-split)
 explains why a masked reading can change the predictions. Lean checks the
-weighted sum, the integer rank calculation and the routing of 64 queries
-given the decisions at each split. The reference tests exercise floating-point
-cuts, seeded draws and missing-value routing.
+[weighted sum and integer ranks](../../proofs/Baselines.lean), then connects
+[ordered bins and raw decisions](../../proofs/Histogram.lean) to scalar
+and packed traversal for any sequence of leaf expansions. The
+[partial-block checks](../sample-weights.md#can-64-queries-share-a-split)
+compare the last 1–64 queries and the class index across tree blocks.
+The [stopping proofs](../../proofs/Stopping.lean) identify the first
+unsuccessful window and the last retained prediction. The [tolerance
+example](../sample-weights.md#which-stage-ends-the-fit) shows how the
+same decision rule can give different stage counts on rounded losses.
+The reference tests exercise floating-point cuts, seeded draws and
+missing-value routing.
 For Adult and Bike, `a674098` is the corrected binning control and
 `b2ab6fd` changes the training loop. The earlier reports are retained
 to show the effect of the cut correction on held-out predictions.
 The [paired prediction study](../../BENCHMARKS.md#can-several-trees-share-a-prediction-step)
 compares two Rust executables against each other on those holdouts.
+
+Histogram boosting and MLP share the [validation splitter](../../src/holdout.rs).
+[Lean](../../proofs/Holdout.lean) checks the quota arithmetic, including
+how much rounding error each pass permits, and the row lists consumed by
+training. The [split examples](../sample-weights.md#does-stratification-put-every-class-on-both-sides)
+show why a class can disappear from one side. The [MLP checks](../mlp.md#which-labels-count-for-validation)
+distinguish a sole fitted class from one observed label in a binary vocabulary.
+
+For stacking, chains and feature selection, the [fold buffer proofs](../../proofs/FoldBuffers.lean)
+compare whole sequences of training and validation inputs with fresh row
+gathers. The [seven-reading example](../bounded-folds.md#can-the-next-fold-see-a-stale-target)
+shows which targets must be reloaded. [Selector tests](../../tests/selectors.rs)
+check row alignment when selecting columns before or after splitting.
+The [class-column proof](../../proofs/ClassColumns.lean) checks the
+explicit Python stack partition and follows each probability to its
+global label. The [three-label example](../bounded-folds.md#which-class-owns-a-probability-column)
+contrasts padding in stacking with the [training class requirement](../model_selection.md#which-rows-teach-the-probability-curve)
+in calibration.
+
+For [voting](../bounded-folds.md#inspecting-member-predictions), Lean
+connects both [class layouts](../../proofs/ClassColumns.lean) to a
+[weighted lookup](../../proofs/Voting.lean) and compares the signed
+hard-vote loop to an independent row-local scan. The [reference
+log](runs/class-order-2026-12-16.txt) checks members in sorted order.
+[Reordered Python voters](../../tests/test_class_columns.py) use an
+explicit code-to-column check, since scikit-learn 1.10.0 assumes the
+columns are already ordered.
+
+For the Python search wrappers, [Lean](../../proofs/SearchRanks.lean)
+links the rank table and the selected row under a stable sort of computed
+scores. The [refit examples](../model_selection.md#which-python-search-result-gets-refitted)
+include repeated values, undefined scores and a nonfinite case where
+scikit-learn 1.10.0 disagrees with the NaN-last rule.
 
 For the streaming experiments, start with the [one-row checks](runs/online-2026-12-15.txt)
 and the [benchmark notes](../streams/online.md). Some checks cover metrics

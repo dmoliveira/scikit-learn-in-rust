@@ -7,7 +7,7 @@
 [![Test](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/ci.yml)
 [![Playbook](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/pages.yml/badge.svg)](https://dmoliveira.github.io/scikit-learn-in-rust/)
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-ff875a?logo=rust)](Cargo.toml)
-[![Lean 4](https://img.shields.io/badge/Lean-4.36-91e8d0)](proofs/Streaming.lean)
+[![Lean 4](https://img.shields.io/badge/Lean-4.36-91e8d0)](proofs/README.md)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 **An experimental, open-source Rust project for exploring the science behind machine learning.**
@@ -233,6 +233,7 @@ library independently of the tooling and Python extension.
 ```sh
 cargo xtask catalog                   # Compile the core and full Rust inventory
 cargo xtask reliability               # Check the evidence behind each mapped path
+cargo xtask proofs                    # Build Lean proofs and check the evidence snapshot
 cargo xtask notebooks                 # Run Rust cells and check their saved charts
 cargo xtask site                      # Build the playbook and Rust API
 cargo xtask lessons                   # Run the displayed Rust programs
@@ -267,7 +268,8 @@ and sparse transformers).
 
 The default build includes [native neural networks](docs/mlp.md):
 `MLPClassifier`, `MLPRegressor` and `BernoulliRBM`. All three accept
-dense and CSR inputs and support `partial_fit`.
+dense and CSR inputs and support `partial_fit`. For MLP early stopping,
+see [which labels count for the split and the score](docs/mlp.md#which-labels-count-for-validation).
 
 To enable the optional 15 FerroLearn-backed estimators (SVMs, Gaussian
 mixtures, `IsolationForest`,
@@ -658,6 +660,12 @@ entropy; the regressor uses squared error. `ExtraTreeClassifier` and
 `ExtraTreeRegressor` draw randomized thresholds. Matching random seeds across
 libraries can yield different splits. See the [reference tests](tests/test_tree.py).
 
+Features are rounded to `float32` before comparison. Equality goes left.
+If no active training row was missing that feature at a split, a new NaN
+follows the child with more active rows, right on a tie. See the
+[weighted example](docs/sample-weights.md#where-does-a-new-nan-go-in-a-decision-tree)
+and the [training and prediction proof](proofs/TreeRouting.lean).
+
 `RandomForestClassifier`, `RandomForestRegressor`, `ExtraTreesClassifier`
 and `ExtraTreesRegressor` train trees in parallel, then combine predictions
 in a fixed order. With `bootstrap=True, oob_score=True`, each training row
@@ -670,6 +678,11 @@ uses [32 trees trained in Rust](examples/forest_surface.rs) when the site is bui
 accept sample weights and row subsampling. Use `staged_predict` to evaluate
 each stage on validation rows after a single fit. [Compare every stage to
 scikit-learn](tests/test_boosting.py) or [explore the same grid as the forest](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting).
+
+`HistGradientBoostingClassifier` and `HistGradientBoostingRegressor` learn
+numeric bins and a direction for missing readings at each split. Infinities
+are observed values. [See how the same split routes a training row, a new
+query and a batch of 64](docs/sample-weights.md#can-64-queries-share-a-split).
 
 ## 🗃️ Cluster a stream
 
@@ -1060,11 +1073,11 @@ or `OneHotEncoder` for one indicator block per column. These Rust types
 accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
 include a sparse round trip with 10,000 categories.
 
-`TargetEncoder::fit_transform` returns a fitted map and cross-fitted
-training features. Each training row uses only targets from other folds.
-New categories use the training mean or class proportions. To keep related
-observations together, supply fold IDs with `fit_transform_with_folds`.
-The implementation combines moments on either side of each held-out fold.
+`TargetEncoder::fit_transform` returns a map fitted on all rows and
+cross-fitted training features. Once the folds and class labels are fixed,
+each training row uses targets from other folds only. Even the fallback
+for an unseen category uses [that fold's training mean or class proportions](docs/model_selection.md#which-targets-can-change-an-encoding).
+To keep related observations together, supply IDs with `fit_transform_with_folds`.
 [Leakage and leave-one-out checks →](tests/target_encoding.rs)
 
 ```rust
@@ -1104,6 +1117,10 @@ correction or with the Benjamini–Hochberg step-up rule, respectively.
 The Rust scoring functions accept dense and CSR inputs. Use `f_classif`
 for one-way ANOVA, `chi2` for nonnegative counts and `f_regression` for a
 continuous target. The fitted object exposes the original column indices.
+
+`RFE` removes the least important remaining columns and ranks survivors
+first. `RFECV` chooses a width on separate training folds, then starts
+over on all rows. [See how ties and a short last step affect the ranks](docs/selection.md#which-column-did-the-second-fit-remove).
 
 ```rust
 use sklearn_rust::{array, feature_selection::{SelectKBest, f_classif}};
@@ -1149,6 +1166,7 @@ pure-Python estimators out of the box, plus 15 optional FerroLearn-backed
 estimators when built with `--features full` and OpenBLAS).
 
 Start with [mixed columns and cross-validation](docs/model_selection.md),
+[finite parameter draws and refitting](docs/model_selection.md#what-does-a-draw-buy),
 [saving and reloading a fitted workflow](docs/native-workflow.md), or
 [a two-coordinate SVM step](docs/svm.md). The
 [coverage guide](docs/coverage.md) separates options, input formats,
@@ -1174,8 +1192,29 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 
 - [Reference tests](tests/test_reference.py) compare Python estimators against scikit-learn,
   including [sparse text and held-out handwritten digits](tests/test_text.py).
-- [Lean 4](proofs/) checks identities behind [shard merging, fourth moments and covariance shrinkage](proofs/Streaming.lean), clustering,
+- [Lean 4 verification priorities](proofs/README.md) map the 207 estimator paths
+  to existing results, open questions and companion tests. The proofs cover
+  [selection, split validation and sparse label decoding](proofs/Selection.lean),
+  [sampling without replacement, grid positions and shuffled rows](proofs/Sampling.lean),
+  [search ranks, tied scores and refit identity](proofs/SearchRanks.lean),
+  [stratified fold assignment and class coverage](proofs/Stratified.lean),
+  [rolling fold buffers and target alignment](proofs/FoldBuffers.lean),
+  [validation quotas, training isolation and single-label scoring](proofs/Holdout.lean),
+  [held-out predictions and chain order](proofs/CrossFit.lean),
+  [stacking partitions and class-column alignment](proofs/ClassColumns.lean),
+  [signed votes, class ties and weighted member outputs](proofs/Voting.lean),
+  [target encoding, fold exclusion and adaptive smoothing](proofs/TargetEncoding.lean),
+  [CSR column maps and row boundaries](proofs/Sparse.lean),
+  [false-discovery ranks and feature masks](proofs/StepUp.lean),
+  [packed row masks and feature tie budgets](proofs/BitMasks.lean),
+  [recursive feature elimination and per-fold rankings](proofs/Elimination.lean),
+  [SGD checkpoint counts and paused averages](proofs/Continuation.lean),
+  [pending change forecasts and restart scoring](proofs/Pending.lean),
+  [ROC AUC counts, shard merging, fourth moments and covariance shrinkage](proofs/Streaming.lean), clustering,
   [KD-tree pruning, voting and local density](proofs/Neighbors.lean),
+  [tree partitions, missing values and leaf traversal](proofs/TreeRouting.lean),
+  [histogram bins, shared comparisons and packed prediction](proofs/Histogram.lean),
+  [histogram stopping windows and retained stages](proofs/Stopping.lean),
   [tree split gains, histogram Newton steps, shared leaves and forest averaging](proofs/Baselines.lean),
   [naive Bayes likelihoods and Gaussian discriminants](proofs/NaiveBayes.lean),
   [kernel centering, SVM updates and Gaussian process solves](proofs/Kernels.lean) and
