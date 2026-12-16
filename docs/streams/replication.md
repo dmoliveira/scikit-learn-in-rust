@@ -78,7 +78,7 @@ benchmark pins, the optional River check and this checkout's bindings:
 python -m pip install -r benchmarks/requirements.txt river==0.27.0 maturin
 maturin develop --release --locked
 python benchmarks/test_replication.py
-python benchmarks/replication.py docs/streams/capture --output target/pilot.json --pairs target/pairs.jsonl
+python benchmarks/replication.py docs/streams/capture --check-sgd --output target/pilot.json --pairs target/pairs.jsonl
 ```
 
 The script checks the SHA-256 and poll slots of each input, reuses
@@ -88,6 +88,19 @@ River `simulate_qa`. The restart test delivers the second label first.
 features, predictions and errors. Choose fresh output paths for every run.
 The report identifies the replay code, loaded native extension, versions,
 raw recordings and protocol by their hashes or version numbers.
+
+`--check-sgd` fits two additional scikit-learn regressors in River's event
+order. At each question it checks the **stored** level and residual predictions;
+only at the answer may the controls update. In a rerun of the original pilot
+with scikit-learn 1.10.0, the largest absolute gap across 2,108 answered
+questions (including warm-up) was `2.28e-13` or less. The comparison uses
+the same features, with an absolute tolerance of `1e-9`. Its cost is outside
+the replay timer but included in process memory.
+
+Separately, all 1,082 original short-horizon issues matched the recorder,
+even those whose answers never arrived. This check applies to the first
+file only: the recorder starts over in each new file while the study keeps
+learning across files. The Rust calendar verifies each local recorder.
 
 For a new series use [one recorder](README.md#run-fresh-experiments)
 with `--minutes 1440` in a fresh directory each UTC day. Pass completed
@@ -133,9 +146,10 @@ python benchmarks/replication.py docs/streams/capture --calendar target/calendar
 The [Rust calendar](README.md#which-day-gets-the-answer) independently
 indexes the target within each contiguous source run. Python uses a queue.
 Both assign an issue to its UTC date, even across a file boundary. Compare
-the input manifests, attempted polls, completeness, scored counts, later-day
-receipts, repeat-last MAE and SHA-256 of the ordered triples of millisecond
-clocks. A discrepancy stops publication of the score summary. All twelve
+the input manifests, attempted and rejected polls, completeness, issues
+lost to gaps, nonpositive leads, pending questions, warm-up, scored counts,
+later-day receipts, repeat-last MAE and SHA-256 of the ordered triples of
+millisecond clocks. A discrepancy stops publication of the score summary. All twelve
 historical feed × date × horizon cells matched. On 14 December three of
 15 scored short weather questions and five of 13 longer ones received
 their answers **the next day**. Resetting at midnight changes this cohort.

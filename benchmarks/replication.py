@@ -35,12 +35,53 @@ def day(ms):
     return datetime.fromtimestamp(ms / 1000, timezone.utc).date().isoformat()
 
 
+def questions(pairs):
+    """River's progressive validator schedules each answer from its delay."""
+    ordered = sorted(pairs, key=lambda p: p["issued_ms"])
+    data = [({"issue": p["issued_ms"], "delay": p["available_ms"] - p["issued_ms"]},
+             p["value"]) for p in ordered]
+    for index, _, y in simulate_qa(data, moment="issue", delay="delay"):
+        yield ordered[index], y
+
+
+def check_sgd(pairs):
+    """Check both Rust fits at issue time, on River's clock, including warm-up."""
+    from sklearn.linear_model import SGDRegressor as Reference
+
+    models = {k: Reference(loss="squared_error", learning_rate="constant", eta0=PLAN["step"],
+                           penalty=None, shuffle=False, random_state=42) for k in ("level", "residual")}
+    gaps = dict.fromkeys(models, 0.)
+    updates = 0
+    for pair, y in questions(pairs):
+        x = [pair["features"]]
+        last = pair["prediction"]["last"]
+        if y is not None:
+            models["level"].partial_fit(x, [y])
+            models["residual"].partial_fit(x, [y - last])
+            updates += 1
+            continue
+        if pair["ready"] != (updates >= PLAN["warmup_answers"]):
+            raise ValueError("wrong number of available answers at issue")
+        for name, model in models.items():
+            estimate = float(model.predict(x)[0]) if updates else 0.
+            if name == "residual":
+                estimate += last
+            gap = abs(estimate - pair["prediction"][name])
+            if not gap <= 1e-9:
+                raise ValueError(f"{name} prediction differs from scikit-learn at {pair['issued_ms']}")
+            gaps[name] = max(gaps[name], gap)
+    return dict(answered=updates, max_absolute_gap=gaps if updates else None)
+
+
 @dataclass(frozen=True)
 class Reading:
     measured: int
     received: int
     issued: int
     value: float
+    # Each daily recorder starts a separate model; only its first file
+    # shares an initial state with the continuous replay.
+    recorded_online: float | None = None
 
 
 class Delayed:
@@ -83,12 +124,8 @@ class Delayed:
         return pair
 
     def check_order(self, pairs):
-        # River's progressive validator uses simulate_qa to schedule label availability.
-        ordered = sorted(pairs, key=lambda p: p["issued_ms"])
-        data = [({"issue": p["issued_ms"], "delay": p["available_ms"] - p["issued_ms"]},
-                 p["value"]) for p in ordered]
-        expected = [("question" if y is None else "answer", x["issue"])
-                    for _, x, y in simulate_qa(data, moment="issue", delay="delay")]
+        expected = [("question" if y is None else "answer", p["issued_ms"])
+                    for p, y in questions(pairs)]
         answered = {p["issued_ms"] for p in pairs}
         if expected != [event for event in self.events if event[1] in answered]:
             raise ValueError("label schedule disagrees with River")
@@ -122,11 +159,15 @@ def replay(feed, horizon, readings):
         wanted = row.measured - 1000 * (PLAN["season_seconds"] - horizon * (360 if feed == "weather" else 60))
         i = bisect_right(times, wanted) - 1
         seasonal = readings[i].value if i >= 0 and wanted - times[i] <= 1000 * config["gap_s"] else None
-        learner.issue(row, features, mean, seasonal, abs(change) >= config["transition"])
+        predicted = learner.issue(row, features, mean, seasonal, abs(change) >= config["transition"])
         queue.append(row.issued)
         times.append(row.measured)
         previous = row
         elapsed.append(perf_counter_ns() - start)
+        if row.recorded_online is not None and horizon == config["horizons"][0]:
+            if not math.isclose(predicted, row.recorded_online, rel_tol=0., abs_tol=1e-9):
+                raise ValueError(f"online forecast differs from recorder for {feed} at {row.issued}")
+            counts["checked_online"] += 1
     learner.check_order(pairs)
     counts["pending"] = len(queue)
     counts["warmup"] = sum(not p["ready"] for p in pairs)
@@ -181,7 +222,8 @@ def captures(paths):
                 continue
             value = result["Ok"]
             row = Reading(value["event_s"] * 1000, event["received_ms"],
-                          event["forecast"]["issued_ms"], value["value"])
+                          event["forecast"]["issued_ms"], value["value"],
+                          event["forecast"]["online"] if len(manifests) == 1 else None)
             if not row.measured <= row.received <= row.issued <= end or not math.isfinite(row.value):
                 raise ValueError("inconsistent observation")
             prior_clock = row.issued
@@ -251,22 +293,29 @@ def check_calendar(report, audit):
             any(meta[k] != saved[k] for k in meta)
             for meta, saved in zip(manifests, audit["captures"])):
         raise ValueError("Rust calendar covers different captures")
+    observed_dates = set(recorded_dates(manifests))
     checked = 0
     for feed, run in report["feeds"].items():
         days = audit["feeds"][feed]["days"]
-        if (audit["feeds"][feed]["unit"] != run["unit"]
+        if (set(days) != observed_dates
+                or audit["feeds"][feed]["unit"] != run["unit"]
                 or sum(d["accepted"] for d in days.values()) != run["accepted"]
                 or sum(d["skipped"] for d in days.values()) != run["missing"]["missed"]
+                or sum(d["rejected"] for d in days.values())
+                != sum(run["missing"].get(k, 0) for k in ("network", "invalid", "rejected"))
                 or sum(d["repeated_at_join"] for d in days.values())
                 != run["missing"].get("repeat_across_captures", 0)):
             raise ValueError(f"Rust calendar disagrees with {feed} totals")
         for horizon, scores in run["horizons"].items():
+            totals = Counter()
             for date, daily in (scores["daily"] | scores["outside_evaluation"]).items():
-                if date not in days and not daily["polls"] and not daily["n"]:
+                if date not in days and not daily["planned"] and not daily["n"]:
                     # An evaluation summary may include as-yet unrecorded dates.
                     continue
                 observed = days[date]
                 reference = observed["by_issue_horizon"][str(horizon)]
+                for key in ("issued", "discarded_at_gap", "nonpositive_lead", "pending", "warmup", "scored"):
+                    totals[key] += reference[key]
                 if (observed["attempted"] != daily["polls"]
                         or observed["planned"] != daily["planned"]
                         or observed["meets_daily_minima"] != daily["complete"]
@@ -277,7 +326,25 @@ def check_calendar(report, audit):
                             daily["mae"]["last"], reference["persistence_mae"], abs_tol=1e-12, rel_tol=1e-12)):
                     raise ValueError(f"Rust calendar disagrees with {feed} horizon {horizon} on {date}")
                 checked += 1
+            counts = scores["issues_all_periods"]
+            for key, total in totals.items():
+                expected = run["accepted"] if key == "issued" else counts.get(
+                    "discarded" if key == "discarded_at_gap" else key, 0)
+                if total != expected:
+                    raise ValueError(f"Rust calendar disagrees with {feed} horizon {horizon}: {key}")
     return checked
+
+
+def scheduled_end(meta):
+    # A recorder can wake up late. Wall-clock end does not create a poll.
+    return (meta["start_ms"] // 60_000 + meta["minutes"]) * 60_000
+
+
+def recorded_dates(manifests):
+    first = manifests[0]["start_ms"] // DAY
+    final = manifests[-1]
+    last = max(final["end_ms"], scheduled_end(final) - 1) // DAY
+    return [day(i * DAY) for i in range(first, last+1)]
 
 
 def summarize(feed, by_horizon, polls, manifests, pilot):
@@ -289,10 +356,7 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
         for minute in range(0, meta["minutes"], cfg["poll_minutes"]):
             planned[day(meta["start_ms"] + minute * 60_000)] += 1
     per_day = 1440 // cfg["poll_minutes"]
-    # A recorder can wake up late. Its wall-clock end does not create any
-    # scheduled polls after its last nominal slot.
-    final = manifests[-1]
-    until = (final["start_ms"] // 60_000 + final["minutes"]) * 60_000
+    until = scheduled_end(manifests[-1])
     days = defaultdict(lambda: defaultdict(list))
     for horizon, (pairs, _, _) in by_horizon.items():
         for p in pairs:
@@ -311,9 +375,7 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
     def calendar():
         return [day(start + i * DAY) for i in range(duration)]
 
-    first = manifests[0]["start_ms"] // DAY
-    last = max(final["end_ms"], until - 1) // DAY
-    recorded = [day(i * DAY) for i in range(first, last+1)]
+    recorded = recorded_dates(manifests)
     development = {}
     if pilot:
         period = recorded
@@ -375,6 +437,10 @@ def evaluate(args, output):
         runs = {h: replay(feed, h, readings[feed]) for h in cfg["horizons"]}
         result = summarize(feed, runs, polls, manifests, not args.evaluation)
         result.update(accepted=len(readings[feed]), missing=missing[feed])
+        if args.check_sgd:
+            summary["reference_version"] = importlib.metadata.version("scikit-learn")
+            for horizon, (pairs, _, _) in runs.items():
+                result["horizons"][horizon]["sgd_reference"] = check_sgd(pairs)
         summary["feeds"][feed] = result
         if output is not None:
             for horizon, (pairs, _, _) in runs.items():
@@ -395,6 +461,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--pairs", type=Path, help="optional issue-level JSONL")
     parser.add_argument("--calendar", type=Path, help="verify cohorts against a Rust streams calendar")
+    parser.add_argument("--check-sgd", action="store_true",
+                        help="retrain two scikit-learn controls in River event order (slower)")
     parser.add_argument("--evaluation", action="store_true", help="apply the frozen calendar")
     args = parser.parse_args()
     if args.evaluation and not args.calendar:

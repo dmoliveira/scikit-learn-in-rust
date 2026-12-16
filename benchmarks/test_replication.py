@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from replication import (DAY, PLAN, ROOT, START, Delayed, Reading, captures, check_calendar,
+from replication import (DAY, PLAN, ROOT, START, Delayed, Reading, captures, check_calendar, check_sgd,
                          day, intervals, replay, summarize)
 
 
@@ -21,6 +21,7 @@ class ReplicationTests(unittest.TestCase):
             result = summarize(feed, runs, polls, manifests, True)
             self.assertFalse(result["full_window"])
             primary = result["horizons"][expected["horizon_readings"]]
+            self.assertEqual(primary["issues_all_periods"]["checked_online"], expected["accepted"])
             self.assertFalse(primary["improvement"])
             self.assertFalse(primary["block_intervals"])
             self.assertEqual(primary["descriptive"]["n"], expected["scored"])
@@ -35,18 +36,31 @@ class ReplicationTests(unittest.TestCase):
     def test_matching_count_and_loss_do_not_prove_matching_questions(self):
         daily = dict(planned=20, polls=20, n=2, complete=False, scored_received_later_day=0,
                      scored_clocks_sha256="a"*64, mae={"last": .5})
-        report = dict(captures=[], feeds={"bikes": dict(
+        window = [dict(start_ms=START, minutes=20, end_ms=START + 1190000)]
+        report = dict(captures=window, feeds={"bikes": dict(
             accepted=20, unit="bikes", missing={"missed": 0},
-            horizons={1: {"daily": {"2026-12-14": daily}, "outside_evaluation": {}}})})
-        other = dict(scored=2, persistence_mae=.5, scored_received_later_day=0,
-                     scored_clocks_sha256="b"*64)
-        rust = dict(captures=[], warmup_answers=12, minimum_scored_per_horizon=12,
+            horizons={1: {"daily": {day(START): daily}, "outside_evaluation": {},
+                          "issues_all_periods": dict(scored=2, pending=1, warmup=12, discarded=5)}})})
+        other = dict(scored=2, issued=20, persistence_mae=.5, scored_received_later_day=0,
+                     scored_clocks_sha256="a"*64, discarded_at_gap=5, pending=1,
+                     nonpositive_lead=0, warmup=12)
+        rust = dict(captures=window, warmup_answers=12, minimum_scored_per_horizon=12,
                     minimum_poll_fraction=.8, feeds={"bikes": {"unit": "bikes", "days": {
-            "2026-12-14": dict(planned=20, attempted=20, accepted=20, repeated_at_join=0,
-                               skipped=0, meets_daily_minima=False, by_issue_horizon={"1": other})
+            day(START): dict(planned=20, attempted=20, accepted=20, repeated_at_join=0, rejected=0,
+                             skipped=0, meets_daily_minima=False, by_issue_horizon={"1": other})
         }}})
-        with self.assertRaisesRegex(ValueError, "bikes horizon 1"):
+        self.assertEqual(check_calendar(report, rust), 1)
+        other.update(discarded_at_gap=4, nonpositive_lead=1)
+        with self.assertRaisesRegex(ValueError, "discarded_at_gap"):
             check_calendar(report, rust)
+        other.update(discarded_at_gap=5, nonpositive_lead=0, scored_clocks_sha256="b"*64)
+        with self.assertRaisesRegex(ValueError, "bikes horizon 1 on"):
+            check_calendar(report, rust)
+
+    def test_even_an_unanswered_forecast_must_match_the_recorder(self):
+        unscored = [Reading(0, 10, 10, 123., recorded_online=123.01)]
+        with self.assertRaisesRegex(ValueError, "differs from recorder for bikes at 10"):
+            replay("bikes", 1, unscored)
 
     def test_out_of_order_labels_across_restart_match_river(self):
         def experiment(restart):
@@ -67,6 +81,11 @@ class ReplicationTests(unittest.TestCase):
         self.assertEqual([p["issued_ms"] for p in uninterrupted[0]], [20, 10, 34])
         self.assertAlmostEqual(uninterrupted[0][1]["prediction"]["residual"], 10.)
         self.assertAlmostEqual(uninterrupted[0][2]["prediction"]["residual"], 17.1485)
+        pairs = uninterrupted[0]
+        self.assertEqual(check_sgd(pairs)["answered"], 3)
+        pairs[-1]["prediction"]["level"] += .1
+        with self.assertRaisesRegex(ValueError, "level prediction differs from scikit-learn"):
+            check_sgd(pairs)
 
     def test_stale_target_and_outage_never_train(self):
         rows = [Reading(0, 12, 12, 8.), Reading(10, 15, 15, 9.),
