@@ -284,6 +284,28 @@ def test_pairwise_decisions_use_margins_then_probabilities(base, binary):
         assert_array_equal(model.predict(q)[:2], ["z", "a"])
 
 
+def test_pairwise_vote_survives_the_same_estimators_probability_call():
+    x = np.eye(3)
+    y = [10, 20, 30]
+    scratch = np.empty((len(x), 2), dtype=np.uintp)
+
+    class Shared(sr.KNeighborsClassifier):
+        def predict(self, X):
+            scratch[:, 0] = super().predict(X)
+            return scratch[:, 0]
+
+        def predict_proba(self, X):
+            # With one neighbor, both probabilities are exact zeros and ones.
+            # The first probability overwrites the vote with its complement.
+            scratch[:] = super().predict_proba(X)
+            return scratch
+
+    model = sr.OneVsOneClassifier(Shared(1)).fit(x, y)
+    ref = sr.OneVsOneClassifier(sr.KNeighborsClassifier(1)).fit(x, y)
+    assert_array_equal(model.predict(x), y)
+    assert_array_equal(model.decision_function(x), ref.decision_function(x))
+
+
 def test_equal_cycle_and_strict_vote_lead():
     class Pair:
         def __init__(self, column):

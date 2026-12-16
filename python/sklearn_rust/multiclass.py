@@ -210,7 +210,10 @@ class OneVsOneClassifier(_OneVs):
                 if labels.shape != (n,) or (labels.dtype.kind not in "biu"
                                             and not np.all((labels == 0) | (labels == 1))):
                     raise ValueError("Expected one binary prediction per sample")
-                yield labels.astype(np.uintp, copy=False), _binary_response(model, block)
+                # The score callback may overwrite the model's prediction
+                # buffer, even when its labels already have the native dtype.
+                votes = labels.astype(np.uintp, copy=True)
+                yield votes, _binary_response(model, block)
 
         scores = _native.pairwise_decisions(n, len(self.classes_), responses())
         return scores[:, 0] if scores.shape[1] == 1 else scores
