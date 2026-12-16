@@ -262,6 +262,33 @@ fn blocked_scans_keep_feature_order_and_rare_curvature() -> Result<()> {
 }
 
 #[test]
+fn a_light_child_can_improve_a_large_parent_score() -> Result<()> {
+    let x = array![[0.], [1.], [2.]];
+    let y = array![0., 1., 2.];
+    let w = array![1., 1e18, 1e18];
+    // After the cut at 1.5, the left node has score 2.5e17. The
+    // improvement from isolating row zero is smaller than one ulp of
+    // that score. A second L2 penalty can still outweigh the gain.
+    for (penalty, gain, prediction) in [(0., 1., 0.), (0.5, 0.25, 0.5), (1., 0., 1.)] {
+        let fit = regressor()
+            .with_max_leaf_nodes(Some(3))
+            .with_l2_regularization(penalty)
+            .fit_with_sample_weight(&x, &y, &w)?;
+        let tree = &fit.trees()[0];
+        if gain > 0. {
+            let HistNode::Split { gain: actual, .. } = tree.nodes()[1] else {
+                panic!("lost the light child at penalty {penalty}");
+            };
+            close(actual, gain);
+        } else {
+            assert_eq!(tree.n_leaves(), 2);
+        }
+        assert_eq!(fit.predict(&x)?, array![prediction, 1., 2.]);
+    }
+    Ok(())
+}
+
+#[test]
 fn best_first_growth_spends_the_last_leaf_on_the_larger_gain() -> Result<()> {
     let x = array![[0.], [1.], [2.], [3.]];
     let y = array![0., 2., 10., 16.];

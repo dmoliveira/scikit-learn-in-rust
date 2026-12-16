@@ -81,8 +81,25 @@ impl Stats {
             count: self.count + other.count,
         }
     }
-    fn score(self, lambda: f64) -> f64 {
-        self.g / (self.h + lambda) * self.g
+
+    fn split_gain(self, other: Self, lambda: f64) -> f64 {
+        // Subtracting a large parent score can erase a light child's
+        // entire gain. Use the difference of the two Newton steps.
+        let a = self.h + lambda;
+        let b = other.h + lambda;
+        let d = self.h + other.h + lambda;
+        let u = self.g / a;
+        let v = other.g / b;
+        let gap = u - v;
+        // Form a*b/d without overflowing the product or losing the
+        // smaller denominator. The parent pays the penalty only once.
+        let scale = a.min(b) * (a.max(b) / d);
+        let gain = scale * gap * gap;
+        if lambda == 0. {
+            gain
+        } else {
+            gain - (lambda * (a / d) * u * u + lambda * (b / d) * v * v)
+        }
     }
 }
 
@@ -142,7 +159,6 @@ impl Search<'_> {
         {
             return Ok(None);
         }
-        let base = parent.score(cfg.l2_regularization);
         let mut best = None;
         let p = self.bins.columns.len();
         if cfg.max_features < 1. {
@@ -151,8 +167,8 @@ impl Search<'_> {
             self.features.sort_unstable();
         }
         let (blocks, tail) = self.features.as_chunks::<4>();
-        self.scan(blocks, rows, base, &mut best)?;
-        self.scan(tail.as_chunks::<1>().0, rows, base, &mut best)?;
+        self.scan(blocks, rows, &mut best)?;
+        self.scan(tail.as_chunks::<1>().0, rows, &mut best)?;
         Ok(best)
     }
 
@@ -163,7 +179,6 @@ impl Search<'_> {
         &self,
         blocks: &[[usize; N]],
         rows: &[usize],
-        base: f64,
         best: &mut Option<Split>,
     ) -> Result<()> {
         if blocks.is_empty() {
@@ -187,7 +202,7 @@ impl Search<'_> {
                 }
             }
             for (hist, &feature) in histograms.iter().zip(block) {
-                self.consider(feature, hist, &mut suffix, base, best)?;
+                self.consider(feature, hist, &mut suffix, best)?;
             }
         }
         Ok(())
@@ -198,7 +213,6 @@ impl Search<'_> {
         feature: usize,
         hist: &[Stats; 256],
         suffix: &mut [Stats; 256],
-        base: f64,
         best: &mut Option<Split>,
     ) -> Result<()> {
         let cfg = self.options;
@@ -229,7 +243,7 @@ impl Search<'_> {
                 if a.count.min(b.count) < cfg.min_samples_leaf || a.h.min(b.h) < MIN_HESSIAN {
                     continue;
                 }
-                let gain = a.score(cfg.l2_regularization) + b.score(cfg.l2_regularization) - base;
+                let gain = a.split_gain(b, cfg.l2_regularization);
                 if !gain.is_finite() {
                     return Err("histogram split gain overflow");
                 }
