@@ -114,7 +114,22 @@ impl<F> Deref for CoordinateSelection<F> {
     }
 }
 
+const PATH_TOO_LARGE: &str = "coordinate validation path is too large";
+
+fn path_buffer(size: usize) -> Result<Vec<f64>> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(size).map_err(|_| PATH_TOO_LARGE)?;
+    Ok(values)
+}
+
 impl AlphaGrid {
+    fn len(&self) -> usize {
+        match self {
+            Self::Fixed(v) => v.len(),
+            Self::Geometric { count, .. } => *count,
+        }
+    }
+
     fn candidates(&self, boundary: f64, ratio: f64) -> Result<Vector> {
         let values = match self {
             Self::Fixed(v) => {
@@ -129,12 +144,14 @@ impl AlphaGrid {
                     );
                 }
                 let top = boundary / ratio;
+                let mut values = path_buffer(count)?;
                 if top <= 1e-15 {
-                    Vector::from_elem(count, 1e-15)
+                    values.resize(count, 1e-15);
                 } else {
                     let step = eps.ln() / (count - 1).max(1) as f64;
-                    Vector::from_shape_fn(count, |i| top * (i as f64 * step).exp())
+                    values.extend((0..count).map(|i| top * (i as f64 * step).exp()));
                 }
+                Vector::from_vec(values)
             }
         };
         if values.is_empty() || values.iter().any(|a| !a.is_finite() || *a <= 0.) {
@@ -211,7 +228,7 @@ impl Validation<'_> {
             Some(ids),
         )?;
         let initial = (grids.len() > 1).then(|| solver.residual.clone());
-        let mut errors = Vec::new();
+        let mut errors = path_buffer(grids.len() * self.options.alphas.len())?;
         for (r, (ratio, alphas)) in grids.iter().enumerate() {
             if r > 0 {
                 solver.coef.fill(0.);
@@ -239,6 +256,12 @@ impl Validation<'_> {
         if ratios.is_empty() || ratios.iter().any(|v| !(0.0..=1.).contains(v)) {
             return Err(invalid);
         }
+        // Check the whole ratio × penalty × fold result before generating
+        // any automatic penalties. This bounds each flat worker buffer too.
+        let count = cfg.alphas.len();
+        if count > isize::MAX as usize / size_of::<f64>() / k / ratios.len() {
+            return Err(PATH_TOO_LARGE);
+        }
         // Explicit penalties need no full-data correlations. In that case
         // pack the refit only after the last fold workspace has been freed.
         Solver::check_data(self.x, self.y)?;
@@ -261,7 +284,9 @@ impl Validation<'_> {
         let mut losses = Vec::with_capacity(ratios.len());
         for &l1_ratio in ratios {
             let alphas = cfg.alphas.candidates(boundary, l1_ratio)?;
-            losses.push(Matrix::zeros((alphas.len(), k)));
+            let mut values = path_buffer(count * k)?;
+            values.resize(count * k, 0.);
+            losses.push(Matrix::from_shape_vec((count, k), values).map_err(|_| PATH_TOO_LARGE)?);
             grids.push((l1_ratio, alphas));
         }
         try_map_bounded(

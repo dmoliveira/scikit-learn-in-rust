@@ -338,6 +338,30 @@ fn automatic_paths_begin_at_joint_zero_bound_and_ignore_worker_order() -> Result
 }
 
 #[test]
+fn coordinate_grids_check_the_entire_score_table_before_allocating() {
+    let x = array![[1.], [2.], [3.], [4.]];
+    let y = array![1., 2., 3., 4.];
+    let limit = isize::MAX as usize / size_of::<f64>();
+    // The last two requests would fit one vector, but not all folds
+    // or all ratios of the requested validation result.
+    for count in [usize::MAX, limit + 1, limit / 2 + 1, limit / 4 + 1] {
+        let cfg = ElasticNetCV {
+            l1_ratios: vec![0.5, 1.],
+            options: PathOptions {
+                cv: 2,
+                alphas: AlphaGrid::Geometric { count, eps: 0.1 },
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            cfg.fit(&x, &y).unwrap_err(),
+            "coordinate validation path is too large"
+        );
+    }
+}
+
+#[test]
 fn penalty_path_ties_invalid_grids_and_empty_folds() -> Result<()> {
     let x = array![[0.], [1.], [2.], [3.], [4.]];
     let y = array![4., 3., 2., 1., 0.];
