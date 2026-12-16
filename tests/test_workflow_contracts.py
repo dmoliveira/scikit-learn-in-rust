@@ -88,6 +88,75 @@ def test_pipeline_capabilities_follow_replacement_and_fitted_column_order():
         model.get_feature_names_out(["city", "weather"])
 
 
+def test_clone_and_search_use_the_subclass_constructor_even_after_fit():
+    clone = pytest.importorskip("sklearn.base").clone
+    from sklearn.model_selection import GridSearchCV
+
+    class Threshold(rust.RidgeClassifier):
+        def __init__(self, *, threshold=0., **kwargs):
+            super().__init__(**kwargs)
+            self.threshold = threshold
+
+        def predict(self, X):
+            positive = self.decision_function(X) > self.threshold
+            return self.classes_[positive.astype(int)]
+
+    class FixedIntercept(Threshold):
+        def __init__(self, alpha=1., *, threshold=0.):
+            super().__init__(alpha=alpha, threshold=threshold, fit_intercept=False)
+
+    x = np.tile([[-1.], [1.]], (6, 1))
+    y = np.tile([3, 41], 6)
+    first = Threshold(alpha=.3, threshold=2., class_weight={3: 1.})
+    fresh = clone(first.fit(x, y))
+    assert not hasattr(fresh, "classes_")
+    assert fresh.get_params(deep=False) == dict(alpha=.3, threshold=2., fit_intercept=True,
+                                               class_weight={3: 1.})
+    fresh.class_weight[3] = 4.
+    assert first.class_weight == {3: 1.}
+    narrow = FixedIntercept(.3, threshold=2.)
+    assert clone(narrow).get_params() == {"alpha": .3, "threshold": 2.}
+    with pytest.raises(ValueError, match="fit_intercept"):
+        narrow.set_params(fit_intercept=True)
+
+    grid = {"end__threshold": [2., 0.]}
+    for estimator in (first, narrow):
+        model = rust.Pipeline([("end", estimator)])
+        for search in (GridSearchCV, rust.GridSearchCV):
+            result = search(model, grid, cv=3).fit(x, y)
+            np.testing.assert_allclose(result.cv_results_["mean_test_score"], [.5, 1.])
+            np.testing.assert_array_equal(result.predict(x), y)
+            assert estimator.threshold == 2.
+
+
+def test_replace_steps_then_member_then_setting_independent_of_keyword_order():
+    model = rust.Pipeline([("old", "passthrough")])
+    steps = [("new", "passthrough")]
+    model.set_params(new__alpha=.25, new=rust.RidgeClassifier(), steps=steps)
+    assert model.named_steps["new"].alpha == .25
+    assert steps == [("new", "passthrough")]
+
+
+def test_skipped_prefix_keeps_precomputed_training_columns_in_each_fold():
+    get_tags = pytest.importorskip("sklearn.utils").get_tags
+    from sklearn.kernel_ridge import KernelRidge
+    from sklearn.model_selection import GridSearchCV
+
+    x = np.arange(-3., 6.)
+    gram = np.outer(x, x)
+    model = rust.Pipeline([("empty", None), ("skip", "passthrough"),
+                           ("kernel", rust.KernelRidge(kernel="precomputed"))])
+    assert get_tags(model).input_tags.pairwise
+    alphas = [.1, 1.]
+    search = rust.GridSearchCV(model, {"kernel__alpha": alphas}, cv=3).fit(gram, x)
+    control = GridSearchCV(KernelRidge(kernel="precomputed"), {"alpha": alphas}, cv=3).fit(gram, x)
+    np.testing.assert_allclose(search.cv_results_["mean_test_score"],
+                               control.cv_results_["mean_test_score"], atol=1e-12)
+    assert search.best_estimator_.n_features_in_ == len(x)
+    model.set_params(kernel__kernel="linear")
+    assert not get_tags(model).input_tags.pairwise
+
+
 def test_stored_zero_is_not_missing_and_sparse_paths_have_explicit_limits():
     csr = pytest.importorskip("scipy.sparse").csr_matrix
     x = np.array([[0., 2.], [2., 0.], [4., 2.], [8., 0.]])

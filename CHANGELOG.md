@@ -70,6 +70,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   ([#321](https://github.com/dmoliveira/scikit-learn-in-rust/issues/321)).
 - Python [Ridge and logistic classifier pipelines](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-scikit-learn-checks-still-fail)
   reject complex features before a numeric cast can discard the imaginary part.
+- Python searches [clone subclass settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#what-can-a-search-clone)
+  and recognize precomputed kernels after skipped pipeline steps.
 - With unequal sample weights, `RandomForestClassifier` and `ExtraTreesClassifier`
   now balance by class weight totals. `class_weight="balanced_subsample"`
   balances each tree’s own draw. [Reference comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_forest.py)

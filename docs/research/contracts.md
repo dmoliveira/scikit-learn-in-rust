@@ -38,6 +38,27 @@ exercise the following boundaries.
   probabilities have distinct contracts. The [adapter](../model_selection.md#when-is-a-label-not-enough)
   landed on main in `1268d66`, after the original `20a2c6c` checks.
 
+## What can a search clone?
+
+A subclass that defines `__init__(self, alpha=1., *, threshold=0.)`
+can expose just those two settings. Previously, cloning such a subclass
+of `RidgeClassifier` passed the parent's `fit_intercept` and `class_weight`
+instead of preserving `threshold`. If the constructor forwards `**kwargs`
+to its parent, the wrapper also includes the inherited settings. This is a
+local convention for the [forwarding problem](https://github.com/scikit-learn/scikit-learn/issues/13555).
+Store each setting under its own name. For a constructor that consumes
+or rewrites arbitrary keywords, declare the `_params` tuple explicitly.
+Positional-only arguments and `*args` do not supply a keyword layout.
+
+In the [search example](../../tests/test_workflow_contracts.py) the
+thresholds 2 and 0 give mean accuracies **0.5 and 1** over three folds.
+Both search implementations refit threshold 0 without changing the original
+model. When a candidate replaces the step list, a named member and a
+member setting together, the list is installed first. A leading `None`
+or `"passthrough"` no longer hides the actual input width or a precomputed
+kernel. The fold then uses only training columns, verified against a bare
+scikit-learn `KernelRidge` on the same Gram matrix.
+
 ## Which rows count toward the score?
 
 Fit a scaled classifier. Ignore two rows **only** when fitting the ridge

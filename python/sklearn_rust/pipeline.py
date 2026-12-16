@@ -28,9 +28,12 @@ class Pipeline(_Estimator):
     def _estimator_type(self):
         return _estimator_type_of(self.steps[-1][1]) if self.steps else None
 
+    def _first_active(self):
+        return next((step for _, step in self.steps if step not in (None, "passthrough")), None)
+
     @property
     def _pairwise_input(self):
-        return _pairwise_input_of(self.steps[0][1]) if self.steps else False
+        return _pairwise_input_of(self._first_active())
 
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
@@ -73,15 +76,11 @@ class Pipeline(_Estimator):
     @property
     def n_features_in_(self) -> int:  # type: ignore[override]
         """Input width before the first transformation."""
-        if not self.steps:
-            raise AttributeError("Empty pipeline has no n_features_in_")
-        return self.steps[0][1].n_features_in_
+        return self._first_active().n_features_in_
 
     @property
     def feature_names_in_(self):
-        if not self.steps:
-            raise AttributeError("Empty pipeline has no feature_names_in_")
-        return self.steps[0][1].feature_names_in_
+        return self._first_active().feature_names_in_
 
     @property
     def named_steps(self):

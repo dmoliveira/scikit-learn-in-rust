@@ -258,6 +258,22 @@ class _Estimator:
     _allow_nan: bool = False
     _params: tuple[str, ...] = ()
 
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """A new constructor defines the cloneable parameters, unless declared explicitly."""
+        super().__init_subclass__(**kwargs)
+        if "_params" in vars(cls) or "__init__" not in vars(cls):
+            return
+        from inspect import Parameter, signature
+        args = list(signature(vars(cls)["__init__"]).parameters.values())[1:]
+        if any(p.kind in (Parameter.POSITIONAL_ONLY, Parameter.VAR_POSITIONAL) for p in args):
+            return  # Positional forwarding needs an explicit parameter layout.
+        names = tuple(p.name for p in args if p.kind != Parameter.VAR_KEYWORD)
+        if any(p.kind == Parameter.VAR_KEYWORD for p in args):
+            # A forwarding subclass can add a parameter without restating the
+            # parent's entire signature. Never infer keys from fitted state.
+            names += tuple(key for key in cls._params if key not in names)
+        cls._params = names
+
     if TYPE_CHECKING:
         # Type-only: a runtime `fit` would make hasattr(est, "fit") true on incomplete subclasses.
         def fit(self: _E, X: Any, y: Any = None, **kwargs: Any) -> _E: ...
@@ -345,13 +361,16 @@ class _Estimator:
     def set_params(self: _E, **params: Any) -> _E:
         if not params:
             return self
+        # Install a replacement list before looking up any named member,
+        # regardless of the order of keys in a search candidate.
+        for key in self._params:
+            if key in params:
+                setattr(self, key, params.pop(key))
         nested: dict[str, dict[str, Any]] = {}
         for key, value in params.items():
             if "__" in key:
                 head, _, rest = key.partition("__")
                 nested.setdefault(head, {})[rest] = value
-            elif key in self._params:
-                setattr(self, key, value)
             elif not self._replace_named(key, value):
                 raise ValueError(f"Unknown parameter: {key}")
         for head, sub_params in nested.items():
