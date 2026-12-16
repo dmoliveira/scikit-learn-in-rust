@@ -90,3 +90,66 @@ def test_drop_is_a_string_marker_and_negative_jobs_use_python_arithmetic(monkeyp
     model = rust.VotingRegressor(slots, n_jobs=np.int8(-1), weights=[1, 100, 3]).fit(x, x[:, 0])
     assert_array_equal(model.predict(x), np.full(len(x), .25))
     assert_array_equal(model.get_feature_names_out(), ["votingregressor_a", "votingregressor_b"])
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+@pytest.mark.parametrize("passthrough", [False, True])
+def test_stack_keeps_the_method_and_inputs_requested_at_fit(jobs, passthrough):
+    x, y = np.arange(24.).reshape(12, 2), np.arange(12) % 2
+
+    class Scores(_Constant):
+        def fit(self, X, y):
+            self.classes_ = np.unique(y)
+            stack.stack_method = "predict"
+            return super().fit(X, y)
+
+        def predict_proba(self, X):
+            return np.tile([.25, .75], (len(X), 1))
+
+    class Final(_Constant):
+        def fit(self, X, y):
+            self.inputs_ = X.copy()
+            stack.passthrough = not passthrough
+            return super().fit(X, y)
+
+    slots = [("p", Scores(0)), ("off", "drop"), ("c", _Constant(1))]
+    stack = rust.StackingClassifier(slots, Final(0), cv=2, n_jobs=jobs, passthrough=passthrough)
+    stack.fit(x, y)
+    block = np.tile([.75, 1], (len(x), 1))
+    expected = np.column_stack([block, x]) if passthrough else block
+    assert stack.stack_method_ == ["predict_proba", "predict"]
+    assert_array_equal(stack.final_estimator_.inputs_, expected)
+    assert_array_equal(stack.transform(x), expected)
+    assert len(stack.get_feature_names_out()) == expected.shape[1]
+
+
+@pytest.mark.parametrize("kind", [rust.StackingClassifier, rust.StackingRegressor])
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_final_rejection_preserves_fitted_members_and_input_names(kind, jobs):
+    x, y = np.arange(24.).reshape(12, 2), np.arange(12) % 2
+
+    class Named(_Constant):
+        def fit(self, X, y):
+            self.feature_names_in_ = np.array([f"{self.label}_{i}" for i in range(X.shape[1])])
+            return super().fit(X, y)
+
+    class Reject(_Constant):
+        def fit(self, X, y):
+            assert X.shape == (len(x), 2)
+            raise ValueError("rejected final features")
+
+    slots = [("z", Named(1)), ("skip", "drop"), ("a", Named(0)), ("b", _Constant(1))]
+    model = kind(slots, _Constant(0), cv=2, n_jobs=jobs, passthrough=True).fit(x, y)
+    assert_array_equal(model.feature_names_in_, ["0_0", "0_1"])
+    names, final = model.get_feature_names_out(), model.final_estimator_
+    before = model.predict(x)
+    model.set_params(estimators=[("new", Named(1)), ("other", _Constant(0))],
+                     final_estimator=Reject(0), passthrough=False)
+    with pytest.raises(ValueError, match="rejected final"):
+        model.fit(x[:, :1], y + 10)
+    assert model.final_estimator_ is final
+    assert_array_equal(model.get_feature_names_out(), names)
+    assert_array_equal(model.predict(x), before)
+    model.set_params(estimators=[("last", _Constant(0))], final_estimator=_Constant(1))
+    model.fit(x, y)
+    assert not hasattr(model, "feature_names_in_")

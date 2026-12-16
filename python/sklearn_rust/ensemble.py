@@ -323,7 +323,9 @@ class _Stacking(_EnsembleMembers):
     def _fit_stack(self, X, y, groups, sample_weight):
         from .model_selection import _cv_splits, _fold_indices
         named, active = self._validate_members()
-        if not isinstance(self.passthrough, (bool, np.bool_)):
+        # Member and final fit callbacks must see one feature schema.
+        requested, passthrough = self.stack_method, self.passthrough
+        if not isinstance(passthrough, (bool, np.bool_)):
             raise ValueError("passthrough must be boolean")
         if not isinstance(self.verbose, (int, np.integer)) or self.verbose < 0:
             raise ValueError("verbose must be a nonnegative integer")
@@ -364,10 +366,10 @@ class _Stacking(_EnsembleMembers):
             if prefit:
                 if not _wrapped_is_fitted(est):
                     raise _not_fitted()
-                method = _stack_method(name, est, self.stack_method)
+                method = _stack_method(name, est, requested)
                 return est, method, _stack_predictions(est, x, method, classes)
             fitted = _fresh_estimator(est).fit(x, y, **params)
-            method = _stack_method(name, fitted, self.stack_method)
+            method = _stack_method(name, fitted, requested)
             cols = None
             for train, test in splits:
                 # One member may use a Gram matrix while another treats the
@@ -386,12 +388,12 @@ class _Stacking(_EnsembleMembers):
 
         results = self._map_members(active, fit_member, "Stacking")
         fitted, methods, blocks = zip(*results)
-        final.fit(_stack_columns(blocks, x, self.passthrough), y, **params)
+        final.fit(_stack_columns(blocks, x, passthrough), y, **params)
         # Publish the complete schema only after every fit has succeeded.
         self._store_members(named, active, fitted)
         self.stack_method_, self.final_estimator_ = list(methods), final
         self._n_feature_outs = [block.shape[1] for block in blocks]
-        self._passthrough = self.passthrough
+        self._passthrough = passthrough
         self._member_classes = member_classes
         if classes is not None:
             self.classes_ = classes
