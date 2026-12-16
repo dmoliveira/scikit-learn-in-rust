@@ -232,6 +232,71 @@ def test_one_vs_rest_uses_margins_even_when_probabilities_disagree():
     assert_allclose(model.predict_proba(X), 1 / 3)
 
 
+@pytest.mark.parametrize("storage", [np.asarray, sparse.csr_matrix, sparse.coo_array])
+@pytest.mark.parametrize("base", [sr.LogisticRegression(), sr.Ridge(), KNeighborsClassifier(1)])
+def test_two_indicator_columns_are_independent_labels_not_one_binary_fit(storage, base):
+    y = storage([[1, 0], [1, 1], [0, 1], [0, 0], [1, 1], [1, 0]])
+    x = sparse.csr_array(X)
+    query = x[[1, 3, 5]]
+    model = sr.OneVsRestClassifier(base, n_jobs=2).fit(x, y)
+    ref = OneVsRestClassifier(base).fit(x, y)
+    assert get_tags(model).target_tags.multi_output
+    assert model.multilabel_ and len(model.estimators_) == model.n_classes_ == 2
+    assert_array_equal(model.classes_, [0, 1])
+    assert model.label_binarizer_.sparse_input_ == sparse.issparse(y)
+    restored = pickle.loads(pickle.dumps(model))
+    actual, expected = restored.predict(query), ref.predict(query)
+    if sparse.issparse(y):
+        assert sparse.isspmatrix_csr(actual)
+        actual, expected = actual.toarray(), expected.toarray()
+    assert_array_equal(actual, expected, strict=True)
+    assert restored.score(x, y, sample_weight=np.arange(6)) == ref.score(x, y, sample_weight=np.arange(6))
+    for method in ("predict_proba", "decision_function"):
+        assert hasattr(restored, method) == hasattr(ref, method)
+        if hasattr(ref, method):
+            assert_array_equal(getattr(restored, method)(query), getattr(ref, method)(query))
+    if isinstance(base, KNeighborsClassifier):
+        assert_array_equal(restored.predict_proba(query), [[1, 1], [0, 0], [1, 0]])
+    # A dense column of ordinary labels still describes a single output.
+    restored.fit(x, Y[:, None])
+    assert not restored.multilabel_ and restored.predict(query).shape == (3,)
+
+
+def test_unrelated_constant_labels_do_not_change_another_columns_margin_threshold():
+    class SmallMargin(sr.RidgeClassifier):
+        def decision_function(self, X):
+            return np.full(X.shape[0], .125)
+
+    model = sr.OneVsRestClassifier(SmallMargin())
+    for order in ([0, 1, 2], [1, 2, 0]):
+        y = np.column_stack([np.zeros(6), Y == 10, np.ones(6)])[:, order]
+        with pytest.warns(UserWarning, match="all training examples"):
+            model.fit(X, y)
+        assert_array_equal(model.decision_function(X[:1]), np.array([[0., .125, 1.]])[:, order])
+        assert_array_equal(model.predict(X[:1]), np.array([[0, 1, 1]])[:, order])
+        assert not hasattr(model, "predict_proba")
+
+
+def test_sparse_indicator_fits_keep_columns_sparse_and_publish_only_complete_models(monkeypatch):
+    x = sparse.csr_matrix(X)
+    y = sparse.csc_array([[1, 0, 1], [0, 1, 1], [0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 1, 1]])
+    expected = sr.OneVsRestClassifier(sr.RidgeClassifier()).fit(X, y.toarray()).predict(X)
+
+    def reject_dense(*args, **kwargs):
+        pytest.fail("expanded a sparse feature or target matrix")
+
+    for cls in (sparse.csr_matrix, sparse.csc_matrix, sparse.csr_array, sparse.csc_array):
+        monkeypatch.setattr(cls, "toarray", reject_dense)
+    model = sr.OneVsRestClassifier(sr.RidgeClassifier(), n_jobs=2).fit(x, y)
+    previous = model.estimators_
+    for bad in (y[:-1], y * 2, y[:, :0]):
+        with pytest.raises(ValueError):
+            model.fit(x, bad)
+    assert model.estimators_ is previous
+    assert (model.predict(x) != sparse.csr_matrix(expected)).nnz == 0
+    assert model.score(x, expected) == 1.
+
+
 @pytest.mark.parametrize("method", ["predict_proba", "decision_function"])
 def test_one_vs_rest_captures_each_column_before_the_next_member_reuses_it(method):
     scratch = np.empty((len(X), 2), order="F")

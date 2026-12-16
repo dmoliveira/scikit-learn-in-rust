@@ -14,7 +14,7 @@ from ._base import (
     _not_fitted, _pairwise_input_of, _seed, _tags_of,
 )
 from ._members import _member_jobs, _ordered_map
-from .preprocessing import LabelBinarizer
+from .preprocessing import LabelBinarizer, _binarizer_input
 
 
 def _binary_scores(values, rows):
@@ -73,9 +73,62 @@ class _OneVs(_Multiclass):
         return len(self.classes_)
 
 
+def _fit_indicator(estimator, x, targets, k):
+    """Build at most one dense target vector per active worker."""
+    n = x.shape[0]
+    if hasattr(targets, "tocsc"):
+        start, end = targets.indptr[k:k + 2]
+        rows = targets.indices[start:end]
+        count = len(rows)
+    else:
+        count = np.count_nonzero(targets[:, k])
+    if count in (0, n):
+        label = str(k) if count else f"not {k}"
+        warnings.warn(f"Label {label} is present in all training examples.", stacklevel=2)
+        return _ConstantBit(int(count != 0))
+    if hasattr(targets, "tocsc"):
+        column = np.zeros(n, dtype=np.intp)
+        column[rows] = 1
+    else:
+        column = targets[:, k].astype(np.intp, copy=True)
+    return _fresh_estimator(estimator).fit(x, column)
+
+
+def _ovr_scores(model, x):
+    """Choose the threshold from this response, independent of other labels."""
+    kind = _estimator_type_of(model)
+    margin = hasattr(model, "decision_function")
+    if kind == "regressor" or not (margin or hasattr(model, "predict_proba")):
+        return _binary_scores(model.predict(x), x.shape[0]).reshape(-1), .5
+    return _binary_response(model, x), 0. if kind == "classifier" and margin else .5
+
+
+def _predict_indicators(models, x, sparse):
+    shape = x.shape[0], len(models)
+    if sparse:
+        parts, indptr = [], [0]
+    else:
+        output = np.empty(shape, dtype=np.intp)
+    for k, model in enumerate(models):
+        scores, threshold = _ovr_scores(model, x)
+        if sparse:
+            rows = np.flatnonzero(scores > threshold)
+            parts.append(rows)
+            indptr.append(indptr[-1] + len(rows))
+        else:
+            output[:, k] = scores > threshold
+    if sparse:
+        from scipy.sparse import csc_matrix  # type: ignore[import-untyped]
+        data = np.ones(indptr[-1], dtype=np.intp)
+        return csc_matrix((data, np.concatenate(parts), indptr), shape=shape).tocsr()
+    return output
+
+
 class OneVsRestClassifier(_OneVs):
     """Use one positive-class model for two labels, or one per class for more.
 
+    A zero/one indicator matrix fits one independent model per label, even
+    for two columns. Sparse training targets yield CSR predictions.
     Positive ``verbose`` reports fit time. Levels 10 and above also report
     each trained class, and levels 50 and above use stdout instead of stderr.
     """
@@ -86,6 +139,11 @@ class OneVsRestClassifier(_OneVs):
         super().__init__(estimator, n_jobs=n_jobs)
         self.verbose = verbose
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.target_tags.multi_output = True
+        return tags
+
     def fit(self, X, y):
         verbose = self.verbose
         if not isinstance(verbose, (numbers.Integral, np.bool_)) or verbose < 0:
@@ -93,19 +151,35 @@ class OneVsRestClassifier(_OneVs):
         if verbose:
             start = perf_counter()
             stream = sys.stdout if verbose >= 50 else sys.stderr
-        x, classes, codes = self._training_data(X, y)
-        binarizer = LabelBinarizer(sparse_output=True).fit(classes)
         estimator = self.estimator
         jobs = _member_jobs(self.n_jobs)
+        y = _binarizer_input(y)
+        binarizer = LabelBinarizer(sparse_output=True)
+        multilabel = hasattr(y, "tocsr") or getattr(y, "ndim", None) == 2
+        if multilabel:
+            x = _matrix(X)
+            if 0 in x.shape or y.ndim != 2 or y.shape[0] != x.shape[0]:
+                raise ValueError("Expected one indicator row per sample")
+            if hasattr(y, "tocsr"):
+                y = binarizer.fit_transform(y).tocsc()
+            else:
+                binarizer.fit(y)
+            classes = binarizer.classes_
+        else:
+            x, classes, codes = self._training_data(X, y)
+            binarizer.fit(classes)
         if len(classes) == 1:
             warnings.warn(f"Label not {classes[0]} is present in all training examples.", stacklevel=2)
             estimators = [_ConstantBit(0)]
         else:
             # Workers build only their own target, not an n_samples × n_classes array.
-            columns = (1,) if len(classes) == 2 else range(len(classes))
+            columns = (1,) if len(classes) == 2 and not multilabel else range(len(classes))
 
             def train(k):
-                model = _fresh_estimator(estimator).fit(x, (codes == k).astype(np.intp))
+                if multilabel:
+                    model = _fit_indicator(estimator, x, y, k)
+                else:
+                    model = _fresh_estimator(estimator).fit(x, (codes == k).astype(np.intp))
                 if verbose >= 10:
                     stream.write(f"[OneVsRestClassifier] Fitted class index {k}\n")
                 return model
@@ -121,14 +195,19 @@ class OneVsRestClassifier(_OneVs):
 
     @property
     def multilabel_(self):
+        if hasattr(self, "estimators_") and not hasattr(self, "label_binarizer_"):
+            return False  # Older fitted wrappers only accepted label vectors.
         return self.label_binarizer_.y_type_.startswith("multilabel")
 
     @_member_response("estimator")
     def predict_proba(self, X):
+        """Return class probabilities, or independent probabilities for multilabel targets."""
         x = self._query(X)
         # A later callback can reuse the same scratch matrix. Keep only
         # the positive column before asking the next member for its scores.
         probs = np.column_stack([_positive_probability(m, x).copy() for m in self.estimators_])
+        if self.multilabel_:
+            return probs
         if probs.shape[1] == 1:
             return np.hstack((1. - probs, probs))
         denom = probs.sum(axis=1, keepdims=True)
@@ -144,27 +223,18 @@ class OneVsRestClassifier(_OneVs):
 
     def predict(self, X):
         x = self._query(X)
+        if self.multilabel_:
+            return _predict_indicators(self.estimators_, x, self.label_binarizer_.sparse_input_)
         if len(self.classes_) == 1:
             return np.repeat(self.classes_, x.shape[0])
-        first = self.estimators_[0]
-        kind = _estimator_type_of(first)
-        use_prediction = kind == "regressor" or not (
-            hasattr(first, "decision_function") or hasattr(first, "predict_proba")
-        )
-
-        def score(model):
-            if use_prediction:
-                return _binary_scores(model.predict(x), x.shape[0]).reshape(-1)
-            return _binary_response(model, x)
-
         if len(self.estimators_) == 1:
-            threshold = 0. if kind == "classifier" and hasattr(first, "decision_function") else .5
-            return self.classes_[(score(first) > threshold).astype(np.intp)]
+            scores, threshold = _ovr_scores(self.estimators_[0], x)
+            return self.classes_[(scores > threshold).astype(np.intp)]
         # Strict improvement keeps the first maximum without storing every column.
         best = np.full(x.shape[0], -np.inf)
         winners = np.zeros(x.shape[0], dtype=np.intp)
         for i, model in enumerate(self.estimators_):
-            scores = score(model)
+            scores, _ = _ovr_scores(model, x)
             winners[scores > best] = i
             np.maximum(best, scores, out=best)
         return self.classes_[winners]

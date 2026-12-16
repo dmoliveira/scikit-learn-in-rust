@@ -275,11 +275,13 @@ def _estimator_type_of(estimator: Any) -> str | None:
 
 
 def _member_response(template: str):
-    """Expose a classifier response only when the template or fitted member has it."""
+    """Expose a response supported by the template or every fitted member."""
     def decorate(method):
         def get(self):
-            member = self.estimators_[0] if hasattr(self, "estimators_") else getattr(self, template)
-            getattr(member, method.__name__)
+            # A constant first label may support more methods than the trained models.
+            members = self.estimators_ if hasattr(self, "estimators_") else (getattr(self, template),)
+            for member in members:
+                getattr(member, method.__name__)
             # scikit-learn identifies probabilities and margins by the bound method's name.
             return method.__get__(self)
 

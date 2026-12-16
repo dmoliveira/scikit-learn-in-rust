@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Fit Python `OneVsRestClassifier` with [dense or sparse multilabel targets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py).
+  Each column gets its own probability and decision threshold, including
+  when another label is always present or always absent.
 - Python `OneVsRestClassifier`, `OneVsOneClassifier` and `OutputCodeClassifier`
   accept `n_jobs` to [fit binary models concurrently](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
   while keeping class, pair and code-bit order.
