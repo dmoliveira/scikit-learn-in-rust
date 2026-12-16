@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import _Classifier, _Estimator, _array, _features, _integer, _tags_of
+from ._base import _Classifier, _Estimator, _array, _features, _integer, _same_labels, _tags_of
 
 
 def _partial_labels(y, n):
@@ -89,7 +89,7 @@ class SelfTrainingClassifier(_Classifier, _Estimator):
             return estimator.fit(x[rows], classes[labels])
 
         def predict(model, rows):
-            if not np.array_equal(model.classes_, classes):
+            if not _same_labels(np.asarray(model.classes_), classes):
                 raise ValueError("Expected probabilities in sorted class order")
             return _array(model.predict_proba(x[rows]))
 

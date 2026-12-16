@@ -10,7 +10,7 @@ import numpy as np
 
 from . import _native, metrics
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
-                    _integer, _not_fitted, _pairwise_input_of, _seed, _tags_of)
+                    _integer, _label_pair, _not_fitted, _pairwise_input_of, _seed, _tags_of)
 
 
 def _class_target(y):
@@ -531,8 +531,9 @@ class FixedThresholdClassifier(_ThresholdClassifier):
             raise ValueError("FixedThresholdClassifier supports binary classification only")
         if self.pos_label is None:
             return 1
-        matches = np.flatnonzero(classes == self.pos_label)
-        if not len(matches):
+        labels, positive = _label_pair(np.asarray(classes), np.asarray(self.pos_label))
+        matches = np.flatnonzero(labels == positive)
+        if positive.ndim or len(matches) != 1:
             raise ValueError(f"pos_label={self.pos_label!r} is not a valid label: {classes.tolist()!r}")
         return int(matches[0])
 
@@ -609,7 +610,8 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             if not hasattr(self.estimator, "classes_"):
                 raise _not_fitted()
             known = np.asarray(self.estimator.classes_)
-            if known.shape != (2,) or not classes.size or not np.isin(classes, known).all():
+            if (known.shape != (2,) or not classes.size
+                    or not np.isin(*_label_pair(classes, known)).all()):
                 raise ValueError("Expected holdout labels from the fitted binary classifier")
             classes = known
             splits = [(None, slice(None))]

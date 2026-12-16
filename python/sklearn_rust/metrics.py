@@ -24,14 +24,19 @@ def _vectors(y_true, y_pred, dtype=None):
 
 
 def _classification(metric, y_true, y_pred, pos_label=None):
+    from ._base import _label_pair
     a, b = _vectors(y_true, y_pred)
     if (a.dtype.kind in "US") != (b.dtype.kind in "US"):
         raise ValueError("Incompatible label types")
-    labels = np.concatenate([a, b])
-    if labels.dtype.kind == "f" and not np.isfinite(labels).all():
+    if any(v.dtype.kind == "f" and not np.isfinite(v).all() for v in (a, b)):
         raise ValueError("Labels must be finite")
+    # Joining int64 and uint64 first can turn distinct labels into a hit.
+    labels = np.concatenate(_label_pair(a, b))
     if metric == "f1":
-        codes = (labels == pos_label).astype(np.uintp)
+        labels, positive = _label_pair(labels, np.asarray(pos_label))
+        if positive.ndim:
+            raise ValueError("Expected a single positive label")
+        codes = (labels == positive).astype(np.uintp)
     else:
         _, codes = np.unique(labels, return_inverse=True)
         codes = codes.astype(np.uintp, copy=False)

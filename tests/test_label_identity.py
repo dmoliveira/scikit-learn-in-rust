@@ -81,3 +81,63 @@ def test_logistic_cv_score_uses_the_original_class_positions(scoring):
     assert model.score(x, y.astype(np.uint64)) == model.score(x, y)
     with pytest.raises(ValueError, match="known labels"):
         model.score(x, y + 2)
+
+
+def test_wrong_labels_do_not_become_perfect_predictions_during_joint_encoding():
+    a = 2**53
+    y = np.array([a, a + 1, a, a + 1])
+    wrong = y[::-1].astype(np.uint64)
+    assert rust.metrics.accuracy_score(y, wrong) == 0.
+    assert rust.metrics.balanced_accuracy_score(y, wrong) == 0.
+    assert rust.metrics.f1_score(y, wrong, pos_label=a + 1) == 0.
+    # The float denotes exactly the first ID, not its integer neighbor.
+    assert rust.metrics.f1_score(y, y[::-1], pos_label=float(a)) == 0.
+    with pytest.raises(ValueError, match="finite"):
+        rust.metrics.accuracy_score(y[:1], [np.inf])
+
+
+class _Probabilities:
+    def __init__(self, classes):
+        self.classes_ = classes
+
+    def predict_proba(self, X):
+        return np.column_stack([1 - X[:, 0], X[:, 0]])
+
+
+@pytest.mark.parametrize("metric", ["accuracy", "balanced_accuracy", "f1"])
+def test_threshold_scores_keep_mixed_integer_ids_distinct(metric):
+    x = np.array([[.1], [.3], [.7], [.9]])
+    classes = np.array([2**53, 2**53 + 1])
+    y = classes[[0, 0, 1, 1]].astype(np.uint64)
+    model = rust.TunedThresholdClassifierCV(_Probabilities(classes), scoring=metric, cv="prefit",
+                                            refit=False, thresholds=[0., .5, 1.],
+                                            store_cv_results=True).fit(x, y)
+    assert model.best_threshold_ == .5
+    assert_array_equal(model.cv_results_["scores"], [2 / 3, 1., 0.] if metric == "f1" else [.5, 1., .5])
+    assert_array_equal(model.predict(x), y)
+
+
+def test_threshold_admission_distinguishes_a_rounded_key_from_the_fitted_label():
+    x = np.array([[.1], [.9]])
+    base = _Probabilities(np.array([0, 2**53 + 1]))
+    bad = float(2**53)
+    with pytest.raises(ValueError, match="pos_label"):
+        rust.FixedThresholdClassifier(base, pos_label=bad).predict(x)
+    tuned = rust.TunedThresholdClassifierCV(base, cv="prefit", refit=False, thresholds=[0., .5])
+    tuned.fit(x, base.classes_)
+    with pytest.raises(ValueError, match="holdout labels"):
+        tuned.fit(x, [0., bad])
+    assert_array_equal(tuned.predict(x), base.classes_)
+
+
+def test_self_training_rejects_rounded_probability_keys():
+    class Rounded(rust.GaussianNB):
+        def fit(self, X, y):
+            super().fit(X, y)
+            self.classes_ = self.classes_.astype(float)
+            return self
+
+    x = np.arange(6.)[:, None]
+    y = np.array([0, 0, -1, -1, 2**53 + 1, 2**53 + 1])
+    with pytest.raises(ValueError, match="class order"):
+        rust.SelfTrainingClassifier(Rounded()).fit(x, y)
