@@ -29,6 +29,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `MultiOutputClassifier` and `ClassifierChain` keep [adjacent integer labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
+  distinct above `2**53`, including in parallel predictions, held-out
+  chain features and whole-row scores.
 - Python `MultiOutputClassifier` and `ClassifierChain` now reject
   [incomplete score targets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_chains.py)
   instead of repeating labels across rows or columns.

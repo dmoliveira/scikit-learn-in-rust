@@ -89,20 +89,23 @@ class _IndependentOutputs(_MultiOutput):
             return model
 
         # Publish the output layout only after every fit succeeds.
-        estimators = _ordered_map(train, targets.T, self.n_jobs)
+        results = _ordered_map(train, targets.T, self.n_jobs)
         if classifier:
-            self.classes_ = [keys for _, keys in estimators]
-            estimators = [m for m, _ in estimators]
+            estimators = [m for m, _ in results]
+            self.classes_ = [keys for _, keys in results]
+        else:
+            estimators = results
         self.estimators_ = estimators
         self.n_features_in_ = x.shape[1]
         return self
 
     def predict(self, X):
         x = self._query(X)
+        estimators = self.estimators_
         classes = getattr(self, "classes_", None)
 
         def predict_column(j):
-            model = self.estimators_[j]
+            model = estimators[j]
             if classes is None:
                 return _column(model, x).copy()
             # Gather from the input vocabularies before combining signed and
@@ -110,7 +113,7 @@ class _IndependentOutputs(_MultiOutput):
             keys = classes[j]
             return keys[_column(model, x, keys)]
 
-        return np.column_stack(_ordered_map(predict_column, range(len(self.estimators_)), self.n_jobs))
+        return np.column_stack(_ordered_map(predict_column, range(len(estimators)), self.n_jobs))
 
 
 class MultiOutputRegressor(_IndependentOutputs, _Regressor):

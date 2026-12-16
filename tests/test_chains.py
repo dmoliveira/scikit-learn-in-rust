@@ -105,6 +105,28 @@ def test_sparse_multioutput_keeps_features_sparse_through_each_fit_and_query(mon
             np.testing.assert_array_equal(model.predict(rows), expected)
 
 
+@pytest.mark.parametrize("chain", [False, True])
+def test_sparse_output_jobs_and_held_out_feedback_keep_exact_label_columns(chain):
+    # The second target cannot be appended as a float; the two IDs would coincide.
+    x = sparse.csr_array(np.tile([[-1.], [1.]], (6, 1)))
+    y = [[-3, 2**63, "a"], [7, 2**63 + 1, "b"]] * 6
+    base = rust.RidgeClassifier()
+    model = (rust.ClassifierChain(base, order=[1, 2, 0], cv=3) if chain
+             else rust.MultiOutputClassifier(base, n_jobs=2))
+    model = pickle.loads(pickle.dumps(model.fit(x, y)))
+    assert model.predict(x).tolist() == y
+    assert model.score(x, y) == 1.
+    rounded = [[a, float(b), c] for a, b, c in y]
+    assert model.score(x, rounded) == .5
+    if chain:
+        assert model.score(x, rounded, sample_weight=[3., 1.] * 6) == .75
+        # Compare the actual held-out feedback with a fit on explicit codes.
+        codes = np.tile([0, 1], 6)
+        expected = rust.ClassifierChain(base, cv=3).fit(x, np.column_stack([codes] * 3))
+        for link, control in zip(model.estimators_, expected.estimators_, strict=True):
+            np.testing.assert_array_equal(link.coef_, control.coef_)
+
+
 def test_multioutput_probabilities_on_all_zero_sparse_rows():
     # A feature matrix with no stored entries is still a valid training set.
     x = sparse.csr_array((len(LABELS), 3))
