@@ -289,15 +289,53 @@ print(resumed.transform(query).data)  # [0.5  0.25]
 Only the first maximum rises. You can mix dense and sparse batches.
 Python combines repeated coordinates before taking absolute values, so
 `5` and `-7` at the same position contribute `2`, not `7`. Sparse
-transforms return CSR, retaining stored zeros and empty rows. A stored
-NaN is **missing**, not zero: this scaler requires finite inputs, unlike
-scikit-learn 1.10.0. [Try the comparison](../tests/test_sparse_scaling.py)
-with `python -m pytest -q tests/test_sparse_scaling.py`.
+transforms return CSR, retaining stored zeros and empty rows.
 
 In Rust, pass `&CsrMatrix` to `fit` or `partial_fit`, then call
-`transform_sparse` or `inverse_transform_sparse`. The fitted state needs
-one maximum per column. Neither operation builds a dense rows-by-columns
-matrix.
+`transform_sparse` or `inverse_transform_sparse`. For stored NaNs use
+`CsrMatrix::with_missing` with `fit_sparse` or `partial_fit_sparse`.
+The fitted state needs one maximum per column. Neither operation builds
+a dense rows-by-columns matrix.
+
+### Can one missing batch change the next answer?
+
+Compare columns `[NaN, NaN]` and `[0, NaN]`. A stored NaN means
+**missing**. In the second column, zero is an observation even when
+its CSR entry is absent. What scales will you get after seeing `[4, 4]`?
+
+```python
+import pickle
+import numpy as np
+from scipy.sparse import csr_matrix
+from sklearn_rust import MaxAbsScaler
+
+first = csr_matrix([[np.nan, 0.], [np.nan, np.nan]])
+fit = MaxAbsScaler().fit(first)
+print(fit.scale_)                            # [nan  1.]
+resumed = pickle.loads(pickle.dumps(fit))
+print(resumed.partial_fit([[4., 4.]]).scale_)  # [nan  4.]
+all_rows = np.vstack([first.toarray(), [4., 4.]])
+print(MaxAbsScaler().fit(all_rows).scale_)   # [4. 4.]
+```
+
+`MaxAbsScaler` and `MinMaxScaler` skip missing readings **within** each
+batch. When an entire column is missing, the batch statistic is undefined.
+Combining extrema **between** batches propagates that NaN, in either order,
+as in scikit-learn 1.10.0. A fresh fit on the combined rows can therefore
+give a different answer. `RobustScaler` takes the median and quartiles of
+observed readings in a single fit. All three reject infinities, leave
+missing inputs missing and preserve undefined statistics across reload.
+JSON represents them as `null`. A one-sided missing min/max or center/scale
+pair is invalid. Rust returns undefined statistics without NumPy's
+all-missing-slice warnings.
+
+An undefined divisor also exposes a difference **at transform time**.
+Dense zero divided by NaN is NaN. Sparse scaling touches only stored
+values: an explicit zero becomes NaN, but an absent entry stays zero.
+Use missing-aware CSR in Rust for a transform that might produce NaNs;
+the finite-only type returns an error in that case. [Run the pinned
+comparison](../tests/test_sparse_scaling.py) with
+`python -m pytest -q tests/test_sparse_scaling.py`.
 
 ### Which columns survive a restart?
 

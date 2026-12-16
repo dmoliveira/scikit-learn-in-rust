@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
+from sklearn import preprocessing
 from sklearn.preprocessing import MaxAbsScaler
 
 import sklearn_rust as rust
@@ -50,9 +51,9 @@ def test_mixed_batches_resume_from_raw_maxima(restore, sparse_first):
     assert_array_equal(model.transform(query).toarray(), [[.25, .25, 3.]])
 
 
-def test_max_abs_rejects_missing_values_and_wrong_width_before_updating():
+def test_max_abs_rejects_infinite_values_and_wrong_width_before_updating():
     model = rust.MaxAbsScaler().fit([[1., 2.]])
-    for bad in ([[8., np.nan]], [[8., np.inf]], [[8.]]):
+    for bad in ([[8., -np.inf]], [[8., np.inf]], [[8.]]):
         for x in (bad, sparse.csr_matrix(bad)):
             for operation in (model.partial_fit, model.transform, model.inverse_transform):
                 with pytest.raises(ValueError):
@@ -61,6 +62,72 @@ def test_max_abs_rejects_missing_values_and_wrong_width_before_updating():
                 with pytest.raises(ValueError):
                     model.fit(x)
             assert_array_equal(model.transform([[1., 2.]]), [[1., 1.]])
+
+
+@pytest.mark.parametrize("name", ["MaxAbsScaler", "MinMaxScaler", "RobustScaler"])
+@pytest.mark.filterwarnings("ignore:All-NaN slice encountered:RuntimeWarning")
+def test_missing_readings_survive_scaling_and_reload(name, restore):
+    # All missing, constant, some missing, no missing. Reverse the view to
+    # exercise a non-contiguous input without changing row order.
+    x = np.array([[np.nan, 0., 1., 1.], [np.nan, np.nan, -2., 0.],
+                  [np.nan, 0., np.nan, 6.]])[:, ::-1]
+    q = np.array([[4., np.nan, -2., 9.], [np.nan, 3., np.nan, np.nan]])
+    ref = getattr(preprocessing, name)().fit(x)
+    model = restore(getattr(rust, name)().fit(x))
+    for attr in ("scale_", "center_", "max_abs_", "min_", "data_min_", "data_max_"):
+        if hasattr(ref, attr):
+            assert_allclose(getattr(model, attr), getattr(ref, attr), rtol=1e-14)
+    z = model.transform(q)
+    assert_allclose(z, ref.transform(q), atol=1e-14)
+    assert_allclose(model.inverse_transform(z), ref.inverse_transform(z), atol=1e-14)
+    if name != "RobustScaler":
+        # This batch is missing a different column. A single fit over all
+        # rows would be finite, but two incremental extrema remain undefined.
+        next_rows = np.array([[7., np.nan, 1., 8.]])
+        model.partial_fit(next_rows)
+        ref.partial_fit(next_rows)
+        assert_allclose(model.scale_, ref.scale_)
+        assert_array_equal(np.isnan(model.scale_), [False, True, False, True])
+        assert_allclose(model.transform(q), ref.transform(q), atol=1e-14)
+        assert np.isfinite(getattr(rust, name)().fit(np.vstack([x, next_rows])).scale_).all()
+    with pytest.raises(ValueError):
+        model.fit([[np.inf]])
+
+
+@pytest.mark.parametrize("sparse_first", [False, True])
+@pytest.mark.filterwarnings("ignore:All-NaN slice encountered:RuntimeWarning")
+def test_missing_batch_and_undefined_divisor_distinguish_absent_from_stored(sparse_first, restore):
+    x = np.array([[np.nan, 0., 1.], [np.nan, np.nan, -2.]])
+    y = np.array([[4., np.nan, 3.]])
+    a, b = (sparse.csc_array(x), y) if sparse_first else (x, sparse.csr_matrix(y))
+    original = rust.MaxAbsScaler().fit(a)
+    model = restore(original).partial_fit(b)
+    ref = MaxAbsScaler().fit(a).partial_fit(b)
+    assert_array_equal(original.max_abs_, [np.nan, 0., 2.])
+    assert_array_equal(model.max_abs_, ref.max_abs_)
+    assert_array_equal(model.scale_, [np.nan, np.nan, 3.])
+    # The first row explicitly stores a zero in column 0; the second
+    # leaves it absent. Only stored entries see the undefined divisor.
+    q = sparse.csr_array(([0., -1., np.nan], [0, 1, 2], [0, 3, 3]), shape=(2, 3))
+    for method in ("transform", "inverse_transform"):
+        out = getattr(model, method)(q)
+        expected = getattr(ref, method)(q)
+        assert out.format == "csr" and out.nnz == 3
+        assert_array_equal(out.toarray(), expected.toarray())
+        assert_array_equal(out.toarray(), [[np.nan] * 3, [0.] * 3])
+    assert_array_equal(q.data, [0., -1., np.nan])
+
+
+def test_finite_v1_scaler_can_resume_with_missing_rows():
+    # Saved by the wheel before NaN support, fitted on [[0,-1],[0,3]].
+    from sklearn_rust import _native
+    saved = bytes.fromhex("a1664d6178416273a1676d61785f616273a36176016364696d8102646461746182f90000f94200")
+    model = _native._restore_fitted(1, _native.Scaler, saved)
+    assert model.__reduce__()[1][2] == saved
+    model.update(_native.MissingInput(np.array([[.5, np.nan]])))
+    assert_array_equal(model.stats()[0], [.5, np.nan])
+    with pytest.raises(ValueError):
+        _native._restore_fitted(1, _native.Scaler, saved[:-2] + b"\x7c\x00")  # infinity
 
 
 def test_sparse_capabilities_match_the_scaler():
@@ -74,8 +141,10 @@ if __name__ == "__main__":
         check_estimator_sparse_array,
         check_estimator_sparse_matrix,
         check_estimator_sparse_tag,
+        check_estimators_pickle,
     )
 
     for scaler in (rust.MaxAbsScaler, rust.MinMaxScaler, rust.RobustScaler):
-        for check in (check_estimator_sparse_tag, check_estimator_sparse_array, check_estimator_sparse_matrix):
+        for check in (check_estimator_sparse_tag, check_estimator_sparse_array,
+                      check_estimator_sparse_matrix, check_estimators_pickle):
             check(scaler.__name__, scaler())

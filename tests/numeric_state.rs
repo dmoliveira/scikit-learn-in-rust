@@ -54,6 +54,32 @@ fn reject_contradictory_extrema_and_divisors() -> Result {
 }
 
 #[test]
+fn undefined_scaler_statistics_round_trip_only_as_consistent_pairs() -> Result {
+    let x = array![[NA, -3.], [NA, 1.]];
+    let next = array![[4., -5.]];
+    let mut state = to_value(MinMaxScaler::fit(&x)?)?;
+    assert_eq!(state["min"]["data"], json!([null, -3.]));
+    let mut range: MinMaxScaler = from_value(state.clone())?;
+    range.partial_fit(&next)?;
+    assert!(range.scale()[0].is_nan());
+    assert_eq!(range.scale()[1], 1. / 6.);
+    state["min"]["data"][0] = json!(0.);
+    assert!(from_value::<MinMaxScaler>(state).is_err());
+
+    let mut abs: MaxAbsScaler = from_value(to_value(MaxAbsScaler::fit(&x)?)?)?;
+    abs.partial_fit(&next)?;
+    assert!(abs.scale()[0].is_nan());
+    assert_eq!(abs.scale()[1], 5.);
+    let mut state = to_value(RobustScaler::fit(&x)?)?;
+    let robust: RobustScaler = from_value(state.clone())?;
+    assert!(robust.transform(&next)?[[0, 0]].is_nan());
+    assert_eq!(robust.center()[1], -1.);
+    state["scale"]["data"][0] = json!(1.);
+    assert!(from_value::<RobustScaler>(state).is_err());
+    Ok(())
+}
+
+#[test]
 fn a_dropped_column_differs_from_a_zero_fill() -> Result {
     let x = array![[NA, 0., 2.], [NA, 0., 6.]];
     let q = array![[7., NA, NA]];

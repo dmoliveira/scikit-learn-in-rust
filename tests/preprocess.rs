@@ -48,7 +48,7 @@ fn extrema_merge_and_round_trip_outside_training_range() -> Result<()> {
     assert_eq!(abs.transform(&q)?, array![[5. / 3., 2.]]);
     assert_eq!(range.inverse_transform(&range.transform(&q)?)?, q);
     assert_eq!(abs.inverse_transform(&abs.transform(&q)?)?, q);
-    assert!(range.partial_fit(&array![[f64::NAN, 4.]]).is_err());
+    assert!(range.partial_fit(&array![[f64::INFINITY, 4.]]).is_err());
     assert_eq!(range.data_max(), &array![3., 0.]);
     Ok(())
 }
@@ -98,6 +98,68 @@ fn max_abs_rejects_unrepresentable_sparse_results_and_widths() -> Result<()> {
             .inverse_transform_sparse(&max)
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn an_absent_row_prevents_an_all_missing_sparse_column() -> Result<()> {
+    // Column 0: entirely missing. Column 1: one implicit zero. Column 2:
+    // one explicit zero. Only the last column has a nonzero observation.
+    let na = f64::NAN;
+    let x = CsrMatrix::with_missing(
+        (2, 4),
+        vec![0, 4, 7],
+        vec![0, 1, 2, 3, 0, 2, 3],
+        vec![na, na, na, na, na, 0., -4.],
+    )?;
+    let mut model = MaxAbsScaler::fit_sparse(&x)?;
+    assert!(model.scale()[0].is_nan());
+    assert_eq!(&model.max_abs().as_slice().unwrap()[1..], &[0., 0., 4.]);
+    let y = model.transform_sparse(&x)?;
+    assert!(y.row(0).all(|(_, v)| v.is_nan()));
+    assert_eq!(y.row(1).skip(1).collect::<Vec<_>>(), [(2, 0.), (3, -1.)]);
+    model.partial_fit(&array![[7., 2., 3., 1.]])?;
+    assert!(model.scale()[0].is_nan());
+    assert_eq!(&model.scale().as_slice().unwrap()[1..], &[2., 3., 4.]);
+
+    // A computed NaN may not escape in the finite-only CSR type.
+    let observed = CsrMatrix::new((1, 4), vec![0, 1], vec![0], vec![0.])?;
+    assert!(model.transform_sparse(&observed).is_err());
+    let probe = CsrMatrix::with_missing((2, 4), vec![0, 1, 1], vec![0], vec![0.])?;
+    let z = model.transform_sparse(&probe)?;
+    assert!(z.row(0).next().unwrap().1.is_nan());
+    assert_eq!(z.row(1).count(), 0);
+    Ok(())
+}
+
+#[test]
+fn scalers_skip_missing_rows_but_keep_an_undefined_batch_statistic() -> Result<()> {
+    let na = f64::NAN;
+    let x = array![[na, 0., na], [-3., na, na], [1., 0., na]];
+    let mut range = MinMaxScaler::fit(&x)?;
+    let mut abs = MaxAbsScaler::fit(&x)?;
+    let robust = RobustScaler::fit(&x)?;
+    assert_eq!(range.scale()[0], 0.25);
+    assert_eq!(abs.scale()[0], 3.);
+    assert_eq!(robust.center()[0], -1.);
+    assert_eq!(robust.scale()[0], 2.);
+    for z in [
+        range.transform(&x)?,
+        abs.transform(&x)?,
+        robust.transform(&x)?,
+    ] {
+        assert!(z[[0, 0]].is_nan() && z[[1, 1]].is_nan());
+        assert!(z.column(2).iter().all(|v| v.is_nan()));
+    }
+    let next = array![[5., na, 3.]];
+    range.partial_fit(&next)?;
+    abs.partial_fit(&next)?;
+    assert_eq!(range.scale()[0], 0.125);
+    assert_eq!(abs.scale()[0], 5.);
+    for j in [1, 2] {
+        assert!(range.data_min()[j].is_nan() && range.data_max()[j].is_nan());
+        assert!(abs.max_abs()[j].is_nan());
+    }
     Ok(())
 }
 

@@ -1,12 +1,11 @@
 use super::{
     X,
-    features::{Input, MissingInput, Storage, output},
+    features::{MissingInput, Storage, output},
     invalid, state,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::{
-    csr::Features,
     feature_selection::{VarianceMask, VarianceThreshold},
     impute::{
         ChainedImputation, Imputation, ImputationOrder, IterativeImputer, KNNImputer,
@@ -327,23 +326,25 @@ impl Scaler {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: &Input, kind: &str) -> PyResult<Self> {
-        py.detach(|| match (kind, x.view()) {
-            ("max_abs", x) => MaxAbsScaler::fit(x).map(Kind::MaxAbs),
-            ("range", Features::Dense(x)) => MinMaxScaler::fit(x).map(Kind::Range),
-            ("robust", Features::Dense(x)) => RobustScaler::fit(x).map(Kind::Robust),
-            ("range" | "robust", Features::Sparse(_)) => Err(DENSE_ONLY),
+    fn new(py: Python<'_>, x: &MissingInput, kind: &str) -> PyResult<Self> {
+        py.detach(|| match (kind, &x.0) {
+            ("max_abs", Storage::Dense(x)) => MaxAbsScaler::fit(x).map(Kind::MaxAbs),
+            ("max_abs", Storage::Sparse(x)) => MaxAbsScaler::fit_sparse(x).map(Kind::MaxAbs),
+            ("range", Storage::Dense(x)) => MinMaxScaler::fit(x).map(Kind::Range),
+            ("robust", Storage::Dense(x)) => RobustScaler::fit(x).map(Kind::Robust),
+            ("range" | "robust", Storage::Sparse(_)) => Err(DENSE_ONLY),
             _ => Err("unknown scaler"),
         })
         .map(Self)
         .map_err(invalid)
     }
 
-    fn update(&mut self, py: Python<'_>, x: &Input) -> PyResult<()> {
-        py.detach(|| match (&mut self.0, x.view()) {
-            (Kind::MaxAbs(m), x) => m.partial_fit(x),
-            (Kind::Range(m), Features::Dense(x)) => m.partial_fit(x),
-            (Kind::Range(_), Features::Sparse(_)) => Err(DENSE_ONLY),
+    fn update(&mut self, py: Python<'_>, x: &MissingInput) -> PyResult<()> {
+        py.detach(|| match (&mut self.0, &x.0) {
+            (Kind::MaxAbs(m), Storage::Dense(x)) => m.partial_fit(x),
+            (Kind::MaxAbs(m), Storage::Sparse(x)) => m.partial_fit_sparse(x),
+            (Kind::Range(m), Storage::Dense(x)) => m.partial_fit(x),
+            (Kind::Range(_), Storage::Sparse(_)) => Err(DENSE_ONLY),
             (Kind::Robust(_), _) => Err("robust scaling requires a complete training set"),
         })
         .map_err(invalid)
@@ -364,11 +365,11 @@ impl Scaler {
     fn transform<'py>(
         &self,
         py: Python<'py>,
-        x: &Input,
+        x: &MissingInput,
         inverse: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        match x.view() {
-            Features::Dense(x) => {
+        match &x.0 {
+            Storage::Dense(x) => {
                 let z = py
                     .detach(|| match (&self.0, inverse) {
                         (Kind::Range(m), false) => m.transform(x),
@@ -381,7 +382,7 @@ impl Scaler {
                     .map_err(invalid)?;
                 Ok(z.into_pyarray(py).into_any())
             }
-            Features::Sparse(x) => {
+            Storage::Sparse(x) => {
                 let Kind::MaxAbs(m) = &self.0 else {
                     return Err(invalid(DENSE_ONLY));
                 };

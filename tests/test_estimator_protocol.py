@@ -144,8 +144,7 @@ PORT_GAPS = {
         RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel
         SequentialFeatureSelector SimpleImputer SVC SVR
     """.split()),
-    "allow_nan": frozenset(
-        "IsolationForest MaxAbsScaler MinMaxScaler RobustScaler StandardScaler".split()),
+    "allow_nan": frozenset({"IsolationForest", "StandardScaler"}),
 }
 
 

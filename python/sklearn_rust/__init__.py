@@ -207,30 +207,31 @@ class StandardScaler(_Transformer):
 
 class _ScaleFeatures(_Transformer):
     def fit(self, X, y=None):
-        x = _features(X)
+        x = _features(X, allow_nan=self._allow_nan)
         self._store(_native.Scaler(x, self._kind), x)
         self._stats()
         return self
 
     def transform(self, X):
-        return _unpack(self._fitted().transform(_features(X), False))
+        return _unpack(self._fitted().transform(_features(X, allow_nan=self._allow_nan), False))
 
     def inverse_transform(self, X):
-        return _unpack(self._fitted().transform(_features(X), True))
+        return _unpack(self._fitted().transform(_features(X, allow_nan=self._allow_nan), True))
 
 
 class _Extrema(_ScaleFeatures):
     def partial_fit(self, X, y=None):
         if not hasattr(self, "_model"):
             return self.fit(X)
-        self._model.update(_features(X))
+        self._model.update(_features(X, allow_nan=self._allow_nan))
         self._stats()
         return self
 
 
 class MinMaxScaler(_Extrema):
-    """Scale to [0, 1] without clipping held-out rows."""
+    """Scale observed values to [0, 1] without clipping held-out rows."""
     _kind = "range"
+    _allow_nan = True
 
     def _stats(self):
         self.data_min_, self.data_max_, self.scale_ = map(np.asarray, self._model.stats())
@@ -239,8 +240,9 @@ class MinMaxScaler(_Extrema):
 
 
 class MaxAbsScaler(_Extrema):
-    """Scale finite columns without shifting zero. Sparse input returns CSR."""
+    """Scale observed values without shifting zero. Sparse input returns CSR."""
     _kind = "max_abs"
+    _allow_nan = True
     _sparse_input = True
 
     def _stats(self):
@@ -248,8 +250,9 @@ class MaxAbsScaler(_Extrema):
 
 
 class RobustScaler(_ScaleFeatures):
-    """Center by the median and scale by the interquartile range."""
+    """Center and scale by the median and interquartile range of observed values."""
     _kind = "robust"
+    _allow_nan = True
 
     def _stats(self):
         self.center_, self.scale_ = map(np.asarray, self._model.stats())
