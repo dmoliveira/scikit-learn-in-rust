@@ -4,9 +4,62 @@ use anyhow::{Result, ensure};
 use numpy::IntoPyArray;
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::{
-    Axis, Matrix,
+    Axis, Matrix, array,
     ensemble::{IsolationForest, RandomTreesEmbedding},
 };
+
+#[test]
+#[ignore = "requires the local scikit-learn reference environment"]
+fn isolation_missing_direction_changes_the_length_not_the_score_formula() -> Result<()> {
+    Python::initialize();
+    Python::attach(|py| -> Result<()> {
+        let class = py.import("sklearn.ensemble")?.getattr("IsolationForest")?;
+        let opts = PyDict::new(py);
+        opts.set_item("n_estimators", 1)?;
+        opts.set_item("n_jobs", 1)?;
+        let na = f64::NAN;
+        let q = array![[na], [0.], [1.]];
+        let probe = q.clone().into_pyarray(py);
+        // Training values and expected outcomes [single leaf, split].
+        for (x, outcomes) in [
+            (array![[0.], [1.], [1.], [1.]], [false, true]),
+            (array![[1.], [0.], [0.], [0.]], [false, true]),
+            (array![[na], [na], [na], [na]], [true, false]),
+            (array![[na], [0.], [0.], [0.]], [true, true]),
+        ] {
+            let train = x.clone().into_pyarray(py);
+            // The random streams differ. Compare the set of possible path
+            // scores, never require two equal seeds to draw the same side.
+            let mut seen = [[false; 2]; 2];
+            let mut scores: [Option<Vec<f64>>; 2] = [None, None];
+            for seed in 0..32 {
+                opts.set_item("random_state", seed)?;
+                let model = class
+                    .call((), Some(&opts))?
+                    .call_method1("fit", (&train,))?;
+                let reference: Vec<f64> =
+                    model.call_method1("score_samples", (&probe,))?.extract()?;
+                let rust = IsolationForest::new()
+                    .with_n_estimators(1)
+                    .with_random_state(seed)
+                    .fit(&x)
+                    .and_then(|m| m.score_samples(&q))
+                    .map_err(anyhow::Error::msg)?;
+                for (engine, values) in [reference, rust.to_vec()].into_iter().enumerate() {
+                    assert_eq!(values.len(), 3);
+                    let split = usize::from(values[0] != values[1] || values[1] != values[2]);
+                    seen[engine][split] = true;
+                    let expected = scores[split].get_or_insert_with(|| values.clone());
+                    for (&s, t) in expected.iter().zip(values) {
+                        assert!((s - t).abs() < 1e-14);
+                    }
+                }
+            }
+            assert_eq!(seen, [outcomes; 2]);
+        }
+        Ok(())
+    })
+}
 
 // Pairwise definition, including half credit for tied scores.
 fn auc(scores: &[f64], anomalous: &[bool]) -> f64 {

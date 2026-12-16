@@ -71,6 +71,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   and graph transformers keep [training row identities](#which-neighbor-is-me).
   `LocalOutlierFactor`, `KernelDensity`, `NearestCentroid` and
   `NeighborhoodComponentsAnalysis` retain scores, centers or coordinates.
+- `IsolationForest` retains the [missing route at every split](../examples/anomaly_forest.md#can-a-missing-reading-be-an-outlier),
+  leaf counts, effective sample size and contamination offset. The v1
+  reader checks [subtree bounds and total leaf counts](../tests/isolation_state.rs)
+  before scoring. A sparse fit can score dense queries after reload.
 - `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and `FactorAnalysis` keep their
   transforms and inverses. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).

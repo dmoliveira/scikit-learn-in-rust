@@ -1,14 +1,15 @@
 # Isolation forest on a local dataset
 
 Run `cargo run --locked --example anomaly_forest -- /path/to/numeric.csv` on
-an existing local dataset. The CSV must have a header and only finite numeric
-feature columns, with no labels, quoted fields, or missing values. Remove
+an existing local dataset. The CSV must have a header and only numeric
+features. Write `NaN` for missing readings. Blank fields, infinities,
+labels and quoted fields are not supported. Remove
 identifiers and label columns beforehand. The example prints up to ten rows
 with the lowest scores and uses the whole file in memory; use a small file.
 It requires no network. Results are exploratory rankings, not verified anomaly
 labels, and depend on the choice and representation of features.
 
-Each isolation tree samples without replacement (default min(256, n)), chooses
+Here each isolation tree samples without replacement (default min(256, n)), chooses
 a random nonconstant feature and a uniform split between its observed extremes,
 and stops at ceil(log2(sample size)). The score is
 `-2^(-mean(depth + c(leaf size))/c(sample size))`; for n > 2,
@@ -28,6 +29,75 @@ otherwise. [`shared_leaf_count`](../proofs/Baselines.lean) checks that
 count given the two leaf IDs per tree. [Rust tests](../tests/anomaly_forest.rs)
 check the actual CSR offsets, paths and contamination ties. The proof does
 not cover sampling, the path-length approximation or anomaly quality.
+
+## Can a missing reading be an outlier?
+
+Train one tree on `1, 0, 0, 0`. Ask about an unknown reading. Now replace
+the **training** 1 with a missing value and repeat. What changes?
+
+```python
+from pickle import dumps, loads
+import numpy as np
+from scipy.sparse import csr_array
+from sklearn_rust import IsolationForest
+
+query = [[0.], [1.], [np.nan]]
+for first in [1., np.nan]:
+    x = csr_array([[first], [0.], [0.], [0.]])
+    tree = IsolationForest(n_estimators=1, random_state=0).fit(x)
+    saved = loads(dumps(tree))
+    print(saved.predict(query).tolist(), saved.score_samples(query).round(6).tolist())
+# [1, -1, 1]  [-0.43766, -0.687744, -0.43766]
+# [1, -1, -1] [-0.43766, -0.687744, -0.687744]
+```
+
+For this seed the sample has three zeros and one exceptional reading.
+In the first fit no missing value was observed. A new NaN joins the
+larger child, the three zeros (right on a size tie). Its path length
+is `1 + c(3)`. In the second fit a split at 0 sends all missing values
+right. The NaN reaches a singleton at depth **1**, just like a new 1.
+The shorter path puts its score below the −0.5 offset.
+
+When a candidate feature contains NaNs, the tree draws a side for them
+together. Sending the missing row left in the second example would leave
+no right child, so that candidate fails. An all-missing column cannot
+split. An unstored CSR entry always means **observed zero**.
+
+### Does the storage format matter?
+
+Hold the four readings fixed and vary only how they are stored. Here
+is the number of one-tree **scikit-learn 1.10.0** fits that split the
+root across seeds 0–31:
+
+| Training column | Dense | CSR | CSC |
+|---|---:|---:|---:|
+| 1, 0, 0, 0 | 32 | 32 | 32 |
+| NaN, 0, 0, 0 | 12 | 0 | 0 |
+
+The reference accepts both formats, but its [sparse partitioner](https://github.com/scikit-learn/scikit-learn/blob/1.10.0/sklearn/tree/_partitioner.pyx#L549-L557)
+does not count missing values. Switching **query** format left all scores
+unchanged. The Rust implementation keeps the same fitted partitions
+for equivalent dense and CSR training data, including stored NaNs. Keep
+this difference in mind when comparing scores across implementations.
+Run `python -m pytest -q tests/test_isolation_forest.py` to reproduce
+the [storage comparison](../tests/test_isolation_forest.py).
+
+Rust's `fit` and `fit_sparse` shuffle rows and features without replacement.
+Python uses `fit_with_replacement` or `fit_sparse_with_replacement`:
+draw exactly `max_samples_` rows with replacement and try up to twice
+the width in feature draws at each split. Both use Rust's `StdRng`.
+Python keeps the original `ferrolearn-tree` 0.5.0 sampling and score
+rounding on finite inputs. Its `max_samples` takes `"auto"` or a positive
+integer, capped at the training size. Unlike Python here, scikit-learn
+defaults to sampling **without** replacement. Equal seeds need not select
+the same rows or splits.
+
+CSR lookup uses sorted row indices. The feature draws still include
+columns with no stored values, so very wide sparse tables may take many
+tries. The [restart test](../tests/isolation_state.rs) checks identical
+serialized trees across formats. The [reference test](../benchmarks/tests/anomaly_reference.rs)
+compares the possible scores of Rust and scikit-learn without replacement,
+allowing their choices of missing direction to differ at a given seed.
 
 ## Which tree owns column three?
 

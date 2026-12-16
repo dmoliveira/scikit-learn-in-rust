@@ -1,6 +1,131 @@
-use crate::Matrix;
+use crate::{Matrix, Result, array_all, check_shape, csr::CsrMatrix};
 use rand::{Rng, RngCore, rngs::StdRng, seq::SliceRandom};
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
+pub(super) fn check_missing(x: &Matrix, width: usize) -> Result<()> {
+    check_shape(x, width)?;
+    if !array_all(x.view(), |v| !v.is_infinite()) {
+        return Err("X must not contain infinity");
+    }
+    Ok(())
+}
+
+// A split needs a single coordinate, including implicit zeros. In particular
+// do not filter the feature draws down to stored columns: doing so changes
+// the random stream, even when the dropped columns never produce a split.
+pub(super) trait Table {
+    fn dimensions(&self) -> (usize, usize);
+    fn at(&self, i: usize, j: usize) -> f64;
+    fn validate(&self, width: usize) -> Result<()>;
+}
+
+impl Table for Matrix {
+    fn dimensions(&self) -> (usize, usize) {
+        self.dim()
+    }
+    fn at(&self, i: usize, j: usize) -> f64 {
+        self[[i, j]]
+    }
+    fn validate(&self, width: usize) -> Result<()> {
+        check_missing(self, width)
+    }
+}
+
+impl<const ALLOW_NAN: bool> Table for CsrMatrix<ALLOW_NAN> {
+    fn dimensions(&self) -> (usize, usize) {
+        self.shape()
+    }
+    fn at(&self, i: usize, j: usize) -> f64 {
+        self.value(i, j)
+    }
+    fn validate(&self, width: usize) -> Result<()> {
+        // Construction checked nonempty shape, row indices and infinities.
+        if self.shape().1 != width {
+            return Err("expected matching feature count");
+        }
+        Ok(())
+    }
+}
+
+// None means there was no missing reading at this node. In that case
+// only the completed partition tells us which child has more rows.
+struct Cut {
+    feature: usize,
+    threshold: f64,
+    missing_left: Option<bool>,
+}
+
+// In the shuffled search, retry a rounded upper endpoint at the minimum.
+// The historical Python sampler instead rejects the cut and draws again.
+#[derive(Clone, Copy)]
+enum Draw {
+    Shuffled,
+    WithReplacement,
+}
+
+fn isolation_cut(
+    x: &impl Table,
+    rows: &[usize],
+    feature: usize,
+    rng: &mut StdRng,
+    draw: Draw,
+) -> Option<Cut> {
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    let mut missing = false;
+    for &i in rows {
+        let value = x.at(i, feature);
+        min = min.min(value);
+        max = max.max(value);
+        missing |= value.is_nan();
+    }
+    if min > max || (min == max && !missing) {
+        return None;
+    }
+    let missing_left = missing.then(|| rng.random());
+    // With one observed value, only a right-going NaN can create two
+    // nonempty children at this threshold.
+    if min == max && missing_left == Some(true) {
+        return None;
+    }
+    let threshold = match draw {
+        Draw::Shuffled => {
+            let u: f64 = rng.random();
+            let t = min * (1. - u) + max * u;
+            if t >= min && t < max { t } else { min }
+        }
+        Draw::WithReplacement => {
+            let u = rng.next_u64() as f64 / u64::MAX as f64;
+            let t = min + u * (max - min);
+            if !t.is_finite() || t < min || (t >= max && missing_left != Some(false)) {
+                return None;
+            }
+            t
+        }
+    };
+    Some(Cut {
+        feature,
+        threshold,
+        missing_left,
+    })
+}
+
+fn goes_left(v: f64, threshold: f64, missing_left: bool) -> bool {
+    if v.is_nan() {
+        missing_left
+    } else {
+        v <= threshold
+    }
+}
+
+#[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub(super) enum Node {
     Leaf {
         count: usize,
@@ -9,10 +134,17 @@ pub(super) enum Node {
     Split {
         feature: usize,
         threshold: f64,
+        missing_left: bool,
         right: usize,
     },
 }
 
+#[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub(super) struct Tree {
     nodes: Vec<Node>,
     pub leaves: usize,
@@ -26,34 +158,39 @@ pub(super) struct Hit {
 }
 
 impl Tree {
-    pub fn fit(x: &Matrix, rows: Vec<usize>, max_depth: usize, rng: &mut StdRng) -> Self {
-        let mut features = Vec::with_capacity(x.ncols());
+    pub fn fit(
+        x: &impl Table,
+        rows: Vec<usize>,
+        max_depth: usize,
+        rng: &mut StdRng,
+        features: &mut Vec<usize>,
+    ) -> Self {
+        let width = x.dimensions().1;
         Self::build(x, rows, |rows, depth| {
             // The original seeded stream includes a shuffle even at a leaf.
             features.clear();
-            features.extend(0..x.ncols());
+            features.extend(0..width);
             features.shuffle(rng);
             if depth >= max_depth || rows.len() < 2 {
                 return None;
             }
-            for &feature in &features {
-                let (min, max) = rows
-                    .iter()
-                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &i| {
-                        (a.min(x[[i, feature]]), b.max(x[[i, feature]]))
-                    });
-                if min >= max {
-                    continue;
-                }
-                let u: f64 = rng.random();
-                let mut threshold = min * (1. - u) + max * u;
-                // Rounding can put a threshold at the upper endpoint.
-                if threshold >= max || threshold < min || !threshold.is_finite() {
-                    threshold = min;
-                }
-                return Some((feature, threshold));
+            features
+                .iter()
+                .find_map(|&j| isolation_cut(x, rows, j, rng, Draw::Shuffled))
+        })
+    }
+
+    pub fn bootstrap(x: &impl Table, size: usize, max_depth: usize, rng: &mut StdRng) -> Self {
+        let (n, width) = x.dimensions();
+        let rows = (0..size).map(|_| rng.next_u64() as usize % n).collect();
+        Self::build(x, rows, |rows, depth| {
+            if depth >= max_depth || rows.len() < 2 {
+                return None;
             }
-            None
+            (0..2 * width).find_map(|_| {
+                let j = rng.next_u64() as usize % width;
+                isolation_cut(x, rows, j, rng, Draw::WithReplacement)
+            })
         })
     }
 
@@ -93,7 +230,11 @@ impl Tree {
                 // NaNs always route right. Without one we need a value
                 // strictly above the cut, even after rounding.
                 if min <= threshold && (threshold < max || missing) {
-                    return Some((feature, threshold.min(f64::MAX)));
+                    return Some(Cut {
+                        feature,
+                        threshold: threshold.min(f64::MAX),
+                        missing_left: Some(false),
+                    });
                 }
             }
             None
@@ -104,9 +245,9 @@ impl Tree {
     // unbounded depth. A split's left child is next in preorder; fill its
     // right index when the entire left subtree has been emitted.
     fn build(
-        x: &Matrix,
+        x: &impl Table,
         mut rows: Vec<usize>,
-        mut choose: impl FnMut(&[usize], usize) -> Option<(usize, f64)>,
+        mut choose: impl FnMut(&[usize], usize) -> Option<Cut>,
     ) -> Self {
         let mut nodes = Vec::new();
         let mut leaves = 0;
@@ -120,12 +261,17 @@ impl Tree {
                 };
                 *right = index;
             }
-            if let Some((feature, threshold)) = choose(rows, depth) {
+            if let Some(Cut {
+                feature,
+                threshold,
+                missing_left,
+            }) = choose(rows, depth)
+            {
                 scratch.clear();
                 let mut mid = 0;
                 for i in 0..rows.len() {
                     let row = rows[i];
-                    if x[[row, feature]] <= threshold {
+                    if goes_left(x.at(row, feature), threshold, missing_left.unwrap_or(false)) {
                         rows[mid] = row;
                         mid += 1;
                     } else {
@@ -138,6 +284,7 @@ impl Tree {
                 nodes.push(Node::Split {
                     feature,
                     threshold,
+                    missing_left: missing_left.unwrap_or(left.len() > right.len()),
                     right: 0,
                 });
                 pending.push((right, depth + 1, Some(index)));
@@ -160,7 +307,7 @@ impl Tree {
             .filter_map(|(i, node)| matches!(node, Node::Leaf { .. }).then_some(i))
     }
 
-    pub fn apply(&self, x: &Matrix, row: usize) -> Hit {
+    pub fn apply(&self, x: &impl Table, row: usize) -> Hit {
         let (mut index, mut depth) = (0, 0);
         loop {
             match self.nodes[index] {
@@ -175,9 +322,10 @@ impl Tree {
                 Node::Split {
                     feature,
                     threshold,
+                    missing_left,
                     right,
                 } => {
-                    index = if x[[row, feature]] <= threshold {
+                    index = if goes_left(x.at(row, feature), threshold, missing_left) {
                         index + 1
                     } else {
                         right

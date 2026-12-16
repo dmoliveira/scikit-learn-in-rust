@@ -1,6 +1,6 @@
 //! Unsupervised sparse leaf indicators from random axis-aligned partitions.
-use super::random_partition::Tree;
-use crate::{Array2, Matrix, Result, array_all, check, check_shape, csr::CsrMatrix};
+use super::random_partition::{Tree, check_missing};
+use crate::{Array2, Matrix, Result, check, csr::CsrMatrix};
 use rand::{SeedableRng, rngs::StdRng};
 
 /// Random partitions of all training rows, stopped at `max_depth`.
@@ -29,14 +29,11 @@ pub struct FittedRandomTreesEmbedding {
 }
 
 fn check_input(x: &Matrix, width: usize, allow_nan: bool) -> Result<()> {
-    if !allow_nan {
-        return check(x, width);
+    if allow_nan {
+        check_missing(x, width)
+    } else {
+        check(x, width)
     }
-    check_shape(x, width)?;
-    if !array_all(x.view(), |v| !v.is_infinite()) {
-        return Err("X must not contain infinity");
-    }
-    Ok(())
 }
 
 impl RandomTreesEmbedding {
@@ -56,8 +53,15 @@ impl RandomTreesEmbedding {
         self
     }
     pub fn fit(&self, x: &Matrix) -> Result<FittedRandomTreesEmbedding> {
+        let mut features = Vec::new();
         self.fit_trees(x, false, |rng| {
-            Tree::fit(x, (0..x.nrows()).collect(), self.max_depth, rng)
+            Tree::fit(
+                x,
+                (0..x.nrows()).collect(),
+                self.max_depth,
+                rng,
+                &mut features,
+            )
         })
     }
 
@@ -81,7 +85,7 @@ impl RandomTreesEmbedding {
         &self,
         x: &Matrix,
         allow_nan: bool,
-        build: impl Fn(&mut StdRng) -> Tree,
+        mut build: impl FnMut(&mut StdRng) -> Tree,
     ) -> Result<FittedRandomTreesEmbedding> {
         check_input(x, x.ncols(), allow_nan)?;
         if self.n_estimators == 0 {

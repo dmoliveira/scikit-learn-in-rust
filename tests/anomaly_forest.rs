@@ -1,5 +1,6 @@
 use sklearn_rust::{
     Matrix, Result, array,
+    csr::CsrMatrix,
     ensemble::{IsolationForest, RandomTreesEmbedding},
 };
 
@@ -17,6 +18,137 @@ fn known_paths_and_degenerate_samples() -> Result<()> {
     let one = IsolationForest::new().fit(&array![[4.]])?;
     assert_eq!(one.score_samples(&array![[4.], [9.]])?, array![-0.5, -0.5]);
     assert_eq!(one.predict(&array![[4.]])?, array![1]);
+    Ok(())
+}
+
+#[test]
+fn isolation_draws_distinguish_stored_nan_from_both_kinds_of_zero() -> Result<()> {
+    // The first observation is missing. The next one explicitly stores
+    // zero, the last two are empty. Neither sort of zero is missing.
+    let x = CsrMatrix::with_missing((4, 1), vec![0, 1, 2, 2, 2], vec![0, 0], vec![f64::NAN, 0.])?;
+    let q = CsrMatrix::new((3, 1), vec![0, 0, 1, 2], vec![0, 0], vec![0., 1.])?;
+    let config = IsolationForest::new().with_n_estimators(1);
+    let model = config.fit_sparse_with_replacement(&x)?;
+    assert_eq!(model.predict_sparse(&x)?, array![-1, 1, 1, 1]);
+    assert_eq!(model.predict_sparse(&q)?, array![1, 1, -1]);
+    assert_eq!(
+        model.score_samples_sparse(&q)?,
+        model.score_samples(&q.to_dense())?
+    );
+    let finite = config.fit_sparse(&q)?;
+    assert_eq!(finite.predict_sparse(&x)?, finite.predict(&x.to_dense())?);
+    assert!(model.score_samples_sparse(&q.transpose()).is_err());
+
+    // A CSR shape need not fit in a dense allocation. Reject overflow in
+    // the feature shuffle or the retry budget before attempting either.
+    let wide = CsrMatrix::new((2, usize::MAX), vec![0, 0, 0], vec![], vec![])?;
+    assert!(config.fit_sparse(&wide).is_err());
+    assert!(config.fit_sparse_with_replacement(&wide).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_new_missing_reading_follows_the_larger_isolation_child() -> Result<()> {
+    let config = IsolationForest::new().with_n_estimators(1);
+    let na = f64::NAN;
+    // The all-missing feature must never win a split, even if a query
+    // supplies a measurement for it.
+    let q = array![[0., na], [1., na], [na, 12.]];
+    for (minority, majority) in [(0, 1), (1, 0)] {
+        let x = array![
+            [minority as f64, na],
+            [majority as f64, na],
+            [majority as f64, na],
+            [majority as f64, na]
+        ];
+        let scores = config.fit(&x)?.score_samples(&q)?;
+        assert!(scores[minority] < scores[majority]);
+        assert_eq!(scores[2], scores[majority]);
+    }
+    let constant = config.fit(&Matrix::from_elem((4, 2), na))?;
+    assert_eq!(constant.score_samples(&q)?, array![-0.5, -0.5, -0.5]);
+    assert!(config.fit(&array![[na], [f64::INFINITY]]).is_err());
+    assert!(
+        constant
+            .score_samples(&array![[na, f64::NEG_INFINITY]])
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_missing_reading_can_be_isolated_from_identical_observations() -> Result<()> {
+    let na = f64::NAN;
+    let x = array![[na], [0.], [0.], [0.]];
+    let q = array![[na], [0.], [na]];
+    let mut split = false;
+    let mut unsplit = false;
+    for seed in 0..32 {
+        let config = IsolationForest::new()
+            .with_n_estimators(1)
+            .with_random_state(seed);
+        let scores = config.fit(&x)?.score_samples(&q)?;
+        assert_eq!(scores, config.fit(&x)?.score_samples(&q)?);
+        assert_eq!(scores[0], scores[2]);
+        if scores[0] == scores[1] {
+            assert_eq!(scores[0], -0.5);
+            unsplit = true;
+        } else {
+            assert!(scores[0] < scores[1]);
+            split = true;
+        }
+    }
+    // A right-going missing value isolates itself; the other choice
+    // would leave a child empty, so that tree keeps one leaf.
+    assert!(split && unsplit);
+    Ok(())
+}
+
+#[cfg(feature = "full")]
+#[test]
+fn preserve_finite_python_isolation_scores_and_offset_ties() -> Result<()> {
+    use ferrolearn_core::{Fit, Predict};
+    use sklearn_rust::ensemble::backend;
+
+    // Constant and repeated features exercise retries. Threshold ties must
+    // survive both percentile rounding and the choice of division order.
+    let rows = |start, n| {
+        Matrix::from_shape_fn((n, 5), |(i, j)| match j {
+            0 | 3 => 7.,
+            _ => (((start + i) * (11 + j)) % (13 + j)) as f64 / 7.,
+        })
+    };
+    let (x, q) = (rows(0, 97), rows(97, 31));
+    for seed in 0..8 {
+        for n in [1, 32, 100] {
+            let old = backend::IsolationForest::new()
+                .with_random_state(seed)
+                .with_n_estimators(11)
+                .with_max_samples(n)
+                .with_contamination(0.29)
+                .fit(&x, &())
+                .unwrap();
+            let new = IsolationForest::new()
+                .with_random_state(seed)
+                .with_n_estimators(11)
+                .with_max_samples(Some(n))
+                .with_contamination(Some(0.29))
+                .fit_with_replacement(&x)?;
+            assert_eq!(new.max_samples, n.min(x.nrows()));
+            assert_eq!(old.offset(), new.offset);
+            for data in [&x, &q] {
+                assert_eq!(old.score_samples(data).unwrap(), new.score_samples(data)?);
+                assert_eq!(
+                    old.decision_function(data).unwrap(),
+                    new.decision_function(data)?
+                );
+                assert_eq!(
+                    old.predict(data).unwrap(),
+                    new.predict(data)?.mapv(|v| v as isize)
+                );
+            }
+        }
+    }
     Ok(())
 }
 

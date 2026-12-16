@@ -68,6 +68,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Trace [which tree owns a column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#which-tree-owns-column-three)
   in `RandomTreesEmbedding`. Python now exposes `apply` and `get_feature_names_out()`
   in the default build. Rust exposes `columns()` and `apply_nodes()`.
+- Fit, copy and reload `IsolationForest` in the default Python build.
+  Rust and Python keep [missing readings distinct from sparse zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#can-a-missing-reading-be-an-outlier).
 
 ### Changed
 
