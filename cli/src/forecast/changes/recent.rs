@@ -45,6 +45,10 @@ impl Recent {
         (n, k, self.bits, (k + 1) as f64 / (n + 2) as f64)
     }
 
+    pub(super) fn last_changed(&self) -> bool {
+        self.bits & 1 != 0
+    }
+
     pub(super) fn baseline_losses(&self) -> [BinaryLogLoss; 2] {
         let [_, frequency, online] = self.losses;
         [frequency, online]

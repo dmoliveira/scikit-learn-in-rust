@@ -228,6 +228,21 @@ to check whether the next reading was still in the future.
   apply to both commands. The classifier keeps one question and three
   five-bin score summaries regardless of the number of input rows.
 
+What happens to issue 13 if you restart before row 14? The first new
+reading resolves the saved question. If it qualifies, its score uses the
+**saved** probability, even if recomputing the sigmoid on this machine
+would change the last few bits. Training uses issue 13's features. A gap
+or nonpositive lead instead skips both operations. Either way, row 14
+becomes the new open question.
+
+The [restart proof](../../proofs/Pending.lean) compares this loop with
+listing all adjacent pairs, keeping just the answered ones and scoring
+the suffix after both warm-up and the issue cutoff. It assumes the same
+deterministic learner and a lossless round trip. [Rust checks](../../cli/src/forecast/changes.rs)
+restart after every row in 625 short histories, with and without `--recent`.
+They also check the saved probability directly when it differs from the
+local sigmoid.
+
 ### What if we only remember 32 answers?
 
 ```sh
@@ -249,6 +264,14 @@ for three predictors, the recent minus full Brier difference, and recent
 average precision (AP). With no changes to rank, AP is `null`. Repeat
 `--recent` when resuming. The model keeps neither a probability log nor
 the original rows.
+
+The newest bit describes the last **answer**, while the pending change
+feature describes the last **reading**. A gap resets the feature to zero.
+A measurement already available at issue can change the feature without
+adding a bit. The checkpoint reader rules out contradictory flags using
+the skips on the previous issue's side of the cutoff. For example, if
+every scored answer was a change and no skip could have intervened,
+a pending repeat is impossible.
 
 How can we rank earlier predictions without saving them? When scoring
 starts after at least 32 answers, all probabilities have denominator 34.

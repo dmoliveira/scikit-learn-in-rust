@@ -195,6 +195,36 @@ impl Changes {
             .context("inconsistent pre-cutoff answers")
     }
 
+    // The pending input describes the transition that just resolved the
+    // previous question. Only skips on that side of the cutoff can explain
+    // it. A gap resets the feature; a nonpositive lead can leave either bit.
+    fn possible_change(&self, later: bool, before: usize, changed: bool) -> bool {
+        let (skips, prior) = if later {
+            (&self.later_skipped, before)
+        } else {
+            (&self.skipped, 0)
+        };
+        if skips.nonpositive_lead > 0 || (skips.gap > 0 && !changed) {
+            return true;
+        }
+        // Otherwise it must be the last answer. If any answers scored,
+        // the last one scored too, since scoring selects a suffix.
+        let n = self.updates();
+        let labels = &self.scores[0].labels;
+        let (total, changes) = if labels.count() > 0 {
+            (labels.count(), labels.support(1))
+        } else {
+            (n, self.positives)
+        };
+        let matches = if changed { changes } else { total - changes };
+        n > prior
+            && matches > 0
+            && self
+                .recent
+                .as_ref()
+                .is_none_or(|r| r.last_changed() == changed)
+    }
+
     fn resolve(
         &mut self,
         cfg: &Policy,
@@ -446,6 +476,13 @@ impl Experiment for Changes {
         if let Some(recent) = &self.recent {
             recent.check(n, self.positives, scored, positives)?;
         }
+        if obs.row > 1 {
+            let later = (obs.row - 1) as u64 >= cfg.score_from_row;
+            ensure!(
+                self.possible_change(later, before, any == 1.),
+                "inconsistent pending change flag"
+            );
+        }
         if let Some(gaussian) = &self.gaussian {
             gaussian.check(q, n, self.positives, &self.scores, self.recent.as_ref())?;
         }
@@ -539,9 +576,8 @@ impl Experiment for Changes {
 mod tests {
     use super::*;
 
-    #[test]
-    fn cross_check_pending_forecast_counts_and_clocks_before_publication() -> Result<()> {
-        let cfg = Policy {
+    fn policy() -> Policy {
+        Policy {
             target: "x".into(),
             level_scale: 6.,
             change_scale: 1.,
@@ -558,7 +594,12 @@ mod tests {
             recent: false,
             gaussian: false,
             blend_from_row: None,
-        };
+        }
+    }
+
+    #[test]
+    fn cross_check_pending_forecast_counts_and_clocks_before_publication() -> Result<()> {
+        let cfg = policy();
         let mut state = Changes::empty(&cfg)?;
         for row in 1..=7 {
             let clock = Some(row as i64);
@@ -574,8 +615,15 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("invalid");
         let saved = serde_json::to_vec(&state)?;
-        let edits: [fn(&mut Changes); 9] = [
+        let edits: [fn(&mut Changes); 10] = [
             |s| s.pending.as_mut().unwrap().features[0] = 0.1,
+            |s| {
+                // All six answers were changes and there were no skips.
+                // A matching sigmoid cannot make a final repeat possible.
+                let q = s.pending.as_mut().unwrap();
+                q.features[1..].fill(0.);
+                q.online = probability(s.model.as_ref().unwrap(), &q.features).unwrap();
+            },
             |s| s.pending.as_mut().unwrap().obs.issued = Some(2),
             |s| s.pending.as_mut().unwrap().online = 0.1,
             |s| s.pending.as_mut().unwrap().frequency = 0.1,
@@ -585,13 +633,184 @@ mod tests {
             |s| s.scores.swap(1, 2),
             |s| s.scores[1].labels = Default::default(),
         ];
-        for edit in edits {
+        for (i, edit) in edits.into_iter().enumerate() {
             let mut s = serde_json::from_slice(&saved)?;
             edit(&mut s);
-            let policy = serde_json::from_slice(&serde_json::to_vec(&cfg)?)?;
             // save() computes a fresh checksum before rereading the file.
-            assert!(super::super::checkpoint::save(&path, policy, s).is_err());
+            assert!(
+                super::super::checkpoint::save(&path, policy(), s).is_err(),
+                "edit {i}"
+            );
             assert!(!path.exists());
+        }
+        Ok(())
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Event {
+        Answer(bool),
+        Late(bool),
+        Gap,
+    }
+
+    // Compare each JSON restart against the list of answered pairs alone.
+    // Train directly on the issue inputs and compute the Brier loss from
+    // pre-update probabilities, without using the pending-question loop.
+    fn replay(cfg: &Policy, events: &[Event]) -> Result<Changes> {
+        use Event::*;
+        let mut state = Changes::empty(cfg)?;
+        let mut model: Option<SgdClassifierFit> = None;
+        let mut losses = Vec::new();
+        let (mut t, mut level, mut change) = (0, 0., 0.);
+        for i in 0..=events.len() {
+            let next = events.get(i).copied();
+            let gap = i > 0 && events[i - 1] == Gap;
+            // A gap also fails the lead test. It must take precedence.
+            let end = t + if next == Some(Gap) { 11 } else { 1 };
+            let late = matches!(next, Some(Late(_) | Gap));
+            let obs = Observation {
+                row: i + 1,
+                measured: Some(t),
+                issued: Some(if late { end } else { t }),
+                level,
+            };
+            state.observe(cfg, obs, gap, change, &mut None)?;
+            state = serde_json::from_slice(&serde_json::to_vec(&state)?)?;
+            state.check(cfg)?;
+
+            let x = [level / cfg.level_scale, change, change];
+            let q = state.pending.as_ref().unwrap();
+            assert_eq!(q.features, x);
+            assert_eq!(
+                serde_json::to_vec(&model)?,
+                serde_json::to_vec(&state.model)?
+            );
+            if let Some(Answer(y)) = next {
+                let y = usize::from(y);
+                if let Some(m) = &mut model {
+                    let p = m.predict_proba_one(&x).map_err(Error::msg)?[1];
+                    assert_eq!(q.online, p);
+                    if obs.row as u64 >= cfg.score_from_row
+                        && m.samples_seen() >= cfg.warmup as usize
+                    {
+                        losses.push((p - y as f64).powi(2));
+                    }
+                    m.partial_fit_one(&x, y).map_err(Error::msg)?;
+                } else {
+                    model = Some(
+                        classifier(cfg.eta)
+                            .partial_fit_one(&x, y, &[0, 1])
+                            .map_err(Error::msg)?,
+                    );
+                }
+            }
+            t = end;
+            change = f64::from(matches!(next, Some(Answer(true) | Late(true))));
+            level += if next == Some(Gap) { 1. } else { change };
+        }
+        let online = &state.scores[0].probabilities;
+        assert_eq!(online.count(), losses.len());
+        if !losses.is_empty() {
+            let mean = losses.iter().sum::<f64>() / losses.len() as f64;
+            assert!((online.brier_score_loss().map_err(Error::msg)? - mean).abs() < 1e-15);
+        }
+        Ok(state)
+    }
+
+    #[test]
+    fn resume_scores_the_saved_probability_even_if_the_sigmoid_differs() -> Result<()> {
+        use crate::forecast::checkpoint;
+        let cfg = policy();
+        let mut state = replay(&cfg, &[Event::Answer(false); 3])?;
+        let q = state.pending.as_mut().unwrap();
+        let recomputed = q.online;
+        q.online += 4. * f64::EPSILON; // within the loader's cross-platform tolerance
+        let saved = q.online;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("question");
+        checkpoint::save(&path, policy(), state)?;
+        let mut resumed = checkpoint::load::<Changes>(&path, &cfg)?;
+        let obs = Observation {
+            row: 5,
+            measured: Some(4),
+            issued: Some(4),
+            level: 0.,
+        };
+        resumed.observe(&cfg, obs, false, 0., &mut None)?;
+        let scores = &resumed.scores[0].probabilities;
+        assert_eq!(scores.count(), 1);
+        assert_ne!(recomputed.powi(2), saved.powi(2));
+        assert_eq!(
+            scores.brier_score_loss().map_err(Error::msg)?,
+            saved.powi(2)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pending_flags_match_every_four_issue_history_with_the_same_counters() -> Result<()> {
+        use Event::*;
+        use std::collections::HashSet;
+        let events = [Answer(false), Answer(true), Late(false), Late(true), Gap];
+        let histories: Vec<[Event; 4]> = (0..events.len().pow(4))
+            .map(|mut code| {
+                std::array::from_fn(|_| {
+                    let event = events[code % events.len()];
+                    code /= events.len();
+                    event
+                })
+            })
+            .collect();
+        for recent in [false, true] {
+            let cfg = Policy {
+                score_from_row: 3,
+                recent,
+                ..policy()
+            };
+            // Group by just what the flag check can see. A different
+            // ordering of these events can make both flags possible.
+            let summary = |events: &[Event; 4]| {
+                let skips = |part: &[Event]| {
+                    (
+                        part.iter().filter(|e| **e == Gap).count(),
+                        part.iter().filter(|e| matches!(e, Late(_))).count(),
+                    )
+                };
+                let labels: Vec<_> = events
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, e)| match e {
+                        Answer(y) => Some((i, *y)),
+                        _ => None,
+                    })
+                    .collect();
+                let changes = labels.iter().filter(|(_, y)| *y).count();
+                let scored = labels.iter().skip(1).filter(|(i, y)| *i >= 2 && *y).count();
+                let bits = recent.then(|| labels.iter().map(|(_, y)| *y).collect::<Vec<_>>());
+                let early = skips(&events[..2]);
+                let late = skips(&events[2..]);
+                (early, late, changes, scored, bits)
+            };
+            let possible: HashSet<_> = histories
+                .iter()
+                .map(|h| (summary(h), matches!(h[3], Answer(true) | Late(true))))
+                .collect();
+            for h in &histories {
+                let mut state = replay(&cfg, h)?;
+                for flag in [false, true] {
+                    let q = state.pending.as_mut().unwrap();
+                    q.features[1..].fill(f64::from(flag));
+                    if let Some(m) = &state.model {
+                        q.online = probability(m, &q.features).map_err(Error::msg)?;
+                    }
+                    let expected = possible.contains(&(summary(h), flag));
+                    assert_eq!(
+                        state.check(&cfg).is_ok(),
+                        expected,
+                        "{h:?} recent={recent} flag={flag}"
+                    );
+                }
+            }
         }
         Ok(())
     }
