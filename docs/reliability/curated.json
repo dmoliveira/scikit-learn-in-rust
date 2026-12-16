@@ -15,8 +15,110 @@
       ],
       "module": "calibration",
       "name": "CalibratedClassifierCV",
+      "source": ["src/calibration.rs", "python/sklearn_rust/calibration.py"],
       "tests": [
+        "tests/test_calibration.py",
+        "tests/test_class_columns.py",
         "benchmarks/tests/calibration_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "training_vocabulary",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "For training labels in a sorted, distinct vocabulary, every encoded count is positive exactly when every label occurs in training. Validation targets need not cover the vocabulary."
+        },
+        {
+          "name": "training_classes",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "When the two row lists are complements, requiring every training class is equivalent to holding out fewer than the total number of examples of each class."
+        },
+        {
+          "name": "ordered_slot",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Under a shared strict label ordering, the left insertion point of each known class is its own column in the sorted global vocabulary."
+        },
+        {
+          "name": "checked_slot",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Checking the label at the computed position accepts exactly known classes, rejecting gaps as well as insertions past the last column."
+        },
+        {
+          "name": "subset_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "The label match and distinct-position checks together characterize a duplicate-free subset of the global classes."
+        },
+        {
+          "name": "complete_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Also checking the class count admits exactly permutations of the complete fitted vocabulary, regardless of which labels occur in the validation rows."
+        },
+        {
+          "name": "complete_writes",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "With a full class permutation, scatter destinations cover every column once. No element of the newly allocated response row is left uninitialized."
+        },
+        {
+          "name": "aligned_column",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "For a response per fitted class, the reordered value at any global column agrees with lookup of that label in the classifier's own label-value pairs."
+        },
+        {
+          "name": "reported_column",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "For distinct known labels and matching width, each local response survives at its own in-range global column regardless of the initial buffer."
+        },
+        {
+          "name": "identity_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "When labels already match the sorted vocabulary, using the original full response row gives the same values as an explicit scatter."
+        },
+        {
+          "name": "reordered_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Permuting fitted labels and the corresponding probabilities or margins together does not change the aligned input to calibration."
+        },
+        {
+          "name": "aligned_mass",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "In exact nonnegative integer units, aligning a probability row preserves its sum before calibration. This assumes distinct known classes and one value per class."
+        },
+        {
+          "name": "binary_response",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Given a single response for the second fitted class, reversing the class order requires a probability complement or a negated margin to recover the larger label's response in exact arithmetic."
+        },
+        {
+          "name": "class_survives",
+          "path": "proofs/Stratified.lean",
+          "scope": "When using stratified_k_fold, the two-row minimum per observed class ensures every training fold contains every class. Custom splits need their own check."
+        },
+        {
+          "name": "generated_holdout",
+          "path": "proofs/Stratified.lean",
+          "scope": "For splits supplied by stratified_k_fold, each row has exactly one held-out position, as required for pooled calibration."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "The shared fold scan rejects repeated or out-of-range indices within a split and clears its marks after success."
+        },
+        {
+          "name": "platt_signed_offset",
+          "path": "proofs/Coordinate.lean",
+          "scope": "A signed correction to binary hard-label loss gives the smoothed Platt target loss after clearing the denominator."
+        }
+      ]
+    },
+    {
+      "module": "cluster",
+      "name": "AffinityPropagation",
+      "tests": ["tests/cluster.rs"],
+      "theorems": [
+        {
+          "name": "availability",
+          "path": "proofs/Streaming.lean",
+          "scope": "Removing the recipient's positive vote from the support total gives the off-diagonal availability before damping."
+        }
       ]
     },
     {
@@ -24,6 +126,11 @@
       "name": "AgglomerativeClustering",
       "tests": ["tests/hierarchy.rs", "tests/test_hierarchy.py", "benchmarks/tests/sparse_distance_reference.rs", "benchmarks/tests/geometry_reference.rs"],
       "theorems": [
+        {
+          "name": "ward_merge",
+          "path": "proofs/Streaming.lean",
+          "scope": "For an exact pooled mean, Ward's increase in squared error equals the mass-scaled squared gap in one coordinate."
+        },
         {
           "name": "sparse_distance_fold",
           "path": "proofs/Neighbors.lean",
@@ -84,9 +191,26 @@
     },
     {
       "module": "cluster",
+      "name": "BisectingKMeans",
+      "tests": ["tests/cluster.rs"],
+      "theorems": [
+        {
+          "name": "bisect_sse",
+          "path": "proofs/Streaming.lean",
+          "scope": "For fixed memberships, replacing one center by two exact child means cannot increase squared loss."
+        }
+      ]
+    },
+    {
+      "module": "cluster",
       "name": "DBSCAN",
       "tests": ["tests/cluster.rs", "benchmarks/tests/sample_weight_reference.rs"],
       "theorems": [
+        {
+          "name": "radius_window",
+          "path": "proofs/Neighbors.lean",
+          "scope": "A point within the Euclidean radius lies in the inclusive search window on any one coordinate."
+        },
         {
           "name": "neighborhood_balance",
           "path": "proofs/Neighbors.lean",
@@ -103,6 +227,35 @@
           "status": "passed",
           "test": "dbscan_zero_inhibitory_and_cancelling_weights",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
+      "module": "cluster",
+      "name": "FeatureAgglomeration",
+      "tests": ["tests/hierarchy.rs"],
+      "theorems": [
+        {
+          "name": "ward_merge",
+          "path": "proofs/Streaming.lean",
+          "scope": "For Ward linkage on transposed data, the pooled-mean cost is a scaled squared difference per coordinate."
+        }
+      ]
+    },
+    {
+      "module": "cluster",
+      "name": "HDBSCAN",
+      "tests": ["tests/reachability.rs"],
+      "theorems": [
+        {
+          "name": "mutual_reachability_cut",
+          "path": "proofs/Streaming.lean",
+          "scope": "A strict mutual-reachability cut requires both core distances and the edge distance below the cut."
+        },
+        {
+          "name": "stability_selection",
+          "path": "proofs/Streaming.lean",
+          "scope": "For two independent child subtrees, beating their summed optima suffices to beat every feasible sum."
         }
       ]
     },
@@ -146,9 +299,91 @@
       ],
       "theorems": [
         {
+          "name": "labels_stable",
+          "path": "proofs/Streaming.lean",
+          "scope": "Reducing per-row change flags detects exactly when the two label vectors agree."
+        },
+        {
           "name": "centroid_step",
           "path": "proofs/Streaming.lean",
           "scope": "For fixed assignments, replacing a coordinate of a center by its exact mean cannot increase the sum of squared distances."
+        }
+      ]
+    },
+    {
+      "module": "cluster",
+      "name": "MeanShift",
+      "tests": ["tests/cluster.rs"],
+      "theorems": [
+        {
+          "name": "shift_step",
+          "path": "proofs/Streaming.lean",
+          "scope": "Moving to the neighborhood mean cannot lower the window objective if the adjusted value dominates the old neighborhood's new contribution."
+        }
+      ]
+    },
+    {
+      "module": "cluster",
+      "name": "MiniBatchKMeans",
+      "tests": ["tests/cluster.rs"],
+      "theorems": [
+        {
+          "name": "permutation_prefix",
+          "path": "proofs/Sampling.lean",
+          "scope": "Given bounded draws, low-count center replacements use distinct positions within the current batch. Those positions can still hold repeated training rows."
+        },
+        {
+          "name": "mini_batch_step",
+          "path": "proofs/Streaming.lean",
+          "scope": "With fixed assignments, the exact online center minimizes batch squared error plus prior-mass movement cost."
+        }
+      ]
+    },
+    {
+      "module": "cluster",
+      "name": "OPTICS",
+      "tests": ["tests/reachability.rs"],
+      "theorems": [
+        {
+          "name": "reachability_cut",
+          "path": "proofs/Streaming.lean",
+          "scope": "One reachability relaxation passes a radius cut exactly when the old key passes or both new distances pass."
+        }
+      ]
+    },
+    {
+      "module": "cluster",
+      "name": "SpectralBiclustering",
+      "tests": ["tests/spectral.rs"],
+      "theorems": [
+        {
+          "name": "centroid_step",
+          "path": "proofs/Streaming.lean",
+          "scope": "For fixed labels in the full K-means partition of projected rows or columns, a mean update cannot increase squared loss."
+        }
+      ]
+    },
+    {
+      "module": "cluster",
+      "name": "SpectralClustering",
+      "tests": ["tests/spectral.rs"],
+      "theorems": [
+        {
+          "name": "laplacian_edge",
+          "path": "proofs/Streaming.lean",
+          "scope": "An undirected edge of nonnegative weight contributes a nonnegative squared difference to Laplacian energy."
+        }
+      ]
+    },
+    {
+      "module": "cluster",
+      "name": "SpectralCoclustering",
+      "tests": ["tests/spectral.rs"],
+      "theorems": [
+        {
+          "name": "centroid_step",
+          "path": "proofs/Streaming.lean",
+          "scope": "In the full K-means partition of the joint embedding, the exact mean minimizes squared loss at fixed labels. The embedding is given."
         }
       ]
     },
@@ -169,6 +404,13 @@
       "name": "ColumnTransformer",
       "tests": [
         "benchmarks/tests/selection_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "bin_disjoint",
+          "path": "proofs/Streaming.lean",
+          "scope": "When branch offsets advance by output width, every valid column of a branch precedes all columns of the next branch."
+        }
       ]
     },
     {
@@ -237,6 +479,221 @@
           "name": "corrected_scatter",
           "path": "proofs/Streaming.lean",
           "scope": "Subtracting the residual correction makes target scatter independent of the chosen center after clearing the denominator in exact arithmetic."
+        }
+      ]
+    },
+    {
+      "module": "covariance",
+      "name": "EllipticEnvelope",
+      "tests": ["tests/covariance.rs", "tests/test_covariance.py"],
+      "theorems": [
+        {
+          "name": "local_positions",
+          "path": "proofs/Sampling.lean",
+          "scope": "For the underlying FastMCD fit, mapping distinct local support indices through a distinct, in-range row sample preserves support size and original row identities."
+        },
+        {
+          "name": "sample_mask",
+          "path": "proofs/Sampling.lean",
+          "scope": "Marking a valid support list and scanning the resulting mask returns exactly those training rows. The outlier cutoff is separate."
+        }
+      ]
+    },
+    {
+      "module": "covariance",
+      "name": "EmpiricalCovariance",
+      "tests": ["tests/covariance.rs"],
+      "theorems": [
+        {
+          "name": "centered_merge",
+          "path": "proofs/Streaming.lean",
+          "scope": "The between-shard correction to a centered cross-product is a scaled product of mean shifts."
+        }
+      ]
+    },
+    {
+      "module": "covariance",
+      "name": "GraphicalLasso",
+      "tests": ["tests/covariance.rs"],
+      "theorems": [
+        {
+          "name": "inverse_off_diagonal",
+          "path": "proofs/Coordinate.lean",
+          "scope": "An exact block solve makes the off-diagonal entries of the covariance-precision product vanish."
+        },
+        {
+          "name": "inverse_diagonal",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Using the reciprocal Schur complement gives the required diagonal of the product after rescaling."
+        }
+      ]
+    },
+    {
+      "module": "covariance",
+      "name": "GraphicalLassoCV",
+      "tests": ["tests/test_native_cv.py"],
+      "theorems": [
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "For explicit folds the shared bitmap scan rejects overlap, duplicates and out-of-bounds indices, then resets after each valid split."
+        }
+      ]
+    },
+    {
+      "module": "covariance",
+      "name": "LedoitWolf",
+      "tests": ["tests/covariance.rs"],
+      "theorems": [
+        {
+          "name": "third_moment_shift",
+          "path": "proofs/Streaming.lean",
+          "scope": "One shifted residual expands into the terms used to merge the contracted third moment."
+        },
+        {
+          "name": "fourth_moment_shift",
+          "path": "proofs/Streaming.lean",
+          "scope": "The shifted fourth power of a residual norm expands into the terms used by the covariance accumulator."
+        },
+        {
+          "name": "shrinkage_trace",
+          "path": "proofs/Streaming.lean",
+          "scope": "Shrinking toward the mean diagonal times the identity preserves total variance for any chosen fraction."
+        }
+      ]
+    },
+    {
+      "module": "covariance",
+      "name": "MinCovDet",
+      "tests": ["tests/covariance.rs", "tests/test_covariance.py"],
+      "theorems": [
+        {
+          "name": "permutation_prefix",
+          "path": "proofs/Sampling.lean",
+          "scope": "Given bounded draws, each multivariate random start selects the requested number of distinct local rows up to the population size."
+        },
+        {
+          "name": "local_positions",
+          "path": "proofs/Sampling.lean",
+          "scope": "Translating a valid local support through a shuffled group or screening sample gives distinct original row IDs of the same count."
+        },
+        {
+          "name": "sample_mask",
+          "path": "proofs/Sampling.lean",
+          "scope": "Given distinct valid rows, the raw or reweighted support mask identifies exactly those rows. The covariance and reweighting decisions are assumed."
+        }
+      ]
+    },
+    {
+      "module": "covariance",
+      "name": "OAS",
+      "tests": ["tests/covariance.rs"],
+      "theorems": [
+        {
+          "name": "shrinkage_trace",
+          "path": "proofs/Streaming.lean",
+          "scope": "Trace is preserved given the shrinkage fraction; choosing that fraction is outside the identity."
+        }
+      ]
+    },
+    {
+      "module": "covariance",
+      "name": "ShrunkCovariance",
+      "tests": ["tests/covariance.rs"],
+      "theorems": [
+        {
+          "name": "shrinkage_trace",
+          "path": "proofs/Streaming.lean",
+          "scope": "Fixed shrinkage toward the mean diagonal times the identity preserves the trace."
+        }
+      ]
+    },
+    {
+      "module": "cross_decomposition",
+      "name": "CCA",
+      "tests": ["tests/cross_decomposition.rs"],
+      "theorems": [
+        {
+          "name": "deflated_pseudoinverse",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Projecting off a score removes the effect of a shift along that score in a least-squares fit."
+        }
+      ]
+    },
+    {
+      "module": "cross_decomposition",
+      "name": "PLSCanonical",
+      "tests": ["tests/cross_decomposition.rs"],
+      "theorems": [
+        {
+          "name": "deflated_score",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Deflating a column by its exact least-squares loading leaves a residual orthogonal to the block's score."
+        }
+      ]
+    },
+    {
+      "module": "cross_decomposition",
+      "name": "PLSRegression",
+      "tests": ["tests/cross_decomposition.rs"],
+      "theorems": [
+        {
+          "name": "deflated_score",
+          "path": "proofs/Coordinate.lean",
+          "scope": "After one exact deflation the residual column is orthogonal to the predictor score."
+        },
+        {
+          "name": "deflation_gap",
+          "path": "proofs/Coordinate.lean",
+          "scope": "With positive score energy the excess squared error of an alternative loading is a scaled square."
+        }
+      ]
+    },
+    {
+      "module": "cross_decomposition",
+      "name": "PLSSVD",
+      "tests": ["tests/cross_decomposition.rs"],
+      "theorems": [
+        {
+          "name": "centered_blocks",
+          "path": "proofs/Streaming.lean",
+          "scope": "An entry of the unscaled centered X-transpose-Y matrix adds over row blocks with the same fixed means, before factorization."
+        }
+      ]
+    },
+    {
+      "module": "decomposition",
+      "name": "DictionaryLearning",
+      "tests": ["tests/dictionary.rs"],
+      "theorems": [
+        {
+          "name": "dictionary_atom",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Given the projection and boundary conditions, a unit-ball atom minimizes its conditional quadratic against any feasible replacement."
+        }
+      ]
+    },
+    {
+      "module": "decomposition",
+      "name": "FactorAnalysis",
+      "tests": ["tests/factor_analysis.rs"],
+      "theorems": [
+        {
+          "name": "factor_energy",
+          "path": "proofs/Kernels.lean",
+          "scope": "Given the posterior identity, the Gaussian quadratic equals score energy plus precision-weighted residual energy."
+        }
+      ]
+    },
+    {
+      "module": "decomposition",
+      "name": "FastICA",
+      "tests": ["tests/ica.rs"],
+      "theorems": [
+        {
+          "name": "ica_remix",
+          "path": "proofs/Kernels.lean",
+          "scope": "In a whitened plane a scaled rotation followed by its transpose recovers both coordinates up to the squared scale."
         }
       ]
     },
@@ -327,6 +784,18 @@
     },
     {
       "module": "decomposition",
+      "name": "KernelPCA",
+      "tests": ["tests/kernels.rs"],
+      "theorems": [
+        {
+          "name": "centered_projection",
+          "path": "proofs/Kernels.lean",
+          "scope": "An exact dot product may center the projection weights instead of the kernel row when both means are known."
+        }
+      ]
+    },
+    {
+      "module": "decomposition",
       "name": "LatentDirichletAllocation",
       "tests": ["tests/topics.rs", "tests/test_topics.py", "benchmarks/tests/continuation_reference.rs", "benchmarks/tests/continuation_reference/unsupervised.rs"],
       "theorems": [
@@ -356,6 +825,18 @@
     },
     {
       "module": "decomposition",
+      "name": "MiniBatchDictionaryLearning",
+      "tests": ["tests/decompose.rs"],
+      "theorems": [
+        {
+          "name": "dictionary_atom",
+          "path": "proofs/Coordinate.lean",
+          "scope": "For fixed code statistics, the projection conditions certify one atom's conditional quadratic minimum."
+        }
+      ]
+    },
+    {
+      "module": "decomposition",
       "name": "MiniBatchNMF",
       "tests": ["tests/mini_batch_nmf.rs", "tests/test_nmf.py", "benchmarks/tests/continuation_reference.rs", "benchmarks/tests/continuation_reference/unsupervised.rs"],
       "theorems": [
@@ -379,6 +860,139 @@
       ]
     },
     {
+      "module": "decomposition",
+      "name": "MiniBatchSparsePCA",
+      "tests": ["tests/decompose.rs"],
+      "theorems": [
+        {
+          "name": "sparse_score_gap",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Given the ridge equation for one singular direction, the encoding loss gap is curvature times squared score displacement."
+        }
+      ]
+    },
+    {
+      "module": "decomposition",
+      "name": "NMF",
+      "tests": ["tests/nmf.rs", "tests/test_nmf.py"],
+      "theorems": [
+        {
+          "name": "permutation_order",
+          "path": "proofs/Sampling.lean",
+          "scope": "In shuffled coordinate descent, the descending swaps visit every component once per sweep for arbitrary in-range draws."
+        },
+        {
+          "name": "nmf_minimum",
+          "path": "proofs/Coordinate.lean",
+          "scope": "A nonnegative coordinate satisfying the gradient and complementarity conditions minimizes its conditional quadratic."
+        },
+        {
+          "name": "nmf_sparse_energy",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Starting with prediction energy and correcting stored entries recovers exact squared reconstruction error."
+        }
+      ]
+    },
+    {
+      "module": "decomposition",
+      "name": "SparseCoder",
+      "tests": ["tests/decompose.rs"],
+      "theorems": [
+        {
+          "name": "coordinate_minimum",
+          "path": "proofs/Coordinate.lean",
+          "scope": "For fixed dictionary atoms, the L1 stationarity conditions certify the minimum of one code coordinate."
+        }
+      ]
+    },
+    {
+      "module": "decomposition",
+      "name": "SparsePCA",
+      "tests": ["tests/sparse_pca.rs"],
+      "theorems": [
+        {
+          "name": "center_after_projection",
+          "path": "proofs/Streaming.lean",
+          "scope": "For a fixed ridge encoder, subtracting the projected mean after a sparse dot product gives the exact centered score."
+        },
+        {
+          "name": "sparse_score_gap",
+          "path": "proofs/Coordinate.lean",
+          "scope": "The ridge score equation yields an exact quadratic loss gap in one singular direction."
+        }
+      ]
+    },
+    {
+      "module": "decomposition",
+      "name": "TruncatedSVD",
+      "tests": ["tests/decompose.rs"],
+      "theorems": [
+        {
+          "name": "sparse_centered_energy",
+          "path": "proofs/Streaming.lean",
+          "scope": "For the input variance calculation, an implicit zero contributes the squared column mean to centered energy. The SVD itself is uncentered."
+        }
+      ]
+    },
+    {
+      "module": "discriminant_analysis",
+      "name": "LinearDiscriminantAnalysis",
+      "tests": ["tests/discriminant.rs"],
+      "theorems": [
+        {
+          "name": "shared_covariance",
+          "path": "proofs/NaiveBayes.lean",
+          "scope": "In shared whitened coordinates, the difference of squared class distances is affine."
+        }
+      ]
+    },
+    {
+      "module": "discriminant_analysis",
+      "name": "QuadraticDiscriminantAnalysis",
+      "tests": ["tests/discriminant.rs"],
+      "theorems": [
+        {
+          "name": "opposite_slopes",
+          "path": "proofs/NaiveBayes.lean",
+          "scope": "For two planar covariances with opposite off-diagonals, only the cross term survives in the scaled quadratic difference."
+        }
+      ]
+    },
+    {
+      "module": "dummy",
+      "name": "DummyClassifier",
+      "tests": ["tests/test_reference.py"],
+      "theorems": [
+        {
+          "name": "majority_errors",
+          "path": "proofs/Baselines.lean",
+          "scope": "No constant label makes fewer training mistakes than a training mode."
+        }
+      ]
+    },
+    {
+      "module": "dummy",
+      "name": "DummyRegressor",
+      "tests": ["tests/test_reference.py"],
+      "theorems": [
+        {
+          "name": "mean_excess",
+          "path": "proofs/Baselines.lean",
+          "scope": "The excess training squared loss of a constant over the mean is a square after clearing the count."
+        },
+        {
+          "name": "median_minimizes_pairs",
+          "path": "proofs/Baselines.lean",
+          "scope": "A common median straddled by every paired observation minimizes their absolute loss."
+        },
+        {
+          "name": "median_minimizes_odd",
+          "path": "proofs/Baselines.lean",
+          "scope": "The absolute-loss result also holds when the median itself is the unpaired observation."
+        }
+      ]
+    },
+    {
       "checks": [
         {
           "command": "cargo xtask reference ensemble_meta_reference",
@@ -395,6 +1009,18 @@
       "name": "AdaBoostClassifier",
       "tests": [
         "benchmarks/tests/ensemble_meta_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "Given finite final class scores, the strict comparison scan selects the first maximum in class order."
+        },
+        {
+          "name": "fit_apply",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For fixed cuts in one SAMME tree, every positive-weight training row reaches the same leaf once when predicting the round's errors."
+        }
       ]
     },
     {
@@ -414,6 +1040,13 @@
       "name": "AdaBoostRegressor",
       "tests": [
         "benchmarks/tests/ensemble_meta_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "flat_traversal",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For each fitted R2 tree, flat traversal on a query returns the recursive leaf ID and payload in at most depth plus one reads. This precedes weighted-median aggregation."
+        }
       ]
     },
     {
@@ -432,7 +1065,30 @@
       "module": "ensemble",
       "name": "BaggingClassifier",
       "tests": [
+        "src/ensemble/bagging.rs",
         "benchmarks/tests/ensemble_meta_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "subset_positions",
+          "path": "proofs/Sampling.lean",
+          "scope": "For each non-bootstrap axis, a completed sample of rows or features has the requested size, in range without repetition."
+        },
+        {
+          "name": "sample_mask",
+          "path": "proofs/Sampling.lean",
+          "scope": "Without row replacement, scanning the positive counts recovers exactly the sampled training rows, each once, even when some classes are absent."
+        },
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "After probability aggregation, the strict scan selects the earliest class among tied maxima."
+        },
+        {
+          "name": "fit_apply",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Given one bag's projected features and fixed cuts, each row of positive multiplicity participates once at its prediction leaf. Omitted rows can still be queried."
+        }
       ]
     },
     {
@@ -451,7 +1107,98 @@
       "module": "ensemble",
       "name": "BaggingRegressor",
       "tests": [
+        "src/ensemble/bagging.rs",
         "benchmarks/tests/ensemble_meta_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "subset_positions",
+          "path": "proofs/Sampling.lean",
+          "scope": "With bounded draws and successful completion, sampling either axis without replacement yields the requested number of distinct valid indices."
+        },
+        {
+          "name": "sample_mask",
+          "path": "proofs/Sampling.lean",
+          "scope": "For a sample without replacement the unit-weight row mask recovers the entire draw up to permutation, without merging any observations."
+        },
+        {
+          "name": "forest_mean_bound",
+          "path": "proofs/Baselines.lean",
+          "scope": "Pointwise squared loss of the uniform average is bounded by mean member loss in exact arithmetic."
+        },
+        {
+          "name": "flat_traversal",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "On a member's projected query, following flat child links retrieves that tree's recursive leaf ID and payload."
+        }
+      ]
+    },
+    {
+      "module": "ensemble",
+      "name": "ExtraTreesClassifier",
+      "tests": ["tests/forest.rs"],
+      "theorems": [
+        {
+          "name": "gini_gain_nonneg",
+          "path": "proofs/Baselines.lean",
+          "scope": "For the Gini criterion, any proposed split with positive child masses has nonnegative exact gain."
+        },
+        {
+          "name": "stored_decisions",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For each member's proposed random cut, installing the fallback NaN direction leaves the training partition unchanged."
+        }
+      ]
+    },
+    {
+      "module": "ensemble",
+      "name": "ExtraTreesRegressor",
+      "tests": ["tests/forest.rs"],
+      "theorems": [
+        {
+          "name": "forest_mean_bound",
+          "path": "proofs/Baselines.lean",
+          "scope": "Uniform tree averaging has at most the average squared error on each observation."
+        },
+        {
+          "name": "flat_traversal",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For any fixed random splits, each member's stored right links and implicit left links retrieve the recursive leaf and payload."
+        }
+      ]
+    },
+    {
+      "module": "ensemble",
+      "name": "GradientBoostingClassifier",
+      "tests": ["tests/boosting.rs"],
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "For finite multiclass responses the prediction scan picks the earliest maximum. This excludes the binary cutoff."
+        },
+        {
+          "name": "leaf_update",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Replacing the fitted leaf values by Newton updates indexed by node ID preserves the reached ID and returns the corresponding replacement. The update formula is separate."
+        }
+      ]
+    },
+    {
+      "module": "ensemble",
+      "name": "GradientBoostingRegressor",
+      "tests": ["tests/boosting.rs"],
+      "theorems": [
+        {
+          "name": "residual_shrinkage",
+          "path": "proofs/Baselines.lean",
+          "scope": "On a positive-mass training leaf, subtracting between zero and twice the exact mean residual cannot increase squared error."
+        },
+        {
+          "name": "fit_apply",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For fixed residual-tree cuts, each positive in-bag row participates once at the leaf used in the stage update. Excluded rows receive predictions too."
+        }
       ]
     },
     {
@@ -518,6 +1265,236 @@
       "source": ["src/ensemble/histogram.rs", "bindings/src/histogram.rs", "python/sklearn_rust/_histogram.py"],
       "tests": ["tests/histogram_boosting.rs", "tests/test_histogram.py", "benchmarks/tests/histogram_reference.rs"],
       "theorems": [
+        {
+          "name": "observed_groups",
+          "path": "proofs/Holdout.lean",
+          "scope": "With valid encoded labels, the nonempty groups cover each original row once before weighting. Every observed class has one group."
+        },
+        {
+          "name": "shuffled_ties",
+          "path": "proofs/Holdout.lean",
+          "scope": "Permuting classes within equal computed remainders preserves the full class list and descending priority order."
+        },
+        {
+          "name": "award_prefix",
+          "path": "proofs/Holdout.lean",
+          "scope": "The loop that stops at the last extra training place selects exactly a prefix of the shuffled tie groups, even if it stops inside a group."
+        },
+        {
+          "name": "quota_bounds",
+          "path": "proofs/Holdout.lean",
+          "scope": "Given floors within budget and enough higher-priority classes with room, allocating one extra place per selected class fills the requested number of rows without exceeding any class count."
+        },
+        {
+          "name": "rounded_budget",
+          "path": "proofs/Holdout.lean",
+          "scope": "For c rows of a class in a population of n, absolute error below c/n in each training share suffices for the floor and remainder budget, even near an integer."
+        },
+        {
+          "name": "rounded_residual",
+          "path": "proofs/Holdout.lean",
+          "scope": "If each computed validation share is within strictly half a row of its residual count, only a one-short floor has fractional part greater than one half."
+        },
+        {
+          "name": "exact_budget",
+          "path": "proofs/Holdout.lean",
+          "scope": "For exact proportional shares of a nonempty population, the floor total fits the requested draw and enough nonzero remainders exist to fill it."
+        },
+        {
+          "name": "exact_quota",
+          "path": "proofs/Holdout.lean",
+          "scope": "The exact reference allocator stays strictly within one row of each proportional share. A rounded-up class has at least as large a remainder as any rounded-down class. Floating ties can differ."
+        },
+        {
+          "name": "second_pass",
+          "path": "proofs/Holdout.lean",
+          "scope": "When the highest-priority validation groups are exactly those one short, drawing the full remaining population repairs every deficit in any tie order."
+        },
+        {
+          "name": "remaining_quota",
+          "path": "proofs/Holdout.lean",
+          "scope": "For a bounded training allocation of the requested size and recoverable validation floors, each class's training and validation slices sum to its original count."
+        },
+        {
+          "name": "shuffled_holdout",
+          "path": "proofs/Holdout.lean",
+          "scope": "Given complementary quotas, slicing one permutation per class and shuffling both outputs preserves the exact class counts and uses each row once."
+        },
+        {
+          "name": "two_pass_split",
+          "path": "proofs/Holdout.lean",
+          "scope": "With valid labels, sorted tie groups and share errors below c/n and half a row respectively, both allocation passes and all row shuffles give disjoint, exhaustive lists of the requested lengths."
+        },
+        {
+          "name": "training_only",
+          "path": "proofs/Holdout.lean",
+          "scope": "For a fixed partition, encoding and training order, changing only validation records cannot affect a pure fit on training rows, such as cut estimation. The monitored stopping stage may change."
+        },
+        {
+          "name": "integer_holdout",
+          "path": "proofs/Stopping.lean",
+          "scope": "For a positive Python count k on n rows, error below half a row about the midpoint gives min(k,n) validation rows after rounding up. Only an active split needs k < n; class quotas have extra checks."
+        },
+        {
+          "name": "monitoring_mode",
+          "path": "proofs/Stopping.lean",
+          "scope": "Disabled monitoring keeps the full budget and hides the score trace. With monitoring on, a fixed validation log-loss trace overrides the training trace."
+        },
+        {
+          "name": "window_slice",
+          "path": "proofs/Stopping.lean",
+          "scope": "Counting the baseline as entry zero, the backward index reads the intended pivot and the suffix contains exactly the next p stage losses in order."
+        },
+        {
+          "name": "window_test",
+          "path": "proofs/Stopping.lean",
+          "scope": "Given ordered losses and computed cutoffs, the backward test fires exactly when a full forward window ends here and none of its losses is strictly below the pivot cutoff."
+        },
+        {
+          "name": "negative_scores",
+          "path": "proofs/Stopping.lean",
+          "scope": "If the computed score cutoff is the negative of the loss cutoff, scanning for a higher negative log-loss score gives the same stopping decision."
+        },
+        {
+          "name": "tolerance_tie",
+          "path": "proofs/Stopping.lean",
+          "scope": "Testing the minimum log loss in a complete window suffices. Equality to the rounded pivot-minus-tolerance cutoff counts as no improvement."
+        },
+        {
+          "name": "first_window",
+          "path": "proofs/Stopping.lean",
+          "scope": "With monitoring and positive patience, the first unsuccessful window within budget ends the fit, including a window starting at the baseline or ending exactly at the cap."
+        },
+        {
+          "name": "stage_bounds",
+          "path": "proofs/Stopping.lean",
+          "scope": "The number of full stages is between min(patience, cap) and the cap. The early-exit flag is true exactly below the cap."
+        },
+        {
+          "name": "still_running",
+          "path": "proofs/Stopping.lean",
+          "scope": "For positive patience and remaining budget, another stage is reached exactly when monitoring is off or every completed window has an improvement."
+        },
+        {
+          "name": "cap_prefix",
+          "path": "proofs/Stopping.lean",
+          "scope": "On the same loss trace with positive patience, lowering max_iter truncates the original stage count at the new cap."
+        },
+        {
+          "name": "longer_patience",
+          "path": "proofs/Stopping.lean",
+          "scope": "Increasing positive patience cannot shorten the run for fixed log losses, cutoffs and stage budget."
+        },
+        {
+          "name": "lower_cutoff",
+          "path": "proofs/Stopping.lean",
+          "scope": "At fixed log losses and positive patience, lowering every computed loss cutoff, as with increased tolerance, cannot delay stopping."
+        },
+        {
+          "name": "bounded_patience",
+          "path": "proofs/Stopping.lean",
+          "scope": "Bounding Python patience by max_iter + 1 before conversion preserves the first trigger, including its absence, and the stage count."
+        },
+        {
+          "name": "observed_prefix",
+          "path": "proofs/Stopping.lean",
+          "scope": "Two traces agreeing through the last fitted stage have the same trigger regardless of the unobserved suffix."
+        },
+        {
+          "name": "history_prefix",
+          "path": "proofs/Stopping.lean",
+          "scope": "Keeping n stages retains the first n+1 losses. Each monitored Python score is the negative loss at that index, starting at the baseline."
+        },
+        {
+          "name": "retained_trees",
+          "path": "proofs/Stopping.lean",
+          "scope": "At constant positive stage width, the saved trees are a prefix of whole groups. Dividing their count by width returns the stopping stage even for multiclass fits."
+        },
+        {
+          "name": "staged_output",
+          "path": "proofs/Stopping.lean",
+          "scope": "Given the same initial scores and tree updates, staging yields one output per complete class group, equal to replaying all trees through that group."
+        },
+        {
+          "name": "final_prediction",
+          "path": "proofs/Stopping.lean",
+          "scope": "With positive budget and width and identical score updates, the last staged raw prediction equals the 64-tree packed result even when a block splits a class group."
+        },
+        {
+          "name": "observed_bin",
+          "path": "proofs/Histogram.lean",
+          "scope": "For ordered cuts, the first inclusive upper bound gives the count of cuts strictly below the observed reading, even after clipping creates ties."
+        },
+        {
+          "name": "byte_bin",
+          "path": "proofs/Histogram.lean",
+          "scope": "With at most 254 cuts, casting to a byte preserves each bin index. Only NaN uses 255; ordered observations include both infinities."
+        },
+        {
+          "name": "bin_cut",
+          "path": "proofs/Histogram.lean",
+          "scope": "A valid bin prefix, with its missing direction, agrees with the raw query comparison at the corresponding ordered cut or the final positive-infinity threshold."
+        },
+        {
+          "name": "saved_split",
+          "path": "proofs/Histogram.lean",
+          "scope": "Given a nonempty right child, installing the unseen-NaN default and promoting a missing-only split preserve training membership. At a promoted cut every new observed value goes left."
+        },
+        {
+          "name": "active_rows",
+          "path": "proofs/Histogram.lean",
+          "scope": "For a block of 1–64 rows the root shift is less than 64 and activates exactly the valid query positions."
+        },
+        {
+          "name": "packed_decision",
+          "path": "proofs/Histogram.lean",
+          "scope": "Packing comparisons in reverse order puts each query's decision in its own bit, including the learned direction for missing values."
+        },
+        {
+          "name": "split_slots",
+          "path": "proofs/Histogram.lean",
+          "scope": "Caching by feature, threshold bits and missing direction produces one table entry per distinct key. Replaying the slot list recovers the original split masks in order."
+        },
+        {
+          "name": "clear_lowest",
+          "path": "proofs/BitMasks.lean",
+          "scope": "For every nonzero leaf mask, intersecting it with its predecessor clears exactly the bit indexed by the trailing zero count."
+        },
+        {
+          "name": "drain_word",
+          "path": "proofs/BitMasks.lean",
+          "scope": "The 64-bit leaf loop emits each active row once, in increasing order, including a word with every bit set."
+        },
+        {
+          "name": "growth_layout",
+          "path": "proofs/Histogram.lean",
+          "scope": "Replacing any current leaf and appending two children preserves node indices and yields a parent-before-children scan, independent of the heap's split order."
+        },
+        {
+          "name": "flat_scan",
+          "path": "proofs/Histogram.lean",
+          "scope": "For a valid layout the flat scratch-array scan emits the same multiset of leaf writes per row as mask propagation and leaves the following trees' slots intact."
+        },
+        {
+          "name": "packed_tree",
+          "path": "proofs/Histogram.lean",
+          "scope": "With 1–64 queries and arbitrary previous scratch contents, the cached scan emits exactly the scalar leaf for each live row and no leaf for padding."
+        },
+        {
+          "name": "growth_prediction",
+          "path": "proofs/Histogram.lean",
+          "scope": "For any sequence of valid leaf expansions and fixed decoded thresholds, the scalar index walk terminates and the packed scan writes the very same leaf once per query."
+        },
+        {
+          "name": "tree_order",
+          "path": "proofs/Histogram.lean",
+          "scope": "Splitting the trees into groups of 64 and a tail preserves the entire sequence of stage and class indices, even if a block ends partway through a stage."
+        },
+        {
+          "name": "score_cell",
+          "path": "proofs/Histogram.lean",
+          "scope": "With positive score width and an active row, the flat write is in range and decodes uniquely to that row and the global tree index modulo class width."
+        },
         {
           "name": "histogram_masked_rows",
           "path": "proofs/Baselines.lean",
@@ -630,6 +1607,181 @@
       "tests": ["tests/histogram_boosting.rs", "tests/test_histogram.py", "benchmarks/tests/histogram_reference.rs"],
       "theorems": [
         {
+          "name": "plain_holdout",
+          "path": "proofs/Holdout.lean",
+          "scope": "Given a validation count within the population, taking that prefix of a shuffled row list leaves the exact training complement and counts every row once."
+        },
+        {
+          "name": "training_only",
+          "path": "proofs/Holdout.lean",
+          "scope": "For a fixed partition, training order and number of stages, a pure computation on training records cannot see validation-only target changes. Validation loss and the stopping time can still change."
+        },
+        {
+          "name": "integer_holdout",
+          "path": "proofs/Stopping.lean",
+          "scope": "For a positive Python count k on n rows, rounding up the midpoint with less than half a row of error gives min(k,n). The training-space condition is k < n only if a split runs."
+        },
+        {
+          "name": "monitoring_mode",
+          "path": "proofs/Stopping.lean",
+          "scope": "Disabled monitoring uses the full budget and exposes no scores. With monitoring on, the validation loss trace takes precedence over training loss when present."
+        },
+        {
+          "name": "window_slice",
+          "path": "proofs/Stopping.lean",
+          "scope": "With the initial prediction at position zero, the backward pivot is in bounds and the suffix contains exactly the following p stage losses."
+        },
+        {
+          "name": "window_test",
+          "path": "proofs/Stopping.lean",
+          "scope": "The suffix scan agrees with a forward check of complete windows for any ordered losses and precomputed cutoffs. An incomplete window cannot stop training."
+        },
+        {
+          "name": "negative_scores",
+          "path": "proofs/Stopping.lean",
+          "scope": "When score and loss cutoffs are negatives, seeking a strictly larger negative half-squared-error score agrees with seeking a strictly smaller loss."
+        },
+        {
+          "name": "tolerance_tie",
+          "path": "proofs/Stopping.lean",
+          "scope": "The complete window fails exactly when its best loss is at or above the computed cutoff. Equality is insufficient to continue."
+        },
+        {
+          "name": "first_window",
+          "path": "proofs/Stopping.lean",
+          "scope": "For monitored losses and positive patience, the trigger is the end of the first window with no strict improvement, including the baseline as the first possible pivot."
+        },
+        {
+          "name": "stage_bounds",
+          "path": "proofs/Stopping.lean",
+          "scope": "The run fits at least min(patience, cap) stages and at most the cap. Only a stop strictly before the cap sets the early-exit flag."
+        },
+        {
+          "name": "still_running",
+          "path": "proofs/Stopping.lean",
+          "scope": "With positive patience the next iteration requires remaining budget and, when monitoring, a strict improvement in each completed window."
+        },
+        {
+          "name": "cap_prefix",
+          "path": "proofs/Stopping.lean",
+          "scope": "For fixed losses and positive patience, reducing the budget retains exactly the smaller of that budget and the original fitted stage count."
+        },
+        {
+          "name": "longer_patience",
+          "path": "proofs/Stopping.lean",
+          "scope": "Increasing positive patience at fixed losses, cutoffs and budget never reduces the number of fitted trees."
+        },
+        {
+          "name": "lower_cutoff",
+          "path": "proofs/Stopping.lean",
+          "scope": "At fixed losses and positive patience, increasing tolerance cannot lengthen the run if every computed pivot cutoff stays equal or decreases."
+        },
+        {
+          "name": "bounded_patience",
+          "path": "proofs/Stopping.lean",
+          "scope": "Clipping an unfillable Python window at max_iter + 1 preserves the trigger and stage count, without creating a trigger at the cap."
+        },
+        {
+          "name": "observed_prefix",
+          "path": "proofs/Stopping.lean",
+          "scope": "Agreement through the retained loss prefix suffices for the same trigger. Later losses need not be evaluated."
+        },
+        {
+          "name": "history_prefix",
+          "path": "proofs/Stopping.lean",
+          "scope": "After n trees the monitored trace is the baseline and the next n losses in order, negated entry by entry for Python."
+        },
+        {
+          "name": "retained_trees",
+          "path": "proofs/Stopping.lean",
+          "scope": "With one tree per stage, the saved forest is the prefix through the stopping tree and its length gives the fitted iteration count."
+        },
+        {
+          "name": "staged_output",
+          "path": "proofs/Stopping.lean",
+          "scope": "Given fixed initial predictions and updates, the stage iterator emits one prediction after each tree, equal to replaying that tree prefix."
+        },
+        {
+          "name": "final_prediction",
+          "path": "proofs/Stopping.lean",
+          "scope": "With positive budget, the last staged value agrees with replay of the retained trees in blocks of 64 and a tail, assuming the same per-tree update."
+        },
+        {
+          "name": "observed_bin",
+          "path": "proofs/Histogram.lean",
+          "scope": "The bin is the number of ordered cuts strictly below an observed reading. Repeated cut values do not move an equality past the first matching bin."
+        },
+        {
+          "name": "byte_bin",
+          "path": "proofs/Histogram.lean",
+          "scope": "At most 254 cuts suffice for a lossless byte index with 255 reserved for NaN. Infinities are ordered observations."
+        },
+        {
+          "name": "bin_cut",
+          "path": "proofs/Histogram.lean",
+          "scope": "At every valid prefix of the ordered bins, the stored raw threshold and missing flag route queries exactly as the bin comparison does."
+        },
+        {
+          "name": "saved_split",
+          "path": "proofs/Histogram.lean",
+          "scope": "Given a nonempty right child, storing the default for a new NaN or promoting a missing-only split preserves the scored training partition. The promoted split sends even positive infinity left."
+        },
+        {
+          "name": "active_rows",
+          "path": "proofs/Histogram.lean",
+          "scope": "The shifted root word activates exactly the live rows of any nonempty query block of length at most 64, with a valid shift."
+        },
+        {
+          "name": "packed_decision",
+          "path": "proofs/Histogram.lean",
+          "scope": "Reverse packing puts each scalar decision at its zero-based row bit. Unused positions in a short last block are clear."
+        },
+        {
+          "name": "split_slots",
+          "path": "proofs/Histogram.lean",
+          "scope": "Reusing a slot only for identical feature, threshold bits and missing direction recovers the complete mask stream, including repeated splits."
+        },
+        {
+          "name": "clear_lowest",
+          "path": "proofs/BitMasks.lean",
+          "scope": "For a nonzero leaf word, intersecting the word with its predecessor removes exactly the row just identified by its trailing zero count."
+        },
+        {
+          "name": "drain_word",
+          "path": "proofs/BitMasks.lean",
+          "scope": "The leaf loop visits precisely the active row positions, once each and in increasing order, within at most 64 steps."
+        },
+        {
+          "name": "growth_layout",
+          "path": "proofs/Histogram.lean",
+          "scope": "Replacing any leaf and appending its two children gives consecutive node IDs and a valid scratch-slot schedule, even for interleaved subtrees."
+        },
+        {
+          "name": "flat_scan",
+          "path": "proofs/Histogram.lean",
+          "scope": "Given a valid layout, the flat loop writes the same leaf IDs per row with the same multiplicities as recursive mask propagation and consumes exactly the tree's split slots."
+        },
+        {
+          "name": "packed_tree",
+          "path": "proofs/Histogram.lean",
+          "scope": "For any old scratch contents and surrounding split keys, each real row in a 1–64 row block gets its scalar leaf once, and padding gets no updates."
+        },
+        {
+          "name": "growth_prediction",
+          "path": "proofs/Histogram.lean",
+          "scope": "For any valid growth history and decoded cuts, the scalar child-index walk terminates within the node count and returns the same leaf as the cached scan."
+        },
+        {
+          "name": "tree_order",
+          "path": "proofs/Histogram.lean",
+          "scope": "With one tree per stage, 64-tree blocks and the partial last block preserve stage order, without assuming associative floating-point addition."
+        },
+        {
+          "name": "score_cell",
+          "path": "proofs/Histogram.lean",
+          "scope": "The packed score offset is in bounds for each live row. For a single output it addresses that row and column zero."
+        },
+        {
           "name": "histogram_masked_rows",
           "path": "proofs/Baselines.lean",
           "scope": "Zero weights leave an integer weighted sum unchanged while contributing to the row count."
@@ -707,6 +1859,33 @@
           "name": "forest_mean_bound",
           "path": "proofs/Baselines.lean",
           "scope": "Squared error of an average is bounded by average squared error."
+        },
+        {
+          "name": "flat_traversal",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Every query, including out-of-bag rows, reaches the recursive leaf ID and payload in each stack-built tree. Bootstrap replay is separate."
+        }
+      ]
+    },
+    {
+      "module": "ensemble",
+      "name": "RandomForestClassifier",
+      "tests": ["tests/forest.rs"],
+      "theorems": [
+        {
+          "name": "gini_gain_nonneg",
+          "path": "proofs/Baselines.lean",
+          "scope": "For positive child masses the exact Gini gain in a constituent tree is nonnegative."
+        },
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "The final scan chooses the first class with maximal aggregated probability."
+        },
+        {
+          "name": "fit_apply",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "With fixed per-tree cuts and activity flags, each active ID participates once in the training slice at the leaf used by apply."
         }
       ]
     },
@@ -739,6 +1918,7 @@
     {
       "module": "ensemble",
       "name": "StackingClassifier",
+      "source": ["src/ensemble/stacking.rs", "python/sklearn_rust/ensemble.py"],
       "checks": [
         {
           "command": "cargo xtask reference stacking_reference",
@@ -754,19 +1934,172 @@
       "tests": [
         "tests/compose.rs",
         "tests/stacking.rs",
+        "tests/test_cv_splits.py",
+        "tests/test_class_columns.py",
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
         {
+          "name": "fold_stamp",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "After writing the current validation rows, a row carries the current fold ID exactly when held out in that fold. An empty slot means no fold so far has tested it."
+        },
+        {
+          "name": "stack_partition",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "On decoded row IDs, the Python owner and write-count checks accept exactly a permutation of all rows across test lists with no within-fold training overlap."
+        },
+        {
+          "name": "stack_holdout",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Every row in an accepted explicit stack plan has a unique test fold and local test position and is absent from that fold's training list."
+        },
+        {
+          "name": "ordered_slot",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Given an exact common label order, the left insertion point of a known class is its actual global column, independently of local column order."
+        },
+        {
+          "name": "checked_slot",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Checking both bounds and equality at an insertion position accepts exactly the labels in the sorted global vocabulary."
+        },
+        {
+          "name": "subset_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Matching each fitted label to a global destination and checking destination uniqueness is equivalent to requiring distinct, known fitted labels."
+        },
+        {
+          "name": "complete_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "The full-width vocabulary check for refits and final probabilities accepts exactly the permutations of the stack's classes."
+        },
+        {
+          "name": "fold_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "If shorter class lists must match the distinct training labels, the only omitted global columns are labels absent from training on a fold with reduced width."
+        },
+        {
+          "name": "complete_writes",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "The destinations for a complete fitted vocabulary are a permutation of all class positions, including for a reversed final estimator."
+        },
+        {
+          "name": "aligned_column",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "For one value per fitted class and checked destinations, the aligned global cell equals lookup in the original label-value pairs, defaulting to zero."
+        },
+        {
+          "name": "padded_column",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "A global class absent from the local label list retains its initial zero, even when it lies between two present classes."
+        },
+        {
+          "name": "reported_column",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Every local probability lands at an in-range global label position with its value intact. A later column cannot overwrite it."
+        },
+        {
+          "name": "identity_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "When fitted and global class orders match, the direct probability row equals explicit alignment for any matching-width values."
+        },
+        {
+          "name": "reordered_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Moving distinct labels and responses together preserves every aligned cell on both partial fold vocabularies and complete refits."
+        },
+        {
+          "name": "aligned_mass",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Zero filling and scattering one value per known, distinct label preserves the exact row sum in nonnegative integer units."
+        },
+        {
+          "name": "singleton_link",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "If both outcomes of a normalized binary link represent the only fitted class, their combined mass belongs entirely to that label, with zeros at all other global columns."
+        },
+        {
+          "name": "stacked_column",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "For an accepted split plan, checked class lists and matching prediction shapes, every cell in a common-width probability stack receives exactly the held-out row's response for that label or its padding zero."
+        },
+        {
+          "name": "scatter_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Appending each logical row to the buffer selected by its fold ID gives the same ordered training features, targets, test features and original row IDs as separate gathers."
+        },
+        {
+          "name": "stratified_capacity",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "For fixed input width, generated class assignments fill both flat feature arrays and both one-dimensional buffers to their planned lengths."
+        },
+        {
+          "name": "visit_stratified",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Each classifier fold pass at the given IDs has the same callback sequence, state and first error as fresh ordered gathers, including a callback that shares a fold across members."
+        },
+        {
+          "name": "class_partition",
+          "path": "proofs/Stratified.lean",
+          "scope": "Grouping by first label appearance and retaining original row order within each class visits every input index exactly once."
+        },
+        {
+          "name": "assignment_order",
+          "path": "proofs/Stratified.lean",
+          "scope": "The unshuffled per-class IDs equal the sorted cyclic deal of the class's positions, including the wrapped small-class branch."
+        },
+        {
+          "name": "stratified_writes",
+          "path": "proofs/Stratified.lean",
+          "scope": "The zipped assignments write each original row once. Reading the resulting ID array in input order gives a permutation of the full round-robin deal."
+        },
+        {
+          "name": "generated_holdout",
+          "path": "proofs/Stratified.lean",
+          "scope": "The generated classifier plan supplies a unique held-out position per row and excludes that row from its matching training set."
+        },
+        {
+          "name": "fold_sizes",
+          "path": "proofs/Stratified.lean",
+          "scope": "For two through n folds, each stratified training and test list exactly fills the positive capacity reserved by the ordinary K-fold size formula."
+        },
+        {
+          "name": "relabel",
+          "path": "proofs/Stratified.lean",
+          "scope": "An injective renaming of labels preserves the fold IDs even if the numerical sort order of class columns changes."
+        },
+        {
           "name": "fold_partition",
           "path": "proofs/Baselines.lean",
           "scope": "Given one valid fold ID per row, partitioning holds the row out in exactly that fold and trains on it in every other fold."
+        },
+        {
+          "name": "stratified_holdout",
+          "path": "proofs/CrossFit.lean",
+          "scope": "Given valid stratified fold IDs, the unique test list containing a row has no duplicates and its training list excludes the row."
+        },
+        {
+          "name": "member_column",
+          "path": "proofs/CrossFit.lean",
+          "scope": "For a common class width, each member and class index identifies an in-range output column distinct from every other pair."
+        },
+        {
+          "name": "out_of_fold",
+          "path": "proofs/CrossFit.lean",
+          "scope": "Given a unique holdout and a block with the expected row count, both loop orders write each training cell exactly once, from the matching local row and class column."
+        },
+        {
+          "name": "held_out_target",
+          "path": "proofs/CrossFit.lean",
+          "scope": "With stratification, class encoding and features fixed, changing just a row's label cannot affect its held-out features from pure trainers. Recomputing the split can change them."
         }
       ]
     },
     {
       "module": "ensemble",
       "name": "StackingRegressor",
+      "source": ["src/ensemble/stacking.rs", "python/sklearn_rust/ensemble.py"],
       "checks": [
         {
           "command": "cargo xtask reference stacking_reference",
@@ -782,9 +2115,26 @@
       "tests": [
         "tests/compose.rs",
         "tests/stacking.rs",
+        "tests/test_cv_splits.py",
+        "tests/test_class_columns.py",
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "fold_stamp",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "The current fold's stamp identifies exactly its validation rows. A row not yet used for validation retains the empty marker."
+        },
+        {
+          "name": "stack_partition",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "For decoded row IDs, the Python coverage, write-count and stamp checks require each row once across the test lists and no train/test overlap within a fold."
+        },
+        {
+          "name": "stack_holdout",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "An accepted explicit stack plan supplies the unique held-out position and training exclusion required for each row's out-of-fold prediction."
+        },
         {
           "name": "fold_boundaries",
           "path": "proofs/Baselines.lean",
@@ -804,6 +2154,76 @@
           "name": "fold_exchange",
           "path": "proofs/Baselines.lean",
           "scope": "Swapping adjacent equal-sized blocks restores the previous block in order and holds out exactly the next one."
+        },
+        {
+          "name": "remaining_size",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "The next validation length equals the ceiling of remaining rows divided by remaining folds, giving a second way to reconstruct the plan."
+        },
+        {
+          "name": "block_limits",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "For two through n contiguous folds, every interval ends within the data and has the planned length, with nonempty training and test sides."
+        },
+        {
+          "name": "size_change",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Successive validation blocks differ in length only when the next zero-based fold number equals the remainder n mod k. At most one rebuild is needed after the initial split."
+        },
+        {
+          "name": "block_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Building the training prefix and suffix and the validation slice produces exactly the four arrays of an independent index gather."
+        },
+        {
+          "name": "advance_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "At equal consecutive fold sizes the previous index list has a first row, the swap slices fit and reloading the matching target segment gives the next fresh split."
+        },
+        {
+          "name": "rolling_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Starting from the first contiguous split, any number of valid swaps and size changes produces the same ordered features, targets and validation indices as a fresh gather."
+        },
+        {
+          "name": "visit_contiguous",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "For each serial or shared fold pass, rolling the split matches callbacks over independently gathered folds in order, with identical state and first error."
+        },
+        {
+          "name": "recycled_exclusion",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Changing a target leaves the entire buffer presented on its holdout unchanged even when previous training buffers contained that target. The test row and original index agree at its local offset."
+        },
+        {
+          "name": "copy_prefix",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "The rolling schedule copies no more training targets than rebuilding all complements on any prefix, including a pass cut short by a trainer error."
+        },
+        {
+          "name": "target_copies",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "A complete regression fold pass copies fewer than three times the input row count in training target entries. Gathering all k complements would copy (k−1)n entries. This counts logical copies, not runtime."
+        },
+        {
+          "name": "contiguous_holdout",
+          "path": "proofs/CrossFit.lean",
+          "scope": "The contiguous validation blocks supply a single duplicate-free holdout for each input row and exclude it from that fold's training slices."
+        },
+        {
+          "name": "member_column",
+          "path": "proofs/CrossFit.lean",
+          "scope": "With one column per regressor, every member writes a distinct column within the output width."
+        },
+        {
+          "name": "out_of_fold",
+          "path": "proofs/CrossFit.lean",
+          "scope": "For a unique holdout and the expected prediction count, serial and fold-first scatter each write the matching local prediction exactly once to the original row and member column."
+        },
+        {
+          "name": "held_out_target",
+          "path": "proofs/CrossFit.lean",
+          "scope": "With fixed features, split and pure trainers, changing one target cannot affect that row's training features even when the loop order changes. Full-data refits are separate."
         }
       ]
     },
@@ -832,8 +2252,158 @@
       ],
       "module": "ensemble",
       "name": "VotingClassifier",
-      "tests": ["benchmarks/tests/ensemble_meta_reference.rs", "tests/test_voting.py"],
+      "source": ["src/ensemble/voting_classifier.rs", "python/sklearn_rust/_voting.py"],
+      "tests": [
+        "benchmarks/tests/ensemble_meta_reference.rs",
+        "tests/test_voting.py",
+        "tests/test_class_columns.py"
+      ],
       "theorems": [
+        {
+          "name": "weight_pairs",
+          "path": "proofs/Voting.lean",
+          "scope": "Given fitted members in declaration order, independently packing predictions and active weights gives exactly the original member-weight pairs with drop slots removed."
+        },
+        {
+          "name": "active_position",
+          "path": "proofs/Voting.lean",
+          "scope": "A member and its weight have the same index, equal to the number of earlier active members. A dropped member contributes no entry to either list."
+        },
+        {
+          "name": "complete_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "For a soft voter trained on encoded targets, the full-width check accepts exactly permutations of the known class codes."
+        },
+        {
+          "name": "complete_writes",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "A complete class permutation writes to each output position exactly once, with no duplicate or omitted code."
+        },
+        {
+          "name": "identity_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "A full member row already in encoded class order can be used directly with the same result as explicit alignment."
+        },
+        {
+          "name": "reported_column",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "When there is one probability per distinct known code, placing the local value at its encoded destination preserves it through all later writes."
+        },
+        {
+          "name": "reordered_columns",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Reordering a voter's codes together with their probabilities leaves every aligned class entry unchanged."
+        },
+        {
+          "name": "singleton_link",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "If both normalized binary outcomes denote a single fitted code, all mass belongs to that one column. The identity is in exact integer units."
+        },
+        {
+          "name": "flat_member",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "At fixed query, flattening m aligned rows of width k gives exactly m times k entries. Member j and code i occupy position j times k plus i."
+        },
+        {
+          "name": "soft_layout",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "For a fitted permutation of the codes and a matching response row, both Python transform layouts return each original value under its own class code."
+        },
+        {
+          "name": "flat_average",
+          "path": "proofs/Voting.lean",
+          "scope": "Reading one code from each flat probability block recovers the member-axis vector and the same exact weighted prediction, including cancellation."
+        },
+        {
+          "name": "soft_lookup",
+          "path": "proofs/Voting.lean",
+          "scope": "With one weight per active voter and full fitted vocabularies, averaging aligned probabilities agrees with looking up the code separately in each voter's label-value pairs."
+        },
+        {
+          "name": "signed_average",
+          "path": "proofs/Voting.lean",
+          "scope": "In rational arithmetic a soft prediction is undefined exactly at zero weight sum. Otherwise multiplying it by that sum recovers the weighted numerator, even for a negative total."
+        },
+        {
+          "name": "rescale_weights",
+          "path": "proofs/Voting.lean",
+          "scope": "Multiplying all active soft weights by a common nonzero factor preserves both the exact average and the zero-total rejection."
+        },
+        {
+          "name": "voting_bounds",
+          "path": "proofs/Voting.lean",
+          "scope": "Nonnegative weights with positive total keep the exact average within the member bounds for each code. Signed extrapolation is outside this assumption."
+        },
+        {
+          "name": "soft_mass",
+          "path": "proofs/Voting.lean",
+          "scope": "In rational arithmetic, normalized member rows and a nonzero sum of signed weights imply that the averaged row still sums to one."
+        },
+        {
+          "name": "winning_label",
+          "path": "proofs/Voting.lean",
+          "scope": "Given the order of the completed scores and strictly increasing labels, decoding the first maximizing code gives the smallest winning original label."
+        },
+        {
+          "name": "last_code",
+          "path": "proofs/Voting.lean",
+          "scope": "On a nonempty hard-vote row, the running maximum is a predicted code and bounds every vote on that row."
+        },
+        {
+          "name": "visited_bins",
+          "path": "proofs/Voting.lean",
+          "scope": "The comparison loop over the initial bin and visited codes returns the smallest maximizing code among them, even for repeated and unordered predictions."
+        },
+        {
+          "name": "first_zero",
+          "path": "proofs/Voting.lean",
+          "scope": "The bounded zero search returns precisely the first eligible zero, or none when every eligible total is nonzero."
+        },
+        {
+          "name": "hard_choice",
+          "path": "proofs/Voting.lean",
+          "scope": "If untouched totals are zero, combining the visited winner with the first-zero fallback gives the smallest maximizer through the last predicted code, including all-negative rows."
+        },
+        {
+          "name": "hard_search",
+          "path": "proofs/Voting.lean",
+          "scope": "For a nonempty row and zero-valued gaps, the two shorter scans return the same code as scanning the whole row-local interval in ascending order."
+        },
+        {
+          "name": "dense_vote",
+          "path": "proofs/Voting.lean",
+          "scope": "With nonnegative visited scores and in-range codes, extending the row-local scan to every trained class gives the same winner as the sparse path."
+        },
+        {
+          "name": "tally_bin",
+          "path": "proofs/Voting.lean",
+          "scope": "Each scratch bin receives precisely its own weights in original voter order, for any deterministic addition rule. Reassociation is not required."
+        },
+        {
+          "name": "untouched_bin",
+          "path": "proofs/Voting.lean",
+          "scope": "A code absent from this row retains its initial scratch value regardless of the update rule on the other codes."
+        },
+        {
+          "name": "cleared_bins",
+          "path": "proofs/Voting.lean",
+          "scope": "After tallying from a clean buffer, clearing only the voted positions restores the entire buffer, even when a code occurs repeatedly."
+        },
+        {
+          "name": "integer_tally",
+          "path": "proofs/Voting.lean",
+          "scope": "For integer weight units the ordered scratch updates from zero equal the direct sum of the weights assigned to each class."
+        },
+        {
+          "name": "hard_batch",
+          "path": "proofs/Voting.lean",
+          "scope": "For any sequence of nonempty rows with an integer score update, sharing and selectively clearing one scratch table returns the same winners as fresh tallies and full row-local scans."
+        },
+        {
+          "name": "unvoted_score",
+          "path": "proofs/Baselines.lean",
+          "scope": "An unvisited class code within the eligible hard-vote range has zero score, so it can beat negative totals."
+        },
         {
           "name": "signed_vote_winner",
           "path": "proofs/Baselines.lean",
@@ -844,8 +2414,39 @@
     {
       "module": "ensemble",
       "name": "VotingRegressor",
+      "source": ["src/ensemble.rs", "python/sklearn_rust/_voting.py"],
       "tests": ["benchmarks/tests/ensemble_meta_reference.rs", "tests/compose.rs", "tests/test_voting.py"],
       "theorems": [
+        {
+          "name": "weight_pairs",
+          "path": "proofs/Voting.lean",
+          "scope": "Given members in declaration order, filtering predictions and weights separately and pairing them preserves the original active regressor-weight pairs."
+        },
+        {
+          "name": "active_position",
+          "path": "proofs/Voting.lean",
+          "scope": "The number of preceding active regressors indexes both a prediction column and its weight. Removing a dropped slot changes neither packed list."
+        },
+        {
+          "name": "signed_average",
+          "path": "proofs/Voting.lean",
+          "scope": "For rational predictions and weights the normalized result exists exactly when the sum of weights is nonzero, and satisfies the weighted dot-product equation."
+        },
+        {
+          "name": "active_average",
+          "path": "proofs/Voting.lean",
+          "scope": "Weighting the packed feature row equals computing the numerator from the original slots, omitting each dropped regressor from the denominator as well."
+        },
+        {
+          "name": "rescale_weights",
+          "path": "proofs/Voting.lean",
+          "scope": "Scaling all active regression weights by any common nonzero rational factor leaves the prediction or cancellation outcome unchanged."
+        },
+        {
+          "name": "voting_bounds",
+          "path": "proofs/Voting.lean",
+          "scope": "With nonnegative weights of positive total, any bounds shared by the member predictions also bound the exact weighted prediction."
+        },
         {
           "name": "voting_shift",
           "path": "proofs/Baselines.lean",
@@ -891,8 +2492,99 @@
       ]
     },
     {
+      "module": "feature_extraction",
+      "name": "FeatureHasher",
+      "tests": ["tests/test_full_coverage.py"],
+      "theorems": [
+        {
+          "name": "signed_bucket",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Coalescing signed contributions in one bucket preserves its exact linear score, even under cancellation."
+        }
+      ]
+    },
+    {
+      "module": "feature_extraction",
+      "name": "HashingVectorizer",
+      "tests": ["tests/features.rs"],
+      "theorems": [
+        {
+          "name": "signed_bucket",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Before normalization, signed unit token collisions can be combined without changing a bucket's linear contribution."
+        }
+      ]
+    },
+    {
       "module": "feature_selection",
       "name": "GenericUnivariateSelect",
+      "theorems": [
+        {
+          "name": "drain_prefix",
+          "path": "proofs/BitMasks.lean",
+          "scope": "For a given equality mask, the limited low-bit loop chooses exactly the first budgeted set positions, or all of them if the budget is larger."
+        },
+        {
+          "name": "reverse_prefix",
+          "path": "proofs/BitMasks.lean",
+          "scope": "In the packed k-best path, reversing a word and mapping its chosen indices back visits the highest tied positions first, even in a short tail."
+        },
+        {
+          "name": "ranked_block",
+          "path": "proofs/BitMasks.lean",
+          "scope": "In either scan direction the final word emits the union of strict winners and budgeted ties once each, in bit order."
+        },
+        {
+          "name": "tie_budget",
+          "path": "proofs/BitMasks.lean",
+          "scope": "Across the supplied equal-score masks, the forward percentile and reverse k-best passes take the specified number of ties from opposite ends of the full list."
+        },
+        {
+          "name": "top_k_ties",
+          "path": "proofs/Streaming.lean",
+          "scope": "In KBest mode the cutoff determines how many tied scores to keep after all strictly better scores."
+        },
+        {
+          "name": "fdr_tighten",
+          "path": "proofs/Streaming.lean",
+          "scope": "In FDR mode, recounting at a valid upper bound preserves every qualifying rank under a nondecreasing cutoff rule."
+        },
+        {
+          "name": "fdr_search",
+          "path": "proofs/StepUp.lean",
+          "scope": "For nondecreasing rank cutoffs and a valid starting bound, any recount budget followed by the filtered sort gives the same maximum rank as a full sort."
+        },
+        {
+          "name": "fdr_support",
+          "path": "proofs/StepUp.lean",
+          "scope": "In FDR mode, with nondecreasing cutoffs for the original family, the mask has exactly the winning rank's size and includes every defined value at or below its cutoff in column order."
+        },
+        {
+          "name": "strict_cutoffs",
+          "path": "proofs/StepUp.lean",
+          "scope": "For the FPR and FWE modes, tightening a strict cutoff removes exactly the defined values in the half-open interval between the cutoffs."
+        },
+        {
+          "name": "column_mask",
+          "path": "proofs/Sparse.lean",
+          "scope": "For a strictly increasing nonempty mask, checking the final column bounds every index. A full-width mask must be the identity."
+        },
+        {
+          "name": "column_remap",
+          "path": "proofs/Sparse.lean",
+          "scope": "Writing the enumerated distinct columns into an empty lookup table gives exactly the inverse of indexing the mask."
+        },
+        {
+          "name": "sparse_columns",
+          "path": "proofs/Sparse.lean",
+          "scope": "With a strictly increasing mask and CSR row, compact indices are ordered and in range. Restoration recovers the original retained entries, including stored zeros."
+        },
+        {
+          "name": "csr_offsets",
+          "path": "proofs/Sparse.lean",
+          "scope": "Counting retained entries per row gives the exact bounds for each projected row in the flat copy and the exact final allocation count."
+        }
+      ],
       "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],
       "checks": [
         {
@@ -932,7 +2624,61 @@
       ],
       "module": "feature_selection",
       "name": "RFE",
+      "theorems": [
+        {
+          "name": "original_order",
+          "path": "proofs/Elimination.lean",
+          "scope": "Given the importance ordering at a fit and increasing original IDs, sorting current positions and mapping them back sorts the original columns, including lower-ID-first removal on ties."
+        },
+        {
+          "name": "removal_rule",
+          "path": "proofs/Elimination.lean",
+          "scope": "An active column is among the first k removals exactly when fewer than k active columns precede it by magnitude and original ID."
+        },
+        {
+          "name": "prune_width",
+          "path": "proofs/Elimination.lean",
+          "scope": "Marking the first k positions of the removal order and retaining the complement removes exactly k distinct columns for any valid count."
+        },
+        {
+          "name": "prune_valid",
+          "path": "proofs/Elimination.lean",
+          "scope": "A positive pruning step preserves increasing in-range original column IDs and rank-one membership. At positive remaining widths ranks never exceed the original width."
+        },
+        {
+          "name": "capped_step",
+          "path": "proofs/Elimination.lean",
+          "scope": "Capping the removal count by the distance to the target yields the same next width as saturating subtraction followed by a lower bound."
+        },
+        {
+          "name": "removal_count",
+          "path": "proofs/Elimination.lean",
+          "scope": "For a fixed positive integer step, reaching the target takes the ceiling of the width difference divided by the step, including zero removals at full width."
+        },
+        {
+          "name": "elimination_path",
+          "path": "proofs/Elimination.lean",
+          "scope": "With an importance key per current column, every stage has the scheduled width and valid original IDs and ranks. The final width equals the target even when importances change."
+        },
+        {
+          "name": "removal_rank",
+          "path": "proofs/Elimination.lean",
+          "scope": "A column discarded at a given stage ends with rank two plus the number of subsequent elimination rounds, independently of how many columns each removes."
+        },
+        {
+          "name": "rank_mask",
+          "path": "proofs/Elimination.lean",
+          "scope": "Scanning original IDs for rank one reconstructs the selected column list in exactly the order used for prediction."
+        },
+        {
+          "name": "projection_blocks",
+          "path": "proofs/Streaming.lean",
+          "scope": "For a fitted mask, projecting ordered row blocks preserves the full matrix's row and selected-column order."
+        }
+      ],
       "tests": [
+        "tests/selectors.rs",
+        "tests/test_feature_selection.py",
         "benchmarks/tests/selectors_reference.rs"
       ]
     },
@@ -988,6 +2734,111 @@
       ],
       "theorems": [
         {
+          "name": "rolling_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "The native regression path starts each fold with the same training complement, targets, validation block and original indices as independently gathering the split."
+        },
+        {
+          "name": "scatter_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "For classification, appending logical rows by fold ID preserves the feature and label order of the two independent index lists."
+        },
+        {
+          "name": "stratified_capacity",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Each fixed-width class split exactly fills the two feature arrays, training labels and validation indices before elimination begins."
+        },
+        {
+          "name": "paired_rows",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Training targets and validation targets selected by the saved IDs each pair with the correct logical feature row in order, without zip truncation."
+        },
+        {
+          "name": "projected_fold",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Projecting the current columns inside a gathered fold gives the same training and scoring pairs as gathering from data projected to those columns."
+        },
+        {
+          "name": "visit_contiguous",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "The native regression visitor, including a stateful per-fold elimination and score accumulator, agrees with a fresh-gather loop through the first callback error or completion."
+        },
+        {
+          "name": "visit_stratified",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "For fixed classification IDs, visiting the direct-copy buffers matches fresh gathers in fold order, including the first failing callback."
+        },
+        {
+          "name": "recycled_exclusion",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "At a regression row's holdout its target cannot persist in the reused training vector. The scorer can still retrieve that target from the original index."
+        },
+        {
+          "name": "original_order",
+          "path": "proofs/Elimination.lean",
+          "scope": "Within each training fold, ties in increasing local column order remove the same columns as ties by increasing original ID."
+        },
+        {
+          "name": "removal_rule",
+          "path": "proofs/Elimination.lean",
+          "scope": "At a scored width the next mask drops exactly the columns preceded by fewer than the requested number of better removal candidates."
+        },
+        {
+          "name": "width_path",
+          "path": "proofs/Elimination.lean",
+          "scope": "The scheduled widths decrease strictly to the prescribed minimum. Reversing them reports each tested width once, smallest first."
+        },
+        {
+          "name": "removal_count",
+          "path": "proofs/Elimination.lean",
+          "scope": "Each fold visits the initial width plus one stage for every full or partial removal step. A short last step still needs a score."
+        },
+        {
+          "name": "elimination_path",
+          "path": "proofs/Elimination.lean",
+          "scope": "Every fold follows the same widths with rank one exactly on its surviving columns. The importance ordering may differ by fold and change at each stage."
+        },
+        {
+          "name": "removal_rank",
+          "path": "proofs/Elimination.lean",
+          "scope": "The rank of a discarded column records how many rounds followed its removal, including a final shortened round."
+        },
+        {
+          "name": "width_prefix",
+          "path": "proofs/Elimination.lean",
+          "scope": "Targeting a visited width directly uses a prefix of the same elimination schedule for the full training width and step."
+        },
+        {
+          "name": "cv_width",
+          "path": "proofs/Elimination.lean",
+          "scope": "Given the ordering of computed validation totals, the strict scan chooses the smallest visited width with maximal total. That width admits a prefix refit."
+        },
+        {
+          "name": "refit_prefix",
+          "path": "proofs/Elimination.lean",
+          "scope": "On fixed rows and deterministic importance keys, stopping at a visited width reproduces the same masks and ranks up to that point. The full-data refit need not match any fold."
+        },
+        {
+          "name": "cv_snapshot",
+          "path": "proofs/Elimination.lean",
+          "scope": "In the ascending Python results table, each fold snapshot corresponds to a fresh run to that width on the same training rows with the same keys. Its rank-one mask recovers the ordered selected columns."
+        },
+        {
+          "name": "assignment_count",
+          "path": "proofs/Stratified.lean",
+          "scope": "Both class assignment branches emit each fold's exact rotated quota and no out-of-range IDs."
+        },
+        {
+          "name": "deal_count",
+          "path": "proofs/Stratified.lean",
+          "scope": "A cyclic deal starting at zero produces the same per-fold validation counts as ordinary K-fold division with a remainder."
+        },
+        {
+          "name": "fold_sizes",
+          "path": "proofs/Stratified.lean",
+          "scope": "For classification, the generated IDs give exactly the reserved training and test row counts at every elimination step."
+        },
+        {
           "name": "stratified_quota",
           "path": "proofs/Baselines.lean",
           "scope": "Adding a class at the previous round-robin offset gives each fold exactly its ordinary KFold capacity."
@@ -1013,6 +2864,41 @@
           "name": "fdr_bin_counts",
           "path": "proofs/Streaming.lean",
           "scope": "The interactive surface can replace each p-value by its inclusive bin endpoint without changing a rank count when the endpoint crosses no cutoff."
+        },
+        {
+          "name": "sorted_rank",
+          "path": "proofs/StepUp.lean",
+          "scope": "In a sorted list, the value at rank r meets a cutoff exactly when at least r values do, including ties."
+        },
+        {
+          "name": "fdr_fallback",
+          "path": "proofs/StepUp.lean",
+          "scope": "Filtering at a valid upper rank before sorting retains at most that many candidates and preserves the largest passing rank for nondecreasing cutoffs."
+        },
+        {
+          "name": "fdr_search",
+          "path": "proofs/StepUp.lean",
+          "scope": "With nondecreasing cutoffs, a valid initial bound and any recount budget, early stopping or the sorted fallback returns the full-sort rank. Its inclusive count equals that rank."
+        },
+        {
+          "name": "fdr_support",
+          "path": "proofs/StepUp.lean",
+          "scope": "Given the original family's nondecreasing cutoffs, the eight-recount algorithm selects exactly the qualifying indices in strictly increasing order, excluding undefined tests and covering a zero rank."
+        },
+        {
+          "name": "observed_boundary",
+          "path": "proofs/StepUp.lean",
+          "scope": "At a positive winning rank with nondecreasing cutoffs, thresholding at the last observed passing value agrees with thresholding at the computed rank cutoff."
+        },
+        {
+          "name": "first_cut_in_step_up",
+          "path": "proofs/StepUp.lean",
+          "scope": "Every defined p-value at or below the first threshold appears in the final discovery set for a nondecreasing cutoff rule."
+        },
+        {
+          "name": "sparse_columns",
+          "path": "proofs/Sparse.lean",
+          "scope": "For an increasing discovery set and valid CSR row, compact indices are strictly increasing and in range. Restoration keeps exactly the selected stored entries."
         }
       ],
       "checks": [
@@ -1041,6 +2927,33 @@
     {
       "module": "feature_selection",
       "name": "SelectFpr",
+      "theorems": [
+        {
+          "name": "ordered_support",
+          "path": "proofs/StepUp.lean",
+          "scope": "Scanning the original tests emits exactly the passing defined columns in strictly increasing order, without renumbering after an undefined test."
+        },
+        {
+          "name": "strict_cutoffs",
+          "path": "proofs/StepUp.lean",
+          "scope": "At the same threshold, switching from a strict test to an inclusive test adds precisely the columns equal to the boundary."
+        },
+        {
+          "name": "sparse_cross",
+          "path": "proofs/Baselines.lean",
+          "scope": "With f_regression, shifting the stored-row target mean to the full mean restores the cross moment including implicit zeros."
+        },
+        {
+          "name": "sparse_projection_inverse",
+          "path": "proofs/Streaming.lean",
+          "scope": "Given inverse index maps on retained columns, sparse projection and restoration preserve exactly their stored entries."
+        },
+        {
+          "name": "sparse_columns",
+          "path": "proofs/Sparse.lean",
+          "scope": "The table constructed from a strictly increasing support satisfies the inverse condition on retained entries and preserves valid CSR order."
+        }
+      ],
       "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs"],
       "checks": [
         {
@@ -1080,13 +2993,49 @@
       ],
       "module": "feature_selection",
       "name": "SelectFromModel",
+      "theorems": [
+        {
+          "name": "projection_blocks",
+          "path": "proofs/Streaming.lean",
+          "scope": "Applying a fixed importance mask to consecutive blocks preserves the order of projected rows and columns."
+        }
+      ],
       "tests": [
+        "tests/selectors.rs",
+        "tests/test_feature_selection.py",
         "benchmarks/tests/selectors_reference.rs"
       ]
     },
     {
       "module": "feature_selection",
       "name": "SelectFwe",
+      "theorems": [
+        {
+          "name": "ordered_support",
+          "path": "proofs/StepUp.lean",
+          "scope": "Scanning the original tests returns the indices of passing defined values once in input order, even with undefined entries."
+        },
+        {
+          "name": "strict_cutoffs",
+          "path": "proofs/StepUp.lean",
+          "scope": "Given a Bonferroni threshold no larger than the unadjusted threshold, the stricter rule excludes exactly the defined values in the interval closed on the left and open on the right."
+        },
+        {
+          "name": "first_cut_in_step_up",
+          "path": "proofs/StepUp.lean",
+          "scope": "When the Bonferroni threshold equals the first nondecreasing step-up cutoff, all Bonferroni discoveries also pass step-up."
+        },
+        {
+          "name": "sparse_projection_inverse",
+          "path": "proofs/Streaming.lean",
+          "scope": "After selection, inverse column maps restore the retained sparse entries including stored zeros."
+        },
+        {
+          "name": "sparse_columns",
+          "path": "proofs/Sparse.lean",
+          "scope": "The table constructed from a strictly increasing support satisfies the inverse condition on retained entries and preserves valid CSR order."
+        }
+      ],
       "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs"],
       "checks": [
         {
@@ -1107,6 +3056,31 @@
       "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],
       "theorems": [
         {
+          "name": "drain_prefix",
+          "path": "proofs/BitMasks.lean",
+          "scope": "Given a packed tie word in scan order, the bounded trailing-zero loop takes a prefix of exactly the set positions."
+        },
+        {
+          "name": "reverse_prefix",
+          "path": "proofs/BitMasks.lean",
+          "scope": "Reversing the 32-bit word and subtracting the chosen bit index from 31 visits the latest ties first, including when only a few positions are populated."
+        },
+        {
+          "name": "ranked_block",
+          "path": "proofs/BitMasks.lean",
+          "scope": "After adding selected ties to the strict-winner word, the final traversal emits just those positions once each, in reverse-column scan order."
+        },
+        {
+          "name": "tie_budget",
+          "path": "proofs/BitMasks.lean",
+          "scope": "For the wide packed selection path, carrying the remaining quota across reversed blocks chooses the latest ties in the full column list."
+        },
+        {
+          "name": "anova_group",
+          "path": "proofs/Baselines.lean",
+          "scope": "With f_classif, each class's sum of squares about the global mean splits into within-class and between-class terms."
+        },
+        {
           "name": "top_k_ties",
           "path": "proofs/Streaming.lean",
           "scope": "For a partition about the kth highest score, the number at or above the boundary exceeds k by the number of tied scores in the discarded partition."
@@ -1115,6 +3089,11 @@
           "name": "top_k_prune",
           "path": "proofs/Streaming.lean",
           "scope": "If k later columns meet a score bound, an earlier column at or below it loses to all k, including on equal scores."
+        },
+        {
+          "name": "sparse_columns",
+          "path": "proofs/Sparse.lean",
+          "scope": "Given selected columns in original feature order and a valid CSR row, remapping preserves strict column order and restoration recovers exactly the retained entries."
         }
       ],
       "checks": [
@@ -1153,6 +3132,33 @@
     {
       "module": "feature_selection",
       "name": "SelectPercentile",
+      "theorems": [
+        {
+          "name": "drain_prefix",
+          "path": "proofs/BitMasks.lean",
+          "scope": "The low-bit loop takes the earliest set positions up to the supplied tie budget, stopping at an empty word."
+        },
+        {
+          "name": "ranked_block",
+          "path": "proofs/BitMasks.lean",
+          "scope": "Given the strict and equal masks, adding the budgeted ties and draining the combined word emits each selected position once in increasing order."
+        },
+        {
+          "name": "tie_budget",
+          "path": "proofs/BitMasks.lean",
+          "scope": "For fixed equality masks and computed quota, carrying the unused budget across blocks takes the first ties in the full column order. The result does not assume exact percentile interpolation."
+        },
+        {
+          "name": "sparse_projection_inverse",
+          "path": "proofs/Streaming.lean",
+          "scope": "Given the fitted mask and inverse maps, sparse restoration preserves selected entries, independent of percentile interpolation."
+        },
+        {
+          "name": "sparse_columns",
+          "path": "proofs/Sparse.lean",
+          "scope": "The table constructed from a strictly increasing support satisfies the inverse condition on retained entries and preserves valid CSR order."
+        }
+      ],
       "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],
       "checks": [
         {
@@ -1228,6 +3234,61 @@
       ],
       "theorems": [
         {
+          "name": "rolling_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "For each projected regression candidate, the rotating feature matrices, training targets and validation IDs agree at every fold with freshly selected rows."
+        },
+        {
+          "name": "scatter_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "In classification, appending features and labels according to the current fold ID gives the same ordered input as gathering the train and test lists separately."
+        },
+        {
+          "name": "stratified_capacity",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "At each fixed candidate width the generated classification plan fills both flat feature buffers and both target and index vectors to their planned lengths."
+        },
+        {
+          "name": "paired_rows",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "The stored training targets and separately gathered validation targets match the corresponding rows of each candidate split in order."
+        },
+        {
+          "name": "projected_fold",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "For a given trial column set, projecting before splitting is equivalent to projecting each gathered fold, including the target pairing for scoring."
+        },
+        {
+          "name": "visit_contiguous",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Within one regression trial, a stateful fit-and-score callback sees the same ordered folds and first error as independent gathers."
+        },
+        {
+          "name": "visit_stratified",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Within a classification trial the direct-copy loop gives the same state and first error as visiting the fixed stratified index plan."
+        },
+        {
+          "name": "target_copies",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Each full contiguous candidate pass copies fewer than 3n training targets rather than rebuilding (k−1)n entries. Candidate projection and scoring are separate."
+        },
+        {
+          "name": "assignment_perm",
+          "path": "proofs/Stratified.lean",
+          "scope": "Each class's assignment list contains exactly the fold IDs from dealing its row count cyclically, continuing from the previous class."
+        },
+        {
+          "name": "allocation",
+          "path": "proofs/Stratified.lean",
+          "scope": "Zipping each class's rows to its IDs loses neither rows nor assignments, and the resulting IDs cover one continuing cyclic deal."
+        },
+        {
+          "name": "fold_sizes",
+          "path": "proofs/Stratified.lean",
+          "scope": "The stratified classifier plan fills both preallocated row buffers exactly for every candidate feature subset."
+        },
+        {
           "name": "stratified_quota",
           "path": "proofs/Baselines.lean",
           "scope": "Adding a class at the previous round-robin offset gives each fold exactly its ordinary KFold capacity."
@@ -1291,6 +3352,16 @@
           "name": "sparse_projection_inverse",
           "path": "proofs/Streaming.lean",
           "scope": "If the column maps are inverses on selected positions, restoring a projected sparse row gives the original retained entries in order."
+        },
+        {
+          "name": "sparse_columns",
+          "path": "proofs/Sparse.lean",
+          "scope": "For increasing mask and row indices, remapping gives ordered, in-range compact indices. Restoration preserves every retained value as given, including a stored zero or missing token."
+        },
+        {
+          "name": "csr_offsets",
+          "path": "proofs/Sparse.lean",
+          "scope": "Counts from the first pass delimit exactly the retained entries of each row in the second pass, even across consecutive empty rows."
         },
         {
           "name": "projection_blocks",
@@ -1537,6 +3608,71 @@
       ]
     },
     {
+      "module": "impute",
+      "name": "IterativeImputer",
+      "tests": ["tests/imputation.rs", "tests/test_imputation.py"],
+      "theorems": [
+        {
+          "name": "shuffled_ids",
+          "path": "proofs/Sampling.lean",
+          "scope": "Permuting positions in the eligible feature list and looking up each position preserves exactly its original column IDs, including after filtering complete columns."
+        },
+        {
+          "name": "imputation_bounds",
+          "path": "proofs/Baselines.lean",
+          "scope": "If the true value lies within the specified bounds, clipping an imputation cannot increase its squared error."
+        }
+      ]
+    },
+    {
+      "module": "impute",
+      "name": "KNNImputer",
+      "tests": ["tests/imputation.rs"],
+      "theorems": [
+        {
+          "name": "shared_distance_order",
+          "path": "proofs/Neighbors.lean",
+          "scope": "With positive overlap counts, the common feature count cancels from comparisons of rescaled squared distances."
+        }
+      ]
+    },
+    {
+      "module": "impute",
+      "name": "SimpleImputer",
+      "tests": ["tests/preprocess.rs"],
+      "theorems": [
+        {
+          "name": "mean_excess",
+          "path": "proofs/Baselines.lean",
+          "scope": "For mean imputation the mean minimizes constant squared error on the observed training values only."
+        }
+      ]
+    },
+    {
+      "module": "isotonic",
+      "name": "IsotonicRegression",
+      "tests": ["tests/isotonic.rs"],
+      "theorems": [
+        {
+          "name": "pool_violation",
+          "path": "proofs/Baselines.lean",
+          "scope": "For two violating blocks with balanced residuals at their pooled value, no ordered pair improves the weighted squared loss."
+        }
+      ]
+    },
+    {
+      "module": "kernel_approximation",
+      "name": "Nystroem",
+      "tests": ["tests/kernels.rs", "tests/test_kernels.py"],
+      "theorems": [
+        {
+          "name": "permutation_prefix",
+          "path": "proofs/Sampling.lean",
+          "scope": "Landmark selection returns min(requested, rows) distinct valid positions, even if some rows are identical. This assumes bounded shuffle draws."
+        }
+      ]
+    },
+    {
       "module": "kernel_ridge",
       "name": "KernelRidge",
       "tests": ["tests/kernels.rs", "benchmarks/tests/cosine_reference.rs", "benchmarks/tests/sample_weight_reference.rs"],
@@ -1587,6 +3723,40 @@
     },
     {
       "module": "linear_model",
+      "name": "ARDRegression",
+      "tests": ["tests/bayesian.rs"],
+      "theorems": [
+        {
+          "name": "diagonal_gap",
+          "path": "proofs/Coordinate.lean",
+          "scope": "For two active features the predictive variance gap on opposite diagonals depends only on their posterior cross-covariance."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "BayesianRidge",
+      "tests": ["tests/bayesian.rs"],
+      "theorems": [
+        {
+          "name": "posterior_variance",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Along a singular direction in the wide-design formula, removing the data term leaves the prior precision in the cleared variance numerator."
+        },
+        {
+          "name": "ridge_spectral_residual",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Along one singular direction the squared residual reduces to the squared prior term after clearing the denominator."
+        },
+        {
+          "name": "diagonal_gap",
+          "path": "proofs/Coordinate.lean",
+          "scope": "For opposite diagonal queries in two dimensions, only the cross-covariance contributes to the predictive variance difference."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
       "name": "ElasticNet",
       "tests": ["tests/linear.rs", "tests/multitask.rs", "tests/test_linear_model.py", "benchmarks/tests/coordinate_reference.rs"],
       "theorems": [
@@ -1631,6 +3801,69 @@
     },
     {
       "module": "linear_model",
+      "name": "ElasticNetCV",
+      "tests": ["tests/multitask.rs"],
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "For finite validation losses, ties favor the earliest ratio and then the earliest penalty in its evaluated path."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "The explicit split scan requires in-range, jointly unique training and test indices and restores the bitmap for reuse."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "HuberRegressor",
+      "tests": ["tests/huber.rs"],
+      "theorems": [
+        {
+          "name": "huber_clipped",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Under the outward-residual condition, the clipped dual value dominates every feasible alternative."
+        },
+        {
+          "name": "huber_scale_excess",
+          "path": "proofs/Coordinate.lean",
+          "scope": "For a fixed clipping set and stationary scale, the rescaled objective gap factors as a coefficient times a square."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "Lars",
+      "tests": ["tests/lars.rs"],
+      "theorems": [
+        {
+          "name": "equiangular_join",
+          "path": "proofs/Coordinate.lean",
+          "scope": "A step satisfying the join equation makes the incoming signed correlation equal to the active level."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "LarsCV",
+      "tests": ["tests/lars.rs"],
+      "theorems": [
+        {
+          "name": "validation_interpolation",
+          "path": "proofs/Coordinate.lean",
+          "scope": "The squared interpolated residual can be reconstructed from both endpoint squares and the squared displacement."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "The explicit split scan accepts only jointly unique indices in range and resets the marks for the next split."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
       "name": "Lasso",
       "tests": ["tests/linear.rs", "tests/multitask.rs", "tests/test_linear_model.py", "benchmarks/tests/coordinate_reference.rs"],
       "theorems": [
@@ -1670,7 +3903,77 @@
     },
     {
       "module": "linear_model",
+      "name": "LassoCV",
+      "tests": ["tests/multitask.rs", "tests/validation_plans.rs"],
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "For finite validation losses the first minimum wins in path order, which sorts fixed penalties largest first."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "Within each explicit split, the bitmap rejects duplicate, overlapping or out-of-range indices and resets after success."
+        },
+        {
+          "name": "fold_gap_invariance",
+          "path": "proofs/Baselines.lean",
+          "scope": "For a fixed candidate using only the supplied rows, changes in omitted rows cannot affect that fold's score. An automatic grid can depend on other rows."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "LassoLars",
+      "tests": ["tests/lars.rs"],
+      "theorems": [
+        {
+          "name": "qr_rotation",
+          "path": "proofs/Coordinate.lean",
+          "scope": "An exact scaled rotation used during an active-set deletion preserves the column inner product up to the squared scale."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "LassoLarsCV",
+      "tests": ["tests/lars.rs"],
+      "theorems": [
+        {
+          "name": "validation_interpolation",
+          "path": "proofs/Coordinate.lean",
+          "scope": "A path segment's squared residuals can be evaluated from the endpoint and displacement squares."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "The explicit split scan checks joint uniqueness and bounds independently per fold."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "LassoLarsIC",
+      "tests": ["tests/lars.rs"],
+      "theorems": [
+        {
+          "name": "equiangular_join",
+          "path": "proofs/Coordinate.lean",
+          "scope": "The path's join equation gives equal signed correlations at a knot. This does not certify the information criterion."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
       "name": "LinearRegression",
+      "theorems": [
+        {
+          "name": "lsqr_adjoint",
+          "path": "proofs/Coordinate.lean",
+          "scope": "For one weighted feature the implicitly centered sparse forward and transpose products are exact adjoints."
+        }
+      ],
       "source": [
         "src/linear_model/least_squares.rs",
         "src/pipeline.rs"
@@ -1739,9 +4042,51 @@
       ],
       "theorems": [
         {
+          "name": "logistic_tail_gradient",
+          "path": "proofs/Coordinate.lean",
+          "scope": "In a binary gradient the positive-label residual equals the negative other-class probability after clearing the normalizer."
+        },
+        {
+          "name": "l1_stationarity",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Under L1 stationarity conditions the tangent plus penalty cannot decrease in one coordinate."
+        },
+        {
           "name": "masked_class",
           "path": "proofs/Coordinate.lean",
           "scope": "With exact nonnegative integer weights and fixed class scores, removing the terms for a zero-mass class preserves the loss or any one gradient sum."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "LogisticRegressionCV",
+      "tests": ["tests/logistic_cv.rs", "tests/validation_plans.rs"],
+      "theorems": [
+        {
+          "name": "class_survives",
+          "path": "proofs/Stratified.lean",
+          "scope": "With integer CV, at least two rows per class are necessary and sufficient to retain each class in every training complement. Positive weight is a separate requirement."
+        },
+        {
+          "name": "generated_holdout",
+          "path": "proofs/Stratified.lean",
+          "scope": "For implicit stratified folds, each row is held out once and excluded from the corresponding training set."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "The explicit split scan rejects repeated and out-of-range indices before fitting and clears marks after each valid split."
+        },
+        {
+          "name": "masked_fold",
+          "path": "proofs/Coordinate.lean",
+          "scope": "A held-out row with zero weight contributes nothing to a fixed weighted loss or gradient sum."
+        },
+        {
+          "name": "mean_logit",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Averaging slopes and intercepts averages affine scores on a fixed query, not probabilities."
         }
       ]
     },
@@ -1776,6 +4121,18 @@
     },
     {
       "module": "linear_model",
+      "name": "MultiTaskElasticNetCV",
+      "tests": ["tests/multitask.rs"],
+      "theorems": [
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "The shared explicit-fold scan checks row bounds and joint uniqueness across both sides, with a fresh bitmap per valid split."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
       "name": "MultiTaskLasso",
       "tests": ["tests/multitask.rs", "tests/test_multitask.py", "benchmarks/tests/coordinate_reference.rs"],
       "theorems": [
@@ -1805,13 +4162,88 @@
     },
     {
       "module": "linear_model",
+      "name": "MultiTaskLassoCV",
+      "tests": ["tests/multitask.rs"],
+      "theorems": [
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "In an explicit split the shared scan rejects repeated or out-of-range row indices and resets on success."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "OrthogonalMatchingPursuit",
+      "tests": ["tests/pursuit.rs"],
+      "theorems": [
+        {
+          "name": "pursuit_energy",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Projecting a residual onto a new positive-energy direction reduces squared error by squared correlation divided by energy."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "OrthogonalMatchingPursuitCV",
+      "tests": ["tests/pursuit.rs"],
+      "theorems": [
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "For an explicit validation plan the scan checks joint row uniqueness and bounds, allowing reuse across splits."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "Perceptron",
+      "tests": ["tests/classify.rs", "tests/test_stochastic.py"],
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "In the shared multiclass SGD prediction path, the first maximal finite margin in sorted class order wins."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "QuantileRegressor",
+      "tests": ["tests/quantile.rs"],
+      "theorems": [
+        {
+          "name": "pinball_support",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Every feasible dual slope times the residual is bounded above by its pinball contribution."
+        },
+        {
+          "name": "quantile_bound",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Adding the L1 support bound gives a scalar dual lower bound for the penalized objective."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
       "name": "RANSACRegressor",
       "tests": ["tests/ransac.rs", "tests/sample_weight_edges.rs", "tests/test_robust.py", "benchmarks/tests/sample_weight_reference.rs"],
       "theorems": [
         {
+          "name": "subset_positions",
+          "path": "proofs/Sampling.lean",
+          "scope": "For each completed trial, bounded draws produce exactly min_samples distinct in-range rows. Positive mass, numerical rank and independence across trials are separate."
+        },
+        {
           "name": "zero_mass_iff",
           "path": "proofs/Kernels.lean",
           "scope": "A subset of nonnegative integer weights has zero total precisely when every sampled weight is zero."
+        },
+        {
+          "name": "consensus_trials",
+          "path": "proofs/Coordinate.lean",
+          "scope": "For a fixed success fraction, one more independent draw moves that fraction of prior failure mass to success."
         },
         {
           "name": "consensus_pruning",
@@ -1915,6 +4347,87 @@
           "name": "ridge_spectral_residual",
           "path": "proofs/Coordinate.lean",
           "scope": "Scalar ridge residual identity along one spectral direction."
+        },
+        {
+          "name": "damped_ridge_gap",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Along one singular direction the damped normal equation gives a loss gap equal to a scaled square."
+        },
+        {
+          "name": "ridge_tradeoff",
+          "path": "proofs/Coordinate.lean",
+          "scope": "If each exact fit minimizes its own objective, increasing the penalty cannot increase the slope norm or decrease training squared error."
+        },
+        {
+          "name": "centered_merge",
+          "path": "proofs/Streaming.lean",
+          "scope": "Combining differently centered shards adds a between-shard correction to each cross-product."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "RidgeCV",
+      "tests": ["tests/ridge.rs", "tests/validation_plans.rs"],
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "Each finite validation-score column selects the earliest maximizing penalty in the supplied grid."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "For explicit splits the scan rejects overlap, duplicates and invalid indices while allowing repeated holdouts across folds."
+        },
+        {
+          "name": "ridge_deleted_residual",
+          "path": "proofs/Coordinate.lean",
+          "scope": "The linear smoother identity implies the deleted residual formula after clearing the leverage denominator."
+        },
+        {
+          "name": "ridge_dual_deletion",
+          "path": "proofs/Coordinate.lean",
+          "scope": "A common nonzero regularization factor cancels in the dual residual-to-diagonal ratio."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "RidgeClassifier",
+      "tests": ["tests/ridge.rs"],
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "For finite multiclass scores the strict scan selects the first maximum in class order."
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "RidgeClassifierCV",
+      "tests": ["tests/ridge.rs"],
+      "theorems": [
+        {
+          "name": "class_survives",
+          "path": "proofs/Stratified.lean",
+          "scope": "In the stratified integer-CV path, every training set keeps a row of each observed class exactly when every class has at least two rows."
+        },
+        {
+          "name": "generated_holdout",
+          "path": "proofs/Stratified.lean",
+          "scope": "The generated stratified IDs give one holdout per row and complementary training membership for integer CV."
+        },
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "In the shared ridge selection step, a tie in the finite validation scores favors the first maximizing penalty."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "The shared explicit-fold scan enforces in-range and jointly unique row indices and clears its marks after a valid split."
         }
       ]
     },
@@ -2085,9 +4598,50 @@
         "benchmarks/tests/online_classifier_restart_reference.rs",
         "tests/online_classifier.rs",
         "tests/online_class_updates.rs",
-        "tests/online_classifier_restart.rs"
+        "tests/online_classifier_restart.rs",
+        "cli/src/forecast/changes.rs"
       ],
       "theorems": [
+        {
+          "name": "passive_margin",
+          "path": "proofs/Coordinate.lean",
+          "scope": "A unit-weight, uncapped PA-I step on a positive hinge loss reaches unit signed margin in exact arithmetic without intercept or regularization."
+        },
+        {
+          "name": "epoch_limits",
+          "path": "proofs/Continuation.lean",
+          "scope": "The saved epoch bounds admit a positive delay after the baseline epoch exactly when they are positive, ordered and a lower bound of one implies a cap of one."
+        },
+        {
+          "name": "sample_clock_history",
+          "path": "proofs/Continuation.lean",
+          "scope": "For sorted sample counts, a positive full-fit row count and ordered epoch limits, the span and adjacent-gap checks plus the minimum-clock test characterize a common nonempty online suffix."
+        },
+        {
+          "name": "active_clock",
+          "path": "proofs/Continuation.lean",
+          "scope": "Given the active-row flags for a solver call, the local counter and number of iterates added to the average depend on the number of active rows, not their order."
+        },
+        {
+          "name": "pa1_full_counts",
+          "path": "proofs/Continuation.lean",
+          "scope": "With valid individual counts and epochs, the PA-I full-fit average-count check accepts exactly when a common number of active rows per epoch explains every class."
+        },
+        {
+          "name": "pa1_clock_gap",
+          "path": "proofs/Continuation.lean",
+          "scope": "For a fixed PA-I averaging start and common active-row counts, independent stopping epochs followed by any sequence of batches preserve the individual bounds and pairwise average-count gap."
+        },
+        {
+          "name": "paused_buffers",
+          "path": "proofs/Continuation.lean",
+          "scope": "For each solver paused outside PA-I, the compact saved state recovers the same slope buffers and frozen intercepts as updating the exposed buffer directly."
+        },
+        {
+          "name": "staged_class_update",
+          "path": "proofs/Continuation.lean",
+          "scope": "Staging all one-vs-rest changes before committing agrees with a complete per-class update on success and yields no partial result if any check fails. The general fallback is separate."
+        },
         {
           "name": "lazy_truncation_gap",
           "path": "proofs/Coordinate.lean",
@@ -2099,9 +4653,64 @@
           "scope": "Colliding signed feature contributions combine linearly in a hash bucket."
         },
         {
+          "name": "sparse_topic_score",
+          "path": "proofs/Coordinate.lean",
+          "scope": "Skipping zero-valued terms preserves each exact linear topic score."
+        },
+        {
+          "name": "sparse_average_update",
+          "path": "proofs/Coordinate.lean",
+          "scope": "One sparse update to the deferred average preserves past contributions and includes the new scaled weight exactly once."
+        },
+        {
           "name": "change_answer_partition",
           "path": "proofs/Streaming.lean",
           "scope": "One open change question, pre-cutoff questions, skips, later warm-up and scored answers account for all input rows."
+        },
+        {
+          "name": "answered_pair",
+          "path": "proofs/Pending.lean",
+          "scope": "Adjacent readings give a change label exactly when no gap intervenes and the next measurement is strictly later than the previous issue if both clocks exist."
+        },
+        {
+          "name": "answers_before",
+          "path": "proofs/Pending.lean",
+          "scope": "Pre-cutoff training count equals the number of earlier resolved issues less their skips, recovered from total and post-cutoff counts by skip type."
+        },
+        {
+          "name": "issued_prediction",
+          "path": "proofs/Pending.lean",
+          "scope": "Each prediction in the replay uses the issue features and the model fitted only on preceding answered pairs."
+        },
+        {
+          "name": "scored_answers",
+          "path": "proofs/Pending.lean",
+          "scope": "Dropping the unscored prefix of the replay retains the same ordered label suffix and its exact length."
+        },
+        {
+          "name": "pending_replay",
+          "path": "proofs/Pending.lean",
+          "scope": "With deterministic successful updates, the single-question change classifier agrees with fitting adjacent answered pairs and scoring only the suffix past both warm-up and the issue cutoff."
+        },
+        {
+          "name": "restored_question",
+          "path": "proofs/Pending.lean",
+          "scope": "On resume the first resolution scores the saved value exactly once if eligible, even if a fresh prediction would differ. Training on an answer uses the saved features."
+        },
+        {
+          "name": "pending_restart",
+          "path": "proofs/Pending.lean",
+          "scope": "With a lossless checkpoint and the same deterministic policy, a split after any nonempty prefix gives the full adjacent-pair replay, including its one outstanding prediction."
+        },
+        {
+          "name": "recent_bits",
+          "path": "proofs/Pending.lean",
+          "scope": "Shifting in one binary label per answer retains exactly the latest 32 answers, newest at bit zero and unused bits zero."
+        },
+        {
+          "name": "pending_input",
+          "path": "proofs/Pending.lean",
+          "scope": "The pending change flag must match a possible last answer or be explained by a skip on the same side of the cutoff. Only a gap forces the flag to zero on a skip."
         },
         {
           "name": "recent_change_update",
@@ -2175,6 +4784,18 @@
       ],
       "module": "linear_model",
       "name": "SGDOneClassSVM",
+      "theorems": [
+        {
+          "name": "sparse_average_update",
+          "path": "proofs/Coordinate.lean",
+          "scope": "For an averaged sparse slope, correcting the pending sum before a change counts the new scaled coordinate once."
+        },
+        {
+          "name": "paused_buffers",
+          "path": "proofs/Continuation.lean",
+          "scope": "On resuming averaging, the shared solver's saved state recovers both slope buffers and their original scalar terms, even if the visible offset moved during the pause."
+        }
+      ],
       "tests": [
         "benchmarks/tests/continuation_reference.rs",
         "tests/test_stochastic.py",
@@ -2272,6 +4893,21 @@
           "name": "lazy_truncation_gap",
           "path": "proofs/Coordinate.lean",
           "scope": "Correcting the lazy sum for the gradient alone also charges the signed shrinkage to each pending scale."
+        },
+        {
+          "name": "sgd_prediction_step",
+          "path": "proofs/Coordinate.lean",
+          "scope": "For squared loss with no intercept, clipping or decay truncation, the one-row update scales displacement from the penalized fixed point."
+        },
+        {
+          "name": "active_clock",
+          "path": "proofs/Continuation.lean",
+          "scope": "Within one PA-I call the local counter and number of averaged iterates follow the active rows only. The next call starts from the public count including skipped rows."
+        },
+        {
+          "name": "paused_buffers",
+          "path": "proofs/Continuation.lean",
+          "scope": "When non-PA-I averaging resumes, retaining the other vector and the displaced intercept is equivalent to keeping both buffers throughout successful and rejected paused calls."
         },
         {
           "name": "rating_residual",
@@ -2460,6 +5096,23 @@
       "name": "TheilSenRegressor",
       "source": ["src/linear_model/robust.rs"],
       "tests": ["tests/linear.rs", "tests/test_robust.py", "benchmarks/tests/seed_reference.rs"],
+      "theorems": [
+        {
+          "name": "permutation_prefix",
+          "path": "proofs/Sampling.lean",
+          "scope": "In NumPy permutation mode each sampled subset uses distinct valid rows under bounded draws. This allows the same subset to occur in different trials."
+        },
+        {
+          "name": "median_minimizes_pairs",
+          "path": "proofs/Baselines.lean",
+          "scope": "In the scalar special case, pairing low and high estimates across a median certifies minimum absolute loss for an even count."
+        },
+        {
+          "name": "median_minimizes_odd",
+          "path": "proofs/Baselines.lean",
+          "scope": "The scalar median also minimizes absolute loss with one unpaired middle estimate. The multivariate spatial median iteration is separate."
+        }
+      ],
       "checks": [
         {
           "command": "cargo xtask reference seed_reference",
@@ -2470,6 +5123,78 @@
           "status": "passed",
           "test": "theil_sen_permutation_seed_boundaries",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
+      "module": "linear_model",
+      "name": "TweedieRegressor",
+      "tests": ["tests/glm.rs"],
+      "theorems": [
+        {
+          "name": "tweedie_square",
+          "path": "proofs/Coordinate.lean",
+          "scope": "At power three halves, half the deviance reduces to a scaled squared difference of square roots."
+        }
+      ]
+    },
+    {
+      "module": "manifold",
+      "name": "ClassicalMDS",
+      "tests": ["tests/manifold.rs"],
+      "theorems": [
+        {
+          "name": "classical_scaling",
+          "path": "proofs/Kernels.lean",
+          "scope": "In one coordinate double-centering squared Euclidean distances gives minus twice the centered inner product."
+        }
+      ]
+    },
+    {
+      "module": "manifold",
+      "name": "Isomap",
+      "tests": ["tests/manifold.rs"],
+      "theorems": [
+        {
+          "name": "shortest_path_extension",
+          "path": "proofs/Kernels.lean",
+          "scope": "For a training query with a self route, an alternative route satisfying the triangle inequality cannot shorten the distance."
+        }
+      ]
+    },
+    {
+      "module": "manifold",
+      "name": "LocallyLinearEmbedding",
+      "tests": ["tests/manifold.rs"],
+      "theorems": [
+        {
+          "name": "local_translation",
+          "path": "proofs/Kernels.lean",
+          "scope": "Shifting a point and all its neighbors equally preserves the affine reconstruction residual."
+        }
+      ]
+    },
+    {
+      "module": "manifold",
+      "name": "MDS",
+      "tests": ["tests/manifold.rs"],
+      "theorems": [
+        {
+          "name": "stress_bound",
+          "path": "proofs/Kernels.lean",
+          "scope": "One edge's quadratic majorizer bounds stress when the projected separation is no larger than the new distance."
+        }
+      ]
+    },
+    {
+      "module": "manifold",
+      "name": "SpectralEmbedding",
+      "tests": ["tests/spectral.rs"],
+      "theorems": [
+        {
+          "name": "laplacian_edge",
+          "path": "proofs/Streaming.lean",
+          "scope": "The Laplacian energy contribution of one nonnegative undirected edge is a weighted squared difference."
         }
       ]
     },
@@ -2542,6 +5267,13 @@
       ],
       "module": "mixture",
       "name": "BayesianGaussianMixture",
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "At prediction, a strict scan of finite posterior responsibilities picks the first maximal component. Component fitting is outside the proof."
+        }
+      ],
       "tests": [
         "benchmarks/tests/mixtures_reference.rs"
       ]
@@ -2561,6 +5293,13 @@
       ],
       "module": "mixture",
       "name": "GaussianMixture",
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "The component assignment uses the first maximum of the computed responsibility row; no EM convergence claim."
+        }
+      ],
       "tests": [
         "benchmarks/tests/mixtures_reference.rs"
       ]
@@ -2581,7 +5320,16 @@
       "module": "model_selection",
       "name": "FixedThresholdClassifier",
       "tests": [
+        "src/model_selection/threshold.rs",
+        "tests/test_cv_splits.py",
         "benchmarks/tests/calibration_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "cutoff_interval",
+          "path": "proofs/Selection.lean",
+          "scope": "Two ordered inclusive cutoffs give identical labels exactly when no response lies in [lo, hi), whichever label is positive."
+        }
       ]
     },
     {
@@ -2600,7 +5348,121 @@
       "module": "model_selection",
       "name": "GridSearchCV",
       "tests": [
+        "tests/grid_search.rs",
+        "tests/test_cv_splits.py",
         "benchmarks/tests/selection_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "cartesian_position",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "Inside a Python grid dictionary with sorted keys, iterating every Cartesian tuple gives the mixed-radix digits at each position, last key fastest."
+        },
+        {
+          "name": "grid_entry",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "Across a list of dictionaries, explicit enumeration and direct lookup by cumulative block size agree at every valid index, including empty dictionaries and repeated values."
+        },
+        {
+          "name": "full_budget_order",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "The exhaustive order matches the finite randomized path at full budget with the same key order. Positions include the dictionary number as well as the local digits."
+        },
+        {
+          "name": "stable_order",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "A stable descending permutation of the computed Python means agrees with an explicit sort by score and then by increasing candidate index."
+        },
+        {
+          "name": "rank_scan",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "On descending keys, carrying the last group start by a running maximum assigns every candidate one plus the count of strictly better candidates."
+        },
+        {
+          "name": "rank_table",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "Writing ranks at the sorted indices recovers the direct comparison count in original candidate order, independently of previous array contents."
+        },
+        {
+          "name": "rank_comparison",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "Two reported ranks tie exactly when their score keys tie. The smaller rank identifies the strictly larger key, including nonadjacent positions."
+        },
+        {
+          "name": "stable_refit",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "For a nonempty search the first stable sorted position is the same index as a strict scan over candidate keys."
+        },
+        {
+          "name": "first_rank_one",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "The chosen Python index has rank one and is the smallest such position. All other rank-one candidates tie it in computed score order."
+        },
+        {
+          "name": "missing_rank",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "With NaNs ordered below all numeric means, every undefined score gets rank one plus the count of defined means, including infinities."
+        },
+        {
+          "name": "missing_winner",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "A nonempty Python search selects an undefined mean exactly when all means are undefined. A defined negative infinity still wins against missing means."
+        },
+        {
+          "name": "all_missing",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "When every Python mean is NaN and the grid is nonempty, every candidate has rank one and the first sorted index is zero."
+        },
+        {
+          "name": "refit_row",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "The reported score and parameter dictionary used for optional refitting come from the same first rank-one row, even when repeated parameter values receive different scores."
+        },
+        {
+          "name": "best_index",
+          "path": "proofs/Selection.lean",
+          "scope": "For a nonempty list of ranked results, the reported index is in range and is the smallest position attaining the optimum, even for repeated parameter values."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "The split bitmap rejects duplicates, overlap and out-of-range rows and resets after a valid split. Empty sets are checked separately."
+        },
+        {
+          "name": "time_window",
+          "path": "proofs/Selection.lean",
+          "scope": "For time_series_split inputs, every training index precedes every test index by more than the requested gap. The last test ends at the sample count."
+        },
+        {
+          "name": "group_partition",
+          "path": "proofs/Selection.lean",
+          "scope": "For group_k_fold, given distinct group keys covering all rows in any order, every row is held out once with its whole group and trained on once in each other fold."
+        },
+        {
+          "name": "group_fold_loads",
+          "path": "proofs/Selection.lean",
+          "scope": "Greedy placement of at least k nonempty groups into k folds fills every fold. Test sizes differ by at most the largest group size."
+        },
+        {
+          "name": "fold_gap_invariance",
+          "path": "proofs/Baselines.lean",
+          "scope": "With deterministic fit and score functions using only the supplied rows, omitted rows cannot affect the score for a fixed candidate and split."
+        },
+        {
+          "name": "fold_order_margin",
+          "path": "proofs/Baselines.lean",
+          "scope": "Permuting the same paired folds preserves the exact difference in score totals, before rounding."
+        },
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "Given the ranking of the computed finite means in the chosen direction, the strict scan returns the earliest optimum."
+        },
+        {
+          "name": "unique_winner_perm",
+          "path": "proofs/Selection.lean",
+          "scope": "With fixed candidate scores and a unique winner, any permutation selects that same candidate, possibly at a different index."
+        }
       ]
     },
     {
@@ -2619,7 +5481,146 @@
       "module": "model_selection",
       "name": "RandomizedSearchCV",
       "tests": [
+        "src/model_selection/randomized.rs",
+        "tests/test_cv_splits.py",
         "benchmarks/tests/calibration_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "grid_entry",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "Every directly decoded finite Python draw identifies the same dictionary block and value positions as indexing a fully enumerated Cartesian grid."
+        },
+        {
+          "name": "full_budget_order",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "When the finite budget covers the grid, decoding the sampled positions gives the exhaustive search order exactly, including duplicate values and empty dictionaries."
+        },
+        {
+          "name": "stable_order",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "Stable descending order on the evaluated means is equivalent to sorting by score and then by draw number, independently of sampling order in the original space."
+        },
+        {
+          "name": "rank_scan",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "The running maximum of one-based tie-group starts on descending keys assigns one plus the count of better draws, counting repetitions separately."
+        },
+        {
+          "name": "rank_table",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "Writing at sorted draw indices gives the comparison-count rank for every draw in evaluation order. The previous contents of the rank array cannot affect any entry."
+        },
+        {
+          "name": "rank_comparison",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "Rank comparisons reverse strict score comparisons and preserve all ties, including repeated and separated draws."
+        },
+        {
+          "name": "stable_refit",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "For any nonempty sequence of evaluated draws, the first stable sorted index matches a strict scan of draw scores in their original order."
+        },
+        {
+          "name": "first_rank_one",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "The Python winning draw is the smallest index with rank one. All later draws of rank one share the same score key."
+        },
+        {
+          "name": "missing_rank",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "Given a separate lowest key for NaNs, every undefined mean ranks immediately after all defined draws, even when their values include infinities."
+        },
+        {
+          "name": "missing_winner",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "A defined draw always outranks an undefined draw, including when every defined mean is negative infinity. The winner is missing only if all means are missing."
+        },
+        {
+          "name": "all_missing",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "If every sampled mean is NaN, all ranks are one and the first evaluated draw wins, regardless of its position in the parameter space."
+        },
+        {
+          "name": "refit_row",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "For both finite and distribution draws, the first rank-one position supplies the score and parameters together, even if several draws describe the same values."
+        },
+        {
+          "name": "drawn_refit",
+          "path": "proofs/SearchRanks.lean",
+          "scope": "For a completed finite sample with positive budget and nonempty grid, the rank-one draw used for refitting has exactly one source grid position and reads its parameter value."
+        },
+        {
+          "name": "rejection_order",
+          "path": "proofs/Sampling.lean",
+          "scope": "A finite rejection trace suffices exactly when enough distinct positions have appeared. Successful draws keep first-occurrence order."
+        },
+        {
+          "name": "distinct_keys",
+          "path": "proofs/Stratified.lean",
+          "scope": "The first-occurrence list used to specify rejection contains each position at most once, regardless of collisions."
+        },
+        {
+          "name": "rejection_positions",
+          "path": "proofs/Sampling.lean",
+          "scope": "With bounded draws, a completed rejection sample has exactly the requested number of distinct grid positions."
+        },
+        {
+          "name": "permutation_prefix",
+          "path": "proofs/Sampling.lean",
+          "scope": "For intermediate budgets, truncating a shuffled range gives distinct valid positions up to the population size."
+        },
+        {
+          "name": "reservoir_positions",
+          "path": "proofs/Sampling.lean",
+          "scope": "After every reservoir update all occupied slots are distinct positions in the population visited so far."
+        },
+        {
+          "name": "reservoir_slot",
+          "path": "proofs/Sampling.lean",
+          "scope": "Each slot contains the last population index whose interval draw hit it, or the initial index if untouched."
+        },
+        {
+          "name": "subset_positions",
+          "path": "proofs/Sampling.lean",
+          "scope": "For any of the three finite sampling strategies, bounded draws and successful completion give the capped number of distinct in-range positions."
+        },
+        {
+          "name": "full_grid",
+          "path": "proofs/Sampling.lean",
+          "scope": "When the budget covers the grid, the reservoir needs no replacements and returns every position in original grid order."
+        },
+        {
+          "name": "sampled_refit",
+          "path": "proofs/Sampling.lean",
+          "scope": "With a positive budget and nonempty grid, the earliest best draw identifies a unique original position for refitting. Neither parameter values nor scores need to be distinct."
+        },
+        {
+          "name": "grid_block",
+          "path": "proofs/Sampling.lean",
+          "scope": "For finite Python grids, counting cumulative offsets at most the drawn index locates the containing half-open dictionary block."
+        },
+        {
+          "name": "grid_digits",
+          "path": "proofs/Sampling.lean",
+          "scope": "Within a Cartesian block, successive remainders give valid parameter indices and re-encode to the original position, including the empty dictionary."
+        },
+        {
+          "name": "grid_position",
+          "path": "proofs/Sampling.lean",
+          "scope": "Combining block lookup with last-key-fastest decoding recovers the global finite grid position. The distribution-based path with replacement is separate."
+        },
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "Among the sampled positions, the earliest optimal draw wins. The sampling distribution is outside this argument."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "The delegated grid search checks joint uniqueness and bounds independently within each supplied split."
+        }
       ]
     },
     {
@@ -2638,7 +5639,36 @@
       "module": "model_selection",
       "name": "TunedThresholdClassifierCV",
       "tests": [
+        "tests/grid_search.rs",
+        "tests/test_cv_splits.py",
         "benchmarks/tests/calibration_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "cutoff_interval",
+          "path": "proofs/Selection.lean",
+          "scope": "Raising an inclusive cutoff from lo to hi changes predictions exactly when some response lies in [lo, hi)."
+        },
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "The strict scan picks the first supplied cutoff with optimal computed mean score, including tied maxima or minima."
+        },
+        {
+          "name": "unique_winner_perm",
+          "path": "proofs/Selection.lean",
+          "scope": "Reordering an explicit grid preserves a unique best cutoff if each cutoff retains its score."
+        },
+        {
+          "name": "partition_scan",
+          "path": "proofs/Selection.lean",
+          "scope": "The shared fold scan checks bounds and joint uniqueness and clears the seen flags between valid splits."
+        },
+        {
+          "name": "fold_order_margin",
+          "path": "proofs/Baselines.lean",
+          "scope": "Permuting paired fold scores preserves the exact margin between two cutoffs with equal fold weighting."
+        }
       ]
     },
     {
@@ -2656,6 +5686,13 @@
       ],
       "module": "multiclass",
       "name": "OneVsOneClassifier",
+      "theorems": [
+        {
+          "name": "pairwise_vote_lead",
+          "path": "proofs/Baselines.lean",
+          "scope": "The bounded confidence correction cannot reverse a one-vote lead, even at its two extreme values."
+        }
+      ],
       "tests": [
         "benchmarks/tests/multi_reference.rs"
       ]
@@ -2675,6 +5712,13 @@
       ],
       "module": "multiclass",
       "name": "OneVsRestClassifier",
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "In the native multiclass prediction scan, the first class with maximal response wins. The binary rule is separate."
+        }
+      ],
       "tests": [
         "benchmarks/tests/multi_reference.rs"
       ]
@@ -2694,6 +5738,13 @@
       ],
       "module": "multiclass",
       "name": "OutputCodeClassifier",
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "Ranking shorter finite distances higher makes a strict nearest-code scan choose the first class on exact ties."
+        }
+      ],
       "tests": [
         "benchmarks/tests/multi_reference.rs"
       ]
@@ -2714,7 +5765,71 @@
       "module": "multioutput",
       "name": "ClassifierChain",
       "tests": [
+        "tests/chains.rs",
+        "tests/test_chains.py",
         "benchmarks/tests/multi_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "scatter_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "For the current target's fold IDs, appending design rows and labels agrees with independent ordered gathers even when preceding outputs have widened the design."
+        },
+        {
+          "name": "stratified_capacity",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "At any fixed design width, the stratified flat feature lengths, training label count and held-out index count exactly match the allocated shapes."
+        },
+        {
+          "name": "visit_stratified",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "For a given chain step and label plan, building each buffer by row ID gives the same callback state and first error as separately gathering each split."
+        },
+        {
+          "name": "permutation_order",
+          "path": "proofs/Sampling.lean",
+          "scope": "A random chain order visits every target exactly once, given bounded draws for the descending swaps."
+        },
+        {
+          "name": "class_allocation",
+          "path": "proofs/Stratified.lean",
+          "scope": "For an individual target, reading the assigned IDs in one class's row order recovers its allocation and exact per-fold counts."
+        },
+        {
+          "name": "generated_holdout",
+          "path": "proofs/Stratified.lean",
+          "scope": "The IDs generated separately at each stratified chain step give that step a unique held-out position for every row."
+        },
+        {
+          "name": "class_survives",
+          "path": "proofs/Stratified.lean",
+          "scope": "A target class occurs in every training complement exactly when it occurs at least twice. The chain permits a singleton, so a training fold can lack the class."
+        },
+        {
+          "name": "fold_partition",
+          "path": "proofs/Baselines.lean",
+          "scope": "Given valid stratified fold IDs at a chain step, each row is held out once and excluded from that fold's training indices."
+        },
+        {
+          "name": "stratified_holdout",
+          "path": "proofs/CrossFit.lean",
+          "scope": "With valid per-target fold IDs, each row has a unique holdout and a duplicate-free test list at this step."
+        },
+        {
+          "name": "out_of_fold",
+          "path": "proofs/CrossFit.lean",
+          "scope": "For a single response column with the expected length, a unique holdout writes exactly one response to each original row at this chain step."
+        },
+        {
+          "name": "chain_order",
+          "path": "proofs/Selection.lean",
+          "scope": "The explicit order length and bitmap checks accept exactly the permutations of the target column indices."
+        },
+        {
+          "name": "chain_prefix",
+          "path": "proofs/CrossFit.lean",
+          "scope": "For a target permutation and fixed feature responses, each original output is written once using only preceding features, independently of whether labels, probabilities or margins are requested."
+        }
       ]
     },
     {
@@ -2794,7 +5909,71 @@
       "module": "multioutput",
       "name": "RegressorChain",
       "tests": [
+        "tests/chains.rs",
+        "tests/test_chains.py",
         "benchmarks/tests/multi_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "advance_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "Moving an equal-sized validation gap forward swaps the correct design rows and reloads the matching segment of the current target column."
+        },
+        {
+          "name": "rolling_gather",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "At fixed chain design and target, each contiguous fold after any number of swaps or a size change equals an ordered gather from the original inputs."
+        },
+        {
+          "name": "visit_contiguous",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "The entire native fold pass for one chain step gives the same ordered callbacks, result and first error as gathering every split from scratch."
+        },
+        {
+          "name": "recycled_exclusion",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "With a fixed design, changing one row of the current target leaves its held-out buffer unchanged, even if the value was in a previous training complement."
+        },
+        {
+          "name": "target_copies",
+          "path": "proofs/FoldBuffers.lean",
+          "scope": "For each target that needs held-out predictions, the rolling pass copies fewer than 3n training target entries for any valid fold count."
+        },
+        {
+          "name": "permutation_order",
+          "path": "proofs/Sampling.lean",
+          "scope": "The shuffled target positions form a permutation of all original outputs, independently of the distribution of the bounded draws."
+        },
+        {
+          "name": "fold_block_cover",
+          "path": "proofs/Baselines.lean",
+          "scope": "In contiguous K-fold mode, each row belongs to exactly one validation block at a chain step."
+        },
+        {
+          "name": "fold_scatter",
+          "path": "proofs/Baselines.lean",
+          "scope": "The row at a validation offset is absent from that step's training slices and maps back to its original row index."
+        },
+        {
+          "name": "contiguous_holdout",
+          "path": "proofs/CrossFit.lean",
+          "scope": "A chain step using contiguous folds holds each row out in a unique block with no duplicate test indices."
+        },
+        {
+          "name": "out_of_fold",
+          "path": "proofs/CrossFit.lean",
+          "scope": "Given one correctly sized prediction column and a unique holdout, scattering writes each original row once with its local held-out prediction."
+        },
+        {
+          "name": "chain_order",
+          "path": "proofs/Selection.lean",
+          "scope": "The explicit order length and bitmap checks accept exactly the permutations of the output indices."
+        },
+        {
+          "name": "chain_prefix",
+          "path": "proofs/CrossFit.lean",
+          "scope": "Given a permutation, each step sees the original columns and exactly the earlier appended features, and writes its result once at the original target position."
+        }
       ]
     },
     {
@@ -2918,13 +6097,34 @@
         "benchmarks/tests/online_gaussian_reference.rs",
         "benchmarks/tests/stream_reference.rs",
         "benchmarks/tests/stream_reference/changes/blend.rs",
-        "benchmarks/tests/stream_reference/changes/compare.rs"
+        "benchmarks/tests/stream_reference/changes/compare.rs",
+        "cli/src/forecast/changes/gaussian.rs"
       ],
       "theorems": [
         {
           "name": "gaussian_append",
           "path": "proofs/Streaming.lean",
           "scope": "One observation adds a scaled squared deviation to the centered sum of squares, for either the whole stream or one class."
+        },
+        {
+          "name": "answered_pair",
+          "path": "proofs/Pending.lean",
+          "scope": "In the optional Gaussian change comparison, a gap or nonpositive lead excludes the adjacent pair from training."
+        },
+        {
+          "name": "issued_prediction",
+          "path": "proofs/Pending.lean",
+          "scope": "Each forecast in the change replay is made from prior answers only, treating Gaussian prediction and training as deterministic functions."
+        },
+        {
+          "name": "restored_question",
+          "path": "proofs/Pending.lean",
+          "scope": "An eligible answer after a restart scores the pending Gaussian probability as saved, then trains on the issue features. Skipped questions contribute neither."
+        },
+        {
+          "name": "pending_restart",
+          "path": "proofs/Pending.lean",
+          "scope": "Under lossless serialization and the same successful deterministic updates, the optional Gaussian comparison uses the same training sequence and scored suffix across a split."
         },
         {
           "name": "duplicate_likelihood",
@@ -3091,6 +6291,45 @@
           "name": "pixel_units",
           "path": "proofs/Neighbors.lean",
           "scope": "A common pixel unit multiplies all squared distances by its square."
+        },
+        {
+          "name": "cutoff_safe",
+          "path": "proofs/Neighbors.lean",
+          "scope": "A later row at or above the distance cutoff cannot beat k earlier rows at or below it."
+        },
+        {
+          "name": "ignore_distant",
+          "path": "proofs/Neighbors.lean",
+          "scope": "When distance weighting falls back to exact matches, positive-distance neighbors contribute no class votes."
+        },
+        {
+          "name": "vote_order",
+          "path": "proofs/Neighbors.lean",
+          "scope": "Scaling all exact vote totals by one positive factor preserves ordering and ties."
+        }
+      ]
+    },
+    {
+      "module": "neighbors",
+      "name": "KNeighborsRegressor",
+      "tests": ["tests/neighbors.rs"],
+      "theorems": [
+        {
+          "name": "cutoff_safe",
+          "path": "proofs/Neighbors.lean",
+          "scope": "Given k earlier qualifying rows, a later candidate at the cutoff loses the training-index tie."
+        }
+      ]
+    },
+    {
+      "module": "neighbors",
+      "name": "KNeighborsTransformer",
+      "tests": ["tests/neighbors.rs"],
+      "theorems": [
+        {
+          "name": "cutoff_safe",
+          "path": "proofs/Neighbors.lean",
+          "scope": "During an ordered scan, k earlier neighbors at or below the cutoff exclude a later edge at or above it."
         }
       ]
     },
@@ -3120,6 +6359,83 @@
       "tests": [
         "tests/neighbors.rs",
         "benchmarks/tests/sensor_reference.rs"
+      ]
+    },
+    {
+      "module": "neighbors",
+      "name": "LocalOutlierFactor",
+      "tests": ["tests/neighbors.rs"],
+      "theorems": [
+        {
+          "name": "density_ratio",
+          "path": "proofs/Neighbors.lean",
+          "scope": "With positive denominator, the mean density ratio is at least one when every neighbor is at least as dense as the query."
+        }
+      ]
+    },
+    {
+      "module": "neighbors",
+      "name": "NearestCentroid",
+      "tests": ["tests/neighbors.rs"],
+      "theorems": [
+        {
+          "name": "centroid_step",
+          "path": "proofs/Streaming.lean",
+          "scope": "The exact training class mean minimizes within-class squared distances in each coordinate."
+        }
+      ]
+    },
+    {
+      "module": "neighbors",
+      "name": "NearestNeighbors",
+      "tests": ["tests/neighbors.rs"],
+      "theorems": [
+        {
+          "name": "prune_far_branch",
+          "path": "proofs/Neighbors.lean",
+          "scope": "A split plane strictly beyond the query radius separates every point in the far branch from the closed ball."
+        },
+        {
+          "name": "panel_distance",
+          "path": "proofs/Neighbors.lean",
+          "scope": "Reading one lane of a tiled squared-distance scan gives the same ordered fold as scanning that query alone."
+        }
+      ]
+    },
+    {
+      "module": "neighbors",
+      "name": "RadiusNeighborsClassifier",
+      "tests": ["tests/neighbors.rs"],
+      "theorems": [
+        {
+          "name": "ignore_distant",
+          "path": "proofs/Neighbors.lean",
+          "scope": "When the vote uses exact matches, adding positive-distance neighbors cannot change the class counts."
+        }
+      ]
+    },
+    {
+      "module": "neighbors",
+      "name": "RadiusNeighborsRegressor",
+      "tests": ["tests/neighbors.rs"],
+      "theorems": [
+        {
+          "name": "prune_far_branch",
+          "path": "proofs/Neighbors.lean",
+          "scope": "In the KD search a split strictly beyond the radius excludes every donor on its far side."
+        }
+      ]
+    },
+    {
+      "module": "neighbors",
+      "name": "RadiusNeighborsTransformer",
+      "tests": ["tests/neighbors.rs"],
+      "theorems": [
+        {
+          "name": "prune_far_branch",
+          "path": "proofs/Neighbors.lean",
+          "scope": "The KD search may discard a far branch when the split plane is strictly outside the inclusive radius."
+        }
       ]
     },
     {
@@ -3268,6 +6584,86 @@
       ],
       "theorems": [
         {
+          "name": "observed_groups",
+          "path": "proofs/Holdout.lean",
+          "scope": "For a single logit, removing unused declared labels leaves exactly one stratum per observed label, even if every row has class index one. Every row occurs once."
+        },
+        {
+          "name": "shuffled_ties",
+          "path": "proofs/Holdout.lean",
+          "scope": "Shuffling equal fractional shares preserves the class permutation and the order between unequal remainders, regardless of prior initialization draws."
+        },
+        {
+          "name": "award_prefix",
+          "path": "proofs/Holdout.lean",
+          "scope": "Taking up to the remaining place count in each shuffled tie group selects the first available classes in their combined order."
+        },
+        {
+          "name": "quota_bounds",
+          "path": "proofs/Holdout.lean",
+          "scope": "When the floor total fits and enough higher-ranked classes have room, the quota loop reaches the required training size, adds at most one per label and never exceeds capacity."
+        },
+        {
+          "name": "rounded_budget",
+          "path": "proofs/Holdout.lean",
+          "scope": "In a strict training subsample, per-class absolute share error below that class's population fraction suffices for safe allocation from the computed floors."
+        },
+        {
+          "name": "rounded_residual",
+          "path": "proofs/Holdout.lean",
+          "scope": "With error below half a row when taking all remaining examples, a fractional part above half identifies exactly the classes whose floor is one short."
+        },
+        {
+          "name": "exact_budget",
+          "path": "proofs/Holdout.lean",
+          "scope": "In the exact proportional reference rule, the leftover training places never outnumber the classes with nonzero remainders."
+        },
+        {
+          "name": "exact_quota",
+          "path": "proofs/Holdout.lean",
+          "scope": "For exact shares, each label gets its floor or ceiling, with extras given first to the largest remainders. A rare label need not appear on both sides."
+        },
+        {
+          "name": "second_pass",
+          "path": "proofs/Holdout.lean",
+          "scope": "When all one-row deficits outrank the full classes, every remaining count is recovered independently of the order of equal remainders."
+        },
+        {
+          "name": "remaining_quota",
+          "path": "proofs/Holdout.lean",
+          "scope": "Given bounded training quotas totaling the requested size, the second pass with recoverable floors takes exactly the residual rows of each observed label."
+        },
+        {
+          "name": "shuffled_holdout",
+          "path": "proofs/Holdout.lean",
+          "scope": "For complementary quotas, the two adjacent slices of each shuffled class and both final shuffles preserve each side's label counts and complete row coverage."
+        },
+        {
+          "name": "two_pass_split",
+          "path": "proofs/Holdout.lean",
+          "scope": "For a single-logit split with valid labels and sorted tie groups, errors below each class fraction in pass one and half a row in pass two give the requested lengths with no shared or omitted rows."
+        },
+        {
+          "name": "plain_holdout",
+          "path": "proofs/Holdout.lean",
+          "scope": "For the multi-column output path, separating a validation prefix from a shuffled population gives complementary lists of the requested lengths for any in-range holdout size."
+        },
+        {
+          "name": "training_only",
+          "path": "proofs/Holdout.lean",
+          "scope": "Any permutation of the training IDs remains distinct and excludes validation IDs. For fixed order, encoding and initial state, training-only computations see identical inputs after a validation-only change."
+        },
+        {
+          "name": "logit_class",
+          "path": "proofs/Holdout.lean",
+          "scope": "With one or two declared labels and an exact scaled probability, the validation hit rule agrees with decoding the first maximum of the two columns. A single declared label always wins."
+        },
+        {
+          "name": "single_label_restore",
+          "path": "proofs/Holdout.lean",
+          "scope": "With one declared class and positive fixed validation mass in exact units, all epochs achieve full accuracy. The first-best rule restores the first epoch regardless of its logit."
+        },
+        {
           "name": "mlp_class_target",
           "path": "proofs/Streaming.lean",
           "scope": "With one occurrence of the true label, its score equals the one-hot score sum. Subtracting a unit there gives the full output delta in exact units."
@@ -3281,6 +6677,11 @@
           "name": "mlp_shuffle_resume",
           "path": "proofs/Streaming.lean",
           "scope": "Valid permutations applied in two stages preserve the rows and reproduce the order of one uninterrupted sequence."
+        },
+        {
+          "name": "sweep_resume",
+          "path": "proofs/Sampling.lean",
+          "scope": "Given the retained row order and the same remaining interval draws, resuming descending swaps gives the identical training order and preserves all multiplicities."
         }
       ]
     },
@@ -3360,6 +6761,16 @@
       ],
       "theorems": [
         {
+          "name": "plain_holdout",
+          "path": "proofs/Holdout.lean",
+          "scope": "Taking a validation prefix after the initialization draws leaves the exact training complement for any permutation and in-range validation count."
+        },
+        {
+          "name": "training_only",
+          "path": "proofs/Holdout.lean",
+          "scope": "A shuffled training epoch uses distinct in-range IDs and excludes the validation rows. With the same order and state, a pure epoch update is independent of those held-out records."
+        },
+        {
           "name": "mlp_nesterov_restart",
           "path": "proofs/Streaming.lean",
           "scope": "For equal starting weights and gradients, retained velocity contributes momentum squared times the old velocity to the next Nesterov step, after clearing denominators."
@@ -3378,6 +6789,11 @@
           "name": "mlp_shuffle_resume",
           "path": "proofs/Streaming.lean",
           "scope": "Composing the same permutations across a continuation preserves every row and reproduces the uninterrupted order."
+        },
+        {
+          "name": "sweep_resume",
+          "path": "proofs/Sampling.lean",
+          "scope": "For concrete bounded swaps, retaining the current order and replaying the remaining draws reproduces uninterrupted shuffling of the same training rows."
         }
       ]
     },
@@ -3398,6 +6814,13 @@
       "name": "FeatureUnion",
       "tests": [
         "benchmarks/tests/composition_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "bin_disjoint",
+          "path": "proofs/Streaming.lean",
+          "scope": "Offsetting right-branch columns by the left width puts them strictly after every valid left-branch column."
+        }
       ]
     },
     {
@@ -3445,6 +6868,88 @@
     },
     {
       "module": "preprocessing",
+      "name": "KBinsDiscretizer",
+      "tests": ["tests/discretization.rs"],
+      "theorems": [
+        {
+          "name": "bin_midpoint",
+          "path": "proofs/Streaming.lean",
+          "scope": "At or to the right of the midpoint of sorted centers, the right center is at least as close."
+        },
+        {
+          "name": "bin_disjoint",
+          "path": "proofs/Streaming.lean",
+          "scope": "Valid indices in adjacent one-hot bin blocks cannot collide."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "KernelCenterer",
+      "tests": ["tests/features.rs"],
+      "theorems": [
+        {
+          "name": "centered_linear",
+          "path": "proofs/Kernels.lean",
+          "scope": "Centering a linear kernel equals a dot product after subtracting training means, including on new queries."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "LabelBinarizer",
+      "tests": ["tests/encoding.rs"],
+      "theorems": [
+        {
+          "name": "first_gap",
+          "path": "proofs/Selection.lean",
+          "scope": "Scanning strictly increasing CSR column indices from zero finds the first omitted column or the width if full."
+        },
+        {
+          "name": "sparse_argmax",
+          "path": "proofs/Selection.lean",
+          "scope": "For multiclass scores with omitted entries equal to zero, checking just the first gap and stored maximum yields the smallest maximizing column, even in an empty row."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "LabelEncoder",
+      "tests": ["tests/encoding.rs"],
+      "theorems": [
+        {
+          "name": "label_roundtrip",
+          "path": "proofs/Selection.lean",
+          "scope": "Given position lookup in the fitted vocabulary, encoding and decoding recover the entire ordered sequence, including repeats, or fail if any label is unknown."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "MultiLabelBinarizer",
+      "tests": ["tests/encoding.rs"],
+      "theorems": [
+        {
+          "name": "multilabel_columns",
+          "path": "proofs/Selection.lean",
+          "scope": "Given distinct classes, sorting and deduplicating successful lookups produces strictly increasing columns for exactly the known labels in a row."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "OneHotEncoder",
+      "tests": ["tests/encoding.rs"],
+      "theorems": [
+        {
+          "name": "bin_disjoint",
+          "path": "proofs/Streaming.lean",
+          "scope": "Given the retained width and valid local indices, adjacent encoded feature blocks have disjoint columns."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
       "name": "OrdinalEncoder",
       "source": ["src/preprocessing/categorical.rs", "bindings/src/encoders.rs"],
       "tests": ["tests/encoding.rs", "tests/test_ordinal.py", "benchmarks/tests/ordinal_reference.rs"],
@@ -3465,6 +6970,69 @@
           "status": "passed",
           "test": "observed_missing_and_unknown_are_feature_local",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "PolynomialFeatures",
+      "tests": ["tests/polynomial.rs"],
+      "theorems": [
+        {
+          "name": "quadratic_column_rank",
+          "path": "proofs/Kernels.lean",
+          "scope": "For a degree-two monomial the complement formula agrees with counting preceding upper-triangle entries."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "PowerTransformer",
+      "tests": ["tests/power.rs"],
+      "theorems": [
+        {
+          "name": "power_score_shift",
+          "path": "proofs/Streaming.lean",
+          "scope": "The derivative correction from rescaling cancels against the matching Jacobian term in the cleared likelihood score."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "QuantileTransformer",
+      "tests": ["tests/quantile_map.rs"],
+      "theorems": [
+        {
+          "name": "permutation_prefix",
+          "path": "proofs/Sampling.lean",
+          "scope": "In a subsampled sparse column, truncating the shuffled stored-entry positions selects distinct valid slots. The proportional sample count is given."
+        },
+        {
+          "name": "quantile_roundtrip",
+          "path": "proofs/Streaming.lean",
+          "scope": "On a nondegenerate linear segment, interpolating and inverting recovers the value in exact arithmetic."
+        },
+        {
+          "name": "quantile_tie",
+          "path": "proofs/Streaming.lean",
+          "scope": "Reversing the rank order reflects the midpoint of a tied block about one half."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "SplineTransformer",
+      "tests": ["tests/splines.rs"],
+      "theorems": [
+        {
+          "name": "spline_split",
+          "path": "proofs/Streaming.lean",
+          "scope": "One Cox–de Boor split across a nonzero span preserves the lower-degree weight."
+        },
+        {
+          "name": "spline_tangent",
+          "path": "proofs/Streaming.lean",
+          "scope": "The last split contributes opposite derivative terms to linear boundary extrapolation."
         }
       ]
     },
@@ -3625,6 +7193,172 @@
           "name": "corrected_scatter",
           "path": "proofs/Streaming.lean",
           "scope": "For an arbitrary finite list of integers, subtracting the residual correction yields a scatter independent of the chosen center, after clearing the denominator."
+        },
+        {
+          "name": "variance_correction",
+          "path": "proofs/Streaming.lean",
+          "scope": "For nonnegative shard masses the between-shard variance correction is nonnegative."
+        },
+        {
+          "name": "mean_bounds",
+          "path": "proofs/Streaming.lean",
+          "scope": "The merged mean of two nonnegative-mass shards with positive total lies between their means."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "TargetEncoder",
+      "tests": ["tests/target_encoding.rs", "tests/test_target_encoding.py"],
+      "theorems": [
+        {
+          "name": "permutation_order",
+          "path": "proofs/Sampling.lean",
+          "scope": "With automatic shuffled regression folds, the row list sliced into validation blocks contains each original position exactly once."
+        },
+        {
+          "name": "stratified_prior",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "For automatically stratified targets sorted by fold ID and row, an unknown or held-only category uses the prior from exactly n minus that fold's quota rows, a positive count."
+        },
+        {
+          "name": "shuffle_perm",
+          "path": "proofs/Stratified.lean",
+          "scope": "For any in-range sequence of interval draws, the descending swaps used to shuffle a class preserve its fold-ID multiset."
+        },
+        {
+          "name": "assigned_ids",
+          "path": "proofs/Stratified.lean",
+          "scope": "With at least two folds, every automatically assigned class-stratified ID is in range and each fold has its exact quota, even after within-class permutations."
+        },
+        {
+          "name": "relabel",
+          "path": "proofs/Stratified.lean",
+          "scope": "A one-to-one renaming preserves stratified splits given the same within-class permutations. Class output columns may still change order."
+        },
+        {
+          "name": "member_column",
+          "path": "proofs/CrossFit.lean",
+          "scope": "For in-range feature j and class c, j times the class width plus c is in bounds and identifies a unique feature and class pair."
+        },
+        {
+          "name": "target_isolation",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "With fixed folds, category keys, target type and class coding, changing any held-fold targets preserves the encoded cell. The prior and local statistics use deterministic reductions in their original merge order."
+        },
+        {
+          "name": "training_prior",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "With another fold present, an unknown category or one seen only in the held fold receives the same nonempty training prior."
+        },
+        {
+          "name": "encoding_refit",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "For a fold-sorted permutation and fixed target coding, each rational encoding equals a direct refit on the complement in original row order, including the prior fallback."
+        },
+        {
+          "name": "constant_training",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "A nonempty constant training target survives any rational blend of the local and prior means. This includes a class indicator whose positive examples are all held out."
+        },
+        {
+          "name": "fold_runs",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "Grouping fold-ordered rows yields strictly increasing nonempty runs, each with a single fold ID. Flattening recovers the original list."
+        },
+        {
+          "name": "fold_complement",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "The run for a held row contains exactly its fold. The other runs concatenate to exactly the filtered training rows, even within a category missing some folds."
+        },
+        {
+          "name": "reverse_slice",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "The reverse scan of stored run lengths yields in-bounds start and stop positions slicing out precisely the current run."
+        },
+        {
+          "name": "scratch_slot",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "At the first run for a fold, the forward scan before that run and the reverse scan just after it combine only the earlier and later runs."
+        },
+        {
+          "name": "training_summary",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "For either the whole column or one category, the callback counts the complete training complement and returns identical summaries for targets agreeing there."
+        },
+        {
+          "name": "run_moments",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "Starting from the empty state, the online centered update computes the count, mean and scatter of a run in rational arithmetic."
+        },
+        {
+          "name": "merge_moments",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "Merging rational summaries with the mass inside the squared-gap product gives the moments of their concatenation, including empty operands."
+        },
+        {
+          "name": "complement_refit",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "The two ordered scans compute exactly the rational moments of all rows outside the held fold."
+        },
+        {
+          "name": "training_scatter",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "Rational centered scatter is nonnegative and vanishes exactly when every training target equals its mean."
+        },
+        {
+          "name": "adaptive_weight",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "For positive counts and prior scatter and nonnegative local scatter, normalizing by prior scatter gives the same rational weight in (0,1] as the variance formula. The weight is one exactly at zero local scatter."
+        },
+        {
+          "name": "target_exclude",
+          "path": "proofs/Streaming.lean",
+          "scope": "Removing a held-out fold from exact first and second moments leaves the variance numerator of the other rows."
+        },
+        {
+          "name": "target_shrink",
+          "path": "proofs/Streaming.lean",
+          "scope": "With prior count s, the gap from the global mean scales by n/(n+s) when n+s is positive."
+        }
+      ]
+    },
+    {
+      "module": "random_projection",
+      "name": "GaussianRandomProjection",
+      "tests": ["tests/random_projection.rs"],
+      "theorems": [
+        {
+          "name": "projection_energy",
+          "path": "proofs/Kernels.lean",
+          "scope": "Given the per-axis second moment, scaling the sum across axes recovers the input energy. The Gaussian moment itself is assumed."
+        }
+      ]
+    },
+    {
+      "module": "random_projection",
+      "name": "SparseRandomProjection",
+      "tests": ["tests/random_projection.rs", "tests/test_random_projection.py"],
+      "theorems": [
+        {
+          "name": "subset_positions",
+          "path": "proofs/Sampling.lean",
+          "scope": "Given a valid binomial count and a completed sample, each sparse axis has exactly that many distinct column IDs, including the empty case."
+        },
+        {
+          "name": "signed_support",
+          "path": "proofs/Sampling.lean",
+          "scope": "Sorting the drawn column and sign pairs together yields strictly increasing CSR indices and preserves the value attached to every draw."
+        },
+        {
+          "name": "sparse_sign_energy",
+          "path": "proofs/Kernels.lean",
+          "scope": "Averaging over equally likely signs cancels the projection cross term for one coordinate."
+        },
+        {
+          "name": "projection_energy",
+          "path": "proofs/Kernels.lean",
+          "scope": "Given the axis second moment, the density and dimension scale recovers expected squared input norm."
         }
       ]
     },
@@ -3687,6 +7421,18 @@
       ]
     },
     {
+      "module": "semi_supervised",
+      "name": "SelfTrainingClassifier",
+      "tests": ["tests/semi_supervised.rs", "tests/test_semi_supervised.py"],
+      "theorems": [
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "Before applying the acceptance criterion, each unlabeled row proposes the first class with maximal computed probability."
+        }
+      ]
+    },
+    {
       "checks": [
         {
           "command": "cargo xtask reference svm_reference",
@@ -3701,7 +7447,20 @@
       ],
       "module": "svm",
       "name": "LinearSVC",
+      "theorems": [
+        {
+          "name": "active_sweep",
+          "path": "proofs/Sampling.lean",
+          "scope": "Each shuffled sweep visits exactly the positive-cost coordinates, once each. With fixed active rows and draws their order matches compaction, which can change costs if class weights are recomputed."
+        },
+        {
+          "name": "first_best",
+          "path": "proofs/Selection.lean",
+          "scope": "For multiclass finite margins the final argmax scan returns the first best class; this assumes the margins are given."
+        }
+      ],
       "tests": [
+        "tests/svm_linear.rs",
         "benchmarks/tests/svm_reference.rs"
       ]
     },
@@ -3720,7 +7479,15 @@
       ],
       "module": "svm",
       "name": "LinearSVR",
+      "theorems": [
+        {
+          "name": "active_sweep",
+          "path": "proofs/Sampling.lean",
+          "scope": "For any number of sweeps using the same bounded draws, the positive-cost row order equals the compacted order mapped back to original IDs. Inactive rows never occur."
+        }
+      ],
       "tests": [
+        "tests/svm_linear.rs",
         "benchmarks/tests/svm_reference.rs"
       ]
     },
@@ -3947,6 +7714,142 @@
           "name": "gini_gain_nonneg",
           "path": "proofs/Baselines.lean",
           "scope": "The cleared Gini gain is a sum of nonnegative squares."
+        },
+        {
+          "name": "finite_boundary",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "With ordered endpoints a ≤ t < b in the rounded feature order, the two finite blocks separate and equality at the cut goes left."
+        },
+        {
+          "name": "missing_boundary",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "The observed-versus-missing cut sends every finite value left and missing readings right."
+        },
+        {
+          "name": "sorted_scan",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For a sorted column with separated finite blocks and a missing suffix, the stored cut selects exactly the two scored multisets of row IDs."
+        },
+        {
+          "name": "in_place_partition",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Swapping matching row IDs to the front preserves their order and gives the opposite child precisely the remaining IDs up to permutation."
+        },
+        {
+          "name": "stack_layout",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For chosen cuts and leaf payloads, the pending stack drains with valid parent patches, producing the recursive preorder layout and exact maximum depth."
+        },
+        {
+          "name": "flat_traversal",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "The implicit left and stored right indices return a valid leaf and its payload within depth plus one node reads."
+        },
+        {
+          "name": "fit_apply",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Each positive-weight row occurs once at the leaf returned by prediction. Zero-weight rows participate in no training slice."
+        }
+      ]
+    },
+    {
+      "module": "tree",
+      "name": "DecisionTreeRegressor",
+      "tests": ["tests/tree.rs"],
+      "theorems": [
+        {
+          "name": "split_gain_square",
+          "path": "proofs/Baselines.lean",
+          "scope": "With positive child masses, clearing the squared-error split denominators gives a square of weighted sums."
+        },
+        {
+          "name": "split_gain_nonneg",
+          "path": "proofs/Baselines.lean",
+          "scope": "The resulting exact gain cannot be negative."
+        },
+        {
+          "name": "missing_route",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "If training saw no missing values at a cut, a new NaN follows the larger child by active row count, right on a tie. Otherwise the chosen direction is retained."
+        },
+        {
+          "name": "sorted_scan",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "A separating boundary in sorted rounded values yields the same two row multisets in candidate scoring and prediction, including either missing direction."
+        },
+        {
+          "name": "child_bounds",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "With the correct left count and a positive minimum leaf size, both accepted slices meet that minimum and strictly shrink."
+        },
+        {
+          "name": "size_bound",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Under the minimum-row guard at all splits, depth is below leaf count and leaves times the minimum cannot exceed the larger of the active count and the minimum."
+        },
+        {
+          "name": "leaf_count",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Rounding half the full binary tree's node count up gives the exact number of leaves."
+        },
+        {
+          "name": "fit_apply",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For fixed cuts, each positive-weight training row occurs once at the node returned by apply, with the same stored payload."
+        }
+      ]
+    },
+    {
+      "module": "tree",
+      "name": "ExtraTreeClassifier",
+      "tests": ["tests/tree.rs"],
+      "theorems": [
+        {
+          "name": "gini_gain_nonneg",
+          "path": "proofs/Baselines.lean",
+          "scope": "For the Gini criterion, a randomly proposed split with positive child masses has nonnegative exact gain."
+        },
+        {
+          "name": "stored_decisions",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Storing a default direction when no NaNs were seen preserves the active IDs selected by a proposed random threshold."
+        },
+        {
+          "name": "training_visits",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Replaying both child partitions delivers every occurrence of a training ID to exactly its recursive prediction leaf."
+        },
+        {
+          "name": "fit_apply",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Given the chosen random cuts, the one active training visit per row agrees with flat prediction, including missing readings."
+        }
+      ]
+    },
+    {
+      "module": "tree",
+      "name": "ExtraTreeRegressor",
+      "tests": ["tests/tree.rs"],
+      "theorems": [
+        {
+          "name": "split_gain_square",
+          "path": "proofs/Baselines.lean",
+          "scope": "At fixed child memberships the cleared squared-error gain equals a square, irrespective of threshold sampling."
+        },
+        {
+          "name": "stored_decisions",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "The final missing direction preserves the IDs counted in the direct tally at any proposed cut."
+        },
+        {
+          "name": "child_bounds",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Given the tally and minimum-size check, partitioning produces two strictly smaller, nonempty child slices."
+        },
+        {
+          "name": "fit_apply",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For arbitrary chosen thresholds, active training membership and flat traversal agree on leaf ID and payload."
         }
       ]
     }
