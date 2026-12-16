@@ -1084,6 +1084,37 @@ def levelLosses : List (Nat × Nat) → Nat
   | [] => 0
   | (p,n) :: tail => p*(2*(tail.map Prod.snd).sum+n) + levelLosses tail
 
+-- Independent specification for roc_auc_from_counts. Expand each class's
+-- histogram into individual ranks, then compare each positive to every
+-- negative. Empty levels advance the rank without producing observations.
+def levelScores (count : Nat × Nat → Nat) : List (Nat × Nat) → List Nat
+  | [] => []
+  | row :: tail => List.replicate (count row) 0 ++ (levelScores count tail).map Nat.succ
+
+def pairCredit (below : Nat) (negatives : List Nat) (positive : Nat) :=
+  2 * below + (negatives.map (fun n =>
+    if n < positive then 2 else if n = positive then 1 else 0)).sum
+
+-- Start with below = 0. In the induction it counts lower-ranked negatives
+-- already processed. As in levelWins, each row is (positives, negatives).
+theorem level_wins_pairs (levels : List (Nat × Nat)) (below : Nat) :
+    levelWins below levels =
+      ((levelScores Prod.fst levels).map (pairCredit below (levelScores Prod.snd levels))).sum := by
+  induction levels generalizing below with
+  | nil => simp [levelWins, levelScores]
+  | cons row tail ih =>
+    obtain ⟨p,n⟩ := row
+    have tied (neg : List Nat) :
+        pairCredit below (List.replicate n 0 ++ neg.map Nat.succ) 0 = 2*below+n := by
+      simp [pairCredit, Function.comp_def, List.map_const', List.sum_replicate_nat]
+    have higher (neg : List Nat) (k : Nat) :
+        pairCredit below (List.replicate n 0 ++ neg.map Nat.succ) k.succ =
+          pairCredit (below+n) neg k := by
+      simp [pairCredit, Function.comp_def, List.sum_replicate_nat, Nat.mul_add,
+        Nat.mul_comm n 2, Nat.add_assoc]
+    simp only [levelWins, levelScores, List.map_append, List.map_replicate, List.sum_append_nat,
+      List.sum_replicate_nat, List.map_map, Function.comp_def, tied, higher, ih]
+
 -- With below = 0 this exhausts every positive/negative pair exactly
 -- once, including ties and empty levels. AUC is defined only when
 -- both totals are positive.
@@ -1097,6 +1128,19 @@ theorem level_pair_partition (levels : List (Nat × Nat)) (below : Nat) :
     have rest := ih (below+n)
     simp only [levelWins, levelLosses, List.map_cons, List.sum_cons]
     grind
+
+-- Applies to every prefix as well as the complete scan. With a 64-bit row
+-- count the doubled numerator and denominator both fit in Rust's u128.
+theorem level_wins_u128 (levels : List (Nat × Nat))
+    (rows : (levels.map Prod.fst).sum + (levels.map Prod.snd).sum < 2^64) :
+    let pairs := 2 * (levels.map Prod.fst).sum * (levels.map Prod.snd).sum
+    levelWins 0 levels ≤ pairs ∧ pairs < 2^128 := by
+  have bound (p n : Nat) : 2*p*n ≤ (p+n)*(p+n) := by
+    rw [Nat.two_mul, Nat.add_mul, Nat.add_mul, Nat.mul_add, Nat.mul_add, Nat.mul_comm n p]
+    omega
+  have total := level_pair_partition levels 0
+  rw [Nat.zero_add] at total
+  exact ⟨total ▸ Nat.le_add_right _ _, Nat.lt_of_le_of_lt (bound _ _) (Nat.mul_self_lt_mul_self rows)⟩
 
 -- Full 32-answer windows give exactly 33 ordered probability levels:
 -- the common denominator is 34 and the numerator is changes + 1.

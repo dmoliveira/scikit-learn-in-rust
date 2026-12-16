@@ -57,10 +57,22 @@ fn every_four_row_three_level_ranking_matches_both_sorts_and_direct_recounts() -
             state.average_precision_score()?,
             average_precision_score(&actual, &scores)?
         );
-        assert_eq!(
-            state.roc_auc_score().ok(),
-            roc_auc_score(&actual, &scores).ok()
-        );
+        // Both public scorers use roc_auc_from_counts. Check against the
+        // definition on individual rows so a shared tie bug can't pass.
+        let mut wins = 0.;
+        let mut pairs = 0;
+        for i in 0..actual.len() {
+            for j in 0..actual.len() {
+                if actual[i] == 1 && actual[j] == 0 {
+                    wins +=
+                        f64::from(scores[i] > scores[j]) + 0.5 * f64::from(scores[i] == scores[j]);
+                    pairs += 1;
+                }
+            }
+        }
+        let expected = (pairs > 0).then(|| wins / f64::from(pairs));
+        assert_eq!(state.roc_auc_score().ok(), expected);
+        assert_eq!(roc_auc_score(&actual, &scores).ok(), expected);
 
         let mut matrices = state.confusion_matrix_at_thresholds();
         for level in (0..3).rev() {
