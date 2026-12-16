@@ -107,10 +107,8 @@ model_selection.TunedThresholdClassifierCV n_jobs random_state
 multiclass.OneVsOneClassifier n_jobs
 multiclass.OneVsRestClassifier n_jobs verbose
 multiclass.OutputCodeClassifier n_jobs
-multioutput.ClassifierChain estimator verbose
 multioutput.MultiOutputClassifier n_jobs
 multioutput.MultiOutputRegressor n_jobs
-multioutput.RegressorChain estimator verbose
 naive_bayes.BernoulliNB class_prior force_alpha
 naive_bayes.CategoricalNB class_prior force_alpha
 naive_bayes.ComplementNB class_prior fit_prior force_alpha

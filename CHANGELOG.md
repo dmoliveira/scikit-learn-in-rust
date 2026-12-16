@@ -15,6 +15,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   to pass labels, probabilities, log probabilities or margins to later classifiers.
 - Set [`cv`](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167) on Python
   `ClassifierChain` or `RegressorChain` to train later links on held-out predictions.
+- Python chains expose [`estimator` and `verbose`](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+  Use `estimator__alpha` for nested settings. Older `base_estimator` keywords
+  and fitted checkpoints still work.
 
 ### Fixed
 

@@ -1,5 +1,8 @@
 """Multioutput regression, classification, and chained predictions."""
+from functools import wraps
 from numbers import Integral
+from time import perf_counter
+from typing import Callable, ParamSpec, TypeVar
 import warnings
 
 import numpy as np
@@ -149,15 +152,58 @@ def _held_out_feature(estimator, x, y, splits, method):
     return feature
 
 
-class _ChainBase(_MultiOutput):
-    _params: tuple[str, ...] = ("base_estimator", "order", "cv", "random_state")
-    _sparse_input = property(lambda self: _tags_of(self.base_estimator).input_tags.sparse)
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
 
-    def __init__(self, base_estimator, *, order=None, cv=None, random_state=None):
-        self.base_estimator = base_estimator
+
+def _chain_keywords(method: Callable[_P, _T]) -> Callable[_P, _T]:
+    """Accept the former keyword without cloning two estimator parameters."""
+    @wraps(method)
+    def translated(*args: _P.args, **kwargs: _P.kwargs) -> _T:
+        for key in tuple(kwargs):
+            if key == "base_estimator" or key.startswith("base_estimator__"):
+                current = key.removeprefix("base_")
+                if current in kwargs:
+                    raise TypeError(f"Specify only one of {current} and {key}")
+                kwargs[current] = kwargs.pop(key)
+        return method(*args, **kwargs)
+
+    return translated
+
+
+class _ChainBase(_MultiOutput):
+    _params: tuple[str, ...] = ("estimator", "order", "cv", "random_state", "verbose")
+    _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
+    set_params = _chain_keywords(_Estimator.set_params)
+
+    @_chain_keywords
+    def __init__(self, estimator, *, order=None, cv=None, random_state=None, verbose=False):
+        self.estimator = estimator
         self.order = order
         self.cv = cv
         self.random_state = random_state
+        self.verbose = verbose
+
+    @property
+    def base_estimator(self):
+        """Compatibility alias for chains configured before the estimator rename."""
+        return self.estimator
+
+    @base_estimator.setter
+    def base_estimator(self, value):
+        self.estimator = value
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if "base_estimator" in state:
+            self.estimator = self.__dict__.pop("base_estimator")
+            self.__dict__.setdefault("cv", None)
+            self.__dict__.setdefault("verbose", False)
+            if isinstance(self, ClassifierChain):
+                self.__dict__.setdefault("chain_method", "predict")
+                if "estimators_" in state and "chain_method_" not in state:
+                    self.classes_ = [m.classes_ for m in self.estimators_]
+                    self.chain_method_ = "predict"
 
     def _order(self, n_targets):
         if self.order is None:
@@ -183,7 +229,9 @@ class _ChainBase(_MultiOutput):
     def fit(self, X, Y):
         y_arr = np.asarray(Y)
         x = _training_rows(X, y_arr)
-        estimator, cv = self.base_estimator, self.cv
+        estimator, cv, verbose = self.estimator, self.cv, self.verbose
+        if not isinstance(verbose, (bool, np.bool_)):
+            raise ValueError("verbose must be boolean")
         if isinstance(cv, Integral):
             _integer(cv, "cv", 2)
         order = self._order(y_arr.shape[1])
@@ -194,7 +242,12 @@ class _ChainBase(_MultiOutput):
         aug = x
         for j in order:
             target = y_arr[:, j]
+            if verbose:
+                start = perf_counter()
             estimators.append(_fresh_estimator(estimator).fit(aug, target))
+            if verbose:
+                print(f"[Chain] ({len(estimators)} of {len(order)}) Processing order {j}, "
+                      f"total={perf_counter() - start:.3f}s")
             if len(estimators) < len(order):
                 feature = target
                 if cv is not None:
@@ -237,12 +290,14 @@ class ClassifierChain(_ChainBase):
     or tuple selects the first supported method in order of preference. Fit on
     the previous labels by default, or on held-out responses when ``cv`` is set.
     """
-    _params = ("base_estimator", "order", "cv", "chain_method", "random_state")
+    _params = ("estimator", "order", "cv", "chain_method", "random_state", "verbose")
     _estimator_type = "classifier"
     _requires_y = True
 
-    def __init__(self, base_estimator, *, order=None, cv=None, chain_method="predict", random_state=None):
-        super().__init__(base_estimator, order=order, cv=cv, random_state=random_state)
+    @_chain_keywords
+    def __init__(self, estimator, *, order=None, cv=None, chain_method="predict",
+                 random_state=None, verbose=False):
+        super().__init__(estimator, order=order, cv=cv, random_state=random_state, verbose=verbose)
         self.chain_method = chain_method
 
     def _chain_method(self):
@@ -255,11 +310,11 @@ class ClassifierChain(_ChainBase):
         ):
             raise ValueError(f"Expected chain_method to be one or more of {allowed}")
         for method in methods:
-            if callable(getattr(self.base_estimator, method, None)):
+            if callable(getattr(self.estimator, method, None)):
                 return method
         raise AttributeError(f"Base estimator supports none of the requested methods: {methods}")
 
-    @_member_response("base_estimator")
+    @_member_response("estimator")
     def predict_proba(self, X):
         """Return each positive class probability in the original target order."""
         return self._responses(X, "predict_proba")
@@ -267,7 +322,7 @@ class ClassifierChain(_ChainBase):
     def predict_log_proba(self, X):
         return np.log(self.predict_proba(X))
 
-    @_member_response("base_estimator")
+    @_member_response("estimator")
     def decision_function(self, X):
         """Return each signed margin in the original target order."""
         return self._responses(X, "decision_function")

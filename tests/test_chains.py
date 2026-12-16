@@ -1,7 +1,11 @@
+import inspect
+import pickle
+
 import numpy as np
 import pytest
 from scipy import sparse
 from sklearn import linear_model, multioutput, neighbors
+from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 from sklearn.model_selection import KFold
 
@@ -11,6 +15,59 @@ import sklearn_rust as rust
 X = np.arange(6.)[:, None]
 Y = np.c_[X, 10 + X]
 LABELS = np.c_[X >= 2, X < 4].astype(int)
+
+
+@pytest.mark.parametrize("name,base,y", [
+    ("RegressorChain", rust.Ridge, Y), ("ClassifierChain", rust.RidgeClassifier, LABELS),
+])
+def test_chain_constructor_nested_parameters_and_verbose_order(name, base, y, capsys):
+    chain = getattr(rust, name)
+    reference = getattr(multioutput, name)
+    assert inspect.signature(chain) == inspect.signature(reference)
+    template = base()
+    model = chain(estimator=template, order=[1, 0])
+    ref = reference(estimator=template, order=[1, 0])
+    assert model.get_params() == ref.get_params()
+    model.set_params(estimator__alpha=2.).fit(X, y)
+    assert not capsys.readouterr().out
+    fresh = clone(model).set_params(verbose=True)
+    assert fresh.estimator is not template and fresh.estimator.alpha == 2.
+    assert not hasattr(fresh, "estimators_")
+    fresh.fit(X, y)
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2
+    assert "(1 of 2) Processing order 1" in lines[0]
+    assert "(2 of 2) Processing order 0" in lines[1]
+    np.testing.assert_array_equal(fresh.predict(X), model.predict(X))
+    with pytest.raises(ValueError, match="verbose"):
+        model.set_params(verbose="false").fit(X, y)
+
+
+@pytest.mark.parametrize("chain,base,y", [
+    (rust.RegressorChain, rust.Ridge, Y), (rust.ClassifierChain, rust.RidgeClassifier, LABELS),
+])
+def test_legacy_chain_keywords_and_fitted_state_use_a_single_template(chain, base, y):
+    model = chain(base_estimator=base()).set_params(base_estimator__alpha=2.).fit(X, y)
+    assert model.base_estimator is model.estimator and model.estimator.alpha == 2.
+    assert "base_estimator" not in model.get_params()
+    with pytest.raises(TypeError, match="estimator"):
+        chain(estimator=base(), base_estimator=base())
+    with pytest.raises(TypeError, match="estimator"):
+        model.set_params(estimator__alpha=2., base_estimator__alpha=3.)
+    before = model.predict(X)
+    # Older checkpoints stored base_estimator and only the fitted links and order.
+    state = vars(model)
+    state["base_estimator"] = state.pop("estimator")
+    for key in ("cv", "verbose", "chain_method", "classes_", "chain_method_"):
+        state.pop(key, None)
+    restored = pickle.loads(pickle.dumps(model))
+    assert restored.cv is None and not restored.verbose
+    assert restored.get_params()["estimator__alpha"] == 2.
+    if chain is rust.ClassifierChain:
+        assert restored.chain_method == restored.chain_method_ == "predict"
+        np.testing.assert_array_equal(restored.classes_, [[0, 1], [0, 1]])
+    np.testing.assert_array_equal(restored.predict(X), before)
+    np.testing.assert_array_equal(clone(restored).fit(X, y).predict(X), before)
 
 
 @pytest.mark.parametrize("storage", [sparse.csr_matrix, sparse.csc_array, sparse.coo_matrix])
