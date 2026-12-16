@@ -6,8 +6,8 @@ import unittest
 
 import numpy as np
 
-from replication import (DAY, PLAN, ROOT, START, Delayed, Reading, captures, day, intervals,
-                         replay, summarize)
+from replication import (DAY, PLAN, ROOT, START, Delayed, Reading, captures, check_calendar,
+                         day, intervals, replay, summarize)
 
 
 class ReplicationTests(unittest.TestCase):
@@ -27,6 +27,23 @@ class ReplicationTests(unittest.TestCase):
             for method, source in [("last", "persistence"), ("residual", "online")]:
                 self.assertAlmostEqual(primary["descriptive"]["mae"][method],
                                        expected["errors"][source]["mae"], places=11)
+            if feed == "weather":
+                for h, expected_cross in ((3, 3), (5, 5)):
+                    daily = result["horizons"][h]["daily"]["2026-12-14"]
+                    self.assertEqual(daily["scored_received_later_day"], expected_cross)
+
+    def test_matching_count_and_loss_do_not_prove_matching_questions(self):
+        daily = dict(polls=20, n=2, complete=False, scored_received_later_day=0,
+                     scored_clocks_sha256="a"*64, mae={"last": .5})
+        report = dict(captures=[], feeds={"bikes": {"horizons": {
+            1: {"daily": {"2026-12-14": daily}}}}})
+        other = dict(scored=2, persistence_mae=.5, scored_received_later_day=0,
+                     scored_clocks_sha256="b"*64)
+        rust = dict(captures=[], feeds={"bikes": {"days": {
+            "2026-12-14": dict(attempted=20, meets_daily_minima=False, by_issue_horizon={"1": other})
+        }}})
+        with self.assertRaisesRegex(ValueError, "bikes horizon 1"):
+            check_calendar(report, rust)
 
     def test_out_of_order_labels_across_restart_match_river(self):
         def experiment(restart):
@@ -61,7 +78,8 @@ class ReplicationTests(unittest.TestCase):
         feed = "bikes"
         start = START + PLAN["development_days"] * DAY
         polls = Counter({(feed, day(start + i * DAY)): 1440 for i in range(14)})
-        pairs = [dict(issued_ms=start + i * DAY + j, ready=True,
+        pairs = [dict(issued_ms=start + i * DAY + j, target_ms=start + i * DAY + j + 1,
+                      available_ms=start + i * DAY + j + 2, ready=True,
                       prediction={"seasonal": None}, transition=False,
                       absolute_error={"last": 1., "residual": 0., "level": 0., "ewma": 0.})
                  for i in range(14) for j in range(12)]

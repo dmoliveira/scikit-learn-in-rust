@@ -10,6 +10,7 @@ import json
 import math
 from pathlib import Path
 import resource
+import struct
 import subprocess
 import sys
 from time import perf_counter_ns
@@ -136,17 +137,24 @@ def captures(paths):
     """Require distinct, ordered, digest-verified captures. Retain every poll in the denominator."""
     readings = defaultdict(list)
     polls, reports, manifests = Counter(), defaultdict(Counter), []
-    last_end = -1
+    last_end = last_minute = last_weather = -1
     for path in paths:
         meta = json.loads((path / "manifest.json").read_bytes())
         raw = (path / "events.jsonl").read_bytes()
         if meta["version"] != 1 or meta["sha256"] != sha256(raw).hexdigest() or meta["polls"] != len(raw.splitlines()):
             raise ValueError(f"invalid capture digest or poll count: {path}")
-        if meta["start_ms"] <= last_end or meta["end_ms"] < meta["start_ms"]:
+        start, end, minutes = meta["start_ms"], meta["end_ms"], meta["minutes"]
+        if not (1 <= minutes <= 1440 and 1_500_000_000_000 <= start <= end < 4_102_444_800_000
+                and end - start >= (minutes - 1) * 59_900 and meta["polls"] > 0):
+            raise ValueError("invalid capture duration or empty recording")
+        if start <= last_end or start // 60_000 <= last_minute or start // 180_000 <= last_weather:
             raise ValueError("overlapping or unordered captures")
-        last_end = meta["end_ms"]
+        last_end = end
+        last_minute = start // 60_000 + minutes - 1
+        last_weather = start // 180_000 + (minutes - 1) // 3
         manifests.append({k: meta[k] for k in ("start_ms", "end_ms", "minutes", "sha256", "polls")})
         slots = set()
+        own_ticks = {}
         for line in raw.splitlines():
             event = json.loads(line)
             feed, minute = event["feed"], event["minute"]
@@ -155,6 +163,8 @@ def captures(paths):
                 raise ValueError("invalid poll slot")
             slots.add((feed, minute))
             scheduled = meta["start_ms"] + 60000 * minute
+            if event["received_ms"] // 60_000 < scheduled // 60_000 or event["received_ms"] > end:
+                raise ValueError("receipt outside scheduled capture")
             polls[feed, day(scheduled)] += 1
             result = event["reading"]
             if not event["forecast"]:
@@ -163,8 +173,11 @@ def captures(paths):
             value = result["Ok"]
             row = Reading(value["event_s"] * 1000, event["received_ms"],
                           event["forecast"]["issued_ms"], value["value"])
-            if not row.measured <= row.received <= row.issued or not math.isfinite(row.value):
+            if not row.measured <= row.received <= row.issued <= end or not math.isfinite(row.value):
                 raise ValueError("inconsistent observation")
+            if feed in own_ticks and row.measured <= own_ticks[feed]:
+                raise ValueError("non-increasing accepted time inside a capture")
+            own_ticks[feed] = row.measured
             if readings[feed]:
                 prev = readings[feed][-1]
                 # A new daily recorder can accept the previous day's final source tick.
@@ -207,6 +220,45 @@ def intervals(differences):
     return bounds
 
 
+def cohort(rows):
+    """Bind the exact questions to the Rust calendar, independently of their scores."""
+    clocks = sha256()
+    cross = 0
+    for p in sorted(rows, key=lambda row: row["issued_ms"]):
+        clocks.update(struct.pack("<qqq", p["issued_ms"], p["target_ms"], p["available_ms"]))
+        cross += p["issued_ms"] // DAY != p["available_ms"] // DAY
+    return dict(scored_clocks_sha256=clocks.hexdigest() if rows else None,
+                scored_received_later_day=cross)
+
+
+def check_calendar(report, audit):
+    manifests = report["captures"]
+    if len(manifests) != len(audit["captures"]) or any(
+            any(meta[k] != saved[k] for k in meta)
+            for meta, saved in zip(manifests, audit["captures"])):
+        raise ValueError("Rust calendar covers different captures")
+    checked = 0
+    for feed, run in report["feeds"].items():
+        days = audit["feeds"][feed]["days"]
+        for horizon, scores in run["horizons"].items():
+            for date, daily in scores["daily"].items():
+                if date not in days and not daily["polls"] and not daily["n"]:
+                    # An evaluation summary may include as-yet unrecorded dates.
+                    continue
+                observed = days[date]
+                reference = observed["by_issue_horizon"][str(horizon)]
+                if (observed["attempted"] != daily["polls"]
+                        or observed["meets_daily_minima"] != daily["complete"]
+                        or reference["scored"] != daily["n"]
+                        or any(reference[k] != daily[k] for k in (
+                            "scored_clocks_sha256", "scored_received_later_day"))
+                        or daily["n"] and not math.isclose(
+                            daily["mae"]["last"], reference["persistence_mae"], abs_tol=1e-12, rel_tol=1e-12)):
+                    raise ValueError(f"Rust calendar disagrees with {feed} horizon {horizon} on {date}")
+                checked += 1
+    return checked
+
+
 def summarize(feed, by_horizon, polls, manifests, pilot):
     cfg = PLAN["feeds"][feed]
     start = START + PLAN["development_days"] * DAY
@@ -225,7 +277,9 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
         return [day(start + i * DAY) for i in range(duration)]
 
     if pilot:
-        period = sorted({d for f, d in polls if f == feed})
+        first = manifests[0]["start_ms"] // DAY
+        last = manifests[-1]["end_ms"] // DAY
+        period = [day(i * DAY) for i in range(first, last+1)]
         full = False
     else:
         # The last poll in a complete day is at 23:59, never at 24:00.
@@ -238,7 +292,8 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
     results = {}
     for h, (_, counts, latency) in by_horizon.items():
         rows = [item for d in period for item in days[d][h]]
-        daily = {d: dict(polls=polls[feed, d], complete=d in valid, **errors(days[d][h])) for d in period}
+        daily = {d: dict(polls=polls[feed, d], complete=d in valid, **cohort(days[d][h]),
+                         **errors(days[d][h])) for d in period}
         deltas = [daily[d]["paired_minus_last"]["residual"] if d in valid else np.nan for d in period]
         bounds = intervals(deltas) if full else {}
         results[h] = dict(
@@ -259,6 +314,7 @@ def main():
     parser.add_argument("captures", type=Path, nargs="+")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--pairs", type=Path, help="optional issue-level JSONL")
+    parser.add_argument("--calendar", type=Path, help="verify cohorts against a Rust streams calendar")
     parser.add_argument("--evaluation", action="store_true", help="apply the frozen calendar")
     args = parser.parse_args()
     readings, polls, missing, manifests = captures(args.captures)
@@ -280,6 +336,10 @@ def main():
                 for horizon, (pairs, _, _) in runs.items():
                     for pair in pairs:
                         print(json.dumps(dict(feed=feed, horizon=horizon, **pair), allow_nan=False), file=out)
+    if args.calendar:
+        audit = args.calendar.read_bytes()
+        summary["calendar"] = dict(sha256=sha256(audit).hexdigest(),
+                                   checked_days_by_feed_horizon=check_calendar(summary, json.loads(audit)))
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     summary["process_peak_mib"] = rss / (2**20 if sys.platform == "darwin" else 1024)
     with args.output.open("x") as out:
