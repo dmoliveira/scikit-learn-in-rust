@@ -17,17 +17,27 @@ from ._members import _member_jobs, _ordered_map
 from .preprocessing import LabelBinarizer
 
 
+def _binary_scores(values, rows):
+    scores = np.asarray(values)
+    if scores.shape not in ((rows,), (rows, 1)):
+        raise ValueError("Expected one binary score per sample")
+    return scores
+
+
+def _positive_probability(model, x):
+    probabilities = np.asarray(model.predict_proba(x))
+    if probabilities.shape != (x.shape[0], 2):
+        raise ValueError("Expected two probabilities per sample from a binary classifier")
+    return probabilities[:, 1]
+
+
 def _binary_response(model, x):
     """Prefer signed margins; a probability is already in the [0, 1] space."""
     try:
-        scores = _array(model.decision_function(x))
+        scores = model.decision_function(x)
     except (AttributeError, NotImplementedError):
-        scores = _array(model.predict_proba(x))[:, 1]
-    if scores.shape == (x.shape[0], 1):
-        scores = scores[:, 0]
-    if scores.shape != (x.shape[0],):
-        raise ValueError("Expected one binary score per sample")
-    return scores
+        return _array(_positive_probability(model, x))
+    return _array(_binary_scores(scores, x.shape[0])).reshape(-1)
 
 
 class _Multiclass(_Classifier):
@@ -118,7 +128,7 @@ class OneVsRestClassifier(_OneVs):
         x = self._query(X)
         # A later callback can reuse the same scratch matrix. Keep only
         # the positive column before asking the next member for its scores.
-        probs = np.column_stack([m.predict_proba(x)[:, 1].copy() for m in self.estimators_])
+        probs = np.column_stack([_positive_probability(m, x).copy() for m in self.estimators_])
         if probs.shape[1] == 1:
             return np.hstack((1. - probs, probs))
         denom = probs.sum(axis=1, keepdims=True)
@@ -129,9 +139,8 @@ class OneVsRestClassifier(_OneVs):
     def decision_function(self, X):
         """Return one signed margin for two classes, or a column per class."""
         x = self._query(X)
-        if len(self.estimators_) == 1:
-            return np.array(self.estimators_[0].decision_function(x), copy=True)
-        return np.column_stack([np.asarray(m.decision_function(x)).flatten() for m in self.estimators_])
+        columns = [_binary_scores(m.decision_function(x), x.shape[0]).copy() for m in self.estimators_]
+        return columns[0] if len(columns) == 1 else np.column_stack(columns)
 
     def predict(self, X):
         x = self._query(X)
@@ -144,7 +153,9 @@ class OneVsRestClassifier(_OneVs):
         )
 
         def score(model):
-            return np.ravel(model.predict(x)) if use_prediction else _binary_response(model, x)
+            if use_prediction:
+                return _binary_scores(model.predict(x), x.shape[0]).reshape(-1)
+            return _binary_response(model, x)
 
         if len(self.estimators_) == 1:
             threshold = 0. if kind == "classifier" and hasattr(first, "decision_function") else .5

@@ -17,6 +17,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `OneVsRestClassifier`, `OneVsOneClassifier` and `OutputCodeClassifier`
+  reject [incomplete binary responses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  before combining predictions across rows or classes.
 - Python `OneVsOneClassifier` keeps each [pairwise vote](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
   when the classifier writes its confidence scores into the same buffer.
 - Python `OneVsRestClassifier` keeps each class's [probabilities and margins](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)

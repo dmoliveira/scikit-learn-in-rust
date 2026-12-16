@@ -251,6 +251,40 @@ def test_one_vs_rest_captures_each_column_before_the_next_member_reuses_it(metho
     assert_array_equal(getattr(model, method)(x), getattr(ref, method)(x))
 
 
+@pytest.mark.parametrize("binary", [False, True])
+def test_one_vs_rest_checks_sample_axes_before_flattening_or_comparing(binary):
+    class Short(sr.Ridge):
+        def predict(self, X):
+            return np.ones(1)
+
+    class Transposed(sr.RidgeClassifier):
+        def decision_function(self, X):
+            return super().decision_function(X)[None, :]
+
+    y = Y > 10 if binary else Y
+    with pytest.raises(ValueError, match="one binary score per sample"):
+        sr.OneVsRestClassifier(Short()).fit(X, y).predict(X)
+    model = sr.OneVsRestClassifier(Transposed()).fit(X, y)
+    with pytest.raises(ValueError, match="one binary score per sample"):
+        model.decision_function(X)
+
+
+@pytest.mark.parametrize("shape", [(1, 2), (len(X), 1), (len(X), 3)])
+def test_binary_probabilities_must_have_two_columns_and_one_row_per_query(shape):
+    class BadColumns(sr.KNeighborsClassifier):
+        def predict_proba(self, X):
+            return np.full(shape, 1. / shape[1])
+
+    base = BadColumns(1)
+    ovr = sr.OneVsRestClassifier(base).fit(X, Y)
+    with pytest.raises(ValueError, match="two probabilities per sample"):
+        ovr.predict_proba(X)
+    for model in [ovr, sr.OneVsOneClassifier(base).fit(X, Y),
+                  sr.OutputCodeClassifier(base, random_state=42).fit(X, Y)]:
+        with pytest.raises(ValueError, match="two probabilities per sample"):
+            model.predict(X)
+
+
 def test_single_observed_label_uses_a_constant_model():
     x = sparse.csr_array(X)
     model = sr.OneVsRestClassifier(sr.RidgeClassifier())
