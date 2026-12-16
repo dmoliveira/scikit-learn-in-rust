@@ -1,4 +1,4 @@
-"""Shared member validation and bounded training for voting and stacking."""
+"""Member validation and ordered work across independent estimators."""
 from numbers import Integral
 import os
 from time import perf_counter
@@ -6,6 +6,38 @@ from time import perf_counter
 import numpy as np
 
 from ._base import _input_names, _not_fitted, _tags_of, _Transformer
+
+
+def _member_jobs(n_jobs):
+    jobs = 1 if n_jobs is None else n_jobs
+    if not isinstance(jobs, Integral) or jobs == 0:
+        raise ValueError("n_jobs must be a nonzero integer or None")
+    jobs = int(jobs)  # CPU arithmetic can exceed a NumPy scalar's range.
+    if jobs < 0:
+        jobs = max(1, (os.cpu_count() or 1) + 1 + jobs)
+    return jobs
+
+
+def _ordered_map(function, items, n_jobs, *, count=None):
+    """Bound concurrent calls and collect results in input order."""
+    jobs = min(_member_jobs(n_jobs), len(items) if count is None else count)
+    if jobs <= 1:
+        return [function(item) for item in items]
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    # Executor.map eagerly queues the entire iterable on Python 3.10.
+    # Keep one extra job per worker ready, even for a quadratic stream of pairs.
+    results = []
+    pending = deque()
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for item in items:
+            if len(pending) == 2 * jobs:
+                results.append(pending.popleft().result())
+            pending.append(pool.submit(function, item))
+        while pending:
+            results.append(pending.popleft().result())
+    return results
 
 
 class _NamedEstimators(dict):
@@ -52,12 +84,6 @@ class _EnsembleMembers(_Transformer):
         return active
 
     def _map_members(self, active, train, label):
-        jobs = 1 if self.n_jobs is None else self.n_jobs
-        if not isinstance(jobs, Integral) or jobs == 0:
-            raise ValueError("n_jobs must be a nonzero integer or None")
-        if jobs < 0:
-            jobs = max(1, (os.cpu_count() or 1) + 1 + jobs)
-
         def run(item):
             start = perf_counter()
             result = train(*item)
@@ -65,13 +91,7 @@ class _EnsembleMembers(_Transformer):
                 print(f"[{label}] {item[0]}: {perf_counter() - start:.3f}s")
             return result
 
-        # Native fits release the GIL. Map preserves declaration order even
-        # when the slowest member finishes last. Commit only after all succeed.
-        if jobs == 1 or len(active) == 1:
-            return list(map(run, active))
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=min(jobs, len(active))) as pool:
-            return list(pool.map(run, active))
+        return _ordered_map(run, active, self.n_jobs)
 
     def _store_members(self, active, fitted):
         named = self.named_estimators

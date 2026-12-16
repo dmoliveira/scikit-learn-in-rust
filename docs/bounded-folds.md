@@ -39,6 +39,14 @@ One workspace follows a penalty path through its fold. The older
 `n_jobs=2`. `parallel_folds` takes positive integers only; leave
 `n_jobs=None` when using it.
 
+Python [multiclass fits](../tests/test_multiclass.py) use the member
+limits in the last column. Count one job per binary target for
+`OneVsRestClassifier`, per pair for `OneVsOneClassifier` and per bit for
+`OutputCodeClassifier`. With 200 classes there are 19,900 pairs. At
+`n_jobs=4` at most four run at once and at most eight submitted results
+await collection. The fitted model still retains all 19,900 classifiers.
+Prediction reads them in pair order, regardless of which finished first.
+
 Try nesting three five-fold fits inside one voter:
 
 ```pycon

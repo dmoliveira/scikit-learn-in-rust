@@ -9,6 +9,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Python `OneVsRestClassifier`, `OneVsOneClassifier` and `OutputCodeClassifier`
+  accept `n_jobs` to [fit binary models concurrently](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  while keeping class, pair and code-bit order.
+- Set [`OneVsRestClassifier(verbose=1)`](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)
+  to see fit time or `verbose=10` to follow individual classes.
 - Python `accuracy_score` accepts [dense and sparse multilabel indicators](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_workflow_contracts.py).
   A row counts toward the score only when all its labels match.
 - Route training arguments to a Python `Pipeline` step with
@@ -17,6 +22,24 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `OneVsRestClassifier`, `OneVsOneClassifier` and `OutputCodeClassifier`
+  reject [incomplete binary responses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  before combining predictions across rows or classes.
+- Python `OneVsOneClassifier` keeps each [pairwise vote](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  when the classifier writes its confidence scores into the same buffer.
+- Python `OneVsRestClassifier` keeps each class's [probabilities and margins](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  when binary classifiers reuse a prediction buffer.
+- Python `OneVsOneClassifier` now selects the [training columns for each class pair](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  in precomputed kernels and distance matrices. It and `OneVsRestClassifier`
+  also select the correct training columns in cross-validation.
+- Python `OneVsRestClassifier` now fits [one binary model](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  for two labels and uses signed margins before probabilities to predict a class.
+- Python `MultiOutputClassifier`, `MultiOutputRegressor`, `ClassifierChain`
+  and `RegressorChain` now keep [sparse features](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
+  sparse during fitting and prediction when the base estimator supports them.
+- Python `OneVsRestClassifier`, `OneVsOneClassifier` and `OutputCodeClassifier`
+  now pass [sparse rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
+  to their binary classifiers, including when selecting pairs of classes.
 - Python `LabelBinarizer` keeps one column per label in [dense and sparse
   indicator matrices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_label_sequences.py),
   including labels absent at fit. Sparse targets decode to CSR. Custom codes

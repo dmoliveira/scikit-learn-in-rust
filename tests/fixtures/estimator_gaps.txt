@@ -102,9 +102,6 @@ mixture.GaussianMixture init_params means_init precisions_init reg_covar verbose
 model_selection.GridSearchCV error_score n_jobs pre_dispatch return_train_score scoring verbose
 model_selection.RandomizedSearchCV error_score n_jobs pre_dispatch return_train_score scoring verbose
 model_selection.TunedThresholdClassifierCV n_jobs random_state
-multiclass.OneVsOneClassifier n_jobs
-multiclass.OneVsRestClassifier n_jobs verbose
-multiclass.OutputCodeClassifier n_jobs
 multioutput.ClassifierChain chain_method cv estimator verbose
 multioutput.MultiOutputClassifier n_jobs
 multioutput.MultiOutputRegressor n_jobs

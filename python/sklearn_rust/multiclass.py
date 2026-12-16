@@ -1,108 +1,232 @@
 """Multiclass meta-estimators: OneVsRest, OneVsOne, and OutputCode."""
 import itertools
+from math import comb
 import numbers
+import sys
+from time import perf_counter
+import warnings
+
 import numpy as np
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _fresh_estimator, _not_fitted, _seed
+from ._base import (
+    _array, _Classifier, _estimator_type_of, _fresh_estimator, _matrix, _member_response,
+    _not_fitted, _pairwise_input_of, _seed, _tags_of,
+)
+from ._members import _member_jobs, _ordered_map
+from .preprocessing import LabelBinarizer
+
+
+def _binary_scores(values, rows):
+    scores = np.asarray(values)
+    if scores.shape not in ((rows,), (rows, 1)):
+        raise ValueError("Expected one binary score per sample")
+    return scores
+
+
+def _positive_probability(model, x):
+    probabilities = np.asarray(model.predict_proba(x))
+    if probabilities.shape != (x.shape[0], 2):
+        raise ValueError("Expected two probabilities per sample from a binary classifier")
+    return probabilities[:, 1]
 
 
 def _binary_response(model, x):
     """Prefer signed margins; a probability is already in the [0, 1] space."""
     try:
-        scores = _array(model.decision_function(x))
+        scores = model.decision_function(x)
     except (AttributeError, NotImplementedError):
-        scores = _array(model.predict_proba(x))[:, 1]
-    if scores.shape == (len(x), 1):
-        scores = scores[:, 0]
-    if scores.shape != (len(x),):
-        raise ValueError("Expected one binary score per sample")
-    return scores
+        return _array(_positive_probability(model, x))
+    return _array(_binary_scores(scores, x.shape[0])).reshape(-1)
 
 
-class OneVsRestClassifier(_Classifier, _Estimator):
-    """One-vs-the-rest (OvR) multiclass strategy."""
-    _params = ("estimator",)
+class _Multiclass(_Classifier):
+    _params: tuple[str, ...] = ("estimator", "n_jobs")
+    _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
+    n_jobs = None  # Older checkpoints were serial.
 
-    def __init__(self, estimator):
+    def __init__(self, estimator, *, n_jobs=None):
         self.estimator = estimator
+        self.n_jobs = n_jobs
+
+    def _training_data(self, X, y):
+        x = _matrix(X)
+        classes, codes = self._labels(y)
+        if 0 in x.shape or len(codes) != x.shape[0]:
+            raise ValueError("Expected a nonempty feature matrix and one label per row")
+        return x, classes, codes
+
+    def _query(self, X):
+        if not hasattr(self, "estimators_"):
+            raise _not_fitted()
+        x = _matrix(X)
+        if x.shape[1] != self.n_features_in_:
+            raise ValueError("Expected a matrix with the fitted feature count")
+        return x
+
+
+class _OneVs(_Multiclass):
+    _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
+
+    @property
+    def n_classes_(self):
+        return len(self.classes_)
+
+
+class OneVsRestClassifier(_OneVs):
+    """Use one positive-class model for two labels, or one per class for more.
+
+    Positive ``verbose`` reports fit time. Levels 10 and above also report
+    each trained class, and levels 50 and above use stdout instead of stderr.
+    """
+    _params = ("estimator", "n_jobs", "verbose")
+    verbose = 0  # Older checkpoints are quiet.
+
+    def __init__(self, estimator, *, n_jobs=None, verbose=0):
+        super().__init__(estimator, n_jobs=n_jobs)
+        self.verbose = verbose
 
     def fit(self, X, y):
-        x = _array(X)
-        classes, codes = self._labels(y)
-        if x.ndim != 2 or not x.size or len(codes) != len(x):
-            raise ValueError("Expected a nonempty feature matrix and one label per row")
-        estimators = [
-            _fresh_estimator(self.estimator).fit(x, (codes == k).astype(np.intp))
-            for k in range(len(classes))
-        ]
+        verbose = self.verbose
+        if not isinstance(verbose, (numbers.Integral, np.bool_)) or verbose < 0:
+            raise ValueError("verbose must be a nonnegative integer")
+        if verbose:
+            start = perf_counter()
+            stream = sys.stdout if verbose >= 50 else sys.stderr
+        x, classes, codes = self._training_data(X, y)
+        binarizer = LabelBinarizer(sparse_output=True).fit(classes)
+        estimator = self.estimator
+        jobs = _member_jobs(self.n_jobs)
+        if len(classes) == 1:
+            warnings.warn(f"Label not {classes[0]} is present in all training examples.", stacklevel=2)
+            estimators = [_ConstantBit(0)]
+        else:
+            # Workers build only their own target, not an n_samples × n_classes array.
+            columns = (1,) if len(classes) == 2 else range(len(classes))
+
+            def train(k):
+                model = _fresh_estimator(estimator).fit(x, (codes == k).astype(np.intp))
+                if verbose >= 10:
+                    stream.write(f"[OneVsRestClassifier] Fitted class index {k}\n")
+                return model
+
+            estimators = _ordered_map(train, columns, jobs)
+        if verbose:
+            stream.write(f"[OneVsRestClassifier] Done {len(estimators)} of {len(estimators)} "
+                         f"in {perf_counter() - start:.3f}s\n")
+        self.label_binarizer_ = binarizer
         self.classes_, self.estimators_ = classes, estimators
         self.n_features_in_ = x.shape[1]
         return self
 
+    @property
+    def multilabel_(self):
+        return self.label_binarizer_.y_type_.startswith("multilabel")
+
+    @_member_response("estimator")
     def predict_proba(self, X):
-        x = _array(X)
-        probs = np.column_stack([m.predict_proba(x)[:, 1] for m in self.estimators_])
+        x = self._query(X)
+        # A later callback can reuse the same scratch matrix. Keep only
+        # the positive column before asking the next member for its scores.
+        probs = np.column_stack([_positive_probability(m, x).copy() for m in self.estimators_])
+        if probs.shape[1] == 1:
+            return np.hstack((1. - probs, probs))
         denom = probs.sum(axis=1, keepdims=True)
         denom[denom == 0] = 1.0
         return probs / denom
 
+    @_member_response("estimator")
+    def decision_function(self, X):
+        """Return one signed margin for two classes, or a column per class."""
+        x = self._query(X)
+        columns = [_binary_scores(m.decision_function(x), x.shape[0]).copy() for m in self.estimators_]
+        return columns[0] if len(columns) == 1 else np.column_stack(columns)
+
     def predict(self, X):
-        x = _array(X)
-        if hasattr(self.estimators_[0], "predict_proba"):
-            scores = np.column_stack([m.predict_proba(x)[:, 1] for m in self.estimators_])
-        elif hasattr(self.estimators_[0], "decision_function"):
-            scores = np.column_stack([m.decision_function(x) for m in self.estimators_])
-        else:
-            scores = np.column_stack([m.predict(x) for m in self.estimators_])
-        return self.classes_[scores.argmax(axis=1)]
+        x = self._query(X)
+        if len(self.classes_) == 1:
+            return np.repeat(self.classes_, x.shape[0])
+        first = self.estimators_[0]
+        kind = _estimator_type_of(first)
+        use_prediction = kind == "regressor" or not (
+            hasattr(first, "decision_function") or hasattr(first, "predict_proba")
+        )
+
+        def score(model):
+            if use_prediction:
+                return _binary_scores(model.predict(x), x.shape[0]).reshape(-1)
+            return _binary_response(model, x)
+
+        if len(self.estimators_) == 1:
+            threshold = 0. if kind == "classifier" and hasattr(first, "decision_function") else .5
+            return self.classes_[(score(first) > threshold).astype(np.intp)]
+        # Strict improvement keeps the first maximum without storing every column.
+        best = np.full(x.shape[0], -np.inf)
+        winners = np.zeros(x.shape[0], dtype=np.intp)
+        for i, model in enumerate(self.estimators_):
+            scores = score(model)
+            winners[scores > best] = i
+            np.maximum(best, scores, out=best)
+        return self.classes_[winners]
 
 
-class OneVsOneClassifier(_Classifier, _Estimator):
+class OneVsOneClassifier(_OneVs):
     """Vote in sorted pair order, with class 1 denoting the larger label.
 
     Each margin (or positive probability) adds confidence to the larger
     class and subtracts it from the smaller. A bounded correction breaks
-    vote ties without overturning a strict lead.
+    vote ties without overturning a strict lead. For a precomputed kernel
+    or distance matrix, supply one query column per original training row.
     """
-    _params = ("estimator",)
-
-    def __init__(self, estimator):
-        self.estimator = estimator
 
     def fit(self, X, y):
-        x = _array(X)
-        classes, codes = self._labels(y)
-        if x.ndim != 2 or len(codes) != len(x):
-            raise ValueError("Expected a feature matrix and one label per row")
+        x, classes, codes = self._training_data(X, y)
         if len(classes) < 2:
             raise ValueError("OneVsOneClassifier requires at least two classes")
-        estimators = []
-        for i, j in itertools.combinations(range(len(classes)), 2):
-            mask = (codes == i) | (codes == j)
-            yb = (codes[mask] == j).astype(np.intp)
-            estimators.append(_fresh_estimator(self.estimator).fit(x[mask], yb))
+        estimator = self.estimator
+        pairwise = _pairwise_input_of(estimator)
+        if pairwise and x.shape[0] != x.shape[1]:
+            raise ValueError("Expected a square pairwise matrix")
+
+        def train(pair):
+            i, j = pair
+            rows = np.flatnonzero((codes == i) | (codes == j))
+            yb = (codes[rows] == j).astype(np.intp)
+            # A pairwise column identifies a training row, not a feature.
+            subset = np.ix_(rows, rows) if pairwise else rows
+            model = _fresh_estimator(estimator).fit(x[subset], yb)
+            return (model, rows) if pairwise else model
+
+        pairs = itertools.combinations(range(len(classes)), 2)
+        estimators = _ordered_map(train, pairs, self.n_jobs, count=comb(len(classes), 2))
+        indices = None
+        if pairwise:
+            indices = tuple(rows for _, rows in estimators)
+            estimators = [model for model, _ in estimators]
         self.classes_, self.estimators_ = classes, estimators
+        self.pairwise_indices_ = indices
         self.n_features_in_ = x.shape[1]
         return self
 
     def decision_function(self, X):
         """Adjusted votes per class, or just the larger class for binary data."""
-        if not hasattr(self, "estimators_"):
-            raise _not_fitted()
-        x = _array(X)
-        if x.ndim != 2 or x.shape[1] != self.n_features_in_:
-            raise ValueError("Expected a matrix with the fitted feature count")
+        x = self._query(X)
+        n = x.shape[0]
+        indices = getattr(self, "pairwise_indices_", None)  # Older fits used all columns.
 
         def responses():
-            for model in self.estimators_:
-                labels = np.asarray(model.predict(x))
-                if labels.shape != (len(x),) or (labels.dtype.kind not in "biu"
-                                                and not np.all((labels == 0) | (labels == 1))):
+            for k, model in enumerate(self.estimators_):
+                block = x if indices is None else x[:, indices[k]]
+                labels = np.asarray(model.predict(block))
+                if labels.shape != (n,) or (labels.dtype.kind not in "biu"
+                                            and not np.all((labels == 0) | (labels == 1))):
                     raise ValueError("Expected one binary prediction per sample")
-                yield labels.astype(np.uintp, copy=False), _binary_response(model, x)
+                # The score callback may overwrite the model's prediction
+                # buffer, even when its labels already have the native dtype.
+                votes = labels.astype(np.uintp, copy=True)
+                yield votes, _binary_response(model, block)
 
-        scores = _native.pairwise_decisions(len(x), len(self.classes_), responses())
+        scores = _native.pairwise_decisions(n, len(self.classes_), responses())
         return scores[:, 0] if scores.shape[1] == 1 else scores
 
     def predict(self, X):
@@ -117,27 +241,31 @@ class _ConstantBit:
     def __init__(self, value):
         self.value = value
 
+    @staticmethod
+    def _rows(X):
+        return X.shape[0] if hasattr(X, "shape") else len(X)
+
     def predict(self, X):
-        return np.full(len(X), self.value, dtype=np.intp)
+        return np.full(self._rows(X), self.value, dtype=np.intp)
 
     def decision_function(self, X):
-        return np.broadcast_to(self.value, (len(X),))
+        return np.broadcast_to(self.value, (self._rows(X),))
 
     def predict_proba(self, X):
         positive = float(self.value == 1.)
-        return np.broadcast_to([1. - positive, positive], (len(X), 2))
+        return np.broadcast_to([1. - positive, positive], (self._rows(X), 2))
 
 
-class OutputCodeClassifier(_Classifier, _Estimator):
+class OutputCodeClassifier(_Multiclass):
     """Choose the nearest code word to the continuous binary responses.
 
     Signed margins use {-1, 1} words; probabilities use {0, 1}. The
     number of bits is floor(code_size * number of classes).
     """
-    _params = ("estimator", "code_size", "random_state")
+    _params = ("estimator", "code_size", "random_state", "n_jobs")
 
-    def __init__(self, estimator, *, code_size=1.5, random_state=None):
-        self.estimator = estimator
+    def __init__(self, estimator, *, code_size=1.5, random_state=None, n_jobs=None):
+        super().__init__(estimator, n_jobs=n_jobs)
         self.code_size = code_size
         self.random_state = random_state
 
@@ -159,27 +287,23 @@ class OutputCodeClassifier(_Classifier, _Estimator):
         return np.where(draws > .5, 1., -1. if signed else 0.)
 
     def fit(self, X, y):
-        x = _array(X)
-        classes, codes = self._labels(y)
-        if x.ndim != 2 or not x.size or len(codes) != len(x):
-            raise ValueError("Expected a nonempty feature matrix and one label per row")
+        x, classes, codes = self._training_data(X, y)
+        estimator = self.estimator
+        # Validate the limit before advancing a shared random stream.
+        jobs = _member_jobs(self.n_jobs)
         book = self._book(len(classes))
-        estimators = []
-        for bit in book.T:
+
+        def train(bit):
             if np.all(bit == bit[0]):
-                estimators.append(_ConstantBit(bit[0]))
-            else:
-                target = bit[codes].astype(np.intp)
-                estimators.append(_fresh_estimator(self.estimator).fit(x, target))
+                return _ConstantBit(bit[0])
+            return _fresh_estimator(estimator).fit(x, bit[codes].astype(np.intp))
+
+        estimators = _ordered_map(train, book.T, jobs)
         self.classes_, self.code_book_, self.estimators_ = classes, book, estimators
         self.n_features_in_ = x.shape[1]
         return self
 
     def predict(self, X):
-        if not hasattr(self, "estimators_"):
-            raise _not_fitted()
-        x = _array(X)
-        if x.ndim != 2 or x.shape[1] != self.n_features_in_:
-            raise ValueError("Expected a matrix with the fitted feature count")
+        x = self._query(X)
         responses = (_binary_response(model, x) for model in self.estimators_)
-        return self.classes_[_native.decode_output_codes(len(x), self.code_book_, responses)]
+        return self.classes_[_native.decode_output_codes(x.shape[0], self.code_book_, responses)]

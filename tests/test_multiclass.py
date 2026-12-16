@@ -1,15 +1,124 @@
 """Compare the individual binary responses as well as the decoded labels."""
+import inspect
+from itertools import count
+import pickle
+from threading import Barrier, get_ident
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
+from sklearn.base import clone
+from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import RidgeClassifier
-from sklearn.multiclass import OneVsOneClassifier, OutputCodeClassifier
+from sklearn.model_selection import cross_val_score
+from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.utils import get_tags
 
 import sklearn_rust as sr
 
 
 X = np.array([[1, 3], [1, 2], [-1, 3], [-2, 0], [0, 2], [3, -2]])
 Y = np.array([10, 10, 20, 20, 30, 30])
+
+
+@pytest.mark.parametrize("strategy", [OneVsRestClassifier, OneVsOneClassifier, OutputCodeClassifier])
+def test_parallel_binary_fits_preserve_class_pair_and_bit_order(strategy):
+    workers = set()
+    calls = count()
+    first_two = Barrier(2, timeout=10)
+
+    class Traced(sr.RidgeClassifier):
+        def fit(self, X, y):
+            workers.add(get_ident())
+            if next(calls) < 2:
+                first_two.wait()
+            return super().fit(X, y)
+
+    x = sparse.csr_array(np.arange(30.).reshape(15, 2))
+    y = np.arange(15) % 5
+    opts = {"random_state": 0, "code_size": 2.} if strategy is OutputCodeClassifier else {}
+    ref = strategy(sr.RidgeClassifier(), **opts).fit(x, y)
+    model = getattr(sr, strategy.__name__)(Traced(), n_jobs=2, **opts).fit(x, y)
+    assert len(workers) == 2 and clone(model).n_jobs == 2
+    assert_array_equal(model.predict(x), ref.predict(x))
+    for actual, expected in zip(model.estimators_, ref.estimators_, strict=True):
+        assert_array_equal(actual.decision_function(x), expected.decision_function(x))
+    previous = model.estimators_
+    with pytest.raises(ValueError, match="n_jobs"):
+        model.set_params(n_jobs=0).fit(x, y)
+    assert model.estimators_ is previous
+    assert_array_equal(model.predict(x), ref.predict(x))
+
+
+def test_invalid_worker_count_does_not_draw_an_output_code_book():
+    stream = np.random.RandomState(17)
+    model = sr.OutputCodeClassifier(sr.RidgeClassifier(), random_state=stream, n_jobs=1.5)
+    with pytest.raises(ValueError, match="n_jobs"):
+        model.fit(X, Y)
+    assert stream.uniform() == np.random.RandomState(17).uniform()
+
+
+def test_one_vs_rest_progress_keeps_the_reference_stream_and_clone_settings(capsys):
+    base = sr.RidgeClassifier()
+    model = sr.OneVsRestClassifier(base)
+    ref = OneVsRestClassifier(base)
+    assert inspect.signature(type(model)) == inspect.signature(type(ref))
+    assert model.get_params() == ref.get_params()
+    expected = model.fit(X, Y).predict(X)
+    assert capsys.readouterr() == ("", "")
+    for level in (True, 10, 50):
+        ref.set_params(verbose=level).fit(X, Y)
+        reference = capsys.readouterr()
+        fitted = clone(model.set_params(n_jobs=2, verbose=level)).fit(X, Y)
+        output = capsys.readouterr()
+        assert tuple(map(bool, output)) == tuple(map(bool, reference))
+        report = output.out or output.err
+        assert "Done 3 of 3" in report
+        assert report.count("Fitted class index") == (3 if level >= 10 else 0)
+        assert_array_equal(fitted.predict(X), expected)
+    for invalid in (-1, "1", 1.5):
+        with pytest.raises(ValueError, match="verbose"):
+            model.set_params(verbose=invalid).fit(X, Y + 1)
+        assert_array_equal(model.predict(X), expected)
+
+
+@pytest.mark.parametrize("storage", [sparse.coo_matrix, sparse.csc_array, sparse.csr_matrix])
+@pytest.mark.parametrize("strategy", [OneVsRestClassifier, OneVsOneClassifier, OutputCodeClassifier])
+def test_sparse_binary_fits_and_continuous_responses(monkeypatch, storage, strategy):
+    query = storage([[0., 0.], [4., 0.], [-1., 2.], [0., 1.]])
+    train = storage(X)
+    # Seed zero gives both informative and constant code columns.
+    options = {"random_state": 0} if strategy is OutputCodeClassifier else {}
+    base = sr.LogisticRegression if strategy is OneVsRestClassifier else sr.RidgeClassifier
+    ref = strategy(base(), **options).fit(train, Y)
+    expected = ref.predict(query)
+    if strategy is OneVsOneClassifier:
+        responses = ref.decision_function(query)
+    elif strategy is OneVsRestClassifier:
+        responses = ref.predict_proba(query)
+    else:
+        responses = _bit_scores(ref, query)
+
+    def reject_dense(*args, **kwargs):
+        pytest.fail("expanded sparse features to a dense matrix")
+
+    for kind in {storage, sparse.csr_array, sparse.csr_matrix}:
+        monkeypatch.setattr(kind, "toarray", reject_dense)
+    model = getattr(sr, strategy.__name__)(base(), **options).fit(train, Y)
+    with pytest.raises(ValueError):
+        model.fit(train, Y[:-1])
+    with pytest.raises(ValueError):
+        model.predict(storage((2, 3)))
+    assert_array_equal(model.predict(query), expected)
+    if strategy is OneVsOneClassifier:
+        assert_allclose(model.decision_function(query), responses, atol=1e-13)
+    elif strategy is OneVsRestClassifier:
+        assert_allclose(model.predict_proba(query), responses, atol=1e-13)
+    else:
+        assert_array_equal(model.code_book_, ref.code_book_)
+        assert_allclose(_bit_scores(model, query), responses, atol=1e-13)
 
 
 @pytest.mark.parametrize("base", [sr.RidgeClassifier, RidgeClassifier])
@@ -26,6 +135,166 @@ def test_pairwise_cycle_matches_each_margin_and_the_winning_label(base):
     assert model.predict(q)[0] == 30
     assert_array_equal(model.predict(q), ref.predict(q))
     assert_allclose(model.decision_function(q), ref.decision_function(q), atol=1e-13)
+
+
+def test_precomputed_pairs_keep_training_columns_in_target_order():
+    x = np.array([[-1., 0.], [0., 1.], [2., 0.], [-2., 0.], [0., 3.], [2.5, 0.]])
+    y = np.array(["a", "b", "c", "a", "b", "c"])
+    gram, query = x @ x.T, x[[5, 0, 4]] @ x.T
+    base = sr.Pipeline([("center", sr.KernelCenterer()), ("line", sr.RidgeClassifier())])
+    ref = OneVsOneClassifier(base).fit(gram, y)
+    model = sr.OneVsOneClassifier(base).fit(gram, y)
+    assert model.n_classes_ == 3 and model.n_features_in_ == len(y)
+    assert_array_equal(model.pairwise_indices_, [[0, 1, 3, 4], [0, 2, 3, 5], [1, 2, 4, 5]])
+    assert_array_equal(model.pairwise_indices_, ref.pairwise_indices_)
+    assert [m.n_features_in_ for m in model.estimators_] == [4, 4, 4]
+    with pytest.raises(ValueError, match="square"):
+        model.fit(gram[:, :-1], y)
+    with pytest.raises(ValueError):
+        model.predict(query[:, :4])
+    # Changing the template must not change the column layout of a fitted pair.
+    model.set_params(estimator=sr.RidgeClassifier())
+    assert_array_equal(model.predict(query), ["c", "a", "b"])
+    assert_allclose(model.decision_function(query), ref.decision_function(query), atol=1e-13, rtol=0)
+    model.fit(x, y)
+    assert model.pairwise_indices_ is None
+    assert_array_equal(model.predict(x), OneVsOneClassifier(sr.RidgeClassifier()).fit(x, y).predict(x))
+
+
+@pytest.mark.filterwarnings("ignore:Precomputed sparse input was not sorted:sklearn.exceptions.EfficiencyWarning")
+def test_sparse_precomputed_pairs_restore_different_column_counts():
+    x = np.array([2., 5., 1., 0., 4., 12., 1., 8., 10.])
+    y = np.array([0, 1, 0, 0, 1, 2, 0, 1, 2])
+    # Add a constant so even a zero distance is stored as a sparse edge.
+    train = 1 + np.abs(x[:, None] - x)
+    query = 1 + np.abs(np.array([[1.1], [4.4], [11.]]) - x)
+    base = KNeighborsClassifier(1, metric="precomputed")
+    ref = OneVsOneClassifier(base).fit(train, y)
+    model = sr.OneVsOneClassifier(base, n_jobs=2).fit(sparse.coo_matrix(train), y)
+    restored = pickle.loads(pickle.dumps(model))
+    assert [len(rows) for rows in restored.pairwise_indices_] == [7, 6, 5]
+    assert_array_equal(restored.predict(sparse.csr_array(query)), [0, 1, 2])
+    assert_array_equal(restored.decision_function(sparse.csc_matrix(query)), ref.decision_function(query))
+
+
+@pytest.mark.parametrize("strategy", [OneVsOneClassifier, OneVsRestClassifier])
+def test_precomputed_distances_follow_both_the_cv_fold_and_the_binary_fit(strategy):
+    x = np.array([-1., 3., 9., -2., 4., 10.])
+    distances = np.abs(x[:, None] - x)
+    y = np.array([1, 2, 3, 1, 2, 3])
+    folds = [([4, 5, 3], [1, 0, 2]), ([2, 0, 1], [5, 3, 4])]
+    base = KNeighborsClassifier(1, metric="precomputed")
+    model = getattr(sr, strategy.__name__)(base)
+    assert get_tags(model).input_tags.pairwise
+    ref = cross_val_score(strategy(base), distances, y, cv=folds, error_score="raise")
+    assert_array_equal(ref, [1., 1.])
+    assert_array_equal(cross_val_score(model, distances, y, cv=folds, error_score="raise"), ref)
+    search = sr.GridSearchCV(model, {}, cv=folds).fit(distances, y)
+    assert_array_equal(search.cv_results_["mean_test_score"], [ref.mean()])
+
+
+@pytest.mark.parametrize("base", [
+    DummyClassifier(strategy="constant", constant=1), sr.LogisticRegression(),
+    sr.RidgeClassifier(), sr.Ridge(),
+])
+def test_binary_one_vs_rest_uses_one_positive_class_model(base):
+    y = np.array(["z", "z", "z", "a", "a", "a"])
+    x = sparse.csr_matrix(np.arange(6.)[:, None])
+    q = sparse.csc_array([[1.], [2.5], [4.]])
+    model = sr.OneVsRestClassifier(base).fit(x, y)
+    ref = OneVsRestClassifier(base).fit(x, y)
+    assert len(model.estimators_) == len(ref.estimators_) == 1
+    assert model.n_classes_ == 2 and not model.multilabel_
+    assert_array_equal(model.classes_, ref.classes_)
+    assert_array_equal(model.predict(q), ref.predict(q))
+    for name in ("decision_function", "predict_proba"):
+        assert hasattr(model, name) == hasattr(ref, name)
+        if hasattr(ref, name):
+            response = getattr(model, name)
+            assert response.__name__ == name
+            assert_allclose(response(q), getattr(ref, name)(q), atol=1e-13)
+    if isinstance(base, DummyClassifier):
+        # Two constant-positive fits would instead tie at [0.5, 0.5].
+        assert_array_equal(model.predict_proba(q), [[0., 1.]] * 3)
+        assert_array_equal(model.predict(q), ["z"] * 3)
+
+
+def test_one_vs_rest_uses_margins_even_when_probabilities_disagree():
+    class UniformProbabilities(sr.RidgeClassifier):
+        def predict_proba(self, X):
+            return np.full((X.shape[0], 2), .5)
+
+    model = sr.OneVsRestClassifier(UniformProbabilities()).fit(X, Y)
+    ref = OneVsRestClassifier(UniformProbabilities()).fit(X, Y)
+    assert np.unique(ref.predict(X)).size > 1
+    assert_array_equal(model.predict(X), ref.predict(X))
+    assert_array_equal(model.decision_function(X), ref.decision_function(X))
+    assert_allclose(model.predict_proba(X), 1 / 3)
+
+
+@pytest.mark.parametrize("method", ["predict_proba", "decision_function"])
+def test_one_vs_rest_captures_each_column_before_the_next_member_reuses_it(method):
+    scratch = np.empty((len(X), 2), order="F")
+
+    class Shared(sr.LogisticRegression):
+        def predict_proba(self, X):
+            scratch[:] = super().predict_proba(X)
+            return scratch
+
+        def decision_function(self, X):
+            scratch[:, 0] = super().decision_function(X)
+            return scratch[:, 0]
+
+    x = sparse.csr_array(X)
+    ref = sr.OneVsRestClassifier(sr.LogisticRegression()).fit(x, Y)
+    model = sr.OneVsRestClassifier(Shared()).fit(x, Y)
+    assert_array_equal(getattr(model, method)(x), getattr(ref, method)(x))
+
+
+@pytest.mark.parametrize("binary", [False, True])
+def test_one_vs_rest_checks_sample_axes_before_flattening_or_comparing(binary):
+    class Short(sr.Ridge):
+        def predict(self, X):
+            return np.ones(1)
+
+    class Transposed(sr.RidgeClassifier):
+        def decision_function(self, X):
+            return super().decision_function(X)[None, :]
+
+    y = Y > 10 if binary else Y
+    with pytest.raises(ValueError, match="one binary score per sample"):
+        sr.OneVsRestClassifier(Short()).fit(X, y).predict(X)
+    model = sr.OneVsRestClassifier(Transposed()).fit(X, y)
+    with pytest.raises(ValueError, match="one binary score per sample"):
+        model.decision_function(X)
+
+
+@pytest.mark.parametrize("shape", [(1, 2), (len(X), 1), (len(X), 3)])
+def test_binary_probabilities_must_have_two_columns_and_one_row_per_query(shape):
+    class BadColumns(sr.KNeighborsClassifier):
+        def predict_proba(self, X):
+            return np.full(shape, 1. / shape[1])
+
+    base = BadColumns(1)
+    ovr = sr.OneVsRestClassifier(base).fit(X, Y)
+    with pytest.raises(ValueError, match="two probabilities per sample"):
+        ovr.predict_proba(X)
+    for model in [ovr, sr.OneVsOneClassifier(base).fit(X, Y),
+                  sr.OutputCodeClassifier(base, random_state=42).fit(X, Y)]:
+        with pytest.raises(ValueError, match="two probabilities per sample"):
+            model.predict(X)
+
+
+def test_single_observed_label_uses_a_constant_model():
+    x = sparse.csr_array(X)
+    model = sr.OneVsRestClassifier(sr.RidgeClassifier())
+    assert not hasattr(model, "predict_proba")
+    with pytest.warns(UserWarning, match="all training examples"):
+        model.fit(x, np.full(len(Y), 7))
+    assert_array_equal(model.predict(x), np.full(len(Y), 7))
+    assert_array_equal(model.predict_proba(x), [[1., 0.]] * len(Y))
+    model.fit(x, Y)
+    assert not hasattr(model, "predict_proba")
 
 
 @pytest.mark.parametrize("base", [sr.RidgeClassifier(), sr.LogisticRegression(),
@@ -47,6 +316,28 @@ def test_pairwise_decisions_use_margins_then_probabilities(base, binary):
         # Class z loses the second vote despite P(z) = 1/3 > 0.
         assert_allclose(scores[:2], [1. + 2./15., 1./12.])
         assert_array_equal(model.predict(q)[:2], ["z", "a"])
+
+
+def test_pairwise_vote_survives_the_same_estimators_probability_call():
+    x = np.eye(3)
+    y = [10, 20, 30]
+    scratch = np.empty((len(x), 2), dtype=np.uintp)
+
+    class Shared(sr.KNeighborsClassifier):
+        def predict(self, X):
+            scratch[:, 0] = super().predict(X)
+            return scratch[:, 0]
+
+        def predict_proba(self, X):
+            # With one neighbor, both probabilities are exact zeros and ones.
+            # The first probability overwrites the vote with its complement.
+            scratch[:] = super().predict_proba(X)
+            return scratch
+
+    model = sr.OneVsOneClassifier(Shared(1)).fit(x, y)
+    ref = sr.OneVsOneClassifier(sr.KNeighborsClassifier(1)).fit(x, y)
+    assert_array_equal(model.predict(x), y)
+    assert_array_equal(model.decision_function(x), ref.decision_function(x))
 
 
 def test_equal_cycle_and_strict_vote_lead():
@@ -131,7 +422,7 @@ def test_probability_words_keep_constant_bits_and_the_first_exact_tie():
 def test_output_code_advances_a_supplied_random_state_by_one_book_per_fit():
     stream = np.random.RandomState(617)
     control = np.random.RandomState(617)
-    model = sr.OutputCodeClassifier(sr.RidgeClassifier(), random_state=stream)
+    model = sr.OutputCodeClassifier(sr.RidgeClassifier(), random_state=stream, n_jobs=2)
     for _ in range(2):
         model.fit(X, Y)
         expected = np.where(control.uniform(size=(3, 4)) > .5, 1., -1.)

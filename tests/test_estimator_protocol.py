@@ -170,15 +170,15 @@ def test_import_does_not_load_sklearn():
 PORT_GAPS = {
     "sparse": frozenset("""
         AdaBoostClassifier AdaBoostRegressor BaggingClassifier BaggingRegressor Binarizer
-        CalibratedClassifierCV ClassifierChain ColumnTransformer DBSCAN DecisionTreeClassifier
+        CalibratedClassifierCV ColumnTransformer DBSCAN DecisionTreeClassifier
         DecisionTreeRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
         KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer LinearSVC
         LinearSVR LocalOutlierFactor MissingIndicator
-        MultiOutputClassifier MultiOutputRegressor NearestCentroid Normalizer NuSVC NuSVR
-        OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier
+        NearestCentroid Normalizer NuSVC NuSVR
+        OneClassSVM RadiusNeighborsClassifier
         RadiusNeighborsRegressor RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor
-        RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel
+        RandomTreesEmbedding RFE RFECV SelectFromModel
         SequentialFeatureSelector SimpleImputer SVC SVR
     """.split()),
 }
@@ -218,11 +218,24 @@ def test_tags_match_reference(name):
     lambda inner: rust.FrozenEstimator(inner),
     lambda inner: rust.SelfTrainingClassifier(inner),
     lambda inner: rust.FixedThresholdClassifier(inner),
+    rust.OneVsRestClassifier,
+    rust.OneVsOneClassifier,
+    rust.OutputCodeClassifier,
 ], ids=["GridSearchCV", "RandomizedSearchCV", "TunedThresholdClassifierCV",
-        "Pipeline", "FrozenEstimator", "SelfTrainingClassifier", "FixedThresholdClassifier"])
+        "Pipeline", "FrozenEstimator", "SelfTrainingClassifier", "FixedThresholdClassifier",
+        "OneVsRestClassifier", "OneVsOneClassifier", "OutputCodeClassifier"])
 def test_meta_estimators_report_inner_sparse_support(wrap):
     assert get_tags(wrap(rust.LogisticRegression())).input_tags.sparse
     assert not get_tags(wrap(rust.DecisionTreeClassifier())).input_tags.sparse
+
+
+@pytest.mark.parametrize("wrap", [rust.MultiOutputClassifier, rust.ClassifierChain,
+                                  rust.MultiOutputRegressor, rust.RegressorChain])
+def test_multioutput_requires_a_target_matrix_and_delegates_sparse_support(wrap):
+    for inner, sparse in [(rust.Ridge(), True), (rust.GaussianNB(), False)]:
+        tags = get_tags(wrap(inner))
+        assert tags.input_tags.sparse is sparse
+        assert tags.target_tags.multi_output and not tags.target_tags.single_output
 
 
 @pytest.mark.parametrize("wrap", [rust.FixedThresholdClassifier, rust.TunedThresholdClassifierCV])
