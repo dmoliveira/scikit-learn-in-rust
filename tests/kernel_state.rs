@@ -7,6 +7,7 @@ use sklearn_rust::{
     Matrix, array,
     covariance::{CovarianceStats, EmpiricalCovariance, FittedCovariance, Shrinkage},
     csr::Features,
+    decomposition::{KernelPCA, KernelProjection},
     discriminant_analysis::{
         Discriminant, LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis, Solver,
     },
@@ -138,6 +139,54 @@ fn distinguish_absent_axes_from_an_empty_projection() -> Test {
             ("/rule/Quadratic/0/scaling/data/1", json!(0.)),
             ("/rule/Quadratic/0/covariance", json!(null)),
             ("/rule/Quadratic", json!([])),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn centered_kernel_coordinates_and_their_inverse_share_one_spectrum() -> Test {
+    let x = array![[1., 2.], [2., 5.], [3., 1.], [7., 4.], [9., 1.]];
+    let query = array![[-2., 0.], [4., 5.]];
+    let fit = KernelPCA::new(3).with_inverse(0.4).fit(&x)?;
+    let z = fit.transform(&query)?;
+    assert!(z.column(2).iter().all(|&v| v == 0.));
+    let state = to_value(&fit)?;
+    assert!(state.get("coef").is_none());
+    let copy: KernelProjection = from_value(state.clone())?;
+    assert_eq!(copy.training_coordinates(), fit.training_coordinates());
+    assert_eq!(copy.transform(&query)?, z);
+    assert_eq!(copy.inverse_transform(&z)?, fit.inverse_transform(&z)?);
+    reject::<KernelProjection>(
+        &state,
+        &[
+            ("/eigenvalues/data/0", json!(-1.)),
+            ("/eigenvalues/data/2", json!(1e8)),
+            ("/eigenvectors/1/dim", json!([1, 15])),
+            ("/offset", to_value(array![0., 0.])?),
+            ("/offset/data/2", json!(1.)),
+            ("/kernel", json!("Precomputed")),
+            ("/basis/Dense/1/dim", json!([1, 10])),
+            ("/inverse/1/dim", json!([1, 10])),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn kernel_width_is_still_checked_when_no_axes_survive() -> Test {
+    let gram = Matrix::ones((4, 4));
+    let fit = KernelPCA::default()
+        .with_kernel(Kernel::Precomputed)
+        .fit(&gram)?;
+    let copy: KernelProjection = from_slice(&to_vec(&fit)?)?;
+    assert_eq!(copy.transform(&Matrix::ones((2, 4)))?.dim(), (2, 0));
+    assert!(copy.transform(&Matrix::ones((2, 3))).is_err());
+    reject::<KernelProjection>(
+        &to_value(fit)?,
+        &[
+            ("/basis/Precomputed", json!(0)),
+            ("/kernel", json!("Linear")),
         ],
     );
     Ok(())
