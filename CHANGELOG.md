@@ -17,6 +17,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `SelectFromModel` now uses the fitted L1 cutoff, accepts
   [scaled thresholds and callable feature limits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_feature_selection.py)
   and favors earlier columns when a limit breaks a tie.
+- Python `RFE`, `RFECV`, `SelectFromModel` and `SequentialFeatureSelector`
+  now keep [sparse rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
+  sparse when the inner estimator supports them.
 
 ## 0.5.0 — 2026-12-16
 

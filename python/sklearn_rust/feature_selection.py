@@ -6,7 +6,7 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _estimator_type_of, _features, _fresh_estimator, _input_names, _integer,
-                    _unpack, _Classifier, _Estimator, _Transformer)
+                    _tags_of, _unpack, _Classifier, _Estimator, _Transformer)
 
 
 def f_classif(X, y):
@@ -189,9 +189,9 @@ def _feature_importance(est, *, square=False):
 
 
 def _rfe_widths(x, y, target, step, *, cv=False):
-    if x.ndim != 2 or x.shape[1] < 2:
+    if x.shape[1] < 2:
         raise ValueError("Recursive elimination requires at least two features")
-    if y.ndim == 0 or len(x) != len(y):
+    if y.ndim == 0 or x.shape[0] != len(y):
         raise ValueError("Expected one target per row")
     width = x.shape[1]
     name = "min_features_to_select" if cv else "n_features_to_select"
@@ -244,6 +244,8 @@ def _rfe_fold(estimator, x, y, widths, train, test):
 
 
 class _MaskSelector(_Selector):
+    _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
+
     def get_support(self, indices=False):
         mask = self._fitted()
         return np.flatnonzero(mask) if indices else mask.copy()
@@ -268,7 +270,7 @@ class RFE(_MaskSelector):
         self.step = step
 
     def fit(self, X, y):
-        x, y = _array(X), np.asarray(y)
+        x, y = _matrix(X), np.asarray(y)
         widths = _rfe_widths(x, y, self.n_features_to_select, self.step)
         return self._refit(x, y, widths)
 
@@ -302,7 +304,7 @@ class RFECV(RFE):
 
     def fit(self, X, y, *, groups=None):
         from .model_selection import _cv_splits
-        x, y = _array(X), np.asarray(y)
+        x, y = _matrix(X), np.asarray(y)
         widths = _rfe_widths(x, y, self.min_features_to_select, self.step, cv=True)
         splits = _cv_splits(self.cv, x, y, classifier=self._estimator_type == "classifier", groups=groups)
         if not splits:
@@ -370,11 +372,11 @@ class SelectFromModel(_MaskSelector):
                 raise TypeError("max_features must return an integer")
         if limit is not None and (not isinstance(limit, Integral) or limit < 0):
             raise ValueError("max_features must be a nonnegative integer or callable")
-        x = _array(X)
+        x = _matrix(X)
         model = _fresh_estimator(self.estimator)
         model = model.fit(x, y) if y is not None else model.fit(x)
         imp = _feature_importance(model)
-        if x.ndim != 2 or imp.shape != (x.shape[1],):
+        if imp.shape != (x.shape[1],):
             raise ValueError("Expected one importance per input feature")
         thresh = _selection_threshold(model, imp, self.threshold)
         mask = imp >= thresh
@@ -416,11 +418,11 @@ class SequentialFeatureSelector(_MaskSelector):
 
     def fit(self, X, y=None, *, groups=None):
         from .model_selection import _cv_splits, _with_target
-        x = _array(X)
-        if x.ndim != 2 or x.shape[1] < 2:
+        x = _matrix(X)
+        if x.shape[1] < 2:
             raise ValueError("Sequential selection requires at least two features")
         y_arr = None if y is None else np.asarray(y)
-        if y_arr is not None and (y_arr.ndim == 0 or len(y_arr) != len(x)):
+        if y_arr is not None and (y_arr.ndim == 0 or len(y_arr) != x.shape[0]):
             raise ValueError("Expected one target per row")
         n_features = x.shape[1]
         steps = self._steps(n_features)

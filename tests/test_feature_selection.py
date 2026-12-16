@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
-from scipy.sparse import csr_matrix, issparse
+from scipy.sparse import csr_array, csr_matrix, issparse
 from sklearn import feature_selection as ref, linear_model
 from sklearn.base import BaseEstimator, clone
 from sklearn.cluster import KMeans
@@ -270,6 +270,43 @@ def _check_rfecv(actual, expected):
             assert_allclose(actual.cv_results_[key], values, rtol=1e-12, atol=1e-14)
         else:
             assert_array_equal(actual.cv_results_[key], values)
+
+
+@pytest.mark.parametrize("layout", ["csr", "csc"])
+@pytest.mark.parametrize("storage", [csr_matrix, csr_array])
+@pytest.mark.parametrize("name,options", [
+    ("RFE", {}), ("RFECV", dict(cv=4)), ("SelectFromModel", {}),
+    ("SequentialFeatureSelector", dict(cv=4)),
+    ("SequentialFeatureSelector", dict(cv=4, direction="backward")),
+])
+def test_sparse_model_selectors_keep_training_and_held_out_rows_sparse(monkeypatch, storage, layout, name, options):
+    # Each fold contains all binary patterns. Two slopes change sign between folds.
+    x = np.tile(np.indices((2,) * 4).reshape(4, -1).T.astype(float), (4, 1))
+    y = x @ [.15, 5., .4, 9.] + np.repeat([-1, 1, -1, 1], 16) * (1.4 * x[:, 0] + 2.6 * x[:, 2])
+    train = storage(x).asformat(layout)
+    query = storage([[0., 2., 4., 0.], [3., 0., 0., 5.]]).asformat(layout)
+    expected = getattr(ref, name)(Ridge(), **options).fit(train, y)
+    assert_array_equal(expected.get_support(True), [1, 3])
+
+    def forbid_dense(*args, **kwargs):
+        pytest.fail("expanded a sparse feature matrix")
+
+    with monkeypatch.context() as patch:
+        for matrix_type in {storage, type(train)}:
+            patch.setattr(matrix_type, "toarray", forbid_dense)
+        model = getattr(rust, name)(RustRidge(), **options).fit(train, y)
+        transformed = model.transform(query)
+        if name in ("RFE", "RFECV"):
+            predicted = model.predict(query)
+    assert_array_equal(model.get_support(), expected.get_support())
+    assert isinstance(transformed, storage)
+    assert_array_equal(transformed.toarray(), expected.transform(query).toarray())
+    if name in ("RFE", "RFECV"):
+        assert_allclose(predicted, expected.predict(query), rtol=1e-12)
+    if name == "RFECV":
+        _check_rfecv(model, expected)
+    with pytest.raises(ValueError):
+        model.transform(query[:, :3])
 
 
 def test_rfecv_step_does_not_score_skipped_subsets():
