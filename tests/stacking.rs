@@ -351,6 +351,92 @@ fn refit_and_final_prediction_lengths_are_checked_at_inference() -> Result<()> {
 }
 
 #[test]
+fn final_class_predictions_use_the_original_keys_at_every_width() -> Result<()> {
+    let x = array![[0.], [1.], [2.], [3.], [4.], [5.]];
+    let y = array![7, usize::MAX, 11, 7, 11, usize::MAX];
+    let base = || -> SyncTrainer<usize> {
+        Box::new(|_, _| Ok(Box::new(|q| Ok(Labels::from_elem(q.nrows(), 11)))))
+    };
+    let meta = || -> Trainer<usize> {
+        Box::new(|_, _| {
+            Ok(Box::new(|q| {
+                let mut labels = Labels::from_elem(q.nrows(), usize::MAX);
+                // A position and an interior gap are both unknown labels.
+                labels[0] = [7, 1, 9, 11][q.nrows() - 1];
+                Ok(labels)
+            }))
+        })
+    };
+    let serial = StackingClassifier {
+        folds: 2,
+        base: vec![base(), base(), base()],
+        final_estimator: meta(),
+    }
+    .fit(&x, &y)?;
+    let bounded =
+        StackingClassifier::fit_bounded(2, &[base(), base(), base()], &meta(), cap(2), &x, &y)?;
+    for fit in [serial, bounded] {
+        for width in [1, 2, usize::MAX] {
+            let predict = |n| fit.predict_bounded(&Matrix::zeros((n, 1)), cap(width));
+            assert_eq!(predict(1)?, array![7]);
+            assert_eq!(predict(2), Err("unknown class prediction"));
+            assert_eq!(predict(3), Err("unknown class prediction"));
+            assert_eq!(predict(4)?, array![11, usize::MAX, usize::MAX, usize::MAX]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_regression_outputs_stop_before_the_next_stage() -> Result<()> {
+    let x = array![[1.], [2.], [3.], [4.]];
+    let y = x.column(0).to_owned();
+    let never: Trainer<f64> = Box::new(|_, _| panic!("invalid held-out features reached meta fit"));
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let invalid = move || -> Predictor<f64> {
+            Box::new(move |q| {
+                let mut pred = Vector::zeros(q.nrows());
+                pred[q.nrows() - 1] = value;
+                Ok(pred)
+            })
+        };
+        let bad: SyncTrainer<f64> = Box::new(move |_, _| Ok(invalid()));
+        assert_eq!(
+            StackingRegressor::fit_bounded(2, &[tagged(0.), bad], &never, cap(2), &x, &y).err(),
+            Some("non-finite regression prediction")
+        );
+        let refit: SyncTrainer<f64> = Box::new(move |x, y| {
+            if x.nrows() == 4 {
+                Ok(invalid())
+            } else {
+                tagged(0.)(x, y)
+            }
+        });
+        let guard: Trainer<f64> = Box::new(|_, _| {
+            Ok(Box::new(|_| {
+                panic!("invalid refit reached meta prediction")
+            }))
+        });
+        let base = StackingRegressor::fit_bounded(2, &[refit], &guard, cap(2), &x, &y)?;
+        let final_fit = StackingRegressor {
+            folds: 2,
+            base: vec![tagged(0.)],
+            final_estimator: Box::new(move |_, _| Ok(invalid())),
+        }
+        .fit(&x, &y)?;
+        for width in [1, 2, usize::MAX] {
+            for fit in [&base, &final_fit] {
+                assert_eq!(
+                    fit.predict_bounded(&x, cap(width)),
+                    Err("non-finite regression prediction")
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn inference_returns_the_first_error_and_skips_later_batches() -> Result<()> {
     let x = array![[1.], [2.], [3.]];
     let y = array![1., 2., 3.];

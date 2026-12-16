@@ -11,6 +11,7 @@ use ndarray::s;
 use std::num::NonZeroUsize;
 
 /// Each base regressor supplies one column to the final estimator.
+/// Base and final regressors must return one finite value per sample.
 pub struct StackingRegressor {
     /// Unshuffled `KFold`, as for scikit-learn's integer `cv`.
     pub folds: usize,
@@ -19,6 +20,7 @@ pub struct StackingRegressor {
 }
 
 /// One-hot encode hard predictions in sorted class order for each member.
+/// Base and final classifiers must predict original training labels.
 pub struct StackingClassifier {
     /// Unshuffled `StratifiedKFold`, preserving input order within each split.
     pub folds: usize,
@@ -31,30 +33,85 @@ pub struct Stack<T> {
     models: Vec<Predictor<T>>,
     meta: Predictor<T>,
     width: usize,
-    encoding: Encoding<T>,
+    encoding: Box<dyn Encoding<T>>,
 }
 
-struct Encoding<T> {
-    columns: usize,
-    block: Box<dyn Fn(Array1<T>) -> Result<Matrix> + Send + Sync>,
-}
+// The final predictor shares the base response domain, but never needs
+// to allocate a feature block just to check its predictions.
+trait Encoding<T>: Send + Sync {
+    fn columns(&self) -> usize;
+    fn block(&self, predictions: Array1<T>) -> Result<Matrix>;
+    fn validate(&self, predictions: &Array1<T>) -> Result<()>;
 
-impl<T> Encoding<T> {
     fn predict(&self, model: &Predictor<T>, x: &Matrix) -> Result<Matrix> {
         let predictions = model(x)?;
         if predictions.len() != x.nrows() {
             return Err("base estimator returned wrong row count");
         }
-        (self.block)(predictions)
+        self.block(predictions)
     }
 
     fn held_out(
         &self,
         fold: &Fold<T>,
         train: &impl Fn(&Matrix, &Array1<T>) -> Result<Predictor<T>>,
-    ) -> Result<Matrix> {
+    ) -> Result<Matrix>
+    where
+        Self: Sized,
+    {
         let model = train(&fold.train, &fold.targets)?;
         self.predict(&model, &fold.test)
+    }
+}
+
+struct Regression;
+
+impl Encoding<f64> for Regression {
+    fn columns(&self) -> usize {
+        1
+    }
+
+    fn block(&self, predictions: Vector) -> Result<Matrix> {
+        self.validate(&predictions)?;
+        Ok(predictions.insert_axis(Axis(1)))
+    }
+
+    fn validate(&self, predictions: &Vector) -> Result<()> {
+        if predictions.iter().any(|v| !v.is_finite()) {
+            return Err("non-finite regression prediction");
+        }
+        Ok(())
+    }
+}
+
+struct OneHot(Vec<usize>);
+
+impl OneHot {
+    fn position(&self, label: &usize) -> Result<usize> {
+        self.0
+            .binary_search(label)
+            .map_err(|_| "unknown class prediction")
+    }
+}
+
+impl Encoding<usize> for OneHot {
+    fn columns(&self) -> usize {
+        self.0.len()
+    }
+
+    fn block(&self, predictions: Labels) -> Result<Matrix> {
+        let mut block = Matrix::zeros((predictions.len(), self.columns()));
+        for (i, label) in predictions.iter().enumerate() {
+            block[[i, self.position(label)?]] = 1.;
+        }
+        Ok(block)
+    }
+
+    fn validate(&self, predictions: &Labels) -> Result<()> {
+        for label in predictions {
+            self.position(label)?;
+        }
+        Ok(())
     }
 }
 
@@ -71,7 +128,7 @@ impl<T> Stack<T> {
     /// Choose this separately from the training width, even after a serial fit.
     pub fn transform_bounded(&self, x: &Matrix, width: NonZeroUsize) -> Result<Matrix> {
         check(x, self.width)?;
-        let cols = self.encoding.columns;
+        let cols = self.encoding.columns();
         let mut out = Matrix::zeros((x.nrows(), cols * self.models.len()));
         if width.get() == 1 {
             for (mut dest, model) in out.axis_chunks_iter_mut(Axis(1), cols).zip(&self.models) {
@@ -101,6 +158,7 @@ impl<T> Stack<T> {
         if predictions.len() != x.nrows() {
             return Err("final estimator returned wrong row count");
         }
+        self.encoding.validate(&predictions)?;
         Ok(predictions)
     }
 }
@@ -116,7 +174,7 @@ fn stack<T: Clone + Sync>(
     splits: Folds,
     members: Members<'_, T>,
     meta: &Trainer<T>,
-    encoding: Encoding<T>,
+    encoding: impl Encoding<T> + 'static,
 ) -> Result<Stack<T>> {
     let count = match members {
         Members::Serial(base) => base.len(),
@@ -125,7 +183,7 @@ fn stack<T: Clone + Sync>(
     if count == 0 {
         return Err("empty ensemble");
     }
-    let cols = encoding.columns;
+    let cols = encoding.columns();
     let mut z = Matrix::zeros((x.nrows(), cols * count));
     let mut place = |j: usize, test: &[usize], block: Matrix| {
         for ((r, c), &v) in block.indexed_iter() {
@@ -165,7 +223,7 @@ fn stack<T: Clone + Sync>(
         models,
         meta: meta(&z, y)?,
         width: x.ncols(),
-        encoding,
+        encoding: Box::new(encoding),
     })
 }
 
@@ -209,11 +267,7 @@ impl StackingRegressor {
         y: &Vector,
     ) -> Result<Stack<f64>> {
         supervised(x, y)?;
-        let encoding = Encoding {
-            columns: 1,
-            block: Box::new(|pred: Vector| Ok(pred.insert_axis(Axis(1)))),
-        };
-        stack(x, y, kfold(x.nrows(), folds)?, members, meta, encoding)
+        stack(x, y, kfold(x.nrows(), folds)?, members, meta, Regression)
     }
 }
 
@@ -254,20 +308,7 @@ impl StackingClassifier {
         x: &Matrix,
         y: &Labels,
     ) -> Result<Stack<usize>> {
-        let labels = classes(x, y)?;
-        let encoding = Encoding {
-            columns: labels.len(),
-            block: Box::new(move |pred: Labels| {
-                let mut block = Matrix::zeros((pred.len(), labels.len()));
-                for (i, v) in pred.iter().enumerate() {
-                    let j = labels
-                        .binary_search(v)
-                        .map_err(|_| "unknown class prediction")?;
-                    block[[i, j]] = 1.;
-                }
-                Ok(block)
-            }),
-        };
+        let encoding = OneHot(classes(x, y)?);
         stack(x, y, stratified_kfold(y, folds)?, members, meta, encoding)
     }
 }
