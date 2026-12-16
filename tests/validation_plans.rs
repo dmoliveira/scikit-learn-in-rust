@@ -50,6 +50,37 @@ fn coordinate_paths_keep_the_better_penalty_when_finite_losses_overflow_a_sum() 
 }
 
 #[test]
+fn only_the_selected_rows_set_coordinate_weight_scales() -> Result<()> {
+    let x = array![[-1.], [1.], [1.], [1.], [0.]];
+    let y = array![-1., 1., 0., 0.75, 0.];
+    let sparse = Features::from(&x).to_csr()?;
+    let split = [Split {
+        train: vec![1, 0],
+        test: vec![3, 2],
+    }];
+    let cfg = LassoCV {
+        options: PathOptions {
+            fit_intercept: false,
+            alphas: AlphaGrid::Fixed(vec![0.5, 0.625]),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // Equal training weights give slope 1-alpha. Validation targets 0
+    // and 3/4 prefer slope 3/8; an unused row used to reverse that choice.
+    for input in [Features::from(&x), Features::from(&sparse)] {
+        for (train, test) in [(1., 3e-16), (1e-300, 1.), (1., f64::from_bits(1))] {
+            let w = array![train, train, test, test, 1e308];
+            let fit = cfg.fit_with_splits(input, &y, &split, Some(&w))?;
+            assert_eq!(fit.paths[0].mse, array![[9. / 64.], [10. / 64.]]);
+            assert_eq!(fit.alpha, 0.625);
+            assert_eq!(fit.coef, array![0.]); // The refit sees all five rows.
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn lars_keeps_the_winning_knot_and_interpolated_penalty_on_repeated_folds() -> Result<()> {
     let (x, y, folds) = repeated_holdout();
     let opts = LarsOptions {

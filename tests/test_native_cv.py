@@ -4,6 +4,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import covariance, linear_model as lm, model_selection as ms
+from sklearn.base import clone
 from sklearn.cluster import KMeans
 from sklearn.exceptions import NotFittedError
 from sklearn.kernel_ridge import KernelRidge
@@ -45,6 +46,33 @@ def test_weighted_one_shot_paths_and_refit(name, data):
         assert_allclose(fit.mse_path_, expected.mse_path_, rtol=3e-8, atol=1e-9)
         assert fit.alpha_ == expected.alpha_
         assert_allclose(fit.predict(x), expected.predict(x), atol=2e-8)
+
+
+@pytest.mark.parametrize("name", ["LassoCV", "ElasticNetCV", "MultiTaskLassoCV", "MultiTaskElasticNetCV"])
+def test_coordinate_folds_normalize_original_weights_on_each_side(name):
+    # The omitted row dominates the refit. It must not set the rounding
+    # scale for either side of this fixed validation window.
+    x = np.array([[-1.], [1.], [1.], [1.], [0.]])
+    y = np.array([-1., 1., 0., .75, 0.])
+    if name.startswith("Multi"):
+        y = np.column_stack([y, np.zeros(len(y))])
+    kwargs = dict(l1_ratio=[1., .25]) if "Elastic" in name else {}
+    train, test = [1, 0], [3, 2]
+    cfg = getattr(rust, name)(alphas=[.875, .625, .5, .375, .125], fit_intercept=False,
+                             cv=[(train, test)], **kwargs)
+    control = clone(cfg).fit(x, y)
+    for design in (x, sparse.csr_array(x)):
+        for tr, te in [(1., 3e-16), (1e-300, 1.), (1., 1e-300), (1e-300, 1e-300)]:
+            for sign in (1., -1.):
+                w = sign * np.array([tr, tr, te, te, 1e308])
+                fit = cfg.fit(design, y, sample_weight=w)
+                assert_array_equal(fit.mse_path_, control.mse_path_)
+                assert fit.alpha_ == control.alpha_
+                if kwargs:
+                    assert fit.l1_ratio_ == control.l1_ratio_
+                assert_array_equal(fit.coef_, np.zeros_like(fit.coef_))
+        with pytest.raises(ValueError, match="same sign"):
+            cfg.fit(design, y, sample_weight=[1., 1., 1., 1., -1e308])
 
 
 @pytest.mark.parametrize("name", ["LarsCV", "LassoLarsCV", "OrthogonalMatchingPursuitCV"])

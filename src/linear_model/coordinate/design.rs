@@ -8,8 +8,7 @@ use crate::{
 };
 use ndarray::{ArrayView2, s};
 
-pub(super) fn weights(w: Option<&Vector>, n: usize) -> Result<Option<Vector>> {
-    let Some(w) = w else { return Ok(None) };
+pub(super) fn weight_scale(w: &Vector, n: usize) -> Result<f64> {
     sample_weight::check(Some(w), n, Rules::SIGNED)?;
     // A common sign cancels in w_i / sum(w). Check the original signs:
     // dividing by the largest magnitude could hide a tiny opposite weight.
@@ -19,7 +18,12 @@ pub(super) fn weights(w: Option<&Vector>, n: usize) -> Result<Option<Vector>> {
     if lo < 0. && hi > 0. {
         return Err("nonzero sample weights must all have the same sign");
     }
-    let mut scaled = w / if hi > 0. { hi } else { lo };
+    Ok(if hi > 0. { hi } else { lo })
+}
+
+pub(super) fn weights(w: Option<&Vector>, n: usize) -> Result<Option<Vector>> {
+    let Some(w) = w else { return Ok(None) };
+    let mut scaled = w / weight_scale(w, n)?;
     scaled *= n as f64 / scaled.sum();
     Ok(Some(scaled))
 }

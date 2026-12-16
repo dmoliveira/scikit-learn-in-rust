@@ -1,5 +1,5 @@
 //! Select L1 and L2 penalties using weighted K-fold or explicit validation.
-use super::{CoordinateFit, ElasticNet, MultiTaskFit, Solver, design::weights};
+use super::{CoordinateFit, ElasticNet, MultiTaskFit, Solver, design::weight_scale};
 use crate::{
     Axis, Matrix, Result, Vector,
     csr::Features,
@@ -164,7 +164,7 @@ impl AlphaGrid {
 struct Validation<'a> {
     x: Features<'a>,
     y: ArrayView2<'a, f64>,
-    weight: Option<Vector>,
+    weight: Option<&'a Vector>,
     options: &'a PathOptions,
     positive: bool,
 }
@@ -183,12 +183,12 @@ impl Validation<'_> {
 
     // Score directly against the held-out rows. Avoid copying the test
     // matrix or retaining one fitted coefficient matrix for every alpha.
-    fn loss(&self, solver: &Solver, test: impl Iterator<Item = usize>) -> Result<f64> {
+    fn loss(&self, solver: &Solver, test: impl Iterator<Item = usize>, scale: f64) -> Result<f64> {
         let intercept = solver.intercept()?;
         let mut pred = Vector::zeros(intercept.len());
         let (mut loss, mut mass) = (0., 0.);
         for i in test {
-            let w = self.weight.as_ref().map_or(1., |w| w[i]);
+            let w = self.weight.map_or(1., |w| w[i].abs() / scale);
             if w == 0. {
                 continue;
             }
@@ -223,10 +223,18 @@ impl Validation<'_> {
         let mut solver = Solver::pack(
             self.x,
             self.y,
-            self.weight.as_ref(),
+            self.weight,
             self.options.fit_intercept,
             Some(ids),
         )?;
+        // The training workspace normalizes its own rows. Give validation
+        // its own scale as well, independent of both training and gap rows.
+        let scale = self
+            .weight
+            .map_or(1., |w| test.clone().map(|i| w[i].abs()).fold(0., f64::max));
+        if scale == 0. {
+            return Err("validation requires positive mass and finite errors");
+        }
         let initial = (grids.len() > 1).then(|| solver.residual.clone());
         let mut errors = path_buffer(grids.len() * self.options.alphas.len())?;
         for (r, (ratio, alphas)) in grids.iter().enumerate() {
@@ -236,7 +244,7 @@ impl Validation<'_> {
             }
             for &a in alphas {
                 solver.solve(self.config(a, *ratio))?;
-                errors.push(self.loss(&solver, test.clone())?);
+                errors.push(self.loss(&solver, test.clone(), scale)?);
             }
         }
         Ok(errors)
@@ -265,15 +273,7 @@ impl Validation<'_> {
         // Explicit penalties need no full-data correlations. In that case
         // pack the refit only after the last fold workspace has been freed.
         Solver::check_data(self.x, self.y)?;
-        let prepare = || {
-            Solver::pack(
-                self.x,
-                self.y,
-                self.weight.as_ref(),
-                cfg.fit_intercept,
-                None,
-            )
-        };
+        let prepare = || Solver::pack(self.x, self.y, self.weight, cfg.fit_intercept, None);
         let full = matches!(cfg.alphas, AlphaGrid::Geometric { .. })
             .then(prepare)
             .transpose()?;
@@ -346,10 +346,15 @@ impl PathOptions {
         ratios: &[f64],
         splits: Option<&[Split]>,
     ) -> Result<CoordinateSelection<MultiTaskFit>> {
+        // Validate the full input now, but gather the *original* weights
+        // before normalization. A large omitted weight could zero a fold.
+        if let Some(w) = w {
+            weight_scale(w, y.nrows())?;
+        }
         Validation {
             x,
             y,
-            weight: weights(w, y.nrows())?,
+            weight: w,
             options: self,
             positive,
         }
