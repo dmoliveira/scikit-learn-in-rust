@@ -31,6 +31,8 @@ cargo test --locked --features serde --test online_class_updates --test stochast
 cargo test --locked -p sklearn-cli --bin sklearn-rust --test workflow --test stream_series
 cargo test --locked --lib folds:: -- --nocapture
 cargo test --locked --lib holdout::tests::
+cargo test --locked --lib calibration::
+cargo test --locked --test online_classifier --test multiclass --test semi_supervised --test topics
 cargo test --locked --lib model_selection::
 cargo test --locked --lib mt19937::
 cargo test --locked --test random_projection --test ransac --test kernels --test covariance
@@ -82,6 +84,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `ordered_slot`, `checked_slot`, `subset_columns`, `complete_columns`, `fold_columns`, `complete_writes` | Under a common strict label order, left insertion followed by an equality check and distinct destinations admits exactly subsets. At full width that gives a permutation. A shorter stack vocabulary must match the distinct training labels. | Of 2,800 candidate label lists over seven possible keys, 64 were valid subsets of four global classes and 24 were complete. The old stack accepted 1,490 invalid lists; the new one accepts exactly the 64. [Calibration](../python/sklearn_rust/calibration.py) accepts only the complete lists. It also rejects 160 float label arrays that previously passed after rounding adjacent large integer keys. |
 | `aligned_column`, `padded_column`, `reported_column`, `identity_columns`, `reordered_columns`, `aligned_mass`, `singleton_link` | Scattering label-value pairs agrees with direct lookup, including gaps and permutations. In exact integer units the total mass is preserved. When both binary outcomes denote a single class, all mass goes to it. | [Checks](../tests/test_class_columns.py) cover string, numeric and mixed signed/unsigned labels. In 7,095 ordered subsets through six classes (4,476 partial), incorrect [probability cells](../docs/bounded-folds.md#which-class-owns-a-probability-column) fell from 33,903 to zero out of 123,039. Reordering final-estimator columns corrected 148 of 152 permutations, including 119 wrong argmax labels. |
 | `training_vocabulary`, `training_classes`, `binary_response` | Positive training counts characterize full coverage even with gaps. On complementary splits, a holdout can omit a class but cannot take all its rows. A reversed binary response needs a complement or a sign change in exact arithmetic. | Swapping label-value pairs in 720 [calibration fits](../docs/model_selection.md#which-rows-teach-the-probability-curve) preserved all 34,560 output entries across four classes, 15 nonempty validation subsets, 24 orders and two methods. Moving the incomplete sets into training rejected 672 refits and preserved the previous predictions. |
+| [Normalization](Normalization.lean) · `scaled_margin`, `absent_platt`, `isotonic_curve`, `binary_row` | Scaling before centering gives the same exact logit. With no validation positives, Platt's initial odds already yield the smoothed target. Interpolating the observed fractions instead gives zero. | On 240 two-knot [sigmoid fits](../src/calibration.rs) with 2–12 classes, changing units from 64 to 2¹⁰²¹ used to change 453 winners and produce 648 false uniform rows. Both fell to zero over 122,880 queries. The largest probability change was `8.9e-16`; the ordinary-scale fits were within `3.8e-11` of the logits through the two smoothed targets. |
+| `zero_mass`, `positive_row`, `uniform_fallback`, `normalized_winner`, `keep_zero`, `require_mass` | For nonnegative estimates, zero mass means every column vanishes. Positive division preserves support and strict comparisons. On zero mass, calibration uses the training width, multiclass OvR keeps zeros and GP classification rejects the row. | On 167,832 [isotonic rows](../tests/test_calibration.py) of width 3–6 with ordinary, subnormal and large inputs, all 973,944 probability entries matched rounded rational proportions, including 70,302 ties and 12 all-zero inputs. [Training and query zeros](../tests/semi_supervised.rs) have different conventions. |
+| `accumulated_column`, `equal_votes`, `calibrated_ensemble`, `fallback_floor`, `independent_units` | Independent positive rescaling per fold preserves the exact ensemble. A single zero-total fold gives every class at least `1/(folds × classes)`. | On all 225 ordered pairs of nonempty four-class holdout subsets, 562,500 entries matched [normalizing before averaging](../docs/model_selection.md#what-if-every-calibration-curve-returns-zero). Of 140,625 queries, 4,657 used the fallback. Pooling raw rows first would have changed 17,522 winners. |
+| `logistic_tail`, `huber_row` | The binary log-loss kernel preserves both components for a supplied positive tail. Multiclass modified Huber takes the uniform branch exactly when every margin is at most −1. | [SGD](../tests/online_classifier.rs) with unit slopes on dense and CSR batches: 481,572 rows, 182 uniform fallbacks and maximum probability error `1.7e-16`. The 40,514 cases where clipped probability argmax differed from margin argmax all retained the raw-margin label. |
 | `flat_member`, `soft_layout`, [Voting](Voting.lean) · `flat_average`, `soft_lookup`, `winning_label` | Align each voter's full set of class codes. The same response appears in the member-first layout and flat column `j*k + c`. Weighting these values agrees with looking up each code separately. The first maximum in sorted order gives the smallest winning label. | On 1,848 [soft-voting fits](../tests/test_class_columns.py) with two voters, all pairs of column orders for 2–4 classes and every position of a drop slot, wrong transform entries fell from 85,632 to zero of 114,672. Wrong weighted entries fell from 224,700 to zero of 258,012 and wrong winners from 48,696 to zero of 65,340. |
 | `weight_pairs`, `active_position`, `active_average`, `signed_average`, `rescale_weights` | Dropping a member removes its weight at the same position. With exact rational values the weighted result exists iff the active total is nonzero. Multiplying every weight by a common nonzero factor preserves that outcome. | Across 9,375 [regression plans](../tests/test_voting.py), all 320,000 transform entries, 122,560 predictions and 1,715 cancellations agreed with direct evaluation and scikit-learn 1.10.0. Multiplying weights by −2 or 3 preserved all 15,320 nonzero-total cases. |
 | `voting_bounds`, `soft_mass` | Nonnegative weights with positive total preserve the individual bounds. With signed weights and nonzero total the exact sum of normalized rows stays one, even if some classes have negative values. | All 243,000 weighted rows from pairs of three-class distributions in eighths summed to one within `1e-15`; 12,000 extrapolated. The old [wrapper](../python/sklearn_rust/_voting.py) and scikit-learn 1.10.0 both picked 42,016 wrong labels for reversed column orders. The aligned wrapper agreed with direct lookup on every row, including 29,232 ties. |
@@ -120,10 +126,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 557 across 26 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **183 paths** (previously 55) to **506 distinct declarations**
-(previously 143) through 839 scoped links. Of the 666 added links, 148 point
-to existing declarations and 518 to new ones. A link can describe just one
+to 582 across 27 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **183 paths** (previously 55) to **531 distinct declarations**
+(previously 143) through 872 scoped links. Of the 699 added links, 148 point
+to existing declarations and 551 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -148,6 +154,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Kernels](Kernels.lean) | 26 | Centering, pair updates, Gaussian process quadratic forms |
 | [NaiveBayes](NaiveBayes.lean) | 9 | Class counts, likelihoods, discriminants and topic mass |
 | [Neighbors](Neighbors.lean) | 18 | Pruning, ordered folds over sparse rows, votes and density |
+| [Normalization](Normalization.lean) | 25 | Support, zero-mass policies, fold averages, binary tails, missing positives and scaled margins |
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [SearchRanks](SearchRanks.lean) | 14 | Stable ordering, tie-group scans, scattered ranks, missing scores, selected rows and full-budget enumeration |
@@ -166,9 +173,9 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 The next shared checks, in order:
 
-1. **Class probability normalization.** Check [calibration](../src/calibration.rs)
-   after evaluating the response curves, including the zero-total fallback
-   when all per-class estimates vanish.
+1. **Multiclass loss.** Check that excluding one maximum in the
+   [shared logit kernel](../src/logit.rs) preserves every residual,
+   including the winning-class tail and the curvature used in boosting.
 2. **Member order.** Check that [bounded Python ensemble fits](../python/sklearn_rust/_members.py)
    return models in active declaration order even if the last member finishes first.
 
@@ -182,7 +189,7 @@ per-estimator assumptions.
 |---|---|---|---|
 | model_selection | `GridSearchCV`, `RandomizedSearchCV` | `rank_table`, `first_rank_one`, `refit_row`, `candidate_replay`, `ordered_evaluation` | Recover the original candidate dictionaries from masked parameter columns without filling missing keys with defaults. [Search results](../tests/test_search_results.py) |
 | model_selection | `FixedThresholdClassifier`, `TunedThresholdClassifierCV` | `cutoff_interval`, `unique_winner_perm` | Coalescing equivalent cutoffs preserves the original first-best index for a fixed prediction-based scorer. [Cutoff orders](../tests/grid_search.rs) |
-| calibration | `CalibratedClassifierCV` | `training_vocabulary`, `complete_writes`, `binary_response`, `platt_signed_offset` | Derive normalized multiclass output and the uniform fallback from nonnegative curve values, including a class with zero validation positives. [Calibration](../tests/test_calibration.py) |
+| calibration | `CalibratedClassifierCV` | `training_vocabulary`, `binary_response`, `isotonic_curve`, `calibrated_ensemble`, `fallback_floor` | Connect the pooled out-of-fold matrix to each calibration curve's input column and the one full-data refit, including nonconsecutive labels. [Calibration](../src/calibration.rs) |
 | covariance | `GraphicalLassoCV` | `partition_scan`, `native_fold`, `refinement_cache` | Check the last finite maximum after stable sorting, including equal penalties from successive refinement grids. [Covariance](../tests/test_covariance.py) |
 | linear_model | `ElasticNetCV`, `LassoCV`, `MultiTaskElasticNetCV`, `MultiTaskLassoCV` | `partition_scan`, `fold_gap_invariance` | For fixed grids and weights, relate an indexed fold to physically slicing its rows, including gaps. [Paths](../tests/multitask.rs), [windows](../tests/validation_plans.rs) |
 | linear_model | `LarsCV`, `LassoLarsCV`, `OrthogonalMatchingPursuitCV` | `partition_scan`, `validation_interpolation` | Show each common path position is scored once per fold, including unequal path lengths. [Knots](../tests/lars.rs), [pursuit](../tests/pursuit.rs) |

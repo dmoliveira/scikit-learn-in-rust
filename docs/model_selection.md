@@ -527,6 +527,29 @@ responses. [Lean checks the signed correction](../proofs/Coordinate.lean)
 used to evaluate the smoothed loss. Run `cargo xtask reference calibration_reference`
 for the independent Rust comparison.
 
+## What if every calibration curve returns zero?
+
+Suppose the three curves from one fold report `[0, 0, 0.25]` and a second
+fold reports `[0, 0, 0]` for the same query. Each fold gets one vote:
+
+| | First class | Second class | Third class |
+|---|---:|---:|---:|
+| First fold, normalized | 0 | 0 | 1 |
+| Second fold, uniform | 1/3 | 1/3 | 1/3 |
+| Mean | 1/6 | 1/6 | 2/3 |
+
+Normalizing the pooled values would give `[0, 0, 1]` and discard the
+second fold. In general, one uniform fold guarantees every class at least
+`1 / (classes × folds)` in the [exact mean](../proofs/Normalization.lean).
+The [row kernel](../src/logit.rs) divides directly even for the smallest
+positive total. Its reciprocal could overflow.
+
+An absent holdout class is a different case. Its isotonic curve is zero,
+while its sigmoid starts at the smoothed target `1 / (holdout size + 2)`.
+The [tests](../tests/test_calibration.py) also cover a positive response
+on just one fold. `SGDClassifier` uses the same uniform fallback for
+multiclass probabilities, but [chooses labels from raw margins](../tests/online_classifier.rs).
+
 ## What if every class gets one vote?
 
 In a one-vs-one classifier, the pairs `(10, 20)`, `(10, 30)` and

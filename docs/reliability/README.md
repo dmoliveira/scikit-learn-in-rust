@@ -119,7 +119,9 @@ The [class-column proof](../../proofs/ClassColumns.lean) checks the
 explicit Python stack partition and follows each probability to its
 global label. The [three-label example](../bounded-folds.md#which-class-owns-a-probability-column)
 contrasts padding in stacking with the [training class requirement](../model_selection.md#which-rows-teach-the-probability-curve)
-in calibration.
+in calibration. The [normalization proofs](../../proofs/Normalization.lean)
+start at the curve values. They explain [why one uniform fold counts](../model_selection.md#what-if-every-calibration-curve-returns-zero)
+and distinguish it from an all-zero training row in label propagation.
 
 For [voting](../bounded-folds.md#inspecting-member-predictions), Lean
 connects both [class layouts](../../proofs/ClassColumns.lean) to a

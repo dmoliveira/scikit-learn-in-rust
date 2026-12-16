@@ -99,6 +99,76 @@
           "scope": "Given a single response for the second fitted class, reversing the class order requires a probability complement or a negated margin to recover the larger label's response in exact arithmetic."
         },
         {
+          "name": "scaled_margin",
+          "path": "proofs/Normalization.lean",
+          "scope": "At positive scale, dividing the query and center separately gives the same exact sigmoid logit as subtracting first. The overflow branch is tested in Rust."
+        },
+        {
+          "name": "absent_platt",
+          "path": "proofs/Normalization.lean",
+          "scope": "With n negatives and no positives, the initial odds yield the positive smoothed target 1/(n+2) and both exact sigmoid gradient coordinates vanish."
+        },
+        {
+          "name": "isotonic_curve",
+          "path": "proofs/Normalization.lean",
+          "scope": "Interpolating the fractions of positives in two nonempty holdout blocks stays in [0,1]. A label absent from the holdout receives zero. Block selection is assumed."
+        },
+        {
+          "name": "binary_row",
+          "path": "proofs/Normalization.lean",
+          "scope": "For one calibrated probability p in [0,1], the complementary row has unit mass and its first maximum selects the larger label exactly when p exceeds one half."
+        },
+        {
+          "name": "zero_mass",
+          "path": "proofs/Normalization.lean",
+          "scope": "With nonnegative per-class curve values, a zero total occurs exactly when every value vanishes, irrespective of how many classes the holdout contains."
+        },
+        {
+          "name": "uniform_fallback",
+          "path": "proofs/Normalization.lean",
+          "scope": "For positive width k, normalizing a nonnegative multiclass row gives a distribution, with 1/k for each training class when the total is zero."
+        },
+        {
+          "name": "normalized_zero",
+          "path": "proofs/Normalization.lean",
+          "scope": "A calibrated column is zero precisely when its curve is zero and some other curve supplies mass. This is an exact arithmetic statement."
+        },
+        {
+          "name": "normalized_winner",
+          "path": "proofs/Normalization.lean",
+          "scope": "For one multiclass map, normalization preserves the strict-comparison winner in exact arithmetic. The all-zero input and its uniform replacement both select column zero."
+        },
+        {
+          "name": "accumulated_column",
+          "path": "proofs/Normalization.lean",
+          "scope": "Each cell in the running ensemble sum equals the sum gathered from that class across the calibrated folds."
+        },
+        {
+          "name": "equal_votes",
+          "path": "proofs/Normalization.lean",
+          "scope": "Averaging the accumulated probabilities over a nonempty ensemble equals unit-weight soft voting on its normalized rows."
+        },
+        {
+          "name": "mean_distribution",
+          "path": "proofs/Normalization.lean",
+          "scope": "A nonempty ensemble of probability rows in common class order preserves nonnegativity and unit total for binary and multiclass calibration."
+        },
+        {
+          "name": "calibrated_ensemble",
+          "path": "proofs/Normalization.lean",
+          "scope": "After normalizing each nonnegative multiclass row separately the mean has unit mass. A zero output requires that class to vanish on every fold and no fold to use the uniform fallback."
+        },
+        {
+          "name": "fallback_floor",
+          "path": "proofs/Normalization.lean",
+          "scope": "One all-zero fold in a nonempty ensemble of n maps gives every class at least 1/(k*n) of the final mass for k training classes."
+        },
+        {
+          "name": "independent_units",
+          "path": "proofs/Normalization.lean",
+          "scope": "A separate positive multiplier on each multiclass curve row leaves the mean of the normalized rows unchanged in exact arithmetic."
+        },
+        {
           "name": "class_survives",
           "path": "proofs/Stratified.lean",
           "scope": "When using stratified_k_fold, the two-row minimum per observed class ensures every training fold contains every class. Custom splits need their own check."
@@ -843,6 +913,16 @@
       "name": "LatentDirichletAllocation",
       "tests": ["tests/topics.rs", "tests/test_topics.py", "benchmarks/tests/continuation_reference.rs", "benchmarks/tests/continuation_reference/unsupervised.rs"],
       "theorems": [
+        {
+          "name": "constant_row",
+          "path": "proofs/Normalization.lean",
+          "scope": "If the document update contains only the symmetric positive prior, its normalized proportion is 1/k for each of the k topics, independently of prior size."
+        },
+        {
+          "name": "positive_row",
+          "path": "proofs/Normalization.lean",
+          "scope": "Given nonnegative document parameters with positive total, the exact mixture has unit mass and multiplying each proportion by that total recovers its parameter."
+        },
         {
           "name": "assignment_mass",
           "path": "proofs/NaiveBayes.lean",
@@ -3596,6 +3676,26 @@
       "tests": ["tests/test_gaussian_process.py", "benchmarks/tests/gp_reference.rs"],
       "theorems": [
         {
+          "name": "binary_row",
+          "path": "proofs/Normalization.lean",
+          "scope": "For a binary integrated probability in [0,1], complementing it gives unit mass. The classifier's label decision uses the latent sign separately."
+        },
+        {
+          "name": "require_mass",
+          "path": "proofs/Normalization.lean",
+          "scope": "Given nonnegative integrated one-vs-rest estimates, normalization rejects exactly the all-zero row and otherwise returns a distribution. Integration accuracy is separate."
+        },
+        {
+          "name": "probability_bounds",
+          "path": "proofs/Normalization.lean",
+          "scope": "Each in-range column of an accepted nonnegative unit-mass row is between zero and one in exact arithmetic."
+        },
+        {
+          "name": "share_order",
+          "path": "proofs/Normalization.lean",
+          "scope": "Dividing all multiclass estimates by their positive total preserves every strict comparison before rounding."
+        },
+        {
           "name": "laplace_newton_row",
           "path": "proofs/Kernels.lean",
           "scope": "Given the scaled linear solve, the coefficient update satisfies one row of the Newton equation. This does not establish convergence."
@@ -4161,12 +4261,18 @@
       ],
       "tests": [
         "tests/classify.rs",
+        "tests/solver_stress.rs",
         "tests/sample_weight_edges.rs",
         "tests/test_linear_model.py",
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/sample_weight_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "logistic_tail",
+          "path": "proofs/Normalization.lean",
+          "scope": "For a supplied exponential tail in [0,1] the binary probability kernel gives complementary columns. The smaller component is tail times head and the two tie exactly at unit tail in exact arithmetic."
+        },
         {
           "name": "logistic_tail_gradient",
           "path": "proofs/Coordinate.lean",
@@ -4784,6 +4890,26 @@
         "cli/src/forecast/changes.rs"
       ],
       "theorems": [
+        {
+          "name": "logistic_tail",
+          "path": "proofs/Normalization.lean",
+          "scope": "For a supplied exponential in [0,1], the two binary log-loss probabilities have unit sum. The positive component vanishes exactly on the negative-margin branch with zero tail."
+        },
+        {
+          "name": "huber_row",
+          "path": "proofs/Normalization.lean",
+          "scope": "Modified Huber gives a normalized multiclass distribution. Its pre-normalization total vanishes exactly when every margin is at most minus one."
+        },
+        {
+          "name": "uniform_fallback",
+          "path": "proofs/Normalization.lean",
+          "scope": "For nonnegative log-loss or modified-Huber estimates, the shared row and batch kernel uses a uniform row on zero mass. Label prediction uses the raw margins."
+        },
+        {
+          "name": "normalized_zero",
+          "path": "proofs/Normalization.lean",
+          "scope": "With nonnegative independent estimates a zero survives normalization exactly when the row has positive total, including a clipped modified-Huber response."
+        },
         {
           "name": "passive_margin",
           "path": "proofs/Coordinate.lean",
@@ -5968,7 +6094,23 @@
       ],
       "module": "multiclass",
       "name": "OneVsRestClassifier",
+      "source": ["src/multiclass.rs", "python/sklearn_rust/multiclass.py"],
       "theorems": [
+        {
+          "name": "binary_row",
+          "path": "proofs/Normalization.lean",
+          "scope": "For the native single binary learner, complementing its positive probability gives a distribution. A tie of the two probabilities favors the smaller class."
+        },
+        {
+          "name": "keep_zero",
+          "path": "proofs/Normalization.lean",
+          "scope": "On multiclass probability rows the positive columns retain their support and normalization yields a distribution exactly when at least one estimate is positive. An all-zero row stays zero."
+        },
+        {
+          "name": "share_order",
+          "path": "proofs/Normalization.lean",
+          "scope": "On a positive-total row every strict probability comparison survives normalization in exact arithmetic. This does not identify probability order with margin order."
+        },
         {
           "name": "first_best",
           "path": "proofs/Selection.lean",
@@ -5976,6 +6118,8 @@
         }
       ],
       "tests": [
+        "tests/multiclass.rs",
+        "tests/test_fitted_templates.py",
         "benchmarks/tests/multi_reference.rs"
       ]
     },
@@ -7635,6 +7779,21 @@
       "tests": ["tests/semi_supervised.rs", "tests/test_semi_supervised.py", "benchmarks/tests/sparse_distance_reference.rs"],
       "theorems": [
         {
+          "name": "positive_mass",
+          "path": "proofs/Normalization.lean",
+          "scope": "For nonnegative propagated values a row has a usable denominator exactly when some class contributes positive mass. Query probabilities are undefined at zero total."
+        },
+        {
+          "name": "keep_zero",
+          "path": "proofs/Normalization.lean",
+          "scope": "Training normalization preserves the zero entries of a nonnegative row, including the whole row when no labeled mass reaches it. Seed resets are separate."
+        },
+        {
+          "name": "rescale_row",
+          "path": "proofs/Normalization.lean",
+          "scope": "On positive-mass rows, the common positive factor 1/k on the entire neighbor sum cancels in the exact normalized distribution."
+        },
+        {
           "name": "cutoff_safe",
           "path": "proofs/Neighbors.lean",
           "scope": "With k earlier neighbors at or below the cutoff, a later row at or above that distance cannot enter the first k."
@@ -7663,6 +7822,16 @@
       "name": "LabelSpreading",
       "tests": ["tests/semi_supervised.rs", "tests/test_semi_supervised.py", "benchmarks/tests/sparse_distance_reference.rs"],
       "theorems": [
+        {
+          "name": "mass_bounds",
+          "path": "proofs/Normalization.lean",
+          "scope": "Each nonnegative class contribution to a training row is bounded by that row's exact total, even before the final division."
+        },
+        {
+          "name": "keep_zero",
+          "path": "proofs/Normalization.lean",
+          "scope": "Final training normalization preserves support and leaves an unreachable all-zero row unchanged. The prediction path divides directly and has a separate zero-total convention."
+        },
         {
           "name": "sparse_distance_fold",
           "path": "proofs/Neighbors.lean",

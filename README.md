@@ -1284,6 +1284,7 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
   [held-out predictions and chain order](proofs/CrossFit.lean),
   [stacking partitions and class-column alignment](proofs/ClassColumns.lean),
   [signed votes, class ties and weighted member outputs](proofs/Voting.lean),
+  [calibrated probabilities, zero totals and averaging across folds](proofs/Normalization.lean),
   [target encoding, fold exclusion and adaptive smoothing](proofs/TargetEncoding.lean),
   [CSR column maps and row boundaries](proofs/Sparse.lean),
   [false-discovery ranks and feature masks](proofs/StepUp.lean),
