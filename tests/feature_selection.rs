@@ -269,6 +269,79 @@ fn false_discovery_staircase_preserves_original_column_order() -> Result<()> {
     Ok(())
 }
 
+// Rank every defined test once, without recounting or discarding candidates.
+// Recover the selected columns from the sorted prefix, not a cutoff scan.
+fn check_test_family(p: &Vector, alpha: f64) -> Result<usize> {
+    use GenericUnivariateSelect::{Fdr, Fpr, Fwe};
+    let mut order: Vec<_> = (0..p.len()).filter(|&i| !p[i].is_nan()).collect();
+    order.sort_by(|&i, &j| p[i].total_cmp(&p[j]));
+    let step = alpha / p.len() as f64;
+    let mut best = 0;
+    for (i, &column) in order.iter().enumerate() {
+        if p[column] <= step * (i + 1) as f64 {
+            best = i + 1;
+        }
+    }
+    for (rule, size) in [
+        (Fdr(alpha), best),
+        (Fpr(alpha), order.partition_point(|&i| p[i] < alpha)),
+        (Fwe(alpha), order.partition_point(|&i| p[i] < step)),
+    ] {
+        let mut expected = order[..size].to_vec();
+        expected.sort_unstable();
+        let selected = rule.select(Vector::ones(p.len()), p.clone())?;
+        assert_eq!(selected.indices, expected, "{rule:?} p={p:?}");
+    }
+    Ok(best)
+}
+
+#[test]
+fn all_four_test_families_at_and_beside_each_rank_boundary() -> Result<()> {
+    for alpha in [0.05_f64, 0.5] {
+        let mut grid = vec![-0., f64::NAN];
+        for rank in 1..=4 {
+            let bound = (alpha / 4.) * rank as f64;
+            grid.extend([bound.next_down(), bound, bound.next_up()]);
+        }
+        for mut code in 0..grid.len().pow(4) {
+            let p = Vector::from_shape_fn(4, |_| {
+                let v = grid[code % grid.len()];
+                code /= grid.len();
+                v
+            });
+            check_test_family(&p, alpha)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn step_up_matches_full_ranks_on_both_sides_of_the_recount_limit() -> Result<()> {
+    // The undefined last rank drops on pass one. Each subsequent pass
+    // removes just one value until it reaches the tie, or zero. Include
+    // a fixed point on pass eight and a fallback with no passing rank.
+    for width in 8..=33 {
+        for kept in 0..width {
+            for alpha in [0.05_f64, 0.5] {
+                let step = alpha / width as f64;
+                let p = Vector::from_shape_fn(width, |i| {
+                    let r = (i + width / 2) % width + 1;
+                    if r == width {
+                        f64::NAN
+                    } else if r <= kept {
+                        step * kept as f64
+                    } else {
+                        (step * r as f64).next_up()
+                    }
+                })
+                .slice_move(s![..;-1]);
+                assert_eq!(check_test_family(&p, alpha)?, kept);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn rank_ties_use_feature_order_without_rewriting_scores() -> Result<()> {
     let missing = f64::from_bits(0x7ff8_0000_0000_0001);
