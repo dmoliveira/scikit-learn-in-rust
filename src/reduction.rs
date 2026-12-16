@@ -13,6 +13,64 @@ pub(crate) fn roundoff(a: f64, b: f64, sum: f64) -> f64 {
     }
 }
 
+/// Compensated fold totals, including those accumulated while discarding
+/// individual models. Divide once: scaling every input by 1/n can lose a
+/// small fold before cancellation, or even change n identical winners.
+#[derive(Clone, Copy)]
+pub(crate) struct FoldSum {
+    sum: f64,
+    tail: f64,
+    scale: f64,
+}
+
+impl FoldSum {
+    pub const ZERO: Self = Self {
+        sum: 0.,
+        tail: 0.,
+        scale: 1.,
+    };
+
+    // Two finite terms always fit after one halving. Keep future terms
+    // and the accumulated low part in the same power-of-two units.
+    fn halve(&mut self) {
+        self.sum *= 0.5;
+        self.tail *= 0.5;
+        self.scale *= 0.5;
+    }
+
+    pub fn add(&mut self, value: f64) {
+        let mut term = value * self.scale;
+        let mut next = self.sum + term;
+        if next.is_infinite() {
+            self.halve();
+            term *= 0.5;
+            next = self.sum + term;
+        }
+        self.tail += roundoff(self.sum, term, next);
+        self.sum = next;
+    }
+
+    pub fn mean(mut self, count: usize) -> f64 {
+        let n = count as f64;
+        let mut total = self.sum + self.tail;
+        if total.is_infinite() {
+            self.halve();
+            total = self.sum + self.tail;
+        }
+        let low = roundoff(self.sum, self.tail, total);
+        let mean = total / n;
+        (mean + ((-mean).mul_add(n, total) + low) / n) / self.scale
+    }
+}
+
+pub(crate) fn fold_mean(scores: ArrayView1<'_, f64>) -> f64 {
+    let mut total = FoldSum::ZERO;
+    for &score in scores {
+        total.add(score);
+    }
+    total.mean(scores.len())
+}
+
 fn add<const N: usize>(a: [f64; N], b: [f64; N]) -> [f64; N] {
     array::from_fn(|i| a[i] + b[i])
 }

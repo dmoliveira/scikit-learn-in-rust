@@ -6,6 +6,7 @@ use crate::{
     folds::{Partition, Plan},
     model_selection::Split,
     parallel::try_map_bounded,
+    reduction::fold_mean,
 };
 use ndarray::ArrayView2;
 use std::num::NonZeroUsize;
@@ -286,7 +287,7 @@ impl Validation<'_> {
         let mut best = (f64::INFINITY, 0., 0.);
         for ((l1_ratio, alphas), mse) in grids.into_iter().zip(losses) {
             for (&alpha, errors) in alphas.iter().zip(mse.rows()) {
-                let mean = errors.mean().unwrap();
+                let mean = fold_mean(errors);
                 if mean < best.0 {
                     best = (mean, alpha, l1_ratio);
                 }

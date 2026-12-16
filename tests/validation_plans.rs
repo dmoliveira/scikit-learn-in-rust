@@ -2,11 +2,110 @@ use sklearn_rust::{
     Axis, Labels, Matrix, Result, Vector, array,
     csr::Features,
     linear_model::{
-        AlphaGrid, LassoCV, LogisticRegression, LogisticRegressionCV, LogisticScore, PathOptions,
-        RidgeCV,
+        AlphaGrid, LarsCV, LarsOptions, LassoCV, LassoLarsCV, LogisticRegression,
+        LogisticRegressionCV, LogisticScore, MultiTaskLassoCV, OrthogonalMatchingPursuitCV,
+        PathOptions, RidgeCV, RidgeClassifierCV,
     },
     model_selection::{Split, time_series_split},
 };
+
+// The held-out residuals have finite squares, but summing eight copies
+// overflows for every candidate. Repeating a split must preserve its winner.
+fn repeated_holdout() -> (Matrix, Vector, Vec<Split>) {
+    let x = array![[1., 0.], [0., 1.], [1., 1.]];
+    let y = array![2e153, 1e153, 1e154];
+    let split = Split {
+        train: vec![0, 1],
+        test: vec![2],
+    };
+    (x, y, vec![split; 8])
+}
+
+#[test]
+fn coordinate_paths_keep_the_better_penalty_when_finite_losses_overflow_a_sum() -> Result<()> {
+    let (x, y, folds) = repeated_holdout();
+    let targets = Matrix::from_shape_fn((3, 2), |(i, j)| y[i] * [1., 0.25][j]);
+    let options = PathOptions {
+        fit_intercept: false,
+        alphas: AlphaGrid::Fixed(vec![1e153, 2.5e152]),
+        ..Default::default()
+    };
+    let single = LassoCV {
+        options: options.clone(),
+        ..Default::default()
+    };
+    let joint = MultiTaskLassoCV { options };
+    let csr = Features::from(&x).to_csr()?;
+    for design in [Features::from(&x), Features::from(&csr)] {
+        // The larger penalty erases both slopes; the smaller one leaves
+        // a validation residual of 8e153 instead of 1e154.
+        let fit = single.fit_with_splits(design, &y, &folds, None)?;
+        assert_eq!(fit.alpha, 2.5e152);
+        assert!(fit.paths[0].mse.row(1).iter().all(|&v| v == 8e153 * 8e153));
+        let many = joint.fit_with_splits(design, &targets, &folds, None)?;
+        assert_eq!(many.alpha, 2.5e152);
+        assert!(many.paths[0].mse.iter().all(|v| v.is_finite()));
+    }
+    Ok(())
+}
+
+#[test]
+fn lars_keeps_the_winning_knot_and_interpolated_penalty_on_repeated_folds() -> Result<()> {
+    let (x, y, folds) = repeated_holdout();
+    let opts = LarsOptions {
+        fit_intercept: false,
+        ..Default::default()
+    };
+    let auto = LarsCV::default().select_with_splits(&x, &y, &folds, opts, 100)?;
+    assert_eq!(auto.alpha, 0.);
+    let grid = LassoLarsCV {
+        alphas: vec![1e153, 2.5e152],
+        ..Default::default()
+    };
+    let fixed = grid.select_with_splits(&x, &y, &folds, opts, 100)?;
+    assert_eq!(fixed.alpha, 2.5e152);
+    Ok(())
+}
+
+#[test]
+fn pursuit_never_substitutes_an_empty_path_for_a_finite_validation_winner() -> Result<()> {
+    let (x, y, folds) = repeated_holdout();
+    let fit = OrthogonalMatchingPursuitCV::default().select_with_splits(
+        &x,
+        &y,
+        &folds,
+        Some(2),
+        false,
+    )?;
+    assert_eq!(fit.mse_path.dim(), (2, folds.len()));
+    for errors in fit.mse_path.columns() {
+        assert!(errors[1] < errors[0] && errors[0].is_finite());
+    }
+    assert_eq!(fit.n_nonzero_coefs, 2);
+    Ok(())
+}
+
+#[test]
+fn perfect_ridge_folds_have_unit_mean_at_every_repetition() -> Result<()> {
+    let x = array![[-1.], [1.], [-1.], [1.]];
+    let y = array![7, 11, 7, 11];
+    let splits = vec![
+        Split {
+            train: vec![0, 1],
+            test: vec![2, 3],
+        };
+        11
+    ];
+    for n in [3, 7, 9, 11] {
+        let cls = RidgeClassifierCV::new([2., 1.]).fit_with_splits(&x, &y, &splits[..n], None)?;
+        assert_eq!(cls.best_score, array![1.]);
+        assert_eq!(cls.alpha, array![2.]);
+        let reg =
+            RidgeCV::new([0.]).fit_with_splits(&x, &x.column(0).to_owned(), &splits[..n], None)?;
+        assert_eq!(reg.best_score, array![1.]);
+    }
+    Ok(())
+}
 
 #[test]
 fn gap_and_future_rows_change_the_full_refit_but_not_the_window() -> Result<()> {

@@ -3,7 +3,10 @@ use super::{
     LinearModel,
     active::{Active, Design},
 };
-use crate::{Matrix, Result, Vector, csr::Features, folds::Plan, model_selection::Split};
+use crate::{
+    Matrix, Result, Vector, csr::Features, folds::Plan, model_selection::Split,
+    reduction::fold_mean,
+};
 use rayon::prelude::*;
 use std::ops::Deref;
 
@@ -301,7 +304,7 @@ impl OrthogonalMatchingPursuitCV {
         let mut best = f64::INFINITY;
         let mut budget = 0;
         for (i, row) in mse_path.rows().into_iter().enumerate() {
-            let loss = row.mean().unwrap();
+            let loss = fold_mean(row);
             if loss < best {
                 best = loss;
                 budget = i + 1;

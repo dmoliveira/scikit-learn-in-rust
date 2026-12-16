@@ -1,6 +1,9 @@
 //! Validation and information criteria along piecewise linear paths.
 use super::{LarsOptions, LarsPath, LinearModel, active::Design, lars::interval};
-use crate::{Matrix, Result, Vector, csr::Features, folds::Plan, model_selection::Split};
+use crate::{
+    Matrix, Result, Vector, csr::Features, folds::Plan, model_selection::Split,
+    reduction::fold_mean,
+};
 use rayon::prelude::*;
 use std::f64::consts::TAU;
 
@@ -143,7 +146,7 @@ fn select(
         }
     }
     let mse_path = Matrix::from_shape_fn((alphas.len(), cv), |(i, f)| curves[f].mse(alphas[i]));
-    let best = minimum(mse_path.rows().into_iter().map(|r| r.mean().unwrap()))?;
+    let best = minimum(mse_path.rows().into_iter().map(fold_mean))?;
     let alpha = alphas[best];
     let path = opts.path(x, y, lasso, alpha)?;
     Ok(LarsSelection {

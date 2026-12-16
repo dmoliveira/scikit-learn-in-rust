@@ -6,7 +6,8 @@
 use std::{collections::BTreeMap, ops::Range};
 
 use crate::{
-    Array1, Array2, Axis, Labels, Result, compose::MixedData, mt19937::Mt19937, reduction::roundoff,
+    Array1, Array2, Axis, Labels, Result, compose::MixedData, mt19937::Mt19937,
+    reduction::fold_mean,
 };
 
 mod classification;
@@ -335,36 +336,10 @@ impl CandidateResult {
     }
 }
 
-// Dividing each score first can lose a small fold twice: once to rounding
-// the division, then to cancellation. Keep low parts through the final divide.
-fn fold_mean(scores: &[f64]) -> f64 {
-    let n = scores.len() as f64;
-    let reduce = |scale: f64| {
-        let (mut sum, mut tail) = (0., 0.);
-        for &score in scores {
-            let term = score * scale;
-            let next = sum + term;
-            tail += roundoff(sum, term, next);
-            sum = next;
-        }
-        let total = sum + tail;
-        let low = roundoff(sum, tail, total);
-        let mean = total / n;
-        (mean + ((-mean).mul_add(n, total) + low) / n) / scale
-    };
-    let mean = reduce(1.);
-    if mean.is_finite() {
-        return mean;
-    }
-    // A finite mean need not have a representable sum. Only on overflow,
-    // retry in power-of-two units with enough headroom for every partial sum.
-    reduce(0.5 / scores.len().next_power_of_two() as f64)
-}
-
 fn best_candidate(candidates: &mut [CandidateResult], direction: Direction) -> Result<usize> {
     let mut best = 0;
     for i in 0..candidates.len() {
-        let mean = fold_mean(&candidates[i].fold_scores);
+        let mean = fold_mean(candidates[i].fold_scores.as_slice().into());
         if !mean.is_finite() {
             return Err("mean score must be finite");
         }

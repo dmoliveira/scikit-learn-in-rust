@@ -10,6 +10,7 @@ use crate::{
     folds::Plan,
     metrics::native::{RegressionMetric, RegressionStats},
     model_selection::Split,
+    reduction::FoldSum,
 };
 use ndarray::{Array3, ArrayView2};
 
@@ -220,7 +221,7 @@ impl RidgeCV {
     ) -> Result<RidgeSelection<MultiLinearModel>> {
         let n = data.y.nrows();
         let folds = plan.tests(labels)?;
-        let mut scores = Matrix::zeros((self.alphas.len(), 1));
+        let mut totals = vec![FoldSum::ZERO; self.alphas.len()];
         let solve = |rows: &[usize], a| data.ridge(rows, self.fit_intercept, tolerance(data.x), a);
         let mut held_out = Vec::new();
         let mut complement = Vec::new();
@@ -270,9 +271,10 @@ impl RidgeCV {
                     RegressionStats::from_weighted(&truth, &pred, &weights)?
                         .score(RegressionMetric::R2)?
                 };
-                scores[[a, 0]] += score / plan.count as f64;
+                totals[a].add(score);
             }
         }
+        let scores = Matrix::from_shape_fn((totals.len(), 1), |(a, _)| totals[a].mean(plan.count));
         self.finish(scores, None, |alpha| {
             solve(&(0..n).collect::<Vec<_>>(), alpha[0])
         })
