@@ -424,10 +424,13 @@ entries in row order and keeps each column's sums together. If `z` zeros
 are implicit, they contribute `−z × mean` to the residual sum and
 `z × mean²` to the sum of squares. Including both gives the corrected
 scatter used by the sparse reference. The [inverse](../src/csr/columns.rs)
-only changes column numbers. [Lean](../proofs/Streaming.lean) checks
-the scatter identity and that the two column maps preserve exactly the
-retained entries, given an inverse on those columns. The workers checked
-every position and value bit for bit, including signed zeros.
+only changes column numbers. Lean checks the [scatter identity](../proofs/Streaming.lean)
+and [how the column maps and offsets are built](../proofs/Sparse.lean).
+For a strictly increasing selection and valid CSR rows, the two passes
+agree on every row boundary and restoration recovers exactly the retained
+entries in order. The [small-layout tests](../tests/feature_selection.rs)
+check raw offsets, indices and value bits. A dense comparison alone cannot
+distinguish an omitted entry from a stored positive zero.
 [Run it yourself](../BENCHMARKS.md).
 
 ### Does storing NaNs change the cost?

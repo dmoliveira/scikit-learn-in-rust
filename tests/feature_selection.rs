@@ -1,5 +1,9 @@
 use ndarray::s;
-use sklearn_rust::{Axis, Matrix, Result, Vector, array, csr::Features, feature_selection::*};
+use sklearn_rust::{
+    Axis, Matrix, Result, Vector, array,
+    csr::{CsrMatrix, Features},
+    feature_selection::*,
+};
 
 #[test]
 fn dense_masks_preserve_order_across_layouts_and_a_short_last_block() -> Result<()> {
@@ -62,7 +66,13 @@ fn out_of_range_public_indices_return_errors() -> Result<()> {
     );
     assert!(mask.inverse_transform(&Matrix::ones((2, 1))).is_err());
     let sparse = Features::from(&held).to_csr()?;
-    for indices in [vec![9], vec![2, 2], vec![3, 0]] {
+    // Even a full-width mask must be checked before taking the clone shortcut.
+    for indices in [
+        vec![9],
+        vec![2, 2],
+        vec![3, 0],
+        vec![0, 1, 2, 3, 4, 5, 6, 8, 7],
+    ] {
         mask.indices = indices;
         let z = Features::from(&Matrix::ones((2, mask.indices.len()))).to_csr()?;
         assert!(mask.transform_sparse(&sparse).is_err());
@@ -74,6 +84,68 @@ fn out_of_range_public_indices_return_errors() -> Result<()> {
         cv_scores: vec![],
     };
     assert!(malformed.transform(&held).is_err());
+    Ok(())
+}
+
+#[test]
+fn sparse_masks_preserve_row_boundaries_and_stored_values() -> Result<()> {
+    let values = [-0., 1., 2., -3., 0., 5., 6., -7., -0.];
+    for layout in 0_u16..1 << 9 {
+        let stored = |cell: usize| layout & (1 << cell) != 0;
+        let cells = (0..9).filter(|&cell| stored(cell));
+        let input = CsrMatrix::new(
+            (3, 3),
+            (0..=3)
+                .map(|i| (layout & ((1 << (3 * i)) - 1)).count_ones() as usize)
+                .collect(),
+            cells.clone().map(|cell| cell % 3).collect(),
+            cells.map(|cell| values[cell]).collect(),
+        )?;
+        for mask in 0..8 {
+            let indices: Vec<_> = (0..3).filter(|j| mask & (1 << j) != 0).collect();
+            let selection = Selected {
+                indices,
+                scores: Vector::zeros(3),
+                pvalues: Vector::ones(3),
+            };
+            if mask == 0 {
+                assert!(selection.transform_sparse(&input).is_err());
+                continue;
+            }
+            let selected = selection.transform_sparse(&input)?;
+            let restored = selection.inverse_transform_sparse(&selected)?;
+            assert_eq!(selected.shape(), (3, selection.indices.len()));
+            assert_eq!(restored.shape(), input.shape());
+
+            // Gather requested cells directly. Dense equality would miss a
+            // dropped stored zero or a change to its sign.
+            let mut offsets = vec![0];
+            let mut compact = Vec::new();
+            let mut original = Vec::new();
+            let mut bits = Vec::new();
+            for i in 0..3 {
+                for (to, &from) in selection.indices.iter().enumerate() {
+                    let cell = 3 * i + from;
+                    if stored(cell) {
+                        compact.push(to);
+                        original.push(from);
+                        bits.push(values[cell].to_bits());
+                    }
+                }
+                offsets.push(bits.len());
+            }
+            for (matrix, expected) in [(selected, compact), (restored, original)] {
+                let (starts, columns, data) = matrix.into_parts();
+                assert_eq!(starts, offsets, "layout={layout} mask={mask}");
+                assert_eq!(columns, expected, "layout={layout} mask={mask}");
+                assert_eq!(
+                    data.into_iter().map(f64::to_bits).collect::<Vec<_>>(),
+                    bits,
+                    "layout={layout} mask={mask}"
+                );
+            }
+        }
+    }
     Ok(())
 }
 

@@ -1,8 +1,13 @@
 name = "sklearnProofs"
 defaultTargets = [
     "Streaming", "Neighbors", "Baselines", "NaiveBayes", "Coordinate", "Kernels",
-    "Selection",
+    "Selection", "Sparse",
 ]
+
+[[lean_lib]]
+name = "Sparse"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "Selection"
