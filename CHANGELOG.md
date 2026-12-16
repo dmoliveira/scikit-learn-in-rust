@@ -30,6 +30,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Inspect [paired estimator results and research exercises](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/README.md).
   Try Rust `expected_calibration_error` and delayed panel folds, or recover
   fitted columns with explicit partial reconstruction in Rust and Python.
+- [Reload a Python text pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-text-pipeline-keep-its-coordinates)
+  with the fitted vocabulary, IDF weights and `TruncatedSVD` coordinates.
 - Save or copy fitted `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and
   `FactorAnalysis` in Python. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` can also resume training. Try [two identical
@@ -54,6 +56,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `ColumnTransformer` now fits an estimator passed as `remainder`
   instead of silently dropping unselected columns. Empty selections are skipped
   ([#321](https://github.com/dmoliveira/scikit-learn-in-rust/issues/321)).
+- Python [Ridge and logistic classifier pipelines](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-scikit-learn-checks-still-fail)
+  reject complex features before a numeric cast can discard the imaginary part.
 - With unequal sample weights, `RandomForestClassifier` and `ExtraTreesClassifier`
   now balance by class weight totals. `class_weight="balanced_subsample"`
   balances each tree’s own draw. [Reference comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_forest.py)

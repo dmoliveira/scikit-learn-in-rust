@@ -38,29 +38,62 @@ exercise the following boundaries.
   probabilities have distinct contracts. The [adapter](../model_selection.md#when-is-a-label-not-enough)
   landed on main in `1268d66`, after the original `20a2c6c` checks.
 
+## Can a text pipeline keep its coordinates?
+
+The old `TfidfVectorizer → TruncatedSVD` pipeline raised `TypeError`
+when pickling its vocabulary. The projection alone could already be saved.
+At `40c8f22`, the version-one reader requires strictly increasing keys,
+one smoothed IDF per term and weights in the range attainable with a finite
+document count. Sorting a damaged vocabulary on reload would silently
+attach the old weights to different words.
+
+In the [seven-document check](../../tests/test_text_restart.py), `blue 東京`
+has nonzero columns 0 and 6; `green café` has 1 and 2. A blank document and
+one with no known words leave the last two rows empty. The resulting CSR
+offsets are `[0, 2, 4, 4, 4]`. **Across fits** we compare the Gram matrices
+because a singular vector can flip sign. **After reload** we require exact
+coordinates, even in a fresh Python process. Copying the pipeline preserves
+shared references within the copy, while refitting the original vocabulary
+cannot change the copy. Counts followed by a separate IDF transform give
+the same rows. For dictionary records, the test also checks a signed stored
+zero and a non-alphabetic column order.
+
 ## Which scikit-learn checks still fail?
 
-[Per-check outcomes and reasons](pipeline-checks-20a2c6c.json) from
-scikit-learn 1.10.0, including repeated parameterizations and skipped checks:
+Counts are **passed / failed / skipped**, including repeated parameterizations.
+The [initial run](pipeline-checks-20a2c6c.json) used scikit-learn 1.10.0.
+The [second run](pipeline-checks-a127bce.json) includes the input tags, all
+scheduled checks and a control using scikit-learn's own pipeline and steps.
 
-| Pipeline | Passed | Failed | Skipped |
+| Pipeline | Rust bindings `20a2c6c` | Rust bindings `a127bce` | scikit-learn control |
 |---|---:|---:|---:|
-| SimpleImputer → OneHotEncoder → LogisticRegression | 39 | 13 | 2 |
-| TfidfVectorizer → TruncatedSVD | 13 | 33 | 1 |
-| StandardScaler → RidgeClassifier | 39 | 13 | 2 |
+| SimpleImputer → OneHotEncoder → LogisticRegression | 39 / 13 / 2 | 50 / 1 / 2 | 49 / 3 / 2 |
+| TfidfVectorizer → TruncatedSVD | 13 / 33 / 1 | 1 / 0 / 0 | 13 / 33 / 1 |
+| StandardScaler → RidgeClassifier | 39 / 13 / 2 | 51 / 1 / 2 | 53 / 2 / 3 |
 
-Many generic checks feed numeric arrays to a text vectorizer. For the
-classifier pipelines, failure reasons include in-place fitted steps, complex
-input losing its imaginary part, input tags and validation messages. These
-failures remain visible even though the narrower [operation
-fixtures](../reliability/README.md) pass. Pandas was absent and SciPy's
-array API was disabled.
+* Both native classifiers now reject complex inputs before casting, including
+  complex CSR data. A one-column label matrix gives a conversion warning;
+  a two-column target remains invalid. Dense prefixes explain unsupported
+  sparse data, missing dimensions and incorrect query widths. The tabular
+  pipeline advertises that its imputer handles NaN. This removes one
+  inappropriate rejection check. Infinity is still rejected.
+* Both retain `check_estimators_overwrite_params`: calling `fit` updates
+  the supplied step objects. The pinned controls also fail that check.
+  Use `clone(template).fit(...)` to isolate a template. Pandas was absent
+  and SciPy's array API was disabled.
+* **One check is not a clean bill of health for text.** The raw input is
+  an iterable of strings, even though the second step consumes CSR. The
+  suite now runs only the clone check and emits a recorded applicability
+  warning. The pinned control still advertises a matrix. See the document
+  exercises above and the [paired projection](../reliability/README.md).
+  These counts have different denominators and are not a leaderboard.
 
 After the [binding setup](performance.md#reproduce):
 
 ```sh
 python -m pip install pytest mypy==2.4.1
-python -m pytest -q tests/test_workflow_contracts.py tests/test_estimator_protocol.py tests/test_fitted_state.py tests/test_column_recovery.py
+python -m pytest -q tests/test_workflow_contracts.py tests/test_estimator_protocol.py tests/test_fitted_state.py tests/test_column_recovery.py tests/test_text_restart.py
+cargo test --locked --features serde --test csr --test features
 python -m mypy --follow-imports=silent benchmarks/pipeline_types.py
 python benchmarks/pipeline_checks.py
 # On the separate adapter revision 8babf23:
