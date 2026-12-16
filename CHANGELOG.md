@@ -22,6 +22,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `KNeighborsTransformer` and `RadiusNeighborsTransformer` now accept
+  [sparse training and query rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162).
+  Their CSR graphs keep zero-distance edges, including for empty documents.
 - Python `Pipeline` exposes the final step's supported responses by name.
   Scikit-learn scorers can select the right binary probability or margin.
   Cloning also preserves subclass constructor settings

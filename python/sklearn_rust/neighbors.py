@@ -138,6 +138,7 @@ class NearestNeighbors(_KQuery, _RadiusQuery):
 
 class _GraphTransformer(_Transformer):
     n_samples_fit_: int
+    _sparse_input = True
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Label the graph columns in training row order."""
@@ -146,7 +147,7 @@ class _GraphTransformer(_Transformer):
 
 
 class KNeighborsTransformer(_KQuery, _GraphTransformer):
-    """Sparse distance graphs include one extra neighbor for the diagonal."""
+    """Build a CSR graph from dense or sparse rows. Distance mode keeps one extra neighbor."""
     _params = ("n_neighbors", "mode")
 
     def __init__(self, *, n_neighbors=5, mode="distance"):
@@ -154,7 +155,7 @@ class KNeighborsTransformer(_KQuery, _GraphTransformer):
         self.mode = mode
 
     def fit(self, X, y=None):
-        x = _array(X)
+        x = _search_rows(X, self._sparse_input)
         return self._store(_native.NeighborIndex(x, self._k(), 1.), x)
 
     def transform(self, X):
@@ -162,7 +163,7 @@ class KNeighborsTransformer(_KQuery, _GraphTransformer):
 
 
 class RadiusNeighborsTransformer(_RadiusQuery, _GraphTransformer):
-    """Sparse radius graphs with each row sorted by distance."""
+    """Build a CSR graph from dense or sparse rows. Distance mode sorts each row by distance."""
     _params = ("radius", "mode")
 
     def __init__(self, *, radius=1., mode="distance"):
@@ -170,7 +171,7 @@ class RadiusNeighborsTransformer(_RadiusQuery, _GraphTransformer):
         self.mode = mode
 
     def fit(self, X, y=None):
-        x = _array(X)
+        x = _search_rows(X, self._sparse_input)
         return self._store(_native.NeighborIndex(x, 5, self.radius), x)
 
     def transform(self, X):

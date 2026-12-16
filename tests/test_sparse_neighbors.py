@@ -5,9 +5,10 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
+from sklearn import neighbors
 from sklearn.neighbors import NearestNeighbors as Reference
 
-from sklearn_rust import CountVectorizer, NearestNeighbors
+from sklearn_rust import CountVectorizer, KNeighborsTransformer, NearestNeighbors, RadiusNeighborsTransformer
 
 
 @pytest.mark.parametrize("metric", ["euclidean", "manhattan"])
@@ -39,6 +40,34 @@ def test_mixed_rows_match_brute_force_before_and_after_reload(metric, train, que
             assert_array_equal(a.indptr, b.indptr)
             assert_array_equal(a.indices, b.indices)
             assert_allclose(a.data, b.data, atol=1e-12)
+
+
+@pytest.mark.parametrize("transformer,options", [
+    (KNeighborsTransformer, {"n_neighbors": 1}),
+    (RadiusNeighborsTransformer, {"radius": 1.1}),
+])
+@pytest.mark.parametrize("mode", ["distance", "connectivity"])
+def test_sparse_transformers_keep_zero_edges_and_training_columns(transformer, options, mode, restore):
+    x = np.array([[1., 0.], [0., 0.], [0., 3.]])
+    q = np.array([[0., 0.], [0., 2.], [7., 0.]])
+    ref = getattr(neighbors, transformer.__name__)(algorithm="brute", mode=mode, **options).fit(x)
+    model = transformer(mode=mode, **options)
+    fitted = model.fit_transform(sparse.coo_array(x))
+    loaded = restore(model)
+    with pytest.raises(ValueError):
+        loaded.fit(sparse.csr_matrix([[np.nan]]))
+    with pytest.raises(ValueError):
+        loaded.transform(sparse.csc_array((1, 3)))
+    assert_array_equal(loaded.get_feature_names_out(), ref.get_feature_names_out())
+    for graph, samples in [(fitted, x), (loaded.transform(q), q),
+                           (loaded.transform(sparse.csc_matrix(q)), q),
+                           (model.fit(x).transform(sparse.csr_array(q)), q)]:
+        expected = ref.transform(samples)
+        # A dense comparison would miss a dropped diagonal or any other zero edge.
+        assert sparse.isspmatrix_csr(graph) and graph.shape == expected.shape
+        assert_array_equal(graph.indptr, expected.indptr)
+        assert_array_equal(graph.indices, expected.indices)
+        assert_array_equal(graph.data, expected.data)
 
 
 def test_duplicate_coordinates_and_empty_documents_keep_original_row_ids(restore):
