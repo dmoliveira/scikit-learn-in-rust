@@ -7,7 +7,7 @@ use std::{
     env, fs,
     io::{BufRead, BufReader},
     net::{SocketAddr, TcpStream},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::mpsc,
     thread,
@@ -53,6 +53,67 @@ fn executable() -> PathBuf {
         })
 }
 
+// Chrome writes the ephemeral port and browser path into its fresh profile.
+// The second line has no trailing newline: wait for a complete browser UUID
+// before using a file that may still be in the middle of a write.
+fn profile_endpoint(contents: &str) -> Option<String> {
+    let mut lines = contents.lines();
+    let port = lines.next()?.parse::<std::num::NonZeroU16>().ok()?;
+    let path = lines.next()?;
+    let id = path.strip_prefix("/devtools/browser/")?;
+    if id.len() != 36
+        || lines.next().is_some()
+        || !id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+    {
+        return None;
+    }
+    Some(format!("ws://127.0.0.1:{port}{path}"))
+}
+
+fn wait_for_endpoint(child: &mut Child, profile: &Path) -> Result<String> {
+    let stderr = child
+        .stderr
+        .take()
+        .context("expected a Chrome stderr pipe")?;
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        // Keep draining stderr for the lifetime of the process. Some
+        // headless shells announce their endpoint only on this stream.
+        for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
+            if let Some(url) = line.strip_prefix(b"DevTools listening on ") {
+                let _ = tx.send(String::from_utf8_lossy(url).trim().to_owned());
+            }
+        }
+    });
+    let port_file = profile.join("DevToolsActivePort");
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            bail!("Chrome exited before opening DevTools: {status}");
+        }
+        if let Ok(contents) = fs::read_to_string(&port_file)
+            && let Some(url) = profile_endpoint(&contents)
+        {
+            return Ok(url);
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        ensure!(
+            !remaining.is_zero(),
+            "Chrome was still running after {TIMEOUT:?} without a DevTools announcement or complete DevToolsActivePort"
+        );
+        let interval = remaining.min(Duration::from_millis(50));
+        match rx.recv_timeout(interval) {
+            Ok(url) => return Ok(url),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            // A wrapper may close the pipe but still publish the file.
+            Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(interval),
+        }
+    }
+}
+
 impl Browser {
     pub fn launch() -> Result<Self> {
         let profile = tempfile::Builder::new()
@@ -83,18 +144,7 @@ impl Browser {
                 .spawn()
                 .context("install Chrome or set CHROME_PATH to its executable")?,
         );
-        let stderr = process.0.stderr.take().unwrap();
-        let (tx, rx) = mpsc::channel();
-        thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                if let Some(url) = line.strip_prefix("DevTools listening on ") {
-                    let _ = tx.send(url.to_string());
-                }
-            }
-        });
-        let url = rx
-            .recv_timeout(TIMEOUT)
-            .context("Chrome did not open a DevTools socket")?;
+        let url = wait_for_endpoint(&mut process.0, profile.path())?;
         let addr: SocketAddr = url
             .strip_prefix("ws://")
             .and_then(|s| s.split('/').next())
@@ -278,5 +328,48 @@ impl Browser {
             "expected rendered PNG"
         );
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_partial_port_file_cannot_select_a_browser() {
+        let path = "/devtools/browser/a103fef4-eeaf-4f41-af31-abc012345678";
+        let file = format!("43121\n{path}");
+        for end in 0..file.len() {
+            assert_eq!(profile_endpoint(&file[..end]), None, "prefix {end}");
+        }
+        for text in [file, format!("43121\r\n{path}\r\n")] {
+            assert_eq!(
+                profile_endpoint(&text),
+                Some(format!("ws://127.0.0.1:43121{path}"))
+            );
+        }
+        for port in ["0", "65536", "other:43121"] {
+            assert_eq!(profile_endpoint(&format!("{port}\n{path}")), None);
+        }
+        assert_eq!(profile_endpoint(&format!("43121\n{path}\nother")), None);
+        assert_eq!(
+            profile_endpoint(&format!("43121\n{}", path.replace('-', "/"))),
+            None
+        );
+    }
+
+    #[test]
+    fn early_exit_reports_the_child_status() -> Result<()> {
+        let profile = tempfile::tempdir()?;
+        let mut child = Process(
+            Command::new(env::current_exe()?)
+                .arg("--list")
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()?,
+        );
+        let error = wait_for_endpoint(&mut child.0, profile.path()).unwrap_err();
+        assert!(error.to_string().contains("Chrome exited"), "{error}");
+        Ok(())
     }
 }

@@ -13,6 +13,13 @@ use sklearn_rust::{
 };
 
 fn reference(check: impl FnOnce(Python<'_>) -> PyResult<()>) -> PyResult<()> {
+    // On CPython 3.12, catch_warnings changes process-wide filters. A fit
+    // can release the GIL inside that context. Take the lock *before*
+    // attaching so a waiting test cannot keep the active fit from returning.
+    static WARNINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WARNINGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     Python::initialize();
     Python::attach(|py| {
         let version = py
