@@ -49,11 +49,90 @@ impl Default for QuantileTransformer {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct QuantileMap {
+    #[cfg_attr(
+        feature = "serde",
+        serde(rename = "columns", serialize_with = "write_columns")
+    )]
     quantiles: Matrix,
+    #[cfg_attr(feature = "serde", serde(skip))]
     references: Vector,
     normal: bool,
     ignore_implicit_zeros: bool,
+}
+
+// The fitted grid depends only on the landmark count, including the
+// single-landmark grid [0]. Keep exactly the same rounding on reload.
+fn reference_grid(k: usize) -> Vector {
+    let step = 1. / k.saturating_sub(1).max(1) as f64;
+    Vector::from_shape_fn(k, |i| {
+        if k > 1 && i + 1 == k {
+            1.
+        } else {
+            i as f64 * step
+        }
+    })
+}
+
+#[cfg(feature = "serde")]
+fn write_columns<S: serde::Serializer>(q: &Matrix, s: S) -> std::result::Result<S::Ok, S::Error> {
+    use serde::Serialize;
+    // Store one contiguous sequence per feature, as required by map().
+    let columns = q.t();
+    if s.is_human_readable() && columns.iter().any(|v| v.is_nan()) {
+        columns.mapv(|v| (!v.is_nan()).then_some(v)).serialize(s)
+    } else {
+        columns.serialize(s)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for QuantileMap {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+
+        fn read_columns<'de, D: serde::Deserializer<'de>>(
+            d: D,
+        ) -> std::result::Result<Matrix, D::Error> {
+            if d.is_human_readable() {
+                let cells = ndarray::Array2::<Option<f64>>::deserialize(d)?;
+                Ok(cells.mapv_into_any(|v| v.unwrap_or(f64::NAN)))
+            } else {
+                crate::matrix_state::read(d)
+            }
+        }
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "QuantileMap", deny_unknown_fields)]
+        struct State {
+            #[serde(deserialize_with = "read_columns")]
+            columns: Matrix,
+            normal: bool,
+            ignore_implicit_zeros: bool,
+        }
+        let state = State::deserialize(d)?;
+        let columns = state.columns;
+        if columns.is_empty()
+            || columns.rows().into_iter().any(|row| {
+                // An entirely missing training feature has no landmarks.
+                if row[0].is_nan() {
+                    !row.iter().all(|v| v.is_nan())
+                } else {
+                    !row.iter().all(|v| v.is_finite()) || !row.iter().is_sorted()
+                }
+            })
+        {
+            return Err(D::Error::custom("invalid quantile landmarks"));
+        }
+        Ok(Self {
+            references: reference_grid(columns.ncols()),
+            quantiles: columns.reversed_axes(),
+            normal: state.normal,
+            ignore_implicit_zeros: state.ignore_implicit_zeros,
+        })
+    }
 }
 
 fn dense(x: &Matrix, p: usize) -> Result<()> {
@@ -197,14 +276,7 @@ impl QuantileTransformer {
             Features::Dense(a) => dense(a, p)?,
             Features::Sparse(_) => x.validate(|&v| self.ignore_implicit_zeros || v >= 0.)?,
         }
-        let step = 1. / k.saturating_sub(1).max(1) as f64;
-        let references = Vector::from_shape_fn(k, |i| {
-            if k > 1 && i + 1 == k {
-                1.
-            } else {
-                i as f64 * step
-            }
-        });
+        let references = reference_grid(k);
         // Match percentile-rank arithmetic at exact jump boundaries.
         let fractions = references.mapv(|v| v * 100. / 100.);
         let mut columns = Matrix::zeros((p, k));

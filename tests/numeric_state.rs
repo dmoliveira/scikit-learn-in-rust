@@ -8,11 +8,71 @@ use sklearn_rust::{
         ChainedImputation, Imputation, ImputationOrder, IterativeImputer, KNNImputer,
         MissingIndicator, NeighborImputation, SimpleImputer, Strategy,
     },
-    preprocessing::{MaxAbsScaler, MinMaxScaler, RobustScaler},
+    preprocessing::{
+        MaxAbsScaler, MinMaxScaler, PowerMap, PowerTransformer, QuantileMap, QuantileTransformer,
+        RobustScaler,
+    },
 };
 
 const NA: f64 = f64::NAN;
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn quantile_columns_keep_ties_and_completely_missing_features() -> Result {
+    let x = array![[1., NA, 3.], [2., NA, 6.], [2., NA, 12.], [5., NA, 24.]];
+    for k in [1, 3, 7, 10] {
+        let fit = QuantileTransformer::new(k).fit(&x)?;
+        let resumed: QuantileMap = from_value(to_value(&fit)?)?;
+        assert_eq!(resumed.references(), fit.references());
+        let query = array![[2., 0., 7.], [10., 1., -3.]];
+        let scores = resumed.transform(&query)?;
+        let expected = fit.transform(&query)?;
+        for j in [0, 2] {
+            assert_eq!(scores.column(j), expected.column(j));
+        }
+        assert!(scores.column(1).iter().all(|v| v.is_nan()));
+        assert!(resumed.inverse_transform(&scores)?[[0, 1]].is_nan());
+    }
+    let state = to_value(QuantileTransformer::new(3).fit(&x)?)?;
+    for (path, value) in [
+        ("/columns/data/1", json!(10.)),
+        ("/columns/data/2", json!(null)),
+        ("/columns/data/4", json!(0.)),
+        ("/columns/dim/0", json!(2)),
+    ] {
+        let mut bad = state.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(from_value::<QuantileMap>(bad).is_err(), "{path}");
+    }
+    let mut bad = state;
+    bad["columns"] = to_value(sklearn_rust::Matrix::zeros((2, 0)))?;
+    assert!(from_value::<QuantileMap>(bad).is_err());
+    Ok(())
+}
+
+#[test]
+fn power_reload_checks_the_entire_standardization_before_applying_it() -> Result {
+    let x = array![[1., -2.], [3., -4.], [7., -9.], [12., -10.]];
+    let query = array![[-1., 3.], [1., -2.]];
+    let fit = PowerTransformer::default().fit(&x)?;
+    let state = to_value(&fit)?;
+    let resumed: PowerMap = from_value(state.clone())?;
+    let z = resumed.transform(&query)?;
+    assert_eq!(z, fit.transform(&query)?);
+    assert_eq!(resumed.inverse_transform(&z)?, fit.inverse_transform(&z)?);
+    for key in ["shifts", "means", "scales"] {
+        let mut bad = state.clone();
+        bad["scaling"]["Standardized"][key] = to_value(array![1.])?;
+        assert!(from_value::<PowerMap>(bad).is_err(), "{key}");
+    }
+    let mut bad = state.clone();
+    bad["scaling"]["Standardized"]["scales"]["data"][1] = json!(0.);
+    assert!(from_value::<PowerMap>(bad).is_err());
+    let mut bad = state;
+    bad["scaling"]["Raw"] = json!(null);
+    assert!(from_value::<PowerMap>(bad).is_err());
+    Ok(())
+}
 
 #[test]
 fn a_unit_divisor_is_not_the_observed_maximum() -> Result {
