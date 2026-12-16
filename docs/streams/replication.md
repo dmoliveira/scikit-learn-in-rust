@@ -30,8 +30,9 @@ For each feed and horizon compare the same answered issues after 12 updates:
   source time minus one day plus the nominal horizon (360 s per weather
   tick, 60 s otherwise), at most one gap old and available by issue.
   Compare all methods again on this smaller common intersection.
-* Flag a transition when the absolute last observed change meets the frozen
-  threshold, using zero on resets. This subgroup is descriptive.
+* Flag a transition when the absolute difference of the two recorded
+  **decimal levels** meets the frozen threshold, using zero on resets.
+  This subgroup is descriptive.
 
 Primary contrast: current residual SGD minus persistence MAE, in each feed's
 own units, by horizon. Report daily differences and their equally weighted
@@ -68,6 +69,26 @@ Of 1,400 slots, 19 were missed and 299 polls yielded no accepted reading.
 Median replay work, including Python and both Rust updates, was 6–7 µs
 per accepted reading; process peak RSS was 63.4 MiB. Per-feed p99 and
 per-day denominators are in the JSON. RSS includes imports and the recording.
+
+### Does 15.3 to 15.6 count as a change of 0.3 degrees?
+
+Yes, in either direction. But `15.6 - 15.3` gives `0.29999999999999893`
+in binary64. The [first checked replay](capture/replay.json) missed two
+such transitions: minute 57 was still in warm-up and minute 333 was scored.
+The [corrected replay](capture/replay-72d8c14.json) compares the decimal
+readings for subgroup assignment, checked independently with integer tenths.
+It keeps the recorder's floating-point inputs for fitting and prediction.
+
+| Weather horizon | Transition count, before → after | Residual − last MAE on transitions (°C), before → after |
+|---|---:|---:|
+| 3 readings | 5 → 6 | +0.02441 → +0.01567 |
+| 5 readings | 4 → 5 | +0.05514 → +0.03875 |
+
+All six overall scores, daily errors, clock digests and model checks match
+exactly. Only the weather subgroup summaries and timings changed. Try
+**Transitions** in the [paired replay](./#replication-panel). The correction
+at `72d8c14` precedes the frozen study start; the split, threshold and
+decision rule in the original plan are unchanged.
 
 ### Reproduce offline
 

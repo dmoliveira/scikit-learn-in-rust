@@ -13,15 +13,15 @@ from replication import (DAY, PLAN, ROOT, START, Delayed, Reading, captures, che
 
 class ReplicationTests(unittest.TestCase):
     def test_reproduce_all_eligible_scores_including_subgroups(self):
-        self.check_pilot("capture", 12)
+        self.check_pilot("capture", 12, "replay-72d8c14.json")
 
-    def check_pilot(self, name, cells):
+    def check_pilot(self, name, cells, filename="replay.json"):
         path = ROOT / "docs/streams" / name
-        saved = json.loads((path / "replay.json").read_bytes())
+        saved = json.loads((path / filename).read_bytes())
         args = SimpleNamespace(captures=[path], calendar=path / "calendar.json",
                                check_sgd=True, evaluation=False)
         replayed = evaluate(args, None)
-        for key in ("mode", "protocol_sha256", "captures", "calendar", "reference_version"):
+        for key in ("mode", "protocol_sha256", "transition_rule", "captures", "calendar", "reference_version"):
             self.assertEqual(replayed[key], saved[key])
         self.assertEqual(replayed["mode"], "pilot")
         self.assertEqual(replayed["calendar"]["checked_days_by_feed_horizon"], cells)
@@ -36,14 +36,33 @@ class ReplicationTests(unittest.TestCase):
                 self.assertFalse(scores["block_intervals"])
                 self.assertEqual(scores["issues_all_periods"], expected["issues_all_periods"])
                 self.assertEqual(scores["sgd_reference"]["answered"], expected["sgd_reference"]["answered"])
-                for subset in ("descriptive", "steady", "transitions", "seasonal_intersection"):
-                    observed, want = scores[subset], expected[subset]
+                self.assertEqual(scores["daily"].keys(), expected["daily"].keys())
+                for date, daily in scores["daily"].items():
+                    for field in ("planned", "polls", "missed", "outside_recordings", "complete",
+                                  "scored_clocks_sha256", "scored_received_later_day"):
+                        self.assertEqual(daily[field], expected["daily"][date][field])
+                subsets = ("descriptive", "steady", "transitions", "seasonal_intersection")
+                checks = [(scores[k], expected[k]) for k in subsets]
+                checks.extend((daily, expected["daily"][date]) for date, daily in scores["daily"].items())
+                for observed, want in checks:
                     self.assertEqual(observed["n"], want["n"])
                     if want["n"]:
                         for metric in ("mae", "paired_minus_last"):
                             self.assertEqual(observed[metric].keys(), want[metric].keys())
                             for method, value in observed[metric].items():
                                 self.assertAlmostEqual(value, want[metric][method], delta=1e-9)
+
+    def test_decimal_comparison_changes_only_the_weather_subgroups(self):
+        path = ROOT / "docs/streams/capture"
+        original = json.loads((path / "replay.json").read_bytes())
+        corrected = json.loads((path / "replay-72d8c14.json").read_bytes())
+        for feed, run in corrected["feeds"].items():
+            for h, scores in run["horizons"].items():
+                previous = original["feeds"][feed]["horizons"][h]
+                changed = {k for k, v in scores.items() if v != previous[k] and k != "replay_ns_p50_p99"}
+                self.assertEqual(changed, {"steady", "transitions"} if feed == "weather" else set())
+                if feed == "weather":
+                    self.assertEqual(scores["transitions"]["n"], previous["transitions"]["n"] + 1)
 
     def test_recorded_primary_counts_and_errors(self):
         path = ROOT / "docs/streams/capture"

@@ -15,7 +15,7 @@ const methods = {online: 'Online', frozen: 'Frozen', persistence: 'Last reading'
 const colors = ['var(--orange)', 'var(--mint)', 'var(--muted)'];
 const pilotHashes = {
   'replication.json': '08c6dc557bcb6b88765bdb6194df86815bf97ed757971b410bf07cdd71cab44f',
-  'capture/replay.json': '599d84bbc46e85e89f542722adef72a466fda8f941ba1c5e67be97606c549f79'
+  'capture/replay-72d8c14.json': 'b38a90822061af8cc20c7e927e199fa8d71688cafa75b4b5e8f04ee62eb7743e'
 };
 
 async function load(path) {
@@ -1310,7 +1310,7 @@ function study(id, paths, mount, available) {
 function optionalStudies(reports) {
   const feed = () => el('feed').value;
   const all = () => true, transport = f => f !== 'weather';
-  study('replication-panel', ['replication.json', 'capture/replay.json'], (plan, pilot) =>
+  study('replication-panel', ['replication.json', 'capture/replay-72d8c14.json'], (plan, pilot) =>
     pilotStudy(plan, pilot, feed()), all);
   study('sensitivity-panel', ['sensitivity.json'], data =>
     sensitivityStudy(data, reports.find(r => r.feed === feed())), all);

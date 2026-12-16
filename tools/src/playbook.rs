@@ -573,7 +573,7 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         selectFeed('traffic');
         if(attempts!==2) throw Error('successful study fetched again');
         const pilot=el('replication-panel');
-        window.fetch = async (path,...args) => path==='capture/replay.json'
+        window.fetch = async (path,...args) => path==='capture/replay-72d8c14.json'
             ? new Response('{"mode":"pilot"}') : original(path,...args);
         pilot.open=true;
         await until(()=>pilot.dataset.study==='error','mismatched replay digest');
@@ -592,7 +592,7 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         }
         await until(()=>panels.every(ready),'load all studies');
         const once = file=>fetched().filter(r=>r.name.endsWith('/streams/'+file)).length===1;
-        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json','capture/replay.json'].every(once))
+        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json','capture/replay-72d8c14.json'].every(once))
             throw Error('repeated shared study fetch');
         window.scrollTo({top:0,behavior:'instant'});
         return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length];
@@ -655,7 +655,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             const recent = await json('recent.json');
             const gaussian = await json('gaussian.json');
             const blend = await json('blend.json');
-            const pilot = await json('capture/replay.json');
+            const pilot = await json('capture/replay-72d8c14.json');
             for (const feed of ['weather','traffic','bikes']) {
                 select('feed', feed);
                 const run = pilot.feeds[feed];
@@ -1382,7 +1382,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
     let downloads = [
         "SCORES.md",
         "replication.json",
-        "capture/replay.json",
+        "capture/replay-72d8c14.json",
         "capture/calendar.json",
         "sensitivity.json",
         "traffic.json",
