@@ -109,6 +109,12 @@ compare whole sequences of training and validation inputs with fresh row
 gathers. The [seven-reading example](../bounded-folds.md#can-the-next-fold-see-a-stale-target)
 shows which targets must be reloaded. [Selector tests](../../tests/selectors.rs)
 check row alignment when selecting columns before or after splitting.
+For [external splitters](../model_selection.md#when-a-fold-leaves-rows-out),
+the [snapshot proofs](../../proofs/SplitSnapshots.lean) track mutations
+on every yield, including the final call that checks the length of a pair.
+The [Python tests](../../tests/test_native_cv.py) exercise all 20 consumers
+with work arrays reused for both training and validation.
+
 The [class-column proof](../../proofs/ClassColumns.lean) checks the
 explicit Python stack partition and follows each probability to its
 global label. The [three-label example](../bounded-folds.md#which-class-owns-a-probability-column)

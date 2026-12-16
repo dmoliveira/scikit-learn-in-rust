@@ -1279,6 +1279,7 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
   [search ranks, tied scores and refit identity](proofs/SearchRanks.lean),
   [stratified fold assignment and class coverage](proofs/Stratified.lean),
   [rolling fold buffers and target alignment](proofs/FoldBuffers.lean),
+  [one-shot split ownership and ordered replay](proofs/SplitSnapshots.lean),
   [validation quotas, training isolation and single-label scoring](proofs/Holdout.lean),
   [held-out predictions and chain order](proofs/CrossFit.lean),
   [stacking partitions and class-column alignment](proofs/ClassColumns.lean),

@@ -20,9 +20,20 @@
       "tests": [
         "tests/test_calibration.py",
         "tests/test_class_columns.py",
+        "tests/test_native_cv.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "owned_fold",
+          "scope": "For a valid external Python plan the calibration holdout keeps both sides as yielded, even if the next call overwrites the arrays. Disjointness and training class coverage are additional checks."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "mask_positions",
+          "scope": "Turning a calibration mask into row indices selects just its true positions, in strictly increasing row order."
+        },
         {
           "path": "proofs/ClassColumns.lean",
           "name": "training_vocabulary",
@@ -832,12 +843,23 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/covariance/graphical.rs"
+        "src/covariance/graphical.rs",
+        "python/sklearn_rust/covariance.py"
       ],
       "tests": [
         "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "For representable explicit row IDs and stable borrowed views, the native plan stores the ordered training and validation rows at each yield, including reporting gaps."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "refinement_cache",
+          "scope": "Reusing fixed fold summaries agrees with rebuilding them from the same rows at every refinement, including adaptive grids and the first failed update. The path and summary functions are given."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
@@ -3155,9 +3177,26 @@
         "tests/stacking.rs",
         "tests/test_cv_splits.py",
         "tests/test_class_columns.py",
+        "tests/test_native_cv.py",
+        "tests/test_stacking.py",
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "candidate_replay",
+          "scope": "Each Python member's logical fold requests use the same ordered row IDs as the original yields. This does not impose a worker completion order."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "pairwise_cell",
+          "scope": "For a precomputed distance member, each validation column selects the training sample at the matching target position, even for reordered training indices."
+        },
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "binary_stack_penalty",
+          "scope": "With a free intercept, keeping both complementary binary probabilities permits the same linear score at half the single-column squared penalty in exact units. Python retains the aligned second column."
+        },
         {
           "path": "proofs/ClassColumns.lean",
           "name": "fold_stamp",
@@ -3344,9 +3383,21 @@
         "tests/stacking.rs",
         "tests/test_cv_splits.py",
         "tests/test_class_columns.py",
+        "tests/test_native_cv.py",
+        "tests/test_stacking.py",
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "candidate_replay",
+          "scope": "In the logical member-by-fold table each replay of an accepted external Python plan retains the positions and order of both original yields."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "pairwise_cell",
+          "scope": "With a precomputed kernel, training and validation blocks use the same training columns in target order, even when another member takes ordinary feature rows."
+        },
         {
           "path": "proofs/ClassColumns.lean",
           "name": "fold_stamp",
@@ -4065,14 +4116,26 @@
       "status": "passed",
       "imported": true,
       "source": [
-        "src/feature_selection.rs"
+        "src/feature_selection.rs",
+        "python/sklearn_rust/feature_selection.py"
       ],
       "tests": [
         "tests/selectors.rs",
         "tests/test_feature_selection.py",
+        "tests/test_native_cv.py",
         "benchmarks/tests/selectors_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "owned_fold",
+          "scope": "Each Python elimination path starts from its own training and validation rows, in yield order, even for two views of one scratch array."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "mask_gather",
+          "scope": "For a mask of the correct length, selecting rows directly gives the same order as gathering its true indices before projecting features."
+        },
         {
           "path": "proofs/FoldBuffers.lean",
           "name": "rolling_gather",
@@ -4649,13 +4712,25 @@
       "status": "passed",
       "imported": true,
       "source": [
-        "src/feature_selection.rs"
+        "src/feature_selection.rs",
+        "python/sklearn_rust/feature_selection.py"
       ],
       "tests": [
         "tests/selectors.rs",
+        "tests/test_native_cv.py",
         "benchmarks/tests/selectors_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "candidate_replay",
+          "scope": "Every forward or backward trial in a Python round receives the original fold in its original slot, even if the split producer clears its arrays on exhaustion."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "ordered_evaluation",
+          "scope": "For a fixed sequence of trials, the candidate and fold loops supply the same paired features and targets as independent ordered gathers, including the first callback error."
+        },
         {
           "path": "proofs/FoldBuffers.lean",
           "name": "rolling_gather",
@@ -5487,12 +5562,19 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/linear_model/coordinate/cv.rs"
+        "src/linear_model/coordinate/cv.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
-        "tests/multitask.rs"
+        "tests/multitask.rs",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "With representable indices and stable borrowed views, each explicit split stored for the penalty paths retains both ordered row lists as yielded."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "first_best",
@@ -5581,12 +5663,19 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/linear_model/selection.rs"
+        "src/linear_model/selection.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
-        "tests/lars.rs"
+        "tests/lars.rs",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "For representable row IDs and stable borrowed views, the explicit fold used for each knot path is the producer's ordered split, including reversed windows and gaps."
+        },
         {
           "path": "proofs/Coordinate.lean",
           "name": "validation_interpolation",
@@ -5661,13 +5750,25 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/linear_model/coordinate/cv.rs"
+        "src/linear_model/coordinate/cv.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
         "tests/multitask.rs",
-        "tests/validation_plans.rs"
+        "tests/validation_plans.rs",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "For representable row IDs and stable borrowed views, each native path uses the training and validation indices at yield time. Gaps need not be training rows."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_plan",
+          "scope": "On representable inputs the native and Python size and range checks agree across an entire plan, including rejection. Uniqueness is checked separately."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "first_best",
@@ -5718,12 +5819,19 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/linear_model/selection.rs"
+        "src/linear_model/selection.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
-        "tests/lars.rs"
+        "tests/lars.rs",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "For representable indices and stable borrowed views, the plan preserves each path's training and validation rows even when the same work array serves both sides."
+        },
         {
           "path": "proofs/Coordinate.lean",
           "name": "validation_interpolation",
@@ -6023,13 +6131,25 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/linear_model/logistic/cv.rs"
+        "src/linear_model/logistic/cv.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
         "tests/logistic_cv.rs",
-        "tests/validation_plans.rs"
+        "tests/validation_plans.rs",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "For representable indices and stable borrowed views, the Python splitter supplies the same ordered rows to the native path even if a delayed read would pick up the next fold."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "mask_gather",
+          "scope": "Selecting by a mask of the correct length agrees with gathering the decoded positions for features, labels and weights, independently for each side."
+        },
         {
           "path": "proofs/Stratified.lean",
           "name": "class_survives",
@@ -6108,12 +6228,19 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/linear_model/coordinate/cv.rs"
+        "src/linear_model/coordinate/cv.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
-        "tests/multitask.rs"
+        "tests/multitask.rs",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "For representable indices and stable borrowed views, each explicit training and validation window retains its original order for the joint response path."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
@@ -6172,12 +6299,19 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/linear_model/coordinate/cv.rs"
+        "src/linear_model/coordinate/cv.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
-        "tests/multitask.rs"
+        "tests/multitask.rs",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "For representable indices and stable borrowed views, each fold retains the yielded row lists shared across responses, including when the producer clears its arrays."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
@@ -6218,12 +6352,19 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/linear_model/pursuit.rs"
+        "src/linear_model/pursuit.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
-        "tests/pursuit.rs"
+        "tests/pursuit.rs",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "For representable indices and stable borrowed views, each pursuit path gets its own ordered training and test lists, including omitted rows and reversed time windows."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
@@ -6813,13 +6954,30 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/linear_model/ridge/cv.rs"
+        "src/linear_model/ridge/cv.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
         "tests/ridge.rs",
-        "tests/validation_plans.rs"
+        "tests/validation_plans.rs",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "With representable indices and stable borrowed views, the native Ridge plan preserves the two ordered sides of each explicit fold, even when both are yielded from the same array."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "safe_borrow",
+          "scope": "A pair whose views stay valid through unpacking may be copied together before the next outer call, with the same trace and terminal state as copying at each yield."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "word_index",
+          "scope": "For a signed-size axis and representable source integers, negative indices become out of range under unsigned conversion, and accepted indices keep their values."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "first_best",
@@ -6875,12 +7033,24 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/linear_model/ridge/cv.rs"
+        "src/linear_model/ridge/cv.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
-        "tests/ridge.rs"
+        "tests/ridge.rs",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_fold",
+          "scope": "With representable indices and stable borrowed views, each grouped split reaches native classification with its original training and validation positions."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "native_rows",
+          "scope": "The Python and native nonempty and bounds checks agree on a mask or a representable signed or unsigned index list, preserving the order on success."
+        },
         {
           "path": "proofs/Stratified.lean",
           "name": "class_survives",
@@ -9664,14 +9834,47 @@
       "status": "passed",
       "imported": true,
       "source": [
-        "src/model_selection.rs"
+        "src/model_selection.rs",
+        "python/sklearn_rust/model_selection.py"
       ],
       "tests": [
         "tests/grid_search.rs",
         "tests/test_cv_splits.py",
+        "tests/test_search_results.py",
+        "tests/test_native_cv.py",
         "benchmarks/tests/selection_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "lazy_overwrite",
+          "scope": "If a lazy pair reuses one slot for different row lists and clears it at exhaustion, unpacking first and copying later cannot recover the two yields."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "snapshot_at",
+          "scope": "The saved split at each position depends only on that pair's two yields and the preceding producer state. Final cleanup may overwrite every work array."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "accepted_plan",
+          "scope": "Among finite pairs of one-dimensional masks or integer vectors, Python accepts exactly a nonempty sequence of correctly shaped nonempty sides in range. Row order and repetitions are preserved."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "candidate_replay",
+          "scope": "In the candidate-by-fold table each explicit split always occupies its original fold slot, including repeated parameter configurations and one-shot iterators."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "ordered_evaluation",
+          "scope": "Nested Python evaluation agrees with the flat candidate-major list of independently gathered feature and target pairs, including state changes and the first callback error."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "pairwise_cell",
+          "scope": "For a precomputed kernel, each gathered entry refers to its selected row and a training column aligned with that training target, for both fit and validation."
+        },
         {
           "path": "proofs/SearchRanks.lean",
           "name": "cartesian_position",
@@ -9805,14 +10008,43 @@
       "status": "passed",
       "imported": true,
       "source": [
-        "src/model_selection/randomized.rs"
+        "src/model_selection/randomized.rs",
+        "python/sklearn_rust/model_selection.py"
       ],
       "tests": [
         "src/model_selection/randomized.rs",
         "tests/test_cv_splits.py",
+        "tests/test_search_results.py",
+        "tests/test_search_stream.py",
+        "tests/test_native_cv.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "snapshot_size",
+          "scope": "For a finite explicit splitter, snapshotting records one pair per fold and reaches exactly the producer state after its terminal call."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "snapshot_prefix",
+          "scope": "Appending more folds or changing the splitter's final cleanup cannot change any already captured pair."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "candidate_replay",
+          "scope": "Every sampled candidate reuses the original explicit fold at each position, independent of draw order or repeated settings."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "ordered_evaluation",
+          "scope": "Given the sampled order, scoring the same explicit plan per draw agrees with independent ordered gathers of features and targets through the first error."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "pairwise_cell",
+          "scope": "For a sampled pairwise estimator, training and held-out kernel entries use the same training columns in the same order as the sampled estimator's training targets."
+        },
         {
           "path": "proofs/SearchRanks.lean",
           "name": "grid_entry",
@@ -9971,14 +10203,26 @@
       "status": "passed",
       "imported": true,
       "source": [
-        "src/model_selection/threshold.rs"
+        "src/model_selection/threshold.rs",
+        "python/sklearn_rust/model_selection.py"
       ],
       "tests": [
         "tests/grid_search.rs",
         "tests/test_cv_splits.py",
+        "tests/test_native_cv.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "owned_fold",
+          "scope": "An accepted external Python split retains the two row lists yielded for that threshold curve. A test row may reappear in another holdout."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "pairwise_cell",
+          "scope": "A held-out kernel entry used for threshold scoring pairs the test row with the training sample at the corresponding training target position."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "cutoff_interval",
@@ -13786,13 +14030,25 @@
       "status": "untested",
       "imported": true,
       "source": [
-        "src/preprocessing/target.rs"
+        "src/preprocessing/target.rs",
+        "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
         "tests/target_encoding.rs",
-        "tests/test_target_encoding.py"
+        "tests/test_target_encoding.py",
+        "tests/test_native_cv.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "owned_fold",
+          "scope": "Each explicit pair passed to the Python fold-ID builder retains the row lists at their separate yields. The builder additionally requires complementary folds and exact coverage."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "checked_rows",
+          "scope": "Before assigning fold IDs, each accepted one-dimensional mask or integer side decodes to a nonempty list of in-range row positions."
+        },
         {
           "path": "proofs/Sampling.lean",
           "name": "permutation_order",

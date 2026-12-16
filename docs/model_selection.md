@@ -380,6 +380,28 @@ also retains the reused buffers in its search wrapper, so the comparison
 passes it independent copies. Python keeps masks as masks and preserves
 integer index widths; native estimators copy into their Rust split plan.
 
+The **pair itself** can be an iterator. This one uses a single array:
+
+```python
+import numpy as np
+
+def split():
+    rows = np.arange(3)
+    yield rows           # train on 0, 1, 2
+    rows += 3
+    yield rows           # test on 3, 4, 5
+    rows.fill(0)
+```
+
+`train, test = split()` requests a third item to check the length. By
+then, **both** names refer to three zeros. The [split reader](../python/sklearn_rust/model_selection.py)
+copies each yield before asking for the next. For an ordinary tuple,
+list or NumPy array the [native binding](../bindings/src/folds.rs) can
+copy both sides together before advancing the outer iterator.
+[Lean](../proofs/SplitSnapshots.lean) checks when that shortcut is valid,
+which fold each candidate sees and why fixed fold summaries can be reused
+when [refining a covariance grid](../src/covariance/graphical.rs).
+
 Try the [native checks](../tests/validation_plans.rs), [Python comparisons](../tests/test_native_cv.py)
 and `cargo xtask reference selection_reference`. The reference compares
 weighted sparse Lasso paths with scikit-learn on grouped and gapped rows.
