@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import _Classifier, _Regressor, _responses, _seed, _weight_vector
+from ._base import _Classifier, _label_array, _label_pair, _Regressor, _responses, _seed, _weight_vector
 
 
 def _shape(X):
@@ -34,7 +34,9 @@ class _Dummy:
         if self.strategy == "constant":
             if self.constant is None:
                 raise ValueError("Specify a constant target")
-            constants = np.asarray(self.constant).ravel()
+            # A text constant for one output must not stringify another's integer key.
+            dtype = object if self._estimator_type == "classifier" else None
+            constants = np.asarray(self.constant, dtype=dtype).ravel()
             if len(constants) != targets.shape[1]:
                 raise ValueError("Expected one constant per output")
         return shape, weights, constants
@@ -62,7 +64,7 @@ class DummyClassifier(_Dummy, _Classifier):
         if self.random_state is not None and not isinstance(self.random_state, np.random.RandomState):
             _seed(self.random_state)
         sparse = hasattr(y, "tocsc")
-        targets = y.tocsc() if sparse else np.asarray(y)
+        targets = y.tocsc() if sparse else _label_array(y)
         if targets.ndim == 1:
             targets = targets.reshape(-1, 1)
         if targets.ndim != 2:
@@ -74,7 +76,8 @@ class DummyClassifier(_Dummy, _Classifier):
             labels, codes = self._labels(column)
             prior = _native.dummy_priors(codes, weights)
             if self.strategy == "constant":
-                index = self._known_labels([constant], labels)[0]
+                key, known = _label_pair(_label_array([constant]), labels)
+                index = self._known_labels(key, known)[0]
             else:
                 index = prior.argmax()
             fitted.append((labels, prior, index))

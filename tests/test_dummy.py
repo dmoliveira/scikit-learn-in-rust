@@ -61,6 +61,30 @@ def test_stratified_integer_seed_and_failed_constant_refit():
     assert_array_equal(model.predict(QUERY), before)
 
 
+@pytest.mark.parametrize("pair", [
+    [float(2**53), 2**53 + 1],
+    [np.int64(2**62), np.uint64(2**62 + 1)],
+])
+def test_classifier_counts_adjacent_keys_before_numpy_can_round_them(pair):
+    model = rust.DummyClassifier().fit(X, pair * 3, sample_weight=[1., 3.] * 3)
+    assert model.classes_.tolist() == list(map(int, pair))
+    assert_array_equal(model.class_prior_, [.25, .75])
+    assert model.predict(X).tolist() == [int(pair[1])] * 6
+
+
+def test_constant_uses_each_outputs_original_keys_and_rejects_rounded_unknowns():
+    y = [[-3, 2**63, "blue"], [7, 2**63 + 1, "red"]] * 3
+    chosen = [7, 2**63 + 1, "blue"]
+    model = rust.DummyClassifier(strategy="constant", constant=chosen).fit(X, y)
+    assert model.predict(X).tolist() == [chosen] * 6
+    assert [p[0].tolist() for p in model.predict_proba(X)] == [[0, 1], [0, 1], [1, 0]]
+    # Rounding down to the previous float must not select a neighboring key.
+    model.set_params(constant=float(2**53))
+    with pytest.raises(ValueError, match="known labels"):
+        model.fit(X, [2**53 + 1, 2**53 + 2] * 3)
+    assert model.predict(X).tolist() == [chosen] * 6
+
+
 @pytest.mark.parametrize("seed", [3, np.random.RandomState(3)])
 def test_sparse_stratified_targets_keep_per_column_counts_and_positions(seed):
     y = sparse.csc_matrix([[1, 0], [0, 1], [0, 1], [1, 0], [0, 1], [0, 0]])
