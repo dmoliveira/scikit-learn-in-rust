@@ -5,7 +5,7 @@ import numpy as np
 from . import _native
 from ._base import (_array, _class_positions, _class_probabilities, _Classifier, _Estimator,
                     _estimator_type_of, _features, _fresh_estimator, _input_names,
-                    _integer, _not_fitted, _Regressor, _require_full, _seed,
+                    _integer, _label_array, _not_fitted, _Regressor, _require_full, _seed,
                     _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._members import _EnsembleMembers, _is_drop
@@ -260,7 +260,7 @@ def _stack_method(name, model, requested):
 
 def _stack_decision(model, x, classes, train_y=None):
     """Orient a binary margin or place per-class margins in vocabulary order."""
-    labels = np.asarray(model.classes_)
+    labels = _label_array(model.classes_)
     positions = _class_positions(labels, classes, allow_missing=train_y is not None)
     pred = np.asarray(model.decision_function(x))
     if pred.ndim not in (1, 2) or len(pred) != x.shape[0]:
@@ -452,7 +452,7 @@ class StackingClassifier(_Stacking, _Classifier):
         self.stack_method = stack_method
 
     def fit(self, X, y, *, groups=None, sample_weight=None):
-        return self._fit_stack(X, np.asarray(y), groups, sample_weight)
+        return self._fit_stack(X, _label_array(y), groups, sample_weight)
 
     def predict(self, X):
         features = self.transform(X)

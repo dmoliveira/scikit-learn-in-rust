@@ -2,7 +2,8 @@
 import numpy as np
 
 from . import _native
-from ._base import _array, _class_positions, _Classifier, _Estimator, _fresh_estimator, _not_fitted
+from ._base import (_array, _class_positions, _Classifier, _Estimator, _fresh_estimator,
+                    _label_array, _not_fitted)
 from .linear_model import LogisticRegression
 from .model_selection import _cv_splits, _row_indices
 
@@ -16,7 +17,7 @@ def _responses(model, x, classes):
         scores = scores[:, None]
     if scores.ndim != 2 or len(scores) != len(x):
         raise ValueError("Expected one row of classifier responses per sample")
-    positions = _class_positions(np.asarray(model.classes_), classes)
+    positions = _class_positions(_label_array(model.classes_), classes)
     if len(classes) == 2 and scores.shape[1] == 1:
         # A single response refers to the classifier's second label.
         if positions is not None:
@@ -54,7 +55,7 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
 
     def fit(self, X, y, *, groups=None):
         x = _array(X)
-        y_arr = np.asarray(y)
+        y_arr = _label_array(y)
         classes, codes = self._labels(y_arr)
         if x.ndim != 2 or len(x) != len(codes) or len(classes) < 2:
             raise ValueError("Expected aligned features and at least two classes")

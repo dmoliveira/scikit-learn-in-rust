@@ -6,7 +6,8 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _features, _input_names, _integer, _seed, _Transformer, _unpack
+from ._base import (_array, _features, _input_names, _integer, _label_array, _seed, _Transformer,
+                    _unpack, _valid_label_numbers, _wide_id)
 
 
 def _names(model: _Transformer, input_features: ArrayLike | None) -> NDArray[np.object_]:
@@ -262,16 +263,15 @@ class TargetEncoder(_Transformer):
                     vocab = [v.astype(raw.dtype) for v in vocab]
             x = _category_codes(objects, tables)
             categories = [list(range(len(v))) for v in vocab]
-        labels = np.asarray(y)
+        labels = np.asarray(y) if self.target_type == "continuous" else _label_array(y)
         if labels.ndim != 1:
             raise ValueError("Expected one target per row")
         classes = None
-        # A Python list crossing i64::MAX can infer float64 before we ever
-        # see a uint64 array. Recover integer keys from the original list.
-        if (self.target_type != "continuous" and not hasattr(y, "dtype")
-                and labels.dtype.kind == "f" and labels.size and labels.max() >= 2**63
-                and all(isinstance(v, numbers.Integral) for v in y)):
-            labels = np.asarray(y, dtype=object)
+        # Preserve the native continuous-target decision for fractional
+        # responses boxed with an integer too wide for float64.
+        if (labels.dtype.kind == "O" and self.target_type == "auto"
+                and not _valid_label_numbers(labels, discrete=True)):
+            labels = _array(labels)
         if self.target_type != "continuous" and (labels.dtype.kind not in "biuf" or _wide_ids(labels)):
             classes, labels = np.unique(labels, return_inverse=True)
         shuffle = True if self.shuffle == "deprecated" else self.shuffle
@@ -364,28 +364,15 @@ class PolynomialFeatures(_Transformer):
         return result
 
 
-def _wide_id(value):
-    return isinstance(value, numbers.Integral) and abs(int(value)) > 2**53
-
-
 def _to_seq_list(y):
-    arr = np.asarray(y)
+    arr = _label_array(y)
     # NumPy wraps a generator in a scalar object array. Consume only such
     # sources, leaving arrays and objects with an array protocol intact.
     if (arr.ndim == 0 and arr.dtype.kind == "O" and arr.item() is y
             and isinstance(y, Iterable) and not isinstance(y, (Mapping, Set))):
-        y = list(y)
-        arr = np.asarray(y)
+        arr = _label_array(list(y))
     if arr.ndim != 1:
         raise ValueError("Expected 1D array")
-    # NumPy may promote a sequence of signed and unsigned integers to f64.
-    # Recover from the original values before adjacent large IDs can alias.
-    if arr.dtype.kind == "f" and isinstance(y, (list, tuple)) and len(y):
-        if all(isinstance(v, numbers.Integral) for v in y):
-            arr = np.asarray(y, dtype=object if arr.min() < 0 else np.uint64)
-        elif ((np.fmax.reduce(arr) >= 2**53 or np.fmin.reduce(arr) <= -(2**53))
-              and any(map(_wide_id, y))):
-            arr = np.asarray(y, dtype=object)
     return arr.tolist(), arr.dtype
 
 

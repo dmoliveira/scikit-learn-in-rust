@@ -16,24 +16,23 @@ def pairwise_kernels(X, Y=None, metric="linear", *, gamma=None, degree=3, coef0=
     return _native.pairwise(_features(X), None if Y is None else _features(Y), opts)
 
 
-def _vectors(y_true, y_pred, dtype=None):
-    a, b = np.asarray(y_true, dtype=dtype), np.asarray(y_pred, dtype=dtype)
+def _vectors(a, b):
     if a.ndim != 1 or a.shape != b.shape or not a.size:
         raise ValueError("Expected two nonempty vectors of equal length")
     return a, b
 
 
 def _classification(metric, y_true, y_pred, pos_label=None):
-    from ._base import _label_pair
-    a, b = _vectors(y_true, y_pred)
+    from ._base import _label_array, _label_pair, _valid_label_numbers
+    a, b = _vectors(_label_array(y_true), _label_array(y_pred))
     if (a.dtype.kind in "US") != (b.dtype.kind in "US"):
         raise ValueError("Incompatible label types")
-    if any(v.dtype.kind == "f" and not np.isfinite(v).all() for v in (a, b)):
+    if not all(_valid_label_numbers(v, discrete=False) for v in (a, b)):
         raise ValueError("Labels must be finite")
     # Joining int64 and uint64 first can turn distinct labels into a hit.
     labels = np.concatenate(_label_pair(a, b))
     if metric == "f1":
-        labels, positive = _label_pair(labels, np.asarray(pos_label))
+        labels, positive = _label_pair(labels, _label_array(pos_label))
         if positive.ndim:
             raise ValueError("Expected a single positive label")
         codes = (labels == positive).astype(np.uintp)
@@ -116,7 +115,8 @@ def explained_variance_score(y_true, y_pred, *, sample_weight=None, multioutput=
 
 
 def _tweedie(y_true, y_pred, power, score, sample_weight):
-    a, b = _vectors(y_true, y_pred, np.float64)
+    from ._base import _array
+    a, b = _vectors(_array(y_true), _array(y_pred))
     w = None if sample_weight is None else np.asarray(sample_weight, dtype=np.float64)
     return _native.tweedie(a, b, power, score, w)
 

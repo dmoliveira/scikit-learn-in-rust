@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _Classifier, _Estimator, _integer, _Regressor,
+from ._base import (_array, _Classifier, _Estimator, _integer, _label_array, _Regressor,
                     _seed, _weight_vector)
 from .tree import _class_weights
 
@@ -126,7 +126,7 @@ class HistGradientBoostingClassifier(_Classifier, _Histogram):
     def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> HistGradientBoostingClassifier:
         x = _array(X)
         settings = self._settings(x)
-        classes, codes = self._labels(_target(y, len(x)))
+        classes, codes = self._labels(_target(_label_array(y), len(x)))
         w = _weight_vector(sample_weight, len(x), preserve_unit=True)
         if self.class_weight is not None:
             w = _class_weights(classes, codes, self.class_weight, w)

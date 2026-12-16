@@ -10,7 +10,8 @@ import numpy as np
 
 from . import _native, metrics
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
-                    _integer, _label_pair, _not_fitted, _pairwise_input_of, _seed, _tags_of)
+                    _integer, _label_array, _label_pair, _not_fitted, _pairwise_input_of,
+                    _seed, _tags_of, _valid_label_numbers)
 
 
 def _class_target(y):
@@ -20,7 +21,7 @@ def _class_target(y):
         y = y.ravel()
     if y.ndim != 1:
         return False
-    return not (y.dtype.kind == "f" and np.any(y != np.round(y)))
+    return _valid_label_numbers(y, discrete=True)
 
 
 def _stratified_test_folds(y, k):
@@ -49,10 +50,12 @@ def _kfold_splits(n, cv, y=None, stratified=False):
         raise ValueError(
             f"Cannot have number of splits n_splits={k} greater than the number of samples: n_samples={n}."
         )
-    if stratified and y is not None and _class_target(y):
-        all_idx = np.arange(n)
-        folds = _stratified_test_folds(np.asarray(y).ravel(), k)
-        return [(all_idx[folds != f], all_idx[folds == f]) for f in range(k)]
+    if stratified and y is not None:
+        y = _label_array(y)
+        if _class_target(y):
+            all_idx = np.arange(n)
+            folds = _stratified_test_folds(y.ravel(), k)
+            return [(all_idx[folds != f], all_idx[folds == f]) for f in range(k)]
     # Each candidate gets a new traversal; no training arrays live in the plan.
     return _native.PlainFolds(n, k)
 
@@ -259,13 +262,13 @@ class _BaseSearchCV(_Estimator):
         return results, len(splits)
 
     def _run_search(self, X, y, candidates, groups):
-        y = None if y is None else np.asarray(y)
+        classifier = self._estimator_type == "classifier"
+        y = None if y is None else (_label_array(y) if classifier else np.asarray(y))
         x = _search_input(X, y)
         params = list(candidates)
         if not params:
             raise ValueError("Expected at least one candidate")
-        x, splits = _search_splits(self.cv, x, y, classifier=self._estimator_type == "classifier",
-                                   groups=groups)
+        x, splits = _search_splits(self.cv, x, y, classifier=classifier, groups=groups)
         results, count = self._evaluate(x, y, params, splits)
         del splits  # Release explicit fold snapshots before refitting.
         # Select from the reported ranks, including the all-undefined tie.
@@ -471,7 +474,7 @@ class _ThresholdClassifier(_Classifier):
 
     @property
     def classes_(self):
-        return self._delegate.classes_
+        return _label_array(self._delegate.classes_)
 
     @property
     def n_features_in_(self):
@@ -531,7 +534,7 @@ class FixedThresholdClassifier(_ThresholdClassifier):
             raise ValueError("FixedThresholdClassifier supports binary classification only")
         if self.pos_label is None:
             return 1
-        labels, positive = _label_pair(np.asarray(classes), np.asarray(self.pos_label))
+        labels, positive = _label_pair(classes, _label_array(self.pos_label))
         matches = np.flatnonzero(labels == positive)
         if positive.ndim or len(matches) != 1:
             raise ValueError(f"pos_label={self.pos_label!r} is not a valid label: {classes.tolist()!r}")
@@ -550,19 +553,21 @@ class FixedThresholdClassifier(_ThresholdClassifier):
         self._positive(classes)
         model = _fresh_estimator(self.estimator).fit(X, y, **fit_params)
         _, threshold = self._rule(model)
-        positive = self._positive(model.classes_)
+        fitted = _label_array(model.classes_)
+        positive = self._positive(fitted)
         self.estimator_ = model
-        self.pos_label_ = model.classes_[positive]
+        self.pos_label_ = fitted[positive]
         self.best_threshold_ = threshold
         return self
 
     def predict(self, X):
         if not hasattr(self, "classes_"):
             raise _not_fitted()
-        pos = self._positive(self.classes_)
+        classes = self.classes_
+        pos = self._positive(classes)
         method, threshold = self._rule(self._delegate)
         scores = self._scores(self._delegate, X, method, pos)
-        return np.where(scores >= threshold, self.classes_[pos], self.classes_[1 - pos])
+        return classes[np.where(scores >= threshold, pos, 1 - pos)]
 
 
 class TunedThresholdClassifierCV(_ThresholdClassifier):
@@ -597,7 +602,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
         raise ValueError(f"Unsupported scoring: {self.scoring}")
 
     def fit(self, X, y, *, groups=None):
-        y_arr = np.asarray(y)
+        y_arr = _label_array(y)
         classes, _ = self._labels(y_arr)
         if not isinstance(self.store_cv_results, (bool, np.bool_)):
             raise ValueError("store_cv_results must be a boolean")
@@ -609,7 +614,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 raise ValueError("groups requires a cv splitter with a split method")
             if not hasattr(self.estimator, "classes_"):
                 raise _not_fitted()
-            known = np.asarray(self.estimator.classes_)
+            known = _label_array(self.estimator.classes_)
             if (known.shape != (2,) or not classes.size
                     or not np.isin(*_label_pair(classes, known)).all()):
                 raise ValueError("Expected holdout labels from the fitted binary classifier")
@@ -649,7 +654,10 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 if np.isclose(grid[0], grid[-1]):
                     raise ValueError("Cannot optimize the decision threshold with constant predictions")
             held_out = y_arr[test]
-            scores = [score_fn(held_out, np.where(response >= t, m.classes_[1], m.classes_[0])) for t in grid]
+            # Select indices first: np.where on two scalar labels can infer
+            # float64 again, even when the fitted vocabulary is lossless.
+            fitted = _label_array(m.classes_)
+            scores = [score_fn(held_out, fitted[(response >= t).astype(np.intp)]) for t in grid]
             if automatic:
                 curves.append((grid, scores))
             else:
@@ -677,4 +685,4 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
 
     def predict(self, X):
         pos_score = self._scores(self._delegate, X, self._fitted_response)
-        return np.where(pos_score >= self.best_threshold_, self.classes_[1], self.classes_[0])
+        return self.classes_[(pos_score >= self.best_threshold_).astype(np.intp)]

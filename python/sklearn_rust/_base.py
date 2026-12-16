@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import copy
-from numbers import Number
+from numbers import Integral, Number
 from typing import TYPE_CHECKING, Any, TypeVar
 import warnings
 
@@ -62,6 +62,43 @@ def _class_factors(classes: NDArray[Any], weights: dict[Any, float]) -> list[flo
     return factors
 
 
+def _wide_id(value: Any) -> bool:
+    return isinstance(value, Integral) and abs(int(value)) > 2**53
+
+
+def _label_array(y: ArrayLike) -> NDArray[Any]:
+    """Preserve integer keys before splitting, sorting or comparing labels."""
+    labels = np.asarray(y)
+    if labels.dtype.kind == "f" and labels.itemsize >= 8 and isinstance(y, (list, tuple)) and labels.size:
+        # Even [0, 2**63, 2**63 + 1] infers float64. Recover from the
+        # source, never by casting the rounded result back to integers.
+        if labels.ndim == 1 and all(isinstance(v, Integral) for v in y):
+            labels = np.asarray(y, dtype=object if labels.min() < 0 else np.uint64)
+        elif np.fmax.reduce(labels, axis=None) >= 2**53 or np.fmin.reduce(labels, axis=None) <= -(2**53):
+            raw = np.asarray(y, dtype=object)
+            if any(map(_wide_id, raw.flat)):
+                labels = raw
+    if labels.dtype.kind == "O":
+        # Boxing an existing object array leaves NumPy scalars in place.
+        # Their comparisons can still promote a Python integer to float.
+        numeric = (np.integer, np.floating)
+        if any(isinstance(v, numeric) for v in labels.flat):
+            labels = np.fromiter((v.item() if isinstance(v, numeric) else v for v in labels.flat),
+                                 dtype=object, count=labels.size).reshape(labels.shape)
+    return labels
+
+
+def _valid_label_numbers(labels: NDArray[Any], *, discrete: bool) -> bool:
+    """Check floating labels, including floats boxed alongside wide integer IDs."""
+    if labels.dtype.kind == "f":
+        return bool(np.isfinite(labels).all() and
+                    (not discrete or np.equal(labels, np.floor(labels)).all()))
+    if labels.dtype.kind == "O":
+        return all(v.is_integer() if discrete else np.isfinite(v)
+                   for v in labels.flat if isinstance(v, (float, np.floating)))
+    return True
+
+
 def _label_pair(a: NDArray[Any], b: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
     """Keep comparisons and searches in a common, lossless label order."""
     if a.dtype.kind == b.dtype.kind:
@@ -107,7 +144,7 @@ def _class_positions(labels: NDArray[Any], classes: NDArray[Any], *,
 def _class_probabilities(model: Any, x: Any, classes: NDArray[Any],
                          train_y: NDArray[Any] | None = None) -> NDArray[Any]:
     """Align one probability block. Only a held-out fit may omit classes."""
-    labels = np.asarray(getattr(model, "classes_", None))
+    labels = _label_array(getattr(model, "classes_", None))
     positions = _class_positions(labels, classes, allow_missing=train_y is not None)
     rows = x.shape[0] if hasattr(x, "shape") else len(x)
     pred = np.asarray(model.predict_proba(x))
@@ -455,12 +492,10 @@ class _Classifier(_Estimator):
 
     @staticmethod
     def _labels(y: ArrayLike) -> tuple[NDArray[Any], NDArray[np.uintp]]:
-        labels = np.asarray(y)
+        labels = _label_array(y)
         if labels.ndim != 1:
             raise ValueError("Expected one label per row")
-        if labels.dtype.kind == "f" and (
-            not np.isfinite(labels).all() or not np.equal(labels, np.floor(labels)).all()
-        ):
+        if not _valid_label_numbers(labels, discrete=True):
             raise ValueError("Expected finite, discrete class labels")
         classes, encoded = np.unique(labels, return_inverse=True)
         return classes, encoded.astype(np.uintp, copy=False)
@@ -468,7 +503,7 @@ class _Classifier(_Estimator):
     @staticmethod
     def _known_labels(y: ArrayLike, classes: NDArray[Any]) -> NDArray[np.uintp]:
         """Encode `y` against `classes`, which must be sorted as `_labels` returns them."""
-        labels, classes = _label_pair(np.asarray(y), classes)
+        labels, classes = _label_pair(_label_array(y), classes)
         message = "Expected a vector of known labels"
         if labels.ndim != 1:
             raise ValueError(message)

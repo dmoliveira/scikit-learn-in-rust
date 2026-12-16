@@ -2,11 +2,11 @@
 import numpy as np
 
 from . import _native
-from ._base import _Classifier, _Estimator, _array, _features, _integer, _same_labels, _tags_of
+from ._base import (_Classifier, _Estimator, _array, _features, _integer, _label_array,
+                    _same_labels, _tags_of)
 
 
 def _partial_labels(y, n):
-    y = np.asarray(y)
     if y.shape != (n,) or y.dtype.kind in "US":
         raise ValueError("Expected one label per row, with -1 for unknown (use object for strings)")
     known = y != -1
@@ -31,7 +31,7 @@ class LabelPropagation(_Classifier, _Estimator):
 
     def fit(self, X, y):
         x = _features(X)
-        classes, codes = _partial_labels(y, x.shape[0])
+        classes, codes = _partial_labels(_label_array(y), x.shape[0])
         opts = (self.kernel, self.gamma, _integer(self.n_neighbors, "n_neighbors", 1),
                 self.alpha, _integer(self.max_iter, "max_iter", 1), self.tol)
         model = _native.Diffusion(x, codes, opts)
@@ -80,7 +80,8 @@ class SelfTrainingClassifier(_Classifier, _Estimator):
         x = X.tocsr() if hasattr(X, "tocsr") else _array(X)
         if x.ndim != 2 or not x.shape[1]:
             raise ValueError("Expected a nonempty feature matrix")
-        classes, codes = _partial_labels(y, x.shape[0])
+        result = _label_array(y).copy()
+        classes, codes = _partial_labels(result, x.shape[0])
         limit = None if self.max_iter is None else _integer(self.max_iter, "max_iter", 0)
         opts = self.criterion, self.threshold, _integer(self.k_best, "k_best", 1), limit
         estimator = type(self.estimator)(**self.estimator.get_params(deep=False))
@@ -89,13 +90,12 @@ class SelfTrainingClassifier(_Classifier, _Estimator):
             return estimator.fit(x[rows], classes[labels])
 
         def predict(model, rows):
-            if not _same_labels(np.asarray(model.classes_), classes):
+            if not _same_labels(_label_array(model.classes_), classes):
                 raise ValueError("Expected probabilities in sorted class order")
             return _array(model.predict_proba(x[rows]))
 
         attrs = _native.self_train(codes, opts, train, predict)
         labeled = attrs["labeled_iter_"] >= 0
-        result = np.array(y, copy=True)
         result[labeled] = classes[attrs["transduction_"][labeled]]
         attrs["transduction_"] = result
         self.__dict__.update(attrs)
