@@ -12,6 +12,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Automatic backward `SequentialFeatureSelector` now keeps three of
   [five input columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/selectors.rs)
   instead of two. Python also accepts a fraction of columns to keep.
+- Python `SequentialFeatureSelector` now scores held-out rows without
+  targets for [unsupervised estimators such as `KMeans`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_feature_selection.py).
 
 ## 0.5.0 — 2026-12-16
 

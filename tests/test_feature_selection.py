@@ -4,9 +4,11 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy.sparse import csr_matrix, issparse
 from sklearn import feature_selection as ref
 from sklearn.base import clone
+from sklearn.cluster import KMeans
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.model_selection import KFold
 
+import sklearn_rust as sr
 from sklearn_rust import LogisticRegression as RustLogisticRegression, Ridge as RustRidge, VarianceThreshold
 from sklearn_rust import feature_selection as rust
 
@@ -349,6 +351,18 @@ def test_rfecv_rejects_invalid_step(step):
     for cls in [ref.RFECV, rust.RFECV]:
         with pytest.raises(ValueError):
             cls(Ridge(), step=step).fit(np.ones((12, 3)), np.arange(12))
+
+
+@pytest.mark.parametrize("direction", ["forward", "backward"])
+def test_sequential_without_targets_scores_held_out_rows(direction):
+    # With one center at zero, negative inertia favors the two smallest scales.
+    x = np.tile(np.indices((2,) * 4).reshape(4, -1).T * 2. - 1., (3, 1))
+    x *= [2., .25, 1., .125]
+    opts = dict(n_features_to_select=2, direction=direction, cv=3)
+    expected = ref.SequentialFeatureSelector(KMeans(1, random_state=4), **opts).fit(x)
+    actual = rust.SequentialFeatureSelector(sr.KMeans(1, random_state=4), **opts).fit(x)
+    assert_array_equal(actual.get_support(True), [1, 3])
+    assert_array_equal(actual.transform(x), expected.transform(x))
 
 
 @pytest.mark.parametrize("direction,count,kept", [

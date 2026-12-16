@@ -375,7 +375,7 @@ class SequentialFeatureSelector(_MaskSelector):
         return width - count if self.direction == "backward" else count
 
     def fit(self, X, y=None, *, groups=None):
-        from .model_selection import _cv_splits
+        from .model_selection import _cv_splits, _with_target
         x = _array(X)
         if x.ndim != 2 or x.shape[1] < 2:
             raise ValueError("Sequential selection requires at least two features")
@@ -397,8 +397,10 @@ class SequentialFeatureSelector(_MaskSelector):
                 cols = np.flatnonzero(trial)
                 scores = []
                 for train, test in splits:
-                    est = _fresh_estimator(self.estimator).fit(x[train][:, cols], y_arr[train])
-                    scores.append(float(est.score(x[test][:, cols], y_arr[test])))
+                    est = _fresh_estimator(self.estimator)
+                    _with_target(est.fit, x[train][:, cols], None if y_arr is None else y_arr[train])
+                    score = _with_target(est.score, x[test][:, cols], None if y_arr is None else y_arr[test])
+                    scores.append(float(score))
                 m = float(np.mean(scores))
                 if m > best_score:
                     best_score, best_idx = m, c
