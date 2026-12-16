@@ -7,6 +7,7 @@ use crate::{
     folds::Plan,
     model_selection::Split,
     parallel::try_map_bounded,
+    reduction::{FoldSum, fold_mean},
     sample_weight::{self, Rules},
 };
 use ndarray::{Array2, Array3, Array4, Array5, s};
@@ -78,7 +79,8 @@ pub struct LogisticRegressionCV {
     pub max_iter: usize,
     pub tol: f64,
     /// Fit the winning parameters on all rows. If false, average the
-    /// individual fold winners instead.
+    /// individual fold winners instead. Both modes break ties by the
+    /// first penalty index, then the first mixing-ratio index.
     pub refit: bool,
     /// Retaining every coefficient costs folds × candidates × parameters.
     pub store_paths: bool,
@@ -279,9 +281,15 @@ impl LogisticRegressionCV {
         let mut paths = self
             .store_paths
             .then(|| Array5::zeros((plan.count, nr, na, c, d)));
-        let mut init = vec![0.; obj.dim()];
-        let (mut alpha, mut ratio, mut converged) = (0., 0., true);
-        let fraction = 1. / plan.count as f64;
+        // Without a refit, retain one compensated total per parameter,
+        // independent of fold count and whether the full paths are kept.
+        let mut winners = if self.refit {
+            Vec::new()
+        } else {
+            vec![FoldSum::ZERO; obj.dim()]
+        };
+        let (mut penalties, mut ratios) = (FoldSum::ZERO, FoldSum::ZERO);
+        let mut converged = true;
         try_map_bounded(
             plan.count,
             width,
@@ -297,33 +305,43 @@ impl LogisticRegressionCV {
                 }
                 converged &= fold.converged;
                 if !self.refit {
-                    alpha += fraction * self.alphas[fold.best.0];
-                    ratio += fraction * self.l1_ratios[fold.best.1];
-                    for (v, b) in init.iter_mut().zip(fold.winner) {
-                        *v += fraction * b;
+                    penalties.add(self.alphas[fold.best.0]);
+                    ratios.add(self.l1_ratios[fold.best.1]);
+                    for (v, b) in winners.iter_mut().zip(fold.winner) {
+                        v.add(b);
                     }
                 }
             },
         )?;
-        if self.refit {
-            let sums = scores.sum_axis(Axis(0));
+        let (alpha, ratio, init) = if self.refit {
+            let mut totals = scores.sum_axis(Axis(0));
+            // Preserve the usual sum comparison. If a finite path overflows
+            // the reduction, compare every candidate in the same mean units.
+            if totals.iter().any(|v| !v.is_finite()) {
+                totals = scores.map_axis(Axis(0), fold_mean);
+            }
             let (mut a, mut r) = (0, 0);
             // In a tie, prefer the first penalty, then the first ratio.
             for j in 0..na {
                 for i in 0..nr {
-                    if sums[[i, j]] > sums[[r, a]] {
+                    if totals[[i, j]] > totals[[r, a]] {
                         (a, r) = (j, i);
                     }
                 }
             }
-            alpha = self.alphas[a];
-            ratio = self.l1_ratios[r];
+            let mut init = vec![0.; obj.dim()];
             if let Some(paths) = &paths {
-                for ((_, k, j), &v) in paths.slice(s![.., r, a, .., ..]).indexed_iter() {
-                    init[j * c + k] += fraction * v;
+                for j in 0..d {
+                    for k in 0..c {
+                        init[j * c + k] = fold_mean(paths.slice(s![.., r, a, k, j]));
+                    }
                 }
             }
-        }
+            (self.alphas[a], self.l1_ratios[r], init)
+        } else {
+            let init = winners.into_iter().map(|s| s.mean(plan.count)).collect();
+            (penalties.mean(plan.count), ratios.mean(plan.count), init)
+        };
         let steps = if self.refit { self.max_iter } else { 0 };
         let solution = obj.solve(
             Training {
@@ -331,7 +349,7 @@ impl LogisticRegressionCV {
                 rows: None,
             },
             alpha,
-            ratio.clamp(0., 1.),
+            ratio,
             init,
             steps,
         )?;

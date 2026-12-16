@@ -2,6 +2,7 @@ use sklearn_rust::{
     Axis, Labels, Matrix, Result, Vector, array,
     csr::Features,
     linear_model::{LogisticRegression, LogisticRegressionCV, LogisticScore},
+    model_selection::Split,
 };
 
 #[test]
@@ -150,5 +151,87 @@ fn fold_winner_averaging_and_ties_are_deterministic() -> Result<()> {
         .fit(&x, &y)
         .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn a_tie_across_both_axes_prefers_the_first_penalty_even_if_seen_later() -> Result<()> {
+    let x = array![[-1.], [1.], [0.5]];
+    let y = array![0, 1, 1];
+    let split = Split {
+        train: vec![0, 1],
+        test: vec![2],
+    };
+    for refit in [false, true] {
+        let cfg = LogisticRegressionCV {
+            alphas: vec![2., 0.5],
+            l1_ratios: vec![1., 0.],
+            fit_intercept: false,
+            refit,
+            store_paths: true,
+            ..Default::default()
+        };
+        let fit = cfg.fit_with_splits(&x, &y, std::slice::from_ref(&split), None)?;
+        // At the larger penalty L1 sets the slope to zero. The two
+        // off-diagonal choices tie, so a row-major argmax would be wrong.
+        assert_eq!(fit.scores, array![[[0., 1.], [1., 1.]]]);
+        assert_eq!((fit.alpha, fit.l1_ratio), (2., 0.));
+        if !refit {
+            let winner = fit.coefs_paths.as_ref().unwrap()[[0, 1, 0, 0, 0]];
+            assert_eq!(fit.weight_matrix()[[0, 0]], winner);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unrepresentable_log_loss_totals_do_not_turn_distinct_penalties_into_a_tie() -> Result<()> {
+    let x = array![[-1.], [1.], [8e307]];
+    let y = array![0, 1, 0];
+    // The held-out observation has tiny mass in the full-data refit.
+    let weight = array![1., 1., 1e-308];
+    let split = Split {
+        train: vec![0, 1],
+        test: vec![2],
+    };
+    for store_paths in [false, true] {
+        let cfg = LogisticRegressionCV {
+            alphas: vec![0.8, 1.],
+            scoring: LogisticScore::NegLogLoss,
+            fit_intercept: false,
+            store_paths,
+            ..Default::default()
+        };
+        let fit = cfg.fit_with_splits(&x, &y, &vec![split.clone(); 5], Some(&weight))?;
+        for row in fit.scores.outer_iter() {
+            assert!(row[[0, 0]].is_finite() && row[[0, 0]] < row[[0, 1]]);
+            assert!(row[[0, 1]] < -f64::MAX / 5.);
+        }
+        assert_eq!(fit.alpha, 1.);
+    }
+    Ok(())
+}
+
+#[test]
+fn identical_fold_winners_keep_extreme_penalties_and_valid_ratios() -> Result<()> {
+    let x = Matrix::zeros((3, 1));
+    let y = array![0, 1, 1];
+    let split = Split {
+        train: vec![0, 1],
+        test: vec![2],
+    };
+    let folds = vec![split; 11];
+    for alpha in [f64::from_bits(1), 1., f64::MAX] {
+        let cfg = LogisticRegressionCV {
+            alphas: vec![alpha],
+            l1_ratios: vec![1.],
+            refit: false,
+            ..Default::default()
+        };
+        for count in [3, 9, 11] {
+            let fit = cfg.fit_with_splits(&x, &y, &folds[..count], None)?;
+            assert_eq!((fit.alpha, fit.l1_ratio), (alpha, 1.));
+        }
+    }
     Ok(())
 }
