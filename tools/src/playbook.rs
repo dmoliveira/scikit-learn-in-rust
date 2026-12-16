@@ -301,6 +301,104 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
             "wrong benchmark download: {file}"
         );
     }
+    check_curves(browser, url)
+}
+
+#[test]
+#[ignore = "requires Chrome; reads the two archived JSONL workload curves"]
+fn workload_curves() -> Result<()> {
+    let url = site::preview(super::root()?.join("docs"), 0)?;
+    check_curves(&mut Browser::launch()?, &url)
+}
+
+fn check_curves(browser: &mut Browser, url: &str) -> Result<()> {
+    browser.open(&format!("{url}benchmarks/#digits"))?;
+    let link = browser.eval(
+        "const end=performance.now()+5000;
+         while(el('curves').hidden && performance.now()<end) await frame();
+         return el('curves').querySelector('a').href",
+    )?;
+    ensure!(
+        link == format!("{url}benchmarks/curves.html?model=digits"),
+        "missing link to the measured digits workloads"
+    );
+    browser.open(link.as_str().unwrap())?;
+    let mut share = Value::Null;
+    for width in [1280, 320] {
+        browser.resize(width, 850, 1.)?;
+        share = browser.eval(r#"
+            const end=performance.now()+5000;
+            while(el('lab').hidden && performance.now()<end) await frame();
+            if(el('lab').hidden) throw Error(el('status').textContent);
+            const choose=(id,value)=>{
+                el(id).value=value;
+                el(id).dispatchEvent(new Event(id==='count' ? 'input' : 'change'));
+            };
+            const answer=()=>el('projection').value;
+            choose('model','digits');choose('engine','default');choose('count',1);
+            const one=n=>el('curve').querySelector(`input[value="${n}"]`).click();
+            one(1);
+            if(!answer().endsWith(' less.')) throw Error('single query: '+answer());
+            one(32);
+            if(!answer().endsWith(' more.')) throw Error('query batch: '+answer());
+            choose('count',0);
+            if(!answer().endsWith(' less.')) throw Error('fit only: '+answer());
+            document.querySelector('#lab details').open=true;
+            const seen=new Set();
+            for(const model of el('model').options) {
+                choose('model',model.value);
+                for(const matrix of el('matrix').options) {
+                    choose('matrix',matrix.value);
+                    for(const engine of el('engine').options) {
+                        choose('engine',engine.value);
+                        for(const batch of el('curve').querySelectorAll('input')) {
+                            batch.click();
+                            const params=new URL(el('share').href).searchParams;
+                            if(params.get('fixture')!==el('digest').textContent ||
+                               params.get('engine')!==engine.value || params.get('model')!==model.value ||
+                               el('values').rows.length<7 || document.documentElement.scrollWidth>innerWidth ||
+                               /undefined|NaN/.test(el('lab').textContent))
+                                throw Error(`wrong comparison or overflow: ${model.value} ${matrix.value} ${batch.value} at ${innerWidth}`);
+                            seen.add(params.get('fixture')+engine.value);
+                        }
+                    }
+                }
+            }
+            if(seen.size!==62) throw Error('missing comparisons: '+seen.size);
+            choose('model','logistic');choose('matrix','8,192 × 64');choose('engine','sklearn');
+            one(4096);
+            if(!el('crossing').textContent.includes('no break-even')) throw Error('unexpected crossover');
+            one(32);choose('count',73);
+            if(!answer().endsWith(' more.')) throw Error('early crossover');
+            choose('count',1.5);
+            if(el('share').hasAttribute('href')) throw Error('shared a fractional batch');
+            choose('count',74);
+            if(!answer().endsWith(' less.')) throw Error('missed crossover');
+            return el('share').href;
+        "#)?;
+    }
+    let link = share.as_str().context("missing workload permalink")?;
+    browser.open(link)?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+5000;
+             while(el('lab').hidden && performance.now()<end) await frame();
+             return el('share').href===location.href && el('projection').value.endsWith(' less.')"
+        )? == true,
+        "workload permalink lost a parameter"
+    );
+    browser.open(&link.replace("aa2865e", "0000000"))?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+5000;
+             while(el('status').textContent.startsWith('Checking') && performance.now()<end) await frame();
+             return el('lab').hidden && el('status').textContent.includes('unavailable')"
+        )? == true,
+        "unknown revision was silently substituted"
+    );
+    println!(
+        "Verified 62 paired workload settings and the 73/74 batch crossover at 1280 and 320 px"
+    );
     Ok(())
 }
 

@@ -3,6 +3,14 @@
 [Raw image calls](images-curve-aa2865e.jsonl) · [Kernel probes](profile-neighbors-aa2865e.txt) ·
 [Linear calls](linear-curve-aa2865e.jsonl) · [Forest controls](forest-gap-aa2865e.json)
 
+Try the [batch-size experiment](../benchmarks/curves.html?model=digits).
+Choose one query, then 32. Hold the batch size at 32 and change the number
+of predictions after one fit from zero to one. A fit can be cheaper at
+first yet lose its advantage on the very first batch. The viewer verifies
+the two timing archives and computes the projected time difference from
+their paired observations. A shared setting pins the revision, input digest,
+model, comparison and batch count.
+
 Reproduction at `aa2865e902922ef3594bfa13e823998745826284`, 16 Dec 2026.
 These measurements come from **one shared Apple M5 Pro** running macOS
 26.4.1, rustc 1.100.1 release, CPython 3.12.16, NumPy 2.3.5 (Accelerate)
@@ -188,6 +196,8 @@ through the Python binding and 0.03862 in scikit-learn. On 4096 it cost
 0.15767, 0.20496 and 0.10733. Extra fit time of 2.87 ms could never be
 recovered at that batch size. The wrapper comparison includes conversion,
 validation and output allocation. Tiny calls approach clock granularity.
+Try [73 batches](../benchmarks/curves.html?model=logistic&revision=aa2865e902922ef3594bfa13e823998745826284&fixture=8c7f40331af2d188347ca441b15fa4491166d668a5d0195a4dd1549395831ecc&engine=sklearn&batches=73)
+and increment the count once, then switch to the larger batch.
 
 The Gaussian fixtures use PCG64 seed 42, an unpenalized intercept and
 unit L2 penalty. The near-copy adds `1e-5` times the previous last column.

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101417">
+  <title>When does Rust pull ahead? · Scikit-learn in Rust</title>
+  <link rel="stylesheet" href="../reliability/style.css">
+  <script src="curves.js" defer></script>
+  <style>
+    .hero{padding-block:44px 22px}
+    h1{font-size:clamp(38px,6vw,68px)}
+    label{display:grid;gap:5px;min-width:0;font-size:14px;color:var(--muted)}
+    input,select{width:100%;max-width:100%;font-size:16px}
+    .controls{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:12px;margin-bottom:22px}
+    .split{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;align-items:start;margin-bottom:24px}
+    h2{font-size:26px}
+    .chart{margin:24px 0}
+    .chart label{cursor:pointer;grid-template-columns:5em minmax(3em,1fr) 5em;align-items:center;gap:10px;padding:10px 0}
+    .chart input{min-height:auto;min-width:0;width:auto;margin:0;accent-color:var(--orange)}
+    .chart label:has(:checked){color:var(--orange)}
+    .chart span:first-child{display:flex;align-items:center;gap:7px}
+    .chart b{font:14px var(--mono);text-align:right}
+    .track{height:22px;position:relative;background:linear-gradient(90deg,transparent 49.6%,var(--muted) 49.6% 50.4%,transparent 50.4%),var(--bg);border-radius:3px}
+    .track::before,.track::after{content:"";position:absolute}
+    .track::before{top:9px;height:4px;left:var(--lo);right:calc(100% - var(--hi));background:var(--mint)}
+    .track::after{top:5px;left:var(--at);width:12px;height:12px;margin-left:-6px;border-radius:50%;background:currentColor}
+    .scale{display:flex;justify-content:space-between;gap:8px;font:12px var(--mono);color:var(--mint)}
+    .question{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+    .question input{max-width:155px}
+    #projection{display:block;color:var(--orange);font-size:20px;margin-top:18px}
+    table.quality{min-width:0;font-variant-numeric:tabular-nums}
+    table.quality tr>*{padding:7px 5px;overflow-wrap:anywhere}
+    .card p:last-child{margin-bottom:0}
+    code,footer{overflow-wrap:anywhere}
+    @media(max-width:830px){.split,.controls{grid-template-columns:minmax(0,1fr)}}
+    @media(max-width:400px){.chart label{grid-template-columns:4em 1fr 4em;gap:6px}.chart b{font-size:12px}}
+  </style>
+</head>
+<body>
+  <a href="#lab" class="skip">Skip to workload</a>
+  <header class="wrap"><a class="brand" href="../">Scikit-learn in Rust</a><a class="back" href="./">Benchmark charts ↗</a></header>
+  <main class="wrap">
+    <section class="hero">
+      <p class="eyebrow"><i></i> Workload experiment · 16 December 2026</p>
+      <h1>When does Rust <em>pull ahead?</em></h1>
+      <p class="intro">Fit once, then predict. On digits, native Rust answered one query faster. Would you still pick it for 32 at a time?</p>
+      <p class="key" id="status" role="status">Checking the archived workloads…</p>
+      <noscript><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/performance.md">Read the tables and methods</a></noscript>
+    </section>
+    <section id="lab" hidden aria-label="Change a workload">
+      <div class="controls">
+        <label>Workload<select id="model">
+          <option value="digits">Digits · k-NN</option>
+          <option value="mnist">MNIST · k-NN</option>
+          <option value="fashion-mnist">Fashion-MNIST · k-NN</option>
+          <option value="ties">Tied neighbors · k-NN</option>
+          <option value="ridge">Ridge</option>
+          <option value="logistic">Logistic regression</option>
+        </select></label>
+        <label>Training rows × features<select id="matrix"></select></label>
+        <label>Compare native Rust with<select id="engine"></select></label>
+      </div>
+      <div class="split">
+        <article class="card">
+          <h2>Change the batch size</h2>
+          <p id="meaning" class="key"></p>
+          <div id="curve" class="chart" role="radiogroup" aria-label="Queries per prediction batch"></div>
+          <div class="scale"><span>Rust slower</span><span>1×</span><span>Rust faster</span></div>
+          <p id="ratio" aria-live="polite"></p>
+          <p id="quality" class="key"></p>
+        </article>
+        <article class="card">
+          <h2>Does faster fitting pay?</h2>
+          <div class="question">
+            <label>Prediction batches after one fit<input id="count" type="number" value="1" min="0" max="1000000" step="1" required></label>
+            <a id="share">Link to this setting</a>
+          </div>
+          <output id="projection" for="count"></output>
+          <p id="crossing"></p>
+          <p id="math" class="key"></p>
+          <details>
+            <summary>Inspect times, memory and checks</summary>
+            <div class="table-wrap">
+              <table class="quality">
+                <caption>Process medians, except for the accuracy and solver checks</caption>
+                <thead><tr><th>Measure</th><th>Native Rust</th><th id="other"></th></tr></thead>
+                <tbody id="values"></tbody>
+              </table>
+            </div>
+            <p class="key">Each memory column has its own median. Peak includes resident inputs and earlier allocations. Short peaks can fall between samples.</p>
+          </details>
+        </article>
+      </div>
+      <footer>
+        <p>These are archived single-thread measurements on a shared Apple M5 Pro. Each of three rounds shuffled the engines in fresh processes and timed seven calls after warm-up. The intervals resample the three paired prediction ratios; they mostly show the observed range. Small differences can be noise.</p>
+        <p>The projection uses the median paired fit difference plus the number of batches times the median paired prediction difference. It assumes constant cost per batch. The browser does the arithmetic, not a new timing run.</p>
+        <p><a id="raw" download>Download trials ↓</a> · <a id="runner">Measured code ↗</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/performance.md">Reproduce this result and compare Linux ↗</a> · <a href="../reliability/">Estimator evidence →</a></p>
+        <p>Input SHA-256: <code id="digest"></code></p>
+        <code id="rerun"></code>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>
