@@ -9,8 +9,23 @@ mod text;
 pub use text::{CountVectorizer, TfidfTransformer, TfidfVectorizer};
 
 pub type Record = BTreeMap<String, f64>;
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(transparent))]
 pub struct DictVectorizer {
     pub vocabulary: Vec<String>,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for DictVectorizer {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let vocabulary = Vec::<String>::deserialize(d)?;
+        // Queries use binary search. Sorting at load time would silently
+        // change the mapping to downstream features and their weights.
+        if !vocabulary.is_sorted_by(|a, b| a < b) {
+            return Err(serde::de::Error::custom("expected distinct sorted keys"));
+        }
+        Ok(Self { vocabulary })
+    }
 }
 
 impl DictVectorizer {

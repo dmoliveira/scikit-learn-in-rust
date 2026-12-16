@@ -53,6 +53,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
   class order. `OrdinalEncoder` remembers which columns saw a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
+- `CountVectorizer`, `TfidfVectorizer`, `TfidfTransformer` and
+  `DictVectorizer` keep the training vocabulary or weights. The
+  [text pipeline restart](../tests/test_text_restart.py) checks individual
+  SVD coordinates in a fresh process, including blank and unseen documents.
 - `BernoulliNB`, `MultinomialNB` and `ComplementNB` save their counts
   and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
   affects new rows. `CategoricalNB` also keeps the range of valid codes,

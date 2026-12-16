@@ -5,6 +5,9 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 // Keep a single document's token map and the vocabulary, not every tokenized row.
 fn vocabulary(docs: &[impl AsRef<str>]) -> Result<(DictVectorizer, Vector)> {
     let mut df = BTreeMap::<String, f64>::new();
@@ -42,6 +45,8 @@ fn counts(dict: &DictVectorizer, docs: &[impl AsRef<str>]) -> Result<CsrMatrix> 
 }
 
 /// Lowercase word unigrams with at least two alphanumeric or underscore characters.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(transparent))]
 pub struct CountVectorizer {
     pub dictionary: DictVectorizer,
 }
@@ -63,6 +68,8 @@ impl CountVectorizer {
 
 /// Smoothed IDF: `1 + ln((1 + n_documents) / (1 + document_frequency))`.
 /// Each nonempty result row has unit Euclidean norm.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(transparent))]
 pub struct TfidfTransformer {
     idf: Vector,
 }
@@ -125,6 +132,8 @@ impl TfidfTransformer {
 }
 
 /// Learn a training vocabulary and smoothed inverse document frequencies.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct TfidfVectorizer {
     pub dictionary: DictVectorizer,
     weighting: TfidfTransformer,

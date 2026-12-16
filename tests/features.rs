@@ -81,6 +81,36 @@ fn fitted_vocabulary_and_missingness_do_not_leak() -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "serde")]
+#[test]
+fn vocabulary_checkpoints_preserve_column_identity_and_fitted_idf() -> Result<()> {
+    use serde_json::{from_value, json, to_value};
+
+    let model = TfidfVectorizer::fit(&["rust rust book", "rust code", "東京"])?;
+    let query = ["rust code", "", "unseen", "book 東京"];
+    let state = to_value(&model).unwrap();
+    let restored: TfidfVectorizer = from_value(state.clone()).unwrap();
+    assert_eq!(restored.transform(&query), model.transform(&query));
+    for words in [
+        json!(["book", "rust", "code", "東京"]),
+        json!(["book", "code", "code", "東京"]),
+        json!(["book", "code", "rust"]),
+        json!(["", "code", "rust", "東京"]),
+    ] {
+        let mut corrupt = state.clone();
+        corrupt["dictionary"] = words;
+        assert!(from_value::<TfidfVectorizer>(corrupt).is_err());
+    }
+    for idf in [0.9, f64::MAX] {
+        let mut corrupt = state.clone();
+        corrupt["weighting"]["data"][0] = json!(idf);
+        assert!(from_value::<TfidfVectorizer>(corrupt).is_err());
+    }
+    assert!(from_value::<DictVectorizer>(json!([])).is_ok());
+    assert!(from_value::<CountVectorizer>(json!([])).is_err());
+    Ok(())
+}
+
 #[test]
 fn explicit_kernel_maps() -> Result<()> {
     let k = array![[1., 2.], [2., 4.]];

@@ -1,4 +1,4 @@
-use super::{Classes, X, Y, invalid};
+use super::{Classes, X, Y, invalid, state};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::{
@@ -104,16 +104,26 @@ fn sparse_output(
     Ok((arrays, shape).into_pyobject(py)?.into_any())
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Words {
     Counts(CountVectorizer),
     Weighted(TfidfVectorizer),
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Vocabulary(Words);
 
 #[pymethods]
 impl Vocabulary {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, docs: Vec<String>, weighted: bool) -> PyResult<Self> {
         py.detach(move || {
@@ -154,10 +164,19 @@ impl Vocabulary {
     }
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Tfidf(TfidfTransformer);
 #[pymethods]
 impl Tfidf {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, x: &Input) -> PyResult<Self> {
         py.detach(|| TfidfTransformer::fit(x.view()))
@@ -180,11 +199,20 @@ impl Tfidf {
     }
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DictVec(DictVectorizer);
 
 #[pymethods]
 impl DictVec {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(py: Python<'_>, rows: Vec<Record>) -> Self {
         py.detach(move || Self(DictVectorizer::fit(&rows)))
