@@ -17,11 +17,13 @@ import platform
 import subprocess
 import sys
 from datetime import datetime, timezone
+from functools import partial
 
 import numpy as np
 from scipy.sparse import csr_matrix
 from threadpoolctl import threadpool_limits
 
+import ridge_crossfit
 import ridge_weights
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +62,47 @@ def sparse_response(model, query, *learned):
     if getattr(result, "format", None) != "csr":
         raise AssertionError("expected CSR output")
     return [model.get_feature_names_out(), *learned, result.indptr, result.indices, result.toarray()]
+
+
+INVALID = {
+    "RidgeClassifier": ("fit", "two weights for six rows"),
+    "SimpleImputer": ("transform", "one column after fitting two"),
+    "OneHotEncoder": ("transform", "unseen categories with handle_unknown=error"),
+    "LogisticRegression": ("fit", "only one class"),
+    "TfidfVectorizer": ("fit", "empty vocabulary"),
+    "TruncatedSVD": ("fit", "four components from three columns"),
+    "RandomForestClassifier": ("fit", "five labels for six rows"),
+    "RidgeCV": ("fit", "zero penalty in leave-one-out"),
+    "TargetEncoder": ("fit_transform", "two targets for six rows"),
+    "MiniBatchKMeans": ("partial_fit", "one initial row for two clusters"),
+}
+
+
+def invalid_call(api, name, data):
+    """Resolve the operation and complete every prerequisite outside the exception handler."""
+    stage, _ = INVALID[name]
+    if name == "TfidfVectorizer":
+        model = api(name, sparse_output=True) if api.rust else api(name)
+        return partial(model.fit, data["x"])
+    model = api(name, **data.get("options", {}))
+    x = array(data["x"])
+    if stage == "transform":
+        model.fit(x)
+        return partial(model.transform, array(data["query"]))
+    method = getattr(model, stage)
+    if "y" not in data:
+        return partial(method, x)
+    options = {"sample_weight": data["weights"]} if "weights" in data else {}
+    return partial(method, x, np.asarray(data["y"]), **options)
+
+
+def rejection(api, name, data):
+    call = invalid_call(api, name, data)
+    try:
+        call()
+    except ValueError as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return None
 
 
 def responses(api, name, data):
@@ -200,7 +243,7 @@ def output_labels(name, case, parts, features):
                 for i, j in np.ndindex(values.shape)]
 
     if case == "invalid":
-        return ["Rejected (1 = yes)"]
+        return [f"ValueError at {INVALID[name][0]} (1 = yes)"]
     if name in ("TfidfVectorizer", "OneHotEncoder"):
         offsets, indices, values = parts[-3:]
         return ([f"IDF · {word}" for word in features] if name == "TfidfVectorizer" else []) + [
@@ -242,18 +285,24 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
     if name == "tabular":
         representation = "dense → CSR"
     models = {"tabular": ["SimpleImputer", "OneHotEncoder", "LogisticRegression"],
-              "text": ["TfidfVectorizer", "TruncatedSVD"]}.get(name, [name])
+              "text": ["TfidfVectorizer", "TruncatedSVD"],
+              "crossfit": ["TargetEncoder", "RidgeClassifier"]}.get(name, [name])
+    details = {}
+    if case == "invalid":
+        stage, condition = INVALID[name]
+        tolerance = 0
+        operation = f"{stage} → reject {condition} (ValueError)"
+        details["rejection"] = dict(stage=stage, condition=condition)
     pairs = []
     for api in (API(rust), API()):
         # Each call receives an independent copy, including initializer arrays.
         fixture = json.loads(inputs)
         if case == "invalid":
-            try:
-                responses(api, name, fixture)
-            except ValueError:
-                values = [1]
-            else:
-                values = [0]
+            message = rejection(api, name, fixture)
+            details["rejection"]["rust" if api.rust else "reference"] = message
+            values = [int(message is not None)]
+        elif name == "crossfit":
+            labels, values = ridge_crossfit.responses(api, fixture, tolerance)
         elif name == "text":
             tfidf = api("TfidfVectorizer", sparse_output=True) if api.rust else api("TfidfVectorizer")
             model = api("Pipeline", steps=[("tfidf", tfidf), ("svd", api(
@@ -292,16 +341,19 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             labels.extend(f"{weight} · {label}" for label in names)
         for result in actual, reference:
             np.testing.assert_allclose(result, vector(exact), atol=tolerance, rtol=0)
-    else:
+    elif name != "crossfit":
         labels = output_labels(name, case, b, features)
     if len(set(labels)) != len(labels) or len(labels) != len(reference):
         raise ValueError(f"ambiguous output labels: {name} {case}")
+    if name == "crossfit":
+        continuous = np.array(["Predict 41" not in label for label in labels])
+        np.testing.assert_allclose(actual[continuous], reference[continuous], rtol=0, atol=tolerance)
     gap = float(np.max(np.abs(actual - reference)))
     return dict(models=[f"{MODULES[m]}.{m}" for m in models], case=case,
-                operation="reject invalid input (ValueError)" if case == "invalid" else operation,
+                operation=operation, **details,
                 representation=representation, fixture=inputs,
                 fixture_sha256=digest, outputs=labels,
-                tolerance=0 if case == "invalid" else tolerance, observed=gap,
+                tolerance=tolerance, observed=gap,
                 reason=reason if gap > tolerance else None,
                 rust=actual.tolist(), reference=reference.tolist())
 
@@ -333,6 +385,10 @@ def run(rust, selected=None):
     yield from compare("RidgeClassifier", "difficult", dict(
         **ridge_weights.fixture(), last_row_weights=ridge_weights.WEIGHTS),
         "drop or reweight the last row → classes, labels, margins vs exact arithmetic", 1e-10)
+    yield from compare("crossfit", "pipeline", ridge_crossfit.fixture(),
+        "binary target means → ridge margins and positive decisions around α = 1", 1e-12,
+        reason="Cross-fitted training values agree exactly. At the zero boundary a rounded ridge "
+               "intercept can change the strict margin > 0 decision. A gap of 1 means a changed label.")
 
 
 def main():
@@ -346,7 +402,8 @@ def main():
         if importlib.metadata.version(package) != expected:
             raise SystemExit(f"install benchmarks/requirements.txt: expected {pin}")
     paths = ["src", "bindings", "python", "Cargo.toml", "Cargo.lock", "benchmarks/fixtures",
-             "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/requirements.txt"]
+             "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
+             "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")
@@ -356,6 +413,8 @@ def main():
         if len(records) != 1:
             raise SystemExit("expected exactly one matching fixture at this revision")
         row, = records
+        if "rejection" in row:
+            print(row["rejection"])
         for label, actual, expected in zip(row["outputs"], row["rust"], row["reference"], strict=True):
             print(f"{label}: Rust {actual!r} · Python {expected!r}")
     failures = 0
@@ -368,7 +427,7 @@ def main():
         if git("rev-parse", "HEAD") != revision or git("status", "--porcelain", "--", *paths):
             raise SystemExit("tested sources changed during recording")
         compiler = subprocess.check_output(["rustc", "--version"], text=True).strip()
-        report = dict(format=2, revision=revision, date=datetime.now(timezone.utc).date().isoformat(),
+        report = dict(format=3, revision=revision, date=datetime.now(timezone.utc).date().isoformat(),
                       reference_version=importlib.metadata.version("scikit-learn"),
                       runtime=f"{compiler} · Python {platform.python_version()} · numpy {np.__version__} · "
                               f"{platform.system()} {platform.machine()} · release, serde",
