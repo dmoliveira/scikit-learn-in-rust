@@ -168,3 +168,44 @@ it on weather. This short replay is descriptive.
 python -m pip install -r benchmarks/requirements.txt mapie==1.6.0
 python benchmarks/studies/intervals.py
 ```
+
+## 14. What work can a restarted search skip?
+
+[Runner](../../benchmarks/studies/resume.py) · [Ordered history and checkpoint](resume-8942545.json)
+
+On the bundled scikit-learn diabetes regression data (442 × 10, unscaled),
+draw eight of 18 histogram boosting configurations without replacement
+using PCG64 seed 42. Five shuffled folds (scikit-learn seed 42) are shared
+by all candidates. Each fit draws a separate seed. Average fold RMSE,
+breaking ties in draw order. Each score comes from a fresh Rust fit; there
+is no final refit or external test set in this scheduling experiment.
+
+| Fresh process | Fits run | Fits skipped | Search ms | Of which writes ms | Whole process s |
+|---|---:|---:|---:|---:|---:|
+| Uninterrupted | 40 | 0 | 131 | 0 | 1.178 |
+| Stop after 17 | 17 | 0 | 88 | 25 | 1.116 |
+| Resume | 23 | 17 | 101 | 32 | 1.086 |
+
+Both complete histories, including seeds, all scores and final generator
+state, had the same SHA-256. Candidate 6 (zero-based) won at **55.473626**
+mean RMSE. Adding one to a single feature value caused refusal before
+another fit or write. A 13,623-byte file records folds, draw order, input
+buffers' hash, code and binary hash, environment, metric and results.
+Each completed fold replaces the previous checkpoint atomically after
+flushing a temporary file. The reader checks the digest, input identity
+and generator position. Use a single writer and a fresh path per study.
+
+**Continue only on expensive workloads.** Restart avoided 42.5% of fits.
+Here imports dominate wall time and checkpointing costs more than the
+observed saving if no interruption occurs. The timings are a single
+illustration, not a general speed claim.
+
+After the [binding setup](performance.md#reproduce), the first command
+runs the comparison with separate Python processes. The next two show
+how to keep the checkpoint.
+
+```sh
+python benchmarks/studies/resume.py
+python benchmarks/studies/resume.py --checkpoint target/study.json --stop-after 17
+python benchmarks/studies/resume.py --checkpoint target/study.json
+```

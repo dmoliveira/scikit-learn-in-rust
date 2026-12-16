@@ -2,6 +2,7 @@
 
 ## Can I rely on this operation?
 
+[Research results and reproduction guide](../research/README.md) ·
 [Pipeline contracts and remaining failures](../research/contracts.md) ·
 [Performance and quality controls](../research/performance.md) ·
 [Forecast replication](../streams/replication.md)
