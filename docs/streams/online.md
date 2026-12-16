@@ -272,6 +272,15 @@ average, count, stop reason and clock. A previous full fit can have
 different stopping epochs per class. Recording its row count lets the
 reader check the clock differences even after later online updates.
 
+For example, suppose a full fit had three rows and could run for two or
+three epochs. Counts `[7, 7, 10]` are possible: the classes ran for
+`[2, 2, 3]` epochs, then all saw one more row. `[7, 8, 10]` is impossible:
+the difference of one row cannot come from a whole training epoch.
+[Lean checks](../../proofs/Continuation.lean) that the reader's sample-count
+test is equivalent to finding a common positive number of online rows.
+The saved limits also matter: the first epoch sets the baseline, so a
+lower limit of one is possible only with a one-epoch cap.
+
 On 15 December 2026, reloading before each of five predictions gave a
 maximum probability difference of **zero** against uninterrupted Rust.
 The JSON took 750–893 bytes without averaging. With averaging starting
@@ -356,9 +365,16 @@ sample clock. It cannot recover earlier individual steps. If averaging
 was initialized, pausing it updates the visible slopes. Resuming uses
 the saved standard and average intercepts, which did not move during the
 pause. A model initialized without averaging needs a new fit to enable it.
-PA-I skips zero-norm rows, so its averaging clock cannot be switched
-or restarted this way. The [checkpoint tests](../../tests/checkpoints.rs)
-exercise both sides of the start and rejected updates.
+The [buffer proof](../../proofs/Continuation.lean) covers a visible average
+and one hidden by a later start. [Checkpoint tests](../../tests/checkpoints.rs)
+also check that a failed resume leaves the saved state intact.
+
+PA-I skips zero-norm rows inside a solver call, so its averaging clock
+cannot be switched or restarted this way. The next call starts at the
+public row count, which includes skipped rows. With a start of two, a
+zero row followed by a nonzero row in one call contributes no average
+yet. In two singleton calls the nonzero row qualifies. Preserve batch
+boundaries when comparing [restarts](../../tests/online_classifier_restart.rs).
 
 Run `cargo xtask reference continuation_reference` for the
 [held-out comparisons](../../benchmarks/tests/continuation_reference.rs).

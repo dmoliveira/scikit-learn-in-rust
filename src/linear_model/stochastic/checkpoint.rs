@@ -128,6 +128,11 @@ fn compatible_clocks(
     if rows < k || first == 0 || first > last || last.checked_mul(rows).is_none() {
         return false;
     }
+    // The first epoch establishes the baseline. With positive patience,
+    // only a one-epoch cap can produce a lower limit of one.
+    if first == 1 && last > 1 {
+        return false;
+    }
     if partial {
         return continued_fit(states, rows, first, last);
     }

@@ -2,7 +2,7 @@
 
 use serde_json::{Value, from_slice, from_value, json, to_value, to_vec};
 use sklearn_rust::{
-    array,
+    Matrix, array,
     csr::Features,
     linear_model::{
         SGDClassifier, SgdClassWeight, SgdClassifierFit, SgdLoss, SgdOptions, SgdPenalty, SgdRate,
@@ -117,6 +117,36 @@ fn binary_and_multiclass_restarts_keep_in_place_updates_atomic() -> Test {
             .push(saved["states"][0].clone());
         assert!(from_value::<SgdClassifierFit>(extra).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn a_late_rejection_preserves_all_paused_class_buffers() -> Test {
+    let mut cfg = SGDClassifier {
+        loss: SgdLoss::LogLoss,
+        options: SgdOptions {
+            learning_rate: SgdRate::Constant(2.),
+            penalty: SgdPenalty::None,
+            average: Some(1),
+            fit_intercept: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let classes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    let mut fit = cfg.partial_fit_one(&[1., 0.], 9, &classes)?;
+    cfg.options.average = None;
+    fit.partial_fit_with_config(&array![[0., 0.]], &array![9], None, &cfg)?;
+    let mut loaded = restart(&fit)?;
+    // Ten classes exercise heap staging. Classes 0..7 have margin -200
+    // and valid tiny gradients. Class 8's proposed squared norm overflows.
+    assert!(loaded.partial_fit_one(&[200., 1e160], 8).is_err());
+    assert_eq!(to_vec(&loaded)?, to_vec(&fit)?);
+    cfg.options.average = Some(1);
+    for model in [&mut fit, &mut loaded] {
+        model.partial_fit_with_config(&array![[0., 1.]], &array![8], None, &cfg)?;
+    }
+    assert_eq!(to_vec(&restart(&loaded)?)?, to_vec(&fit)?);
     Ok(())
 }
 
@@ -255,12 +285,62 @@ fn independent_early_stops_preserve_clock_offsets_through_online_updates() -> Te
     let saved = to_value(&resumed)?;
     for invalid in [
         json!([0, 1]),
+        // The first epoch sets the baseline; patience cannot expire on it.
+        json!([1, 3]),
         json!([3, 2]),
         json!([1, usize::MAX]),
         json!(null),
     ] {
         reject(&saved, &[("/fit_limits", invalid)]);
     }
+    Ok(())
+}
+
+#[test]
+fn continued_clocks_match_a_common_online_suffix() -> Test {
+    // Three training rows, two or three epochs per class. Change the
+    // stopping settings so the loader must use the saved full-fit limits.
+    let mut cfg = SGDClassifier {
+        options: SgdOptions {
+            max_iter: 3,
+            n_iter_no_change: 1,
+            shuffle: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut fit = cfg.fit(&array![[1.], [2.], [3.]], &array![0, 1, 2])?;
+    cfg.options.max_iter = 1;
+    fit.partial_fit_with_config(&array![[1.]], &array![2], None, &cfg)?;
+    let mut saved = to_value(&fit)?;
+    assert_eq!(saved["fit_limits"], json!([2, 3]));
+    // Enumerate possible training histories directly, without sorting
+    // clocks or testing divisibility. Include ties and every class order.
+    for a in 1..=13 {
+        for b in 1..=13 {
+            for c in 1..=13 {
+                let clocks = [a, b, c];
+                for (i, seen) in clocks.into_iter().enumerate() {
+                    saved["states"][i]["seen"] = json!(seen);
+                }
+                let possible = (1..=13).any(|online| {
+                    clocks
+                        .iter()
+                        .all(|&seen| (2..=3).any(|epochs| seen == 3 * epochs + online))
+                });
+                assert_eq!(
+                    from_value::<SgdClassifierFit>(saved.clone()).is_ok(),
+                    possible,
+                    "seen={clocks:?}"
+                );
+            }
+        }
+    }
+    // A one-epoch fit really can save [1, 1] when its cap is later raised.
+    let mut single = cfg.fit(&array![[1.], [2.], [3.]], &array![0, 1, 2])?;
+    cfg.options.max_iter = 3;
+    single.partial_fit_with_config(&array![[1.]], &array![2], None, &cfg)?;
+    assert_eq!(to_value(restart(&single)?)?["fit_limits"], json!([1, 1]));
     Ok(())
 }
 
@@ -285,6 +365,23 @@ fn pa1_skips_and_balanced_full_fit_have_distinct_restart_rules() -> Test {
     let saved = to_value(&full)?;
     assert_eq!(saved["states"][0]["averaged"], 5);
     reject(&saved, &[("/states/2/averaged", json!(2))]);
+    // The same count in every class can still be impossible: each
+    // epoch must have skipped the same number of zero-norm rows.
+    for count in 0..=12 {
+        let mut edited = saved.clone();
+        for state in edited["states"].as_array_mut().unwrap() {
+            state["averaged"] = json!(count);
+            if count == 0 {
+                state["mean"] = Value::Null;
+            }
+        }
+        // Three epochs, 0..=4 active rows per epoch, first iterate excluded.
+        assert_eq!(
+            from_value::<SgdClassifierFit>(edited).is_ok(),
+            [0, 2, 5, 8, 11].contains(&count),
+            "averaged={count}"
+        );
+    }
     assert!(full.partial_fit_one(x.row(1), 19).is_err());
     assert_eq!(to_value(&full)?, saved);
 
@@ -294,5 +391,48 @@ fn pa1_skips_and_balanced_full_fit_have_distinct_restart_rules() -> Test {
     let saved = to_value(restart(&partial)?)?;
     assert_eq!(saved["states"][0]["averaged"], 1);
     reject(&saved, &[("/states/1/averaged", json!(2))]);
+    Ok(())
+}
+
+#[test]
+fn pa1_averages_after_independent_stops_and_skipped_rows() -> Test {
+    // The first two classes have conflicting targets. The third reaches
+    // margin one after two epochs and still improves on the third pass.
+    let y = array![0, 1, 2];
+    for start in 1..=13 {
+        let mut cfg = SGDClassifier {
+            options: SgdOptions {
+                learning_rate: SgdRate::Pa1(0.25),
+                penalty: SgdPenalty::None,
+                fit_intercept: false,
+                shuffle: false,
+                average: Some(start),
+                n_iter_no_change: 1,
+                max_iter: 3,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let full = restart(&cfg.fit(&array![[1.], [1.], [0.]], &y)?)?;
+        cfg.options.shuffle = true;
+        for mask in 0_u32..8 {
+            let x = Matrix::from_shape_fn((3, 1), |(i, _)| f64::from(mask & (1 << i) != 0));
+            let mut fit = full.clone();
+            fit.partial_fit_with_config(&x, &y, None, &cfg)?;
+            let saved = to_value(restart(&fit)?)?;
+            for (i, epochs) in [2, 2, 3].into_iter().enumerate() {
+                // Two active rows per full epoch. Each new solver call
+                // starts from the public clock, including skipped rows.
+                let seen = 3 * epochs;
+                let active = mask.count_ones() as usize;
+                let positions = (1..=2 * epochs).chain(seen + 1..=seen + active);
+                let expected = positions.filter(|&t| t >= start).count();
+                let state = &saved["states"][i];
+                assert_eq!(state["seen"], seen + 3);
+                assert_eq!(state["averaged"], expected, "start={start} mask={mask}");
+                assert_eq!(!state["mean"].is_null(), expected > 0);
+            }
+        }
+    }
     Ok(())
 }

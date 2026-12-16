@@ -163,6 +163,59 @@ fn resume_sgd_from_either_side_of_the_averaging_start() -> Result<(), Box<dyn st
 }
 
 #[test]
+fn pausing_with_a_deferred_mean_keeps_both_intercepts() -> Result<(), Box<dyn std::error::Error>> {
+    let mut cfg = SGDRegressor {
+        options: SgdOptions {
+            penalty: SgdPenalty::None,
+            learning_rate: SgdRate::Constant(1.),
+            average: Some(1),
+            shuffle: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // Unit steps give (slope, bias) = (2,2), (2,4), (-1,1), (-1,5).
+    let mut fit = cfg.partial_fit(
+        &array![[1.], [0.], [1.], [0.]],
+        &array![2., 4., 3., 5.],
+        None,
+    )?;
+    assert_eq!((fit.coef[0], fit.intercept), (0.5, 3.));
+    cfg.options.average = Some(10);
+    fit.partial_fit_with_config(&array![[0.]], &array![7.], None, &cfg)?;
+    assert_eq!((fit.coef[0], fit.intercept), (-1., 7.));
+    fit = from_slice(&to_vec(&fit)?)?;
+
+    // Pause while the standard slope is exposed. Its stored bias is 7
+    // even as the visible intercept moves. The old mean is still (0.5,3).
+    cfg.options.average = None;
+    fit.partial_fit_with_config(&array![[1.]], &array![4.], None, &cfg)?;
+    fit.partial_fit_one(&[0.], 8.)?;
+    let saved = to_vec(&fit)?;
+    fit = from_slice(&saved)?;
+    cfg.options.average = Some(1);
+    // The first row is valid but the second overflows. Do not publish the
+    // new settings or lose either hidden buffer when the call fails.
+    let bad = array![[1.], [1e308]];
+    assert!(
+        fit.partial_fit_with_config(&bad, &array![6., 0.], None, &cfg)
+            .is_err()
+    );
+    assert_eq!(to_vec(&fit)?, saved);
+    fit.partial_fit_one(&[1.], 6.)?;
+    assert_eq!((fit.coef[0], fit.intercept), (-2., 9.));
+
+    // Resume from (-2,7), not (-2,9). The next iterate is (1,10).
+    // Reweight the saved mean by the eight rows already seen.
+    fit = from_slice(&to_vec(&fit)?)?;
+    fit.partial_fit_with_config(&array![[1.]], &array![8.], None, &cfg)?;
+    assert_eq!(fit.samples_seen(), 9);
+    assert_eq!(fit.coef[0], 5. / 9.);
+    assert!((fit.intercept - 34. / 9.).abs() < 1e-14);
+    Ok(())
+}
+
+#[test]
 fn reject_inconsistent_sgd_state_without_relying_on_a_saved_fast_path_flag()
 -> Result<(), Box<dyn std::error::Error>> {
     let cfg = SGDRegressor {
