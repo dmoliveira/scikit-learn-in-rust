@@ -1,5 +1,6 @@
 {
   "operation_reports": [
+    "docs/reliability/runs/operations-69aa35b.json",
     "docs/reliability/runs/operations-e91f7e1.json",
     "docs/reliability/runs/operations-f9bf942.json"
   ],
@@ -8,6 +9,7 @@
     "report": "docs/profiles/forest-votes.json",
     "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3",
     "compare_with": [
+      "69aa35bc795b72db9ed54843d2be8f37c4cf933f",
       "e91f7e1fec83c6ac0247df476a764fdf5f07e6fa",
       "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e"
     ]

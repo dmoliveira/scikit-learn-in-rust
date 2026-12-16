@@ -88,6 +88,59 @@ and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
 
+### How small is a negligible weight?
+
+In [query 4](./?model=linear_model.RidgeClassifier&revision=69aa35bc795b72db9ed54843d2be8f37c4cf933f&fixture=98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7&weight=0.000010&query=4),
+change the weight of `[500, −800]` from **0.000010** to **0.000011**.
+It has class 3. Does 3 take the lead?
+
+| Last row | Margin for 3 | For 41 | For 97 | Predicted class at `[0.25, −0.5]` |
+|---|---:|---:|---:|---:|
+| Removed | −0.75791 | −0.03202 | −0.21007 | 41 |
+| Weight 0 | −0.75791 | −0.03202 | −0.21007 | 41 |
+| 0.000010 | −0.56628 | −0.21419 | −0.21953 | 41 |
+| 0.000011 | −0.55417 | −0.22570 | −0.22013 | **97** |
+| 0.001 | −0.21526 | −0.54789 | −0.23686 | **3** |
+
+The large coordinates matter even at a tiny weight: `0.000010 × 800²`
+already adds **6.4** to an uncentered diagonal, versus the ridge penalty
+of one. The margin for 3 rises, but 41 loses ground faster than 97.
+The first change is **between two other classes**. With the last row
+removed or masked, all three classes are still present. Labels agree;
+five Rust margins differ at the rounding scale (maximum `2.23e-16` or
+less), while all twelve scikit-learn margins are bit-identical here.
+
+The [exact calculation](../../benchmarks/ridge_weights.py) augments each
+row with an intercept, codes a class as +1 against −1 and adds `diag(1,1,0)`
+to the weighted normal matrix. Adding weight `w` to the final row `z`
+adds `w zzᵀ` to that matrix and a multiple of `w z` to each right-hand
+side. In Cramer's rule every determinant is affine in `w`: terms with two
+updated columns vanish because they are proportional. The common denominator
+is positive. Interpolate each numerator at weights 0 and 1, solve for
+pairwise crossings and keep only ties for the largest score.
+
+| Query | Change | Exact weight at the tie |
+|---|---|---:|
+| 4 | 41 → 97 | 951 / 90735908 |
+| 3 | 41 → 3 | 1059 / 25923139 |
+| 4 | 97 → 3 | 1463 / 4580641 |
+
+The [third report](runs/operations-69aa35b.json), from
+`69aa35bc795b72db9ed54843d2be8f37c4cf933f`, reproduces all 33 earlier
+records unchanged and adds one eight-fit comparison. Both engines matched
+the rational predictions at every sampled weight. Maximum margin differences
+from exact arithmetic were `2.21e-14` (Rust) and `9.34e-13` (scikit-learn)
+or less. No floating-point winner at the exact ties is asserted. The new
+archive has **33 passes, one known difference, 447 named values** and the
+same ten directly compared paths. The offline validator also checks that
+the masked slice reproduces the standalone operation, class order is
+preserved and each prediction wins its own margin comparison.
+
+```sh
+python benchmarks/ridge_weights.py
+python benchmarks/operations.py --fixture 98871824c4b1db21f8c89134f79f7f4132609cb831583e7e67d912d878135de7
+```
+
 ### Is the same probability the same vote?
 
 Open the [original draws](./?model=ensemble.RandomForestClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=own&query=1).

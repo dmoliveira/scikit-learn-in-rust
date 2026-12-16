@@ -141,6 +141,68 @@ async function inspectVotes(panel, item, model) {
   panel.replaceChildren(trace);
 }
 
+function outputTable(outputs, tolerance) {
+  const table = comparisonTable("Recorded outputs in operation order",
+    ["Output", "Rust", "Python", "Absolute gap"], outputs);
+  for (const [i, tr] of [...table.querySelectorAll("tbody tr")].entries()) {
+    if (outputs[i][3] > tolerance) tr.className = "outside";
+  }
+  return table;
+}
+
+function inspectWeights(model, item, fixture, outputs) {
+  const weights = fixture.last_row_weights;
+  const size = 3 + fixture.query.length * 4;
+  if (outputs.length !== size * weights.length || !weights.includes("0"))
+    throw Error("Unexpected weight path.");
+  const panel = text("div", "", "votes weights");
+  const controls = text("div", "", "vote-controls");
+  const weight = document.createElement("select"), query = document.createElement("select");
+  for (const w of weights) weight.add(new Option(w === "drop" ? "Drop row" : w, w));
+  fixture.query.forEach((x, i) => query.add(new Option(`${i+1}: [${x.join(", ")}]`, String(i+1))));
+  const params = new URLSearchParams(location.search);
+  const pinned = params.get("model") === model && params.get("revision") === item.revision &&
+    params.get("fixture") === item.fixture_sha256 && (params.has("weight") || params.has("query"));
+  weight.value = pinned ? params.get("weight") : "0";
+  query.value = pinned ? params.get("query") : "4";
+  if (!weight.value || !query.value) throw Error("The requested weight or query is unavailable.");
+  for (const [label, input] of [["Last row weight", weight], ["Query", query]]) {
+    const field = text("label", label);
+    field.append(input);
+    controls.append(field);
+  }
+  const status = text("p", "");
+  status.setAttribute("role", "status");
+  const scores = text("div", ""), values = document.createElement("details");
+  const raw = text("div", "");
+  values.append(text("summary", "All outputs for this fit"), raw);
+  const share = text("a", "Link to this weight and query");
+  function draw() {
+    const q = Number(query.value) - 1, base = weights.indexOf("0") * size;
+    const start = weight.selectedIndex * size, label = 3 + q;
+    const offset = 3 + fixture.query.length + 3*q;
+    const [before, rust, python] = [outputs[base+label][1], ...outputs[start+label].slice(1,3)];
+    status.textContent = `Masked prediction: ${before}. Selected fit: Rust ${rust}, Python ${python}. ` +
+      (rust === python && before !== rust ? "Both changed their answer." : "");
+    const margins = [0,1,2].map(i => [`Class ${outputs[start+i][1]}`, outputs[base+offset+i][1],
+      outputs[start+offset+i][1], outputs[start+offset+i][2]]);
+    scores.replaceChildren(comparisonTable("Largest signed margin wins. These are not probabilities.",
+      ["Class", "Rust at 0", "Rust", "Python"], margins));
+    raw.replaceChildren(outputTable(outputs.slice(start, start + size), item.tolerance));
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256,
+      weight:weight.value, query:query.value})}`;
+  }
+  query.onchange = weight.onchange = draw;
+  draw();
+  panel.append(text("strong", "How small is a negligible weight?"),
+    text("p", `The last row [${fixture.x.at(-1).join(", ")}] has class ${fixture.y.at(-1)}. ` +
+      "Try 0.000010 and 0.000011 on query 4. Which margin wins? These are eight recorded refits."),
+    controls, status, scores, values, share, " · ",
+    link("benchmarks/ridge_weights.py", "Exact calculation", item.revision),
+    text("pre", "python benchmarks/ridge_weights.py"));
+  return panel;
+}
+
 async function inspectOperation(panel, model, item) {
   const report = await verifiedReport(item);
   const record = report.records.find(r => r.models.includes(model) && r.case === item.case &&
@@ -150,6 +212,11 @@ async function inspectOperation(panel, model, item) {
       !record || record.observed !== item.observed || record.tolerance !== item.tolerance)
     throw Error("Report and index disagree. Reload before interpreting this comparison.");
   const fixture = JSON.parse(record.fixture);
+  const params = new URLSearchParams(location.search);
+  if (params.get("model") === model && params.get("revision") === item.revision &&
+      params.get("fixture") === item.fixture_sha256 && params.has("weight") &&
+      (!fixture.last_row_weights || params.has("trace")))
+    throw Error("The requested weight or query is unavailable.");
   const outputs = record.rust.map((v, i) => [
     record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
   ]);
@@ -174,11 +241,8 @@ async function inspectOperation(panel, model, item) {
       }
     });
   }
-  const table = comparisonTable("Recorded outputs in operation order",
-    ["Output", "Rust", "Python", "Absolute gap"], outputs);
-  for (const [i, tr] of [...table.querySelectorAll("tbody tr")].entries()) {
-    if (outputs[i][3] > item.tolerance) tr.className = "outside";
-  }
+  const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs)
+    : outputTable(outputs, item.tolerance);
   const input = document.createElement("details");
   input.append(text("summary", "Training and query inputs"),
     text("pre", JSON.stringify(fixture, null, 2)));

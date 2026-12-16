@@ -596,7 +596,63 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         )? == true,
         "missing estimator opened a different model's comparison"
     );
-    println!("Checked {links} evidence links, the paired outputs and desktop/mobile filters");
+    let link = browser.eval("return el('weight-example').href")?;
+    browser.open(link.as_str().context("missing weight example")?)?;
+    let share = browser.eval(r#"
+        const end=performance.now()+5000;
+        while(!document.querySelector('.weights select') && performance.now()<end) await frame();
+        const panel=document.querySelector('.weights');
+        if(!panel) throw Error('missing recorded weight path');
+        const [weight, query]=panel.querySelectorAll('select');
+        if(weight.value!=='0.000010' || query.value!=='4') throw Error('wrong initial setting');
+        const expected=[
+            [3,97,41,41], [3,97,41,41], [3,97,41,41], [3,97,41,97],
+            [3,97,41,97], [3,97,3,97], [3,97,3,3], [3,97,3,3]
+        ];
+        panel.querySelector('details').open=true;
+        for(const [i, labels] of expected.entries()) {
+            weight.selectedIndex=i;
+            weight.dispatchEvent(new Event('change'));
+            for(const [j, answer] of labels.entries()) {
+                query.selectedIndex=j;
+                query.dispatchEvent(new Event('change'));
+                const rows=[...panel.querySelector('table').tBodies[0].rows];
+                for(const [col, winner] of [[1,expected[0][j]],[2,answer],[3,answer]]) {
+                    const best=rows.reduce((a,b)=>+a.cells[col].textContent>=+b.cells[col].textContent ? a : b);
+                    if(best.cells[0].textContent!==`Class ${winner}`) throw Error('wrong margin order');
+                }
+                if(!panel.textContent.includes(`Rust ${answer}, Python ${answer}`) ||
+                   panel.querySelector('details').querySelectorAll('tbody tr').length!==19 ||
+                   document.documentElement.scrollWidth>innerWidth)
+                    throw Error(`wrong weight ${weight.value}, query ${query.value}`);
+            }
+        }
+        weight.value='0.000011';weight.dispatchEvent(new Event('change'));
+        return panel.querySelector('a').href;
+    "#)?;
+    let share = share.as_str().context("missing weight path link")?;
+    for (address, expected) in [
+        (share.to_owned(), "Rust 97, Python 97"),
+        (
+            share.replace("0.000011", "0.000012"),
+            "requested weight or query is unavailable",
+        ),
+    ] {
+        browser.open(&address)?;
+        let result = browser.eval(
+            "const end=performance.now()+5000;
+             const response=()=>document.querySelector('details[open] .record')?.textContent;
+             while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
+             return response()",
+        )?;
+        ensure!(
+            result.as_str().is_some_and(|s| s.contains(expected)),
+            "weight permalink did not preserve the requested setting"
+        );
+    }
+    println!(
+        "Checked {links} evidence links, 32 weight settings, paired outputs and desktop/mobile filters"
+    );
     Ok(())
 }
 

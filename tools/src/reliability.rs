@@ -754,6 +754,7 @@ mod tests {
             for report in [
                 "docs/reliability/runs/operations-f9bf942.json",
                 "docs/reliability/runs/operations-e91f7e1.json",
+                "docs/reliability/runs/operations-69aa35b.json",
             ] {
                 for case in ["ordinary", "difficult", "invalid"] {
                     assert!(

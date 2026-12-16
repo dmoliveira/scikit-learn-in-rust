@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod forest;
+mod ridge;
 pub(super) use forest::ForestReplay;
 
 #[derive(Deserialize)]
@@ -171,6 +172,7 @@ pub(super) fn load(
                     .all(|s| s.parse::<u32>().is_ok()),
             "missing run or invalid provenance: {path}"
         );
+        ridge::verify(&report.records)?;
         for item in report.records {
             ensure!(
                 item.outputs.is_some() == (format == 2),

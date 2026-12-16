@@ -40,6 +40,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   fitted columns with explicit partial reconstruction in Rust and Python.
 - Compare [seven forest votes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/reliability/README.md#is-the-same-probability-the-same-vote)
   in the evidence viewer. Swap bootstrap counts and share a link to the chosen query.
+- Change [one RidgeClassifier weight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/reliability/README.md#how-small-is-a-negligible-weight)
+  to see which margin wins, or [change the prediction batch](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/performance.md)
+  to check when a faster fit stops saving time.
 - [Reload a Python text pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-text-pipeline-keep-its-coordinates)
   with the fitted vocabulary, IDF weights and `TruncatedSVD` coordinates.
 - Send training weights to a named Python `Pipeline` step and [score the
