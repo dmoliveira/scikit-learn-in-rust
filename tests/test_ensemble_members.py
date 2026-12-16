@@ -1,0 +1,92 @@
+"""Publication order and failures shared by Python voters and stacks."""
+from threading import Event
+
+import numpy as np
+import pytest
+from numpy.testing import assert_array_equal
+
+import sklearn_rust as rust
+
+
+ensembles = [rust.VotingClassifier, rust.VotingRegressor,
+             rust.StackingClassifier, rust.StackingRegressor]
+
+
+class _Constant:
+    def __init__(self, label):
+        self.label = label
+
+    def fit(self, X, y):
+        self.n_features_in_ = X.shape[1]
+        return self
+
+    def predict(self, X):
+        return np.full(len(X), self.label)
+
+
+@pytest.mark.parametrize("kind", ensembles)
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_member_iterator_failure_is_not_a_short_success(kind, jobs):
+    x, y = np.arange(12.)[:, None], np.arange(12) % 2
+    last = Event()
+
+    class Fails(_Constant):
+        def fit(self, X, y):
+            if self.label == 1:
+                last.set()
+                raise ValueError("later member")
+            # In parallel, force the later exception to be raised first.
+            if jobs == 2:
+                assert last.wait(5)
+            raise StopIteration("no more training data")
+
+    model = kind([("old", _Constant(0))], n_jobs=jobs).fit(x, y)
+    members, names = model.estimators_, model.named_estimators_
+    before = model.predict(x)
+    model.set_params(estimators=[("good", _Constant(0)), ("skip", "drop"),
+                                 ("first", Fails(0)), ("last", Fails(1))])
+    with pytest.raises(RuntimeError, match="first") as failure:
+        model.fit(x, y + 10)
+    assert isinstance(failure.value.__cause__, StopIteration)
+    assert last.is_set() == (jobs == 2)
+    assert model.estimators_ is members and model.named_estimators_ is names
+    assert_array_equal(model.predict(x), before)
+
+
+@pytest.mark.parametrize("kind", ensembles)
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_fitted_names_follow_the_validated_slots_even_if_a_callback_reorders_them(kind, jobs):
+    x, y = np.arange(12.)[:, None], np.arange(12) % 2
+
+    class Reorders(_Constant):
+        def fit(self, X, y):
+            if len(X) == len(x):
+                slots.reverse()
+            return super().fit(X, y)
+
+    slots = [("z", Reorders(1)), ("a", _Constant(0)), ("unused", "drop")]
+    model = kind(slots, n_jobs=jobs).fit(x, y)
+    assert list(model.named_estimators) == ["unused", "a", "z"]
+    assert list(model.named_estimators_) == ["z", "a", "unused"]
+    assert model.named_estimators_.unused == "drop"
+    assert model.named_estimators_.z is model.estimators_[0]
+    assert model.named_estimators_.a is model.estimators_[1]
+    assert_array_equal(model.transform(x), np.tile([1, 0], (len(x), 1)))
+    assert_array_equal(model.get_feature_names_out(),
+                       [f"{kind.__name__.lower()}_{name}" for name in ("z", "a")])
+    if kind is rust.VotingRegressor:
+        model.set_params(weights=[3, 1, 100])
+        assert_array_equal(model.predict(x), np.full(len(x), .75))
+
+
+def test_drop_is_a_string_marker_and_negative_jobs_use_python_arithmetic(monkeypatch):
+    class Member(_Constant):
+        def __eq__(self, other):
+            raise AssertionError("checking a slot must not call estimator equality")
+
+    monkeypatch.setattr("os.cpu_count", lambda: 128)
+    slots = [("a", Member(1)), ("off", "drop"), ("b", Member(0))]
+    x = np.arange(4.)[:, None]
+    model = rust.VotingRegressor(slots, n_jobs=np.int8(-1), weights=[1, 100, 3]).fit(x, x[:, 0])
+    assert_array_equal(model.predict(x), np.full(len(x), .25))
+    assert_array_equal(model.get_feature_names_out(), ["votingregressor_a", "votingregressor_b"])

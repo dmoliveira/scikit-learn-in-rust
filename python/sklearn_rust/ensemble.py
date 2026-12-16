@@ -8,7 +8,7 @@ from ._base import (_array, _class_positions, _class_probabilities, _Classifier,
                     _integer, _not_fitted, _Regressor, _require_full, _seed,
                     _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
-from ._members import _EnsembleMembers
+from ._members import _EnsembleMembers, _is_drop
 from ._voting import VotingClassifier, VotingRegressor
 from .tree import _class_weights, _minimum, _TreeClassification, _TreeRegression, _TreeSettings
 
@@ -322,7 +322,7 @@ class _Stacking(_EnsembleMembers):
 
     def _fit_stack(self, X, y, groups, sample_weight):
         from .model_selection import _cv_splits, _fold_indices
-        active = self._validate_members()
+        named, active = self._validate_members()
         if not isinstance(self.passthrough, (bool, np.bool_)):
             raise ValueError("passthrough must be boolean")
         if not isinstance(self.verbose, (int, np.integer)) or self.verbose < 0:
@@ -388,7 +388,7 @@ class _Stacking(_EnsembleMembers):
         fitted, methods, blocks = zip(*results)
         final.fit(_stack_columns(blocks, x, self.passthrough), y, **params)
         # Publish the complete schema only after every fit has succeeded.
-        self._store_members(active, fitted)
+        self._store_members(named, active, fitted)
         self.stack_method_, self.final_estimator_ = list(methods), final
         self._n_feature_outs = [block.shape[1] for block in blocks]
         self._passthrough = self.passthrough
@@ -417,7 +417,7 @@ class _Stacking(_EnsembleMembers):
         if self._passthrough or input_features is not None:
             inputs = self._member_inputs(input_features)
         names = []
-        active = (name for name, est in self.named_estimators_.items() if est != "drop")
+        active = (name for name, est in self.named_estimators_.items() if not _is_drop(est))
         for name, width in zip(active, self._n_feature_outs):
             prefix = f"{type(self).__name__.lower()}_{name}"
             if width == 1:

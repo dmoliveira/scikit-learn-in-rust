@@ -4,7 +4,7 @@ import numpy as np
 from . import _native
 from ._base import (_array, _class_probabilities, _Classifier, _estimator_type_of,
                     _fresh_estimator, _Regressor)
-from ._members import _EnsembleMembers
+from ._members import _EnsembleMembers, _is_drop
 from .preprocessing import LabelEncoder
 
 
@@ -27,25 +27,25 @@ class _Voting(_EnsembleMembers):
         weights = _array(self.weights)
         if weights.shape != (len(members),):
             raise ValueError("Expected one weight per estimator, including dropped estimators")
-        weights = weights[[est != "drop" for est in members.values()]]
+        weights = weights[[not _is_drop(est) for est in members.values()]]
         if not np.isfinite(weights).all():
             raise ValueError("Expected finite voting weights")
         return weights
 
     def _fit_members(self, X, y, sample_weight):
-        active = self._validate_members()
+        named, active = self._validate_members()
         for name, est in active:
             kind = _estimator_type_of(est)
             if (kind not in (None, self._estimator_type) or not callable(getattr(est, "fit", None))
                     or not callable(getattr(est, "predict", None))):
                 raise ValueError(f"Expected a {self._estimator_type} for {name!r}")
-        self._active_weights(self.named_estimators)
+        self._active_weights(named)
         params = {} if sample_weight is None else {"sample_weight": sample_weight}
 
         def train(name, est):
             return _fresh_estimator(est).fit(X, y, **params)
 
-        self._store_members(active, self._map_members(active, train, "Voting"))
+        self._store_members(named, active, self._map_members(active, train, "Voting"))
 
     def fit_transform(self, X, y=None, *, sample_weight=None):
         return self.fit(X, y, sample_weight=sample_weight).transform(X)
@@ -75,7 +75,7 @@ class _Voting(_EnsembleMembers):
             self._member_inputs(input_features)
         prefix = type(self).__name__.lower()
         return np.asarray([f"{prefix}_{name}" for name, est in self.named_estimators_.items()
-                           if est != "drop"], dtype=object)
+                           if not _is_drop(est)], dtype=object)
 
 
 class VotingClassifier(_Classifier, _Voting):

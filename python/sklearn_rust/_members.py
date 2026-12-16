@@ -8,6 +8,10 @@ import numpy as np
 from ._base import _input_names, _not_fitted, _tags_of, _Transformer
 
 
+def _is_drop(est):
+    return isinstance(est, str) and est == "drop"
+
+
 class _NamedEstimators(dict):
     """Support both mapping and attribute lookup without importing sklearn."""
 
@@ -26,7 +30,7 @@ class _EnsembleMembers(_Transformer):
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
         try:
-            inputs = [_tags_of(est).input_tags for _, est in self.estimators if est != "drop"]
+            inputs = [_tags_of(est).input_tags for _, est in self.estimators if not _is_drop(est)]
         except (AttributeError, TypeError, ValueError):
             return tags  # Invalid member configurations are diagnosed at fit.
         tags.input_tags.sparse = all(t.sparse for t in inputs)
@@ -36,31 +40,38 @@ class _EnsembleMembers(_Transformer):
     def _validate_members(self):
         if not isinstance(self.estimators, (list, tuple)) or not self.estimators:
             raise ValueError("Expected a nonempty list of (name, estimator) pairs")
+        # Keep the validated slots, including drops. A member or splitter
+        # callback can change the caller's list before the fit finishes.
+        named = _NamedEstimators()
         active = []
-        names = set()
         for item in self.estimators:
             if not isinstance(item, (list, tuple)) or len(item) != 2:
                 raise ValueError("Expected a (name, estimator) pair")
             name, est = item
-            if not isinstance(name, str) or "__" in name or name in names or name in self._params:
+            if not isinstance(name, str) or "__" in name or name in named or name in self._params:
                 raise ValueError(f"Duplicate or invalid estimator name: {name!r}")
-            names.add(name)
-            if est != "drop":
+            named[name] = est
+            if not _is_drop(est):
                 active.append((name, est))
         if not active:
             raise ValueError("At least one estimator must be active")
-        return active
+        return named, active
 
     def _map_members(self, active, train, label):
         jobs = 1 if self.n_jobs is None else self.n_jobs
         if not isinstance(jobs, Integral) or jobs == 0:
             raise ValueError("n_jobs must be a nonzero integer or None")
+        jobs = int(jobs)  # CPU arithmetic can exceed a NumPy scalar's range.
         if jobs < 0:
             jobs = max(1, (os.cpu_count() or 1) + 1 + jobs)
 
         def run(item):
             start = perf_counter()
-            result = train(*item)
+            try:
+                result = train(*item)
+            except StopIteration as exc:
+                # A callback failure must not terminate the result iterator.
+                raise RuntimeError(f"Estimator {item[0]!r} raised StopIteration") from exc
             if self.verbose:
                 print(f"[{label}] {item[0]}: {perf_counter() - start:.3f}s")
             return result
@@ -68,15 +79,14 @@ class _EnsembleMembers(_Transformer):
         # Native fits release the GIL. Map preserves declaration order even
         # when the slowest member finishes last. Commit only after all succeed.
         if jobs == 1 or len(active) == 1:
-            return list(map(run, active))
+            return [run(item) for item in active]
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=min(jobs, len(active))) as pool:
             return list(pool.map(run, active))
 
-    def _store_members(self, active, fitted):
-        named = self.named_estimators
+    def _store_members(self, named, active, fitted):
         names = None
-        for (name, _), model in zip(active, fitted):
+        for (name, _), model in zip(active, fitted, strict=True):
             named[name] = model
             names = getattr(model, "feature_names_in_", names)
         self.estimators_, self.named_estimators_ = list(fitted), named
