@@ -38,6 +38,39 @@ fn projection_saves_the_packed_axes_but_not_the_sparse_query_cache() -> Test {
 }
 
 #[test]
+fn sparse_scores_and_reconstruction_use_different_fitted_matrices() -> Test {
+    let x = array![[1., 2., 7.], [3., 1., 8.], [5., 4., 1.], [0., 1., 6.]];
+    let query = array![[0., 2., 0.], [3., 1., 0.]];
+    let csr = Features::from(&query).to_csr()?;
+    let fit = SparsePCA {
+        ridge_alpha: 2.,
+        max_iter: 4,
+        ..SparsePCA::new(2)
+    }
+    .fit(&x)?;
+    let state = to_value(&fit)?;
+    let copy: SparseProjection = from_value(state.clone())?;
+    let z = fit.transform(&query)?;
+    assert_eq!(copy.errors, fit.errors);
+    assert_eq!(copy.transform(&query)?, z);
+    assert_eq!(copy.transform(&csr)?, fit.transform(&csr)?);
+    assert_eq!(copy.inverse_transform(&z)?, fit.inverse_transform(&z)?);
+    assert!(copy.transform(&z).is_err());
+    assert!(copy.inverse_transform(&query).is_err());
+    reject::<SparseProjection>(
+        &state,
+        &[
+            ("/axes/mean", to_value(array![0., 1.])?),
+            ("/axes/components/1/dim", json!([1, 6])),
+            ("/encoder/1/dim", json!([1, 6])),
+            ("/encoder", to_value((false, Matrix::zeros((1, 3))))?),
+            ("/errors/0", json!(-1.)),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
 fn zero_total_variance_can_become_positive_on_the_next_row() -> Test {
     let x = array![[1., 2., 3.], [1., 2., 3.]];
     let mut fit = IncrementalPCA::new(1).fit_matrix(&x)?;

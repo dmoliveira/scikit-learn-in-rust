@@ -41,16 +41,75 @@ impl Default for SparsePCA {
 
 pub struct MiniBatchSparsePCA(pub MiniBatchDictionaryLearning);
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct SparseAxes {
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub components: Matrix,
     mean: Vector,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct SparseProjection {
     axes: SparseAxes,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     encoder: Matrix,
     /// Joint dictionary objective after each update.
     pub errors: Vec<f64>,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for SparseAxes {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "SparseAxes", deny_unknown_fields)]
+        struct State {
+            #[serde(with = "crate::matrix_state::layout")]
+            components: Matrix,
+            mean: Vector,
+        }
+        let State { components, mean } = State::deserialize(d)?;
+        check(&components, mean.len()).map_err(D::Error::custom)?;
+        if mean.iter().any(|v| !v.is_finite()) {
+            return Err(D::Error::custom("invalid sparse projection center"));
+        }
+        // Already normalized at fit time. Scaling again could change rounding
+        // and break the correspondence with the saved ridge encoder.
+        Ok(Self { components, mean })
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for SparseProjection {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "SparseProjection", deny_unknown_fields)]
+        struct State {
+            axes: SparseAxes,
+            #[serde(with = "crate::matrix_state::layout")]
+            encoder: Matrix,
+            errors: Vec<f64>,
+        }
+        let State {
+            axes,
+            encoder,
+            errors,
+        } = State::deserialize(d)?;
+        check(&encoder, axes.mean.len()).map_err(D::Error::custom)?;
+        if encoder.nrows() != axes.components.nrows()
+            || errors.iter().any(|&v| !v.is_finite() || v < 0.)
+        {
+            return Err(D::Error::custom("invalid sparse encoder or objective"));
+        }
+        Ok(Self {
+            axes,
+            encoder,
+            errors,
+        })
+    }
 }
 
 impl SparseAxes {
