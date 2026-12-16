@@ -174,7 +174,7 @@ def _class_positions(labels: NDArray[Any], classes: NDArray[Any], *,
 def _class_probabilities(model: Any, x: Any, classes: NDArray[Any],
                          train_y: NDArray[Any] | None = None) -> NDArray[Any]:
     """Align one probability block. Only a held-out fit may omit classes."""
-    labels = _label_array(getattr(model, "classes_", None))
+    labels = _label_array(getattr(model, "classes_", ()))
     positions = _class_positions(labels, classes, allow_missing=train_y is not None)
     rows = x.shape[0] if hasattr(x, "shape") else len(x)
     pred = np.asarray(model.predict_proba(x))
@@ -189,7 +189,7 @@ def _class_probabilities(model: Any, x: Any, classes: NDArray[Any],
         raise ValueError("Expected one probability per sample and fitted class")
     if positions is None:
         return pred
-    if labels.size < len(classes):
+    if train_y is not None and labels.size < len(classes):
         # Only classes actually absent from this training fold may be padded.
         _class_positions(labels, np.unique(train_y))
         warnings.warn("Training fold is missing classes; their probabilities are zero.",
