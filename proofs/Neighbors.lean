@@ -1,4 +1,4 @@
-import Std
+import LabelIdentity
 
 /- A neighbor is a (distance, training row) pair. Only comparisons matter,
    so distances can be represented by their ranks, with ties assigned equal ranks. -/
@@ -146,6 +146,89 @@ theorem ignore_distant (near rest : List (Nat × Nat)) (label : Nat)
       intro q hq
       exact positive q (List.mem_cons_of_mem _ hq))
     simpa [exactVotes, List.countP_cons, hp] using tail
+
+-- Radius classification uses two different widths. The decoder may
+-- have a final outlier slot, but the vote and probability arrays never
+-- do. Keys here retain exact identity across the optional extension.
+def decoder (keys : List Nat) (outlier : Nat) :=
+  if outlier ∈ keys then keys else keys ++ [outlier]
+
+theorem retained_vote (keys : List Nat) (outlier i : Nat) (inside : i < keys.length) :
+    (decoder keys outlier)[i]? = keys[i]? := by
+  unfold decoder
+  split
+  · rfl
+  · exact List.getElem?_append_left inside
+
+-- idxOf returns the input length for an absent key, which is exactly
+-- the extra slot. A known fallback instead uses its training position.
+theorem fallback_key (keys : List Nat) (outlier : Nat) :
+    (decoder keys outlier)[keys.idxOf outlier]? = some outlier := by
+  by_cases h : outlier ∈ keys
+  · have inside := List.idxOf_lt_length_iff.mpr h
+    rw [retained_vote keys outlier _ inside, List.getElem?_eq_getElem inside,
+      List.getElem_idxOf inside]
+  · rw [decoder, ite_eq_right h, List.idxOf_eq_length h,
+      List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    rfl
+
+def emptyRow (keys : List Nat) (outlier : Nat) :=
+  (List.range keys.length).map fun i => if i = keys.idxOf outlier then 1 else 0
+
+theorem fallback_columns {keys : List Nat} (distinct : keys.Nodup) (outlier : Nat) :
+    emptyRow keys outlier = keys.map (fun x => if x = outlier then 1 else 0) := by
+  unfold emptyRow
+  apply List.ext_getElem
+  · simp
+  intro i _ hi
+  have valid : i < keys.length := by simpa using hi
+  have eq : i = keys.idxOf outlier ↔ keys[i] = outlier := by
+    constructor
+    · intro h
+      subst i
+      exact List.getElem_idxOf valid
+    · intro h
+      rw [← h, distinct.idxOf_getElem i valid]
+  simp only [List.getElem_map, List.getElem_range, eq]
+
+theorem fallback_mass {keys : List Nat} (distinct : keys.Nodup) (outlier : Nat) :
+    (emptyRow keys outlier).sum = if outlier ∈ keys then 1 else 0 := by
+  rw [fallback_columns distinct]
+  induction keys with
+  | nil => simp
+  | cons a rest ih =>
+    obtain ⟨fresh, tail⟩ := List.nodup_cons.mp distinct
+    rw [List.map_cons, List.sum_cons, ih tail]
+    by_cases same : a = outlier
+    · subst a
+      simp [fresh]
+    · simp [same, Ne.symm same]
+
+-- `most_frequent` chooses the first maximum of encoded training
+-- counts, so equal frequencies are broken by the original key order.
+theorem frequent_fallback {keys ys : List Nat} (ordered : keys.Pairwise (· < ·))
+    (known : ys ⊆ keys) (nonempty : 0 < keys.length) :
+    let bins := ys.map (ClassColumns.slot keys)
+    let best := Selection.bestIndex (fun j => bins.count j) keys.length
+    ∃ winner, keys[best]? = some winner ∧ ∀ x ∈ keys,
+      ys.count x ≤ ys.count winner ∧ (ys.count x = ys.count winner → winner ≤ x) := by
+  intro bins best
+  have count (i : Nat) (hi : i < keys.length) : bins.count i = ys.count keys[i] := by
+    have hits := LabelIdentity.class_count ordered known (List.getElem_mem hi)
+    rwa [ClassColumns.ordered_slot ordered (List.getElem?_eq_getElem hi)] at hits
+  obtain ⟨valid, max⟩ := Selection.best_index (fun j => bins.count j) keys.length nonempty
+  refine ⟨keys[best], List.getElem?_eq_getElem valid, ?_⟩
+  intro x hx
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hx
+  have atMost := max i hi
+  rw [count i hi, count best valid] at atMost
+  refine ⟨by omega, ?_⟩
+  intro tie
+  have le : best ≤ i := atMost.2 (by rw [tie])
+  rcases Nat.lt_or_eq_of_le le with lt | eq
+  · exact Nat.le_of_lt (ordered.rel_getElem_of_lt valid hi lt)
+  · subst i
+    exact Nat.le_refl _
 
 -- DBSCAN sorts rows by one coordinate. If a row is within the full radius,
 -- its signed displacement d cannot fall outside the inclusive search window.
