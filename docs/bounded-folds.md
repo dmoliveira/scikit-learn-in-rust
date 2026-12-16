@@ -76,7 +76,15 @@ or distance matrix, both parts of a fold use only the training columns,
 in training target order. Other members and `passthrough=True` keep all
 input columns. At prediction time, supply one column per original training row.
 
-These limits don't cap total threads or RAM. Both ensembles use Python worker
+Python `MultiOutputRegressor` and `MultiOutputClassifier` use the same
+member limits, with `M` equal to the number of target columns. Each fit
+uses all rows and the same sample weights. Both `fit` and `predict` can
+run concurrently across outputs and return results in [target order](../tests/test_multioutput.py).
+The default is serial. Starting workers can cost more than predicting
+a few rows: use `model.set_params(n_jobs=1)` after a parallel fit to
+predict serially without refitting. `predict_proba` always runs serially.
+
+These limits don't cap total threads or RAM. The wrappers use Python worker
 threads; a native fit can itself use Rayon. Set `RAYON_NUM_THREADS` before
 starting the process to size its default Rayon pool. BLAS libraries can
 also have their own pools. Each member needs space for inputs and fitted

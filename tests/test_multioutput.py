@@ -1,9 +1,12 @@
 """Independent target fits share training rows and keep their own label spaces."""
+from threading import Barrier, get_ident
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import linear_model, multioutput, neighbors
+from sklearn.base import clone
 from sklearn.pipeline import Pipeline
 
 import sklearn_rust as rust
@@ -55,3 +58,60 @@ def test_named_fit_parameters_reach_each_pipeline_without_fitting_the_template()
     with pytest.raises(ValueError):
         model.fit(x, -TARGETS, line__sample_weight=WEIGHTS[:-1])
     assert_array_equal(model.predict(x), before)
+
+
+@pytest.mark.parametrize("jobs", [2, np.int8(-2)])
+def test_fit_and_predict_overlap_without_reordering_the_targets(monkeypatch, jobs):
+    monkeypatch.setattr("os.cpu_count", lambda: 3)
+    workers = set()
+    first_two = Barrier(2, timeout=10)
+
+    class Traced(rust.Ridge):
+        def meet(self):
+            workers.add(get_ident())
+            if self.column_ in (3., 1.):
+                first_two.wait()
+
+        def fit(self, X, y):
+            self.column_ = y[0]
+            self.meet()
+            return super().fit(X, y)
+
+        def predict(self, X):
+            self.meet()
+            return super().predict(X)
+
+    y = np.tile([3., 1., 4., 2.], (len(X), 1))
+    model = rust.MultiOutputRegressor(Traced(), n_jobs=jobs).fit(X, y)
+    assert len(workers) == 2
+    assert_array_equal([m.column_ for m in model.estimators_], y[0])
+    workers.clear()
+    assert_array_equal(model.predict(X), y)
+    assert len(workers) == 2
+
+
+def test_parallel_class_sets_match_serial_fits_and_survive_a_failed_worker():
+    x = sparse.csr_array(np.arange(8.)[:, None])
+    y = np.column_stack([np.arange(8) % 3, 10 - np.arange(8) % 2])
+    weights = np.arange(1., 9.)
+    base = rust.LogisticRegression()
+    ref = multioutput.MultiOutputClassifier(base).fit(x, y, sample_weight=weights)
+    model = rust.MultiOutputClassifier(base, n_jobs=2).fit(x, y, sample_weight=weights)
+    assert clone(model).get_params()["n_jobs"] == 2
+    assert_array_equal(model.predict(x), ref.predict(x))
+    for actual, expected in zip(model.classes_, ref.classes_, strict=True):
+        assert_array_equal(actual, expected)
+    for actual, expected in zip(model.predict_proba(x), ref.predict_proba(x), strict=True):
+        assert_array_equal(actual, expected)
+    previous = model.estimators_, model.classes_
+    with pytest.raises(ValueError):
+        model.fit(x, np.column_stack([y[:, 0] + 5, np.zeros(len(y))]))
+    assert model.estimators_ is previous[0] and model.classes_ is previous[1]
+    assert_array_equal(model.predict(x), ref.predict(x))
+
+
+@pytest.mark.parametrize("jobs", [0, 1.5, "2"])
+def test_invalid_worker_counts_fail_even_with_one_output(jobs):
+    for module in (rust, multioutput):
+        with pytest.raises(ValueError, match="n_jobs"):
+            module.MultiOutputRegressor(rust.Ridge(), n_jobs=jobs).fit(X, TARGETS[:, :1])

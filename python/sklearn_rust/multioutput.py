@@ -12,6 +12,7 @@ from ._base import (
     _array, _Estimator, _fresh_estimator, _integer, _matrix, _member_response, _not_fitted, _Regressor,
     _seed, _tags_of,
 )
+from ._members import _ordered_map
 
 
 def _training_rows(X, targets):
@@ -40,11 +41,13 @@ class _MultiOutput(_Estimator):
 
 
 class _IndependentOutputs(_MultiOutput):
-    _params = ("estimator",)
+    _params = ("estimator", "n_jobs")
     _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
+    n_jobs = None  # Fits saved before parallel output support run serially.
 
-    def __init__(self, estimator):
+    def __init__(self, estimator, *, n_jobs=None):
         self.estimator = estimator
+        self.n_jobs = n_jobs
 
     def _fit_outputs(self, X, targets, sample_weight, fit_params):
         x = _training_rows(X, targets)
@@ -55,8 +58,12 @@ class _IndependentOutputs(_MultiOutput):
             if "sample_weight" not in signature(estimator.fit).parameters:
                 raise ValueError("Underlying estimator does not support sample weights")
             fit_params["sample_weight"] = sample_weight
-        # Each fit uses every row. Only the target column varies.
-        estimators = [_fresh_estimator(estimator).fit(x, column, **fit_params) for column in targets.T]
+
+        def train(column):
+            return _fresh_estimator(estimator).fit(x, column, **fit_params)
+
+        # Publish the output layout only after every fit succeeds.
+        estimators = _ordered_map(train, targets.T, self.n_jobs)
         if self._estimator_type == "classifier":
             self.classes_ = [m.classes_ for m in estimators]
         self.estimators_ = estimators
@@ -65,7 +72,7 @@ class _IndependentOutputs(_MultiOutput):
 
     def predict(self, X):
         x = self._query(X)
-        return np.column_stack([m.predict(x) for m in self.estimators_])
+        return np.column_stack(_ordered_map(lambda m: m.predict(x), self.estimators_, self.n_jobs))
 
 
 class MultiOutputRegressor(_IndependentOutputs, _Regressor):

@@ -23,6 +23,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `MultiOutputClassifier` and `MultiOutputRegressor` now pass
   [sample weights and fit parameters](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multioutput.py)
   to each output estimator.
+- Use [`n_jobs`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits)
+  to fit and predict independent outputs concurrently in Python
+  `MultiOutputClassifier` and `MultiOutputRegressor`.
 
 ### Fixed
 
