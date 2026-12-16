@@ -1,8 +1,39 @@
 use sklearn_rust::{
     Matrix, Result, array,
     csr::{CsrMatrix, Features},
-    neighbors::{DistanceMetric, NearestNeighbors},
+    neighbors::{
+        DistanceMetric, KNeighborsTransformer, NearestNeighbors, RadiusNeighborsTransformer,
+    },
 };
+
+#[test]
+fn sparse_transform_keeps_the_fitted_search_rule() -> Result<()> {
+    let x = array![[0., 0.], [1., 0.], [0., 1.], [3., 0.]];
+    let q = array![[0., 0.], [5., 0.]];
+    let sx = Features::from(&x).to_csr()?;
+    let sq = Features::from(&q).to_csr()?;
+    let k = KNeighborsTransformer(2);
+    let ball = RadiusNeighborsTransformer(1.);
+    for (dense, sparse, expected) in [
+        (
+            k.fit(&x)?,
+            k.fit_sparse(&sx)?,
+            vec![vec![(0, 0.), (1, 1.)], vec![(3, 2.), (1, 4.)]],
+        ),
+        (
+            ball.fit(&x)?,
+            ball.fit_sparse(&sx)?,
+            vec![vec![(0, 0.), (1, 1.), (2, 1.)], vec![]],
+        ),
+    ] {
+        assert_eq!(dense.transform_sparse(&sq)?, expected);
+        assert_eq!(sparse.transform((&q).into())?, expected);
+        assert_eq!(sparse.transform((&sq).into())?, expected);
+    }
+    assert!(KNeighborsTransformer(5).fit_sparse(&sx).is_err());
+    assert!(RadiusNeighborsTransformer(-1.).fit_sparse(&sx).is_err());
+    Ok(())
+}
 
 #[test]
 fn empty_and_explicit_zero_rows_are_distinct_neighbors_at_zero_distance() -> Result<()> {
@@ -107,9 +138,18 @@ fn restored_sparse_rows_revalidate_offsets_indices_and_defaults()
     let x = CsrMatrix::new((2, 2), vec![0, 1, 3], vec![0, 0, 1], vec![3., 2., 2.])?;
     let fit = NearestNeighbors::new().fit_sparse_with_metric(&x, DistanceMetric::Manhattan)?;
     let state = to_value(fit)?;
+    assert!(state.get("by_radius").is_none());
     let saved: SparseIndex = from_value(state.clone())?;
     let q = Matrix::zeros((1, 2));
     assert_eq!(saved.kneighbors(Some((&q).into()), Some(1))?[0], [(0, 3.)]);
+    let mut radius = to_value(RadiusNeighborsTransformer(3.).fit_sparse(&x)?)?;
+    let restored: SparseIndex = from_value(radius.clone())?;
+    assert_eq!(
+        restored.transform((&q).into())?[0],
+        [(1, 8f64.sqrt()), (0, 3.)]
+    );
+    radius["metric"] = json!("Manhattan");
+    assert!(from_value::<SparseIndex>(radius).is_err());
     for (path, value) in [
         ("/train/0/1", json!(1)),
         ("/train/1/1", json!(4)),

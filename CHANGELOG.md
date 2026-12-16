@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Rust `KNeighborsTransformer` and `RadiusNeighborsTransformer` can
+  [fit CSR rows and transform mixed inputs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/sparse_neighbors.rs).
+  Reloading keeps the fitted neighbor count or radius.
 - Explore [fit and prediction costs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/performance.md)
   across image and linear workloads. Change batch size or reuse one fit
   for more predictions. Repeat the comparisons on matched input bytes

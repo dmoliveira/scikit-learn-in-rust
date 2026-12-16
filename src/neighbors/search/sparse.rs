@@ -13,25 +13,43 @@ use rayon::prelude::*;
 /// Owns the fitted CSR rows in training order. Implicit zeros and stored
 /// zeros have the same distance, including when the query row is empty.
 #[derive(Clone)]
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(deny_unknown_fields)
-)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct SparseIndex {
     train: CsrMatrix,
-    #[cfg_attr(feature = "serde", serde(deserialize_with = "settings"))]
     defaults: NearestNeighbors,
     metric: Metric,
+    // Earlier sparse search records have no mode and use k by default.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "std::ops::Not::not"))]
+    by_radius: bool,
 }
 
 #[cfg(feature = "serde")]
-fn settings<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<NearestNeighbors, D::Error> {
-    let defaults = <NearestNeighbors as serde::Deserialize>::deserialize(d)?;
-    defaults.validate().map_err(serde::de::Error::custom)?;
-    Ok(defaults)
+impl<'de> serde::Deserialize<'de> for SparseIndex {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "SparseIndex", deny_unknown_fields)]
+        struct State {
+            train: CsrMatrix,
+            defaults: NearestNeighbors,
+            metric: Metric,
+            #[serde(default)]
+            by_radius: bool,
+        }
+        let state = State::deserialize(d)?;
+        state.defaults.validate().map_err(D::Error::custom)?;
+        if state.by_radius && !state.metric.is_euclidean() {
+            return Err(D::Error::custom(
+                "radius transformers require Euclidean distance",
+            ));
+        }
+        Ok(Self {
+            train: state.train,
+            defaults: state.defaults,
+            metric: state.metric,
+            by_radius: state.by_radius,
+        })
+    }
 }
 
 impl NearestNeighbors {
@@ -51,17 +69,39 @@ impl NearestNeighbors {
             metric: Metric::resolve(metric)?,
             train: x.clone(),
             defaults: *self,
+            by_radius: false,
         })
     }
 }
 
 impl SparseIndex {
+    pub(in crate::neighbors) fn knn(x: &CsrMatrix, k: usize) -> Result<Self> {
+        let rule = NearestNeighbors::new().with_n_neighbors(k);
+        rule.count(None, x.shape().0)?;
+        rule.fit_sparse(x)
+    }
+
+    pub(in crate::neighbors) fn radius(x: &CsrMatrix, radius: f64) -> Result<Self> {
+        let mut index = NearestNeighbors::new().with_radius(radius).fit_sparse(x)?;
+        index.by_radius = true;
+        Ok(index)
+    }
+
     pub fn n_samples_fit(&self) -> usize {
         self.train.shape().0
     }
 
     pub fn effective_metric(&self) -> DistanceMetric {
         self.metric.distance()
+    }
+
+    /// Apply the fitted k or radius rule to explicit dense or sparse queries.
+    pub fn transform(&self, x: Features<'_>) -> Result<Graph> {
+        if self.by_radius {
+            self.radius_neighbors(Some(x), None)
+        } else {
+            self.kneighbors(Some(x), None)
+        }
     }
 
     /// Omit the query to search training rows, excluding only their own IDs.
@@ -85,6 +125,15 @@ impl SparseIndex {
 }
 
 impl Index {
+    /// Apply the fitted k or radius rule without expanding sparse queries.
+    pub fn transform_sparse(&self, x: &CsrMatrix) -> Result<Graph> {
+        if self.by_radius {
+            self.radius_neighbors_sparse(x, None)
+        } else {
+            self.kneighbors_sparse(x, None)
+        }
+    }
+
     /// Query a dense fit directly with compressed rows.
     pub fn kneighbors_sparse(&self, x: &CsrMatrix, k: Option<usize>) -> Result<Graph> {
         let k = self.defaults.count(k, self.n_samples_fit())?;

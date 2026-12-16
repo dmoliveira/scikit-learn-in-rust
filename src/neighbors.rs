@@ -1,5 +1,5 @@
 //! Exact neighbor search, Gaussian kernel density and supervised distance learning.
-use crate::{Axis, Labels, Matrix, Result, Vector, check, classes, distance2};
+use crate::{Axis, Labels, Matrix, Result, Vector, check, classes, csr::CsrMatrix, distance2};
 use rayon::prelude::*;
 
 mod exact;
@@ -100,12 +100,18 @@ impl KNeighborsTransformer {
         check(x, x.ncols())?;
         Index::knn(x.clone(), self.0)
     }
+    pub fn fit_sparse(&self, x: &CsrMatrix) -> Result<SparseIndex> {
+        SparseIndex::knn(x, self.0)
+    }
 }
 
 impl RadiusNeighborsTransformer {
     pub fn fit(&self, x: &Matrix) -> Result<Index> {
         check(x, x.ncols())?;
         Index::radius(x.clone(), self.0)
+    }
+    pub fn fit_sparse(&self, x: &CsrMatrix) -> Result<SparseIndex> {
+        SparseIndex::radius(x, self.0)
     }
 }
 
