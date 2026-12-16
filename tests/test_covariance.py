@@ -114,6 +114,56 @@ def test_cross_validation_likelihood_path(graph_rows, grid):
     assert_allclose(model.precision_, ref.precision_, atol=1e-8)
 
 
+@pytest.mark.parametrize("amplitude,repeats", [(.5, 1), (.5, 8), (.75, 1), (.9375, 4)])
+def test_finite_likelihoods_and_dispersion_survive_large_validation_scales(amplitude, repeats):
+    # Isotropic training covariance s² I and held-out covariance (s r)² I.
+    # Each log score is -r² plus a constant negligible at these scales.
+    s = 2.**-128
+    r = 2.**512 * amplitude
+    train = s * np.array([[1., 1.], [1., -1.], [-1., 1.], [-1., -1.]])
+    x = np.vstack([train, train * r, train * (r / 2)])
+    splits = [(np.arange(4), np.arange(i, i + 4)) for i in (4, 8)] * repeats
+    with np.errstate(over="raise", invalid="raise"):
+        model = rust.GraphicalLassoCV(alphas=[.25, .5, .125], cv=splits).fit(x)
+    results = model.cv_results_
+    assert model.alpha_ == .125
+    assert results["alphas"].tolist() == [.5, .25, .125, 0.]
+    for i in range(len(splits)):
+        assert_allclose(results[f"split{i}_test_score"], -r**2 / (4 if i % 2 else 1), rtol=2e-15)
+    assert_allclose(results["mean_test_score"], -.625 * r**2, rtol=2e-15)
+    assert_allclose(results["std_test_score"], .375 * r**2, rtol=2e-15)
+
+
+def test_empirical_baseline_keeps_training_center_at_large_offsets():
+    scale = .75 * 2.**512
+    train = 2.**-128 * np.array([[1., 1.], [1., -1.], [-1., 1.], [-1., -1.]])
+    test = np.full_like(train, scale * 2.**-128)
+    split = [(np.arange(4), np.arange(4, 8))]
+    # Extra rows keep the full-data refit well conditioned but are not in the fold.
+    x = np.vstack([train, test, train * scale])
+    model = rust.GraphicalLassoCV(alphas=[.25, .5], cv=split).fit(x)
+    scores = model.cv_results_["mean_test_score"]
+    assert scores[0] == scores[1] > 0.
+    assert_allclose(scores[2], -scale**2, rtol=2e-15)
+    assert model.alpha_ == .25
+
+
+def test_empirical_baseline_is_never_selectable():
+    x = np.array([[1., 1.5], [1., -.5], [-1., .5], [-1., -1.5]])
+    for singular in (False, True):
+        if singular:
+            x[:, 1] = x[:, 0]
+        model = rust.GraphicalLassoCV(alphas=[2., 3.], cv=2).fit(np.tile(x, (2, 1)))
+        scores = model.cv_results_["mean_test_score"]
+        assert model.alpha_ == 2.
+        assert scores[0] == scores[1]
+        if singular:
+            assert scores[2] == -np.inf
+            assert np.isnan(model.cv_results_["std_test_score"][2])
+        else:
+            assert scores[2] > scores[1]
+
+
 @pytest.mark.parametrize("n,p,fraction,centered", [
     (90, 1, None, False), (165, 3, None, False), (140, 4, .72, True),
     (51, 3, 1., False), (640, 2, .61, False), (1531, 2, None, False),

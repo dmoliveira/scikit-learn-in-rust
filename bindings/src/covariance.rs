@@ -83,6 +83,7 @@ type Selection<'py> = (
     f64,
     Bound<'py, PyArray1<f64>>,
     Bound<'py, PyArray2<f64>>,
+    Bound<'py, PyArray1<f64>>,
 );
 
 fn solver(alpha: f64, (tol, enet_tol, max_iter, assume_centered): GraphOptions) -> GraphicalLasso {
@@ -184,10 +185,14 @@ impl Covariance {
             alphas,
             solver: solver(0., options),
         };
-        let fit = py
-            .detach(|| match splits {
-                Some(rows) => cfg.fit_with_splits(&x, rows),
-                None => cfg.fit(&x),
+        let (fit, means) = py
+            .detach(|| {
+                let fit = match splits {
+                    Some(rows) => cfg.fit_with_splits(&x, rows),
+                    None => cfg.fit(&x),
+                }?;
+                let means = fit.mean_scores();
+                Ok::<_, sklearn_rust::Error>((fit, means))
             })
             .map_err(invalid)?;
         Ok((
@@ -195,6 +200,7 @@ impl Covariance {
             fit.alpha,
             fit.alphas.into_pyarray(py),
             fit.scores.into_pyarray(py),
+            means.into_pyarray(py),
         ))
     }
     fn location<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {

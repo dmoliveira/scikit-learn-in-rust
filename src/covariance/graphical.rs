@@ -4,9 +4,10 @@ use crate::{
     Axis, Matrix, Result, Vector, check,
     folds::{Partition, Plan},
     model_selection::Split,
+    reduction::fold_mean,
 };
 use nalgebra::DMatrix;
-use ndarray::{ArrayView2, linalg::general_mat_mul, s};
+use ndarray::{ArrayView1, ArrayView2, linalg::general_mat_mul, s};
 use rayon::prelude::*;
 use std::ops::{Deref, Range};
 
@@ -286,10 +287,53 @@ impl Deref for GraphicalSelection {
     }
 }
 
+fn score_mean(row: ArrayView1<'_, f64>) -> f64 {
+    // Do not compensate infinities: a failed solve contributes -inf,
+    // which remains visible in the report and ineligible for selection.
+    if row.iter().all(|v| v.is_finite()) {
+        fold_mean(row)
+    } else {
+        row.iter().filter(|v| !v.is_finite()).sum()
+    }
+}
+
+impl GraphicalSelection {
+    /// Fold means using the same reduction as selection, including the
+    /// empirical comparison in the last row.
+    pub fn mean_scores(&self) -> Vector {
+        self.scores.map_axis(Axis(1), score_mean)
+    }
+}
+
 fn likelihood(test: &Matrix, theta: &Precision) -> f64 {
-    0.5 * (theta.logdet
-        - trace_product(test, &theta.matrix)
-        - test.ncols() as f64 * std::f64::consts::TAU.ln())
+    let constant = test.ncols() as f64 * std::f64::consts::TAU.ln();
+    let trace = trace_product(test, &theta.matrix);
+    if trace.is_finite() {
+        return 0.5 * (theta.logdet - trace - constant);
+    }
+    // The half trace can fit even if the full trace or an individual
+    // product overflows. Halve the larger factor to protect tiny inputs.
+    let half_trace: f64 = test
+        .iter()
+        .zip(&theta.matrix)
+        .map(|(&a, &b)| {
+            if a.abs() >= b.abs() {
+                (0.5 * a) * b
+            } else {
+                a * (0.5 * b)
+            }
+        })
+        .sum();
+    0.5 * (theta.logdet - constant) - half_trace
+}
+
+fn center_penalty(delta: &Vector, theta: &Matrix) -> f64 {
+    let distance = delta.dot(&theta.dot(delta));
+    if distance.is_finite() {
+        0.5 * distance
+    } else {
+        delta.dot(&theta.dot(&(0.5 * delta)))
+    }
 }
 
 fn grid(hi: f64, lo: f64, count: usize, interior: bool) -> Vec<f64> {
@@ -369,7 +413,7 @@ impl GraphicalLassoCV {
                 // The empirical reference uses training centering for held-out rows.
                 let delta = &test_mean - &mean;
                 let baseline = inverse(&train).map(|theta| {
-                    likelihood(&test, &theta) - 0.5 * delta.dot(&theta.matrix.dot(&delta))
+                    likelihood(&test, &theta) - center_penalty(&delta, &theta.matrix)
                 })?;
                 Ok::<_, crate::Error>((train, test, baseline))
             })
@@ -406,7 +450,7 @@ impl GraphicalLassoCV {
             let mut best_score = f64::NEG_INFINITY;
             let mut last_finite = 0;
             for (i, (_, row)) in path.iter().enumerate() {
-                let score = row.mean().unwrap();
+                let score = score_mean(row.view());
                 if score.is_finite() {
                     last_finite = i;
                     if score >= best_score {

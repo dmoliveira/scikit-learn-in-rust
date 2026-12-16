@@ -207,11 +207,18 @@ class GraphicalLassoCV(_Graphical):
             count, fixed = _integer(self.alphas, "alphas", 2), None
         else:
             count, fixed = 0, list(self.alphas)
-        result, self.alpha_, alphas, scores = _native.Covariance.graphical_cv(
+        result, alpha, alphas, scores, means = _native.Covariance.graphical_cv(
             x, self._options(), cv, count, rounds, fixed)
+        # Center before scaling so close, large scores keep their differences.
+        # A failed fold still yields an undefined deviation.
         with np.errstate(invalid="ignore"):
-            self.cv_results_ = {"alphas": alphas, "mean_test_score": scores.mean(axis=1),
-                                "std_test_score": scores.std(axis=1)}
+            residual = scores - means[:, None]
+            scale = np.abs(residual).max(axis=1)
+            scale[scale == 0.] = 1.
+            residual /= scale[:, None]
+            std = residual.std(axis=1) * scale
+        self.alpha_ = alpha
+        self.cv_results_ = {"alphas": alphas, "mean_test_score": means, "std_test_score": std}
         for i in range(scores.shape[1]):
             self.cv_results_[f"split{i}_test_score"] = scores[:, i]
         return self._finish(result, x)
