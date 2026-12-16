@@ -1,6 +1,7 @@
 # Can you beat the last reading?
 
 [Interactive lesson](https://dmoliveira.github.io/scikit-learn-in-rust/streams/) ·
+[Paired replay and frozen replication](replication.md) ·
 [Introductory Rust exercise](../streaming-lesson.html) ·
 [One-row Rust benchmarks](online.md) ·
 [Rust code](../../benchmarks/src/streams/) · [Tracker #40](https://github.com/dmoliveira/scikit-learn-in-rust/issues/40)

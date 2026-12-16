@@ -42,3 +42,54 @@ negative practical threshold, adequate complete days and the entire frozen
 window. Other contrasts are exploratory. Never pool feeds or infer that a
 short recording establishes improvement. Report missingness, time and
 memory separately from point error.
+
+## Pilot: what happens if we ask five readings ahead?
+
+The [replay](replication-pilot.json) of the original 600 minutes reproduces
+all three short-horizon scorecard counts and errors. Residual SGD lost to
+the last reading on **all six** comparisons. Positive Δ means higher MAE.
+These are paired observations within a short recording, not independent
+days. The recording is too short for the seasonal comparison or an interval.
+
+| Feed | Readings ahead | Pairs | Last | EWMA | Level SGD | Residual SGD | Δ residual |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Weather (°C) | 3 | 74 | 0.1770 | 0.1889 | 2.1489 | 0.1917 | +0.0147 |
+| Weather (°C) | 5 | 68 | 0.2191 | 0.2314 | 2.3211 | 0.2499 | +0.0308 |
+| Traffic (vehicles/h) | 1 | 375 | 35.4240 | 49.9783 | 87.9653 | 35.7555 | +0.3315 |
+| Traffic (vehicles/h) | 5 | 361 | 72.5319 | 75.1814 | 102.1273 | 74.4646 | +1.9327 |
+| Bikes | 1 | 578 | 0.3841 | 0.8547 | 20.7871 | 0.4248 | +0.0407 |
+| Bikes | 5 | 566 | 1.2085 | 1.4412 | 21.2825 | 1.3112 | +0.1027 |
+
+Level SGD starts at zero. After twelve updates the intercept can still
+be far from the level of a fleet of a thousand bikes. On just the **67**
+traffic transitions five readings ahead, the sign flipped (−1.8881
+vehicles/h); this is descriptive and below the practical threshold.
+Of 1,400 slots, 19 were missed and 299 polls yielded no accepted reading.
+Median replay work, including Python and both Rust updates, was 6–7 µs
+per accepted reading; process peak RSS was 63.4 MiB. Per-feed p99 and
+per-day denominators are in the JSON. RSS includes imports and the recording.
+
+### Reproduce offline
+
+From a clean checkout with a Python 3.12 virtual environment, install the
+benchmark pins, the optional River check and this checkout's bindings:
+
+```sh
+python -m pip install -r benchmarks/requirements.txt river==0.27.0 maturin
+maturin develop --release --locked
+python benchmarks/test_replication.py
+python benchmarks/replication.py docs/streams/capture --output target/pilot.json --pairs target/pairs.jsonl
+```
+
+The script checks the SHA-256 and poll slots of each input, reuses
+accepted observations and checks each horizon's issue/answer order against
+River `simulate_qa`. The restart test delivers the second label first.
+`--pairs` includes warm-up answers (`ready=false`), timestamps, past-only
+features, predictions and errors. Choose fresh output paths for every run.
+
+For a new series use [one recorder](README.md#run-fresh-experiments)
+with `--minutes 1440` in a fresh directory each UTC day. Pass completed
+capture directories in chronological order, including the follow-up
+day. Only `--evaluation` enables the frozen calendar; a wrong start,
+overlap or an incomplete window cannot produce a positive claim. Keep
+the original raw files with their checksums and [provider credits](README.md#source-credits-and-transformations).
