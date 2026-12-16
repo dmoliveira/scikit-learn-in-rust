@@ -88,27 +88,51 @@ impl Stats {
         let n = self.n + b.n;
         let r = b.n as f64 / n as f64;
         let delta = b.mean - self.mean;
+        let mass = self.n as f64 * r;
+        let square = delta * delta;
+        // Two singletons contribute half the squared gap. The product
+        // can fit even when squaring first overflows (or underflows for
+        // a large mass). Preserve the ordinary reduction order otherwise.
+        let correction = if square.is_normal() || delta == 0. {
+            square * mass
+        } else {
+            delta * (delta * mass)
+        };
         Self {
             n,
             mean: self.mean + delta * r,
-            m2: self.m2 + b.m2 + delta * delta * (self.n as f64 * r),
+            m2: self.m2 + b.m2 + correction,
         }
     }
 
-    fn estimate(self, prior: Self, smooth: Option<f64>) -> f64 {
-        if self.n == 0 {
-            return prior.mean;
+    fn estimate(self, prior: Self, smooth: Option<f64>) -> Result<f64> {
+        // Splitting a constant into two weighted terms can round both
+        // terms to zero, even when the constant itself is representable.
+        if self.n == 0 || self.mean == prior.mean {
+            return Ok(prior.mean);
         }
         let n = self.n as f64;
         let weight = if let Some(s) = smooth {
             n / (n + s)
         } else if prior.m2 == 0. {
-            return prior.mean;
+            return Ok(prior.mean);
         } else {
-            let variance = prior.m2 / prior.n as f64;
-            variance / (variance + self.m2 / n / n)
+            // A suffix or category can round past MAX even when the
+            // forward full-data merge fits. Only adaptive weights use it.
+            if !prior.m2.is_finite() || !self.m2.is_finite() {
+                return Err("target moments overflow");
+            }
+            let total = prior.n as f64;
+            let variance = prior.m2 / total;
+            if variance < f64::MIN_POSITIVE {
+                // Positive scatter can round to zero after division.
+                // Normalize by the *training* scatter before dividing.
+                1. / (1. + (self.m2 / prior.m2) * total / n / n)
+            } else {
+                variance / (variance + self.m2 / n / n)
+            }
         };
-        self.mean * weight + prior.mean * (1. - weight)
+        Ok(self.mean * weight + prior.mean * (1. - weight))
     }
 }
 
@@ -119,8 +143,8 @@ fn aggregate(
     folds: &Labels,
     value: impl Fn(usize) -> f64,
     scratch: &mut Vec<(usize, Stats, Stats)>,
-    mut exclude: impl FnMut(&[usize], usize, Stats),
-) -> Stats {
+    mut exclude: impl FnMut(&[usize], usize, Stats) -> Result<()>,
+) -> Result<Stats> {
     scratch.clear();
     let mut all = Stats::default();
     for group in rows.chunk_by(|&i, &j| folds[i] == folds[j]) {
@@ -139,11 +163,11 @@ fn aggregate(
     let mut end = rows.len();
     for &(size, before, part) in scratch.iter().rev() {
         let start = end - size;
-        exclude(&rows[start..end], folds[rows[start]], before.merge(suffix));
+        exclude(&rows[start..end], folds[rows[start]], before.merge(suffix))?;
         suffix = part.merge(suffix);
         end = start;
     }
-    all
+    Ok(all)
 }
 
 struct Targets<'a> {
@@ -313,8 +337,11 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
                 &folds,
                 |i| t.value(i, c),
                 &mut scratch,
-                |_, f, train| priors[c * count + f] = train,
-            );
+                |_, f, train| {
+                    priors[c * count + f] = train;
+                    Ok(())
+                },
+            )?;
             means[c] = globals[c].mean;
             if !means[c].is_finite() || !globals[c].m2.is_finite() {
                 return Err("target moments overflow");
@@ -348,7 +375,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
                             if let Some(z) = &mut output {
                                 let prior = priors[c * count + f];
                                 let estimate = if code.is_some() {
-                                    train.estimate(prior, self.smooth)
+                                    train.estimate(prior, self.smooth)?
                                 } else {
                                     prior.mean
                                 };
@@ -356,10 +383,11 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
                                     z[[j * width + c, i]] = estimate;
                                 }
                             }
+                            Ok(())
                         },
-                    );
+                    )?;
                     if let Some(k) = code {
-                        table[[k, c]] = all.estimate(globals[c], self.smooth);
+                        table[[k, c]] = all.estimate(globals[c], self.smooth)?;
                     }
                 }
             }

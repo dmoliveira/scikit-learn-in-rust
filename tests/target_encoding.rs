@@ -3,6 +3,137 @@ use sklearn_rust::{
     preprocessing::{TargetEncoder, TargetType},
 };
 
+fn three_folds(n: usize) -> impl Iterator<Item = Labels> {
+    (0..3_usize.pow(n as u32))
+        .map(move |code| Labels::from_shape_fn(n, |i| (code / 3_usize.pow(i as u32)) % 3))
+        .filter(|ids| (0..3).all(|f| ids.iter().any(|&g| g == f)))
+}
+
+// Independent two-pass estimates on physically gathered training values.
+// No fold sorting, running moments or prefix/suffix merges.
+fn direct(train: &[f64], group: &[f64], smooth: Option<f64>) -> f64 {
+    let moments = |ys: &[f64]| {
+        let n = ys.len() as f64;
+        let mean = ys.iter().sum::<f64>() / n;
+        let variance = ys.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n;
+        (mean, variance)
+    };
+    let (prior, variance) = moments(train);
+    if group.is_empty() || (smooth.is_none() && variance == 0.) {
+        return prior;
+    }
+    let (mean, within) = moments(group);
+    let n = group.len() as f64;
+    let count = smooth.unwrap_or_else(|| within / variance);
+    (n * mean + count * prior) / (n + count)
+}
+
+#[test]
+fn all_five_row_binary_categories_exclude_the_entire_held_fold() -> Result<()> {
+    // All 32 binary columns, a missing-value category, a deliberately
+    // unknown key with training rows, and a key unique to each fold.
+    let y = array![-3., 1., 5., 1., 8.];
+    let mut vocab = vec![vec![0., 1.]; 32];
+    vocab.extend([vec![f64::NAN], vec![0.], vec![0., 1., 2.]]);
+    for ids in three_folds(5) {
+        let x = Matrix::from_shape_fn((5, vocab.len()), |(i, j)| match j {
+            0..32 => ((j >> i) & 1) as f64,
+            32 if i % 2 == 0 => f64::NAN,
+            32 | 33 => 9.,
+            _ => ids[i] as f64,
+        });
+        for smooth in [None, Some(0.), Some(2.5)] {
+            let cfg = TargetEncoder {
+                target_type: TargetType::Continuous,
+                categories: Some(vocab.clone()),
+                smooth,
+                ..Default::default()
+            };
+            let (fit, z) = cfg.fit_transform_with_folds(&x, &y, &ids)?;
+            let inference = fit.transform(&x)?;
+            for f in 0..3 {
+                let test = |i: usize| ids[i] == f;
+                let train: Vec<_> = (0..5).filter(|&i| !test(i)).map(|i| y[i]).collect();
+                let changed = Vector::from_shape_fn(5, |i| if test(i) { 1e100 } else { y[i] });
+                let (new_map, other) = cfg.fit_transform_with_folds(&x, &changed, &ids)?;
+                assert_ne!(fit.target_mean(), new_map.target_mean());
+                for i in (0..5).filter(|&i| test(i)) {
+                    for j in 0..x.ncols() {
+                        let key = x[[i, j]];
+                        let matches = |r: usize| {
+                            let v = x[[r, j]];
+                            key != 9. && (v == key || (v.is_nan() && key.is_nan()))
+                        };
+                        let group: Vec<_> = (0..5)
+                            .filter(|&r| !test(r) && matches(r))
+                            .map(|r| y[r])
+                            .collect();
+                        let all: Vec<_> = (0..5).filter(|&r| matches(r)).map(|r| y[r]).collect();
+                        let expected = direct(&train, &group, smooth);
+                        let full = direct(y.as_slice().unwrap(), &all, smooth);
+                        assert!((z[[i, j]] - expected).abs() < 1e-12);
+                        assert!((inference[[i, j]] - full).abs() < 1e-12);
+                        assert_eq!(z[[i, j]].to_bits(), other[[i, j]].to_bits());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_class_absent_from_training_still_has_its_original_column() -> Result<()> {
+    // Refitting the class dictionary on the complement would collapse
+    // columns or turn a one-class binary training set into all zeros.
+    let x = Array2::from_shape_fn((6, 2), |(i, j)| if j == 0 { i % 2 } else { i });
+    for ids in three_folds(6) {
+        for (kind, count) in [(TargetType::Binary, 2), (TargetType::Multiclass, 3)] {
+            let y = Vector::from_shape_fn(6, |i| [-2., 1., 4.][i % count]);
+            for smooth in [None, Some(0.), Some(2.5)] {
+                let cfg = TargetEncoder {
+                    target_type: kind,
+                    smooth,
+                    ..Default::default()
+                };
+                let (map, z) = cfg.fit_transform_with_folds(&x, &y, &ids)?;
+                let width = if count == 2 { 1 } else { count };
+                assert_eq!(z.dim(), (6, 2 * width));
+                assert_eq!(map.classes(), &[-2., 1., 4.][..count]);
+                for i in 0..6 {
+                    // Every class occurs at least twice. Relabeling one
+                    // example changes the full prior but keeps all columns.
+                    let mut changed = y.clone();
+                    changed[i] = y[(i + 1) % 6];
+                    let (new_map, other) = cfg.fit_transform_with_folds(&x, &changed, &ids)?;
+                    assert_eq!(map.classes(), new_map.classes());
+                    assert_ne!(map.target_mean(), new_map.target_mean());
+                    for r in (0..6).filter(|&r| ids[r] == ids[i]) {
+                        for j in 0..z.ncols() {
+                            assert_eq!(z[[r, j]].to_bits(), other[[r, j]].to_bits());
+                        }
+                    }
+                    for c in 0..width {
+                        let class = if count == 2 { 1 } else { c };
+                        let target = |r| f64::from(r % count == class);
+                        let train: Vec<_> =
+                            (0..6).filter(|&r| ids[r] != ids[i]).map(target).collect();
+                        let group: Vec<_> = (0..6)
+                            .filter(|&r| ids[r] != ids[i] && r % 2 == i % 2)
+                            .map(target)
+                            .collect();
+                        let expected = direct(&train, &group, smooth);
+                        assert!((z[[i, c]] - expected).abs() < 1e-12);
+                        let prior = direct(&train, &[], smooth);
+                        assert!((z[[i, width + c]] - prior).abs() < 1e-12);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn complements_match_independent_refits_without_using_validation_targets() -> Result<()> {
     let x = Array2::from_shape_fn((103, 3), |(i, j)| i % (5 + j * 9));
@@ -48,6 +179,117 @@ fn complements_match_independent_refits_without_using_validation_targets() -> Re
 }
 
 #[test]
+fn auto_smoothing_keeps_a_singleton_when_the_variance_rounds_to_zero() -> Result<()> {
+    let tiny = 2_f64.powi(-537);
+    let x = array![[0], [1], [2], [3], [3]];
+    let y = array![0., 0., 0., tiny, 0.];
+    let cfg = TargetEncoder {
+        target_type: TargetType::Continuous,
+        ..Default::default()
+    };
+    // The first four targets have nonzero scatter (one subnormal unit),
+    // but dividing by four rounds to zero. Every category is a singleton.
+    let first = &[0, 1, 2, 3];
+    let map = cfg.fit(&x.select(Axis(0), first), &y.select(Axis(0), first))?;
+    assert_eq!(map.transform(&x)?.column(0), array![0., 0., 0., tiny, tiny]);
+    let (_, z) = cfg.fit_transform_with_folds(&x, &y, &array![0, 0, 0, 0, 1])?;
+    assert_eq!(z[[4, 0]], tiny);
+    Ok(())
+}
+
+#[test]
+fn smoothing_preserves_constant_targets_even_when_halves_round_to_zero() -> Result<()> {
+    let cfg = TargetEncoder {
+        target_type: TargetType::Continuous,
+        smooth: Some(1.),
+        ..Default::default()
+    };
+    let x = array![[0], [0], [1]];
+    let y = Vector::from_elem(3, f64::from_bits(1));
+    let (fit, z) = cfg.fit_transform_with_folds(&x, &y, &array![0, 1, 1])?;
+    assert_eq!(z.column(0), y);
+    assert_eq!(fit.transform(&x)?.column(0), y);
+    Ok(())
+}
+
+#[test]
+fn subnormal_scatter_retains_nontrivial_weights_and_between_fold_variation() -> Result<()> {
+    let cfg = TargetEncoder {
+        target_type: TargetType::Continuous,
+        ..Default::default()
+    };
+    let tiny = 2_f64.powi(-537);
+    // Population variance is one subnormal unit. The first category
+    // (2*tiny, 0) has the same variance. Its weight must be 2/3.
+    let x = array![[1], [0], [0], [1], [1], [1], [1], [1]];
+    let y = array![-2., 2., 0., 0., 0., 0., 0., 0.];
+    let ordinary = cfg.fit(&x, &y)?.transform(&array![[0]])?;
+    let scaled = cfg.fit(&x, &(&y * tiny))?.transform(&array![[0]])?;
+    assert_eq!(ordinary[[0, 0]], 2. / 3.);
+    assert_eq!(scaled[[0, 0]] / tiny, ordinary[[0, 0]]);
+
+    // Eight copies per fold give a mass of four. The square alone is
+    // too small to represent, but the correction is one subnormal unit.
+    let ids = Labels::from_shape_fn(16, |i| i / 8);
+    let x = Array2::from_shape_fn((16, 1), |(i, _)| ids[i]);
+    let y = ids.mapv(|id| id as f64 * (tiny / 2.));
+    let (map, _) = cfg.fit_transform_with_folds(&x, &y, &ids)?;
+    assert_eq!(map.transform(&x)?.column(0), y);
+    Ok(())
+}
+
+#[test]
+fn a_finite_fold_complement_can_have_an_unrepresentable_squared_gap() -> Result<()> {
+    let cfg = TargetEncoder {
+        target_type: TargetType::Continuous,
+        ..Default::default()
+    };
+    let x = array![[0], [0], [1]];
+    let y = array![0., -7e153, 7e153];
+    // Excluding row zero merges two singletons. The squared mean gap
+    // overflows before multiplication by 1/2, but their scatter fits.
+    let expected = cfg
+        .fit(&array![[0], [1]], &array![-7e153, 7e153])?
+        .transform(&array![[0]])?;
+    assert_eq!(expected[[0, 0]], y[1]);
+    for ids in [array![0, 1, 2], array![1, 0, 2], array![1, 2, 0]] {
+        let (map, z) = cfg.fit_transform_with_folds(&x, &y, &ids)?;
+        assert_eq!(z[[0, 0]], expected[[0, 0]]);
+        assert!(
+            z.iter()
+                .chain(map.transform(&x)?.iter())
+                .all(|v| v.is_finite())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn adaptive_smoothing_reports_a_fold_scatter_that_overflows_only_in_reverse() -> Result<()> {
+    // The first row is the mean of the other three. The full forward
+    // scatter fits just below MAX, but the reverse suffix rounds up to
+    // infinity. A global check alone lets infinity/infinity reach row 0.
+    let u = (f64::MAX / (26. / 3.)).sqrt();
+    let y = array![-(4. / 3.) * u, -2. * u, -3. * u, u];
+    let x = array![[0], [0], [0], [1]];
+    let ids = array![0, 1, 2, 3];
+    let mut cfg = TargetEncoder {
+        target_type: TargetType::Continuous,
+        ..Default::default()
+    };
+    assert_eq!(
+        cfg.fit_transform_with_folds(&x, &y, &ids)
+            .map(|(_, z)| z[[0, 0]]),
+        Err("target moments overflow")
+    );
+    // A fixed prior count uses just the means of the two complements.
+    cfg.smooth = Some(2.);
+    let (_, z) = cfg.fit_transform_with_folds(&x, &y, &ids)?;
+    assert!((z[[0, 0]] / u - (-2.5 - 4. / 3.) / 2.).abs() < 1e-14);
+    Ok(())
+}
+
+#[test]
 fn multiclass_blocks_and_unseen_categories_use_class_order() -> Result<()> {
     let x = array![
         ["a", "d"],
@@ -78,6 +320,35 @@ fn multiclass_blocks_and_unseen_categories_use_class_order() -> Result<()> {
     for row in train.rows() {
         for block in row.to_vec().as_chunks::<3>().0 {
             assert!((block.iter().sum::<f64>() - 1.).abs() < 1e-12);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn automatic_folds_use_encounter_order_but_priors_use_class_order() -> Result<()> {
+    // First appearances: 20, -5, 10. The second class wraps to fold
+    // zero, so the three test lists are [0,1,2], [3,5] and [4,6].
+    let y = array![20., -5., 10., 20., -5., 10., 10.];
+    let x = Array2::from_shape_fn((7, 2), |(i, j)| if j == 0 { i } else { 99 });
+    let cfg = TargetEncoder {
+        categories: Some(vec![(0..7).collect(), vec![0]]),
+        cv: 3,
+        shuffle: false,
+        ..Default::default()
+    };
+    let (fit, z) = cfg.fit_transform(&x, &y)?;
+    assert_eq!(fit.classes(), [-5., 10., 20.]);
+    for (i, row) in z.rows().into_iter().enumerate() {
+        let expected = match i {
+            0..=2 => [0.25, 0.50, 0.25],
+            3 | 5 => [0.4, 0.4, 0.2],
+            _ => [0.2, 0.4, 0.4],
+        };
+        // A held-only category and a deliberately unknown category.
+        for c in 0..3 {
+            assert!((row[c] - expected[c]).abs() < 1e-14);
+            assert_eq!(row[c], row[3 + c]);
         }
     }
     Ok(())
