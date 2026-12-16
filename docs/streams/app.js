@@ -16,7 +16,8 @@ const colors = ['var(--orange)', 'var(--mint)', 'var(--muted)'];
 const pilotHashes = {
   'replication.json': '08c6dc557bcb6b88765bdb6194df86815bf97ed757971b410bf07cdd71cab44f',
   'capture/replay-72d8c14.json': 'b38a90822061af8cc20c7e927e199fa8d71688cafa75b4b5e8f04ee62eb7743e',
-  'pilot-2026-12-16/replay.json': 'c3cff9ef13209afbe986ec4be42d6be4fc1fe273142cdb71b4bc1fbcfd108b02'
+  'pilot-2026-12-16/replay.json': 'c3cff9ef13209afbe986ec4be42d6be4fc1fe273142cdb71b4bc1fbcfd108b02',
+  'pilot-2026-12-16-long/replay.json': '3b0e65624d8cf8ac2daba99ed042a24562d21940d5b9c1718577e850e69ea430'
 };
 
 async function load(path) {
@@ -560,8 +561,8 @@ function pilotStudy(plan, pilots, feed, pinned) {
     menu.replaceChildren(...items.map(([value,label]) => new Option(label, value)));
     if (items.some(([value]) => value === previous)) menu.value = previous;
   };
-  const date = capture => stamp(capture.start_ms).slice(0, 10);
-  choices(recording, pilots.map(({captures:[c]}) => [c.sha256, `${date(c)} · ${c.minutes} min`]));
+  const date = capture => stamp(capture.start_ms).slice(0, 16);
+  choices(recording, pilots.map(({captures:[c]}) => [c.sha256, `${date(c)} UTC · ${c.minutes} min`]));
   choices(horizon, cfg.horizons.map(n => [String(n), String(n)]));
   const unavailable = 'This exact recording, revision or cohort is unavailable';
   if (pinned) {
@@ -591,16 +592,27 @@ function pilotStudy(plan, pilots, feed, pinned) {
       : delta === 0 ? 'Online SGD and the last reading have the same mean absolute error.'
       : `Online SGD had ${number(Math.abs(delta), 4)} ${run.unit} ${sign} mean absolute error than repeating the last reading.`;
     text('pilot-answer', answer + (later ? ` ${later} answers arrived on a later UTC day. They count on the issue day.` : ''));
-    // A dated subset belongs only to the selected recording. Compare the
-    // same feed, horizon and subgroup across periods, never across units.
-    const other = pilots.find(p => p !== pilot);
-    const subset = other.feeds[feed].horizons[horizon.value][group.value];
-    text('pilot-other', subset ? `Same selection in the ${date(other.captures[0])} pilot: ` +
-      (subset.n ? `Δ online vs last ${signed(subset.paired_minus_last.residual)} ${run.unit} on ${subset.n} targets.`
-        : 'no shared targets.') : '');
-    const pin = new URLSearchParams({pilot:recording.value, revision:pilot.revision, feed,
-      horizon:horizon.value, group:group.value});
-    el('pilot-link').href = `?${pin}#replication-panel`;
+    const link = p => '?' + new URLSearchParams({pilot:p.captures[0].sha256, revision:p.revision,
+      feed, horizon:horizon.value, group:group.value}) + '#replication-panel';
+    el('pilot-link').href = link(pilot);
+    // Keep dated subsets local. The two December 16 recorders cover some
+    // of the same observations, even though each starts fresh learners.
+    const comparisons = el('pilot-other');
+    comparisons.replaceChildren();
+    for (const other of pilots) {
+      const subset = other.feeds[feed].horizons[horizon.value][group.value];
+      if (other === pilot || !subset) continue;
+      const a = pilot.captures[0], b = other.captures[0];
+      const overlap = a.start_ms <= b.end_ms && b.start_ms <= a.end_ms;
+      const item = document.createElement('li'), anchor = document.createElement('a');
+      anchor.href = link(other);
+      anchor.textContent = `${date(b)} UTC · ${b.minutes} min`;
+      item.append(anchor, overlap ? ' (overlapping recording): ' : ': ',
+        subset.n ? `Δ online vs last ${signed(subset.paired_minus_last.residual)} ${run.unit} on ${subset.n} targets.`
+          : 'no shared targets.');
+      comparisons.append(item);
+    }
+    comparisons.hidden = !comparisons.childElementCount;
     const days = Object.values(result.daily);
     const total = key => days.reduce((sum,d) => sum + d[key], 0);
     const lost = result.issues_all_periods;
@@ -1349,7 +1361,7 @@ function optionalStudies(reports) {
     el('feed').dispatchEvent(new Event('change'));
   }
   study('replication-panel', ['replication.json', 'capture/replay-72d8c14.json',
-    'pilot-2026-12-16/replay.json'], (plan, ...pilots) => {
+    'pilot-2026-12-16/replay.json', 'pilot-2026-12-16-long/replay.json'], (plan, ...pilots) => {
     pilotStudy(plan, pilots, feed(), pinned);
     pinned = null;
   }, all);

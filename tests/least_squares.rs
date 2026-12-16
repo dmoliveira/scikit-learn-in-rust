@@ -57,6 +57,39 @@ fn weighted_lsqr_and_svd_agree_on_singular_multiple_responses() -> Result<()> {
 }
 
 #[test]
+fn nonnegative_fit_drops_an_initially_useful_column_and_reuses_the_weighted_center() -> Result<()> {
+    // The largest initial correlation belongs to the first column. The
+    // unconstrained solution on both columns is (-1, 4); after dropping
+    // the first column, the second coefficient must be solved again.
+    let x = array![[3., 1.], [1., 0.], [1e180, -1e180]];
+    let y = array![[1., -1., 1e180], [-1., -1., -1e180]];
+    let weights = array![1., 1., 0.];
+    let model = LinearRegression.solve_positive(&x, y.t(), Some(&weights), false)?;
+    assert!(
+        (&model.coef - array![[0., 1.], [0., 0.]])
+            .mapv(f64::abs)
+            .sum()
+            < 1e-12
+    );
+    let constant = LinearRegression.solve_positive(&x, y.t(), Some(&array![0., 1., 0.]), true)?;
+    assert_eq!(constant.coef, Matrix::zeros((2, 2)));
+    assert_eq!(constant.intercept, array![-1., -1.]);
+    Ok(())
+}
+
+#[test]
+fn nonnegative_fit_handles_extreme_units_before_and_after_solving() -> Result<()> {
+    let x = array![[1e-220, 0.], [0., 1.], [0., 0.]];
+    let y = array![[1e-90, 1e-180], [1e150, 0.], [0., 1e200]];
+    let model = LinearRegression.solve_positive(&x, y.view(), None, false)?;
+    assert!((model.coef[[0, 0]] / 1e130 - 1.).abs() < 1e-14);
+    assert_eq!(model.coef[[0, 1]], 1e150);
+    assert!((model.coef[[1, 0]] / 1e40 - 1.).abs() < 1e-14);
+    assert_eq!(model.coef[[1, 1]], 0.);
+    Ok(())
+}
+
+#[test]
 fn sparse_wide_fit_does_not_expand_or_form_the_gram_matrix() -> Result<()> {
     // A dense copy would take 16 GB; only two features occur.
     let (n, p) = (20_000, 100_000);

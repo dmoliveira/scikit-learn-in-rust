@@ -29,8 +29,6 @@ decomposition.PCA copy iterated_power n_oversamples power_iteration_normalizer s
 decomposition.SparseCoder n_jobs
 decomposition.SparsePCA n_jobs verbose
 decomposition.TruncatedSVD algorithm n_oversamples power_iteration_normalizer tol
-dummy.DummyClassifier constant random_state strategy
-dummy.DummyRegressor constant quantile
 ensemble.AdaBoostClassifier estimator
 ensemble.AdaBoostRegressor estimator
 ensemble.BaggingClassifier estimator n_jobs oob_score verbose warm_start
@@ -72,7 +70,7 @@ linear_model.LassoCV copy_X precompute random_state selection verbose
 linear_model.LassoLars copy_X eps jitter precompute random_state verbose
 linear_model.LassoLarsCV copy_X eps n_jobs precompute verbose
 linear_model.LassoLarsIC copy_X eps precompute verbose
-linear_model.LinearRegression copy_X n_jobs positive
+linear_model.LinearRegression copy_X n_jobs
 linear_model.LogisticRegression dual intercept_scaling l1_ratio random_state solver verbose warm_start
 linear_model.LogisticRegressionCV Cs dual intercept_scaling random_state solver use_legacy_attributes verbose
 linear_model.MultiTaskElasticNet copy_X random_state selection warm_start
@@ -114,7 +112,6 @@ multioutput.RegressorChain cv estimator verbose
 naive_bayes.BernoulliNB class_prior force_alpha
 naive_bayes.CategoricalNB class_prior force_alpha
 naive_bayes.ComplementNB class_prior fit_prior force_alpha
-naive_bayes.GaussianNB priors var_smoothing
 naive_bayes.MultinomialNB class_prior force_alpha
 neighbors.KNeighborsClassifier algorithm leaf_size metric metric_params n_jobs p
 neighbors.KNeighborsRegressor algorithm leaf_size metric metric_params n_jobs p
@@ -140,16 +137,15 @@ preprocessing.Normalizer copy
 preprocessing.OneHotEncoder categories max_categories min_frequency
 preprocessing.OrdinalEncoder categories max_categories min_frequency
 preprocessing.RobustScaler copy quantile_range unit_variance with_centering with_scaling
-preprocessing.StandardScaler copy with_mean with_std
 semi_supervised.LabelPropagation n_jobs
 semi_supervised.LabelSpreading n_jobs
 semi_supervised.SelfTrainingClassifier verbose
-svm.LinearSVC class_weight dual multi_class random_state verbose
+svm.LinearSVC random_state verbose
 svm.LinearSVR dual random_state verbose
-svm.NuSVC break_ties cache_size class_weight decision_function_shape random_state shrinking verbose
+svm.NuSVC cache_size random_state shrinking verbose
 svm.NuSVR cache_size shrinking verbose
 svm.OneClassSVM cache_size verbose
-svm.SVC cache_size class_weight random_state verbose
+svm.SVC cache_size random_state verbose
 svm.SVR cache_size verbose
 tree.DecisionTreeClassifier categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
 tree.DecisionTreeRegressor categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst

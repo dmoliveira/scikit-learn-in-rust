@@ -47,6 +47,12 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 
 - `Ridge`, `StandardScaler` and `GaussianNB` can resume a stream. Class
   labels declared before their first observation survive the restart.
+  Python `GaussianNB` keeps class weights, means, smoothed variances
+  and any fixed priors. Changing `var_smoothing` before `partial_fit`
+  affects the incoming batch, including after a reload.
+- The [dummy estimators](../tests/test_dummy.py) keep fitted class priors
+  or constants as arrays. A saved `RandomState` continues from its next
+  draw; an integer seed restarts the sequence at each prediction call.
 - `MinMaxScaler` and `MaxAbsScaler` can resume too. `RobustScaler`,
   `VarianceThreshold`, `SimpleImputer`, `MissingIndicator`, `KNNImputer`
   and `IterativeImputer` keep their fitted transforms.

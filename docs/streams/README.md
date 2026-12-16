@@ -15,7 +15,10 @@ default benchmarks or offline replay.
 In [What if we ask five readings ahead?](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#replication-panel)
 select traffic and compare **All scored** with **Transitions**. Decide which
 way the error difference will move before switching. Does the direction
-repeat in the 140-minute recording on 16 December? Use **Link to this
+repeat in the 140-minute recording on 16 December? Now switch to the
+[ten-hour recording](replication.md#what-changed-over-ten-hours-on-16-december).
+It includes the same hours, so compare the scores without pooling them.
+Use **Link to this
 comparison** to save the recording, replay revision, feed, horizon and
 cohort. Try a UTC issue day in the earlier recording
 to see why an answer arriving tomorrow can still count today. The

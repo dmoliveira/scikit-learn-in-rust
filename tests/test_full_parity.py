@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from sklearn.base import clone
 from sklearn.exceptions import ConvergenceWarning, NotFittedError
 from sklearn import (
     datasets,
@@ -32,6 +33,167 @@ def test_svc_and_nusvc_parity():
         m_sk = getattr(sk_svm, cls_name)(**kwargs).fit(X, y)
         assert_array_equal(m_rust.predict(X), m_sk.predict(X))
         assert_allclose(m_rust.decision_function(X), m_sk.decision_function(X), atol=1e-3)
+
+
+@pytest.mark.parametrize("weight", ["balanced", {30: 5.}])
+@pytest.mark.parametrize("name, options", [
+    ("SVC", dict(kernel="linear", C=.15)),
+    ("LinearSVC", dict(dual=False)),
+    ("NuSVC", dict(kernel="linear", nu=.25)),
+])
+def test_class_penalties_shift_the_boundary_only_for_c_solvers(name, options, weight):
+    X = np.arange(-2., 6.)[:, None]
+    y = np.repeat([10, 30], [6, 2])
+    query = np.arange(-1.75, 6., .5)[:, None]
+    opts = dict(**options, class_weight=weight, tol=1e-8, max_iter=30000)
+    model = clone(getattr(sr, name)(**opts))
+    for key, value in opts.items():
+        assert model.get_params()[key] == value
+    if not _HAS_FULL:
+        with pytest.raises(RuntimeError, match="requires the 'full' feature"):
+            model.fit(X, y)
+        return
+    ref = getattr(sk_svm, name)(**opts).fit(X, y)
+    model.fit(X, y)
+    assert_allclose(model.intercept_, ref.intercept_, atol=1e-5)
+    assert_array_equal(model.predict(query), ref.predict(query))
+    assert_allclose(model.decision_function(query), ref.decision_function(query), atol=1e-5)
+    unweighted = clone(model).set_params(class_weight=None).fit(X, y)
+    assert np.array_equal(model.predict(query), unweighted.predict(query)) == (name == "NuSVC")
+    with pytest.raises(ValueError, match="class_weight"):
+        clone(model).set_params(class_weight={"30": 5.}).fit(X, y)
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+@pytest.mark.parametrize("name", ["SVC", "LinearSVC", "NuSVC"])
+@pytest.mark.parametrize("weights", ["balanced", {"third": 2.5, "rare": 1.75}])
+def test_svm_weights_use_global_frequencies_and_original_labels(name, weights):
+    rng = np.random.default_rng(136)
+    X, query = rng.normal(size=(68, 5)), rng.normal(size=(24, 5))
+    y = np.repeat(["rare", "main", "third"], [9, 40, 19])
+    X[:, 0] += (y == "rare") - .5 * (y == "third")
+    opts = dict(class_weight=weights, tol=1e-7, max_iter=30000)
+    if name == "NuSVC":
+        opts.update(nu=.15, decision_function_shape="ovo")
+    ref = getattr(sk_svm, name)(**opts).fit(X, y)
+    model = clone(getattr(sr, name)(**opts)).fit(X, y)
+    assert_array_equal(model.classes_, ref.classes_)
+    assert_array_equal(model.predict(query), ref.predict(query))
+    assert_allclose(model.decision_function(query), ref.decision_function(query), atol=1e-4)
+    if name == "LinearSVC":
+        assert_allclose(model.coef_, ref.coef_, atol=1e-5)
+        assert 0 < model.n_iter_ <= model.max_iter
+    else:
+        assert_array_equal(model.class_weight_, ref.class_weight_)
+    if name == "NuSVC":
+        unweighted = clone(model).set_params(class_weight=None).fit(X, y)
+        assert_array_equal(model.decision_function(query), unweighted.decision_function(query))
+    with pytest.raises(ValueError, match="class_weight"):
+        model.set_params(class_weight={"typo": 1.5}).fit(X, y)
+    assert_array_equal(model.predict(query), ref.predict(query))
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+@pytest.mark.parametrize("kernel", ["linear", "rbf", "poly", "sigmoid"])
+def test_weighted_pairwise_support_is_grouped_by_class_not_input_order(kernel):
+    rng = np.random.default_rng(341)
+    X = rng.normal(size=(43, 4))
+    y = rng.permutation(np.repeat([4, 7, 19, 42], [6, 8, 12, 17]))
+    query = rng.normal(size=(13, 4))
+    opts = dict(kernel=kernel, class_weight="balanced", tol=1e-8, max_iter=30000,
+                decision_function_shape="ovo", coef0=.3, gamma=.25, C=.6)
+    model = sr.SVC(**opts).fit(X, y)
+    ref = sk_svm.SVC(**opts).fit(X, y)
+    assert_array_equal(model.support_vectors_, X[model.support_])
+    assert_array_equal(y[model.support_], np.repeat(model.classes_, model.n_support_))
+    assert_array_equal(model.support_, ref.support_)
+    assert_allclose(model.dual_coef_, ref.dual_coef_, atol=1e-4)
+    assert_allclose(model.intercept_, ref.intercept_, atol=1e-4)
+    assert_array_equal(model.predict(query), ref.predict(query))
+    scores = model.decision_function(query)
+    assert_allclose(scores, ref.decision_function(query), atol=1e-4)
+    if kernel == "linear":
+        assert_allclose(scores, query @ model.coef_.T + model.intercept_, atol=1e-10)
+    with pytest.raises(ValueError, match="break_ties"):
+        clone(model).set_params(break_ties=True).fit(X, y).predict(query)
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+@pytest.mark.parametrize("shrinking", [False, True])
+def test_weighted_svc_shrinking_can_change_an_indefinite_fit(shrinking):
+    # Negative offsets can give different stationary points for the same
+    # training data depending on which bound coordinates are set aside.
+    rng = np.random.default_rng(22)
+    X = rng.integers(-4, 5, size=(20, 3)).astype(float)
+    y = rng.permutation(np.repeat([7, 19], [8, 12]))
+    query = rng.integers(-4, 5, size=(13, 3)).astype(float)
+    opts = dict(kernel="poly", class_weight="balanced", tol=1e-6, max_iter=3000,
+                coef0=-.5, gamma=.125, C=.75, shrinking=shrinking)
+    ref = sk_svm.SVC(**opts).fit(X, y)
+    model = sr.SVC(**opts).fit(X, y)
+    assert_array_equal(model.predict(query), ref.predict(query))
+    assert_allclose(model.decision_function(query), ref.decision_function(query), atol=1e-5)
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+@pytest.mark.parametrize("ties", [False, True])
+def test_weighted_svc_zero_pair_margins_and_confidence_votes(ties):
+    # LIBSVM gives a zero margin to the second class of a pair, while
+    # the OVR confidence calculation gives it to the first.
+    X = np.full((6, 2), 2.)
+    y = [2, 3, 2, 3, 1, 1]
+    opts = dict(class_weight="balanced", break_ties=ties, max_iter=1000)
+    ref = sk_svm.SVC(**opts).fit(X, y)
+    model = sr.SVC(**opts).fit(X, y)
+    assert_array_equal(model.decision_function(X), ref.decision_function(X))
+    assert_array_equal(model.predict(X), ref.predict(X))
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+def test_svc_calibration_preserves_bounded_margins_and_refits():
+    X, y = np.arange(-2., 6.)[:, None], np.repeat([10, 30], [6, 2])
+    model = sr.SVC(kernel="linear", C=.15, class_weight="balanced", probability=True).fit(X, y)
+    assert_allclose(model.intercept_, [-1.5])
+    assert_allclose(model.predict_proba(X).sum(axis=1), 1.)
+    model.set_params(class_weight=None).fit(X, y)
+    refit = clone(model).fit(X, y)
+    assert_allclose(model.predict_proba(X), refit.predict_proba(X))
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+def test_nusvc_four_class_votes_and_confidence_ties():
+    rng = np.random.default_rng(340)
+    X, query = rng.normal(size=(70, 3)), rng.normal(size=(80, 3))
+    y = np.repeat([17, 42, 112, 126], [20, 20, 14, 16])
+    opts = dict(nu=.45, tol=1e-7, max_iter=30000)
+    voted = None
+    for shape, ties in [("ovo", False), ("ovr", True)]:
+        opts.update(decision_function_shape=shape, break_ties=ties)
+        model = sr.NuSVC(**opts).fit(X, y)
+        ref = sk_svm.NuSVC(**opts).fit(X, y)
+        assert_allclose(model.decision_function(query), ref.decision_function(query), atol=1e-4)
+        assert_array_equal(model.predict(query), ref.predict(query))
+        if not ties:
+            voted = model.predict(query)
+        else:
+            assert np.any(model.predict(query) != voted)
+    for cls in (sr.NuSVC, sk_svm.NuSVC):
+        with pytest.raises(ValueError, match="break_ties"):
+            cls(**dict(opts, decision_function_shape="ovo")).fit(X, y).predict(query)
+
+
+@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
+def test_weighted_linear_svc_solver_choices():
+    X, y = datasets.make_blobs(n_samples=66, n_features=4, centers=3, random_state=3)
+    opts = dict(multi_class="crammer_singer", class_weight={0: 2.}, tol=1e-6, max_iter=30000)
+    model = sr.LinearSVC(**opts).fit(X, y)
+    ref = sk_svm.LinearSVC(**opts, random_state=0).fit(X, y)
+    assert_array_equal(model.predict(X), ref.predict(X))
+    assert_allclose(model.decision_function(X), ref.decision_function(X), atol=1e-4)
+    for cls in (sk_svm.LinearSVC, sr.LinearSVC):
+        with pytest.raises(ValueError):
+            cls("l1", dual=True).fit(X, y)
+        assert cls("l1", dual=False).fit(X, y).score(X, y) > .9
 
 
 @pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")

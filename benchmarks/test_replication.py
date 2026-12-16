@@ -15,14 +15,27 @@ class ReplicationTests(unittest.TestCase):
     def test_reproduce_all_eligible_scores_including_subgroups(self):
         self.check_pilot("capture", 12, "replay-72d8c14.json")
         self.check_pilot("pilot-2026-12-16", 6)
+        self.check_pilot("pilot-2026-12-16-long", 6)
 
-    def test_pilots_have_disjoint_source_and_issue_times(self):
-        before, _, _, first = captures([ROOT / "docs/streams/capture"])
-        after, _, _, second = captures([ROOT / "docs/streams/pilot-2026-12-16"])
-        self.assertLess(first[0]["end_ms"], second[0]["start_ms"])
-        self.assertLess(second[0]["end_ms"], START)
-        for feed in PLAN["feeds"]:
-            self.assertLess(before[feed][-1].measured, after[feed][0].measured)
+    def test_december_16_recordings_overlap_and_cannot_form_one_series(self):
+        root = ROOT / "docs/streams"
+        small, large = root / "pilot-2026-12-16", root / "pilot-2026-12-16-long"
+        before, _, _, first = captures([root / "capture"])
+        short, _, _, second = captures([small])
+        long, _, _, third = captures([large])
+        self.assertLess(first[0]["end_ms"], third[0]["start_ms"])
+        self.assertLess(third[0]["start_ms"], second[0]["start_ms"])
+        self.assertLess(second[0]["end_ms"], third[0]["end_ms"])
+        self.assertLess(third[0]["end_ms"], START)
+        for feed, shared in (("weather", 23), ("traffic", 91), ("bikes", 0)):
+            self.assertLess(before[feed][-1].measured, long[feed][0].measured)
+            a = {r.measured: r.value for r in short[feed]}
+            b = {r.measured: r.value for r in long[feed]}
+            common = a.keys() & b.keys()
+            self.assertEqual(len(common), shared)
+            self.assertTrue(all(a[t] == b[t] for t in common))
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            captures([large, small])
 
     def check_pilot(self, name, cells, filename="replay.json"):
         path = ROOT / "docs/streams" / name

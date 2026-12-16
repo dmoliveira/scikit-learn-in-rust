@@ -9,6 +9,30 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Python `StandardScaler` accepts `copy`, `with_mean` and `with_std`.
+  Scale dense columns while keeping zero fixed, or center without changing
+  units ([#335](https://github.com/dmoliveira/scikit-learn-in-rust/issues/335)).
+- Use Python `LinearRegression(positive=True)` or Rust `solve_positive`
+  for dense least squares with nonnegative slopes and a free intercept.
+  Each target can use different columns. See the [constant-column comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_robust.py)
+  for a case where the intercept can differ ([#337](https://github.com/dmoliveira/scikit-learn-in-rust/issues/337)).
+- Python `DummyClassifier` supports all five prediction strategies.
+  `DummyRegressor` adds quantiles, fixed constants and `return_std`.
+  Both accept sample weights, multiple targets and sparse features
+  ([#338](https://github.com/dmoliveira/scikit-learn-in-rust/issues/338)).
+- Python `GaussianNB` accepts `priors`, `var_smoothing` and sample weights.
+  `partial_fit` smooths each incoming batch as in the
+  [reference comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_gaussian_nb.py).
+  Predictions keep a positive variance floor for constant features
+  ([#339](https://github.com/dmoliveira/scikit-learn-in-rust/issues/339)).
+- With `full`, Python `SVC` and `LinearSVC` accept `class_weight="balanced"`
+  or a dictionary keyed by the original labels. As in scikit-learn, `NuSVC`
+  exposes `class_weight_` without changing its fixed-mass fit. It also accepts
+  `decision_function_shape` and `break_ties`. `LinearSVC` adds `dual` and
+  `multi_class` ([#340](https://github.com/dmoliveira/scikit-learn-in-rust/issues/340)).
+- Python `FastICA` passes the full projection and `fun_args` to a callable
+  `fun` in both parallel and deflation modes
+  ([#341](https://github.com/dmoliveira/scikit-learn-in-rust/issues/341)).
 - Follow column names through a fitted [Python pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md)
   with `get_feature_names_out()`. Names follow the fitted remainder,
   dropped categories, retained imputer values and missing-value flags.
@@ -17,6 +41,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Fit `NearestNeighbors` on [sparse documents](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-is-the-nearest-document-to-an-unseen-word)
   and query with sparse or dense rows. Exact Euclidean and Manhattan
   scans keep zero-distance edges, including after a reload.
+- Compare four [forecast methods](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md)
+  on the same answered questions in three recordings. Explore both horizons
+  and transitions, replay delayed labels with River and verify the paired
+  errors offline with `cargo xtask streams verify`.
 - Append missing-value flags in training column order with Python
   `SimpleImputer(add_indicator=True)` or Rust `SimpleImputer::fit_with_options`.
   A column dropped because every training value was missing still gets a flag.

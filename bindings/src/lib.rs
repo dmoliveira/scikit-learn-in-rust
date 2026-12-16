@@ -4,7 +4,7 @@ use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{
     cluster::DBSCAN,
     linear_model::{ElasticNet, LinearModel, RidgeStats},
-    naive_bayes::GaussianNB,
+    naive_bayes::{GaussianBatch, GaussianNB},
     neighbors::KernelDensity,
     preprocessing::StandardScaler,
 };
@@ -105,20 +105,33 @@ impl Scale {
         let x = x.as_array().to_owned();
         py.detach(|| self.0.partial_fit(&x)).map_err(invalid)
     }
-    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    #[pyo3(signature = (x, with_mean=true, with_std=true))]
+    fn transform<'py>(
+        &self,
+        py: Python<'py>,
+        x: X<'_>,
+        with_mean: bool,
+        with_std: bool,
+    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let mut x = x.as_array().to_owned();
-        py.detach(|| self.0.transform_inplace(&mut x))
+        py.detach(|| self.0.transform_inplace_with(&mut x, with_mean, with_std))
             .map_err(invalid)?;
         Ok(x.into_pyarray(py))
     }
+    #[pyo3(signature = (x, with_mean=true, with_std=true))]
     fn inverse_transform<'py>(
         &self,
         py: Python<'py>,
         x: X<'_>,
+        with_mean: bool,
+        with_std: bool,
     ) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let mut x = x.as_array().to_owned();
-        py.detach(|| self.0.inverse_transform_inplace(&mut x))
-            .map_err(invalid)?;
+        py.detach(|| {
+            self.0
+                .inverse_transform_inplace_with(&mut x, with_mean, with_std)
+        })
+        .map_err(invalid)?;
         Ok(x.into_pyarray(py))
     }
     fn count(&self) -> usize {
@@ -270,6 +283,101 @@ impl Bayes {
             .map_err(invalid)?
             .into_pyarray(py))
     }
+    fn as_batch(&self, py: Python<'_>, classes: usize) -> PyResult<BatchBayes> {
+        py.detach(|| GaussianBatch::from_stream(&self.0, classes))
+            .map(BatchBayes)
+            .map_err(invalid)
+    }
+}
+
+// Preserve the Bayes type and its version-one record used by v0.3.0.
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
+struct BatchBayes(GaussianBatch);
+#[pymethods]
+impl BatchBayes {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: X<'_>,
+        y: Classes<'_>,
+        classes: usize,
+        smoothing: f64,
+        priors: Option<Y<'_>>,
+        weights: Option<Y<'_>>,
+    ) -> PyResult<Self> {
+        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
+        let priors = priors.map(|p| p.as_array().to_owned());
+        let weights = weights.map(|w| w.as_array().to_owned());
+        py.detach(|| GaussianBatch::fit(&x, &y, classes, priors, smoothing, weights.as_ref()))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn update(
+        &mut self,
+        py: Python<'_>,
+        x: X<'_>,
+        y: Classes<'_>,
+        smoothing: f64,
+        weights: Option<Y<'_>>,
+    ) -> PyResult<()> {
+        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
+        let weights = weights.map(|w| w.as_array().to_owned());
+        py.detach(|| self.0.partial_fit(&x, &y, smoothing, weights.as_ref()))
+            .map_err(invalid)
+    }
+    fn class_count(&self) -> Vec<f64> {
+        self.0.class_count().to_vec()
+    }
+    fn class_prior<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        self.0.class_prior().into_pyarray(py)
+    }
+    fn mean<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+        self.0.mean().clone().into_pyarray(py)
+    }
+    fn variance<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+        self.0.variance().clone().into_pyarray(py)
+    }
+    fn epsilon(&self) -> f64 {
+        self.0.epsilon()
+    }
+    fn probabilities<'py>(
+        &self,
+        py: Python<'py>,
+        x: X<'_>,
+        log: bool,
+    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| {
+                if log {
+                    self.0.predict_log_proba(&x)
+                } else {
+                    self.0.predict_proba(&x)
+                }
+            })
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+    fn joint_log_proba<'py>(
+        &self,
+        py: Python<'py>,
+        x: X<'_>,
+    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.predict_joint_log_proba(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
 }
 
 type DensityPartition<'py> = (
@@ -401,8 +509,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<kernels::DualRidge>()?;
     m.add_class::<kernels::KernelAxes>()?;
     m.add_function(wrap_pyfunction!(kernels::pairwise, m)?)?;
-    m.add_class::<baselines::Prior>()?;
-    m.add_class::<baselines::Constant>()?;
+    m.add_function(wrap_pyfunction!(baselines::dummy_priors, m)?)?;
+    m.add_function(wrap_pyfunction!(baselines::dummy_constant, m)?)?;
     m.add_class::<transforms::Scaler>()?;
     m.add_class::<transforms::Impute>()?;
     m.add_class::<transforms::Chain>()?;
@@ -436,6 +544,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<logistic::Logit>()?;
     m.add_class::<stochastic::Online>()?;
     m.add_class::<Bayes>()?;
+    m.add_class::<BatchBayes>()?;
     m.add_class::<naive_bayes::Discrete>()?;
     m.add_class::<naive_bayes::Categories>()?;
     m.add_class::<centroid::Centroids>()?;

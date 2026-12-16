@@ -53,7 +53,7 @@ impl NuSVC {
             class_weight: self.class_weight.clone(),
             options: self.options,
         }
-        .train(x, y, w, Some(self.nu))
+        .train(x, y, w, super::kernel::Classification::Nu(self.nu))
     }
 }
 

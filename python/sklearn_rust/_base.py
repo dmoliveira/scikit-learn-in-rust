@@ -77,6 +77,22 @@ def _class_factors(classes: NDArray[Any], weights: dict[Any, float]) -> list[flo
     return factors
 
 
+def _class_multipliers(classes: NDArray[Any], codes: NDArray[np.uintp],
+                       weight: str | dict[Any, float] | None) -> NDArray[np.float64]:
+    """Resolve one multiplier per sorted class before any pairwise or OvR splits."""
+    if weight is None:
+        return np.ones(len(classes))
+    if isinstance(weight, dict):
+        factors = _array(_class_factors(classes, weight))
+        if factors.shape != classes.shape or not np.isfinite(factors).all():
+            raise ValueError("Expected one finite class_weight per class")
+        return factors
+    if isinstance(weight, str) and weight == "balanced":
+        counts = np.bincount(codes.view(np.intp))
+        return len(codes) / (len(classes) * counts)
+    raise ValueError("class_weight must be None, 'balanced' or a dictionary")
+
+
 def _require_full(name: str) -> None:
     if not hasattr(_native, "FerroSvc"):
         raise RuntimeError(

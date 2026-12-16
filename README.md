@@ -393,6 +393,17 @@ matrix and its transpose without materializing either one. The
 [wide-input test](tests/least_squares.rs) fits a 20,000 × 100,000
 design with 20,000 stored entries.
 
+For nonnegative slopes on dense data, use `LinearRegression.solve_positive`
+in Rust or `LinearRegression(positive=True)` in Python. The solver refits
+the remaining columns whenever a slope reaches zero. In the
+[correlated example](tests/test_robust.py), this takes the slopes from
+`[3, −1]` to `[2, 0]` and the intercept from `0` to `−0.5`. Both training
+weights and multiple responses are supported. The `tol` setting applies
+only to the unconstrained solvers. When fitting an intercept, a constant
+feature gets slope zero. A rounded weighted mean in scikit-learn 1.10.0
+can instead give it a nonzero slope that offsets part of the intercept.
+Predictions can then differ if that feature changes at inference.
+
 `Ridge::new(alpha).solve` uses the same weighted design for one or many
 targets. A sparse fit applies the extra diagonal penalty rows implicitly.
 For streaming data, `RidgeStats` keeps just the centered cross-products.
@@ -946,6 +957,13 @@ updates both directions together; deflation extracts one at a time. Both
 accept dense training data and transform new dense or CSR rows. Component
 order and signs can change across fits, so [check source correlations and
 held-out reconstruction](tests/ica.rs) rather than comparing labels.
+
+To supply a custom contrast, use Rust `fit_with_contrast` or Python
+`FastICA(fun=contrast, fun_args=options)`. The Python function receives
+all projected samples at once: a row per direction in parallel mode,
+or a vector in deflation mode. Return the values and the derivative
+averaged over the last axis. The [whole-projection comparison](tests/test_latent.py)
+uses the fourth moment of each direction to set its cubic coefficient.
 
 `FactorAnalysis::new(2)` returns the posterior mean of two latent variables
 for each row. `inverse_transform` reconstructs the shared signal. Varimax

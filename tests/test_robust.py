@@ -1,4 +1,6 @@
 """Independent weighted least-squares and robust regression comparisons."""
+import pickle
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -6,6 +8,7 @@ from scipy import sparse
 from sklearn import linear_model as ref
 from sklearn.base import clone
 from sklearn.metrics import mean_pinball_loss
+from sklearn.utils import get_tags
 
 import sklearn_rust as rust
 
@@ -33,11 +36,77 @@ def test_weighted_least_squares(noisy, shape, intercept):
     expected = ref.LinearRegression(**args).fit(x, y, sample_weight=w)
     for data in [x, sparse.csc_matrix(x)]:
         m = rust.LinearRegression(**args).fit(data, y, sample_weight=w)
-        assert clone(m).get_params() == args
+        assert clone(m).get_params() == dict(**args, positive=False)
         assert m.predict(x).shape == y.shape
         assert_allclose(m.coef_, expected.coef_, atol=1e-9)
         assert_allclose(m.intercept_, expected.intercept_, atol=1e-9)
         assert_allclose(m.predict(sparse.csr_array(x)), expected.predict(x), atol=1e-9)
+
+
+def test_positive_least_squares_refits_correlated_columns_and_keeps_the_intercept_free():
+    x = np.array([[0., 0.], [0., 1.], [1., 1.], [1., 2.]])
+    y = 3 * x[:, 0] - x[:, 1]
+    model = rust.LinearRegression()
+    assert get_tags(model).input_tags.sparse
+    assert_allclose(model.fit(x, y).predict([[2., 0.]]), [6.])
+    model.set_params(positive=True).fit(x, y)
+    assert not get_tags(model).input_tags.sparse
+    assert clone(model).positive is True
+    assert_allclose(model.coef_, [2., 0.])
+    assert_allclose(model.intercept_, -.5)
+    assert_allclose(model.predict([[2., 0.]]), [3.5])
+    for invalid in (sparse.csr_matrix(x), sparse.csc_array(x)):
+        with pytest.raises((TypeError, ValueError), match="dense"):
+            model.fit(invalid, y)
+    with pytest.raises(ValueError):
+        model.fit(x, y, sample_weight=np.zeros(len(y)))
+    assert_allclose(model.predict([[2., 0.]]), [3.5])
+
+
+@pytest.mark.parametrize("intercept", [False, True])
+@pytest.mark.parametrize("shape", ["vector", "column", "matrix"])
+def test_positive_multiresponse_optimum_and_round_trip(noisy, intercept, shape):
+    x, y, w = noisy
+    x[:, 3] += .85 * x[:, 2]
+    w[::7] = 0.
+    y = dict(vector=y[:, 0], column=y[:, :1], matrix=y)[shape]
+    params = dict(positive=True, fit_intercept=intercept, tol=.1)
+    expected = ref.LinearRegression(**params).fit(x, y, sample_weight=w)
+    model = rust.LinearRegression(**params).fit(x, y, sample_weight=w)
+    assert_allclose(model.coef_, expected.coef_, atol=2e-12)
+    assert_allclose(model.intercept_, expected.intercept_, atol=2e-12)
+    assert np.all(model.coef_ >= 0.)
+    residual = (model.predict(x) - y).reshape(len(x), -1) * w[:, None]
+    dual = residual.T @ x
+    assert np.all(dual >= -1e-10)
+    assert_allclose(dual * model.coef_, 0., atol=1e-10)
+    if intercept:
+        assert_allclose(residual.sum(axis=0), 0., atol=1e-10)
+    query = x[:11] + .2
+    saved = pickle.loads(pickle.dumps(model))
+    assert_array_equal(saved.coef_, model.coef_)
+    assert saved.predict(query).shape == y[:len(query)].shape
+    assert_allclose(saved.predict(query), expected.predict(query), atol=2e-12)
+
+
+def test_positive_constant_column_does_not_compete_with_intercept(noisy):
+    x, y, w = noisy
+    x[:, 1] = 2.5
+    x[:, 3] += .85 * x[:, 2]
+    w[::7] = 0.
+    joint = rust.LinearRegression(positive=True).fit(x, y, sample_weight=w)
+    assert_array_equal(joint.coef_[:, 1], [0., 0.])
+    query = x[:11] + .2
+    query[:, 1] = 2.5
+    for i in range(y.shape[1]):
+        single = rust.LinearRegression(positive=True).fit(x, y[:, i], sample_weight=w)
+        expected = ref.LinearRegression(positive=True).fit(x, y[:, i], sample_weight=w)
+        assert_allclose(single.coef_, joint.coef_[i], atol=2e-12)
+        assert_allclose(single.intercept_, joint.intercept_[i], atol=2e-12)
+        # The reference can split the offset between these two terms when
+        # the weighted average of a constant rounds away from its value.
+        assert_allclose(single.intercept_, expected.intercept_ + 2.5 * expected.coef_[1], atol=2e-12)
+        assert_allclose(single.predict(query), expected.predict(query), atol=2e-12)
 
 
 @pytest.mark.parametrize("eps", [1.2, 1.35, 2.])

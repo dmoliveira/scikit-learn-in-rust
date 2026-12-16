@@ -80,6 +80,11 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
         &["svm_reference"],
     );
     route(
+        &["bindings/src/svm/weighted.rs"],
+        &["python", "benchmarks"],
+        &["svm_reference"],
+    );
+    route(
         &["CHANGELOG.md", "tests/svm_kernel.rs"],
         &["native", "benchmarks", "playbook"],
         &["svm_reference"],
@@ -95,7 +100,7 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
     route(
         &[
             "Cargo.toml",
-            "src/svm/smo/sigmoid.rs",
+            "src/svm/smo/reference.rs",
             "tests/svm_one_class.rs",
             "src/cluster/centroid.rs",
             "benchmarks/tests/selection_reference.rs",

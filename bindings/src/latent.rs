@@ -17,7 +17,7 @@ enum Model {
 pub struct Latent(Model);
 
 type Settings = (Option<usize>, usize, f64, u32);
-type IcaOptions<'a> = (&'a str, Option<&'a str>, &'a str, f64, &'a str);
+type IcaOptions<'a> = (&'a str, Option<&'a str>, Bound<'a, PyAny>, f64, &'a str);
 
 impl Latent {
     fn factors(&self) -> PyResult<&FactorModel> {
@@ -48,6 +48,7 @@ impl Latent {
     ) -> PyResult<Self> {
         let (n_components, max_iter, tol, seed) = settings;
         let (algorithm, whitening, fun, alpha, solver) = options;
+        let callback = fun.is_callable().then(|| fun.clone().unbind());
         let cfg = FastICA {
             n_components,
             max_iter,
@@ -68,11 +69,12 @@ impl Latent {
                     ));
                 }
             },
-            contrast: match fun {
-                "logcosh" => IcaContrast::LogCosh(alpha),
-                "exp" => IcaContrast::Exp,
-                "cube" => IcaContrast::Cube,
-                _ => return Err(invalid("expected logcosh, exp or cube")),
+            contrast: match fun.extract::<&str>() {
+                Ok("logcosh") => IcaContrast::LogCosh(alpha),
+                Ok("exp") => IcaContrast::Exp,
+                Ok("cube") => IcaContrast::Cube,
+                _ if callback.is_some() => FastICA::default().contrast,
+                _ => return Err(invalid("expected logcosh, exp, cube or a callable")),
             },
             solver: match solver {
                 "svd" => IcaSolver::Svd,
@@ -82,10 +84,24 @@ impl Latent {
         };
         let x = x.as_array().to_owned();
         let init = init.map(|a| a.as_array().to_owned());
-        py.detach(|| cfg.fit_with_init(&x, init.as_ref()))
-            .map(Model::Independent)
-            .map(Self)
-            .map_err(invalid)
+        let model = py.detach(|| {
+            let Some(fun) = callback else {
+                return cfg.fit_with_init(&x, init.as_ref()).map_err(invalid);
+            };
+            cfg.fit_with_contrast(
+                &x,
+                init.as_ref(),
+                |sources| {
+                    Python::attach(|py| {
+                        let result = fun.bind(py).call1((sources.into_pyarray(py),))?;
+                        let (g, derivative) = result.extract::<(X<'_>, Y<'_>)>()?;
+                        Ok((g.as_array().to_owned(), derivative.as_array().to_owned()))
+                    })
+                },
+                invalid,
+            )
+        })?;
+        Ok(Self(Model::Independent(model)))
     }
 
     #[staticmethod]

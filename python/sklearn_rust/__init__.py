@@ -2,9 +2,8 @@
 
 import numpy as np
 
-from ._base import _features, _unpack
 from . import _native, metrics
-from ._base import _array, _Classifier, _Estimator, _Regressor
+from ._base import _array, _features, _unpack
 from .calibration import CalibratedClassifierCV
 from .cluster import (
     AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
@@ -23,6 +22,7 @@ from .decomposition import (
     TruncatedSVD,
 )
 from .discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
+from .dummy import DummyClassifier, DummyRegressor
 from .ensemble import (
     AdaBoostClassifier, AdaBoostRegressor, BaggingClassifier, BaggingRegressor,
     ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier,
@@ -63,7 +63,7 @@ from .multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClass
 from .multioutput import (
     ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
 )
-from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
+from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB
 from .neighbors import (
     KernelDensity, KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer,
     LocalOutlierFactor, NearestCentroid, NearestNeighbors, NeighborhoodComponentsAnalysis, RadiusNeighborsClassifier,
@@ -182,27 +182,85 @@ class Normalizer(_Stateless):
 
 
 class StandardScaler(_OneToOne):
-    """Population standard deviation, with mergeable training statistics."""
+    """Center and scale finite dense data using mergeable population moments.
+
+    Set ``with_mean=False`` to keep zero fixed. With ``copy=False``, writable
+    floating-point arrays receive the result after successful validation.
+    """
+    _params = ("copy", "with_mean", "with_std")
+    # Fitted wrappers saved before these settings existed have no instance keys.
+    copy = with_mean = with_std = True
+
+    def __init__(self, *, copy=True, with_mean=True, with_std=True):
+        self.copy = copy
+        self.with_mean = with_mean
+        self.with_std = with_std
+
+    def _training_data(self, X):
+        for key in self._params:
+            if not isinstance(getattr(self, key), (bool, np.bool_)):
+                raise ValueError(f"{key} must be boolean")
+        if hasattr(X, "tocsr"):
+            raise ValueError("StandardScaler requires dense input")
+        return _array(X)
 
     def _stats(self):
-        self.n_samples_seen_ = self._model.count()
-        self.mean_ = np.asarray(self._model.mean())
-        self.scale_ = np.asarray(self._model.scale())
-        self.var_ = np.asarray(self._model.variance())
+        moments = self.with_mean or self.with_std
+        self.n_samples_seen_ = (np.float64 if moments else np.int64)(self._model.count())
+        self.mean_ = np.asarray(self._model.mean()) if moments else None
+        self.scale_ = np.asarray(self._model.scale()) if self.with_std else None
+        self.var_ = np.asarray(self._model.variance()) if self.with_std else None
         return self
 
     def fit(self, X, y=None):
-        x = _array(X)
+        x = self._training_data(X)
         return self._store(_native.Scale(x), x)._stats()
 
     def partial_fit(self, X, y=None):
         if not hasattr(self, "_model"):
             return self.fit(X)
-        self._model.update(_array(X))
+        self._model.update(self._training_data(X))
         return self._stats()
 
-    def inverse_transform(self, X):
-        return self._fitted().inverse_transform(_array(X))
+    def _apply(self, X, copy, inverse):
+        model = self._fitted()
+        if (self.with_mean and self.mean_ is None) or (self.with_std and self.scale_ is None):
+            raise ValueError("Refit StandardScaler to enable a missing statistic")
+        if hasattr(X, "tocsr"):
+            raise ValueError("StandardScaler requires dense input")
+        if copy is None:
+            copy = self.copy
+        x = np.asarray(X)
+        if x.dtype in (np.float16, np.float32):
+            # The reference rounds the fitted vectors and each operation to
+            # the query dtype. A final cast of the f64 result is different.
+            if x.ndim != 2 or not x.size or x.shape[1] != self.n_features_in_ or not np.isfinite(x).all():
+                raise ValueError("Expected a nonempty finite matrix with matching feature count")
+            out = x.copy(order="K")
+            try:
+                with np.errstate(over="raise", invalid="raise", divide="raise"):
+                    if inverse and self.with_std:
+                        out *= self.scale_.astype(x.dtype)
+                    if self.with_mean:
+                        op = np.add if inverse else np.subtract
+                        op(out, self.mean_.astype(x.dtype), out=out)
+                    if not inverse and self.with_std:
+                        out /= self.scale_.astype(x.dtype)
+            except FloatingPointError as exc:
+                raise ValueError("standardization overflow") from exc
+        else:
+            op = model.inverse_transform if inverse else model.transform
+            out = op(_array(x), bool(self.with_mean), bool(self.with_std))
+        if not copy and x.dtype == out.dtype and x.flags.writeable:
+            x[...] = out
+            return x
+        return out
+
+    def transform(self, X, copy=None):
+        return self._apply(X, copy, False)
+
+    def inverse_transform(self, X, copy=None):
+        return self._apply(X, copy, True)
 
 
 class _ScaleFeatures(_OneToOne):
@@ -256,67 +314,3 @@ class RobustScaler(_ScaleFeatures):
 
     def _stats(self):
         self.center_, self.scale_ = map(np.asarray, self._model.stats())
-
-
-class DummyClassifier(_Classifier, _Estimator):
-    """Predict the most frequent training label, reporting training priors."""
-
-    def fit(self, X, y):
-        x = _array(X)
-        classes, codes = self._labels(y)
-        model = _native.Prior(x, codes)
-        self.classes_, self.class_prior_ = classes, np.asarray(model.priors())
-        return self._store(model, x)
-
-    def predict_proba(self, X):
-        return self._fitted().probabilities(_array(X))
-
-
-class DummyRegressor(_Regressor, _Estimator):
-    """Constant prediction learned from the training targets."""
-    _params = ("strategy",)
-
-    def __init__(self, *, strategy="mean"):
-        self.strategy = strategy
-
-    def fit(self, X, y):
-        x = _array(X)
-        model = _native.Constant(x, _array(y), self.strategy)
-        self.constant_ = np.array([[model.constant()]])
-        return self._store(model, x)
-
-
-class GaussianNB(_Classifier, _Estimator):
-    """Gaussian naive Bayes. Supply all classes on the first partial_fit."""
-
-    def fit(self, X, y):
-        return self._start(X, *self._labels(y))
-
-    def _start(self, X, classes, codes):
-        x = _array(X)
-        model = _native.Bayes(x, codes)
-        self.classes_ = classes
-        return self._store(model, x)
-
-    def partial_fit(self, X, y, classes=None):
-        if not hasattr(self, "_model"):
-            if classes is None:
-                raise ValueError("Supply classes for the first batch")
-            labels, _ = self._labels(classes)
-            return self._start(X, labels, self._known_labels(y, labels))
-        if classes is not None and not np.array_equal(np.unique(classes), self.classes_):
-            raise ValueError("Classes cannot change during partial_fit")
-        self._model.update(_array(X), self._known_labels(y, self.classes_))
-        return self
-
-    def predict_proba(self, X):
-        probs = self._fitted().probabilities(_array(X))
-        if probs.shape[1] == self.classes_.size:
-            return probs
-        out = np.zeros((len(probs), self.classes_.size))
-        out[:, self._model.classes()] = probs
-        return out
-
-    def predict(self, X):
-        indices = self.predict_proba(X).argmax(axis=1)
-        return self.classes_[indices]

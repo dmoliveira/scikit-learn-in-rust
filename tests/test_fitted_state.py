@@ -55,17 +55,25 @@ def test_ridge_reload_can_grow_past_the_initial_reservation():
     assert resumed.__reduce__()[1][2] == stats.__reduce__()[1][2]
 
 
-def test_scaler_keeps_moments_including_a_previously_constant_column(restore):
+@pytest.mark.parametrize("with_mean", [False, True])
+@pytest.mark.parametrize("with_std", [False, True])
+def test_scaler_keeps_moments_including_a_previously_constant_column(restore, with_mean, with_std):
     first = X[:49].copy()
     first[:, 1] = 3.
-    original = rust.StandardScaler().fit(first)
+    options = dict(with_mean=with_mean, with_std=with_std)
+    original = rust.StandardScaler(**options).fit(first)
     restored = restore(original)
+    assert restored.get_params() == original.get_params()
     assert_array_equal(restored.transform(QUERY), original.transform(QUERY))
     restored.partial_fit(X[49:])
-    control = rust.StandardScaler().fit(first).partial_fit(X[49:])
-    assert_array_equal(restored.var_, control.var_)
+    control = rust.StandardScaler(**options).fit(first).partial_fit(X[49:])
+    for attr in ("mean_", "var_", "scale_"):
+        assert_array_equal(getattr(restored, attr), getattr(control, attr))
+    assert_array_equal(restored.transform(QUERY), control.transform(QUERY))
     assert_array_equal(restored.inverse_transform(QUERY), control.inverse_transform(QUERY))
-    assert original.n_samples_seen_ == 49 and original.var_[1] == 0.
+    assert original.n_samples_seen_ == 49 and restored.n_samples_seen_ == 73
+    if with_std:
+        assert original.var_[1] == 0. and restored.var_[1] > 0.
 
 
 @pytest.mark.parametrize("scaler", [rust.MinMaxScaler, rust.MaxAbsScaler])

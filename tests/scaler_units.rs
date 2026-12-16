@@ -2,6 +2,37 @@ use ndarray::s;
 use sklearn_rust::{Matrix, Result, array, preprocessing::StandardScaler};
 
 #[test]
+fn selected_units_check_the_applied_operation_before_writing() -> Result<()> {
+    let fit = StandardScaler::fit(&array![[0., 2.], [4., 4.]])?;
+    for (center, scale, expected) in [
+        (false, false, array![[6., 4.]]),
+        (false, true, array![[3., 4.]]),
+        (true, false, array![[4., 1.]]),
+        (true, true, array![[2., 1.]]),
+    ] {
+        let mut values = array![[6., 4.]];
+        fit.transform_inplace_with(&mut values, center, scale)?;
+        assert_eq!(values, expected);
+        fit.inverse_transform_inplace_with(&mut values, center, scale)?;
+        assert_eq!(values, array![[6., 4.]]);
+        assert!(
+            fit.transform_inplace_with(&mut array![[1.]], center, scale)
+                .is_err()
+        );
+    }
+    let mut scores = array![[1., 2.], [f64::MAX, 4.]];
+    let before = scores.clone();
+    assert!(
+        fit.inverse_transform_inplace_with(&mut scores, false, true)
+            .is_err()
+    );
+    assert_eq!(scores, before);
+    fit.inverse_transform_inplace_with(&mut scores, true, false)?;
+    assert_eq!(scores, array![[3., 5.], [f64::MAX, 7.]]);
+    Ok(())
+}
+
+#[test]
 fn scores_belong_to_the_snapshot_that_produced_them() -> Result<()> {
     let m = 1e15;
     let batch = |d| array![[m - d, -2., 7.], [m + d, 2., 7.]];

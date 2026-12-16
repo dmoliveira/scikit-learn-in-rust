@@ -1,0 +1,201 @@
+{
+  "captures": [
+    {
+      "version": 1,
+      "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
+      "minutes": 600,
+      "start_ms": 1797403281018,
+      "end_ms": 1797439222305,
+      "polls": 1400,
+      "sha256": "ad1570ac4d032a0ce9e7c62d143f5c9057de4b5c993053a733e8544874a1ccbe"
+    }
+  ],
+  "warmup_answers": 12,
+  "minimum_scored_per_horizon": 12,
+  "minimum_poll_fraction": 0.8,
+  "feeds": {
+    "weather": {
+      "unit": "°C",
+      "polls_per_full_day": 480,
+      "days": {
+        "2026-12-16": {
+          "planned": 200,
+          "attempted": 200,
+          "skipped": 0,
+          "rejected": 101,
+          "repeated_at_join": 0,
+          "accepted": 99,
+          "peak_rss_bytes_at_polls": 15433728,
+          "fetch_us": {
+            "samples": 200,
+            "p50": 901530,
+            "p95": 1576199,
+            "p99": 10842595,
+            "max": 11357956
+          },
+          "by_issue_horizon": {
+            "3": {
+              "issued": 99,
+              "discarded_at_gap": 6,
+              "nonpositive_lead": 0,
+              "pending": 3,
+              "warmup": 14,
+              "scored": 76,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "11220825cb67b3d6938c7962516dad799e6ceab7e053fa84d1dac7a1a4371bda",
+              "persistence_mae": 0.3210526315789473,
+              "lead_ms": {
+                "samples": 76,
+                "p50": 757557,
+                "p95": 758244,
+                "p99": 758258,
+                "max": 758258
+              }
+            },
+            "5": {
+              "issued": 99,
+              "discarded_at_gap": 10,
+              "nonpositive_lead": 0,
+              "pending": 5,
+              "warmup": 16,
+              "scored": 68,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "ab2bde5a38b99923767b6df40002c5c7a12d0dc7fe33d251a95762d21f5a8172",
+              "persistence_mae": 0.5029411764705883,
+              "lead_ms": {
+                "samples": 68,
+                "p50": 1477576,
+                "p95": 1478244,
+                "p99": 1478258,
+                "max": 1478258
+              }
+            }
+          },
+          "meets_daily_minima": false
+        }
+      }
+    },
+    "traffic": {
+      "unit": "vehicles/h",
+      "polls_per_full_day": 1440,
+      "days": {
+        "2026-12-16": {
+          "planned": 600,
+          "attempted": 600,
+          "skipped": 0,
+          "rejected": 226,
+          "repeated_at_join": 0,
+          "accepted": 374,
+          "peak_rss_bytes_at_polls": 15433728,
+          "fetch_us": {
+            "samples": 600,
+            "p50": 658335,
+            "p95": 9521166,
+            "p99": 12001350,
+            "max": 12001603
+          },
+          "by_issue_horizon": {
+            "1": {
+              "issued": 374,
+              "discarded_at_gap": 9,
+              "nonpositive_lead": 4,
+              "pending": 1,
+              "warmup": 12,
+              "scored": 348,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "e9c0343b7ab7d1775174d65f5dea51de9283bb7e4661d507eecaf9b66f1d0f86",
+              "persistence_mae": 81.51724137931035,
+              "lead_ms": {
+                "samples": 348,
+                "p50": 50488,
+                "p95": 101425,
+                "p99": 129483,
+                "max": 170349
+              }
+            },
+            "5": {
+              "issued": 374,
+              "discarded_at_gap": 36,
+              "nonpositive_lead": 0,
+              "pending": 2,
+              "warmup": 16,
+              "scored": 320,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "795e8498414926df6045b3e4c3b92ce5ff9ec6a2cd9a8b19ef53cccbcac1da43",
+              "persistence_mae": 155.4375,
+              "lead_ms": {
+                "samples": 320,
+                "p50": 410552,
+                "p95": 450071,
+                "p99": 591483,
+                "max": 652011
+              }
+            }
+          },
+          "meets_daily_minima": false
+        }
+      }
+    },
+    "bikes": {
+      "unit": "bikes",
+      "polls_per_full_day": 1440,
+      "days": {
+        "2026-12-16": {
+          "planned": 600,
+          "attempted": 600,
+          "skipped": 0,
+          "rejected": 0,
+          "repeated_at_join": 0,
+          "accepted": 600,
+          "peak_rss_bytes_at_polls": 15433728,
+          "fetch_us": {
+            "samples": 600,
+            "p50": 1284217,
+            "p95": 1543928,
+            "p99": 1756012,
+            "max": 3039464
+          },
+          "by_issue_horizon": {
+            "1": {
+              "issued": 600,
+              "discarded_at_gap": 0,
+              "nonpositive_lead": 0,
+              "pending": 1,
+              "warmup": 12,
+              "scored": 587,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "82dd81ea27fcea9e8498f07effb206ce10afd58d1cc0ebf2593c3402495fd06d",
+              "persistence_mae": 1.0647359454855196,
+              "lead_ms": {
+                "samples": 587,
+                "p50": 40764,
+                "p95": 52626,
+                "p99": 55566,
+                "max": 67432
+              }
+            },
+            "5": {
+              "issued": 600,
+              "discarded_at_gap": 0,
+              "nonpositive_lead": 0,
+              "pending": 5,
+              "warmup": 16,
+              "scored": 579,
+              "scored_received_later_day": 0,
+              "scored_clocks_sha256": "77e054feab9e11254ffd438e55d173b9117bcb0b1a83a1b2f20a86b95ac76575",
+              "persistence_mae": 3.062176165803109,
+              "lead_ms": {
+                "samples": 579,
+                "p50": 280418,
+                "p95": 292635,
+                "p99": 298520,
+                "max": 307633
+              }
+            }
+          },
+          "meets_daily_minima": false
+        }
+      }
+    }
+  }
+}

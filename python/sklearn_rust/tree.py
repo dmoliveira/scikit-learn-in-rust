@@ -3,7 +3,7 @@ import math
 import numpy as np
 
 from . import _native
-from ._base import (_array, _class_factors, _Classifier, _Estimator, _integer, _Regressor,
+from ._base import (_array, _class_multipliers, _Classifier, _Estimator, _integer, _Regressor,
                     _seed, _weight_vector)
 
 
@@ -31,12 +31,7 @@ def _class_weights(classes, codes, class_weight, sample_weight):
         raise ValueError("Expected one weight per training row")
     if class_weight is None:
         return weights
-    if class_weight == "balanced":
-        factors = len(codes) / (len(classes) * np.bincount(codes.astype(np.intp)))
-    elif isinstance(class_weight, dict):
-        factors = _array(_class_factors(classes, class_weight))
-    else:
-        raise ValueError("class_weight must be None, 'balanced' or a dictionary")
+    factors = _class_multipliers(classes, codes, class_weight)
     return factors[codes] if weights is None else weights * factors[codes]
 
 

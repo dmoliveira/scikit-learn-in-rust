@@ -298,3 +298,42 @@ fn resume_mixed_updates_and_reject_saturated_counts()
     assert_eq!(to_value(saturated)?, state);
     Ok(())
 }
+
+#[cfg(feature = "serde")]
+#[test]
+fn weighted_batches_keep_local_smoothing_and_reject_corrupt_moments()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use serde_json::{from_value, json, to_value};
+    use sklearn_rust::naive_bayes::GaussianBatch;
+
+    let model = GaussianBatch::fit(
+        &array![[0.], [2.]],
+        &array![1, 1],
+        2,
+        Some(array![0.25, 0.75]),
+        0.5,
+        Some(&array![0.5, 1.5]),
+    )?;
+    // Weighted population variance .75 plus .5 times *unweighted* variance 1.
+    assert_eq!(model.mean(), &array![[0.], [1.5]]);
+    assert_eq!(model.variance(), &array![[0.5], [1.25]]);
+    let saved = to_value(&model)?;
+    let mut loaded: GaussianBatch = from_value(saved.clone())?;
+    loaded.partial_fit(&array![[0.], [6.]], &array![0, 0], 0.25, None)?;
+    assert_eq!(loaded.epsilon(), 2.25);
+    assert_eq!(loaded.variance(), &array![[11.25], [1.25]]);
+    assert_eq!(loaded.class_prior(), array![0.25, 0.75]);
+
+    for (path, value) in [
+        ("/variance/data/0", json!(-1.)),
+        ("/mean/dim", json!([1, 2])),
+        ("/count/data/1", json!(0.)),
+        ("/priors/data/1", json!(0.25)),
+        ("/epsilon", json!(-0.1)),
+    ] {
+        let mut bad = saved.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(from_value::<GaussianBatch>(bad).is_err(), "{path}");
+    }
+    Ok(())
+}

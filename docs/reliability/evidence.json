@@ -14268,7 +14268,7 @@
       "imported": true,
       "source": [
         "src/svm/kernel.rs",
-        "src/svm/smo/sigmoid.rs",
+        "src/svm/smo/reference.rs",
         "bindings/src/svm.rs",
         "python/sklearn_rust/svm.py"
       ],

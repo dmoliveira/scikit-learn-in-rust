@@ -103,6 +103,85 @@ def data():
     return x, y, rng.normal(size=(150, 9))
 
 
+@pytest.mark.parametrize("with_mean", [False, True])
+@pytest.mark.parametrize("with_std", [False, True])
+@pytest.mark.parametrize("copy", [False, True])
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
+def test_standard_scaler_units_and_array_ownership(with_mean, with_std, copy, dtype):
+    opts = dict(copy=copy, with_mean=with_mean, with_std=with_std)
+    x = np.array([[1., -2., 7.], [3., 5., 7.], [6., 1., 7.]], dtype=dtype)
+    model = clone(rust.StandardScaler().set_params(**opts)).fit(x)
+    ref = preprocessing.StandardScaler(**opts).fit(x)
+    assert model.get_params() == ref.get_params() == opts
+    for attr in ("mean_", "var_", "scale_"):
+        expected = getattr(ref, attr)
+        if expected is None:
+            assert getattr(model, attr) is None
+        else:
+            assert_allclose(getattr(model, attr), expected)
+
+    # Negative row stride and unused columns interspersed with live values.
+    raw = np.random.default_rng(335).normal(size=(17, 6)).astype(dtype)
+    before = raw.copy()
+    view = raw[::-1, ::2]
+    expected = ref.transform(view.copy())
+    actual = model.transform(view)
+    assert (actual is view) == (not copy)
+    assert actual.dtype == dtype
+    assert_allclose(actual, expected, rtol=0 if dtype != np.float64 else 1e-14)
+    if copy:
+        assert not np.shares_memory(actual, raw)
+        assert_array_equal(raw, before)
+    else:
+        assert_array_equal(raw[:, 1::2], before[:, 1::2])
+    # Method-specific copy overrides work in both directions.
+    frozen = actual.copy()
+    restored = model.inverse_transform(actual, copy=not copy)
+    assert (restored is actual) == copy
+    assert restored.dtype == dtype
+    assert_allclose(restored, ref.inverse_transform(expected), rtol=0 if dtype != np.float64 else 1e-13)
+    if not copy:
+        assert_array_equal(actual, frozen)
+    override = model.transform(view, copy=not copy)
+    assert (override is view) == copy
+
+
+def test_standard_scaler_copy_fallbacks_and_rejected_writes():
+    model = rust.StandardScaler(copy=False, with_mean=False).fit([[0., 1.], [4., 3.]])
+    integers = np.array([[2, 3]])
+    frozen = integers.astype(np.float64)
+    frozen.flags.writeable = False
+    for x in (integers, frozen):
+        out = model.transform(x)
+        assert out.flags.writeable and out.dtype == np.float64
+        assert not np.shares_memory(x, out)
+        assert_array_equal(out, [[1., 3.]])
+        assert_array_equal(x, [[2, 3]])
+    for x in (np.ones((2, 1)), np.array([[3., 2.], [5., np.inf]])):
+        before = x.copy()
+        with pytest.raises(ValueError):
+            model.transform(x)
+        assert_array_equal(x, before)
+    with pytest.raises(ValueError):
+        model.fit([[0., np.nan]])
+    assert_array_equal(model.transform(integers), [[1., 3.]])
+
+
+def test_scaler_refit_settings_do_not_depend_on_query_dtype():
+    x = np.array([[1., 5.], [3., 9.]])
+    model = rust.StandardScaler(with_std=False).fit(x)
+    model.set_params(with_std=True)
+    for dtype in (np.float32, np.float64):
+        with pytest.raises(ValueError, match="Refit"):
+            model.transform(x.astype(dtype))
+    assert_array_equal(model.fit_transform(x), [[-1., -1.], [1., 1.]])
+    for key in ("with_mean", "with_std", "copy"):
+        with pytest.raises(ValueError, match=key):
+            model.set_params(**{key: "false"}).partial_fit(x)
+        assert model.n_samples_seen_ == len(x)
+        model.set_params(**{key: True})
+
+
 def test_strided_scaling_and_independent_batches(data):
     x, _, query = data
     x = x[::-1, ::2]

@@ -22,18 +22,29 @@ class _Linear(_Regressor, _Estimator):
 
 
 class LinearRegression(_Linear):
-    """Weighted least squares via thin SVD for arrays or matrix-free LSQR for CSR."""
-    _sparse_input = True
-    _params = ("fit_intercept", "tol")
+    """Weighted least squares via dense SVD, nonnegative QR or sparse LSQR.
 
-    def __init__(self, *, fit_intercept=True, tol=1e-6):
+    ``positive=True`` constrains the slopes only and requires dense training
+    data. ``tol`` controls the unconstrained SVD and LSQR solvers.
+    """
+    positive = False  # Wrappers saved before the option was introduced.
+    _sparse_input = property(lambda self: not self.positive)
+    _params = ("fit_intercept", "tol", "positive")
+
+    def __init__(self, *, fit_intercept=True, tol=1e-6, positive=False):
         self.fit_intercept, self.tol = fit_intercept, tol
+        self.positive = positive
 
     def fit(self, X, y, sample_weight=None):
+        if not isinstance(self.positive, (bool, np.bool_)):
+            raise ValueError("positive must be boolean")
+        if self.positive and hasattr(X, "tocsr"):
+            raise TypeError("positive=True requires dense training data")
         x = _features(X)
         targets, single = _responses(y)
-        w = None if sample_weight is None else _array(sample_weight)
-        return self._linear(_native.least_squares(x, targets, single, self.fit_intercept, self.tol, w), x)
+        w = _weight_vector(sample_weight, len(targets))
+        settings = self.fit_intercept, self.tol, bool(self.positive)
+        return self._linear(_native.least_squares(x, targets, single, settings, w), x)
 
 
 class HuberRegressor(_Linear):

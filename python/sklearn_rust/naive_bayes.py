@@ -1,21 +1,14 @@
-"""Incremental discrete naive Bayes with positive scalar smoothing."""
+"""Incremental naive Bayes models in fitted class order."""
 import numpy as np
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _features
+from ._base import _array, _Classifier, _features, _weight_vector
 
 
-class _IncrementalNB(_Classifier, _Estimator):
-    def _start(self, X, labels, codes):
-        x = self._input(X)
-        model = self._factory(x, codes, len(labels), self._settings())
-        self.classes_ = labels
-        return self._store(model, x)
+class _BaseNB(_Classifier):
+    _input = staticmethod(_array)
 
-    def fit(self, X, y):
-        return self._start(X, *self._labels(y))
-
-    def partial_fit(self, X, y, classes=None):
+    def _batch_labels(self, y, classes):
         if not hasattr(self, "_model"):
             if classes is None:
                 raise ValueError("Supply classes for the first batch")
@@ -26,19 +19,11 @@ class _IncrementalNB(_Classifier, _Estimator):
             labels = self.classes_
             if classes is not None and not np.array_equal(np.unique(classes), labels):
                 raise ValueError("Classes cannot change during partial_fit")
-        codes = self._known_labels(y, labels)
-        if not hasattr(self, "_model"):
-            return self._start(X, labels, codes)
-        self._model.update(self._input(X), codes, self._settings())
-        return self
+        return labels, self._known_labels(y, labels)
 
     @property
     def class_count_(self):
         return np.asarray(self._fitted().class_count())
-
-    @property
-    def class_log_prior_(self):
-        return np.asarray(self._fitted().class_log_prior())
 
     def predict_log_proba(self, X):
         return self._fitted().probabilities(self._input(X), True)
@@ -51,9 +36,88 @@ class _IncrementalNB(_Classifier, _Estimator):
         return self.classes_[codes]
 
 
+class GaussianNB(_BaseNB):
+    """Gaussian likelihoods with optional fixed priors and per-batch variance smoothing."""
+    _params = ("priors", "var_smoothing")
+
+    def __init__(self, *, priors=None, var_smoothing=1e-9):
+        self.priors = priors
+        self.var_smoothing = var_smoothing
+
+    def __setstate__(self, state):
+        # The v0.3.0 native stream knew only the observed labels. Its
+        # wrapper also holds classes that have not arrived yet.
+        if isinstance(state.get("_model"), _native.Bayes):
+            state["_model"] = state["_model"].as_batch(len(state["classes_"]))
+        state.setdefault("priors", None)
+        state.setdefault("var_smoothing", 1e-9)
+        self.__dict__.update(state)
+
+    def _start(self, X, labels, codes, sample_weight):
+        x = _array(X)
+        weights = _weight_vector(sample_weight, len(x))
+        priors = None if self.priors is None else _array(self.priors)
+        if priors is not None and priors.shape != labels.shape:
+            raise ValueError("Expected one prior per class")
+        model = _native.BatchBayes(x, codes, len(labels), self.var_smoothing, priors, weights)
+        self.classes_ = labels
+        return self._store(model, x)
+
+    def fit(self, X, y, sample_weight=None):
+        return self._start(X, *self._labels(y), sample_weight)
+
+    def partial_fit(self, X, y, classes=None, sample_weight=None):
+        labels, codes = self._batch_labels(y, classes)
+        if not hasattr(self, "_model"):
+            return self._start(X, labels, codes, sample_weight)
+        x = _array(X)
+        self._model.update(x, codes, self.var_smoothing, _weight_vector(sample_weight, len(x)))
+        return self
+
+    @property
+    def class_prior_(self):
+        return self._fitted().class_prior()
+
+    @property
+    def theta_(self):
+        return self._fitted().mean()
+
+    @property
+    def var_(self):
+        return self._fitted().variance()
+
+    @property
+    def epsilon_(self):
+        return self._fitted().epsilon()
+
+    def predict_joint_log_proba(self, X):
+        return self._fitted().joint_log_proba(_array(X))
+
+
+class _IncrementalNB(_BaseNB):
+    def _start(self, X, labels, codes):
+        x = self._input(X)
+        model = self._factory(x, codes, len(labels), self._settings())
+        self.classes_ = labels
+        return self._store(model, x)
+
+    def fit(self, X, y):
+        return self._start(X, *self._labels(y))
+
+    def partial_fit(self, X, y, classes=None):
+        labels, codes = self._batch_labels(y, classes)
+        if not hasattr(self, "_model"):
+            return self._start(X, labels, codes)
+        self._model.update(self._input(X), codes, self._settings())
+        return self
+
+    @property
+    def class_log_prior_(self):
+        return np.asarray(self._fitted().class_log_prior())
+
+
 class CategoricalNB(_IncrementalNB):
     """Dense nonnegative integer category codes, one code per feature."""
-    _input = staticmethod(_array)
     _factory = _native.Categories
     _params = ("alpha", "fit_prior", "min_categories")
 
