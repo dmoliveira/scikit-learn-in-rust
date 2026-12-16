@@ -5,8 +5,13 @@ defaultTargets = [
     "Stratified", "TreeRouting", "Sampling", "Elimination", "BitMasks", "Histogram", "Holdout",
     "FoldBuffers", "SearchRanks", "Stopping", "ClassColumns", "Voting", "SplitSnapshots",
     "Normalization", "LogitTail", "NewtonGain", "MemberOrder", "LabelIdentity", "OutputColumns",
-    "Bounded", "NativeColumns", "PathWinners", "FoldMeans", "DeletedScores",
+    "Bounded", "NativeColumns", "PathWinners", "FoldMeans", "DeletedScores", "AdaptiveGrid",
 ]
+
+[[lean_lib]]
+name = "AdaptiveGrid"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "DeletedScores"
