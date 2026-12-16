@@ -211,4 +211,135 @@ theorem decode_roundtrip (ordered : keys.Pairwise (· < ·)) {ids : List Int}
         simp [first, rest] at decoded
         simp [← decoded, List.cons_subset, known, same, key, code]
 
+-- The three built-in threshold scorers depend only on these integer
+-- statistics. Inputs are paired in row order after checking equal lengths.
+def hits (ys ps : List Nat) := (ys.zip ps).countP fun r => r.1 == r.2
+
+theorem faithful_hits (f : Nat → Nat) (keys : List Nat) :
+    (∀ ys ps : List Nat, ys ⊆ keys → ps ⊆ keys → hits (ys.map f) (ps.map f) = hits ys ps) ↔
+    ∀ a ∈ keys, ∀ b ∈ keys, f a = f b → a = b := by
+  constructor
+  · intro same a ha b hb eq
+    have one := same [a] [b] (by simpa) (by simpa)
+    by_cases sameKey : a = b
+    · exact sameKey
+    · simp [hits, eq, sameKey] at one
+  · intro faithful ys ps actual predicted
+    rw [hits, List.zip_map, List.countP_map, hits]
+    apply List.countP_congr
+    rintro ⟨a, b⟩ row
+    obtain ⟨ha, hb⟩ := List.of_mem_zip row
+    simpa using (show f a = f b ↔ a = b from
+      ⟨faithful a (actual ha) b (predicted hb), congrArg f⟩)
+
+variable {ys ps : List Nat}
+
+theorem encoded_hits (ordered : keys.Pairwise (· < ·)) (actual : ys ⊆ keys) (predicted : ps ⊆ keys) :
+    hits (ys.map (slot keys)) (ps.map (slot keys)) = hits ys ps :=
+  (faithful_hits _ keys).mpr (fun _ ha _ hb => (slot_identity ordered ha hb).mp)
+    ys ps actual predicted
+
+def correct (ys ps : List Nat) (x : Nat) :=
+  (ys.zip ps).countP fun r => r.1 == x && r.2 == x
+
+theorem class_hits (ordered : keys.Pairwise (· < ·)) (actual : ys ⊆ keys) (predicted : ps ⊆ keys)
+    {x : Nat} (hx : x ∈ keys) :
+    correct (ys.map (slot keys)) (ps.map (slot keys)) (slot keys x) = correct ys ps x := by
+  rw [correct, List.zip_map, List.countP_map, correct]
+  apply List.countP_congr
+  rintro ⟨a, b⟩ row
+  obtain ⟨ha, hb⟩ := List.of_mem_zip row
+  simp [slot_identity ordered (actual ha) hx, slot_identity ordered (predicted hb) hx]
+
+-- Only labels with nonzero *actual* support contribute a recall. The
+-- vocabulary can include additional labels found only in predictions.
+def recalls (vocab ys ps : List Nat) :=
+  (vocab.map fun x => (correct ys ps x, ys.count x)).filter fun pair => 0 < pair.2
+
+theorem encoded_recalls (ordered : keys.Pairwise (· < ·))
+    (actual : ys ⊆ keys) (predicted : ps ⊆ keys) :
+    recalls (keys.map (slot keys)) (ys.map (slot keys)) (ps.map (slot keys)) = recalls keys ys ps := by
+  rw [recalls, List.map_map, recalls]
+  congr 1
+  apply List.map_congr_left
+  intro x hx
+  exact Prod.ext (class_hits ordered actual predicted hx) (class_count ordered actual hx)
+
+def f1Counts (ys ps : List Nat) (pos : Nat) :=
+  (2 * correct ys ps pos, max 1 (ys.count pos + ps.count pos))
+
+-- The binding first turns arbitrary labels into one-vs-rest indicators.
+-- The requested positive key need not occur on either side.
+def indicator (pos x : Nat) : Nat := if x = pos then 1 else 0
+
+theorem f1_indicator (ys ps : List Nat) (pos : Nat) :
+    f1Counts (ys.map (indicator pos)) (ps.map (indicator pos)) 1 = f1Counts ys ps pos := by
+  have flag (x : Nat) : (indicator pos x == 1) = (x == pos) := by
+    by_cases eq : x = pos <;> simp [indicator, eq]
+  have count (xs : List Nat) : (xs.map (indicator pos)).count 1 = xs.count pos := by
+    rw [List.count_eq_countP, List.countP_map, List.count_eq_countP]
+    exact List.countP_congr (fun x _ => by simp [flag])
+  rw [f1Counts, f1Counts, count, count]
+  have tp : correct (ys.map (indicator pos)) (ps.map (indicator pos)) 1 = correct ys ps pos := by
+    rw [correct, List.zip_map, List.countP_map, correct]
+    exact List.countP_congr (fun x _ => by simp [flag])
+  rw [tp]
+
+theorem encoded_f1 (ordered : keys.Pairwise (· < ·)) (actual : ys ⊆ keys) (predicted : ps ⊆ keys)
+    {pos : Nat} (positive : pos ∈ keys) :
+    f1Counts (ys.map (slot keys)) (ps.map (slot keys)) (slot keys pos) = f1Counts ys ps pos := by
+  rw [f1Counts, class_hits ordered actual predicted positive, class_count ordered actual positive,
+    class_count ordered predicted positive, f1Counts]
+
+-- Decision scores and thresholds are ranks in the supplied comparison
+-- order. The positive label may be the smaller one, including on ties.
+def classify (neg pos : Nat) (scores : List Int) (cut : Int) :=
+  scores.map fun s => if cut ≤ s then pos else neg
+
+theorem threshold_codes (f : Nat → Nat) (neg pos : Nat) (scores : List Int) (cut : Int) :
+    classify (f neg) (f pos) scores cut = (classify neg pos scores cut).map f := by
+  simp only [classify, List.map_map, List.map_inj_left, Function.comp_apply]
+  intro s _
+  split <;> rfl
+
+abbrev Counts := (Nat × Nat) × List (Nat × Nat) × (Nat × Nat)
+
+def counts (vocab ys ps : List Nat) (pos : Nat) : Counts :=
+  ((hits ys ps, ys.length), recalls vocab ys ps, f1Counts ys ps pos)
+
+theorem threshold_counts (ordered : keys.Pairwise (· < ·)) (actual : ys ⊆ keys)
+    {neg pos : Nat} (hn : neg ∈ keys) (hp : pos ∈ keys) (scores : List Int) (cut : Int) :
+    counts (keys.map (slot keys)) (ys.map (slot keys))
+        (classify (slot keys neg) (slot keys pos) scores cut) (slot keys pos) =
+      counts keys ys (classify neg pos scores cut) pos := by
+  have predicted : classify neg pos scores cut ⊆ keys := by
+    intro x h
+    obtain ⟨s, _, rfl⟩ := List.mem_map.mp h
+    split <;> assumption
+  rw [threshold_codes, counts, counts, List.length_map, encoded_hits ordered actual predicted,
+    encoded_recalls ordered actual predicted, encoded_f1 ordered actual predicted hp]
+
+-- `rank` can aggregate any fixed list of fold statistics. With a common
+-- grid, even the first winner of a tie is unchanged by exact coding.
+theorem threshold_winner (ordered : keys.Pairwise (· < ·)) {neg pos : Nat}
+    (hn : neg ∈ keys) (hp : pos ∈ keys) (folds : List (List Nat × List Int))
+    (known : ∀ f ∈ folds, f.1 ⊆ keys) (rank : List Counts → Int)
+    (grid : Nat → Int) (k : Nat) (nonempty : 0 < k) :
+    let raw := fun i => rank (folds.map fun f => counts keys f.1 (classify neg pos f.2 (grid i)) pos)
+    let coded := fun i => rank (folds.map fun f =>
+      counts (keys.map (slot keys)) (f.1.map (slot keys))
+        (classify (slot keys neg) (slot keys pos) f.2 (grid i)) (slot keys pos))
+    let j := Selection.bestIndex coded k
+    j < k ∧ ∀ i < k, raw i ≤ raw j ∧ (raw i = raw j → j ≤ i) := by
+  intro raw coded j
+  have same : coded = raw := by
+    funext i
+    apply congrArg rank
+    apply List.map_congr_left
+    intro f hf
+    exact threshold_counts ordered (known f hf) hn hp _ _
+  unfold j
+  rw [same]
+  exact Selection.best_index raw k nonempty
+
 end LabelIdentity
