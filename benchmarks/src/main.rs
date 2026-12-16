@@ -1,7 +1,9 @@
 //! Benchmark coordinator. Always launch a new worker for each (experiment, engine).
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, ValueEnum};
-use sklearn_bench::{Case, ENVIRONMENT, Job, Request, Worker, digits_path, interpreter, packages};
+use sklearn_bench::{
+    Case, ENVIRONMENT, Job, Request, Worker, cache, digits_path, interpreter, packages,
+};
 use std::{
     env, io,
     num::NonZeroUsize,
@@ -9,7 +11,6 @@ use std::{
     process::{Command, Stdio},
 };
 
-mod cache;
 mod native;
 mod profile_hdbscan;
 mod profile_scaling;

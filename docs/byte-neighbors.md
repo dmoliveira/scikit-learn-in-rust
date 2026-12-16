@@ -171,12 +171,13 @@ sorting with repeated rows, tied shells, strided queries, self-exclusion
 and single values just outside the byte domain. The proof concerns ranks;
 it does not verify floating-point code.
 
-Packing is limited to contiguous training matrices with at least 128 rows,
+Raw-byte packing is limited to contiguous training matrices with at least 128 rows,
 64–1,024 columns and at most 8,388,608 values. It needs at least 32
 queries and `k ≤ 128`. Packed rows cost at most 8 MiB, plus 512 KiB of
-shared squared norms. These buffers live for one call. Single queries,
-radius searches and fractional image inputs such as pixels divided by
-255 retain the existing paths.
+shared squared norms. These buffers live for one call. Single queries
+and radius searches retain the existing paths. Pixels divided by 255
+have a [separate filter](pixel-neighbors.md): an integer tie can hide
+two different rounded distances.
 
 ## Reproduce
 

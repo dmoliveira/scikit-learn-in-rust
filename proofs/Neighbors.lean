@@ -79,6 +79,18 @@ theorem cutoff_safe (kept rest : List (Nat × Nat)) (k cutoff d i : Nat)
   rw [List.countP_append, all, size]
   omega
 
+-- Model rounded squared distances in pixel units as x/den and y/den.
+-- Strictly separated integer shells stay ordered if each rounded value
+-- is within half a unit of its shell. No ordering follows within a shell.
+-- This is conditional on the error bounds, not a proof of IEEE arithmetic.
+theorem separated_pixel_shells (a b x y den : Nat)
+    (separated : a < b)
+    (upper : 2*x < (2*a + 1)*den)
+    (lower : (2*b - 1)*den < 2*y) : x < y := by
+  have gap : (2*a + 1)*den ≤ (2*b - 1)*den :=
+    Nat.mul_le_mul_right den (by omega)
+  omega
+
 -- Common-denominator integer weights encode exact rational votes. Multiplying
 -- each by the same positive factor preserves both winners and ties.
 theorem vote_order (a b scale : Nat) (positive : 0 < scale) :

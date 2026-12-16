@@ -13,9 +13,11 @@ use std::{
 #[cfg(feature = "reference")]
 pub mod binding;
 pub mod builds;
+pub mod cache;
 pub mod criteo;
 mod data;
 pub mod hdbscan;
+pub mod idx;
 pub mod online;
 pub mod sparse;
 pub use data::{Case, Job, Request, sigmoid_samples};

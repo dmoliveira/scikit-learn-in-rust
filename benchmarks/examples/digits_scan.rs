@@ -1,10 +1,10 @@
-//! Compare exact k-NN builds on the published digits split. The check uses
+//! Compare exact k-NN builds on digits or verified IDX images. The check uses
 //! an independent full sort and includes ties, distances and the final vote.
 use anyhow::{Error, Result, ensure};
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sklearn_bench::{Case, Job, Phase, builds, measure};
+use sklearn_bench::{Case, Job, Phase, builds, cache, idx, measure};
 use sklearn_rust::{Axis, neighbors::KNeighborsClassifier};
 use std::collections::BTreeMap;
 
@@ -17,10 +17,35 @@ const SEED: u32 = 42;
 struct Args {
     #[command(flatten)]
     pairs: paired::Options,
+    /// Use normalized 28 × 28 pixels instead of the published digits split.
+    #[arg(long, value_enum)]
+    images: Option<Images>,
+    /// Compare 32 and 256 queries against all 60,000 training rows.
+    #[arg(long, requires = "images")]
+    full: bool,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+enum Images {
+    Mnist,
+    FashionMnist,
+}
+
+impl Images {
+    fn dataset(self) -> &'static cache::Dataset {
+        match self {
+            Self::Mnist => &cache::MNIST,
+            Self::FashionMnist => &cache::FASHION,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
 struct Batch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<Images>,
+    train: usize,
     queries: usize,
     scaled: bool,
     repeats: usize,
@@ -47,9 +72,16 @@ fn worker(batch: Batch) -> Result<Trial> {
         batch_rows: None,
         average: None,
     };
-    let (mut x, y) = job.split(true)?;
-    let (mut held_out, truth) = job.split(false)?;
-    if batch.scaled {
+    let ((mut x, y), (mut held_out, truth)) = if let Some(images) = batch.images {
+        let data = images.dataset();
+        (
+            idx::load(data, true, batch.train)?,
+            idx::load(data, false, test)?,
+        )
+    } else {
+        (job.split(true)?, job.split(false)?)
+    };
+    if batch.images.is_none() && batch.scaled {
         // Dividing by a power of two preserves the ordering and the ties.
         x /= 16.;
         held_out /= 16.;
@@ -103,7 +135,7 @@ fn worker(batch: Batch) -> Result<Trial> {
         correct += usize::from(voted[i] == truth[id] as usize);
     }
     ensure!(
-        batch.queries != test || correct == 351,
+        batch.images.is_some() || batch.queries != test || correct == 351,
         "published accuracy changed"
     );
     Ok(Trial {
@@ -118,19 +150,31 @@ fn main() -> Result<()> {
     if paired::worker(worker)? {
         return Ok(());
     }
-    let pairs = Args::parse().pairs;
-    let jobs = [
-        (1, false),
-        (32, false),
-        (360, false),
-        (4096, false),
-        (360, true),
-    ]
-    .map(|(queries, scaled)| Batch {
+    let Args {
+        pairs,
+        images,
+        full,
+    } = Args::parse();
+    if let Some(images) = images {
+        images.dataset().verify()?;
+    }
+    let train = if full { 60_000 } else { Case::Digits.spec().3 };
+    let counts: &[usize] = if full {
+        &[32, 256]
+    } else {
+        &[1, 32, 360, 4096]
+    };
+    let batch = |queries, scaled| Batch {
+        images,
+        train,
         queries,
         scaled,
         repeats: pairs.repeats.get(),
-    });
+    };
+    let mut jobs: Vec<_> = counts.iter().map(|&n| batch(n, images.is_some())).collect();
+    if images.is_none() {
+        jobs.push(batch(360, true));
+    }
     let mut known = BTreeMap::new();
     pairs.run(
         &jobs,

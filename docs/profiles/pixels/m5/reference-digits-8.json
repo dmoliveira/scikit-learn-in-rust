@@ -1,0 +1,98 @@
+{
+  "unix_seconds": 1797408223,
+  "quick": false,
+  "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
+  "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1",
+  "experiments": [
+    {
+      "case": "digits",
+      "train": 1437,
+      "test": 360,
+      "features": 64,
+      "seed": 42,
+      "threads": 8,
+      "repeats": 3,
+      "name": "Handwritten digits",
+      "model": "KNeighborsClassifier",
+      "parameters": "UCI digits, k = 5, uniform Euclidean vote",
+      "rust": {
+        "fit": {
+          "trials_ms": [
+            0.0505,
+            0.045250000000000005,
+            0.044417
+          ],
+          "median_ms": 0.045250000000000005,
+          "rows_per_second": 31756906.07734806,
+          "baseline_mib": 9.03125,
+          "peak_mib": 9.953125,
+          "extra_mib": 0.921875
+        },
+        "inference": {
+          "trials_ms": [
+            0.721,
+            0.632792,
+            0.5534169999999999
+          ],
+          "median_ms": 0.632792,
+          "rows_per_second": 568907.3186765951,
+          "baseline_mib": 11.21875,
+          "peak_mib": 11.890625,
+          "extra_mib": 0.671875
+        }
+      },
+      "python": {
+        "fit": {
+          "trials_ms": [
+            0.584792,
+            0.5607500000000001,
+            0.784292
+          ],
+          "median_ms": 0.584792,
+          "rows_per_second": 2457283.9573728777,
+          "baseline_mib": 121.890625,
+          "peak_mib": 122.15625,
+          "extra_mib": 0.265625
+        },
+        "inference": {
+          "trials_ms": [
+            5.546542,
+            5.452167,
+            4.610167
+          ],
+          "median_ms": 5.452167,
+          "rows_per_second": 66028.79185468823,
+          "baseline_mib": 122.796875,
+          "peak_mib": 126.265625,
+          "extra_mib": 3.46875
+        }
+      },
+      "fit_ratio": 12.923580110497236,
+      "inference_ratio": 8.616049191519489,
+      "scores": [
+        {
+          "name": "Accuracy",
+          "higher_is_better": true,
+          "rust": 0.975,
+          "python": 0.975
+        },
+        {
+          "name": "Macro F1",
+          "higher_is_better": true,
+          "rust": 0.9728845545727793,
+          "python": 0.9728845545727793
+        },
+        {
+          "name": "Balanced accuracy",
+          "higher_is_better": true,
+          "rust": 0.9705338555292433,
+          "python": 0.9705338555292433
+        }
+      ],
+      "comparison": {
+        "name": "Label agreement",
+        "value": 1.0
+      }
+    }
+  ]
+}

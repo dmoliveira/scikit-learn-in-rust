@@ -1,6 +1,11 @@
 name: Reproduce the digits scan
 on:
   workflow_dispatch:
+    inputs:
+      images:
+        type: boolean
+        description: Include verified MNIST and Fashion-MNIST downloads and full test passes instead
+        default: false
   pull_request:
     paths:
       - .github/workflows/digits-scan.yml
@@ -10,6 +15,7 @@ permissions:
 
 jobs:
   compare:
+    if: ${{ !inputs.images }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -69,5 +75,68 @@ jobs:
         with:
           name: digits-${{ github.sha }}
           path: target/digits
+          if-no-files-found: error
+          retention-days: 30
+
+  images:
+    if: inputs.images
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+      # Includes IDX support and the same oracle but no normalized scan.
+      PANEL: 315bc8205a74be4bb4b18315568bff171d8931fd
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PANEL }}
+          path: target/panel
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          save-cache: false
+      - name: Build isolated workers and prepare the reference environment
+        run: |
+          cargo run --locked --release --manifest-path target/panel/Cargo.toml --target-dir target/panel-build \
+            -p sklearn-bench --example digits_scan -- --save-worker target/original
+          cargo build --locked --release -p sklearn-bench --example digits_scan
+          cargo xtask dataset fetch mnist
+          cargo xtask dataset fetch fashion-mnist
+          cargo xtask benchmark digits --threads 1 --repeats 3 --output target/pixels/digits
+          git rev-parse HEAD > target/pixels/current.txt
+          git -C target/panel rev-parse HEAD > target/pixels/baseline.txt
+          benchmarks/.venv/bin/python -m threadpoolctl -i numpy scipy.linalg sklearn > target/pixels/libraries.json
+      - name: Compare all three datasets at the same thread and call budgets
+        run: |
+          compare() {
+            name=$1
+            shift
+            target/release/examples/digits_scan --baseline target/original --threads 1 \
+              --order-seed 729 --rounds 10 --repeats 3 --output "target/pixels/$name.json" "$@"
+          }
+          compare digits-matched-1
+          for data in mnist fashion-mnist; do
+            compare "$data-matched-1" --images "$data"
+            compare "$data-full-1" --images "$data" --full
+          done
+      - name: Check all 10000 official test labels against scikit-learn
+        run: |
+          for data in mnist fashion-mnist; do
+            cargo xtask benchmark "$data-knn" --threads 1 --repeats 3 --output "target/pixels/$data"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pixels-${{ github.sha }}
+          path: target/pixels
           if-no-files-found: error
           retention-days: 30

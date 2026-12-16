@@ -17,7 +17,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   missing answers and repeat-last errors across completed recordings.
 - Speed up [exact nearest neighbors on byte-valued batches](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/byte-neighbors.md).
   The digits comparison checks every returned neighbor, distance and vote
-  against a full sort on Apple Silicon and Linux x86-64.
+  against a full sort on Apple Silicon and Linux x86-64. For
+  [pixels divided by 255](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/pixel-neighbors.md),
+  a rounded distance can still break an integer tie.
 - Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
   in one-vs-rest and voting with `WithResponses`. Voting and stacking can
   also fit dense regressors through `regressor_trainer`.

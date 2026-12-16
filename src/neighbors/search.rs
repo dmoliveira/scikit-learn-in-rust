@@ -383,16 +383,14 @@ impl Index {
             && cutoff == f64::INFINITY
             && let Some(train) = self.train.as_slice()
         {
-            if let Some(scan) = bytes::Scan::pack(&self.train, queries) {
+            if let Some(scan) = bytes::Scan::pack(&self.train, queries, k) {
                 return out
                     .par_chunks_exact_mut(width)
                     .enumerate()
                     .try_for_each_init(
                         || (Vec::new(), Vec::new()),
                         |(query, edges), (i, dst)| {
-                            query.clear();
-                            query.extend(queries.row(i).iter().map(|&v| v as u8));
-                            scan.nearest(query, x.is_none().then_some(i), k, edges);
+                            scan.nearest(queries.row(i), query, x.is_none().then_some(i), k, edges);
                             write(edges, dst)
                         },
                     );
