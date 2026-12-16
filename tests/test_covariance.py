@@ -130,6 +130,16 @@ def test_robust_support_and_reweighting(n, p, fraction, centered):
     for key in ("raw_location_", "raw_covariance_", "raw_support_", "location_", "covariance_",
                 "support_", "dist_"):
         assert_allclose(getattr(model, key), getattr(ref, key), atol=1e-10, err_msg=key)
+    if p > 1:
+        # A winner on a shuffled submatrix must name the original rows.
+        # Rebuild the raw moments directly from the returned support mask.
+        support = x[model.raw_support_]
+        count = min(n, (n + p + 2) // 2) if fraction is None else int(fraction * n)
+        assert len(support) == count
+        location = np.zeros(p) if centered else support.mean(axis=0)
+        residuals = support - location
+        assert_allclose(model.raw_location_, location, atol=1e-12)
+        assert_allclose(model.raw_covariance_, residuals.T @ residuals / count, atol=1e-12)
     assert_allclose(model.get_precision(), ref.get_precision(), atol=1e-11)
 
 

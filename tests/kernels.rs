@@ -162,6 +162,28 @@ fn zero_projection_checks_queries_and_observes_strided_coefficient_edits() -> Re
 }
 
 #[test]
+fn repeated_landmarks_keep_distinct_positions_up_to_population_size() -> Result<()> {
+    let x = array![[1., 0.], [0., 2.], [1., 0.], [3., 1.]];
+    let sparse = Features::Dense(&x).to_csr()?;
+    // RandomState(7).permutation(4); the equal rows are positions 2 and 0.
+    let order = [2, 1, 0, 3];
+    for components in [1, 3, 4, usize::MAX] {
+        let cfg = Nystroem {
+            kernel: Kernel::Rbf(0.4),
+            components,
+            seed: 7,
+        };
+        let ids = &order[..components.min(order.len())];
+        let expected = x.select(Axis(0), ids);
+        for fit in [cfg.fit(&x)?, cfg.fit(&sparse)?] {
+            assert_eq!(fit.component_indices, ids);
+            assert_eq!(fit.components().to_csr()?.to_dense(), expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn all_landmarks_reconstruct_the_rbf_kernel() -> Result<()> {
     let x = array![[0., 1.], [1., 0.], [3., 2.], [4., 0.]];
     let kernel = Kernel::Rbf(0.4);

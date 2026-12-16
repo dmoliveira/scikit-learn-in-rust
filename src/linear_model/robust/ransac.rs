@@ -168,7 +168,7 @@ impl RANSACRegressor {
             if skipped > self.max_skips {
                 break;
             }
-            let ids = rng.subset(n, k);
+            let ids = rng.subset(n, k)?;
             // A sampled estimator fit must propagate its errors. In
             // particular, zero-mass subsets are not invalid-data skips.
             let fit = data.solve(&ids, self.fit_intercept, self.tol)?;

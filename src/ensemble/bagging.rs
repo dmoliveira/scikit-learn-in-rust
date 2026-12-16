@@ -110,7 +110,7 @@ impl BaggingOptions {
             let features = if self.bootstrap_features {
                 Some((0..cols).map(|_| rng.interval(p - 1)).collect())
             } else if cols < p {
-                Some(rng.subset(p, cols))
+                Some(rng.subset(p, cols)?)
             } else {
                 None
             };
@@ -122,7 +122,7 @@ impl BaggingOptions {
                     counts[rng.interval(n - 1)] += 1.;
                 }
             } else if rows < n {
-                for i in rng.subset(n, rows) {
+                for i in rng.subset(n, rows)? {
                     counts[i] = 1.;
                 }
             } else {
@@ -223,6 +223,41 @@ impl FittedBaggingRegressor {
 mod tests {
     use super::*;
     use crate::array;
+
+    #[test]
+    fn feature_draw_precedes_each_without_replacement_mask() -> Result<()> {
+        let x = Matrix::from_shape_fn((200, 6), |(_, j)| j as f64);
+        // BaggingRegressor(random_state=0) in scikit-learn 1.10.0. Record
+        // the smaller of the included and excluded sets for each member.
+        for (k, exceptions) in [
+            (2, [&[41, 54][..], &[17, 173][..]]),
+            (3, [&[74, 189, 192], &[3, 112, 172]]),
+            (197, [&[41, 54, 167], &[17, 39, 173]]),
+            (198, [&[41, 54], &[17, 173]]),
+            (200, [&[], &[]]),
+        ] {
+            let members = BaggingOptions {
+                n_estimators: 2,
+                max_features: Some(3),
+                max_samples: Some(k),
+                bootstrap: false,
+                ..Default::default()
+            }
+            .train(&x, |columns, weights, _| {
+                Ok((columns.row(0).to_vec(), weights.clone()))
+            })?;
+            for (i, member) in members.iter().enumerate() {
+                let ids = [[1, 5, 0], [1, 2, 4]][i];
+                assert_eq!(member.features.as_deref(), Some(ids.as_slice()));
+                assert_eq!(member.tree.0, ids.map(|j| j as f64));
+                let mask = Vector::from_shape_fn(200, |j| {
+                    f64::from(exceptions[i].contains(&j) != (k > 100))
+                });
+                assert_eq!(member.tree.1, mask);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn leaf_probabilities_not_majority_votes() -> Result<()> {

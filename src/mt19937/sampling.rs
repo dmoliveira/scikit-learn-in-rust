@@ -1,36 +1,43 @@
-//! Seeded binomial counts and distinct indices for sparse projections.
+//! Seeded binomial counts and sampling without replacement.
 use super::Mt19937;
+use crate::Result;
 use std::collections::HashSet;
 
 impl Mt19937 {
     /// Preserve draw order: projection signs are assigned before CSR sorting.
-    pub(crate) fn subset(&mut self, n: usize, k: usize) -> Vec<usize> {
+    pub(crate) fn subset(&mut self, n: usize, k: usize) -> Result<Vec<usize>> {
         debug_assert!(k <= n && n > 0);
         let fraction = k as f64 / n as f64;
-        if fraction <= 0.01 {
-            let mut seen = HashSet::with_capacity(k);
-            let mut ids = Vec::with_capacity(k);
+        // A virtual parameter grid can be wider than any Vec. Only the
+        // permutation branch needs space for the full population.
+        let shuffle = 0.01 < fraction && fraction < 0.99;
+        let too_large = "sample without replacement is too large to store";
+        let mut ids = Vec::new();
+        ids.try_reserve_exact(if shuffle { n } else { k })
+            .map_err(|_| too_large)?;
+        if shuffle {
+            ids.extend(0..n);
+            self.shuffle(&mut ids);
+            ids.truncate(k);
+        } else if fraction <= 0.01 {
+            let mut seen = HashSet::new();
+            seen.try_reserve(k).map_err(|_| too_large)?;
             while ids.len() < k {
                 let j = self.interval(n - 1);
                 if seen.insert(j) {
                     ids.push(j);
                 }
             }
-            ids
-        } else if fraction >= 0.99 {
-            let mut ids: Vec<_> = (0..k).collect();
+        } else {
+            ids.extend(0..k);
             for i in k..n {
                 let j = self.interval(i);
                 if j < k {
                     ids[j] = i;
                 }
             }
-            ids
-        } else {
-            let mut ids = self.permutation(n);
-            ids.truncate(k);
-            ids
         }
+        Ok(ids)
     }
 
     pub(crate) fn binomial(&mut self, n: usize, prob: f64) -> usize {
@@ -114,5 +121,41 @@ impl Mt19937 {
                 return y;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sampler_boundaries_preserve_draw_order_and_next_word() -> Result<()> {
+        // scikit-learn 1.10 sample_without_replacement(200, k) followed
+        // by RandomState(230)'s next uint32. Subsequent projection signs
+        // and bagging draws depend on the exact number of words consumed.
+        for (k, next) in [
+            (0, 2_710_124_288),
+            (2, 885_922_515),
+            (3, 1_597_939_516),
+            (197, 1_597_939_516),
+            (198, 3_789_468_208),
+            (200, 2_710_124_288),
+        ] {
+            let mut rng = Mt19937::new(230);
+            let ids = rng.subset(200, k)?;
+            assert_eq!(rng.next(), next);
+            match k {
+                2 => assert_eq!(ids, [0, 48]), // Rejection skips a second zero.
+                3 => assert_eq!(ids, [66, 24, 129]),
+                197 => assert_eq!(ids, Mt19937::new(230).permutation(200)[..197]),
+                198 => {
+                    // Both reservoir draws overwrite slot zero.
+                    assert_eq!(ids[0], 199);
+                    assert!(ids[1..].iter().copied().eq(1..198));
+                }
+                _ => assert!(ids.into_iter().eq(0..k)),
+            }
+        }
+        Ok(())
     }
 }

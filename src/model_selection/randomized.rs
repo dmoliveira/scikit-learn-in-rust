@@ -6,11 +6,12 @@ use crate::{Result, mt19937::Mt19937};
 /// Use this when the configurations themselves are expensive to materialize.
 /// Equal values at different positions are distinct. A budget at least as
 /// large as the grid visits every position once, in grid order.
+/// Returns an error if the draw buffer or temporary permutation cannot be allocated.
 pub fn sample_parameter_indices(size: usize, n_iter: usize, seed: u32) -> Result<Vec<usize>> {
     if size == 0 || n_iter == 0 {
         return Err("expected nonempty candidates and positive n_iter");
     }
-    Ok(Mt19937::new(seed).subset(size, n_iter.min(size)))
+    Mt19937::new(seed).subset(size, n_iter.min(size))
 }
 
 /// Search a finite list of complete configurations without replacement.
@@ -85,9 +86,8 @@ mod tests {
     use super::*;
     use crate::{Vector, array};
 
-    #[test]
-    fn seeded_draws_fold_losses_and_refit() -> Result<()> {
-        let splits = vec![
+    fn splits() -> Vec<Split> {
+        vec![
             Split {
                 train: vec![2, 3],
                 test: vec![0, 1],
@@ -96,9 +96,77 @@ mod tests {
                 train: vec![0, 1],
                 test: vec![2, 3],
             },
-        ];
+        ]
+    }
+
+    #[test]
+    fn virtual_grid_requires_space_only_for_the_chosen_algorithm() -> Result<()> {
+        let n = usize::MAX;
+        let ids = sample_parameter_indices(n, 3, 0)?;
+        assert_eq!(ids.len(), 3);
+        for (j, &i) in ids.iter().enumerate() {
+            assert!(i < n && !ids[..j].contains(&i));
+        }
+        // The full permutation cannot fit even when the output alone
+        // could. A full-budget reservoir needs the oversized output too.
+        for k in [n / 50, n / 2, n] {
+            assert!(sample_parameter_indices(n, k, 0).is_err());
+        }
+        assert!(sample_parameter_indices(0, 1, 0).is_err());
+        assert!(sample_parameter_indices(1, 0, 0).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn refit_uses_the_winning_position_even_when_values_repeat() -> Result<()> {
+        let rows = array![0., 1., 2., 3.];
+        for seed in [0, 1, u32::MAX] {
+            for budget in 1..=6 {
+                let ids = sample_parameter_indices(5, budget, seed)?;
+                for code in 0..3_usize.pow(5) {
+                    let grid: Vec<_> = (0..5).map(|i| code / 3_usize.pow(i) % 3).collect();
+                    let values: Vec<_> = ids.iter().map(|&i| grid[i]).collect();
+                    for (direction, optimum) in [
+                        (Direction::Minimize, values.iter().min().unwrap()),
+                        (Direction::Maximize, values.iter().max().unwrap()),
+                    ] {
+                        let best = values.iter().position(|v| v == optimum).unwrap();
+                        let mut search = RandomizedSearchCV::new(grid.clone(), direction, splits());
+                        search.seed = seed;
+                        search.n_iter = budget;
+                        let result = search.fit(
+                            &rows,
+                            &rows,
+                            |p, x, _| {
+                                // Equal values are different objects in the input grid.
+                                let origin =
+                                    search.candidates.iter().position(|q| std::ptr::eq(p, q));
+                                Ok((origin, *p, x.len()))
+                            },
+                            |&(_, value, n), _| {
+                                assert_eq!(n, 2);
+                                Ok(value)
+                            },
+                            |_, &value| Ok(value as f64),
+                        )?;
+                        assert_eq!(result.sampled_indices, ids);
+                        assert_eq!(result.best_index, best);
+                        assert_eq!(result.best_estimator, (Some(ids[best]), *optimum, 4));
+                        assert_eq!(result.candidates.len(), values.len());
+                        for (candidate, &v) in result.candidates.iter().zip(&values) {
+                            assert_eq!(candidate.fold_scores, [v as f64; 2]);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn seeded_draws_fold_losses_and_refit() -> Result<()> {
         let mut search =
-            RandomizedSearchCV::new(vec![0., 1., 2., 3., 4.], Direction::Minimize, splits);
+            RandomizedSearchCV::new(vec![0., 1., 2., 3., 4.], Direction::Minimize, splits());
         search.n_iter = 3;
         let y = array![0., 0., 2., 2.];
         let run = |search: &RandomizedSearchCV<f64>| {

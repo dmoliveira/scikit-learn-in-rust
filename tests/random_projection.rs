@@ -70,6 +70,32 @@ fn dense_sparse_and_reconstructed_coordinates_agree() -> Result<()> {
 }
 
 #[test]
+fn sparse_signs_follow_draw_order_before_column_sorting() -> Result<()> {
+    let fit = SparseRandomProjection {
+        density: Some(0.25),
+        seed: 7,
+        ..SparseRandomProjection::new(4)
+    }
+    .fit(&Matrix::zeros((6, 12)))?;
+    let Features::Sparse(axes) = fit.components() else {
+        panic!("expected CSR")
+    };
+    // RandomState(7) draws all four supports before the signs. In
+    // particular the third support is [9, 1, 4, 2, 6] with [−, −, +, +, −].
+    assert_eq!(axes.row(0).collect::<Vec<_>>(), [(8, -1.)]);
+    assert_eq!(axes.row(1).collect::<Vec<_>>(), [(1, -1.), (5, -1.)]);
+    assert_eq!(
+        axes.row(2).collect::<Vec<_>>(),
+        [(1, -1.), (2, 1.), (4, 1.), (6, -1.), (9, -1.)]
+    );
+    assert_eq!(
+        axes.row(3).collect::<Vec<_>>(),
+        [(2, -1.), (5, 1.), (11, -1.)]
+    );
+    Ok(())
+}
+
+#[test]
 fn sparse_index_scales_with_draws_even_for_a_billion_columns() -> Result<()> {
     let p = 1_000_000_000;
     let raw = CsrMatrix::new((2, p), vec![0, 0, 1], vec![100], vec![1.])?;

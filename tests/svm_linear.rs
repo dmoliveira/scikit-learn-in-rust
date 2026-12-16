@@ -1,8 +1,66 @@
 use sklearn_rust::{
-    array,
+    Axis, Result, Vector, array,
     csr::Features,
     svm::{ClassWeight, LinearOptions, LinearSVC, LinearSVR},
 };
+
+#[test]
+fn shuffled_positive_cost_coordinates_match_compacted_rows() -> Result<()> {
+    let x = array![[2., 1.], [-1., 0.], [0., 3.], [1., 2.], [1., 0.], [-3., 1.]];
+    let sparse = Features::from(&x).to_csr()?;
+    let y = array![1., 0., -1., 2., 3., -2.];
+    let labels = array![3, 9, 3, 9, 3, 9];
+    for mask in 1_u32..64 {
+        let keep: Vec<_> = (0..6).filter(|i| mask & (1 << i) != 0).collect();
+        let w = Vector::from_shape_fn(6, |i| f64::from(keep.contains(&i)));
+        let rows = x.select(Axis(0), &keep);
+        for seed in [0, u32::MAX] {
+            for max_iter in [1, 4] {
+                let options = LinearOptions {
+                    seed,
+                    max_iter,
+                    tol: 1e-12,
+                    ..Default::default()
+                };
+                for squared in [false, true] {
+                    let svr = LinearSVR {
+                        epsilon: 0.25,
+                        options,
+                        squared,
+                    };
+                    let full = svr.fit_with_sample_weight(&sparse, &y, &w)?;
+                    let compact = svr.fit(&rows, &y.select(Axis(0), &keep))?;
+                    assert_eq!(full.coef, compact.coef);
+                    assert_eq!(full.intercept, compact.intercept);
+                    assert_eq!(full.status.violation, compact.status.violation);
+                    assert_eq!(full.dual_coef.select(Axis(0), &keep), compact.dual_coef);
+                    assert!((0..6).all(|i| w[i] > 0. || full.dual_coef[i] == 0.));
+
+                    // With uniform class weights, compaction keeps costs
+                    // fixed as long as both classes have an active row.
+                    let svc = LinearSVC {
+                        options,
+                        squared,
+                        ..Default::default()
+                    };
+                    let fit = svc.fit_with_sample_weight(&sparse, &labels, &w);
+                    if keep.iter().all(|&i| labels[i] == labels[keep[0]]) {
+                        assert!(fit.is_err());
+                        continue;
+                    }
+                    let full = fit?;
+                    let compact = svc.fit(&rows, &labels.select(Axis(0), &keep))?;
+                    assert_eq!(full.coef, compact.coef);
+                    assert_eq!(full.intercept, compact.intercept);
+                    assert_eq!(full.status[0].violation, compact.status[0].violation);
+                    assert_eq!(full.dual_coef.select(Axis(1), &keep), compact.dual_coef);
+                    assert!((0..6).all(|i| w[i] > 0. || full.dual_coef[[0, i]] == 0.));
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 #[test]
 fn hinge_and_squared_hinge_have_different_optimal_margins() {

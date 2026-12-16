@@ -148,7 +148,7 @@ impl SparseRandomProjection {
         let mut ids = vec![];
         for _ in 0..k {
             let count = rng.binomial(p, density);
-            ids.extend(rng.subset(p, count));
+            ids.extend(rng.subset(p, count)?);
             offsets.push(ids.len());
         }
         let mut values = Vec::with_capacity(ids.len());
