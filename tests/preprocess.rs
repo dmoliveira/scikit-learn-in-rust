@@ -1,4 +1,5 @@
 use sklearn_rust::{
+    csr::CsrMatrix,
     feature_selection::VarianceThreshold,
     impute::{SimpleImputer, Strategy},
 };
@@ -49,6 +50,54 @@ fn extrema_merge_and_round_trip_outside_training_range() -> Result<()> {
     assert_eq!(abs.inverse_transform(&abs.transform(&q)?)?, q);
     assert!(range.partial_fit(&array![[f64::NAN, 4.]]).is_err());
     assert_eq!(range.data_max(), &array![3., 0.]);
+    Ok(())
+}
+
+#[test]
+fn max_abs_merges_stored_and_implicit_zeros_without_changing_sparsity() -> Result<()> {
+    let x = CsrMatrix::new(
+        (3, 4),
+        vec![0, 2, 2, 4],
+        vec![0, 2, 0, 3],
+        vec![-4., 0., 2., 1e-18],
+    )?;
+    let mut fit = MaxAbsScaler::fit(&x)?;
+    assert_eq!(fit.max_abs(), &array![4., 0., 0., 1e-18]);
+    assert_eq!(fit.scale(), &array![4., 1., 1., 1.]);
+    let z = fit.transform_sparse(&x)?;
+    assert_eq!(z.to_dense(), fit.transform(&x.to_dense())?);
+    assert_eq!(
+        fit.inverse_transform_sparse(&z)?.into_parts(),
+        x.clone().into_parts()
+    );
+    let next = array![[3., -0.5, 0.25, 0.]];
+    let mut reversed = MaxAbsScaler::fit(&next)?;
+    reversed.partial_fit(&x)?;
+    fit.partial_fit(&next)?;
+    assert_eq!(fit.max_abs(), reversed.max_abs());
+    assert_eq!(fit.scale(), &array![4., 0.5, 0.25, 1.]);
+    let wrong = CsrMatrix::new((1, 1), vec![0, 1], vec![0], vec![9.])?;
+    assert!(fit.partial_fit(&wrong).is_err());
+    assert!(fit.transform_sparse(&wrong).is_err());
+    assert_eq!(fit.max_abs(), reversed.max_abs());
+    Ok(())
+}
+
+#[test]
+fn max_abs_rejects_unrepresentable_sparse_results_and_widths() -> Result<()> {
+    let huge = CsrMatrix::new((1, usize::MAX), vec![0, 0], vec![], vec![])?;
+    assert!(MaxAbsScaler::fit(&huge).is_err());
+    let max = CsrMatrix::new((1, 1), vec![0, 1], vec![0], vec![f64::MAX])?;
+    assert!(
+        MaxAbsScaler::fit(&array![[0.5]])?
+            .transform_sparse(&max)
+            .is_err()
+    );
+    assert!(
+        MaxAbsScaler::fit(&array![[2.]])?
+            .inverse_transform_sparse(&max)
+            .is_err()
+    );
     Ok(())
 }
 

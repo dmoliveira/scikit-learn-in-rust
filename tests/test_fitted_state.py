@@ -247,7 +247,7 @@ def test_saved_encoder_is_shared_in_the_pipeline_but_isolated_from_refit(restore
     pipeline = rust.Pipeline([
         ("encode", rust.FrozenEstimator(encoder)),
         ("select", rust.VarianceThreshold()),
-        ("scale", "passthrough" if sparse else rust.MaxAbsScaler()),
+        ("scale", rust.MaxAbsScaler()),
         ("line", rust.Ridge()),
     ]).fit(train, [1., -1., 2.])
     query = [["unknown", 0, None], ["é", 2**64 - 2, np.nan]]

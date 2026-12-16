@@ -1,5 +1,8 @@
 use super::quantile;
-use crate::{Matrix, Result, Vector, check};
+use crate::{
+    Matrix, Result, Vector, check,
+    csr::{CsrMatrix, Features},
+};
 
 #[cfg(feature = "serde")]
 mod checkpoint;
@@ -81,17 +84,40 @@ pub struct MaxAbsScaler {
 }
 
 impl MaxAbsScaler {
-    pub fn fit(x: &Matrix) -> Result<Self> {
+    /// Learn from finite dense or CSR rows. An absent entry counts as zero.
+    pub fn fit<'a>(x: impl Into<Features<'a>>) -> Result<Self> {
+        let x = x.into();
+        let width = x.shape().1;
+        // A CSR shape can describe more columns than a dense vector can hold.
+        let mut maxima = Vec::new();
+        maxima
+            .try_reserve_exact(width)
+            .map_err(|_| "too many columns for MaxAbsScaler")?;
+        maxima.resize(width, 0.);
         let mut scaler = Self {
-            max_abs: Vector::zeros(x.ncols()),
+            max_abs: Vector::from_vec(maxima),
         };
         scaler.partial_fit(x)?;
         Ok(scaler)
     }
-    pub fn partial_fit(&mut self, x: &Matrix) -> Result<()> {
-        check(x, self.max_abs.len())?;
-        for row in x.rows() {
-            self.max_abs.zip_mut_with(&row, |v, x| *v = v.max(x.abs()));
+    /// Dense and sparse batches can be mixed, including after a restart.
+    pub fn partial_fit<'a>(&mut self, x: impl Into<Features<'a>>) -> Result<()> {
+        match x.into() {
+            Features::Dense(x) => {
+                check(x, self.max_abs.len())?;
+                for row in x.rows() {
+                    self.max_abs.zip_mut_with(&row, |v, x| *v = v.max(x.abs()));
+                }
+            }
+            Features::Sparse(x) => {
+                if x.shape().1 != self.max_abs.len() {
+                    return Err("feature count mismatch");
+                }
+                // The running maxima start at zero, so implicit zeros can't raise them.
+                for (j, value) in x.entries() {
+                    self.max_abs[j] = self.max_abs[j].max(value.abs());
+                }
+            }
         }
         Ok(())
     }
@@ -108,6 +134,34 @@ impl MaxAbsScaler {
     pub fn inverse_transform(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.max_abs.len())?;
         Ok(x * &self.scale())
+    }
+
+    /// Divide stored values only, preserving empty rows and explicit zeros.
+    pub fn transform_sparse(&self, x: &CsrMatrix) -> Result<CsrMatrix> {
+        self.sparse(x, false)
+    }
+
+    /// Undo scaling without allocating a dense matrix.
+    pub fn inverse_transform_sparse(&self, x: &CsrMatrix) -> Result<CsrMatrix> {
+        self.sparse(x, true)
+    }
+
+    fn sparse(&self, x: &CsrMatrix, inverse: bool) -> Result<CsrMatrix> {
+        if x.shape().1 != self.max_abs.len() {
+            return Err("feature count mismatch");
+        }
+        let mut out = x.clone();
+        for i in 0..x.shape().0 {
+            let (indices, values) = out.row_mut(i);
+            for (&j, v) in indices.iter().zip(values) {
+                let scale = nonzero(self.max_abs[j]);
+                *v = if inverse { *v * scale } else { *v / scale };
+                if !v.is_finite() {
+                    return Err("max-abs scaling overflow");
+                }
+            }
+        }
+        Ok(out)
     }
 }
 

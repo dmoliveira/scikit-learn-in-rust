@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from ._base import _features, _unpack
 from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
 from .calibration import CalibratedClassifierCV
@@ -206,23 +207,23 @@ class StandardScaler(_Transformer):
 
 class _ScaleFeatures(_Transformer):
     def fit(self, X, y=None):
-        x = _array(X)
+        x = _features(X)
         self._store(_native.Scaler(x, self._kind), x)
         self._stats()
         return self
 
     def transform(self, X):
-        return self._fitted().transform(_array(X), False)
+        return _unpack(self._fitted().transform(_features(X), False))
 
     def inverse_transform(self, X):
-        return self._fitted().transform(_array(X), True)
+        return _unpack(self._fitted().transform(_features(X), True))
 
 
 class _Extrema(_ScaleFeatures):
     def partial_fit(self, X, y=None):
         if not hasattr(self, "_model"):
             return self.fit(X)
-        self._model.update(_array(X))
+        self._model.update(_features(X))
         self._stats()
         return self
 
@@ -238,8 +239,9 @@ class MinMaxScaler(_Extrema):
 
 
 class MaxAbsScaler(_Extrema):
-    """Scale columns while preserving zero."""
+    """Scale finite columns without shifting zero. Sparse input returns CSR."""
     _kind = "max_abs"
+    _sparse_input = True
 
     def _stats(self):
         self.max_abs_, self.scale_ = map(np.asarray, self._model.stats())

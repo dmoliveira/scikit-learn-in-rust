@@ -1,11 +1,12 @@
 use super::{
     X,
-    features::{MissingInput, Storage, output},
+    features::{Input, MissingInput, Storage, output},
     invalid, state,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::{
+    csr::Features,
     feature_selection::{VarianceMask, VarianceThreshold},
     impute::{
         ChainedImputation, Imputation, ImputationOrder, IterativeImputer, KNNImputer,
@@ -313,6 +314,8 @@ enum Kind {
     Robust(RobustScaler),
 }
 
+const DENSE_ONLY: &str = "MinMaxScaler and RobustScaler do not accept sparse input";
+
 #[pymethods]
 impl Scaler {
     fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
@@ -324,24 +327,24 @@ impl Scaler {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: X<'_>, kind: &str) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
-        py.detach(|| match kind {
-            "range" => MinMaxScaler::fit(&x).map(Kind::Range),
-            "max_abs" => MaxAbsScaler::fit(&x).map(Kind::MaxAbs),
-            "robust" => RobustScaler::fit(&x).map(Kind::Robust),
+    fn new(py: Python<'_>, x: &Input, kind: &str) -> PyResult<Self> {
+        py.detach(|| match (kind, x.view()) {
+            ("max_abs", x) => MaxAbsScaler::fit(x).map(Kind::MaxAbs),
+            ("range", Features::Dense(x)) => MinMaxScaler::fit(x).map(Kind::Range),
+            ("robust", Features::Dense(x)) => RobustScaler::fit(x).map(Kind::Robust),
+            ("range" | "robust", Features::Sparse(_)) => Err(DENSE_ONLY),
             _ => Err("unknown scaler"),
         })
         .map(Self)
         .map_err(invalid)
     }
 
-    fn update(&mut self, py: Python<'_>, x: X<'_>) -> PyResult<()> {
-        let x = x.as_array().to_owned();
-        py.detach(|| match &mut self.0 {
-            Kind::Range(m) => m.partial_fit(&x),
-            Kind::MaxAbs(m) => m.partial_fit(&x),
-            Kind::Robust(_) => Err("robust scaling requires a complete training set"),
+    fn update(&mut self, py: Python<'_>, x: &Input) -> PyResult<()> {
+        py.detach(|| match (&mut self.0, x.view()) {
+            (Kind::MaxAbs(m), x) => m.partial_fit(x),
+            (Kind::Range(m), Features::Dense(x)) => m.partial_fit(x),
+            (Kind::Range(_), Features::Sparse(_)) => Err(DENSE_ONLY),
+            (Kind::Robust(_), _) => Err("robust scaling requires a complete training set"),
         })
         .map_err(invalid)
     }
@@ -361,20 +364,38 @@ impl Scaler {
     fn transform<'py>(
         &self,
         py: Python<'py>,
-        x: X<'_>,
+        x: &Input,
         inverse: bool,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| match (&self.0, inverse) {
-                (Kind::Range(m), false) => m.transform(&x),
-                (Kind::Range(m), true) => m.inverse_transform(&x),
-                (Kind::MaxAbs(m), false) => m.transform(&x),
-                (Kind::MaxAbs(m), true) => m.inverse_transform(&x),
-                (Kind::Robust(m), false) => m.transform(&x),
-                (Kind::Robust(m), true) => m.inverse_transform(&x),
-            })
-            .map_err(invalid)?
-            .into_pyarray(py))
+    ) -> PyResult<Bound<'py, PyAny>> {
+        match x.view() {
+            Features::Dense(x) => {
+                let z = py
+                    .detach(|| match (&self.0, inverse) {
+                        (Kind::Range(m), false) => m.transform(x),
+                        (Kind::Range(m), true) => m.inverse_transform(x),
+                        (Kind::MaxAbs(m), false) => m.transform(x),
+                        (Kind::MaxAbs(m), true) => m.inverse_transform(x),
+                        (Kind::Robust(m), false) => m.transform(x),
+                        (Kind::Robust(m), true) => m.inverse_transform(x),
+                    })
+                    .map_err(invalid)?;
+                Ok(z.into_pyarray(py).into_any())
+            }
+            Features::Sparse(x) => {
+                let Kind::MaxAbs(m) = &self.0 else {
+                    return Err(invalid(DENSE_ONLY));
+                };
+                let z = py
+                    .detach(|| {
+                        if inverse {
+                            m.inverse_transform_sparse(x)
+                        } else {
+                            m.transform_sparse(x)
+                        }
+                    })
+                    .map_err(invalid)?;
+                output(py, z, true)
+            }
+        }
     }
 }

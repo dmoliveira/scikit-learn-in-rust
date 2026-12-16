@@ -262,6 +262,39 @@ the [worked example](../tests/numeric_state.rs). The [Lean proof](../proofs/Stre
 `extrema_resume_gap` compares the divisors in exact arithmetic. Multiply
 the example by four to get `q=1`, `a=2` and `u=4`.
 
+### Does an absent pixel change the scale?
+
+For `MaxAbsScaler`, an absent CSR entry is an observed zero. Try two
+features. The first has no stored entries. The second has one value, −1.
+Both divisors start at 1, but only one column has actually seen a unit
+value. Which column changes when a reading of 0.5 arrives after reload?
+
+```python
+import pickle
+from scipy.sparse import csr_matrix
+from sklearn_rust import MaxAbsScaler
+
+saved = MaxAbsScaler().fit(csr_matrix([[0., -1.], [0., 0.]]))
+query = csr_matrix([[.25, .25]])
+resumed = pickle.loads(pickle.dumps(saved))
+resumed.partial_fit([[.5, .5]])
+print(saved.transform(query).data)    # [0.25 0.25]
+print(resumed.transform(query).data)  # [0.5  0.25]
+```
+
+Only the first maximum rises. You can mix dense and sparse batches.
+Python combines repeated coordinates before taking absolute values, so
+`5` and `-7` at the same position contribute `2`, not `7`. Sparse
+transforms return CSR, retaining stored zeros and empty rows. A stored
+NaN is **missing**, not zero: this scaler requires finite inputs, unlike
+scikit-learn 1.10.0. [Try the comparison](../tests/test_sparse_scaling.py)
+with `python -m pytest -q tests/test_sparse_scaling.py`.
+
+In Rust, pass `&CsrMatrix` to `fit` or `partial_fit`, then call
+`transform_sparse` or `inverse_transform_sparse`. The fitted state needs
+one maximum per column. Neither operation builds a dense rows-by-columns
+matrix.
+
 ### Which columns survive a restart?
 
 Suppose the first of three sensors never reported a value while training.
