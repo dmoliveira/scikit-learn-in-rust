@@ -68,6 +68,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [voters](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_voting.py)
+  keep each member's predictions and probabilities when successive calls
+  reuse a buffer. The last member used to overwrite earlier votes.
 - Python `KernelPCA`, `Nystroem` and `SparsePCA` keep their
   [fitted coordinates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#how-many-coordinates-should-a-worker-return)
   and feature names through `deepcopy`, pickle and joblib.

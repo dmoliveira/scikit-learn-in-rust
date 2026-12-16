@@ -15,6 +15,46 @@ from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from sklearn.utils.validation import check_is_fitted
 
 
+@pytest.mark.parametrize("voting", ["hard", "soft"])
+def test_later_voter_cannot_replace_an_earlier_vote_in_a_reused_buffer(voting):
+    x = np.arange(4.)[:, None]
+    votes = np.empty(len(x), dtype=np.intp)
+    probabilities = np.empty((len(x), 2))
+
+    class Shared(DummyClassifier):
+        def predict(self, X):
+            votes[:] = super().predict(X)
+            return votes
+
+        def predict_proba(self, X):
+            probabilities[:] = super().predict_proba(X)
+            return probabilities
+
+    members = [(str(k), Shared(strategy="constant", constant=k)) for k in (0, 1)]
+    model = rust.VotingClassifier(members, voting=voting, weights=[3, 1]).fit(x, [7, 9, 7, 9])
+    if voting == "hard":
+        assert_array_equal(model.transform(x), np.tile([0, 1], (len(x), 1)))
+    else:
+        assert_array_equal(model.transform(x), np.tile([1., 0., 0., 1.], (len(x), 1)))
+        assert_array_equal(model.predict_proba(x), np.tile([.75, .25], (len(x), 1)))
+    assert_array_equal(model.predict(x), [7] * len(x))
+
+
+def test_regression_voters_keep_distinct_columns_when_they_reuse_scratch():
+    x = np.arange(4.)[:, None]
+    scratch = np.empty(len(x))
+
+    class Shared(DummyRegressor):
+        def predict(self, X):
+            scratch[:] = super().predict(X)
+            return scratch
+
+    members = [(str(k), Shared(strategy="constant", constant=k)) for k in (1, 5)]
+    model = rust.VotingRegressor(members, weights=[3, 1]).fit(x, x[:, 0])
+    assert_array_equal(model.transform(x), np.tile([1., 5.], (len(x), 1)))
+    assert_array_equal(model.predict(x), [2.] * len(x))
+
+
 @pytest.mark.parametrize("voting,flatten", [("hard", True), ("hard", False),
                                             ("soft", True), ("soft", False)])
 @pytest.mark.parametrize("labels", [["zebra", "lemur", "ant"], [99, -7, 12]])

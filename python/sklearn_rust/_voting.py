@@ -51,7 +51,8 @@ class _Voting(_EnsembleMembers):
 
     def transform(self, X):
         """One unweighted prediction column per active estimator."""
-        return np.column_stack([est.predict(X) for est in self._members()])
+        # The next callback may write into the same prediction buffer.
+        return np.column_stack([np.array(est.predict(X), copy=True) for est in self._members()])
 
     def get_feature_names_out(self, input_features=None):
         self._members()
@@ -99,7 +100,7 @@ class VotingClassifier(_Classifier, _Voting):
         return self
 
     def _probabilities(self, X):
-        return [est.predict_proba(X) for est in self._members()]
+        return [np.array(est.predict_proba(X), copy=True) for est in self._members()]
 
     @property
     def predict_proba(self):
