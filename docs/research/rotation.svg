@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 218" role="img" aria-labelledby="title desc">
+  <title id="title">Which isolation score changes when the axes turn?</title>
+  <desc id="desc">Average precision before and after a 45 degree rotation of the synthetic cloud. Axis-aligned cuts lose much of their advantage. Oblique cuts score about the same in both views.</desc>
+  <rect width="620" height="218" rx="12" fill="#101417"/>
+  <g font-family="system-ui,sans-serif" fill="#f0f4f5" font-size="15">
+    <text x="20" y="28" font-weight="bold">Same cloud, two views · Average precision</text>
+    <g stroke="#42535b" stroke-width="1">
+      <path d="M130 42v148M352 42v148M574 42v148"/>
+    </g>
+    <text x="20" y="79">Original</text><text x="20" y="158">Rotated 45°</text>
+    <g fill="#ffa76e">
+      <rect x="130" y="49" width="379" height="20"/><rect x="130" y="128" width="100" height="20"/>
+      <text x="518" y="64">Axis .85</text><text x="239" y="143">Axis .23</text>
+    </g>
+    <g fill="#91e8d0">
+      <rect x="130" y="78" width="161" height="20"/><rect x="130" y="157" width="160" height="20"/>
+      <text x="300" y="93">Oblique .36</text><text x="299" y="172">Oblique .36</text>
+    </g>
+    <g fill="#c5d0d4" text-anchor="middle"><text x="130" y="207">0</text><text x="352" y="207">0.5</text><text x="574" y="207">1</text></g>
+  </g>
+</svg>

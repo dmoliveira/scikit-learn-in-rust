@@ -72,3 +72,49 @@ cargo xtask dataset fetch movielens
 cargo build --locked --release -p sklearn-bench --bin sklearn-bench
 python benchmarks/studies/masked_nmf.py
 ```
+
+## 12. Does an unusual point stay unusual after a rotation?
+
+![On the narrow synthetic cloud, rotating the coordinates lowers axis average precision from .85 to .23. Random projection scores stay near .36.](rotation.svg)
+
+[Runner](../../benchmarks/studies/rotations.py) · [Eight seeds and timed calls](rotations-1309b8e.json)
+
+| Task | Axis score, original → rotated | Oblique, original → rotated | Mean absolute change, axis / oblique | Fit ms, axis / oblique | Thousands of queries/s, axis / oblique |
+|---|---:|---:|---:|---:|---:|
+| Noisy boundary | .963 → .954 | .962 → .962 | .009 / .003 | 7.73 / 8.25 | 740 / 542 |
+| Thin cloud | .853 → .226 | .362 → .360 | .627 / .054 | 13.94 / 11.90 | 179 / 149 |
+| Wisconsin diagnostic | .943 → .954 | .953 → .956 | .011 / .008 | 10.87 / 12.47 | 200 / 136 |
+| Novel digit | .136 → .134 | .153 → .148 | .036 / .045 | 10.22 / 14.66 | 196 / 97 |
+
+The two classification rows report balanced accuracy. The two isolation
+rows use **average precision** (step-weighted PR area; prevalence .10).
+Each tree sees 256 identical training positions across methods and views,
+16 trees, depth at most eight. Classification compares all distinct Gini
+cuts for up to four directions. Isolation uses one random cut uniform
+over each node's projected extent, with expected path correction at leaves.
+These are shared-kernel prototypes, not reproductions of a particular
+library's Extended Isolation Forest. Predictions use five timed calls after
+warm-up; the table takes medians across both orientations and seeds.
+
+Turn the 2D axes 45° without moving any points relative to each other.
+The thin cloud is 18 times longer than it is wide, with a small second
+cloud displaced across its width. An axis cut can separate the clouds
+easily **before** rotation. A smaller score change does not imply a better
+detector: oblique cuts also gave up much of the original advantage.
+
+For the [Wisconsin diagnostic](https://doi.org/10.24432/C5DW2B) and
+[handwritten digits](https://doi.org/10.24432/C50P49) examples, use the
+scikit-learn loaders with stratified 35% and 40% holdouts respectively.
+Scale diagnostic features using training statistics; omit nines from
+digit training and ask which test rows are nines. Apply eight rounds of
+random plane rotations to both sides after splitting. The same datasets
+recur across seeds, so this measures sensitivity, not independent replications.
+
+**Stop here.** Classification gained about .006 on the real task. Detection
+gained .016, but the prediction throughput ratio was .494, just below the
+predeclared .5. That timing boundary is sensitive to machine load. These
+Python timings are not evidence about Rust performance.
+
+```sh
+python benchmarks/studies/rotations.py
+```
