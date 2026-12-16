@@ -459,6 +459,44 @@ if a total overflows, it switches **all** candidates to mean scores.
 This handles overflow across finite folds. It still matters whether each
 fold can compute a finite loss.
 
+## Which graphical penalties can win?
+
+`GraphicalLassoCV` reports one more row than it searches. Here the
+empirical covariance scores **better** than either penalized fit:
+
+```python
+import numpy as np
+from sklearn_rust import GraphicalLassoCV
+
+block = [[1., 1.5], [1., -.5], [-1., .5], [-1., -1.5]]
+fit = GraphicalLassoCV(alphas=[2., 3.], cv=2).fit(np.tile(block, (2, 1)))
+assert fit.cv_results_["alphas"].tolist() == [3., 2., 0.]
+assert fit.cv_results_["mean_test_score"].round(4).tolist() == [-2.9494, -2.9494, -2.8379]
+assert fit.alpha_ == 2.
+```
+
+Zero is a comparison only. Among finite candidate means, a tie goes to
+the **smallest positive penalty**, then to its most recent evaluation.
+The [implementation](../src/covariance/graphical.rs) keeps each evaluation
+with its own fold scores: the same penalty can have different warm starts.
+The reported means use the same [scaled reduction](../src/reduction.rs)
+as the selection scan. A failed solve contributes `-inf`. If no candidate
+has a finite mean, the search fails.
+
+With an integer grid size, each round adds candidates to the previous
+ones. In descending penalty order, refine between the winner's two
+neighbors. If the winner is first or has no finite score to its right,
+use the winner itself for the upper end. If it is last, extend down to
+one hundredth of its value, with the smallest positive float as a floor.
+A failed neighbor can still supply an endpoint.
+
+The [ordering proof](../proofs/AdaptiveGrid.lean) fixes the evaluated
+penalties and score comparisons. Two nearly equal evaluations can swap
+positions or change which score is larger after rounding. Even when both
+searches choose almost the same penalty, their next intervals can differ.
+See the [direct ranking checks](../src/covariance/graphical/tests.rs) and
+[likelihood comparisons](../tests/test_covariance.py).
+
 ## Can a shared penalty win without winning a column?
 
 Yes. Take eight rows with one feature `x = [1, 1, −1, −1]` repeated

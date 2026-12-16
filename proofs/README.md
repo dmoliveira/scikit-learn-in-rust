@@ -41,6 +41,7 @@ cargo test --locked --lib calibration::
 cargo test --locked --test online_classifier --test multiclass --test semi_supervised --test topics
 cargo test --locked --lib model_selection::
 cargo test --locked --lib mt19937::
+cargo test --locked --lib covariance::graphical::tests::
 cargo test --locked --test random_projection --test ransac --test kernels --test covariance
 cargo test --locked --test svm_linear --test mlp --test nmf --test imputation
 ```
@@ -51,6 +52,7 @@ class order, calibration and histogram histories:
 
 ```sh
 python -m pytest -q tests/test_cv_splits.py tests/test_native_cv.py tests/test_search_results.py tests/test_search_stream.py
+python -m pytest -q tests/test_covariance.py
 python -m pytest -q tests/test_ridge.py tests/test_multitask.py tests/test_active.py
 python -m pytest -q tests/test_histogram.py tests/test_stacking.py tests/test_ensemble_members.py tests/test_target_encoding.py
 python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py
@@ -80,6 +82,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [SplitSnapshots](SplitSnapshots.lean) · `safe_borrow`, `lazy_overwrite`, `snapshot_at`, `snapshot_prefix`, `snapshot_size` | For a finite stream of pairs, save each side when yielded. Reading both after unpacking is safe if both views keep their values until then. A later yield or the terminal call may change the whole buffer. | On 38,400 [Python plans](../python/sklearn_rust/model_selection.py) with tuples, lists, generators and list subclasses across ten dtypes, copying too late corrupted 18,240 plans and rejected 960 more. The new code preserved all 153,600 sides and their dtypes, without sharing memory with the producer. |
 | `mask_positions`, `mask_gather`, `checked_rows`, `word_index`, `native_rows`, `native_plan` | A mask gathers exactly its true rows in order. With a signed-size axis and representable IDs, checking bounds after conversion to an unsigned word gives the same result as checking the original values. The additional native uniqueness check is separate. | Both readers agreed on 8,184 mask shapes and contents (502 accepted) and 79,128 integer inputs (15,010 in range), including big-endian and unaligned views. [Tests](../tests/test_native_cv.py) also pass offset byte buffers through the [native binding](../bindings/src/folds.rs). |
 | `accepted_plan`, `owned_fold`, `native_fold`, `candidate_replay`, `ordered_evaluation`, `pairwise_cell`, `refinement_cache` | Given successful snapshots, each candidate sees the original ordered folds. Nested evaluation agrees with independent gathers through the first error. Pairwise columns follow training targets. Fixed fold summaries suffice for every adaptive refinement. | Compared [20 consumers](../tests/test_native_cv.py) on 1,080 fits against independent row lists. A lazy pair could change the selected Ridge penalty from 10 to 0.1. There were 570 false rejections and 132 differing results before the fix. All 48,780 checked entries across 5,184 outputs now match exactly. |
+| [AdaptiveGrid](AdaptiveGrid.lean) · `equal_penalties`, `history_replay`, `cached_path`, `cached_means` | On the evaluated trace, stable sorting after each extension agrees with one final sort by decreasing penalty and increasing evaluation ID. Cached means stay with their fold vectors, even across repeated penalties. | On 576 [graphical searches](../src/covariance/graphical.rs) over 144 plans, caching halved the selection reductions from 9,600 to 4,800, excluding final reporting. All 30,624 recorded values were bit-identical. Checked 7,488 cells against separate fold runs, 8,640 retained cells and 8,928 refit entries. |
+| `no_finite`, `scan_iff`, `chosen_row`, `retained_winner`, `upper_neighbor`, `failed_suffix` | The last finite maximum favors the lower penalty and then the latest evaluation. An entirely failed extension cannot erase an earlier finite choice. The predecessor bounds the next grid only if it exists and some later score is finite. | The [Rust scan](../src/covariance/graphical/tests.rs) agreed with direct ranks on 169,496 histories that reached the final scan, including 88,184 tied maxima, 48,368 with a repeated winning penalty, 18,306 gaps after the winner and 62 all-invalid paths. Another 12,400 stopped at an invalid first round. |
+| `report_rows`, `selected_payload`, `next_bracket`, `positive_grid`, `table_budget` | For descending positive magnitudes and an extension no larger than the winner, clipping keeps every grid point positive. The [extra row](../docs/model_selection.md#which-graphical-penalties-can-win) counts toward the byte budget but cannot win. | Among 1,600 [tiny paths](../tests/covariance.rs), the old code produced 4,500 nonpositive and 9,000 NaN penalties and selected zero 1,392 times. All 18,000 candidates are now positive and finite; 1,184 paths have duplicates. Two oversized dimension cases now return errors. |
+| [FoldMeans](FoldMeans.lean) · `scaled_fold`, `repeated_mean` | The exact-residual model applies to finite likelihoods. Numerical checks cover trace products, population deviations, the empirical centering penalty and the distinction between unequal scores and ties. | On 1,920 [large-scale fits](../tests/test_covariance.py), 1,344 rejections and 2,160 wrong deviations fell to zero. All 65,664 scores and 8,640 mean/deviation pairs matched closed-form controls. On 144 ordinary fits, 165 of 1,344 means differed from rounded rational means before, zero after. Against scikit-learn 1.10.0 the same nine grids diverged both times: round two chose different positions at nearly identical penalties, changing eight final winners. |
 | `group_partition`, `group_fold_loads` | For any order of distinct group keys covering all rows, each row is held out once with its entire group and appears once in each other training set. With at least `k` nonempty groups, all `k` folds fill and test sizes differ by at most the largest group size. | [Grouped splits](../src/model_selection.rs) vs. [membership and load checks](../tests/grid_search.rs) for all 729 six-row assignments to three labels, two fold counts and two seeds. The proof assumes the keys, independently of how Rust groups and shuffles them. Custom splits need their own group check. |
 | [Stratified](Stratified.lean) · `class_partition`, `assignment_order`, `allocation`, `stratified_writes`, `assigned_ids`, `fold_sizes`, `generated_holdout` | Grouping by first appearance, dealing across class boundaries and writing by row index produces one valid ID per row. For `2 ≤ k ≤ n`, both [row buffers](../src/folds/rows.rs) have the exact sizes predicted by ordinary K-fold division. This supplies the ID hypothesis of `stratified_holdout`. | [Rust tests](../src/folds.rs) compare with a cyclic deal for all 2,187 seven-row labelings over three labels and `k = 2…7`. Of 13,122 plans, 5,856 pass the basic class-size check, with 900 small-class and 42 large-class wraps. Each runs unshuffled and with two seeds. |
 | `shuffle_perm`, `class_allocation`, `class_survives`, `relabel` | Descending swaps with in-range draws preserve per-class counts. With the same permutations, injective renaming preserves IDs. A class is present in every training complement iff it has at least two rows. Positive sample weight is a separate condition. | The [stricter splitter](../src/model_selection.rs) accepts 2,412 of the same 13,122 plans per seed. Rust checks both class survival and renaming to sparse labels including `usize::MAX`. The proof assumes the interval draws, not their distribution. |
@@ -167,10 +173,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 736 across 37 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **185 paths** (previously 55) to **679 distinct declarations**
-(previously 143) through 1158 scoped links. Of the 985 added links, 148 point
-to existing declarations and 837 to new ones. A link can describe just one
+to 754 across 38 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **185 paths** (previously 55) to **697 distinct declarations**
+(previously 143) through 1178 scoped links. Of the 1005 added links, 148 point
+to existing declarations and 857 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -184,6 +190,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 | Source | Public theorems | Examples of scope |
 |---|---:|---|
+| [AdaptiveGrid](AdaptiveGrid.lean) | 18 | Stable refinement, cached likelihoods, repeated penalties, failed scores, adjacent bounds and empirical baseline |
 | [Baselines](Baselines.lean) | 53 | Split gains, signed votes, fold coverage, tied ranks, kernel centering, binary stacking penalties and exact margins |
 | [BitMasks](BitMasks.lean) | 6 | Lowest set bit, bounded traversal, reversal, strict winners and cross-block tie budgets |
 | [Bounded](Bounded.lean) | 8 | Saturating batch ends, indexed completions, arbitrary ordered updates, first errors and exact work counts |
@@ -226,10 +233,11 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 The next shared checks, in order:
 
-1. **Adaptive grids.** Check the last finite maximum in [graphical Lasso](../src/covariance/graphical.rs)
-   and the neighboring penalties that seed the next round, including failed fits.
-2. **Indexed training.** Compare [coordinate CV](../src/linear_model/coordinate/cv.rs)
+1. **Indexed training.** Compare [coordinate CV](../src/linear_model/coordinate/cv.rs)
    with physically gathered folds under fixed weights, penalties and training order.
+2. **Fitted column order.** Check that [column transformers](../tests/mixed_pipeline.rs)
+   and [unions](../tests/composition.rs) recover each branch at its fitted offset,
+   even across consecutive empty branches.
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -242,7 +250,7 @@ per-estimator assumptions.
 | model_selection | `GridSearchCV`, `RandomizedSearchCV` | `rank_table`, `first_rank_one`, `refit_row`, `candidate_replay`, `ordered_evaluation` | Recover the original candidate dictionaries from masked parameter columns without filling missing keys with defaults. [Search results](../tests/test_search_results.py) |
 | model_selection | `FixedThresholdClassifier`, `TunedThresholdClassifierCV` | `cutoff_interval`, `unique_winner_perm`, `threshold_counts`, `threshold_winner` | Coalescing equivalent cutoffs preserves the original first-best index for a fixed prediction-based scorer. [Cutoff orders](../tests/grid_search.rs) |
 | calibration | `CalibratedClassifierCV` | `training_vocabulary`, `binary_response`, `isotonic_curve`, `calibrated_ensemble`, `fallback_floor` | Connect the pooled out-of-fold matrix to each calibration curve's input column and the one full-data refit, including nonconsecutive labels. [Calibration](../src/calibration.rs) |
-| covariance | `GraphicalLassoCV` | `partition_scan`, `native_fold`, `refinement_cache` | Check the last finite maximum after stable sorting, including equal penalties from successive refinement grids. [Covariance](../tests/test_covariance.py) |
+| covariance | `GraphicalLassoCV` | `refinement_cache`, `cached_means`, `chosen_row`, `next_bracket`, `selected_payload` | Characterize when nearly repeated penalties can change the next bracket. Compare matched grids before comparing adaptive solutions. [Covariance](../tests/test_covariance.py) |
 | linear_model | `ElasticNetCV`, `LassoCV`, `MultiTaskElasticNetCV`, `MultiTaskLassoCV` | `partition_scan`, `fold_gap_invariance`, `path_column`, `coordinate_winner`, `scaled_fold` | For fixed grids and weights, relate an indexed fold to physically slicing its rows, including gaps and zero-weight observations. [Paths](../tests/multitask.rs), [windows](../tests/validation_plans.rs) |
 | linear_model | `LarsCV`, `LassoLarsCV`, `OrthogonalMatchingPursuitCV` | `validation_interpolation`, `first_minimum`, `common_steps`, `pursuit_budget` | Relate the merged and subsampled knot grid to its fold paths; check the scored residual vectors after dependent columns drop out. [Knots](../tests/lars.rs), [pursuit](../tests/pursuit.rs) |
 | linear_model | `RidgeCV`, `RidgeClassifierCV`, `LogisticRegressionCV` | `ridge_deleted_residual`, `deleted_mean`, `separate_optima`, `logistic_winner`, `winner_average` | Check dual versus primal predictions at the sample/feature boundary, and class-major to solver-major indexing when initializing the logistic refit. [Ridge](../tests/ridge.rs), [logistic](../tests/logistic_cv.rs) |

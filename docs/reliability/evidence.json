@@ -1422,9 +1422,12 @@
       "imported": true,
       "source": [
         "src/covariance/graphical.rs",
+        "bindings/src/covariance.rs",
         "python/sklearn_rust/covariance.py"
       ],
       "tests": [
+        "tests/covariance.rs",
+        "tests/test_covariance.py",
         "tests/test_native_cv.py"
       ],
       "theorems": [
@@ -1442,6 +1445,106 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "For explicit folds the shared bitmap scan rejects overlap, duplicates and out-of-bounds indices, then resets after each valid split."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "scaled_fold",
+          "scope": "For finite likelihoods and a positive fold count, the rescaled sum and corrected division give the arithmetic mean with exact residuals. This does not bound floating-point error."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "repeated_mean",
+          "scope": "Repeating a single computed likelihood a positive number of times leaves its exact mean unchanged, even when the unscaled sum would not fit in a float."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "equal_penalties",
+          "scope": "At a fixed penalty the stable sort retains the old evaluations followed by the new evaluations in their original order. These scores need not agree."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "extend_order",
+          "scope": "Appending fresh consecutive evaluation IDs and stably sorting by descending penalty preserves the complete permutation and breaks penalty ties by increasing ID."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "history_order",
+          "scope": "After any number of equal-width rounds the path contains every evaluation exactly once in stable descending penalty order."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "history_replay",
+          "scope": "For a given sequence of evaluated penalties, sorting each accumulated prefix yields the same final order as sorting the full sequence once by penalty and ID."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "cached_path",
+          "scope": "Sorting complete records at each refinement keeps every score payload attached to its evaluation ID, including repeated penalties and failures."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "cached_means",
+          "scope": "Given the computed fold vectors and a deterministic reduction, the cached means appear in exactly the same order as reapplying that reduction to the final sorted candidates."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "report_rows",
+          "scope": "The report has one row per evaluation plus one empirical comparison at the end. The preceding rows recover the full ordered candidate list."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "no_finite",
+          "scope": "The scan rejects a path exactly when every candidate mean is nonfinite. All nonfinite outcomes use the reserved invalid rank."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "finite_scan",
+          "scope": "On success the scan supplies a finite maximum after every earlier equal score, and the final position having any finite mean."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "scan_iff",
+          "scope": "At fixed score ranks the maximum, last-tie and last-finite conditions uniquely characterize both indices used to refine the grid."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "chosen_row",
+          "scope": "Given ranks preserving computed finite scores and ties, stable sorting and scanning maximize score, then minimize penalty, then prefer the latest evaluation."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "retained_winner",
+          "scope": "With earlier results fixed, appending any grid preserves a finite choice with at least the previous score, even if all new evaluations fail."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "selected_payload",
+          "scope": "Reading the winning position from the report retrieves its original payload. The appended empirical comparison cannot supply the refit penalty."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "upper_neighbor",
+          "scope": "Use the preceding position as the upper endpoint exactly when the winner has a predecessor and some later position has a finite mean."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "failed_suffix",
+          "scope": "The winner is the last finite position exactly when every later score is invalid, including the empty suffix."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "next_bracket",
+          "scope": "For positive descending penalties and a nonincreasing extension in magnitude, the next interval is positive, contains the winner and uses its successor or the clamped extension at the end."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "positive_grid",
+          "scope": "Clipping rounded magnitude codes to ordered positive bounds preserves grid length and leaves the appended comparison as the only zero. The interpolation itself is assumed."
+        },
+        {
+          "path": "proofs/AdaptiveGrid.lean",
+          "name": "table_budget",
+          "scope": "With positive fold count the division guard is equivalent to checking the dense byte budget for all rounds and one comparison row. Allocation success is separate."
         }
       ],
       "checks": [],
