@@ -48,7 +48,7 @@ theorem deleted_mean (p : Policy) (rows targets : List Nat) (loss : Plane) (acti
     (masked : ∀ i ∈ rows, active i = false → ∀ t ∈ targets, loss i t = 0)
     (smaller : Bool) (high q : Rat) :
     let xs := cells (rows.filter active) targets loss
-    finish (resize (xs.foldl (add p) zero) smaller) (rows.length * targets.length) high q =
+    finish (resize (xs.foldl (add p) zero) smaller) (rows.length * targets.length : Nat) high q =
       mean (cells rows targets loss) := by
   intro xs
   rw [scaled_fold p xs (Nat.mul_pos nr nt), mean, plane_size]

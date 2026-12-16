@@ -68,13 +68,13 @@ theorem stream_total (p : Policy) (xs : List Rat) (h : Tracks t value) :
 
 -- Division can have a residual even when the high sum is exact. Correct
 -- the proposed quotient q with the division residual AND the low sum.
-def finish (s : Total) (n : Nat) (high q : Rat) :=
+def finish (s : Total) (n : Rat) (high q : Rat) :=
   let low := residual s.high s.low high
   (q + ((-q * n + high) + low) / n) / s.scale
 
-theorem corrected_quotient (h : Tracks t value) {n : Nat} (hn : 0 < n) (high q : Rat) :
+theorem corrected_quotient (h : Tracks t value) {n : Rat} (hn : 0 < n) (high q : Rat) :
     finish t n high q = value / n := by
-  have count := Rat.mul_inv_cancel _ (Rat.ne_of_gt (Rat.natCast_pos.mpr hn))
+  have count := Rat.mul_inv_cancel _ (Rat.ne_of_gt hn)
   have scale := Rat.mul_inv_cancel _ (Rat.ne_of_gt h.1)
   have := (residual_pair t.high t.low high).trans h.2
   simp only [finish, Rat.div_def]
@@ -83,14 +83,20 @@ theorem corrected_quotient (h : Tracks t value) {n : Nat} (hn : 0 < n) (high q :
 def mean (xs : List Rat) := xs.sum / xs.length
 
 -- The combination of the two final parts can itself require halving.
--- Keep the count explicit: a zero term may be skipped by the caller.
-theorem scaled_fold (p : Policy) (xs : List Rat) {n : Nat} (hn : 0 < n)
+-- The divisor can be fractional, e.g. a scaled mass times an output count.
+theorem scaled_mass (p : Policy) (xs : List Rat) {n : Rat} (hn : 0 < n)
     (smaller : Bool) (high q : Rat) :
     finish (resize (xs.foldl (add p) zero) smaller) n high q = xs.sum / n := by
   have h : Tracks zero 0 := ⟨by decide, by simp [zero, Rat.add_zero]⟩
   have full := stream_total p xs h
   rw [Rat.zero_add] at full
   exact corrected_quotient (power_shift full _) hn high q
+
+-- Keep the count explicit: a zero term may be skipped by the caller.
+theorem scaled_fold (p : Policy) (xs : List Rat) {n : Nat} (hn : 0 < n)
+    (smaller : Bool) (high q : Rat) :
+    finish (resize (xs.foldl (add p) zero) smaller) n high q = xs.sum / n :=
+  scaled_mass p xs (Rat.natCast_pos.mpr hn) smaller high q
 
 -- In exact arithmetic, one common nonzero denominator preserves both
 -- strict order and ties. The compared totals can have either sign.
