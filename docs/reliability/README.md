@@ -18,6 +18,15 @@ absolute difference across twelve margins was `5.55e-16` (limit `1e-10`).
 The [native reference test](../../benchmarks/tests/ridge_classifier_reference.rs)
 also checks that swapping two class IDs alone breaks the comparison.
 
+Search the viewer for a response such as `decision_function`, an input
+representation such as `CSR`, a fixture digest or a source revision.
+Open an operation to see the recorded values side by side. The gap uses
+the unrounded values; the table rounds for display. Numbered outputs are
+flattened in the operation's named order, and `null` denotes a numeric
+missing value in the input. **Link to this result** keeps the estimator,
+fixture digest and revision together. The runner link uses the measured
+revision; general source links follow the main branch.
+
 At revision `f9bf9427caf20fa7ae1339d04da42f3f680b8a7e`, the new
 [operation archive](runs/operations-f9bf942.json) covers **10 of 207 paths**
 directly, up from zero with this revision-and-digest format. Nine were

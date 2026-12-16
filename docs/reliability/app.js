@@ -1,16 +1,16 @@
 const $ = id => document.getElementById(id);
-const sitePath = path => {
+const sitePath = (path, revision = "main") => {
   if (path.startsWith("docs/reliability/")) {
     return path.slice("docs/reliability/".length).split("/").map(encodeURIComponent).join("/");
   }
   if (path.startsWith("docs/")) {
     return `../${path.slice("docs/".length).split("/").map(encodeURIComponent).join("/")}`;
   }
-  return `https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/${path.split("/").map(encodeURIComponent).join("/")}`;
+  return `https://github.com/dmoliveira/scikit-learn-in-rust/blob/${encodeURIComponent(revision)}/${path.split("/").map(encodeURIComponent).join("/")}`;
 };
-const link = (path, label) => {
+const link = (path, label, revision) => {
   const a = document.createElement("a");
-  a.href = sitePath(path);
+  a.href = sitePath(path, revision);
   if (a.host !== location.host) {
     a.rel = "noreferrer";
   }
@@ -55,7 +55,57 @@ function comparisonTable(title, columns, rows) {
   return region;
 }
 
-function render(row, runs) {
+// Fetch the original report only on demand. Never substitute a newer run
+// for a stale index entry, even if it used the same fixture.
+const reports = new Map();
+async function inspectOperation(panel, model, item) {
+  if (!reports.has(item.report)) {
+    reports.set(item.report, fetch(sitePath(item.report)).then(response => {
+      if (!response.ok) throw Error(`Report unavailable (${response.status}).`);
+      return response.json();
+    }));
+  }
+  const report = await reports.get(item.report);
+  const record = report.records.find(r => r.models.includes(model) && r.case === item.case &&
+    r.operation === item.operation && r.fixture_sha256 === item.fixture_sha256);
+  if (report.revision !== item.revision || report.reference_version !== item.reference_version ||
+      !record || record.observed !== item.observed || record.tolerance !== item.tolerance)
+    throw Error("Report and index disagree. Reload before interpreting this comparison.");
+  const fixture = JSON.parse(record.fixture);
+  const outputs = record.rust.map((v, i) => [
+    `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
+  ]);
+  const estimator = record.models.at(-1).split(".").at(-1);
+  const classes = new Set(fixture.y).size;
+  if (item.case === "invalid") {
+    outputs[0][0] = "Rejected (1 = yes)";
+  } else if (["RidgeClassifier","LogisticRegression","RandomForestClassifier"].includes(estimator)) {
+    const queries = fixture.query.length;
+    const margins = estimator === "RidgeClassifier";
+    const width = margins && classes === 2 ? 1 : classes;
+    if (classes + queries*(1+width) !== outputs.length) throw Error("Unexpected output width.");
+    outputs.forEach((row, i) => {
+      if (i < classes) row[0] = `Class ${i+1}`;
+      else if (i < classes+queries) row[0] = `Label · query ${i+1-classes}`;
+      else {
+        const j = i-classes-queries;
+        const label = record.reference[width === 1 ? 1 : j%width];
+        row[0] = `${margins ? "Margin" : "Probability"} · query ${1+Math.floor(j/width)}, class ${label}`;
+      }
+    });
+  }
+  const table = comparisonTable("Recorded outputs in operation order",
+    ["Output", "Rust", "Python", "Absolute gap"], outputs);
+  for (const [i, tr] of [...table.querySelectorAll("tbody tr")].entries()) {
+    if (outputs[i][3] > item.tolerance) tr.className = "outside";
+  }
+  const input = document.createElement("details");
+  input.append(text("summary", "Training and query inputs"),
+    text("pre", JSON.stringify(fixture, null, 2)));
+  panel.replaceChildren(table, input);
+}
+
+function render(row, runs, operations) {
   const card = text("article", "", "card");
   const head = text("div", "", "card-head");
   const identity = document.createElement("div");
@@ -80,8 +130,11 @@ function render(row, runs) {
   if (!refs.childElementCount) refs.append(text("span", "No imported references"));
   card.append(refs);
 
-  for (const item of row.operations || []) {
+  for (const item of operations) {
     const details = document.createElement("details");
+    const model = `${row.module}.${row.name}`;
+    details.dataset.revision = item.revision;
+    details.dataset.fixture = item.fixture_sha256;
     const scope = item.case === "pipeline" ? "Pipeline" : `Direct · ${item.case}`;
     details.append(text("summary", `${scope} · ${item.outcome} · ${item.revision.slice(0, 8)} · ${item.operation}`));
     for (const [label, value] of [
@@ -94,7 +147,18 @@ function render(row, runs) {
       ["At this revision", "python benchmarks/operations.py"],
     ]) details.append(text("p", `${label}: ${value}`, "detail"));
     if (item.reason) details.append(text("p", item.reason, "detail difference"));
-    details.append(link(item.report, "Inputs and paired responses"));
+    const panel = text("div", "Loading recorded outputs…", "record");
+    const share = text("a", "Link to this result");
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256})}`;
+    details.append(panel, share, " · ", link(item.report, "Raw report"), " · ",
+      link("benchmarks/operations.py", "Runner at this revision", item.revision));
+    details.addEventListener("toggle", function show() {
+      if (!details.open) return;
+      details.removeEventListener("toggle", show);
+      inspectOperation(panel, model, item).catch(error => {
+        panel.textContent = error.message;
+      });
+    });
     card.append(details);
   }
   for (const item of row.checks) {
@@ -175,7 +239,8 @@ fetch("evidence.json").then(response => {
   }
   const modules = [...new Set(data.estimators.map(row => row.module))].sort();
   $("coverage").textContent = `Operation-scoped paths: ${data.direct_count} directly compared · ${data.pipeline_count} tested in a pipeline · ${data.difference_count} with a known difference. These counts overlap. Older checks without a scope are shown separately.`;
-  const model = new URLSearchParams(location.search).get("model");
+  const params = new URLSearchParams(location.search);
+  const model = params.get("model");
   if (model && data.estimators.some(row => `${row.module}.${row.name}` === model)) {
     $("search").value = model;
   }
@@ -199,13 +264,26 @@ fetch("evidence.json").then(response => {
       const modelMatches = query === model?.toLowerCase() ? path === query : path.includes(query);
       const runs = modelMatches ? row.benchmarks : row.benchmarks.filter(item =>
         `${item.dataset} ${item.case}`.toLowerCase().includes(query));
-      if (modelMatches || runs.length) rows.push(render(row, runs));
+      const recorded = row.operations || [];
+      const operations = modelMatches ? recorded : recorded.filter(item =>
+        `${item.operation} ${item.representation} ${item.fixture_sha256} ${item.revision}`.toLowerCase().includes(query));
+      if (modelMatches || runs.length || operations.length) rows.push(render(row, runs, operations));
     }
     $("cards").replaceChildren(...rows);
     $("matches").textContent = `${rows.length} of ${data.inventory_count} paths`;
   };
   ["search", "status", "module", "scope"].forEach(id => $(id).addEventListener("input", update));
   update();
+  if (params.has("fixture") || params.has("revision")) {
+    const result = [...$("cards").querySelectorAll("details[data-fixture]")].find(node =>
+      node.dataset.fixture === params.get("fixture") && node.dataset.revision === params.get("revision"));
+    if (result) {
+      result.open = true;
+      result.querySelector("summary").focus();
+    } else {
+      $("matches").textContent = "This exact archived result is unavailable. Other records are shown below.";
+    }
+  }
 }).catch(error => {
   $("matches").textContent = error.message;
 });

@@ -52,6 +52,12 @@ details a{font-size:13px}
 .detail strong{color:var(--text)}
 .detail code{font:11px var(--mono);color:var(--orange)}
 .table-wrap{overflow-x:auto;margin:14px 0}
+.record{font-size:13px;margin:12px 0}
+.record details{border:0;margin:0;padding:0}
+.record pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font:12px/1.55 var(--mono)}
+.record .outside{background:#ffa76e12;color:var(--orange)}
+.record .outside th::after{content:" · outside tolerance"}
+summary:focus-visible,.table-wrap:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 table.quality{width:100%;min-width:365px;border-collapse:collapse;text-align:left;font-size:12px}
 table.quality caption{text-align:left;color:var(--muted);padding:0 0 8px}
 table.quality th,table.quality td{padding:8px 9px;border:1px solid var(--line);white-space:normal;vertical-align:top}

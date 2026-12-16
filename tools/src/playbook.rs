@@ -319,7 +319,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const u = new URL(path);
             if (u.origin === location.origin) {
                 if (!(await fetch(u, {method:'HEAD'})).ok) throw Error('missing '+path);
-            } else if (!path.startsWith('https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/')) {
+            } else if (!/^https:\/\/github\.com\/dmoliveira\/scikit-learn-in-rust\/blob\/(main\/|[a-f0-9]{40}\/benchmarks\/operations\.py$)/.test(path)) {
                 throw Error('unexpected evidence link '+path);
             }
         }
@@ -362,13 +362,42 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             if(document.documentElement.scrollWidth>innerWidth) throw Error('operation evidence overflow');
             filter('scope','known difference'); filter('search','RandomForestClassifier');
             if(!cards.textContent.includes('bootstrap')) throw Error('missing seeded discrepancy');
+            const stochastic=[...cards.querySelectorAll('details[data-fixture]')].find(
+                node=>node.querySelector('summary').textContent.includes('stochastic'));
+            stochastic.open=true;
+            const end=performance.now()+5000;
+            while(!stochastic.querySelector('.record table') && performance.now()<end) await frame();
+            if(stochastic.querySelectorAll('tr.outside').length!==4 ||
+               !stochastic.textContent.includes('Probability · query 2, class 3') ||
+               !stochastic.textContent.includes('n_estimators') ||
+               document.documentElement.scrollWidth>innerWidth) throw Error('incorrect forest detail');
             filter('scope','');
+            filter('search','decision_function');
+            if(cards.children.length!==1 || !cards.textContent.includes('RidgeClassifier'))
+                throw Error('operation filter');
             filter('search','KNeighborsClassifier');
             return cards.textContent.includes('panel_distance') && cards.querySelector('a[href^="https://github.com/"]').href.includes('/blob/main/');
         "#)?;
         ensure!(ok == true, "estimator evidence check failed at {width}px");
     }
-    println!("Checked {links} evidence links and desktop/mobile filters");
+    let permalink = browser.eval(
+        r#"
+        el('search').value='RidgeClassifier';el('search').dispatchEvent(new Event('input'));
+        const row=[...document.querySelectorAll('details[data-fixture]')].find(
+            node=>node.querySelector('summary').textContent.includes('difficult'));
+        return row.querySelector('a[href*="fixture="]').href;
+    "#,
+    )?;
+    browser.open(permalink.as_str().context("missing fixture permalink")?)?;
+    ensure!(browser.eval(r#"
+        const end=performance.now()+5000;
+        while(!document.querySelector('details[open] .record table') && performance.now()<end) await frame();
+        const panel=document.querySelector('details[open]');
+        return panel.querySelectorAll('.record tbody tr').length===19 &&
+          panel.textContent.includes('Margin · query 4, class 97') &&
+          !panel.querySelector('.outside') && el('cards').children.length===1;
+    "#)? == true, "RidgeClassifier permalink did not preserve the result");
+    println!("Checked {links} evidence links, the paired outputs and desktop/mobile filters");
     Ok(())
 }
 
