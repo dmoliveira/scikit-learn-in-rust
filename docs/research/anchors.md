@@ -46,6 +46,21 @@ When reporting a clean-checkout attempt include the git revision, OS, Rust,
 Python and browser versions, which command failed and the first differing
 frame. A generated table alone is not evidence of an independent rerun.
 
+### Clean-checkout check · 16 December 2026
+
+At `09ec3383af1730e3391c5370f237750c1a85d2d0`, a depth-one clone with
+an empty `target` and a fresh Python environment reproduced all **288**
+captions, all **15** local readers and all three Rust proof-boundary tests.
+The clone stayed clean. This was an automated run on macOS arm64, Rust
+1.100.1, CPython 3.12.16 and Chrome 159.0.8154.59, using cached dependency
+downloads. It did not rely on an existing Jupyter kernel or compiled model.
+
+The separate public Pages check passed the keyboard, reduced-motion,
+mobile and download checks on the **14** previously published notebooks.
+At that time **0/14** had the new links. The calibration lesson and the
+result links require a new deployment. After deployment, `cargo xtask live`
+requires all 15 readers to have matching controls and links.
+
 ## What do the proofs say about executable code?
 
 [Rust boundary tests](../../tests/proof_contracts.rs) generate small integer
