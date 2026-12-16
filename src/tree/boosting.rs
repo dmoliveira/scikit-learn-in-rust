@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     Array2, Axis, Labels, Matrix, Result, Vector, argmax,
-    logit::{likelihood, log_probabilities},
+    logit::{curvature_factor, likelihood, log_probabilities},
 };
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::index};
 use rayon::prelude::*;
@@ -253,7 +253,14 @@ fn residuals(y: Target<'_>, raw: &Matrix, grad: &mut Matrix, loss: &mut Vector) 
     Ok(())
 }
 
-fn newton_leaves(tree: &mut Tree, x: &Matrix, gradient: &Vector, w: &Vector, k: usize) {
+fn newton_leaves(
+    tree: &mut Tree,
+    x: &Matrix,
+    gradient: &Vector,
+    w: &Vector,
+    raw: &Matrix,
+    class: usize,
+) {
     let mut sums = vec![(0., 0.); tree.nodes.len()];
     for (i, &weight) in w.iter().enumerate() {
         if weight == 0. {
@@ -262,10 +269,11 @@ fn newton_leaves(tree: &mut Tree, x: &Matrix, gradient: &Vector, w: &Vector, k: 
         let g = gradient[i];
         let (num, den) = &mut sums[tree.leaf(x.row(i)).0];
         *num += weight * g;
-        // g = indicator - p, hence |g|(1-|g|) = p(1-p) for either label.
-        *den += weight * g.abs() * (1. - g.abs());
+        let q = curvature_factor(g, raw, i, class);
+        *den += weight * q * (1. - q);
     }
-    let factor = if k == 2 {
+    let k = raw.ncols();
+    let factor = if k == 1 {
         1.
     } else {
         (k - 1) as f64 / k as f64
@@ -324,15 +332,15 @@ fn train(x: &Matrix, y: Target<'_>, w: &Vector, options: BoostingOptions) -> Res
             }
         }
         let start = trees.len();
-        for g in grad.columns() {
+        for (j, g) in grad.columns().into_iter().enumerate() {
             let gradient = g.to_owned();
             let config = TreeOptions {
                 random_state: rng.random(),
                 ..options.tree
             };
             let mut tree = split::grow(x, Target::Numbers(&gradient), &inbag, config, false)?;
-            if let Target::Classes(_, k, _) = y {
-                newton_leaves(&mut tree, x, &gradient, &inbag, k);
+            if matches!(y, Target::Classes(..)) {
+                newton_leaves(&mut tree, x, &gradient, &inbag, &raw, j);
             }
             importance.scaled_add(tree.impurity_decrease(), tree.feature_importances());
             trees.push(tree);

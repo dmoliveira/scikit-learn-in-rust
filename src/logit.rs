@@ -41,6 +41,33 @@ pub(crate) fn normalize_or_uniform(mut row: ArrayViewMut1<'_, f64>) {
     }
 }
 
+/// Either p or 1-p can be used for the Newton curvature q*(1-q).
+/// Usually |gradient| suffices. For a confident mistake it can round to
+/// one, erasing the curvature. Recover the small side from pre-stage
+/// logits when subtraction would lose more than ten bits of precision.
+#[inline]
+pub(crate) fn curvature_factor(g: f64, scores: &Matrix, i: usize, j: usize) -> f64 {
+    if g.abs() <= 1. - 1. / 1024. {
+        return g.abs();
+    }
+    if scores.ncols() == 1 {
+        let tail = (-scores[[i, 0]].abs()).exp();
+        return tail / (1. + tail);
+    }
+    // Only the true class and at most one rival can need this pass.
+    // Sum the remaining columns directly, not by subtraction.
+    let row = scores.row(i);
+    let peak = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let own = (row[j] - peak).exp();
+    let rest: f64 = row
+        .iter()
+        .enumerate()
+        .filter(|(c, _)| *c != j)
+        .map(|(_, v)| (v - peak).exp())
+        .sum();
+    own.min(rest) / (own + rest)
+}
+
 pub(crate) fn binary_log_probabilities(z: f64) -> [f64; 2] {
     let offset = (-z.abs()).exp().ln_1p();
     [-z.max(0.) - offset, -(-z).max(0.) - offset]

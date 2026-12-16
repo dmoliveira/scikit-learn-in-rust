@@ -10,7 +10,7 @@ mod tree;
 
 use crate::{
     Array2, Axis, Labels, Matrix, Result, Vector, argmax,
-    logit::{binary_loss, likelihood, log_probabilities},
+    logit::{binary_loss, curvature_factor, likelihood, log_probabilities},
     mt19937::Mt19937,
     sample_weight::{self, Rules},
 };
@@ -299,9 +299,9 @@ struct Gradients {
     later: Matrix,
 }
 
-fn weighted_logit(g: f64, weight: f64) -> (f64, f64) {
-    // |p - indicator| * (1 - |p - indicator|) = p*(1-p).
-    (weight * g, weight * (g.abs() * (1. - g.abs())))
+fn weighted_logit(g: f64, weight: f64, scores: &Matrix, i: usize, j: usize) -> (f64, f64) {
+    let q = curvature_factor(g, scores, i, j);
+    (weight * g, weight * (q * (1. - q)))
 }
 
 fn weight(w: Option<&Vector>, i: usize) -> f64 {
@@ -352,7 +352,7 @@ impl Target<'_> {
         let mut total = 0.;
         // Both workspaces are packed, regardless of the caller's X layout.
         let width = scores.ncols();
-        let scores = scores.as_slice().unwrap();
+        let packed = scores.as_slice().unwrap();
         let mut logits = vec![0.; width];
         let later = grad.later.as_slice_mut().unwrap();
         for &i in rows {
@@ -363,27 +363,27 @@ impl Target<'_> {
             }
             let loss = match self {
                 Self::Numbers(y) => {
-                    let g = scores[i] - y[i];
+                    let g = packed[i] - y[i];
                     grad.current[i] = (wi * g, wi);
                     0.5 * g * g
                 }
                 Self::Classes(y, 1 | 2) => {
                     // A correct but infinite binary margin has zero log loss;
                     // reject the overflow before the stable loss can mask it.
-                    if !scores[i].is_finite() {
+                    if !packed[i].is_finite() {
                         return Err("histogram logit overflow");
                     }
-                    let (loss, g) = binary_loss(scores[i], y[i]);
-                    grad.current[i] = weighted_logit(g, wi);
+                    let (loss, g) = binary_loss(packed[i], y[i]);
+                    grad.current[i] = weighted_logit(g, wi, scores, i, 0);
                     loss
                 }
                 Self::Classes(y, k) => {
-                    logits.copy_from_slice(&scores[i * k..(i + 1) * k]);
+                    logits.copy_from_slice(&packed[i * k..(i + 1) * k]);
                     if logits.iter().any(|v| !v.is_finite()) {
                         return Err("histogram logit overflow");
                     }
                     let loss = likelihood(&mut logits, y[i]);
-                    grad.current[i] = weighted_logit(logits[0], wi);
+                    grad.current[i] = weighted_logit(logits[0], wi, scores, i, 0);
                     later[i * (k - 1)..(i + 1) * (k - 1)].copy_from_slice(&logits[1..]);
                     loss
                 }
@@ -455,7 +455,7 @@ fn train(
             if j > 0 {
                 let col = grad.later.column(j - 1);
                 for &i in &rows {
-                    grad.current[i] = weighted_logit(col[i], weight(weights, i));
+                    grad.current[i] = weighted_logit(col[i], weight(weights, i), &scores, i, j);
                 }
             }
             let tree = tree::grow(&bins, &rows, &grad.current, cfg, &mut rng)?;

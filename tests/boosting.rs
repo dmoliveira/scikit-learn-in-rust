@@ -47,6 +47,66 @@ fn newton_updates_use_the_same_pre_stage_probabilities() -> Result<()> {
 }
 
 #[test]
+fn confident_mistakes_still_contribute_curvature() -> Result<()> {
+    // At x=0 one of the two rows has the rare label. Fitting the first
+    // tree from a 1% prior sends its probability almost all the way to 1.
+    // Both rows have the same curvature, even if one gradient rounds to 1.
+    for k in [2, 3, 4] {
+        for rare in [0, k - 1] {
+            let x = Matrix::from_shape_fn((k + 1, 1), |(i, _)| f64::from(i >= 2));
+            let y = Labels::from_iter(
+                [rare, (rare + 1) % k]
+                    .into_iter()
+                    .chain((0..k).filter(|&j| j != rare)),
+            );
+            let weights =
+                Vector::from_shape_fn(k + 1, |i| if i < 2 { 1. } else { 98. / (k - 1) as f64 });
+            let classic = GradientBoostingClassifier::new()
+                .with_max_depth(Some(1))
+                .with_learning_rate(1.)
+                .with_n_estimators(2)
+                .fit_with_sample_weight(&x, &y, &weights)?;
+            // Scale above the histogram's minimum child curvature. For
+            // binary data either row alone would fall below the cutoff.
+            let unit = if k == 2 { 2e16 } else { 4e16 };
+            let hist = HistGradientBoostingClassifier::new()
+                .with_min_samples_leaf(1)
+                .with_max_depth(Some(1))
+                .with_learning_rate(1.)
+                .with_max_iter(2)
+                .fit_with_sample_weight(&x, &y, &(weights * unit))?;
+            let factor = if k == 2 { 1. } else { 1. - 1. / k as f64 };
+            let query = array![[0.]];
+            let a: Vec<_> = classic.staged_raw_predict(query.clone())?.collect();
+            let b: Vec<_> = hist.staged_raw_predict(query)?.collect();
+            for (stages, scale) in [(a, factor), (b, 1.)] {
+                let j = if k == 2 { 0 } else { rare };
+                let z = stages[0][[0, j]];
+                // Odds against the rare class, without subtracting a
+                // rounded unit probability. The Newton step for a 50:50
+                // leaf is (odds - 1/odds)/2 in that class's score.
+                let odds = if k == 2 {
+                    (-z.abs()).exp()
+                } else {
+                    (0..k)
+                        .filter(|&c| c != j)
+                        .map(|c| (stages[0][[0, c]] - z).exp())
+                        .sum()
+                };
+                assert!(odds < 1e-11);
+                let expected = z - scale * (odds.recip() - odds).copysign(z) / 2.;
+                let actual = stages[1][[0, j]];
+                assert!(
+                    (actual / expected - 1.).abs() < 1e-12,
+                    "{actual} != {expected}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn subsampling_reproducibly_holds_out_rows_and_tracks_loss() -> Result<()> {
     let x = Matrix::from_shape_fn((80, 1), |(i, _)| i as f64);
     let y = x.column(0).mapv(|v| (v / 10.).sin());
