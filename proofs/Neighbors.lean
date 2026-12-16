@@ -97,6 +97,16 @@ theorem pixel_units (deltas : List Int) (unit : Int) :
     simp only [List.map_cons, List.sum_cons, ih]
     grind
 
+-- Different units per feature can reverse that order. Compare (0,t) with
+-- A=(0,0) and B=(2,200). For feature variances 5 and 10000, multiply both
+-- standardized squared distances by 10000 to work with integers.
+theorem scaled_neighbor_flip (t : Int) :
+    (4 + (t-200)*(t-200) < t*t ∧ t*t < 8000 + (t-200)*(t-200)) ↔
+      101 ≤ t ∧ t ≤ 119 := by
+  have expand : (t-200)*(t-200) = t*t - 400*t + 40000 := by grind
+  rw [expand]
+  omega
+
 -- Factor out a common unit before taking powers. With nonnegative
 -- magnitudes and integer p this identity is exact, including for p > 2.
 -- It says nothing about how a floating-point root is rounded.

@@ -1,0 +1,114 @@
+{
+  "unix_seconds": 1797405139,
+  "quick": false,
+  "system": "Linux 26.04 Ubuntu x86_64 · Intel(R) Xeon(R) 6973P-C · 4 available CPUs · 15.6 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) · release",
+  "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1",
+  "experiments": [
+    {
+      "case": "digits",
+      "train": 1437,
+      "test": 360,
+      "features": 64,
+      "seed": 42,
+      "threads": 1,
+      "repeats": 7,
+      "name": "Handwritten digits",
+      "model": "KNeighborsClassifier",
+      "parameters": "UCI digits, k = 5, uniform Euclidean vote",
+      "rust": {
+        "fit": {
+          "trials_ms": [
+            0.059469,
+            0.046175,
+            0.049308000000000005,
+            0.04473,
+            0.044734,
+            0.044492,
+            0.044456
+          ],
+          "median_ms": 0.044734,
+          "rows_per_second": 32123217.23968346,
+          "baseline_mib": 6.640625,
+          "peak_mib": 7.96875,
+          "extra_mib": 1.328125
+        },
+        "inference": {
+          "trials_ms": [
+            2.8684700000000003,
+            2.867646,
+            2.8398339999999997,
+            2.8823659999999998,
+            2.872155,
+            2.825777,
+            2.8351029999999997
+          ],
+          "median_ms": 2.867646,
+          "rows_per_second": 125538.50789114137,
+          "baseline_mib": 8.84765625,
+          "peak_mib": 9.43359375,
+          "extra_mib": 0.5859375
+        }
+      },
+      "python": {
+        "fit": {
+          "trials_ms": [
+            0.478685,
+            0.381925,
+            0.316974,
+            0.32924099999999995,
+            0.331901,
+            0.301408,
+            0.288156
+          ],
+          "median_ms": 0.32924099999999995,
+          "rows_per_second": 4364583.9977402575,
+          "baseline_mib": 141.9765625,
+          "peak_mib": 142.85546875,
+          "extra_mib": 0.87890625
+        },
+        "inference": {
+          "trials_ms": [
+            2.325742,
+            2.285909,
+            2.186769,
+            2.187389,
+            2.179017,
+            2.1760059999999997,
+            2.227844
+          ],
+          "median_ms": 2.187389,
+          "rows_per_second": 164579.77981968457,
+          "baseline_mib": 142.98046875,
+          "peak_mib": 143.59375,
+          "extra_mib": 0.61328125
+        }
+      },
+      "fit_ratio": 7.359972280591942,
+      "inference_ratio": 0.7627820867708217,
+      "scores": [
+        {
+          "name": "Accuracy",
+          "higher_is_better": true,
+          "rust": 0.975,
+          "python": 0.975
+        },
+        {
+          "name": "Macro F1",
+          "higher_is_better": true,
+          "rust": 0.9728845545727793,
+          "python": 0.9728845545727793
+        },
+        {
+          "name": "Balanced accuracy",
+          "higher_is_better": true,
+          "rust": 0.9705338555292433,
+          "python": 0.9705338555292433
+        }
+      ],
+      "comparison": {
+        "name": "Label agreement",
+        "value": 1.0
+      }
+    }
+  ]
+}

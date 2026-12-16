@@ -23,6 +23,8 @@ mod union;
 pub use union::{DenseBlock, FittedFeatureUnion, RowCount};
 mod classification;
 pub use classification::{ClassifierStep, FittedClassifierStep, WithResponses};
+mod regression;
+pub use regression::{FittedRegressorStep, RegressorStep};
 
 /// Two typed transformer branches concatenated in left-to-right order.
 ///
@@ -98,6 +100,9 @@ impl Transform<Matrix> for StandardScaler {
 /// only: it does not forward decision scores or probabilities. Use
 /// [`ClassifierStep`] to adapt existing classifier fit closures, or
 /// [`WithResponses`] to opt into the classifier's optional responses.
+///
+/// Dense-input pipelines predicting a single [`Vector`] implement
+/// [`crate::multioutput::Regressor`]. Use [`RegressorStep`] for fit closures.
 pub struct Pipeline<T, E> {
     pub transformer: T,
     pub estimator: E,
@@ -217,24 +222,5 @@ impl Predict<Transformed> for LinearModel {
     type Output = Vector;
     fn predict(&self, x: &Transformed) -> Result<Self::Output> {
         LinearModel::predict(self, x.features())
-    }
-}
-
-impl FitEstimator<Matrix, Vector> for Ridge {
-    type Fitted = LinearModel;
-    fn fit(&self, x: &Matrix, y: &Vector) -> Result<Self::Fitted> {
-        Ridge::fit(self, x, y)
-    }
-}
-impl FitEstimator<Matrix, Vector> for LinearRegression {
-    type Fitted = LinearModel;
-    fn fit(&self, x: &Matrix, y: &Vector) -> Result<Self::Fitted> {
-        LinearRegression::fit(self, x, y)
-    }
-}
-impl Predict<Matrix> for LinearModel {
-    type Output = Vector;
-    fn predict(&self, x: &Matrix) -> Result<Self::Output> {
-        LinearModel::predict(self, x)
     }
 }

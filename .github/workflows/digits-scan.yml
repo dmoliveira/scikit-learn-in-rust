@@ -1,0 +1,73 @@
+name: Reproduce the digits scan
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/digits-scan.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+      # Same full-sort oracle and batch generator, before the byte scan.
+      PANEL: 011c6ad8d01d7cb7fa30378f3afbd7a1f8d1d96b
+      # The first byte loop, before x86-64 paired multiply-adds.
+      BYTE_LOOP: 5cf0d4b43aff4621a0c269190199d8bd10557bb1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PANEL }}
+          path: target/panel
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BYTE_LOOP }}
+          path: target/byte-loop
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          save-cache: false
+      - name: Freeze both earlier workers and prepare the pinned digits data
+        run: |
+          # A shared target can reuse the newer-mtime checkout's path dependencies.
+          cargo run --locked --release --manifest-path target/panel/Cargo.toml --target-dir target/panel-build \
+            -p sklearn-bench --example digits_scan -- --save-worker target/original
+          cargo run --locked --release --manifest-path target/byte-loop/Cargo.toml --target-dir target/loop-build \
+            -p sklearn-bench --example digits_scan -- --save-worker target/first-loop
+          cargo xtask benchmark digits --output target/digits/reference
+      - name: Check row IDs, distances and votes in shuffled fresh processes
+        run: |
+          cargo build --locked --release -p sklearn-bench --example digits_scan
+          # A different job may land on a different CPU. Compare all three
+          # pairs here, including the old loop that lost at 32 queries.
+          compare() {
+            "$2" --baseline "$1" --threads 1 --order-seed 729 --rounds 10 \
+              --repeats 7 --output "target/digits/$3.json"
+          }
+          compare target/original target/release/examples/digits_scan paired
+          compare target/original target/first-loop original-vs-loop
+          compare target/first-loop target/release/examples/digits_scan loop-vs-current
+          git rev-parse HEAD > target/digits/current.txt
+          git -C target/panel rev-parse HEAD > target/digits/baseline.txt
+          git -C target/byte-loop rev-parse HEAD > target/digits/loop.txt
+          benchmarks/.venv/bin/python -m threadpoolctl -i numpy scipy.linalg sklearn > target/digits/libraries.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digits-${{ github.sha }}
+          path: target/digits
+          if-no-files-found: error
+          retention-days: 30

@@ -59,5 +59,8 @@ ferrolearn-preprocess = { version = "0.5", optional = true }
 ferrolearn-sparse = { version = "0.5", optional = true }
 ferrolearn-tree = { version = "0.5", optional = true }
 
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+wide = "1.8"
+
 [dev-dependencies]
 serde_json = { version = "1", features = ["float_roundtrip"] }

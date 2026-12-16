@@ -463,6 +463,56 @@ The [test](../benchmarks/tests/multi_reference.rs) compares training
 masks, sorted label sets of sizes two, three and four, and all 12,291
 held-out labels with scikit-learn.
 
+## Which neighbor gets closer after scaling?
+
+Train on `(0, 0)`, `(2, 200)`, `(4, 0)` and `(6, 200)`. Which row is
+closest to **`(0, 110)`**? The first feature hardly moves compared with
+the second. Give each feature one vote in units of its training standard
+deviation: the two population variances are 5 and 10,000.
+
+| Training row | Raw squared distance | Standardized squared distance |
+|---|---:|---:|
+| `(0, 0)` | 12,100 | **1.21** |
+| `(2, 200)` | **8,104** | 4/5 + 0.81 = 1.61 |
+
+The other two rows are farther away in the first feature. The answer
+changes for every integer second reading from 101 through 119. At 120
+the scaled distances tie. See `scaled_neighbor_flip` in the
+[Lean proof](../proofs/Neighbors.lean) for the strict inequalities.
+
+```rust
+use sklearn_rust::{
+    array, multioutput::MultiOutputRegressor, neighbors::KNeighborsRegressor,
+    pipeline::{Pipeline, Standardize},
+};
+
+let x = array![[0., 0.], [2., 200.], [4., 0.], [6., 200.]];
+let y = array![[1., 100.], [2., 101.], [4., 107.], [8., 103.]];
+let q = array![[0., 110.]];
+let one = KNeighborsRegressor::new().with_n_neighbors(1);
+let raw = MultiOutputRegressor::new(one).fit(&x, &y)?;
+let scaled = MultiOutputRegressor::new(Pipeline::new(Standardize, one)).fit(&x, &y)?;
+assert_eq!(raw.predict(&q)?, array![[2., 101.]]);
+assert_eq!(scaled.predict(&q)?, array![[1., 100.]]);
+```
+
+Here each output owns a fitted pipeline. To **share the feature scaler**
+and transform the input just once, reverse the nesting:
+`Pipeline::new(Standardize, MultiOutputRegressor::new(one))`.
+To scale each **target** separately, wrap `one` in
+`TransformedTargetRegressor::new(StandardTargetScaler, one)`. Its inverse
+returns predictions in each output's original units.
+
+Dense pipelines can also end in linear regression, Ridge, a decision
+tree, an extra tree or either forest. Use
+[`RegressorStep::new`](../src/pipeline/regression.rs) for a fit closure.
+The [Rust tests](../tests/regressor_pipeline.rs) include a serial model
+and a vote averaging tree and neighbor predictions. Run
+`cargo xtask reference multi_reference` to compare the nested pipelines
+with scikit-learn on 16,384 training rows and 1,025 new rows. The
+[comparison](../benchmarks/tests/multi_reference.rs) checks the five
+neighbor IDs in order for both targets, then compares the predictions.
+
 ## When is a label not enough?
 
 One-vs-rest compares the strength of several binary predictions. A hard

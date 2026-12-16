@@ -12,18 +12,24 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Check [which forecasts cross midnight](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#which-day-gets-the-answer)
   with `cargo xtask streams calendar`. Compare daily polling coverage,
   missing answers and repeat-last errors across completed recordings.
+- Speed up [exact nearest neighbors on byte-valued batches](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/byte-neighbors.md).
+  The digits comparison checks every returned neighbor, distance and vote
+  against a full sort on Apple Silicon and Linux x86-64.
 - Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
   in one-vs-rest and voting with `WithResponses`. Voting and stacking can
   also fit dense regressors through `regressor_trainer`.
-- Inspect [paired estimator results and research exercises](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/README.md).
-  Try `expected_calibration_error`, delayed panel folds and explicit partial
-  reconstruction of fitted columns in Rust or Python.
+- Use [dense Rust regression pipelines](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-neighbor-gets-closer-after-scaling)
+  inside multioutput regression, voting and stacking. Nearest neighbors,
+  trees and forests work as final steps. Wrap fit closures in `RegressorStep`.
 - [Trace two forest predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/forest-draws.md)
   after matching the bootstrap draws. On the published split, closer
   agreement with scikit-learn came with a higher test error.
 - Use `MaxAbsScaler` with [finite sparse inputs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-an-absent-pixel-change-the-scale)
   in Rust and Python. Mix dense and CSR batches after a reload and scale
   sparse one-hot columns without filling in the zeros.
+- Inspect [paired estimator results and research exercises](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/README.md).
+  Try Rust `expected_calibration_error` and delayed panel folds, or recover
+  fitted columns with explicit partial reconstruction in Rust and Python.
 - Save or copy fitted `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and
   `FactorAnalysis` in Python. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` can also resume training. Try [two identical

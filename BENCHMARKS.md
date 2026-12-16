@@ -1744,7 +1744,9 @@ Times are per batch; memory is sampled peak process RSS.
 
 - **Digits:** both predicted the same labels and got 351 of 360 right
   (97.5%). Rust fit faster, but Python classified the batch about 3.2×
-  faster. How often you refit matters.
+  faster. How often you refit matters. A [later exact byte scan](docs/byte-neighbors.md)
+  compares those Rust panels with packed pixels and checks every top-five
+  neighbor against a full sort.
 - **Scaling:** the largest difference in transformed values was below `5e-13`.
   Both processes grew by **6.125 MiB** during the test call despite very
   different total footprints.
