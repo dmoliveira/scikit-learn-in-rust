@@ -180,6 +180,19 @@ def _estimator_type_of(estimator: Any) -> str | None:
     return estimator.__sklearn_tags__().estimator_type
 
 
+def _member_response(template: str):
+    """Expose a classifier response only when the template or fitted member has it."""
+    def decorate(method):
+        def get(self):
+            member = self.estimators_[0] if hasattr(self, "estimators_") else getattr(self, template)
+            getattr(member, method.__name__)
+            # scikit-learn identifies probabilities and margins by the bound method's name.
+            return method.__get__(self)
+
+        return property(get, doc=method.__doc__)
+    return decorate
+
+
 def _pairwise_input_of(estimator: Any) -> bool:
     """Check how to slice a fold without importing scikit-learn for native fits."""
     if isinstance(estimator, _Estimator):

@@ -1,10 +1,16 @@
 """Multiclass meta-estimators: OneVsRest, OneVsOne, and OutputCode."""
 import itertools
 import numbers
+import warnings
+
 import numpy as np
 
 from . import _native
-from ._base import _array, _Classifier, _fresh_estimator, _matrix, _not_fitted, _seed, _tags_of
+from ._base import (
+    _array, _Classifier, _estimator_type_of, _fresh_estimator, _matrix, _member_response,
+    _not_fitted, _seed, _tags_of,
+)
+from .preprocessing import LabelBinarizer
 
 
 def _binary_response(model, x):
@@ -40,7 +46,7 @@ class _Multiclass(_Classifier):
 
 
 class OneVsRestClassifier(_Multiclass):
-    """One-vs-the-rest (OvR) multiclass strategy."""
+    """Use one positive-class model for two labels, or one per class for more."""
     _params = ("estimator",)
 
     def __init__(self, estimator):
@@ -48,30 +54,72 @@ class OneVsRestClassifier(_Multiclass):
 
     def fit(self, X, y):
         x, classes, codes = self._training_data(X, y)
-        estimators = [
-            _fresh_estimator(self.estimator).fit(x, (codes == k).astype(np.intp))
-            for k in range(len(classes))
-        ]
+        binarizer = LabelBinarizer(sparse_output=True).fit(classes)
+        if len(classes) == 1:
+            warnings.warn(f"Label not {classes[0]} is present in all training examples.", stacklevel=2)
+            estimators = [_ConstantBit(0)]
+        else:
+            # Each target is generated separately, without an n_samples × n_classes array.
+            columns = (1,) if len(classes) == 2 else range(len(classes))
+            estimators = [
+                _fresh_estimator(self.estimator).fit(x, (codes == k).astype(np.intp))
+                for k in columns
+            ]
+        self.label_binarizer_ = binarizer
         self.classes_, self.estimators_ = classes, estimators
         self.n_features_in_ = x.shape[1]
         return self
 
+    @property
+    def n_classes_(self):
+        return len(self.classes_)
+
+    @property
+    def multilabel_(self):
+        return self.label_binarizer_.y_type_.startswith("multilabel")
+
+    @_member_response("estimator")
     def predict_proba(self, X):
         x = self._query(X)
         probs = np.column_stack([m.predict_proba(x)[:, 1] for m in self.estimators_])
+        if probs.shape[1] == 1:
+            return np.hstack((1. - probs, probs))
         denom = probs.sum(axis=1, keepdims=True)
         denom[denom == 0] = 1.0
         return probs / denom
 
+    @_member_response("estimator")
+    def decision_function(self, X):
+        """Return one signed margin for two classes, or a column per class."""
+        x = self._query(X)
+        if len(self.estimators_) == 1:
+            return self.estimators_[0].decision_function(x)
+        return np.column_stack([np.ravel(m.decision_function(x)) for m in self.estimators_])
+
     def predict(self, X):
         x = self._query(X)
-        if hasattr(self.estimators_[0], "predict_proba"):
-            scores = np.column_stack([m.predict_proba(x)[:, 1] for m in self.estimators_])
-        elif hasattr(self.estimators_[0], "decision_function"):
-            scores = np.column_stack([m.decision_function(x) for m in self.estimators_])
-        else:
-            scores = np.column_stack([m.predict(x) for m in self.estimators_])
-        return self.classes_[scores.argmax(axis=1)]
+        if len(self.classes_) == 1:
+            return np.repeat(self.classes_, x.shape[0])
+        first = self.estimators_[0]
+        kind = _estimator_type_of(first)
+        use_prediction = kind == "regressor" or not (
+            hasattr(first, "decision_function") or hasattr(first, "predict_proba")
+        )
+
+        def score(model):
+            return np.ravel(model.predict(x)) if use_prediction else _binary_response(model, x)
+
+        if len(self.estimators_) == 1:
+            threshold = 0. if kind == "classifier" and hasattr(first, "decision_function") else .5
+            return self.classes_[(score(first) > threshold).astype(np.intp)]
+        # Strict improvement keeps the first maximum without storing every column.
+        best = np.full(x.shape[0], -np.inf)
+        winners = np.zeros(x.shape[0], dtype=np.intp)
+        for i, model in enumerate(self.estimators_):
+            scores = score(model)
+            winners[scores > best] = i
+            np.maximum(best, scores, out=best)
+        return self.classes_[winners]
 
 
 class OneVsOneClassifier(_Multiclass):
