@@ -1,6 +1,7 @@
-//! Summarize matched native workers. Pair by job and round, never by the
-//! order of the file: the runner reverses the build order every round.
+//! Pair measurements by job and round. Only use the recorded execution
+//! order to check the design of a seeded, order-balanced experiment.
 use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -9,6 +10,7 @@ use std::{
 };
 
 mod loads;
+mod ratios;
 
 pub fn show(paths: &[&str]) -> Result<()> {
     ensure!(
@@ -25,6 +27,10 @@ pub fn show(paths: &[&str]) -> Result<()> {
 }
 
 fn median(mut data: Vec<f64>) -> f64 {
+    median_in_place(&mut data)
+}
+
+fn median_in_place(data: &mut [f64]) -> f64 {
     data.sort_unstable_by(f64::total_cmp);
     let n = data.len();
     f64::midpoint(data[(n - 1) / 2], data[n / 2])
@@ -78,6 +84,7 @@ const WIDTHS: [&str; 2] = ["parallel_fits", "parallel_predictions"];
 #[derive(Default)]
 struct Case<'a> {
     workers: BTreeSet<(u64, usize)>,
+    order: Vec<(u64, usize)>,
     phases: BTreeMap<&'a str, BTreeMap<u64, Pair>>,
     traces: [Vec<loads::Trace>; 2],
     sizes: [Option<BTreeMap<&'a str, u64>>; 2],
@@ -92,6 +99,7 @@ impl<'a> Case<'a> {
             self.workers.insert((round, build)),
             "duplicate worker in round {round} for {job}"
         );
+        self.order.push((round, build));
         let result = run
             .get("result")
             .unwrap_or(run)
@@ -205,6 +213,7 @@ fn worker_hashes(report: &Value) -> Result<[&str; 2]> {
 
 fn summarize(report: &Value) -> Result<String> {
     let hashes = worker_hashes(report)?;
+    let order_seed = report.get("order_seed").map(u32::deserialize).transpose()?;
     let mut cases = BTreeMap::<(u64, u64, String), Case>::new();
     let runs = report["runs"].as_array().context("expected matched runs")?;
     let mut rounds = 0;
@@ -256,6 +265,9 @@ fn summarize(report: &Value) -> Result<String> {
     if let Some(holdout) = report["holdout"].as_u64() {
         write!(text, " · {holdout} held-out rows")?;
     }
+    if let Some(seed) = order_seed {
+        write!(text, " · order seed {seed}")?;
+    }
     text.push_str("\n\n");
     writeln!(text, "### Cases and per-worker evidence\n")?;
     for (index, ((_, _, job), case)) in cases.iter().enumerate() {
@@ -301,12 +313,23 @@ fn summarize(report: &Value) -> Result<String> {
     }
     writeln!(
         text,
-        "\nMedians across rounds. Paired change = median(current − baseline). Starting RSS includes setup; extra RSS is measured from each worker's own start."
+        "\nMedians across rounds. Paired change = median(current − baseline). The time ratio is median(baseline / current); above 1 favors the current build. Starting RSS includes setup; extra RSS is measured from each worker's own start."
     )?;
-    for (metric, title) in METRICS.iter().enumerate() {
+    if order_seed.is_some() {
         writeln!(
             text,
-            "\n### {title}\n\n| Case | Phase | Baseline | Current | Paired change | Lower / equal / higher |\n|---:|---|---:|---:|---:|---:|"
+            "\nBrackets give the descriptive 2.5th and 97.5th percentiles across all resamples of five or six two-round blocks. Each block must reverse build order."
+        )?;
+    }
+    for (metric, title) in METRICS.iter().enumerate() {
+        let (heading, divider) = if metric == 0 {
+            (" Time ratio |", "---:|")
+        } else {
+            ("", "")
+        };
+        writeln!(
+            text,
+            "\n### {title}\n\n| Case | Phase | Baseline | Current | Paired change | Lower / equal / higher |{heading}\n|---:|---|---:|---:|---:|---:|{divider}"
         )?;
         for (index, case) in cases.values().enumerate() {
             for (phase, pairs) in &case.phases {
@@ -330,9 +353,15 @@ fn summarize(report: &Value) -> Result<String> {
                     lower += usize::from(b[metric] < a[metric]);
                     higher += usize::from(b[metric] > a[metric]);
                 }
+                let ratio = if metric == 0 {
+                    let order = order_seed.map(|_| case.order.as_slice());
+                    format!(" {} |", ratios::describe(&before, &after, order)?)
+                } else {
+                    String::new()
+                };
                 writeln!(
                     text,
-                    "| {} | {phase} | {:.4} | {:.4} | {:+.4} | {lower} / {} / {higher} |",
+                    "| {} | {phase} | {:.4} | {:.4} | {:+.4} | {lower} / {} / {higher} |{ratio}",
                     index + 1,
                     median(before),
                     median(after),
@@ -380,7 +409,8 @@ mod tests {
     fn equal_medians_can_hide_two_slower_rounds() -> Result<()> {
         let mut data = report();
         let table = summarize(&data)?;
-        assert!(table.contains("20.0000 | 20.0000 | +10.0000 | 1 / 0 / 2"));
+        // The ratio of medians is 1, but the paired ratios are 1/2, 2/3, 3.
+        assert!(table.contains("20.0000 | 20.0000 | +10.0000 | 1 / 0 / 2 | 0.6667 |"));
         assert!(table.contains("5.0000 | 5.0000 | +0.0000 | 0 / 3 / 0"));
         data["runs"][1]["result"]["outcome"]["score"] = json!(0.6);
         assert!(summarize(&data)?.contains("**changed**: outcome"));

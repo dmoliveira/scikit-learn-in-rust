@@ -65,6 +65,7 @@ mod target;
 mod topics;
 mod transforms;
 mod tree;
+mod tree_embedding;
 
 type X<'a> = PyReadonlyArray2<'a, f64>;
 type Y<'a> = PyReadonlyArray1<'a, f64>;
@@ -452,6 +453,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(modes::estimate_bandwidth, m)?)?;
     m.add_function(wrap_pyfunction!(modes::bin_seeds, m)?)?;
     m.add_class::<tree::Branches>()?;
+    m.add_class::<tree_embedding::TreeEmbedding>()?;
     m.add_class::<forest::Grove>()?;
     m.add_class::<boosting::Boost>()?;
     m.add_class::<histogram::HistBoost>()?;
@@ -481,7 +483,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<neural::FerroMlpRegressor>()?;
         m.add_class::<neural::FerroRbm>()?;
         m.add_class::<ferro_tree::FerroIsolationForest>()?;
-        m.add_class::<ferro_tree::FerroRandomTreesEmbedding>()?;
         m.add_class::<ferro_tree::FerroAdaBoostClassifier>()?;
         m.add_class::<ferro_tree::FerroAdaBoostRegressor>()?;
         m.add_class::<ferro_tree::FerroBaggingClassifier>()?;

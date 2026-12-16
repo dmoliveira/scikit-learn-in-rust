@@ -129,11 +129,8 @@ fn digits_novelty_reference() -> Result<()> {
             .with_n_estimators(10)
             .with_max_depth(4)
             .with_random_state(42);
-        let embedded = embedding
-            .fit(&training)
-            .map_err(anyhow::Error::msg)?
-            .transform(&holdout)
-            .map_err(anyhow::Error::msg)?;
+        let native = embedding.fit(&training).map_err(anyhow::Error::msg)?;
+        let embedded = native.transform(&holdout).map_err(anyhow::Error::msg)?;
         let embedded_repeat = embedding
             .fit(&training)
             .map_err(anyhow::Error::msg)?
@@ -143,6 +140,46 @@ fn digits_novelty_reference() -> Result<()> {
         ensure!(embedded.nnz() == holdout.nrows() * 10);
         ensure!(embedded.to_dense() == embedded_repeat.to_dense());
         ensure!((0..holdout.nrows()).all(|i| embedded.row(i).count() == 10));
+
+        // Isolate the encoding from split selection. Give the reference
+        // encoder exactly the native training node IDs, then compare both
+        // column order and the active columns for unseen digits.
+        for model in [
+            native,
+            embedding
+                .fit_with_replacement(&training, 2)
+                .map_err(anyhow::Error::msg)?,
+        ] {
+            let nodes = |x| {
+                model
+                    .apply_nodes(x)
+                    .map_err(anyhow::Error::msg)
+                    .map(|ids| ids.into_pyarray(py))
+            };
+            let encoder = py
+                .import("sklearn.preprocessing")?
+                .getattr("OneHotEncoder")?
+                .call0()?;
+            encoder.call_method1("fit", (nodes(&training)?,))?;
+            let mut columns = Vec::new();
+            for (tree, ids) in encoder.getattr("categories_")?.try_iter()?.enumerate() {
+                let leaves: Vec<usize> = ids?.call_method0("tolist")?.extract()?;
+                columns.extend(leaves.into_iter().map(|leaf| (tree, leaf)));
+            }
+            ensure!(model.columns().eq(columns));
+            let z = model.transform(&holdout).map_err(anyhow::Error::msg)?;
+            let reference = encoder.call_method1("transform", (nodes(&holdout)?,))?;
+            let indices: Vec<usize> = reference
+                .getattr("indices")?
+                .call_method0("tolist")?
+                .extract()?;
+            let offsets: Vec<usize> = reference
+                .getattr("indptr")?
+                .call_method0("tolist")?
+                .extract()?;
+            let (starts, active, data) = z.into_parts();
+            ensure!(starts == offsets && active == indices && data.iter().all(|v| *v == 1.));
+        }
 
         let kw = PyDict::new(py);
         kw.set_item("n_estimators", 10)?;

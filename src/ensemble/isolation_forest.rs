@@ -120,8 +120,8 @@ impl FittedIsolationForest {
                 .trees
                 .iter()
                 .map(|t| {
-                    let (_, depth, count) = t.apply(x, i);
-                    depth as f64 + average_path(count)
+                    let hit = t.apply(x, i);
+                    hit.depth as f64 + average_path(hit.count)
                 })
                 .sum();
             if normalizer == 0. {

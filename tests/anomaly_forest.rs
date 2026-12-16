@@ -120,3 +120,88 @@ fn sparse_leaf_encoding_is_stable_for_new_rows() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn the_same_seven_columns_can_describe_different_nodes() -> Result<()> {
+    let x = array![[0.], [1.], [2.], [3.]];
+    let held = array![[-0.5], [1.25], [4.]];
+    let config = RandomTreesEmbedding::new()
+        .with_n_estimators(2)
+        .with_max_depth(2);
+    let a = config.with_random_state(4).fit_with_replacement(&x, 2)?;
+    let b = config.with_random_state(5).fit_with_replacement(&x, 2)?;
+    assert_eq!(a.columns().nth(3), Some((0, 6)));
+    assert_eq!(b.columns().nth(3), Some((1, 2)));
+    for model in [&a, &b] {
+        let columns: Vec<_> = model.columns().collect();
+        assert_eq!(columns.len(), 7);
+        for rows in [&x, &held] {
+            let ranks = model.apply(rows)?;
+            let nodes = model.apply_nodes(rows)?;
+            let z = model.transform(rows)?;
+            for i in 0..rows.nrows() {
+                for (j, (column, value)) in z.row(i).enumerate() {
+                    assert_eq!(value, 1.);
+                    assert_eq!(columns[column], (j, nodes[[i, j]]));
+                    assert_eq!(
+                        ranks[[i, j]],
+                        columns[..column].iter().filter(|p| p.0 == j).count()
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(a.apply_nodes(&held)?, array![[2, 1], [3, 3], [6, 4]]);
+    assert_eq!(b.apply_nodes(&held)?, array![[1, 2], [3, 5], [4, 6]]);
+    assert!(config.fit_with_replacement(&x, 1).is_err());
+    assert!(
+        config
+            .fit_with_replacement(&array![[f64::INFINITY]], 2)
+            .is_err()
+    );
+    assert!(a.apply_nodes(&array![[1., 2.]]).is_err());
+    assert!(config.fit(&x)?.apply_nodes(&array![[f64::NAN]]).is_err());
+    Ok(())
+}
+
+#[cfg(feature = "full")]
+#[test]
+fn feature_draws_preserve_the_previous_python_partitions() -> Result<()> {
+    use ferrolearn_core::{Fit, Transform};
+    use sklearn_rust::ensemble::backend;
+
+    // Constant features force retries. Keep the row order: a missing
+    // first value and a later missing value affect candidate cuts differently.
+    let rows = |start, n| {
+        Matrix::from_shape_fn((n, 7), |(i, j)| {
+            let i = start + i;
+            match j {
+                1 | 4 => 0.,
+                3 if i % 13 == 0 => f64::NAN,
+                6 if i % 5 == 1 => f64::NAN,
+                _ => ((i * (j + 11) + j) % 53) as f64,
+            }
+        })
+    };
+    let (train, held) = (rows(0, 97), rows(97, 31));
+    for (depth, min) in [(Some(3), 2), (None, 7)] {
+        for seed in 0..8 {
+            let old = backend::RandomTreesEmbedding::new()
+                .with_n_estimators(11)
+                .with_max_depth(depth)
+                .with_min_samples_split(min)
+                .with_random_state(seed)
+                .fit(&train, &())
+                .unwrap();
+            let new = RandomTreesEmbedding::new()
+                .with_n_estimators(11)
+                .with_max_depth(depth.unwrap_or(usize::MAX))
+                .with_random_state(seed)
+                .fit_with_replacement(&train, min)?;
+            for x in [&train, &held] {
+                assert_eq!(new.transform(x)?.to_dense(), old.transform(x).unwrap());
+            }
+        }
+    }
+    Ok(())
+}

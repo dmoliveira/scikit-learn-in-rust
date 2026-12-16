@@ -282,9 +282,12 @@ The default build includes [native neural networks](docs/mlp.md):
 `MLPClassifier`, `MLPRegressor` and `BernoulliRBM`. All three accept
 dense and CSR inputs and support `partial_fit`.
 
-To enable the optional 15 FerroLearn-backed estimators (SVMs, Gaussian
-mixtures, `IsolationForest`,
-`RandomTreesEmbedding`, `AdaBoost*`, `Bagging*`), install OpenBLAS (`brew install openblas` on macOS or
+`RandomTreesEmbedding` also runs in the default build. Trace
+[which tree and leaf produced a column](examples/anomaly_forest.md#which-tree-owns-column-three)
+with `get_feature_names_out()`. Choose `sparse_output=False` for dense NumPy output.
+
+To enable the optional 14 FerroLearn-backed estimators (SVMs, Gaussian
+mixtures, `IsolationForest`, `AdaBoost*`, `Bagging*`), install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and build with
 `maturin develop --release --features full`.
 
@@ -1195,8 +1198,8 @@ the same Rust summaries.
 The default Rust build compiles imports for **all 207 paths** in scikit-learn
 1.10.0's [`all_estimators()` snapshot](docs/estimators.json). This includes
 transformers, selectors and meta-estimators. Options and numerical results
-can differ. Python bindings export all **207 paths** (192 core and
-pure-Python estimators out of the box, plus 15 optional FerroLearn-backed
+can differ. Python bindings export all **207 paths** (193 core and
+pure-Python estimators out of the box, plus 14 optional FerroLearn-backed
 estimators when built with `--features full` and OpenBLAS).
 
 Start with [mixed columns and cross-validation](docs/model_selection.md),

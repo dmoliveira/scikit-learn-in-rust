@@ -1,10 +1,9 @@
 use super::{Classes, X, Y, invalid};
-use ferrolearn_core::{Fit, Predict, Transform};
+use ferrolearn_core::{Fit, Predict};
 use ferrolearn_tree::{
     AdaBoostAlgorithm, AdaBoostClassifier, AdaBoostLoss, AdaBoostRegressor, BaggingClassifier,
     BaggingRegressor, FittedAdaBoostClassifier, FittedAdaBoostRegressor, FittedBaggingClassifier,
-    FittedBaggingRegressor, FittedIsolationForest, FittedRandomTreesEmbedding, IsolationForest,
-    RandomTreesEmbedding,
+    FittedBaggingRegressor, FittedIsolationForest, IsolationForest,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
@@ -76,47 +75,6 @@ impl FerroIsolationForest {
     #[getter]
     fn offset(&self) -> f64 {
         self.0.offset()
-    }
-}
-
-#[pyclass(frozen)]
-pub struct FerroRandomTreesEmbedding(FittedRandomTreesEmbedding<f64>);
-
-#[pymethods]
-impl FerroRandomTreesEmbedding {
-    #[new]
-    fn new(
-        py: Python<'_>,
-        x: X<'_>,
-        n_estimators: usize,
-        max_depth: Option<usize>,
-        min_samples_split: usize,
-        seed: u64,
-    ) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
-        py.detach(|| {
-            RandomTreesEmbedding::new()
-                .with_n_estimators(n_estimators)
-                .with_max_depth(max_depth)
-                .with_min_samples_split(min_samples_split)
-                .with_random_state(seed)
-                .fit(&x, &())
-        })
-        .map(Self)
-        .map_err(ferro)
-    }
-
-    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.transform(&x))
-            .map_err(ferro)?
-            .into_pyarray(py))
-    }
-
-    #[getter]
-    fn n_output_features(&self) -> usize {
-        self.0.n_output_features()
     }
 }
 

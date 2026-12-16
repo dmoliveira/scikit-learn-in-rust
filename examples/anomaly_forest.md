@@ -29,6 +29,44 @@ count given the two leaf IDs per tree. [Rust tests](../tests/anomaly_forest.rs)
 check the actual CSR offsets, paths and contamination ties. The proof does
 not cover sampling, the path-length approximation or anomaly quality.
 
+## Which tree owns column three?
+
+Train two depth-two trees on the four readings `0, 1, 2, 3`. Both seeds
+below give **seven** output columns. Which tree owns column 3, counting
+from zero? Read the node numbers from left to right. A split gets a node
+number, but only leaves get columns.
+
+| Seed | Tree 0 leaf nodes | Tree 1 leaf nodes | Column 3 | Active columns for 0 | Active columns for a new 1.25 |
+|---:|---|---|---|---|---|
+| 4 | 2, 3, 5, 6 | 1, 3, 4 | tree 0, node 6 | 0, 4 | 1, 5 |
+| 5 | 1, 3, 4 | 2, 3, 5, 6 | tree 1, node 2 | 0, 3 | 1, 5 |
+
+Even the **same** active columns can mean different things. For 1.25 the
+second active feature is `randomtreesembedding_1_3` with seed 4, but
+`randomtreesembedding_1_5` with seed 5. Swapping fitted encoders under a
+linear model would silently change what its sixth coefficient measures.
+
+```sh
+cargo test --locked --test anomaly_forest the_same_seven_columns
+```
+
+Rust's `columns()` yields the fitted `(tree, node)` pairs. `apply_nodes()`
+returns the node IDs reached by each row; `apply()` gives the compact
+zero-based rank within each tree. [Lean checks](../proofs/Baselines.lean)
+that looking up that rank recovers the reached node (`leaf_column_node`).
+Python's `apply()` reports node IDs, just like the names. Supply **one**
+input name to `get_feature_names_out` here because there was one sensor.
+
+These draws use `fit_with_replacement`: all rows participate, but a split
+can try the same feature twice. This is the Python binding's historical
+sampling policy. Rust's `fit` shuffles the candidate features instead.
+The previous Python backend, `ferrolearn-tree` 0.5.0, exposed only the
+total width. A read-only iterator over `leaf_maps`, yielding `(tree, node)`
+in leaf-position order, would suffice upstream. The native implementation
+reads its own fitted nodes. Run `cargo test --locked --features full --test
+anomaly_forest feature_draws` to compare the actual indicators against the
+previous backend, including repeated features and missing readings.
+
 ## Bundled digits reference
 
 The ignored Rust/PyO3 reference test can be reproduced in the repository's
@@ -45,3 +83,6 @@ This is one bounded, ordered split, not a general performance estimate.
 On the same holdout, 10 depth-4 embedding trees produced native shape
 130 × 143 and scikit-learn shape 130 × 141; each had 1,300 stored entries.
 Different tree-building procedures need not produce the same columns or scores.
+To check the encoding separately, the reference fits scikit-learn's
+`OneHotEncoder` on the **training** leaf IDs from each Rust split policy.
+It compares every column label, row offset and active index on the holdout.

@@ -199,6 +199,35 @@ theorem preorder_span (t : MaskTree) (start : Nat) :
   | split mask l r hl hr =>
     rw [MaskTree.preorder, hl, hr, List.range'_append_1, MaskTree.nodes, List.range'_succ]
 
+-- An embedding packs only leaves into columns, but names each column by
+-- its original node. Turning right skips all nodes for the name and only
+-- the leaves of the left subtree for the column.
+def MaskTree.leafNodes (start : Nat) : MaskTree → List Nat
+  | .leaf _ => [start]
+  | .split _ l r => l.leafNodes (start + 1) ++ r.leafNodes (start + 1 + l.nodes)
+
+def MaskTree.reached (row start : Nat) : MaskTree → Nat × Nat
+  | .leaf _ => (0, start)
+  | .split mask l r =>
+      if mask.getLsbD row then l.reached row (start + 1)
+      else
+        let (column, node) := r.reached row (start + 1 + l.nodes)
+        ((l.leafNodes (start + 1)).length + column, node)
+
+theorem leaf_column_node (t : MaskTree) (row start : Nat) :
+    let hit := t.reached row start
+    hit.1 < (t.leafNodes start).length ∧ (t.leafNodes start)[hit.1]? = some hit.2 := by
+  induction t generalizing start with
+  | leaf => simp [MaskTree.reached, MaskTree.leafNodes]
+  | split mask l r hl hr =>
+    obtain ⟨bl, el⟩ := hl (start + 1)
+    obtain ⟨br, er⟩ := hr (start + 1 + l.nodes)
+    simp only [MaskTree.reached, MaskTree.leafNodes, List.length_append]
+    split
+    · exact ⟨by omega, (List.getElem?_append_left bl).trans el⟩
+    · refine ⟨by omega, ?_⟩
+      rw [List.getElem?_append_right (by omega), Nat.add_sub_cancel_left, er]
+
 def MaskTree.walk (row : Nat) : MaskTree → Nat
   | .leaf id => id
   | .split mask l r => if mask.getLsbD row then l.walk row else r.walk row

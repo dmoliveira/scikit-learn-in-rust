@@ -180,6 +180,29 @@ alongside the time, starting RSS, peak RSS and extra RSS. Extra RSS is
 the median peak can give a different answer. The command reads the
 `builds` and `runs` format, not the Rust vs Python `report.json`.
 
+**How can the faster build have a higher median time?** Look at the fit
+with four parallel workers in the stacking trace. The two medians are
+1,235.7401 and 1,259.6882 ms. Dividing those gives 0.9810. But the current
+build finished first in three of the four matched rounds. The **time
+ratio** column divides baseline by current *within each round*, then takes
+the median: **1.0532**. Above 1 favors the current build. Each round
+contributes one observation, regardless of the number of timed calls.
+
+For runs with an `order_seed` and 10 or 12 rounds, the command also
+checks the recorded order for each case. A block is two consecutive
+rounds with opposite build order: `AB BA` or `BA AB`. If the recording
+has been reordered, the ratios still pair by round, but an unverified
+order gets no interval.
+
+Brackets show the 2.5th and 97.5th percentiles of the median ratio after
+resampling complete blocks with replacement. With five blocks there are
+`5⁵ = 3,125` draws; with six, `6⁶ = 46,656`. The Rust command enumerates
+them all, using linear interpolation between adjacent sorted medians.
+Shorter and longer runs show the ratio alone. These percentiles describe
+one machine and workload. Check the win counts too: if the first worker
+always takes twice as long, every block has ratios 2 and 0.5. Their
+midpoint is 1.25 even though **neither build wins more often**.
+
 ### Does copying a fitted model need a file format?
 
 No. Python's `copy.deepcopy` can clone an owned Rust value directly.

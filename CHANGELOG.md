@@ -46,10 +46,16 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   ([#334](https://github.com/dmoliveira/scikit-learn-in-rust/issues/334)).
 - Python `TunedThresholdClassifierCV` can [tune decision margins and report scores for each cutoff](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-reversing-a-threshold-list-change-the-winner).
   Use `cv="prefit", refit=False` to tune an existing classifier on a separate holdout.
+- Trace [which tree owns a column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#which-tree-owns-column-three)
+  in `RandomTreesEmbedding`. Python now exposes `apply` and `get_feature_names_out()`
+  in the default build. Rust exposes `columns()` and `apply_nodes()`.
 
 ### Changed
 
 - `StackingRegressor` defaults to `RidgeCV` for its final fit.
+- Python `RandomTreesEmbedding` returns SciPy CSR by default, with one
+  entry per tree per row. Pass `sparse_output=False` for the previous
+  dense NumPy result. Input is still dense.
 
 ### Fixed
 
