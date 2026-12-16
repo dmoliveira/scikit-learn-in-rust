@@ -14,6 +14,7 @@ use std::{
 use tempfile::TempDir;
 
 const CUTOFF: u32 = 1_546_300_800; // 2019-01-01 00:00 UTC
+pub mod ranking;
 
 #[derive(Clone, Copy, Serialize)]
 pub struct EntityScore {
@@ -35,7 +36,7 @@ struct History {
     count: u32,
 }
 
-pub(super) fn prepare(job: &mut Job, input: impl Read, dir: TempDir) -> Result<Prepared> {
+fn scan(input: impl Read, expected: usize, mut visit: impl FnMut([u32; 2], u8, u32)) -> Result<()> {
     let mut reader = csv::Reader::from_reader(input);
     ensure!(
         reader
@@ -45,14 +46,10 @@ pub(super) fn prepare(job: &mut Job, input: impl Read, dir: TempDir) -> Result<P
         "unexpected MovieLens schema"
     );
     let mut row = csv::StringRecord::new();
-    let mut train = Vec::with_capacity(job.train);
-    let mut test = Vec::new();
-    let mut histories: [HashMap<u32, History>; 2] = Default::default();
-    let mut sum = 0.;
-    let expected = job.train + job.test;
+    let mut count = 0;
     while reader.read_record(&mut row)? {
-        ensure!(train.len() + test.len() < expected, "extra ratings");
-        let mut ids = [row[0].parse::<u32>()?, row[1].parse()?];
+        ensure!(count < expected, "extra ratings");
+        let ids = [row[0].parse::<u32>()?, row[1].parse()?];
         let rating = row[2].parse::<f64>()?;
         let time = row[3].parse::<u32>()?;
         ensure!(
@@ -63,12 +60,26 @@ pub(super) fn prepare(job: &mut Job, input: impl Read, dir: TempDir) -> Result<P
             (0.5..=5.).contains(&rating) && (rating * 2.).fract() == 0.,
             "invalid rating"
         );
-        let half_stars = (rating * 2.) as u8;
+        visit(ids, (rating * 2.) as u8, time);
+        count += 1;
+    }
+    ensure!(count == expected, "missing ratings");
+    Ok(())
+}
+
+pub(super) fn prepare(job: &mut Job, input: impl Read, dir: TempDir) -> Result<Prepared> {
+    let mut train = Vec::with_capacity(job.train);
+    let mut test = Vec::new();
+    let mut histories: [HashMap<u32, History>; 2] = Default::default();
+    let mut sum = 0.;
+    let expected = job.train + job.test;
+    scan(input, expected, |mut ids, half_stars, time| {
         if time >= CUTOFF {
             // Retain original IDs: a matching earlier rating may appear later in the file.
             test.push(Rating { ids, half_stars });
-            continue;
+            return;
         }
+        let rating = f64::from(half_stars) / 2.;
         sum += rating;
         for (id, map) in ids.iter_mut().zip(&mut histories) {
             let index = map.len() as u32;
@@ -82,7 +93,7 @@ pub(super) fn prepare(job: &mut Job, input: impl Read, dir: TempDir) -> Result<P
             *id = entity.index;
         }
         train.push(Rating { ids, half_stars });
-    }
+    })?;
     ensure!(
         train.len() + test.len() == expected && !train.is_empty() && !test.is_empty(),
         "incorrect MovieLens split"

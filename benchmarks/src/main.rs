@@ -217,6 +217,9 @@ fn invoke_worker<T: serde::de::DeserializeOwned>(
 }
 
 fn main() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some("movie-ranking") {
+        return real::movielens::ranking::run();
+    }
     if env::args().nth(1).as_deref() == Some("streams") {
         return streams::run(env::args().skip(1));
     }
