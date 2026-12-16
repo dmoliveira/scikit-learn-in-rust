@@ -97,6 +97,99 @@ fn cv_is_deterministic_and_fits_only_training_rows() -> Result<()> {
 }
 
 #[test]
+fn projections_before_and_after_splitting_keep_features_and_targets_aligned() -> Result<()> {
+    use ndarray::s;
+    use std::cell::Cell;
+
+    for n in 2..=17 {
+        // Encode the source row and column in every entry, with reversed
+        // strides on both axes. No candidate has to retain a special ID column.
+        let x = Matrix::from_shape_fn((5, n * 2), |(j, i)| (16 * (n - 1 - i / 2) + 4 - j) as f64)
+            .slice_move(s![..;-1, ..;-2])
+            .reversed_axes();
+        let y = Vector::from_iter((0..n).rev().map(|i| i as f64 + 0.25)).slice_move(s![..;-1]);
+        let columns = |features: &Matrix, targets: &Vector| {
+            let cols: Vec<_> = features.row(0).iter().map(|&v| v as usize % 16).collect();
+            assert!(cols.windows(2).all(|w| w[0] < w[1]));
+            assert_eq!(features.nrows(), targets.len());
+            for (row, &value) in features.rows().into_iter().zip(targets) {
+                let i = value as usize;
+                assert_eq!(value, i as f64 + 0.25);
+                assert!(
+                    row.iter()
+                        .copied()
+                        .eq(cols.iter().map(|&j| (16 * i + j) as f64))
+                );
+            }
+            cols
+        };
+        let fit =
+            |train: &Matrix, targets: &Vector| Ok((columns(train, targets), targets.to_vec()));
+        for folds in 2..=n {
+            let mut start = 0;
+            let blocks: Vec<_> = (1..=folds)
+                .rev()
+                .map(|left| {
+                    let end = start + (n - start).div_ceil(left);
+                    let block = start..end;
+                    start = end;
+                    block
+                })
+                .collect();
+            let calls = Cell::new(0);
+            let score = |(cols, train): &(Vec<usize>, Vec<f64>), test: &Matrix, held: &Vector| {
+                let call = calls.get();
+                calls.set(call + 1);
+                // RFECV visits all widths in a fold; sequential selection
+                // visits all folds for each trial column set.
+                let f = if call < 3 * folds {
+                    call / 3
+                } else {
+                    call % folds
+                };
+                let block = &blocks[f];
+                assert_eq!(&columns(test, held), cols);
+                assert!(held.iter().copied().eq(block.clone().map(|i| y[i])));
+                assert!(
+                    train
+                        .iter()
+                        .copied()
+                        .eq((0..n).filter(|i| !block.contains(i)).map(|i| y[i]))
+                );
+                Ok(cols.iter().map(|&j| [-3., 2., -7., 4., 1.][j]).sum())
+            };
+            let result = RFECV {
+                min_features: 1,
+                step: 2,
+                folds,
+            }
+            .fit(
+                &x,
+                &y,
+                fit,
+                |(cols, _)| Ok(Vector::from_iter(cols.iter().map(|&j| j as f64))),
+                score,
+            )?;
+            assert_eq!(result.cv_scores, [1., -2., -3.]);
+            assert_eq!(result.indices, [4]);
+            assert_eq!(calls.get(), 3 * folds);
+            for backward in [false, true] {
+                let selected = SequentialFeatureSelector {
+                    n_features: Some(2),
+                    backward,
+                    folds,
+                }
+                .fit(&x, &y, fit, score)?;
+                assert_eq!(selected.indices, [1, 3]);
+            }
+            // Three widths, 5+4 forward trials, 5+4+3 backward trials.
+            assert_eq!(calls.get(), 24 * folds);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn stratified_selection_preserves_labels_and_row_order_for_every_candidate() -> Result<()> {
     // The first two IDs would coincide if routed through f64. The singleton
     // class lands in the last fold, balancing the two extra rows of class A.

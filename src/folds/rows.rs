@@ -4,6 +4,9 @@ use crate::{Array1, Axis, Labels, Matrix, Result};
 use ndarray::{Zip, concatenate, s};
 use std::ops::Range;
 
+#[cfg(test)]
+mod tests;
+
 pub(crate) struct Fold<T> {
     pub train: Matrix,
     pub targets: Array1<T>,

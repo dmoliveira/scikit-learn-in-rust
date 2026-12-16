@@ -3,7 +3,13 @@ defaultTargets = [
     "Streaming", "Neighbors", "Baselines", "NaiveBayes", "Coordinate", "Kernels",
     "Selection", "Sparse", "Continuation", "CrossFit", "Pending",
     "Stratified",
+    "FoldBuffers",
 ]
+
+[[lean_lib]]
+name = "FoldBuffers"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "Stratified"
