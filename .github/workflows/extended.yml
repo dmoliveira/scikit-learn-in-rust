@@ -24,11 +24,18 @@ env:
 
 jobs:
   reference:
+    # One-off, dispatch-only comparison. Do not merge this matrix.
+    strategy:
+      fail-fast: false
+      matrix:
+        cache: [cold-344, reference, benchmarks]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
+          # Last completed nightly with both cache families on the same lockfile.
+          ref: 0473d9554d075506b6d9ea39d3dd32a43face623
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v7
@@ -36,21 +43,24 @@ jobs:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v7
         with:
-          save-cache: ${{ github.event_name == 'schedule' }}
+          save-cache: false
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.event_name == 'schedule' }}
+          shared-key: ${{ matrix.cache }}
+          save-if: 'false'
+      - run: cargo build --locked -p xtask
+      - run: cargo build --locked --release -p sklearn-bench --bin sklearn-bench
       - run: cargo xtask reference
       # Use only the bundled workloads. Record quality, time and RSS together;
       # elapsed time on shared runners is not a pass/fail threshold.
       - name: Collect weekly performance evidence
-        if: github.event_name != 'schedule' || github.event.schedule == '17 4 * * 0'
+        if: github.event_name == 'schedule'
         run: |
           mkdir -p target/weekly
           cargo xtask streams bench --output target/weekly/streams.json
           cargo xtask benchmark all --quick --repeats 3 --output target/weekly/paired
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'schedule' || github.event.schedule == '17 4 * * 0'
+        if: github.event_name == 'schedule'
         with:
           name: performance-${{ github.sha }}
           path: target/weekly
@@ -58,6 +68,7 @@ jobs:
           retention-days: 30
 
   minimum-wheel:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -95,6 +106,7 @@ jobs:
           PY
 
   arm64-parity:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -125,7 +137,7 @@ jobs:
       - run: uv run --no-project pytest -q tests/test_full_parity.py
 
   dependency-audit:
-    if: github.event_name != 'schedule' || github.event.schedule == '17 4 * * 0'
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
