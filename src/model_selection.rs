@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod classification;
+pub mod panel;
 mod randomized;
 #[path = "model_selection/threshold.rs"]
 mod thresholds;
