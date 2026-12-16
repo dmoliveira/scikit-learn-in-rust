@@ -334,6 +334,38 @@ fn the_same_numeric_cut_can_send_missing_queries_both_ways() -> Result<()> {
 }
 
 #[test]
+fn missing_only_child_ignores_higher_bins_from_its_sibling() -> Result<()> {
+    // The left child sees 0 and NaN. Keeping the candidate threshold 0.5
+    // would send a new observed 1 (or +infinity) to the NaN leaf.
+    let x = array![[0., 0.], [0., f64::NAN], [1., 1.], [1., 2.]];
+    let fit = regressor()
+        .with_max_iter(8)
+        .fit(&x, &array![0., 3., 10., 10.])?;
+    assert_eq!(fit.bin_thresholds()[1], [0.5, 1.5]);
+    assert!(matches!(
+        fit.trees()[0].nodes()[1],
+        HistNode::Split {
+            feature: 1,
+            threshold: f64::INFINITY,
+            missing_left: false,
+            ..
+        }
+    ));
+    let q = Matrix::from_shape_fn((257, 2), |(i, j)| {
+        if j == 0 {
+            0.
+        } else {
+            [1., f64::INFINITY, f64::NAN][i % 3]
+        }
+    });
+    assert_eq!(
+        fit.predict(&q)?,
+        Vector::from_shape_fn(q.nrows(), |i| if i % 3 == 2 { 3. } else { 0. })
+    );
+    Ok(())
+}
+
+#[test]
 fn packed_and_strided_queries_agree_at_every_stage_and_across_tile_edges() -> Result<()> {
     let x = Matrix::from_shape_fn((63, 2), |(i, j)| {
         if i % 13 == j {
@@ -364,6 +396,175 @@ fn packed_and_strided_queries_agree_at_every_stage_and_across_tile_edges() -> Re
     assert_eq!(stages.len(), 23);
     assert_eq!(stages.last(), Some(&expected));
     assert_eq!(stages, fit.staged_raw_predict(strided)?.collect::<Vec<_>>());
+    Ok(())
+}
+
+// Reconstruct paths from the inclusive bin intervals, without comparing a
+// query to a node threshold. Clipping can leave several identical cuts.
+fn bin_leaf(cuts: &[Vec<f64>], tree: &HistTree, row: ndarray::ArrayView1<'_, f64>) -> (usize, f64) {
+    let mut id = 0;
+    loop {
+        match tree.nodes()[id] {
+            HistNode::Leaf { value, .. } => return (id, value),
+            HistNode::Split {
+                feature,
+                threshold,
+                missing_left,
+                left,
+                ..
+            } => {
+                let edges = &cuts[feature];
+                let last = if threshold == f64::INFINITY {
+                    edges.len()
+                } else {
+                    edges.iter().position(|&t| t == threshold).unwrap()
+                };
+                let x = row[feature];
+                let right = if x.is_nan() {
+                    !missing_left
+                } else {
+                    edges.iter().filter(|&&t| t < x).count() > last
+                };
+                id = if right { left + 1 } else { left };
+            }
+        }
+    }
+}
+
+#[test]
+fn bin_membership_recovers_all_leaf_counts_and_weighted_means() -> Result<()> {
+    let grid = [
+        f64::NEG_INFINITY,
+        -0.,
+        1.,
+        1_f64.next_up(),
+        1e301,
+        1e302,
+        f64::INFINITY,
+        f64::NAN,
+    ];
+    let y = array![-3., 4., 1., 12.];
+    let mass = array![2., 0., 1., 3.];
+    for mut code in 0..grid.len().pow(4) {
+        let x = Matrix::from_shape_fn((4, 1), |_| {
+            let value = grid[code % grid.len()];
+            code /= grid.len();
+            value
+        });
+        for max_bins in [2, 3, 255] {
+            let cfg = regressor().with_max_bins(max_bins);
+            for weights in [None, Some(&mass)] {
+                let fit = match weights {
+                    None => cfg.fit(&x, &y)?,
+                    Some(w) => cfg.fit_with_sample_weight(&x, &y, w)?,
+                };
+                let edges = &fit.bin_thresholds()[0];
+                assert!(edges.len() < max_bins && edges.is_sorted());
+                assert!(edges.iter().all(|&t| t <= 1e300));
+                let tree = &fit.trees()[0];
+                let raw = fit.apply(&x)?;
+                let mut stats = vec![(0, 0., 0.); tree.nodes().len()];
+                for (i, row) in x.rows().into_iter().enumerate() {
+                    let (id, _) = bin_leaf(fit.bin_thresholds(), tree, row);
+                    assert_eq!(raw[[i, 0]], id);
+                    let w = weights.map_or(1., |v| v[i]);
+                    stats[id].0 += 1;
+                    stats[id].1 += w;
+                    stats[id].2 += w * y[i];
+                }
+                for (node, (rows, weight, total)) in tree.nodes().iter().zip(stats) {
+                    if let HistNode::Leaf { count, value } = *node {
+                        assert_eq!(rows, count);
+                        close(fit.baseline()[0] + value, total / weight);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// Read a stage at a time, restarting the class index at zero. The packed
+// implementation instead carries it across 64-tree blocks.
+fn bin_scores(fit: &HistBoostedTrees, q: &Matrix) -> Result<Matrix> {
+    let width = fit.n_trees_per_iteration();
+    let ids = fit.apply(q)?;
+    let mut result = fit
+        .baseline()
+        .broadcast((q.nrows(), width))
+        .unwrap()
+        .to_owned();
+    for (stage, trees) in fit.trees().chunks_exact(width).enumerate() {
+        for (class, tree) in trees.iter().enumerate() {
+            // Check the precondition for reusing the scratch array. In
+            // particular, every child slot is written by exactly one parent.
+            let mut ready = vec![false; tree.nodes().len()];
+            ready[0] = true;
+            for (id, node) in tree.nodes().iter().enumerate() {
+                assert!(ready[id]);
+                if let HistNode::Split { left, .. } = *node {
+                    assert!(left > id && !ready[left] && !ready[left + 1]);
+                    ready[left..=left + 1].fill(true);
+                }
+            }
+            for (i, row) in q.rows().into_iter().enumerate() {
+                let (id, v) = bin_leaf(fit.bin_thresholds(), tree, row);
+                assert_eq!(ids[[i, stage * width + class]], id);
+                result[[i, class]] += v;
+            }
+        }
+    }
+    Ok(result)
+}
+
+#[test]
+fn packed_scores_match_bin_walks_for_every_final_word_length() -> Result<()> {
+    let x = Matrix::from_shape_fn((160, 4), |(i, j)| {
+        if (i + j * 3) % 17 == 0 {
+            f64::NAN
+        } else {
+            ((i * (j + 5) + i / (j + 1)) % 23) as f64
+        }
+    });
+    let labels = Labels::from_shape_fn(x.nrows(), |i| (i % 13 + i / 7) % 5);
+    let numbers = Vector::from_shape_fn(x.nrows(), |i| (i * 43 % 149) as f64);
+    let cls = HistGradientBoostingClassifier::new()
+        .with_max_iter(13)
+        .with_min_samples_leaf(1)
+        .with_max_leaf_nodes(Some(32))
+        .fit(&x, &labels)?;
+    let reg = regressor()
+        .with_learning_rate(0.1)
+        .with_max_iter(65)
+        .with_max_leaf_nodes(Some(32))
+        .fit(&x, &numbers)?;
+    let q = Matrix::from_shape_fn((319, 4), |(i, j)| {
+        let k = (i * (j + 1) + j * 7) % 53;
+        match k {
+            0 => f64::NAN,
+            1 => f64::NEG_INFINITY,
+            2 => f64::INFINITY,
+            _ => (k - 3) as f64 / 2.,
+        }
+    });
+    for fit in [&*cls, &*reg] {
+        assert_eq!(fit.trees().len(), 65);
+        assert_eq!(fit.trees().iter().map(|t| t.nodes().len()).max(), Some(63));
+    }
+    let logits = bin_scores(&cls, &q)?;
+    let targets = bin_scores(&reg, &q)?;
+    for n in 256..=319 {
+        let batch = q.slice(ndarray::s![..n, ..]).to_owned();
+        assert!(batch.is_standard_layout());
+        assert_eq!(
+            cls.decision_function(&batch)?.mapv(f64::to_bits),
+            logits.slice(ndarray::s![..n, ..]).mapv(f64::to_bits)
+        );
+        assert_eq!(
+            reg.predict(&batch)?.mapv(f64::to_bits),
+            targets.slice(ndarray::s![..n, 0]).mapv(f64::to_bits)
+        );
+    }
     Ok(())
 }
 

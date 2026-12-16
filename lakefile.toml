@@ -2,7 +2,7 @@ name = "sklearnProofs"
 defaultTargets = [
     "Streaming", "Neighbors", "Baselines", "NaiveBayes", "Coordinate", "Kernels",
     "Selection", "Sparse", "Continuation", "CrossFit", "StepUp", "Pending", "TargetEncoding",
-    "Stratified", "TreeRouting", "Sampling", "Elimination", "BitMasks",
+    "Stratified", "TreeRouting", "Sampling", "Elimination", "BitMasks", "Histogram",
     "FoldBuffers", "SearchRanks",
 ]
 
@@ -13,6 +13,11 @@ leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "FoldBuffers"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
+
+[[lean_lib]]
+name = "Histogram"
 srcDir = "proofs"
 leanOptions = { warningAsError = true }
 
