@@ -1,12 +1,13 @@
 //! Archive evidence, not a claim about the currently checked-out build.
-use super::{checked_path, read_json, valid_date};
-use anyhow::{Result, ensure};
+use super::{checked_path, root, valid_date};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
 struct Report {
+    format: Option<u8>,
     date: String,
     revision: String,
     reference_version: String,
@@ -25,12 +26,14 @@ struct Measurement {
     tolerance: f64,
     observed: f64,
     reason: Option<String>,
+    outputs: Option<Vec<String>>,
     rust: Vec<f64>,
     reference: Vec<f64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct Operation {
+    format: u8,
     pub case: String,
     pub outcome: &'static str,
     operation: String,
@@ -43,17 +46,18 @@ pub(super) struct Operation {
     revision: String,
     reference_version: String,
     runtime: String,
-    report: String,
+    pub report: String,
+    report_sha256: String,
 }
 
 fn hex_id(value: &str, size: usize) -> bool {
     value.len() == size && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn digest(input: &str) -> String {
+fn digest(input: impl AsRef<[u8]>) -> String {
     use std::fmt::Write;
     let mut hex = String::with_capacity(64);
-    for byte in Sha256::digest(input.as_bytes()) {
+    for byte in Sha256::digest(input) {
         write!(hex, "{byte:02x}").unwrap();
     }
     hex
@@ -80,8 +84,7 @@ impl Measurement {
         ensure!(
             !self.rust.is_empty()
                 && self.rust.len() == self.reference.len()
-                && self.tolerance.is_finite()
-                && self.tolerance >= 0.
+                && (0.0..1.0).contains(&self.tolerance)
                 && self.observed.is_finite()
                 && self
                     .rust
@@ -90,6 +93,14 @@ impl Measurement {
                     .all(|v| v.is_finite()),
             "invalid paired responses or tolerance"
         );
+        if let Some(outputs) = &self.outputs {
+            ensure!(
+                outputs.len() == self.rust.len()
+                    && outputs.iter().all(|label| !label.trim().is_empty())
+                    && outputs.iter().collect::<BTreeSet<_>>().len() == outputs.len(),
+                "each paired output needs one distinct label"
+            );
+        }
         let gap = self
             .rust
             .iter()
@@ -132,9 +143,14 @@ pub(super) fn load(paths: &[String]) -> Result<BTreeMap<String, Vec<Operation>>>
             "unexpected operation report location"
         );
         checked_path(path)?;
-        let report: Report = read_json(path)?;
+        let bytes = std::fs::read(root()?.join(path))?;
+        let report: Report =
+            serde_json::from_slice(&bytes).with_context(|| format!("parsing {path}"))?;
+        let report_sha256 = digest(&bytes);
+        let format = report.format.unwrap_or(1);
         ensure!(
-            valid_date(&report.date)
+            matches!(format, 1 | 2)
+                && valid_date(&report.date)
                 && hex_id(&report.revision, 40)
                 && !report.runtime.trim().is_empty()
                 && !report.records.is_empty()
@@ -146,19 +162,23 @@ pub(super) fn load(paths: &[String]) -> Result<BTreeMap<String, Vec<Operation>>>
             "missing run or invalid provenance: {path}"
         );
         for item in report.records {
+            ensure!(
+                item.outputs.is_some() == (format == 2),
+                "output labels disagree with report format: {path}"
+            );
             let outcome = item.outcome()?;
             for name in item.models {
+                // These are precisely the fields in a viewer permalink.
                 ensure!(
                     seen.insert((
                         name.clone(),
                         report.revision.clone(),
-                        item.case.clone(),
-                        item.operation.clone(),
                         item.fixture_sha256.clone()
                     )),
                     "duplicate operation: {name}"
                 );
                 rows.entry(name).or_default().push(Operation {
+                    format,
                     case: item.case.clone(),
                     outcome,
                     operation: item.operation.clone(),
@@ -172,6 +192,7 @@ pub(super) fn load(paths: &[String]) -> Result<BTreeMap<String, Vec<Operation>>>
                     reference_version: report.reference_version.clone(),
                     runtime: report.runtime.clone(),
                     report: path.clone(),
+                    report_sha256: report_sha256.clone(),
                 });
             }
         }
@@ -196,10 +217,17 @@ mod tests {
             tolerance: 0.,
             observed: 0.,
             reason: None,
+            outputs: Some(vec!["Label".into()]),
             rust: vec![1.],
             reference: vec![1.],
         };
         assert_eq!(sample.outcome().unwrap(), "passed");
+        sample.outputs = Some(Vec::new());
+        assert!(sample.outcome().is_err());
+        sample.outputs = None; // Original archive before per-value labels.
+        sample.tolerance = 1.;
+        assert!(sample.outcome().is_err());
+        sample.tolerance = 0.;
         sample.rust[0] = 2.;
         assert!(sample.outcome().is_err());
         sample.observed = 1.;

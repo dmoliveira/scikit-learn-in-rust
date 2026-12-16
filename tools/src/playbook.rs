@@ -379,6 +379,16 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             filter('search','decision_function');
             if(cards.children.length!==1 || !cards.textContent.includes('RidgeClassifier'))
                 throw Error('operation filter');
+            filter('search','TfidfVectorizer');
+            const tfidf = [...cards.querySelectorAll('details[data-fixture]')].find(node=>
+                node.textContent.includes('--fixture') && node.querySelector('summary').textContent.includes('difficult'));
+            tfidf.open=true;
+            const deadline=performance.now()+5000;
+            while (!tfidf.querySelector('.record table') && performance.now()<deadline) await frame();
+            if (!tfidf.textContent.includes('IDF · sky') || !tfidf.textContent.includes('CSR offset 3')
+                || !tfidf.textContent.includes('Transform · query 3, rain') ||
+                tfidf.querySelector('.outside') || document.documentElement.scrollWidth>innerWidth)
+                throw Error('missing sparse output details');
             filter('search','KNeighborsClassifier');
             return cards.textContent.includes('panel_distance') && cards.querySelector('a[href^="https://github.com/"]').href.includes('/blob/main/');
         "#)?;
@@ -387,9 +397,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     let permalink = browser.eval(
         r#"
         el('search').value='RidgeClassifier';el('search').dispatchEvent(new Event('input'));
-        const row=[...document.querySelectorAll('details[data-fixture]')].find(
+        const rows=[...document.querySelectorAll('details[data-fixture]')].filter(
             node=>node.querySelector('summary').textContent.includes('difficult'));
-        return row.querySelector('a[href*="fixture="]').href;
+        if (new Set(rows.map(n=>n.dataset.revision)).size < 2)
+            throw Error('lost the earlier comparison');
+        return rows.find(n=>n.textContent.includes('--fixture')).querySelector('a[href*="fixture="]').href;
     "#,
     )?;
     browser.open(permalink.as_str().context("missing fixture permalink")?)?;
@@ -398,9 +410,21 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         while(!document.querySelector('details[open] .record table') && performance.now()<end) await frame();
         const panel=document.querySelector('details[open]');
         return panel.querySelectorAll('.record tbody tr').length===19 &&
+          panel.dataset.revision===new URLSearchParams(location.search).get('revision') &&
           panel.textContent.includes('Margin · query 4, class 97') &&
           !panel.querySelector('.outside') && el('cards').children.length===1;
     "#)? == true, "RidgeClassifier permalink did not preserve the result");
+    let permalink = permalink.as_str().context("missing fixture permalink")?;
+    browser.open(&permalink.replace("linear_model.RidgeClassifier", "linear_model.Unavailable"))?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+5000;
+             while(!el('cards').children.length && performance.now()<end) await frame();
+             return !document.querySelector('details[open]') &&
+                 el('matches').textContent.includes('exact archived result is unavailable')"
+        )? == true,
+        "missing estimator opened a different model's comparison"
+    );
     println!("Checked {links} evidence links, the paired outputs and desktop/mobile filters");
     Ok(())
 }

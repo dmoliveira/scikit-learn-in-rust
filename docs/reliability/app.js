@@ -60,24 +60,30 @@ function comparisonTable(title, columns, rows) {
 const reports = new Map();
 async function inspectOperation(panel, model, item) {
   if (!reports.has(item.report)) {
-    reports.set(item.report, fetch(sitePath(item.report)).then(response => {
+    reports.set(item.report, fetch(sitePath(item.report)).then(async response => {
       if (!response.ok) throw Error(`Report unavailable (${response.status}).`);
-      return response.json();
+      const bytes = await response.arrayBuffer();
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,"0")).join("");
+      return {sha256, report: JSON.parse(new TextDecoder().decode(bytes))};
     }));
   }
-  const report = await reports.get(item.report);
+  const {sha256, report} = await reports.get(item.report);
   const record = report.records.find(r => r.models.includes(model) && r.case === item.case &&
     r.operation === item.operation && r.fixture_sha256 === item.fixture_sha256);
-  if (report.revision !== item.revision || report.reference_version !== item.reference_version ||
+  if (sha256 !== item.report_sha256 || (report.format ?? 1) !== item.format ||
+      report.revision !== item.revision || report.reference_version !== item.reference_version ||
       !record || record.observed !== item.observed || record.tolerance !== item.tolerance)
     throw Error("Report and index disagree. Reload before interpreting this comparison.");
   const fixture = JSON.parse(record.fixture);
   const outputs = record.rust.map((v, i) => [
-    `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
+    record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
   ]);
   const estimator = record.models.at(-1).split(".").at(-1);
   const classes = new Set(fixture.y).size;
-  if (item.case === "invalid") {
+  if (item.format === 2) {
+    if (record.outputs.length !== outputs.length) throw Error("Unexpected output width.");
+  } else if (item.case === "invalid") {
     outputs[0][0] = "Rejected (1 = yes)";
   } else if (["RidgeClassifier","LogisticRegression","RandomForestClassifier"].includes(estimator)) {
     const queries = fixture.query.length;
@@ -135,6 +141,7 @@ function render(row, runs, operations) {
     const model = `${row.module}.${row.name}`;
     details.dataset.revision = item.revision;
     details.dataset.fixture = item.fixture_sha256;
+    details.dataset.model = model;
     const scope = item.case === "pipeline" ? "Pipeline" : `Direct · ${item.case}`;
     details.append(text("summary", `${scope} · ${item.outcome} · ${item.revision.slice(0, 8)} · ${item.operation}`));
     for (const [label, value] of [
@@ -144,7 +151,8 @@ function render(row, runs, operations) {
       ["Runtime", item.runtime],
       ["Recorded", `${item.date} at ${item.revision}`],
       ["Fixture SHA-256", item.fixture_sha256],
-      ["At this revision", "python benchmarks/operations.py"],
+      ["At this revision", "python benchmarks/operations.py" +
+        (item.format === 2 ? ` --fixture ${item.fixture_sha256}` : "")],
     ]) details.append(text("p", `${label}: ${value}`, "detail"));
     if (item.reason) details.append(text("p", item.reason, "detail difference"));
     const panel = text("div", "Loading recorded outputs…", "record");
@@ -276,7 +284,8 @@ fetch("evidence.json").then(response => {
   update();
   if (params.has("fixture") || params.has("revision")) {
     const result = [...$("cards").querySelectorAll("details[data-fixture]")].find(node =>
-      node.dataset.fixture === params.get("fixture") && node.dataset.revision === params.get("revision"));
+      node.dataset.model === model && node.dataset.fixture === params.get("fixture") &&
+      node.dataset.revision === params.get("revision"));
     if (result) {
       result.open = true;
       result.querySelector("summary").focus();

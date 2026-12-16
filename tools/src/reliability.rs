@@ -750,11 +750,18 @@ mod tests {
                 .iter()
                 .find(|e| e.name == name)
                 .unwrap();
-            for case in ["ordinary", "difficult", "invalid"] {
-                assert!(
-                    row.operations.iter().any(|op| op.case == case),
-                    "{name}: missing {case}"
-                );
+            for report in [
+                "docs/reliability/runs/operations-f9bf942.json",
+                "docs/reliability/runs/operations-e91f7e1.json",
+            ] {
+                for case in ["ordinary", "difficult", "invalid"] {
+                    assert!(
+                        row.operations
+                            .iter()
+                            .any(|op| op.report == report && op.case == case),
+                        "{name}: missing {case} in {report}"
+                    );
+                }
             }
         }
         let ridge = dashboard
