@@ -9,7 +9,9 @@ These measurements come from **one shared Apple M5 Pro** running macOS
 and scikit-learn 1.10.0. No thermal warning was recorded at launch; load
 was high and variable. Use the paired comparisons within a row. Neither
 absolute times nor differences between datasets isolate a CPU effect.
-Native Linux x86-64 results are still needed.
+See the [two-host digits check](#does-the-32-query-speedup-transfer-to-linux)
+for a separate Linux measurement. The matching 784-pixel and linear
+curves still need a Linux x86-64 host.
 
 ## Exact k-NN: ask one question or a whole class?
 
@@ -63,6 +65,43 @@ median fit peak RSS **726 MiB**, growth **360 MiB**, versus **484 MiB**
 and **2.9 MiB** in Python. Prediction peak/growth was 726/0.2 vs
 485/0.2 MiB. Phase baselines include runtime, inputs and earlier live state.
 Short peaks may fall between samples. Each median is computed separately.
+
+### Does the 32-query speedup transfer to Linux?
+
+**No, for the first byte loop.** In a separate paired experiment the
+baseline divided by candidate prediction time was **2.204** on Apple M5
+Pro and **0.909** on AMD EPYC 7763. At 360 queries the byte loop beat
+the original Rust scan on both, yet still trailed scikit-learn.
+
+| Batch | M5 baseline / candidate | EPYC baseline / candidate |
+|---:|---:|---:|
+| 1 | 0.983 | 1.000 |
+| 32 | 2.204 | 0.909 |
+| 360 | 3.190 | 1.180 |
+| 4,096 | 3.387 | 1.215 |
+| 360, pixels divided by 16 | 0.997 | 0.999 |
+
+This is an [independent audit](../../benchmarks/digits_transfer.py) of
+the [other contributor's original runs and build settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/5cf0d4b43aff4621a0c269190199d8bd10557bb1/docs/byte-neighbors.md),
+including the [Ubuntu x86-64 job](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49736587037).
+It measures the first shortcut at that revision, not later x86-specific
+changes. SciPy distances, stable full sorting and an explicit smallest-label
+tie break independently reproduced the input and ordered graph/vote SHA-256
+for **all 200 process runs**. Each measured seven calls after warm-up.
+The separate one-thread reference runs agreed on every label (351/360
+correct). Rust vs scikit-learn took 2.175 vs 1.874 ms on M5 and 6.151 vs
+3.003 ms on EPYC. Do not combine their absolute times with the earlier curve.
+
+Dividing pixels by 16 preserves ties but disables exact byte packing. Divide
+each 360-query paired speedup by that round's fractional control. Median
+relative speedup [95%] was **3.247 [3.143, 3.546]** on M5 and **1.181
+[1.177, 1.184]** on EPYC. This controls for a change shared with the
+fallback. It does not isolate instruction costs. Resample five adjacent
+opposite-order pairs of rounds 2,000 times (seed 42). The [audit output](digits-transfer-5cf0d4b.json)
+includes source hashes, order, timing medians and intervals. With the
+worker and Python setup below, run `python benchmarks/digits_transfer.py`
+in a clone containing `5cf0d4b`, or supply `--profiles` pointing to its
+`docs/profiles` directory.
 
 ## How many batches repay a more expensive fit?
 

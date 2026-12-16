@@ -15,6 +15,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Reuse a [scaled Rust classifier](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-is-a-label-not-enough)
   in one-vs-rest and voting with `WithResponses`. Voting and stacking can
   also fit dense regressors through `regressor_trainer`.
+- Inspect [paired estimator results and research exercises](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/README.md).
+  Try `expected_calibration_error`, delayed panel folds and explicit partial
+  reconstruction of fitted columns in Rust or Python.
 - [Trace two forest predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/forest-draws.md)
   after matching the bootstrap draws. On the published split, closer
   agreement with scikit-learn came with a higher test error.

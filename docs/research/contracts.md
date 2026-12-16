@@ -31,8 +31,8 @@ exercise the following boundaries.
   in an isolated source archive. All six classifier-pipeline and seven
   composition tests passed there. The same training-fitted scaler serves
   one-vs-rest and voting; hard labels, signed margins and positive-class
-  probabilities have distinct contracts. This is evidence for that PR's
-  revision, not a claim that the adapter is present at `20a2c6c`.
+  probabilities have distinct contracts. The [adapter](../model_selection.md#when-is-a-label-not-enough)
+  landed on main in `1268d66`, after the original `20a2c6c` checks.
 
 ## Which scikit-learn checks still fail?
 

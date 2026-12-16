@@ -93,3 +93,20 @@ capture directories in chronological order, including the follow-up
 day. Only `--evaluation` enables the frozen calendar; a wrong start,
 overlap or an incomplete window cannot produce a positive claim. Keep
 the original raw files with their checksums and [provider credits](README.md#source-credits-and-transformations).
+
+### Are both implementations scoring the same questions?
+
+```sh
+cargo xtask streams calendar docs/streams/capture --output target/calendar.json
+python benchmarks/replication.py docs/streams/capture --calendar target/calendar.json --output target/checked.json
+```
+
+The [Rust calendar](README.md#which-day-gets-the-answer) independently
+indexes the target within each contiguous source run. Python uses a queue.
+Both assign an issue to its UTC date, even across a file boundary. Compare
+the input manifests, attempted polls, completeness, scored counts, later-day
+receipts, repeat-last MAE and SHA-256 of the ordered triples of millisecond
+clocks. A discrepancy stops publication of the score summary. All twelve
+historical feed × date × horizon cells matched. On 14 December three of
+15 scored short weather questions and five of 13 longer ones received
+their answers **the next day**. Resetting at midnight changes this cohort.
