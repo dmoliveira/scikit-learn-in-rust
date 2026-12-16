@@ -2,6 +2,24 @@ import Streaming
 
 namespace Sparse
 
+-- Strict order and a width bound make a mask a sublist of the axis.
+-- This applies both to input columns and to row IDs after transposition.
+theorem ordered_sublist {columns : List Nat} {width : Nat}
+    (sorted : columns.Pairwise (· < ·)) (bounded : ∀ j ∈ columns, j < width) :
+    columns.Sublist (List.range width) := by
+  let mask := (List.range width).filter columns.contains
+  have perm : columns.Perm mask := by
+    have distinct : columns.Nodup := sorted.imp Nat.ne_of_lt
+    have unique : mask.Nodup := List.nodup_range.filter _
+    apply (List.perm_ext_iff_of_nodup distinct unique).mpr
+    intro j
+    simp only [mask, List.mem_filter, List.mem_range, List.contains_iff_mem]
+    exact ⟨fun h => ⟨bounded j h, h⟩, And.right⟩
+  have eq : columns = mask :=
+    perm.eq_of_pairwise (by intros; omega) sorted (List.pairwise_lt_range.filter _)
+  rw [eq]
+  exact List.filter_sublist
+
 -- check_columns checks only the last index against the input width.
 -- In particular the full-width shortcut really is the identity, not a
 -- permutation of the columns or a selection with repeated indices.
@@ -15,19 +33,7 @@ theorem column_mask (columns : List Nat) (width last : Nat)
     rcases List.mem_append.mp hj with h | h
     · exact Nat.lt_trans ((List.pairwise_append.mp sorted).2.2 j h last (by simp)) valid
     · simpa [List.mem_singleton.mp h] using valid
-  let mask := (List.range width).filter columns.contains
-  have perm : columns.Perm mask := by
-    have distinct : columns.Nodup := sorted.imp Nat.ne_of_lt
-    have unique : mask.Nodup := List.nodup_range.filter _
-    apply (List.perm_ext_iff_of_nodup distinct unique).mpr
-    intro j
-    simp only [mask, List.mem_filter, List.mem_range, List.contains_iff_mem]
-    exact ⟨fun h => ⟨bounded j h, h⟩, And.right⟩
-  have eq : columns = mask :=
-    perm.eq_of_pairwise (by intros; omega) sorted (List.pairwise_lt_range.filter _)
-  have sub : columns.Sublist (List.range width) := by
-    rw [eq]
-    exact List.filter_sublist
+  have sub := ordered_sublist sorted bounded
   exact ⟨bounded, by simpa using sub.length_le, fun h => sub.eq_of_length (by simpa)⟩
 
 -- Model the sentinel usize::MAX as none. Each (original, compact) pair
