@@ -2528,7 +2528,12 @@
           "reference_version": "1.10.0",
           "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
           "report": "docs/reliability/runs/operations-e91f7e1.json",
-          "report_sha256": "2d0841b7abe99d8dd356af34cf60ee3d3ecf18f8f3d3e597bb861dfc90378c1a"
+          "report_sha256": "2d0841b7abe99d8dd356af34cf60ee3d3ecf18f8f3d3e597bb861dfc90378c1a",
+          "forest_replay": {
+            "revision": "17c5f355b98d85678710a723c7c01be61be653fc",
+            "report": "docs/profiles/forest-votes.json",
+            "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3"
+          }
         },
         {
           "format": 1,
@@ -2596,14 +2601,21 @@
           "reference_version": "1.10.0",
           "runtime": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · Python 3.12.16 · numpy 2.3.5 · Darwin arm64 · release, serde",
           "report": "docs/reliability/runs/operations-f9bf942.json",
-          "report_sha256": "6a43b69303ddf4ce4d23d70e22a4e7708571eb754609e759ce448b404d50b02d"
+          "report_sha256": "6a43b69303ddf4ce4d23d70e22a4e7708571eb754609e759ce448b404d50b02d",
+          "forest_replay": {
+            "revision": "17c5f355b98d85678710a723c7c01be61be653fc",
+            "report": "docs/profiles/forest-votes.json",
+            "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3"
+          }
         }
       ],
       "imported": true,
       "source": [
         "src/tree/forest.rs"
       ],
-      "tests": [],
+      "tests": [
+        "benchmarks/tests/forest_reference/classification.rs"
+      ],
       "theorems": [],
       "checks": [],
       "benchmarks": []

@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod forest;
+pub(super) use forest::ForestReplay;
+
 #[derive(Deserialize)]
 struct Report {
     format: Option<u8>,
@@ -48,6 +51,8 @@ pub(super) struct Operation {
     runtime: String,
     pub report: String,
     report_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    forest_replay: Option<ForestReplay>,
 }
 
 fn hex_id(value: &str, size: usize) -> bool {
@@ -133,9 +138,14 @@ impl Measurement {
     }
 }
 
-pub(super) fn load(paths: &[String]) -> Result<BTreeMap<String, Vec<Operation>>> {
+pub(super) fn load(
+    paths: &[String],
+    replay: &ForestReplay,
+) -> Result<BTreeMap<String, Vec<Operation>>> {
     let mut rows = BTreeMap::<String, Vec<Operation>>::new();
     let mut seen = BTreeSet::new();
+    let votes = replay.load()?;
+    let mut remaining = replay.compare_with.clone();
     for path in paths {
         ensure!(
             path.strip_prefix("docs/reliability/runs/operations-")
@@ -167,6 +177,14 @@ pub(super) fn load(paths: &[String]) -> Result<BTreeMap<String, Vec<Operation>>>
                 "output labels disagree with report format: {path}"
             );
             let outcome = item.outcome()?;
+            let forest_replay = if item.fixture_sha256 == votes.fixture_sha256
+                && remaining.remove(&report.revision)
+            {
+                votes.compare(&item, &report.reference_version)?;
+                Some(replay.clone())
+            } else {
+                None
+            };
             for name in item.models {
                 // These are precisely the fields in a viewer permalink.
                 ensure!(
@@ -193,10 +211,15 @@ pub(super) fn load(paths: &[String]) -> Result<BTreeMap<String, Vec<Operation>>>
                     runtime: report.runtime.clone(),
                     report: path.clone(),
                     report_sha256: report_sha256.clone(),
+                    forest_replay: forest_replay.clone(),
                 });
             }
         }
     }
+    ensure!(
+        remaining.is_empty(),
+        "missing forest comparison: {remaining:?}"
+    );
     Ok(rows)
 }
 

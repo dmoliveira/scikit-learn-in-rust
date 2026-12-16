@@ -88,6 +88,36 @@ and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
 
+### Is the same probability the same vote?
+
+Open the [original draws](./?model=ensemble.RandomForestClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=own&query=1).
+Both forests assign class 41 probability 1/7 on `[2, 1]`. The one tree
+voting for it is **2** in Rust and **6** in Python (counting from zero).
+Across all three queries **6 of 21** tree–query pairs disagree: two on
+the first query, three on the second and one on the third.
+
+Now choose **Both use Python draws**. What happens to that first gap?
+It grows from zero to 1/7, while both other gaps disappear. On `[5, 1]`
+the [two 3/7 results](./?model=ensemble.RandomForestClassifier&revision=e91f7e1fec83c6ac0247df476a764fdf5f07e6fa&fixture=e10142a97792ae42c60bc1d78d8d191bdac44685263625f6f3e355c2f297e159&trace=17c5f355b98d85678710a723c7c01be61be653fc&counts=sklearn&query=2)
+still conceal two changed votes. [Trace tree 4](../forest-draws.md#trace-the-first-split-in-tree-4)
+to see how changing which feature gets considered first can change the leaf.
+Only pure leaves permit counting votes in place of averaging probabilities.
+
+These are recorded interventions from a [separate experiment](../profiles/forest-votes.json)
+at `17c5f355b98d85678710a723c7c01be61be653fc`. The browser selects among
+the recorded trees. `cargo xtask reliability` checks the trace hash, fixture,
+scikit-learn version and all four vote totals, then reconstructs class order,
+labels and both probability columns for each allowlisted operation revision.
+A new revision requires an explicit match. Repeating the two reference tests
+at `19d6cad4c148876e339b923d993998af473ff9e8` reproduced the vote report
+byte for byte:
+
+```sh
+SKLEARN_FOREST_VOTES_REPORT="$PWD/target/votes.json" cargo xtask reference forest_reference
+cmp target/votes.json docs/profiles/forest-votes.json
+cargo test --locked -p xtask --bin xtask evidence_viewer -- --ignored
+```
+
 ## Archive format
 
 `curated.json` is an explicit allowlist keyed by the same `module` and `name`

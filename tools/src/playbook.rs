@@ -375,6 +375,29 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                !stochastic.textContent.includes('Probability · query 2, class 3') ||
                !stochastic.textContent.includes('n_estimators') ||
                document.documentElement.scrollWidth>innerWidth) throw Error('incorrect forest detail');
+            while(!stochastic.querySelector('.vote-controls') && performance.now()<end) await frame();
+            const votes=stochastic.querySelector('.votes');
+            if(!votes?.querySelector('details')) throw Error('missing recorded trees: '+votes?.textContent);
+            votes.querySelector('details').open=true;
+            const [query,counts]=votes.querySelectorAll('select');
+            const controls=[
+                ['own', [[1,1,2],[2,3,3],[7,6,1]]],
+                ['sklearn', [[0,1,1],[3,3,2],[6,6,2]]],
+                ['rust', [[1,2,1],[2,2,0],[7,7,0]]]
+            ];
+            for(const [source,results] of controls) {
+                counts.value=source; counts.dispatchEvent(new Event('change'));
+                for(const [q,[a,b,changed]] of results.entries()) {
+                    query.value=String(q+1);query.dispatchEvent(new Event('change'));
+                    const rows=[...votes.querySelectorAll('tbody tr')];
+                    const positive=i=>rows.filter(tr=>tr.cells[i].textContent==='41').length;
+                    if(rows.length!==7 || positive(1)!==a || positive(2)!==b ||
+                       votes.querySelectorAll('tr.changed-vote').length!==changed ||
+                       !votes.textContent.includes(`Rust ${a}/7, Python ${b}/7`) ||
+                       document.documentElement.scrollWidth>innerWidth)
+                        throw Error(`incorrect votes: ${source}, query ${q+1}`);
+                }
+            }
             filter('scope','');
             filter('search','decision_function');
             if(cards.children.length!==1 || !cards.textContent.includes('RidgeClassifier'))
@@ -394,6 +417,33 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         "#)?;
         ensure!(ok == true, "estimator evidence check failed at {width}px");
     }
+    let trace = browser.eval("return document.querySelector('a[href*=\"trace=\"]').href")?;
+    let trace = trace.as_str().context("missing tree replay link")?;
+    browser.open(trace)?;
+    let shared = browser.eval(
+        r#"
+        const end=performance.now()+5000;
+        while(!document.querySelector('.votes details[open]') && performance.now()<end) await frame();
+        const votes=document.querySelector('.votes details[open]');
+        if(!votes?.textContent.includes('differences cancel') ||
+           !votes.querySelector('a[href*="/17c5f355b98d85678710a723c7c01be61be653fc/"]'))
+            throw Error('missing independent replay revision or cancelled votes');
+        const [query,counts]=votes.querySelectorAll('select');
+        query.value='2';counts.value='sklearn';counts.dispatchEvent(new Event('change'));
+        return votes.querySelector('a[href*="trace="]').href;
+    "#,
+    )?;
+    browser.open(shared.as_str().context("missing changed vote link")?)?;
+    ensure!(
+        browser.eval(
+            r#"
+            const end=performance.now()+5000;
+            while(!document.querySelector('.votes details[open]') && performance.now()<end) await frame();
+            return document.querySelector('.votes details[open]')?.textContent.includes('Rust 3/7, Python 3/7');
+        "#,
+        )? == true,
+        "bootstrap intervention lost from permalink"
+    );
     let permalink = browser.eval(
         r#"
         el('search').value='RidgeClassifier';el('search').dispatchEvent(new Event('input'));

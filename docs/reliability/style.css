@@ -55,8 +55,14 @@ details a{font-size:13px}
 .record{font-size:13px;margin:12px 0}
 .record details{border:0;margin:0;padding:0}
 .record pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font:12px/1.55 var(--mono)}
-.record .outside{background:#ffa76e12;color:var(--orange)}
+.record .outside,.record .changed-vote{background:#ffa76e12;color:var(--orange)}
 .record .outside th::after{content:" · outside tolerance"}
+.record .changed-vote th::after{content:" · differs"}
+.record .votes{margin:12px 0;padding:12px;border-left:2px solid var(--mint);background:#64d7b407}
+.vote-controls{display:flex;flex-wrap:wrap;gap:12px}
+.vote-controls label{display:grid;gap:4px;min-width:0}
+.vote-controls select{width:100%;min-height:40px}
+.votes table.quality{min-width:0;overflow-wrap:anywhere}
 summary:focus-visible,.table-wrap:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 table.quality{width:100%;min-width:365px;border-collapse:collapse;text-align:left;font-size:12px}
 table.quality caption{text-align:left;color:var(--muted);padding:0 0 8px}

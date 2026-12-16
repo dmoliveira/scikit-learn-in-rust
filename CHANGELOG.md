@@ -36,6 +36,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Inspect [paired estimator results and research exercises](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/README.md).
   Try Rust `expected_calibration_error` and delayed panel folds, or recover
   fitted columns with explicit partial reconstruction in Rust and Python.
+- Compare [seven forest votes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/reliability/README.md#is-the-same-probability-the-same-vote)
+  in the evidence viewer. Swap bootstrap counts and share a link to the chosen query.
 - [Reload a Python text pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-text-pipeline-keep-its-coordinates)
   with the fitted vocabulary, IDF weights and `TruncatedSVD` coordinates.
 - Send training weights to a named Python `Pipeline` step and [score the

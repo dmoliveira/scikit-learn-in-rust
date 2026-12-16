@@ -17,6 +17,7 @@ const DASHBOARD: &str = "docs/reliability/evidence.json";
 struct CuratedFile {
     estimators: Vec<CuratedEstimator>,
     operation_reports: Vec<String>,
+    forest_replay: operations::ForestReplay,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -358,7 +359,7 @@ fn build() -> Result<Dashboard> {
     let inventory = super::catalog::entries()?;
     let definitions = super::catalog::definitions()?;
     let curated: CuratedFile = read_json(CURATED)?;
-    let mut measured = operations::load(&curated.operation_reports)?;
+    let mut measured = operations::load(&curated.operation_reports, &curated.forest_replay)?;
     let report: BenchmarkReport = read_json(REPORT)?;
     ensure!(
         inventory.len() == 207,

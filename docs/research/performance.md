@@ -214,6 +214,13 @@ At the root, seed 3 chooses column 1 in Rust and 0 in Python. On `[0,1]`
 and `[1,0]` the stumps therefore give opposite answers despite zero training
 error. This counterexample does not apportion the remaining housing gap.
 
+For classification, [swap just the bootstrap counts](../reliability/README.md#is-the-same-probability-the-same-vote)
+in the seven-tree example. Using Python's counts on both sides closes
+two probability gaps but opens a third. Six of 21 original tree–query
+votes differ; using the same Rust counts leaves one, using the same
+Python counts leaves five. The effect of matching draws depends on
+which draws are shared.
+
 ## Reproduce
 
 Use a Python 3.12 environment at `benchmarks/.venv` and the dataset

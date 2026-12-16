@@ -58,7 +58,7 @@ function comparisonTable(title, columns, rows) {
 // Fetch the original report only on demand. Never substitute a newer run
 // for a stale index entry, even if it used the same fixture.
 const reports = new Map();
-async function inspectOperation(panel, model, item) {
+async function verifiedReport(item) {
   if (!reports.has(item.report)) {
     reports.set(item.report, fetch(sitePath(item.report)).then(async response => {
       if (!response.ok) throw Error(`Report unavailable (${response.status}).`);
@@ -69,9 +69,83 @@ async function inspectOperation(panel, model, item) {
     }));
   }
   const {sha256, report} = await reports.get(item.report);
+  if (sha256 !== item.report_sha256) throw Error("Report SHA-256 differs from the index.");
+  return report;
+}
+
+async function inspectVotes(panel, item, model) {
+  const replay = item.forest_replay;
+  const report = await verifiedReport(replay);
+  if (report.fixture_sha256 !== item.fixture_sha256 || report.sklearn !== item.reference_version)
+    throw Error("These trees belong to another fixture or reference.");
+  const params = new URLSearchParams(location.search);
+  const target = params.get("model") === model && params.get("revision") === item.revision &&
+    params.get("fixture") === item.fixture_sha256 && params.has("trace");
+  const comparisons = new Map([
+    ["own", ["Original draws", 0, 3]],
+    ["sklearn", ["Both use Python draws", 1, 3]],
+    ["rust", ["Both use Rust draws", 0, 2]]
+  ]);
+  const counts = document.createElement("select");
+  const query = document.createElement("select");
+  for (const [id, [title]] of comparisons) counts.add(new Option(title, id));
+  report.fixture.query.forEach((x, i) => query.add(new Option(`[${x.join(", ")}]`, String(i+1))));
+  if (target) {
+    counts.value = params.get("counts");
+    query.value = params.get("query");
+    if (params.get("trace") !== replay.revision || !counts.value || !query.value)
+      throw Error("The requested vote experiment is unavailable.");
+  }
+  const controls = text("div", "", "vote-controls");
+  for (const [label, input] of [["Query", query], ["Training row counts", counts]]) {
+    const field = text("label", label);
+    field.append(input);
+    controls.append(field);
+  }
+  const summary = text("p", "");
+  summary.setAttribute("role", "status");
+  const rows = text("div", "");
+  const share = text("a", "Link to these votes");
+  function update() {
+    const q = Number(query.value) - 1;
+    const [, a, b] = comparisons.get(counts.value);
+    const pairs = report.trees.map(({index, votes}) =>
+      [`Tree ${index}`, report.classes[votes[a][q]], report.classes[votes[b][q]]]);
+    const n = pairs.length;
+    const different = pairs.filter(([, x, y]) => x !== y).length;
+    const [rust, python] = [a, b].map(i => report.positive_votes[i][q]);
+    summary.textContent = `Class ${report.positive}: Rust ${rust}/${n}, Python ${python}/${n}. ` +
+      `Different votes: ${different} of ${n}. ` +
+      (rust === python && different ? "The differences cancel in the average." : "");
+    const table = comparisonTable("Predicted class in each pure leaf",
+      ["Tree ID", "Rust", "Python"], pairs);
+    table.querySelectorAll("tbody tr").forEach((tr, i) => {
+      if (pairs[i][1] !== pairs[i][2]) tr.className = "changed-vote";
+    });
+    rows.replaceChildren(table);
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256,
+      trace:replay.revision, counts:counts.value, query:query.value})}`;
+  }
+  counts.addEventListener("change", update);
+  query.addEventListener("change", update);
+  update();
+  const trace = document.createElement("details");
+  trace.open = target;
+  trace.append(text("summary", "Which trees voted differently?"),
+    text("p", `Separate replay at ${replay.revision}. Each leaf here predicts one class with ` +
+      "certainty. Keep each splitter’s seed and change only the bootstrap counts. " +
+      "Only the original draws reproduce the two fitted forests.", "detail"),
+    controls, summary, rows, share, " · ", link(replay.report, "Raw tree records"), " · ",
+    link("benchmarks/tests/forest_reference/classification.rs", "Replay code", replay.revision),
+    text("pre", "SKLEARN_FOREST_VOTES_REPORT=target/votes.json cargo xtask reference forest_reference"));
+  panel.replaceChildren(trace);
+}
+
+async function inspectOperation(panel, model, item) {
+  const report = await verifiedReport(item);
   const record = report.records.find(r => r.models.includes(model) && r.case === item.case &&
     r.operation === item.operation && r.fixture_sha256 === item.fixture_sha256);
-  if (sha256 !== item.report_sha256 || (report.format ?? 1) !== item.format ||
+  if ((report.format ?? 1) !== item.format ||
       report.revision !== item.revision || report.reference_version !== item.reference_version ||
       !record || record.observed !== item.observed || record.tolerance !== item.tolerance)
     throw Error("Report and index disagree. Reload before interpreting this comparison.");
@@ -109,6 +183,13 @@ async function inspectOperation(panel, model, item) {
   input.append(text("summary", "Training and query inputs"),
     text("pre", JSON.stringify(fixture, null, 2)));
   panel.replaceChildren(table, input);
+  if (item.forest_replay) {
+    const votes = text("div", "Checking the separate tree replay…", "votes");
+    panel.prepend(votes);
+    inspectVotes(votes, item, model).catch(error => {
+      votes.textContent = `Vote replay unavailable: ${error.message}`;
+    });
+  }
 }
 
 function render(row, runs, operations) {
