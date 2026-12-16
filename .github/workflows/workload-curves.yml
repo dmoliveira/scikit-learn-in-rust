@@ -1,0 +1,64 @@
+name: Matched image and linear workloads
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  curves:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x86_64
+          - runner: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+      RAYON_NUM_THREADS: 1
+      VECLIB_MAXIMUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          save-cache: false
+      - name: Build the default binding and isolated native worker from this revision
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          export VIRTUAL_ENV="$PWD/benchmarks/.venv"
+          uv venv --python 3.12 "$VIRTUAL_ENV"
+          uv pip install --python "$VIRTUAL_ENV/bin/python" -r benchmarks/requirements.txt psutil==7.2.2 'maturin>=1.12,<2'
+          "$VIRTUAL_ENV/bin/maturin" develop --release --locked
+          cargo build --release --locked -p sklearn-bench --example workload_curve --bin sklearn-bench
+          mkdir target/curves
+          benchmarks/.venv/bin/python -m threadpoolctl -i numpy scipy.linalg sklearn > target/curves/libraries.json
+      - name: Measure native, binding and scikit-learn on identical linear fixtures
+        run: |
+          benchmarks/.venv/bin/python benchmarks/workload_curve.py linear --rounds 10 \
+            --match docs/research/linear-curve-aa2865e.jsonl --output target/curves/linear.jsonl
+          benchmarks/.venv/bin/python benchmarks/forest_gap.py > target/curves/forest.json
+      - name: Verify both archives and check neighbors against a full sort
+        run: |
+          target/release/sklearn-bench dataset fetch mnist
+          target/release/sklearn-bench dataset fetch fashion-mnist
+          target/release/sklearn-bench profile-neighbors > target/curves/probes.txt
+          benchmarks/.venv/bin/python benchmarks/workload_curve.py images --rounds 10 \
+            --match docs/research/images-curve-aa2865e.jsonl --output target/curves/images.jsonl
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: curves-${{ matrix.arch }}-${{ github.sha }}
+          path: target/curves
+          if-no-files-found: error
+          retention-days: 30

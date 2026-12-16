@@ -176,3 +176,22 @@ usually reduce to the observed range. Repeat with `--rounds 10` on a quiet
 machine before choosing an implementation. Kernel probes are a separate
 single-process diagnostic. Native and binding builds use the benchmark
 and maturin manifests respectively, with their default features.
+
+### Compare two new machines
+
+The manual [Matched image and linear workloads](../../.github/workflows/workload-curves.yml)
+workflow builds the same commit on Ubuntu x86-64 and macOS arm64, verifies
+the dataset archives and runs ten fresh-process rounds. It uploads raw
+reports for 30 days. Only use **successful** jobs for complete curves;
+failed jobs can retain partial files to diagnose mismatches. These are
+shared runners, so compare paired timings within a host. Each header records
+the CPU, BLAS, compiler, revision, runner and worker hashes. The start and
+end of each series include load and thermal observations. A VM without
+temperature sensors is marked explicitly. The workflow is a reproduction
+recipe; its presence does not establish a result on either host.
+
+For the same input check locally, add `--rounds 10 --match
+docs/research/images-curve-aa2865e.jsonl` to the `images` command above
+and use `linear-curve-aa2865e.jsonl` for `linear`. `--match` checks the
+model, case order, matrix dimensions and SHA-256 of the actual training,
+label and query bytes before timing each case. It does not require a speedup.

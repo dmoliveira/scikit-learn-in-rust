@@ -4,6 +4,7 @@ The parent prepares one set of float64 buffers. Each timed worker receives
 exactly those bytes in a new process, in a shuffled order in every round.
 """
 import argparse
+from datetime import datetime, timezone
 import gzip
 import hashlib
 import json
@@ -189,10 +190,14 @@ def check_linear(result, x, y, kind):
     return np.array(result.pop("predictions")), dict(gradient_inf=norm)
 
 
-def compare(name, kind, x, y, q, truth, rounds, repeats, order):
+def compare(name, kind, x, y, q, truth, rounds, repeats, order, expected=None):
     y = np.asarray(y)
     args = [kind, str(len(x)), str(x.shape[1]), str(len(q)), str(repeats)]
     buffers = b"".join(np.asarray(a, dtype="=f8").tobytes() for a in (x, y, q))
+    inputs = dict(name=name, model=kind, shape=[len(x), x.shape[1], len(q)],
+                  sha256=hashlib.sha256(buffers).hexdigest())
+    if expected is not None and any(expected[k] != value for k, value in inputs.items()):
+        raise ValueError(f"unmatched input buffers: {inputs}")
     engines = ["native", "brute", "default"] if kind == "knn" else ["native", "binding", "sklearn"]
     if kind == "knn":
         control = oracle(x, q)
@@ -225,8 +230,7 @@ def compare(name, kind, x, y, q, truth, rounds, repeats, order):
             raise ValueError("non-reproducible metrics")
         quality = checks
         trials.append(trial)
-    return dict(name=name, model=kind, shape=[len(x), x.shape[1], len(q)],
-                sha256=hashlib.sha256(buffers).hexdigest(), quality=quality, trials=trials)
+    return dict(**inputs, quality=quality, trials=trials)
 
 
 def summary(row):
@@ -248,36 +252,78 @@ def summary(row):
     return out
 
 
+def cpu_name():
+    if sys.platform == "darwin":
+        return subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
+    if sys.platform == "linux":
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            field, _, value = line.partition(":")
+            if field.strip() == "model name":
+                return value.strip()
+    return platform.processor() or platform.machine()
+
+
+def conditions():
+    if sys.platform == "darwin":
+        thermal = subprocess.check_output(["pmset", "-g", "therm"], text=True).strip()
+    else:
+        sensors = getattr(psutil, "sensors_temperatures", dict)()
+        thermal = {name: [r.current for r in rows if r.current is not None and math.isfinite(r.current)]
+                   for name, rows in sensors.items()}
+        if not any(thermal.values()):
+            thermal = "temperature sensors not exposed"
+    return dict(utc=datetime.now(timezone.utc).isoformat(), load=os.getloadavg(), thermal=thermal)
+
+
+def match_archive(path, suite):
+    """Check case identity before timing; the pinned archive is not a speed threshold."""
+    data = path.read_bytes()
+    host, *rows = map(json.loads, data.splitlines())
+    if host["seed"] != 42 or host["threads"] != 1:
+        raise ValueError("comparison archive uses a different seed or thread budget")
+    if suite == "digits":
+        rows = [r for r in rows if r["name"] in ("ties", "digits")]
+    return dict(revision=host["revision"], sha256=hashlib.sha256(data).hexdigest()), rows
+
+
 def main():
     import sklearn
     import scipy
-    if sklearn.__version__ != "1.10.0" or np.__version__ != "2.3.5":
+    if (sklearn.__version__, np.__version__, scipy.__version__) != ("1.10.0", "2.3.5", "1.18.1"):
         raise SystemExit("install benchmarks/requirements.txt")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=("digits", "images", "linear"))
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--repeats", type=int, default=7)
+    parser.add_argument("--match", type=Path, help="require the ordered input hashes in this earlier JSONL")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if args.rounds < 1 or not 1 <= args.repeats <= 100:
         parser.error("positive rounds and 1–100 repeats required")
     rng = random.Random(42)
-    system = dict(host=platform.platform(), cpu=platform.processor(), threads=1, seed=42,
+    system = dict(host=platform.platform(), cpu=cpu_name(), architecture=platform.machine(),
+                  cpu_count=os.cpu_count(), threads=1, seed=42, suite=args.suite,
                   rounds=args.rounds, repeats=args.repeats, scipy=scipy.__version__,
                   compiler=subprocess.check_output(["rustc", "--version"], text=True).strip(),
                   revision=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                  worker_sha256=hashlib.sha256(Path(WORKER).read_bytes()).hexdigest(),
+                  runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   python=platform.python_version(), numpy=np.__version__, sklearn=sklearn.__version__,
                   runtime=[{k: item[k] for k in ("internal_api", "num_threads", "version")}
-                           for item in threadpool_info()], initial_load=os.getloadavg())
-    if sys.platform == "darwin":
-        system["cpu"] = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
-        system["thermal"] = subprocess.check_output(["pmset", "-g", "therm"], text=True).strip()
+                           for item in threadpool_info()], initial=conditions())
     system["numpy_blas"] = np.__config__.show(mode="dicts")["Build Dependencies"]["blas"]["name"]
+    jobs = workloads(args.suite)
+    if args.match:
+        system["matched_archive"], expected = match_archive(args.match, args.suite)
+        paired = zip(jobs, expected, strict=True)
+    else:
+        paired = ((job, None) for job in jobs)
     with args.output.open("x") as out:
-        print(json.dumps(system), file=out, flush=True)
-        for job in workloads(args.suite):
-            row = compare(*job, args.rounds, args.repeats, rng)
+        print(json.dumps(system, allow_nan=False), file=out, flush=True)
+        for job, expected_row in paired:
+            row = compare(*job, args.rounds, args.repeats, rng, expected_row)
             row["summary"] = summary(row)
+            row["after"] = conditions()
             print(json.dumps(row, allow_nan=False), file=out, flush=True)
             print(row["name"], row["model"], row["shape"], "checked", flush=True)
 
