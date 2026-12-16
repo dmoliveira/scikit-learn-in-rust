@@ -301,6 +301,22 @@ def _stack_predictions(model, x, method, classes, train_y=None):
     return pred[:, None] if pred.ndim == 1 else pred
 
 
+def _positional_stack_predictions(model, x, method, classes):
+    """Replay the feature layout learned before stacks saved member vocabularies."""
+    pred = np.asarray(getattr(model, method)(x))
+    if pred.ndim not in (1, 2) or len(pred) != x.shape[0]:
+        raise ValueError("Expected one prediction per row")
+    if method == "predict":
+        if classes is not None and pred.dtype.kind not in "biuf":
+            pred = _Classifier._known_labels(pred, classes)
+    elif method == "predict_proba":
+        if pred.shape != (x.shape[0], len(classes)):
+            raise ValueError("Expected one probability column per class")
+        if len(classes) == 2:
+            return pred[:, 1:]
+    return pred[:, None] if pred.ndim == 1 else pred
+
+
 def _stack_columns(blocks, x, passthrough):
     if passthrough:
         if hasattr(x, "tocsr"):
@@ -411,7 +427,13 @@ class _Stacking(_EnsembleMembers):
         x = X if hasattr(X, "tocsr") else _array(X)
         if x.ndim != 2 or x.shape[1] != self.n_features_in_:
             raise ValueError("Input width does not match the fitted stack")
-        blocks = [_stack_predictions(m, x, method, self._member_classes)
+        if hasattr(self, "_member_classes"):
+            predict, classes = _stack_predictions, self._member_classes
+        else:
+            # Realigning an older stack would silently permute the inputs
+            # to its fitted final estimator. Its current cv may have changed.
+            predict, classes = _positional_stack_predictions, getattr(self, "classes_", None)
+        blocks = [predict(m, x, method, classes)
                   for m, method in zip(members, self.stack_method_)]
         if [b.shape[1] for b in blocks] != self._n_feature_outs:
             raise ValueError("Prediction widths do not match the fitted stack")

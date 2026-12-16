@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Fixed
+
+- Python [stacking models](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_class_columns.py)
+  saved before class-column alignment keep the original feature order on
+  reload. Refitting adopts the new class order.
+
 ## 0.5.0 — 2026-12-16
 
 If you save a pipeline, you can now recover the same vocabulary, tree

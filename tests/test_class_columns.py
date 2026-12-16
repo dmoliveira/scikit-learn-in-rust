@@ -1,5 +1,6 @@
 """Class identity across fold fits, full-data refits and public predictions."""
 import itertools
+import pickle
 
 import numpy as np
 import pytest
@@ -46,6 +47,29 @@ class _Columns(BaseEstimator):
 
     def predict(self, X):
         return self.classes_[self.predict_proba(X).argmax(axis=1)]
+
+
+def test_legacy_stack_uses_positional_columns_until_the_next_fit():
+    x = np.array([[1., 3.], [3., 1.], [2., 3.], [3., 2.]])
+    y = np.array(["cat", "dog"] * 2)
+    member = _Columns(["cat", "dog"], [1, 0]).fit(x, y)
+    model = rust.StackingClassifier([("reverse", member)], _Recorder(), cv="prefit").fit(x, y)
+    # The older final estimator saw column 1 (cat), not the column for dog.
+    positional = member.predict_proba(x)[:, 1:]
+    model.final_estimator_.inputs_ = positional.copy()
+    del model._member_classes
+    restored = pickle.loads(pickle.dumps(model.set_params(cv=2)))
+    assert_array_equal(restored.transform(x), restored.final_estimator_.inputs_)
+    restored.set_params(cv="prefit").fit(x, y)
+    assert_array_equal(restored.transform(x), member.predict_proba(x)[:, :1])
+
+
+def test_legacy_regression_stack_needs_no_class_vocabulary():
+    x = np.arange(8.)[:, None]
+    model = rust.StackingRegressor([("ridge", rust.Ridge())], rust.Ridge(), cv=2).fit(x, x[:, 0] ** 2)
+    before = model.predict(x)
+    del model._member_classes
+    assert_array_equal(pickle.loads(pickle.dumps(model)).predict(x), before)
 
 
 @pytest.mark.parametrize("labels,unsigned", [
