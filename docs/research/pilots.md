@@ -118,3 +118,53 @@ Python timings are not evidence about Rust performance.
 ```sh
 python benchmarks/studies/rotations.py
 ```
+
+## 13. Who gets the nominal 90%?
+
+[Runner](../../benchmarks/studies/intervals.py) · [All 40 splits and historical periods](intervals-4323571.json)
+
+With exchangeable observations, split conformal covered **89.57%** overall,
+but just **49.63%** of the high-noise subgroup. Each interval had the same
+width within a split. Marginal coverage gives no subgroup guarantee.
+All 16,000 pairs of endpoints agreed with MAPIE 1.6.0 (max difference 0).
+
+| Control or period | Coverage | Width | Interval score ↓ |
+|---|---:|---:|---:|
+| Exchangeable, split 199 | .896 | 3.470 | 6.473 |
+| ↳ Lower noise | .997 | 3.470 | 3.482 |
+| ↳ Higher noise | .496 | 3.470 | 18.351 |
+| Exchangeable, rolling 19 | .900 | 4.361 | 7.003 |
+| Before shift, split 199 | .898 | 3.470 | 6.456 |
+| After shift, split 199 | .149 | 3.470 | 32.106 |
+| After shift, first 19 | .193 | 3.577 | 32.466 |
+| After shift, rolling 19 | .869 | 9.154 | 11.952 |
+| ↳ Higher noise | .694 | 9.118 | 19.553 |
+
+For each seed 42–81, generate independent standard-normal features,
+`y=x0−2x1+noise`, noise SD 2.5 when `x0>.84` and .5 otherwise. Fit Ridge
+on 500 examples and calibrate on a separate 199 using the 180th smallest
+absolute residual. Score 400 new rows. In the second arm add a serially
+correlated offset to the last 200 targets (AR coefficient .85, long-run
+mean 3, innovation SD .45, initial offset zero). The control and shifted
+arms share features and pre-shift outcomes. This combines shift and
+dependence; it doesn't identify their effects separately.
+
+Rolling and fixed small-window radii take the 18th of 19 earlier absolute
+errors rounded to millionths; simulated feedback precedes the next issue.
+Score using full precision, `width + 20 × distance outside`, endpoints
+included. The table averages within run then equally over seeds.
+**Continue interval experiments**, keeping subgroup results visible.
+The rolling rule paid for its improvement with much wider bands.
+
+The [archived stream rule](../streams/README.md#how-wide-should-a-forecast-be)
+uses rounded errors for scoring, and has real label delays. Rechecking all
+online bands against their recorded aggregates, the rolling score changed
+from 228.53 to 428.03 vehicles/h across issue minutes 300–449 vs 450–599.
+Coverage was nearly constant (.887 → .890); width more than doubled.
+Over both periods, rolling reduced score on traffic and bikes but raised
+it on weather. This short replay is descriptive.
+
+```sh
+python -m pip install -r benchmarks/requirements.txt mapie==1.6.0
+python benchmarks/studies/intervals.py
+```
