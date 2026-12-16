@@ -1,13 +1,22 @@
-use super::{Y, invalid};
+use super::{Y, invalid, state};
 use numpy::{IntoPyArray, PyArray1, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::isotonic::{IsotonicModel, IsotonicRegression, OutOfBounds};
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Isotonic(IsotonicModel);
 
 #[pymethods]
 impl Isotonic {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (x, y, increasing=Some(true), y_min=None, y_max=None, out_of_bounds="nan", sample_weight=None))]

@@ -1,15 +1,24 @@
-use super::{Classes, X, Y, invalid};
+use super::{Classes, X, Y, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::{covariance::Shrinkage, discriminant_analysis::*};
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct GaussianRule(Discriminant);
 
 type Settings = (String, Option<usize>, Option<f64>, bool, f64);
 
 #[pymethods]
 impl GaussianRule {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,

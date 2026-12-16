@@ -120,11 +120,16 @@ uv run --no-project pytest -q tests
 [planner](.github/ci.rs) narrows checks for recognized Python, PyO3, Rust
 integration test, guide, notebook and proof changes. For example, a binding
 module runs formatting, Clippy and both Python builds; a change to a Rust
-integration test runs the native job. A changelog entry adds the Playbook
-check. Exports, shared inputs, uncertain diffs and
-pushes to `main` get the full set. The required `rust` check verifies every
-planned result, including deliberate skips. When editing the routing, run
-these checks from the root:
+integration test runs the native job. A changelog entry adds the playbook
+check. Exports, shared inputs, uncertain diffs and pushes to `main` get
+the full set. The required `rust` check verifies every planned result,
+including deliberate skips.
+
+The planner uses the runner's preinstalled Rust compiler. The final gate
+runs on `ubuntu-slim`. When [comparing CI routes](https://github.com/dmoliveira/scikit-learn-in-rust/issues/343),
+record both elapsed time and the sum of active job times for the same
+patch. Parallel jobs can reduce one while increasing the other.
+When editing the routing, run these checks from the root:
 
 ```sh
 rustc --edition 2024 --test .github/ci.rs -o target/test-ci
@@ -132,8 +137,7 @@ target/test-ci
 actionlint
 ```
 
-Playbook deployment requires a successful run on the
-current `main` commit.
+Playbook deployment requires a successful run on the current `main` commit.
 
 Changes to SVM, seed handling and model selection also run focused reference
 tests, for example `cargo xtask reference svm_reference`.

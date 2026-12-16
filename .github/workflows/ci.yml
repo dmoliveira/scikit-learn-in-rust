@@ -20,8 +20,9 @@ env:
 
 jobs:
   plan:
-    # The planner is a standalone Rust program with no Cargo dependencies.
-    runs-on: ubuntu-slim
+    # Use the image's stable rustc. Installing it on slim took longer
+    # than the rest of the planner combined and delayed every other job.
+    runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
       jobs: ${{ steps.select.outputs.jobs }}
@@ -33,7 +34,6 @@ jobs:
           # Only the planner needs blobs; git diff --name-only uses the trees.
           sparse-checkout: .github
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
       - name: Test the planner
         run: |
           rustc --edition 2024 --test .github/ci.rs -o "$RUNNER_TEMP/test-ci"

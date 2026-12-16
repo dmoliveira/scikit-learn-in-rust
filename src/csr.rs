@@ -22,6 +22,23 @@ pub struct CsrMatrix<const ALLOW_NAN: bool = false> {
     values: Vec<f64>,
 }
 
+// Only finite CSR is used for a fitted kernel basis. Reuse the public
+// constructor's structural checks before any row can be sliced.
+#[cfg(feature = "serde")]
+impl serde::Serialize for CsrMatrix {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        (self.shape(), &self.offsets, &self.indices, &self.values).serialize(s)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for CsrMatrix {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let (shape, offsets, indices, values) = serde::Deserialize::deserialize(d)?;
+        Self::new(shape, offsets, indices, values).map_err(serde::de::Error::custom)
+    }
+}
+
 impl CsrMatrix {
     /// Offsets start at zero and end at `values.len()`. Equal successive
     /// offsets indicate an empty row. Explicit zeros are allowed.

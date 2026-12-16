@@ -28,10 +28,56 @@ impl Default for KernelRidge {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct KernelFit {
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub dual_coef: Matrix,
     kernel: Kernel,
     basis: Basis,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for KernelFit {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "KernelFit", deny_unknown_fields)]
+        struct State {
+            #[serde(with = "crate::matrix_state::layout")]
+            dual_coef: Matrix,
+            kernel: Kernel,
+            basis: Basis,
+        }
+        let State {
+            dual_coef,
+            kernel,
+            basis,
+        } = State::deserialize(d)?;
+        check(&dual_coef, dual_coef.ncols()).map_err(D::Error::custom)?;
+        let n = match (kernel, &basis) {
+            (Kernel::Precomputed, Basis::Precomputed(n)) => *n,
+            (Kernel::Precomputed, _) | (_, Basis::Precomputed(_)) => {
+                return Err(D::Error::custom("kernel and training basis disagree"));
+            }
+            (_, Basis::Dense(x)) => {
+                kernel.validate(x.into()).map_err(D::Error::custom)?;
+                x.nrows()
+            }
+            (_, Basis::Sparse(x)) => {
+                kernel.validate(x.into()).map_err(D::Error::custom)?;
+                x.shape().0
+            }
+        };
+        if n != dual_coef.nrows() {
+            return Err(D::Error::custom("kernel basis and coefficient rows differ"));
+        }
+        Ok(Self {
+            dual_coef,
+            kernel,
+            basis,
+        })
+    }
 }
 
 enum Weights<'a> {

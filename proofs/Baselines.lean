@@ -57,6 +57,22 @@ theorem binary_stack_penalty (a b c p unit : Int) :
     2*(a*a + b*b) = (b-a)*(b-a) + (a+b)*(a+b) := by
   constructor <;> grind
 
+-- Mirroring centered readings preserves their second and fourth moments.
+-- Move the mean by d. The new fourth sums differ by a third-moment term;
+-- the newly added rows contribute the same amount on both sides.
+theorem mirrored_fourth_gap (xs : List Int) (d : Int) (centered : xs.sum = 0) :
+    (xs.map (fun x => (-x - d)^4)).sum - (xs.map (fun x => (x - d)^4)).sum =
+      8*d*(xs.map (fun x => x^3)).sum := by
+  have translate (ys : List Int) :
+      (ys.map (fun x => (-x - d)^4)).sum - (ys.map (fun x => (x - d)^4)).sum =
+        8*d*((ys.map (fun x => x^3)).sum + d^2 * ys.sum) := by
+    induction ys with
+    | nil => simp
+    | cons y rest ih =>
+      simp only [List.map_cons, List.sum_cons]
+      grind
+  simp only [translate, centered, Int.mul_zero, Int.add_zero]
+
 -- Completing the square for a constant predictor: n times its squared error
 -- exceeds the optimum by (n*c - total)^2. No division or integral mean needed.
 theorem mean_excess (n total squares c : Int) :

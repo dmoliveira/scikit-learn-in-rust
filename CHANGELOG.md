@@ -50,6 +50,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Save or copy fitted decision trees, extra trees and their forests for
   classification and regression. `apply` keeps the same leaf IDs, and
   [out-of-bag counts distinguish a zero from a missing vote](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#when-does-zero-mean-no-votes).
+- Save or copy fitted covariance estimators, discriminant classifiers,
+  `KernelRidge` and `IsotonicRegression` in Python. Resume `LedoitWolf`
+  and see [why equal covariance matrices can lead to different updates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-can-a-covariance-matrix-hide).
 - Python stacking accepts `passthrough`, `cv="prefit"`, sparse inputs,
   dropped members and [bounded parallel fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits).
   Inspect the fitted columns with `get_feature_names_out()` or select a

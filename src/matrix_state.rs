@@ -23,6 +23,14 @@ pub(crate) fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Matrix, D::Error> 
     Matrix::from_shape_vec(dim, data).map_err(D::Error::custom)
 }
 
+/// Apply the same reservation bound to optional solver state.
+pub(crate) fn optional<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Matrix>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(transparent)]
+    struct Stored(#[serde(deserialize_with = "read")] Matrix);
+    Ok(Option::<Stored>::deserialize(d)?.map(|a| a.0))
+}
+
 /// Some solvers pack the features of each component together, others
 /// pack all components of a feature. Preserve that choice: changing the
 /// strides can change the reduction order of later dot products.

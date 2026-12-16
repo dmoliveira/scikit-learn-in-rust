@@ -74,6 +74,16 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and `FactorAnalysis` keep their
   transforms and inverses. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).
+- `EmpiricalCovariance`, `ShrunkCovariance`, `LedoitWolf` and `OAS`
+  can [resume a stream](#what-can-a-covariance-matrix-hide). `MinCovDet`,
+  `EllipticEnvelope`, `GraphicalLasso` and `GraphicalLassoCV` retain
+  fitted distances, including the precision estimated by graphical lasso.
+- `LinearDiscriminantAnalysis` and `QuadraticDiscriminantAnalysis` keep
+  class order, priors and decision scores. A linear projection can have
+  fewer axes than requested, including zero.
+- `KernelRidge` keeps the fitted kernel, training basis and response shape.
+  `IsotonicRegression` keeps the ends of each plateau and the fitted
+  policy for queries outside the training range.
 - The classifier and regressor versions of `DecisionTree`, `ExtraTree`,
   `RandomForest` and `ExtraTrees` keep their leaf IDs, feature importances
   and [out-of-bag votes](#when-does-zero-mean-no-votes).
@@ -101,6 +111,47 @@ a versioned binary record and checks their dimensions on load. These
 records are separate from the [native workflow file](native-workflow.md).
 See [#161](https://github.com/dmoliveira/scikit-learn-in-rust/issues/161)
 for model families still missing fitted-state support.
+
+## What can a covariance matrix hide?
+
+Fit `LedoitWolf` to three readings. The first feature is `−1, −1, 2`;
+the second is always zero. Now reverse the signs and fit a second model.
+Both have mean zero, shrinkage **1/3** and covariance `diag(5/3, 1/3)`.
+Save both, then give each the same reading `[2, 0]`.
+
+| First feature before saving | Sum of cubes | New centered values | Sum of fourth powers | New shrinkage |
+|---|---:|---|---:|---:|
+| −1, −1, 2 | 6 | −1.5, −1.5, 1.5, 1.5 | 20.25 | 0 |
+| 1, 1, −2 | −6 | 0.5, 0.5, −2.5, 1.5 | 44.25 | 16/27 |
+
+The new mean is **0.5** in both runs. The squared deviations still sum
+to nine, but only the first model has four equal squared deviations.
+Ledoit–Wolf uses their variation to decide how far to move the covariance
+toward a common variance. Saving just the mean and covariance loses that
+distinction.
+
+For centered readings `x` and a mean shift `d`, the mirrored fourth sum
+exceeds the original by `8 d Σx³`. Here that's `8 × 0.5 × 6 = 24`.
+The [Lean proof](../proofs/Baselines.lean) `mirrored_fourth_gap` gives
+the identity in integer units. The [restart tests](../tests/test_kernel_state.py)
+compare both updates with fresh scikit-learn fits on all four rows.
+
+### What does a prediction need?
+
+- Fit `EmpiricalCovariance` on `[1, 10]`, `[2, 20]`, `[3, 30]`. The
+  readings lie on a line. The squared Mahalanobis distance to `[4, 40]`
+  is **6** using the pseudoinverse, but the two-dimensional Gaussian score
+  is **−∞**. Both answers survive with or without a cached precision.
+- For a kernel fit on 257 rows with 17 features, a new row normally needs
+  17 values. With `kernel="precomputed"` it needs **257**, one similarity
+  per training row in the original order. The native record needs the row
+  count and coefficients in this case. Python also keeps `X_fit_`.
+
+Run `cargo xtask reference kernel_restart_reference` to compare a resumed
+4,097-row covariance fit and three versions of weighted kernel ridge
+(dense, CSR and precomputed) on 521 held-out rows. Try
+`cargo test --locked --features serde --test kernel_state` to see which
+[inconsistent records](../tests/kernel_state.rs) are rejected before use.
 
 ## When does zero mean no votes?
 

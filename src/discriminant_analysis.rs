@@ -10,6 +10,9 @@ use nalgebra::DMatrix;
 use ndarray::s;
 use rayon::prelude::*;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 #[cfg(feature = "full")]
 pub mod backend {
     pub use ferrolearn_linear::{
@@ -78,28 +81,53 @@ impl Default for QuadraticDiscriminantAnalysis {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct LinearRule {
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub coef: Matrix,
+    #[cfg_attr(feature = "serde", serde(with = "crate::float_bits::vector"))]
     pub intercept: Vector,
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "crate::matrix_state::optional")
+    )]
     pub covariance: Option<Matrix>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "crate::matrix_state::optional")
+    )]
     pub scalings: Option<Matrix>,
     pub explained_variance_ratio: Option<Vector>,
     pub xbar: Option<Vector>,
     n_components: usize,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct Ellipsoid {
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub rotation: Matrix,
     pub scaling: Vector,
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "crate::matrix_state::optional")
+    )]
     pub covariance: Option<Matrix>,
     logdet: f64,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Rule {
     Linear(Box<LinearRule>),
     Quadratic(Vec<Ellipsoid>),
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Discriminant {
     pub classes: Vec<usize>,
     pub priors: Vector,
