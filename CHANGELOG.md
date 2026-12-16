@@ -25,6 +25,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `OneVsRestClassifier` rejects [empty queries for constant labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py),
+  including when all training rows have the same label.
 - Python estimators now [validate empty NumPy slices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_reference.py)
   like other empty arrays. Passing `X[:0]` or a transposed zero-column view
   could previously trigger a native assertion before validation.

@@ -379,6 +379,27 @@ def test_single_observed_label_uses_a_constant_model():
     assert not hasattr(model, "predict_proba")
 
 
+@pytest.mark.parametrize("y", [Y * 0, sparse.csr_array(np.column_stack([Y * 0, Y > 0]))])
+def test_constant_one_vs_rest_responses_require_a_query_row(y):
+    model = sr.OneVsRestClassifier(sr.RidgeClassifier())
+    with pytest.warns(UserWarning, match="all training examples"):
+        model.fit(X, y)
+    for query in (X[:0, ::-1], sparse.csr_array(X[:0])):
+        for method in (model.predict, model.decision_function, model.predict_proba):
+            with pytest.raises(ValueError, match="sample"):
+                method(query)
+    assert model.score(X, y) == 1.
+
+
+def test_multilabel_members_validate_strided_empty_queries_without_losing_the_fit():
+    x = X.astype(float)
+    model = sr.OneVsRestClassifier(sr.Ridge()).fit(x, np.column_stack([Y == 10, Y == 20]))
+    before = model.predict(x)
+    with pytest.raises(ValueError):
+        model.predict(x[:0, ::-1])
+    assert_array_equal(model.predict(x), before)
+
+
 @pytest.mark.parametrize("base", [sr.RidgeClassifier(), sr.LogisticRegression(),
                                   sr.KNeighborsClassifier(n_neighbors=3)])
 @pytest.mark.parametrize("binary", [True, False])

@@ -226,7 +226,7 @@ class OneVsRestClassifier(_OneVs):
         if self.multilabel_:
             return _predict_indicators(self.estimators_, x, self.label_binarizer_.sparse_input_)
         if len(self.classes_) == 1:
-            return np.repeat(self.classes_, x.shape[0])
+            return np.repeat(self.classes_, _ConstantBit._rows(x))
         if len(self.estimators_) == 1:
             scores, threshold = _ovr_scores(self.estimators_[0], x)
             return self.classes_[(scores > threshold).astype(np.intp)]
@@ -314,7 +314,10 @@ class _ConstantBit:
 
     @staticmethod
     def _rows(X):
-        return X.shape[0] if hasattr(X, "shape") else len(X)
+        rows = X.shape[0] if hasattr(X, "shape") else len(X)
+        if not rows:
+            raise ValueError("Constant predictions require at least one sample")
+        return rows
 
     def predict(self, X):
         return np.full(self._rows(X), self.value, dtype=np.intp)
