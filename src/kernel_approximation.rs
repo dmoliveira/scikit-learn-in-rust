@@ -20,11 +20,64 @@ pub struct Nystroem {
     pub seed: u32,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct LandmarkMap {
     pub component_indices: Vec<usize>,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub normalization: Matrix,
     kernel: Kernel,
     basis: Basis,
+    // Landmark IDs refer to the original sample, not to rows of `basis`.
+    #[cfg(feature = "serde")]
+    n_samples: usize,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for LandmarkMap {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "LandmarkMap", deny_unknown_fields)]
+        struct State {
+            component_indices: Vec<usize>,
+            #[serde(with = "crate::matrix_state::layout")]
+            normalization: Matrix,
+            kernel: Kernel,
+            basis: Basis,
+            n_samples: usize,
+        }
+        let State {
+            component_indices,
+            normalization,
+            kernel,
+            basis,
+            n_samples,
+        } = State::deserialize(d)?;
+        let (k, _) = basis.checked_shape(kernel).map_err(D::Error::custom)?;
+        if kernel == Kernel::Precomputed
+            || normalization.dim() != (k, k)
+            || component_indices.len() != k
+            || n_samples > isize::MAX as usize / size_of::<usize>()
+        {
+            return Err(D::Error::custom("invalid landmark dimensions"));
+        }
+        check(&normalization, k).map_err(D::Error::custom)?;
+        // Bound scratch space by the saved landmarks, even for a huge sample.
+        let mut seen = std::collections::HashSet::with_capacity(k);
+        for &id in &component_indices {
+            if id >= n_samples || !seen.insert(id) {
+                return Err(D::Error::custom("invalid or repeated landmark index"));
+            }
+        }
+        Ok(Self {
+            component_indices,
+            normalization,
+            kernel,
+            basis,
+            n_samples,
+        })
+    }
 }
 
 impl Nystroem {
@@ -55,6 +108,8 @@ impl Nystroem {
             normalization,
             kernel: self.kernel,
             basis,
+            #[cfg(feature = "serde")]
+            n_samples: x.shape().0,
         })
     }
 }
