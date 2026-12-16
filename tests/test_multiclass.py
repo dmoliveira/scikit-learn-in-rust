@@ -2,14 +2,52 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
 from sklearn.linear_model import RidgeClassifier
-from sklearn.multiclass import OneVsOneClassifier, OutputCodeClassifier
+from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier
 
 import sklearn_rust as sr
 
 
 X = np.array([[1, 3], [1, 2], [-1, 3], [-2, 0], [0, 2], [3, -2]])
 Y = np.array([10, 10, 20, 20, 30, 30])
+
+
+@pytest.mark.parametrize("storage", [sparse.coo_matrix, sparse.csc_array, sparse.csr_matrix])
+@pytest.mark.parametrize("strategy", [OneVsRestClassifier, OneVsOneClassifier, OutputCodeClassifier])
+def test_sparse_binary_fits_and_continuous_responses(monkeypatch, storage, strategy):
+    query = storage([[0., 0.], [4., 0.], [-1., 2.], [0., 1.]])
+    train = storage(X)
+    # Seed zero gives both informative and constant code columns.
+    options = {"random_state": 0} if strategy is OutputCodeClassifier else {}
+    base = sr.LogisticRegression if strategy is OneVsRestClassifier else sr.RidgeClassifier
+    ref = strategy(base(), **options).fit(train, Y)
+    expected = ref.predict(query)
+    if strategy is OneVsOneClassifier:
+        responses = ref.decision_function(query)
+    elif strategy is OneVsRestClassifier:
+        responses = ref.predict_proba(query)
+    else:
+        responses = _bit_scores(ref, query)
+
+    def reject_dense(*args, **kwargs):
+        pytest.fail("expanded sparse features to a dense matrix")
+
+    for kind in {storage, sparse.csr_array, sparse.csr_matrix}:
+        monkeypatch.setattr(kind, "toarray", reject_dense)
+    model = getattr(sr, strategy.__name__)(base(), **options).fit(train, Y)
+    with pytest.raises(ValueError):
+        model.fit(train, Y[:-1])
+    with pytest.raises(ValueError):
+        model.predict(storage((2, 3)))
+    assert_array_equal(model.predict(query), expected)
+    if strategy is OneVsOneClassifier:
+        assert_allclose(model.decision_function(query), responses, atol=1e-13)
+    elif strategy is OneVsRestClassifier:
+        assert_allclose(model.predict_proba(query), responses, atol=1e-13)
+    else:
+        assert_array_equal(model.code_book_, ref.code_book_)
+        assert_allclose(_bit_scores(model, query), responses, atol=1e-13)
 
 
 @pytest.mark.parametrize("base", [sr.RidgeClassifier, RidgeClassifier])

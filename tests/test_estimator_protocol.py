@@ -176,7 +176,7 @@ PORT_GAPS = {
         KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer LinearSVC
         LinearSVR LocalOutlierFactor MissingIndicator
         NearestCentroid NearestNeighbors Normalizer NuSVC NuSVR
-        OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier
+        OneClassSVM RadiusNeighborsClassifier
         RadiusNeighborsRegressor RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor
         RandomTreesEmbedding RFE RFECV SelectFromModel
         SequentialFeatureSelector SimpleImputer SVC SVR
@@ -219,8 +219,12 @@ def test_tags_match_reference(name):
     lambda inner: rust.FrozenEstimator(inner),
     lambda inner: rust.SelfTrainingClassifier(inner),
     lambda inner: rust.FixedThresholdClassifier(inner),
+    rust.OneVsRestClassifier,
+    rust.OneVsOneClassifier,
+    rust.OutputCodeClassifier,
 ], ids=["GridSearchCV", "RandomizedSearchCV", "TunedThresholdClassifierCV",
-        "Pipeline", "FrozenEstimator", "SelfTrainingClassifier", "FixedThresholdClassifier"])
+        "Pipeline", "FrozenEstimator", "SelfTrainingClassifier", "FixedThresholdClassifier",
+        "OneVsRestClassifier", "OneVsOneClassifier", "OutputCodeClassifier"])
 def test_meta_estimators_report_inner_sparse_support(wrap):
     assert get_tags(wrap(rust.LogisticRegression())).input_tags.sparse
     assert not get_tags(wrap(rust.DecisionTreeClassifier())).input_tags.sparse

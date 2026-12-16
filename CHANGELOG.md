@@ -12,6 +12,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `MultiOutputClassifier`, `MultiOutputRegressor`, `ClassifierChain`
   and `RegressorChain` now keep [sparse features](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
   sparse during fitting and prediction when the base estimator supports them.
+- Python `OneVsRestClassifier`, `OneVsOneClassifier` and `OutputCodeClassifier`
+  now pass [sparse rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
+  to their binary classifiers, including when selecting pairs of classes.
 
 ## 0.5.0 — 2026-12-16
 
