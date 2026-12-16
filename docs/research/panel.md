@@ -52,8 +52,22 @@ for train, test in TimeSeriesSplit(n_splits=4, max_train_size=5,
 
 The first train set has three rows, followed by three five-row fits.
 `walk_forward(times, 5, 1, 2, 2)` returns just those last three complete
-windows. A maximum training width and a required training width ask different
-questions. For a separate one-vs-rest diagnostic,
+windows. A maximum training width and a required training width ask
+different questions. Now add one row. Which tests change?
+
+| Rows | First test rows in `TimeSeriesSplit` | First test rows in `walk_forward` |
+|---|---|---|
+| 12 | 4, 6, 8, 10 | 6, 8, 10 |
+| 13 | 5, 7, 9, 11 | 6, 8, 10 |
+
+The bounded Python splitter works back from the end. The Rust iterator
+starts at zero and drops a partial tail. With 13 rows **no** complete
+fold matches, even though three Python fits use five training rows.
+`cargo xtask reference selection_reference` checks the
+[actual train and test indices](../../benchmarks/tests/selection_reference.rs)
+in both cases as well as three exactly aligned schedules.
+
+For a separate one-vs-rest diagnostic,
 `ClassificationStats::specificity(positive)` divides true negatives by
 all actual negatives. It returns zero for no negatives and an error on
 an empty stream.

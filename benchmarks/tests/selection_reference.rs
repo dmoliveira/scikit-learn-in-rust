@@ -125,6 +125,51 @@ fn aligned_rolling_ranges_match_bounded_time_series_split() -> Result<()> {
 
 #[test]
 #[ignore = "requires the benchmark reference Python environment"]
+fn a_maximum_training_width_can_score_earlier_rows_than_a_required_width() -> Result<()> {
+    Python::initialize();
+    Python::attach(|py| -> Result<()> {
+        let splitter = py
+            .import("sklearn.model_selection")?
+            .getattr("TimeSeriesSplit")?;
+        let kwargs = PyDict::new(py);
+        kwargs.set_item("n_splits", 4)?;
+        kwargs.set_item("max_train_size", 5)?;
+        kwargs.set_item("test_size", 2)?;
+        kwargs.set_item("gap", 1)?;
+        let cv = splitter.call((), Some(&kwargs))?;
+        // A multiple of the stride separates the two first origins on 12
+        // rows. One extra row moves every end-aligned origin by one.
+        for n in [12, 13] {
+            let times: Vec<_> = (0..n).map(|i| i as f64).collect();
+            let windows = native(walk_forward(&times, 5, 1, 2, 2))?
+                .map(Split::from)
+                .collect::<Vec<_>>();
+            let mut reference = Vec::new();
+            for pair in cv
+                .call_method1("split", (times.into_pyarray(py),))?
+                .try_iter()?
+            {
+                let (train, test) = pair?.extract()?;
+                reference.push(Split { train, test });
+            }
+            assert_eq!(reference.len(), 4);
+            assert_eq!(reference[0].train, (0..n - 9).collect::<Vec<_>>());
+            assert_eq!(reference[0].test, [n - 8, n - 7]);
+            assert_eq!(windows.len(), 3);
+            assert_eq!(windows[2].test, [10, 11]);
+            if n == 12 {
+                assert_eq!(windows, reference[1..]);
+            } else {
+                assert_eq!(reference[3].test, [11, 12]);
+                assert!(windows.iter().all(|w| !reference.contains(w)));
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the benchmark reference Python environment"]
 fn weighted_sparse_paths_match_grouped_and_gapped_windows() -> Result<()> {
     use rand::{Rng, SeedableRng, rngs::StdRng};
     let mut rng = StdRng::seed_from_u64(156);
