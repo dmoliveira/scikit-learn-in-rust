@@ -1,10 +1,13 @@
 """Compare the individual binary responses as well as the decoded labels."""
+from itertools import count
 import pickle
+from threading import Barrier, get_ident
 
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
+from sklearn.base import clone
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import RidgeClassifier
 from sklearn.model_selection import cross_val_score
@@ -17,6 +20,43 @@ import sklearn_rust as sr
 
 X = np.array([[1, 3], [1, 2], [-1, 3], [-2, 0], [0, 2], [3, -2]])
 Y = np.array([10, 10, 20, 20, 30, 30])
+
+
+@pytest.mark.parametrize("strategy", [OneVsRestClassifier, OneVsOneClassifier, OutputCodeClassifier])
+def test_parallel_binary_fits_preserve_class_pair_and_bit_order(strategy):
+    workers = set()
+    calls = count()
+    first_two = Barrier(2, timeout=10)
+
+    class Traced(sr.RidgeClassifier):
+        def fit(self, X, y):
+            workers.add(get_ident())
+            if next(calls) < 2:
+                first_two.wait()
+            return super().fit(X, y)
+
+    x = sparse.csr_array(np.arange(30.).reshape(15, 2))
+    y = np.arange(15) % 5
+    opts = {"random_state": 0, "code_size": 2.} if strategy is OutputCodeClassifier else {}
+    ref = strategy(sr.RidgeClassifier(), **opts).fit(x, y)
+    model = getattr(sr, strategy.__name__)(Traced(), n_jobs=2, **opts).fit(x, y)
+    assert len(workers) == 2 and clone(model).n_jobs == 2
+    assert_array_equal(model.predict(x), ref.predict(x))
+    for actual, expected in zip(model.estimators_, ref.estimators_, strict=True):
+        assert_array_equal(actual.decision_function(x), expected.decision_function(x))
+    previous = model.estimators_
+    with pytest.raises(ValueError, match="n_jobs"):
+        model.set_params(n_jobs=0).fit(x, y)
+    assert model.estimators_ is previous
+    assert_array_equal(model.predict(x), ref.predict(x))
+
+
+def test_invalid_worker_count_does_not_draw_an_output_code_book():
+    stream = np.random.RandomState(17)
+    model = sr.OutputCodeClassifier(sr.RidgeClassifier(), random_state=stream, n_jobs=1.5)
+    with pytest.raises(ValueError, match="n_jobs"):
+        model.fit(X, Y)
+    assert stream.uniform() == np.random.RandomState(17).uniform()
 
 
 @pytest.mark.parametrize("storage", [sparse.coo_matrix, sparse.csc_array, sparse.csr_matrix])
@@ -105,7 +145,7 @@ def test_sparse_precomputed_pairs_restore_different_column_counts():
     query = 1 + np.abs(np.array([[1.1], [4.4], [11.]]) - x)
     base = KNeighborsClassifier(1, metric="precomputed")
     ref = OneVsOneClassifier(base).fit(train, y)
-    model = sr.OneVsOneClassifier(base).fit(sparse.coo_matrix(train), y)
+    model = sr.OneVsOneClassifier(base, n_jobs=2).fit(sparse.coo_matrix(train), y)
     restored = pickle.loads(pickle.dumps(model))
     assert [len(rows) for rows in restored.pairwise_indices_] == [7, 6, 5]
     assert_array_equal(restored.predict(sparse.csr_array(query)), [0, 1, 2])
@@ -282,7 +322,7 @@ def test_probability_words_keep_constant_bits_and_the_first_exact_tie():
 def test_output_code_advances_a_supplied_random_state_by_one_book_per_fit():
     stream = np.random.RandomState(617)
     control = np.random.RandomState(617)
-    model = sr.OutputCodeClassifier(sr.RidgeClassifier(), random_state=stream)
+    model = sr.OutputCodeClassifier(sr.RidgeClassifier(), random_state=stream, n_jobs=2)
     for _ in range(2):
         model.fit(X, Y)
         expected = np.where(control.uniform(size=(3, 4)) > .5, 1., -1.)

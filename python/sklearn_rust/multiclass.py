@@ -1,5 +1,6 @@
 """Multiclass meta-estimators: OneVsRest, OneVsOne, and OutputCode."""
 import itertools
+from math import comb
 import numbers
 import warnings
 
@@ -10,6 +11,7 @@ from ._base import (
     _array, _Classifier, _estimator_type_of, _fresh_estimator, _matrix, _member_response,
     _not_fitted, _pairwise_input_of, _seed, _tags_of,
 )
+from ._members import _member_jobs, _ordered_map
 from .preprocessing import LabelBinarizer
 
 
@@ -27,7 +29,13 @@ def _binary_response(model, x):
 
 
 class _Multiclass(_Classifier):
+    _params: tuple[str, ...] = ("estimator", "n_jobs")
     _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
+    n_jobs = None  # Older checkpoints were serial.
+
+    def __init__(self, estimator, *, n_jobs=None):
+        self.estimator = estimator
+        self.n_jobs = n_jobs
 
     def _training_data(self, X, y):
         x = _matrix(X)
@@ -46,11 +54,7 @@ class _Multiclass(_Classifier):
 
 
 class _OneVs(_Multiclass):
-    _params = ("estimator",)
     _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
-
-    def __init__(self, estimator):
-        self.estimator = estimator
 
     @property
     def n_classes_(self):
@@ -63,16 +67,19 @@ class OneVsRestClassifier(_OneVs):
     def fit(self, X, y):
         x, classes, codes = self._training_data(X, y)
         binarizer = LabelBinarizer(sparse_output=True).fit(classes)
+        estimator = self.estimator
+        jobs = _member_jobs(self.n_jobs)
         if len(classes) == 1:
             warnings.warn(f"Label not {classes[0]} is present in all training examples.", stacklevel=2)
             estimators = [_ConstantBit(0)]
         else:
-            # Each target is generated separately, without an n_samples × n_classes array.
+            # Workers build only their own target, not an n_samples × n_classes array.
             columns = (1,) if len(classes) == 2 else range(len(classes))
-            estimators = [
-                _fresh_estimator(self.estimator).fit(x, (codes == k).astype(np.intp))
-                for k in columns
-            ]
+
+            def train(k):
+                return _fresh_estimator(estimator).fit(x, (codes == k).astype(np.intp))
+
+            estimators = _ordered_map(train, columns, jobs)
         self.label_binarizer_ = binarizer
         self.classes_, self.estimators_ = classes, estimators
         self.n_features_in_ = x.shape[1]
@@ -143,18 +150,24 @@ class OneVsOneClassifier(_OneVs):
         pairwise = _pairwise_input_of(estimator)
         if pairwise and x.shape[0] != x.shape[1]:
             raise ValueError("Expected a square pairwise matrix")
-        estimators = []
-        indices = []
-        for i, j in itertools.combinations(range(len(classes)), 2):
+
+        def train(pair):
+            i, j = pair
             rows = np.flatnonzero((codes == i) | (codes == j))
             yb = (codes[rows] == j).astype(np.intp)
             # A pairwise column identifies a training row, not a feature.
-            if pairwise:
-                indices.append(rows)
             subset = np.ix_(rows, rows) if pairwise else rows
-            estimators.append(_fresh_estimator(estimator).fit(x[subset], yb))
+            model = _fresh_estimator(estimator).fit(x[subset], yb)
+            return (model, rows) if pairwise else model
+
+        pairs = itertools.combinations(range(len(classes)), 2)
+        estimators = _ordered_map(train, pairs, self.n_jobs, count=comb(len(classes), 2))
+        indices = None
+        if pairwise:
+            indices = tuple(rows for _, rows in estimators)
+            estimators = [model for model, _ in estimators]
         self.classes_, self.estimators_ = classes, estimators
-        self.pairwise_indices_ = tuple(indices) if pairwise else None
+        self.pairwise_indices_ = indices
         self.n_features_in_ = x.shape[1]
         return self
 
@@ -209,10 +222,10 @@ class OutputCodeClassifier(_Multiclass):
     Signed margins use {-1, 1} words; probabilities use {0, 1}. The
     number of bits is floor(code_size * number of classes).
     """
-    _params = ("estimator", "code_size", "random_state")
+    _params = ("estimator", "code_size", "random_state", "n_jobs")
 
-    def __init__(self, estimator, *, code_size=1.5, random_state=None):
-        self.estimator = estimator
+    def __init__(self, estimator, *, code_size=1.5, random_state=None, n_jobs=None):
+        super().__init__(estimator, n_jobs=n_jobs)
         self.code_size = code_size
         self.random_state = random_state
 
@@ -235,14 +248,17 @@ class OutputCodeClassifier(_Multiclass):
 
     def fit(self, X, y):
         x, classes, codes = self._training_data(X, y)
+        estimator = self.estimator
+        # Validate the limit before advancing a shared random stream.
+        jobs = _member_jobs(self.n_jobs)
         book = self._book(len(classes))
-        estimators = []
-        for bit in book.T:
+
+        def train(bit):
             if np.all(bit == bit[0]):
-                estimators.append(_ConstantBit(bit[0]))
-            else:
-                target = bit[codes].astype(np.intp)
-                estimators.append(_fresh_estimator(self.estimator).fit(x, target))
+                return _ConstantBit(bit[0])
+            return _fresh_estimator(estimator).fit(x, bit[codes].astype(np.intp))
+
+        estimators = _ordered_map(train, book.T, jobs)
         self.classes_, self.code_book_, self.estimators_ = classes, book, estimators
         self.n_features_in_ = x.shape[1]
         return self

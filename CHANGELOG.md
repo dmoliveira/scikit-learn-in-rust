@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Python `OneVsRestClassifier`, `OneVsOneClassifier` and `OutputCodeClassifier`
+  accept `n_jobs` to [fit binary models concurrently](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  while keeping class, pair and code-bit order.
+
 ### Fixed
 
 - Python `OneVsOneClassifier` now selects the [training columns for each class pair](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
