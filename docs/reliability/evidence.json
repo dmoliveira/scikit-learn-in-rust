@@ -3,9 +3,9 @@
   "direct_count": 13,
   "pipeline_count": 10,
   "difference_count": 4,
-  "imported_count": 196,
-  "unknown_count": 11,
-  "untested_count": 94,
+  "imported_count": 197,
+  "unknown_count": 10,
+  "untested_count": 95,
   "passed_count": 102,
   "failed_count": 0,
   "estimators": [
@@ -22643,17 +22643,183 @@
       "name": "NeighborhoodComponentsAnalysis",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/neighbors.rs"
+        "src/neighbors.rs",
+        "src/neighbors/nca.rs",
+        "bindings/src/neighbors.rs",
+        "python/sklearn_rust/neighbors.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/neighbors.rs",
+        "tests/neighbor_state.rs",
+        "tests/test_neighbors.py",
+        "tests/test_neighbor_state.py",
+        "tests/test_estimator_protocol.py",
+        "benchmarks/check_neighborhood_mass.py"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "off_diagonal",
+          "scope": "A training row is eligible exactly when its index is in range and is not the querying index. Equal coordinates at another index are eligible."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "neighbor_count",
+          "scope": "Each valid training query visits n minus one distinct row indices, even with duplicate observations."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "first_candidate",
+          "scope": "With at least two rows, starting at index one for query zero and at zero otherwise gives the first eligible neighbor."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "translated_axis",
+          "scope": "Subtracting a common feature origin preserves every exact projected displacement. Returned absolute coordinates still use the original features."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "squared_gap",
+          "scope": "The four signed products per coordinate give the difference of two squared distances without forming either complete square."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "relative_shift",
+          "scope": "The strict gap scan selects an eligible reference with no negative exact gaps to any candidate. Binary64 gap rounding is tested separately."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "split_mass",
+          "scope": "Matching and mismatching weight totals add to the mass of all supplied neighbors."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "shifted_denominator",
+          "scope": "When the chosen neighbor has weight one and all eligible weights are nonnegative, the normalization denominator is at least one."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "probability_bounds",
+          "scope": "A positive total of nonnegative weights yields a correct-label probability between zero and one for that query."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "rescale_both",
+          "scope": "When the reference unit changes, rescaling both sums before adding the new neighbor preserves their unshifted masses."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "scan_totals",
+          "scope": "Using positive reference units and exact ratios, the scan adds the direct matching and mismatching totals to any starting state."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "shifted_probability",
+          "scope": "Starting empty, the ratio of shifted matching mass to shifted total equals the direct hit probability for positive overall mass. This assumes supplied weight ratios."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "factor_contrast",
+          "scope": "The weighted sum over every hit and miss pair equals the difference of two cross moments. The repair can avoid enumerating the Cartesian product."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "common_product",
+          "scope": "Adding a common term to every displacement product cannot change the exact hit versus miss contrast."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "one_kind",
+          "scope": "An empty matching or mismatching group makes the direct contrast zero, so a one-kind row needs no gradient repair."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "complement",
+          "scope": "With positive mass, the hit probability residual for a matching neighbor can be computed from the miss mass instead of subtraction from one."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "directed_contrast",
+          "scope": "The directed residual moment equals the hit versus miss contrast divided by the squared total mass."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "row_balance",
+          "scope": "For one query the exact directed coefficients sum to zero, including at perfect hits or complete misses."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "quotient_contrast",
+          "scope": "Given the log-weight slopes, the quotient-rule expression for the negative hit probability is twice the normalized contrast. A common shift slope cancels."
+        },
+        {
+          "path": "proofs/NeighborhoodMass.lean",
+          "name": "symmetric_gradient",
+          "scope": "Adding both directed coefficients in the embedding gradient and multiplying by the feature matrix gives the direct ordered-pair sum for each projection cell."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "aligned_product",
+          "scope": "Doubling the product of two 53-bit magnitudes and aligning within a 20-bit digit stays below the signed 128-bit limit."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "triple_product",
+          "scope": "Splitting a signed product at 53 bits before multiplying by a weight significand preserves the exact triple product."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "digit_budget",
+          "scope": "Given at most 1024 signed contributions per coordinate for at most 2^64 coordinates and the stated carry bound, a 20-bit digit sum fits in i128."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "carry_value",
+          "scope": "Carrying through low digits into a separate top coefficient preserves the represented integer for any quotient with matching remainder."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "compact_digit",
+          "scope": "A compaction step uses truncating signed remainder and passes the corresponding quotient to the next digit."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "scaled_digits",
+          "scope": "Multiplying each digit including the top by a supplied signed weight multiplies the represented integer by that weight."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "scaled_partial",
+          "scope": "Compacting before the next weight multiplication preserves the exact scaled partial sum."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "normalized_low",
+          "scope": "Euclidean carry leaves every low digit nonnegative and smaller than the radix, even after signed cancellations."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "signed_top",
+          "scope": "Once the low digits are canonical, the top coefficient determines negativity. Only all-zero digits represent zero."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "sticky_window",
+          "scope": "A flag for any nonzero lower remainder suffices to resolve nearest-even rounding at the retained window."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "round_even",
+          "scope": "Given a valid discarded tail on a uniform integer grid, the final rounding decision has at most half a unit of error and chooses an even result on ties."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },
