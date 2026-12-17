@@ -21,6 +21,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Rust Gaussian mixtures now keep [component probabilities](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/src/mixture/guide.md)
   distinct when a distant reading has the same conditional contribution
   in every component. The reading still contributes to the density.
+- Rust Gaussian mixtures compare log scores before rounding probabilities.
+  With a common variance on independent features, distant readings no
+  longer tie just because subtracting either center gives the same float.
 
 ## 0.10.0 — 2026-12-17
 

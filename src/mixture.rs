@@ -4,6 +4,7 @@ use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, cluster::KMeans
 use nalgebra::{DMatrix, DVector};
 use std::f64::consts::TAU;
 
+mod relative;
 mod variational;
 use variational::Prior;
 
@@ -132,6 +133,18 @@ struct Parameters {
 enum Residuals {
     Shared(Vec<usize>),
     Varying(Vec<usize>),
+    // The distinguishing axes are independent and share one variance.
+    Tied {
+        cols: Vec<usize>,
+        scale: f64,
+        variance: f64,
+    },
+}
+
+enum Output<'a> {
+    Scores,
+    Responsibilities(&'a mut Matrix),
+    Labels(&'a mut Labels),
 }
 
 fn fit(
@@ -178,7 +191,7 @@ fn fit(
     let mut lower_bounds = Vec::<f64>::new();
     let mut converged = false;
     for _ in 0..options.max_iter {
-        let scores = params.evaluate(&centered, None, Some(&mut resp))?;
+        let scores = params.evaluate(&centered, None, Output::Responsibilities(&mut resp))?;
         let (next, normalizer) = update(&resp)?;
         params = next;
         let bound = if prior.is_some() {
@@ -269,7 +282,7 @@ impl Parameters {
         }
         Ok((
             Self {
-                residuals: Self::residuals(&means, &factors),
+                residuals: Self::residuals(&means, &factors, &covariances),
                 means,
                 covariances,
                 weights,
@@ -280,7 +293,7 @@ impl Parameters {
         ))
     }
 
-    fn residuals(means: &Matrix, factors: &[DMatrix<f64>]) -> Residuals {
+    fn residuals(means: &Matrix, factors: &[DMatrix<f64>], covariances: &[Matrix]) -> Residuals {
         if factors.len() == 1 {
             return Residuals::Shared(Vec::new());
         }
@@ -301,7 +314,23 @@ impl Parameters {
                 shared.push(i);
             }
         }
-        if shared.len() < varying.len() {
+        let cov = &covariances[0];
+        if let Some(&axis) = varying.first()
+            && covariances[1..].iter().all(|other| other == cov)
+            && varying.iter().all(|&i| {
+                cov[[i, i]] == cov[[axis, axis]]
+                    && (0..means.ncols()).all(|c| i == c || cov[[i, c]] == 0.)
+            })
+        {
+            // Scale by an exact power of two near the reciprocal standard
+            // deviation so large or tiny units don't destroy the product.
+            let scale = f64::from_bits(first[(axis, axis)].to_bits() & (0x7ff << 52)).recip();
+            Residuals::Tied {
+                cols: varying,
+                scale,
+                variance: cov[[axis, axis]] * scale * scale,
+            }
+        } else if shared.len() < varying.len() {
             Residuals::Shared(shared)
         } else {
             Residuals::Varying(varying)
@@ -312,19 +341,34 @@ impl Parameters {
         &self,
         x: &Matrix,
         origin: Option<&Vector>,
-        mut resp: Option<&mut Matrix>,
+        mut output: Output<'_>,
     ) -> Result<Vector> {
-        let mut scores = Vector::zeros(x.nrows());
+        let labels_only = matches!(output, Output::Labels(_));
+        let mut scores = Vector::zeros(if labels_only { 0 } else { x.nrows() });
         let mut joint = Vector::zeros(self.weights.len());
         let mut delta = DVector::zeros(x.ncols());
+        let mut parts = Vec::new();
         for (i, row) in x.rows().into_iter().enumerate() {
+            let best = self.tied_odds(row, origin, &mut joint, labels_only, &mut parts);
             let mut common = 0.;
-            for (j, factor) in self.factors.iter().enumerate() {
+            // With relative scores, only the winner's absolute log density
+            // is needed. Otherwise solve for every component.
+            for (j, factor) in self.factors.iter().enumerate().skip(best.unwrap_or(0)) {
                 for c in 0..x.ncols() {
                     delta[c] = (row[c] - origin.map_or(0., |v| v[c])) - self.means[[j, c]];
                 }
                 if !factor.solve_lower_triangular_mut(&mut delta) {
                     return Err("singular mixture factor");
+                }
+                if best.is_some() {
+                    // Combining the shared and distinguishing axes can
+                    // overflow the full norm while its half still fits.
+                    let mut penalty = 0.5 * delta.norm_squared();
+                    if penalty.is_infinite() {
+                        penalty = delta.iter().map(|&v| 0.5 * v * v).sum();
+                    }
+                    common = penalty - self.constants[j];
+                    break;
                 }
                 // Cancel only after solving: a shared coordinate may
                 // contribute to a later one that distinguishes components.
@@ -338,7 +382,7 @@ impl Parameters {
                         }
                         delta.norm_squared()
                     }
-                    Residuals::Varying(cols) => {
+                    Residuals::Varying(cols) | Residuals::Tied { cols, .. } => {
                         let local = cols.iter().map(|&c| delta[c] * delta[c]).sum();
                         if j == 0 {
                             for &c in cols {
@@ -351,16 +395,34 @@ impl Parameters {
                 };
                 joint[j] = self.constants[j] - 0.5 * squared;
             }
+            if let Output::Labels(labels) = &mut output {
+                // Even distinct joint scores can round to equal probabilities.
+                let winner = best.unwrap_or_else(|| argmax(joint.view()));
+                if !(joint[winner] - common).is_finite() || joint.iter().any(|v| v.is_nan()) {
+                    return Err("mixture score overflow; rescale X");
+                }
+                labels[i] = winner;
+                continue;
+            }
             // Normalize on the shifted scale, even when adding log(sum)
             // back to the maximum would round it away.
-            let max = joint.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            joint.mapv_inplace(|v| (v - max).exp());
+            let max = if let Some(j) = best {
+                // The log odds are already relative to this component.
+                for (k, v) in joint.iter_mut().enumerate() {
+                    *v = if k == j { 1. } else { v.exp() };
+                }
+                0.
+            } else {
+                let max = joint.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                joint.mapv_inplace(|v| (v - max).exp());
+                max
+            };
             let sum = joint.sum();
             scores[i] = max + sum.ln() - common;
             if !scores[i].is_finite() {
                 return Err("mixture score overflow; rescale X");
             }
-            if let Some(ref mut out) = resp {
+            if let Output::Responsibilities(out) = &mut output {
                 joint /= sum;
                 out.row_mut(i).assign(&joint);
             }
@@ -401,7 +463,7 @@ impl MixtureModel {
     /// Per-row log likelihood or log-sum-exp of expected log joint densities.
     pub fn score_samples(&self, x: &Matrix) -> Result<Vector> {
         check(x, self.means().ncols())?;
-        self.params.evaluate(x, Some(&self.origin), None)
+        self.params.evaluate(x, Some(&self.origin), Output::Scores)
     }
 
     pub fn score(&self, x: &Matrix) -> Result<f64> {
@@ -414,12 +476,17 @@ impl MixtureModel {
         check(x, self.means().ncols())?;
         let mut resp = Matrix::zeros((x.nrows(), self.weights().len()));
         self.params
-            .evaluate(x, Some(&self.origin), Some(&mut resp))?;
+            .evaluate(x, Some(&self.origin), Output::Responsibilities(&mut resp))?;
         Ok(resp)
     }
 
-    /// Most probable zero-based component, breaking ties by first index.
+    /// Most probable zero-based component, comparing log scores before
+    /// rounding probabilities and breaking ties by first index.
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
-        Ok(self.predict_proba(x)?.map_axis(Axis(1), argmax))
+        check(x, self.means().ncols())?;
+        let mut labels = Labels::zeros(x.nrows());
+        self.params
+            .evaluate(x, Some(&self.origin), Output::Labels(&mut labels))?;
+        Ok(labels)
     }
 }

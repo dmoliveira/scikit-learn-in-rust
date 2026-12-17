@@ -79,6 +79,134 @@ fn posteriors_are_normalized_in_the_tails_and_follow_component_order() -> Result
 }
 
 #[test]
+fn equal_scales_distinguish_both_tails_and_both_sides_of_zero() -> Result<()> {
+    let x = Matrix::from_shape_fn((128, 1), |(i, _)| if i < 64 { -1. } else { 1. });
+    let em = GaussianMixture {
+        reg_covar: 1. / 1024.,
+        ..GaussianMixture::new(2)
+    };
+    let vb = BayesianGaussianMixture {
+        reg_covar: em.reg_covar,
+        weight_concentration_prior_type: WeightPrior::DirichletDistribution,
+        ..BayesianGaussianMixture::new(2)
+    };
+    for fit in [em.fit(&x)?, vb.fit(&x)?] {
+        let right = usize::from(fit.means()[[0, 0]] < 0.);
+        let left = 1 - right;
+        // The log odds are 2 * mean * reading / variance. In the tails
+        // subtracting either center rounds to the same displacement.
+        let far = 2_f64.powi(80);
+        let tiny = far.recip();
+        let q = array![[-far], [-tiny], [0.], [tiny], [far]];
+        let p = fit.predict_proba(&q)?;
+        assert_eq!(p.column(right), array![0., 0.5, 0.5, 0.5, 1.]);
+        // The two nonzero central readings have distinct winners even
+        // though their responsibilities round to the same pair of halves.
+        assert_eq!(fit.predict(&q)?, array![left, left, 0, right, right]);
+        let score = fit.score_samples(&q)?;
+        let penalty = 0.5 * far * far / fit.covariances()[0][[0, 0]];
+        assert!((score[0] / penalty + 1.).abs() < 1e-14);
+        assert_eq!(score[0], score[4]);
+        assert!(fit.predict(&array![[f64::MAX]]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn changing_units_preserves_the_inner_and_outer_winners() -> Result<()> {
+    // Multiplying the reading by the separation in the original units
+    // would underflow in one fit and overflow in the other.
+    let far = 2_f64.powi(400);
+    for unit in [2_f64.powi(-500), 2_f64.powi(500)] {
+        let x = Matrix::from_shape_fn((64, 1), |(i, _)| unit * [-3., -1., 1., 3.][i % 4]);
+        let fit = GaussianMixture {
+            reg_covar: (unit / 32.).powi(2),
+            ..GaussianMixture::new(4)
+        }
+        .fit(&x)?;
+        let q = array![[-far], [-far.recip()], [far.recip()], [far]] * unit;
+        let labels = fit.predict(&q)?;
+        assert_eq!(
+            labels.mapv(|i| fit.means()[[i, 0]] / unit),
+            array![-3., -1., 1., 3.]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_full_distance_can_overflow_before_its_half_does() -> Result<()> {
+    let fit = GaussianMixture {
+        reg_covar: 1.,
+        ..GaussianMixture::new(2)
+    }
+    .fit(&array![[-32., 0.], [-32., 0.], [32., 0.], [32., 0.]])?;
+    let right = usize::from(fit.means()[[0, 0]] < 0.);
+    // Each squared residual is about 1e308. Their sum overflows, but
+    // the Gaussian penalty is half that sum and is representable.
+    let q = array![[1e154, 1e154], [-1e154, 1e154]];
+    assert_eq!(fit.predict(&q)?, array![right, 1 - right]);
+    assert_eq!(fit.predict_proba(&q)?.column(right), array![1., 0.]);
+    for score in fit.score_samples(&q)? {
+        assert!((score / 1e308 + 1.).abs() < 1e-14);
+    }
+    assert!(fit.score_samples(&array![[2e154, 1e154]]).is_err());
+    Ok(())
+}
+
+#[test]
+fn equal_scales_keep_the_weight_when_opposite_readings_cancel() -> Result<()> {
+    // The center at two has three times the mass. At [z, 3+x, -z]
+    // the log odds are ln(3) + 2*x/variance, even if z - 1 rounds to z.
+    let x = Matrix::from_shape_fn((32, 3), |(i, _)| if i < 8 { 0. } else { 2. });
+    let variance = 1. / 1024.;
+    let fit = GaussianMixture {
+        reg_covar: variance,
+        ..GaussianMixture::new(2)
+    }
+    .fit(&x)?;
+    let right = usize::from(fit.means()[[0, 0]] == 0.);
+    assert_eq!(fit.covariances()[0], fit.covariances()[1]);
+    let z = 1e30;
+    let q = array![[z, 3., -z], [-z, 3. - variance, z], [z, 3. + variance, -z]];
+    let p = fit.predict_proba(&q)?;
+    for (i, step) in [0., -2., 2.].into_iter().enumerate() {
+        let odds = 3_f64.ln() + step;
+        assert!((p[[i, right]] - 1. / (1. + (-odds).exp())).abs() < 1e-13);
+    }
+    assert_eq!(fit.predict(&q)?, array![right, 1 - right, right]);
+    Ok(())
+}
+
+#[test]
+fn a_rounded_product_cannot_decide_a_tied_projection() -> Result<()> {
+    let x = Matrix::from_shape_fn((64, 4), |(i, j)| {
+        let mean = [3., 1., 1., 1.][j];
+        if i < 32 { -mean } else { mean }
+    });
+    let variance = 1. / 1024.;
+    let fit = GaussianMixture {
+        reg_covar: variance,
+        ..GaussianMixture::new(2)
+    }
+    .fit(&x)?;
+    let right = usize::from(fit.means()[[0, 0]] < 0.);
+    // The projection is 3*z - 2*z - z + t = t. Even the rounding error
+    // of the first product alone is much larger than t.
+    let z = 1e25;
+    let q = array![
+        [z, -2. * z, -z, -variance],
+        [z, -2. * z, -z, 0.],
+        [z, -2. * z, -z, variance]
+    ];
+    assert_eq!(fit.predict(&q)?, array![1 - right, 0, right]);
+    let p = fit.predict_proba(&q)?;
+    assert_eq!(p[[1, right]], 0.5);
+    assert!((p[[2, right]] - 1. / (1. + (-2_f64).exp())).abs() < 1e-13);
+    Ok(())
+}
+
+#[test]
 fn a_distant_shared_sensor_changes_density_but_not_component_odds() -> Result<()> {
     let x = Matrix::from_shape_fn((128, 2), |(i, j)| match (j, i < 64) {
         (0, true) => -1.,

@@ -46,5 +46,15 @@ The triangular solve accounts for correlations first. Only residuals that
 are identical across components are set aside when computing responsibilities;
 `score_samples` includes their full contribution.
 
+For two equally weighted components centered at −1 and +1 with variance
+`v`, the log odds in favor of +1 are `2*x/v`. For a very distant `x`,
+`x - 1` and `x + 1` can round to the same number. The native models
+compare the centers directly when the fitted covariances are identical
+and the features that distinguish the components are independent with
+one common variance. Other covariances use the triangular solves above.
+`predict` compares log scores before rounding the probabilities: a tiny
+positive `x` can favor +1 even when `predict_proba` returns two halves.
+An exact tie goes to the first component.
+
 With `full`, `mixture::backend` exposes the FerroLearn mixture estimators and
 covariance types. The native paths and defaults are the same with either feature set.
