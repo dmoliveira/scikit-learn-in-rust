@@ -129,3 +129,57 @@ def test_numeric_inverse_retains_original_dtype_and_default_unknown_errors(dtype
         model.transform([[1., None]])
     with pytest.raises(ValueError):
         model.transform(np.array([[1., np.inf]]))
+
+
+@pytest.mark.parametrize("dtype,largest", [(np.int8, 127), (np.uint8, 255), (np.float16, 2048)])
+def test_every_ordinary_position_must_survive_the_output_cast(dtype, largest):
+    train = np.arange(largest + 1, dtype=np.float64)[:, None]
+    model = OrdinalEncoder(dtype=dtype, encoded_missing_value=-1)
+    assert_array_equal(model.fit_transform(train), train)
+    with pytest.raises(ValueError, match="dtype"):
+        model.fit_transform(np.vstack((train, [[largest + 1]])))
+    assert_array_equal(model.inverse_transform(model.transform(train)), train)
+    # A learned blank adds a vocabulary entry, not an ordinary position.
+    if dtype != np.uint8:
+        extra = np.vstack((train, [[np.nan]]))
+        codes = model.fit_transform(extra)
+        assert codes[-1, 0] == -1
+        assert_array_equal(model.inverse_transform(codes), extra)
+
+
+@pytest.mark.parametrize("dtype,code", [
+    (np.int8, -256), (np.uint8, -1), (np.uint8, 257), (np.float16, 2049),
+    (np.float32, -(2**24 + 1)), (np.float64, 2**53 + 1),
+    (np.uint64, np.uint64(2**64 - 1)), (np.int64, 2**63), (np.float64, 2**1024),
+])
+def test_reserved_codes_must_fit_both_native_and_output_storage(dtype, code):
+    with pytest.raises(ValueError, match="unknown_value"):
+        OrdinalEncoder(dtype=dtype, handle_unknown="use_encoded_value", unknown_value=code).fit([[0]])
+    with pytest.raises(ValueError, match="encoded_missing_value"):
+        OrdinalEncoder(dtype=dtype, encoded_missing_value=code).fit([[0], [np.nan]])
+
+
+def test_changed_dtype_must_cover_the_fitted_codes_even_when_the_query_only_uses_zero():
+    model = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=257).fit([[5], [8]])
+    model.set_params(dtype=np.uint8, unknown_value=4)
+    with pytest.raises(ValueError, match="unknown_value"):
+        model.transform([[5]])
+    model.set_params(dtype=np.int16)
+    assert_array_equal(model.transform([[5], [11]]), [[0], [257]])
+    model.fit([[5], [8]]).set_params(dtype=np.uint8)
+    assert_array_equal(model.transform([[5], [11]]), [[0], [4]])
+
+
+@pytest.mark.parametrize("dtype,cast", [(bool, bool), (np.int32, int), (np.uint16, int)])
+def test_large_exact_code_and_original_numeric_kinds_in_an_object_inverse(dtype, cast):
+    model = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=2**63,
+                           dtype=np.uint64).fit(np.array([[0], [1]], dtype=dtype))
+    codes = model.transform([[1], [4]])
+    assert_array_equal(codes, np.array([[1], [2**63]], dtype=np.uint64), strict=True)
+    decoded = model.inverse_transform(codes)
+    assert decoded.tolist() == [[1], [None]]
+    assert type(decoded[0, 0]) is cast
+    for bad in ([[2**63 + 1]], np.array([[2**63 + 1]], dtype=np.uint64),
+                np.array([[np.complex64(1 + 1j)]], dtype=object)):
+        with pytest.raises(ValueError, match="code"):
+            model.inverse_transform(bad)

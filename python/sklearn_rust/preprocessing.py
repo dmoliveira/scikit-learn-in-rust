@@ -563,30 +563,57 @@ class OrdinalEncoder(_OneToOne):
     @staticmethod
     def _code(value, name):
         if isinstance(value, numbers.Integral) and not isinstance(value, bool):
-            return float(value)
+            key = int(value)
+            try:
+                code = float(key)
+            except OverflowError as exc:
+                raise ValueError(f"{name} exceeds the native code range") from exc
+            if code != key:
+                raise ValueError(f"{name} must be exactly representable as a native float64 code")
+            return code
         if isinstance(value, (float, np.floating)) and np.isnan(value):
             return np.nan
         raise ValueError(f"{name} must be an integer or np.nan")
 
-    def _fit(self, X, transform):
-        if self.handle_unknown not in ("error", "use_encoded_value"):
-            raise ValueError("handle_unknown must be 'error' or 'use_encoded_value'")
+    def _output_dtype(self, model):
         output = np.dtype(self.dtype)
         if output.kind not in "iuf":
             raise ValueError("Expected a numeric output dtype")
+        if output.kind == "f" and output.itemsize >= 8:
+            return output  # Every native code is already a float64.
+        count, unknown, missing = model.code_domain()
+        # Consecutive integers stop at 2**precision, inclusive. Larger
+        # isolated integers can still be exact as reserved codes.
+        floating = output.kind == "f"
+        info = np.finfo(output) if floating else np.iinfo(output)
+        limit = 1 << (info.nmant + 1) if floating else info.max
+        if count - 1 > limit:
+            raise ValueError(f"Ordinal positions cannot all be represented by dtype {output}")
+        for name, value in (("unknown_value", unknown), ("encoded_missing_value", missing)):
+            if value is None:
+                continue
+            if floating:
+                fits = np.isnan(value) or (abs(value) <= float(info.max)
+                                           and float(output.type(value)) == value)
+            else:
+                fits = info.min <= value <= info.max
+            if not fits:
+                raise ValueError(f"{name} cannot be represented exactly by dtype {output}")
+        return output
+
+    def _fit(self, X, transform):
+        if self.handle_unknown not in ("error", "use_encoded_value"):
+            raise ValueError("handle_unknown must be 'error' or 'use_encoded_value'")
         missing = self._code(self.encoded_missing_value, "encoded_missing_value")
         if self.handle_unknown == "use_encoded_value":
             unk = self._code(self.unknown_value, "unknown_value")
-            if np.isnan(unk) and output.kind != "f":
-                raise ValueError("unknown_value=np.nan requires a floating dtype")
         else:
             if self.unknown_value is not None:
                 raise ValueError("unknown_value should be None when handle_unknown='error'")
             unk = None
         table = _ordinal_table(X)
         model = _native.OrdinalEnc(table, unk, missing)
-        if output.kind != "f" and np.isnan(missing) and model.has_missing():
-            raise ValueError("Set encoded_missing_value to an integer or use a floating dtype")
+        output = self._output_dtype(model)
         values = model.categories()
         dtype = _category_dtype(X, values)
         categories = [np.asarray(c, dtype=dtype) for c in values]
@@ -606,15 +633,33 @@ class OrdinalEncoder(_OneToOne):
 
     def transform(self, X):
         model = self._fitted()
+        output = self._output_dtype(model)
         table = _ordinal_table(X, numeric=self._numeric)
-        return model.transform(table).astype(self.dtype, copy=False)
+        return model.transform(table).astype(output, copy=False)
 
     def inverse_transform(self, X):
         model = self._fitted()
-        out = model.inverse(_array(X))
+        codes = _label_array(X)
+        if codes.dtype.kind == "c":
+            raise ValueError("Expected real ordinal codes")
+        # A neighboring wide integer must not become a fitted reserved
+        # code just because the two integers round to the same float.
+        wide = codes.dtype.kind in "iu" and codes.itemsize >= 8 and codes.size > 0
+        if codes.dtype.kind == "O" or (wide and (_wide_id(codes.min()) or _wide_id(codes.max()))):
+            for value in codes.flat:
+                if isinstance(value, (complex, np.complexfloating)):
+                    raise ValueError("Expected real ordinal codes")
+                if _wide_id(value):
+                    self._code(value, "ordinal code")
+        out = model.inverse(_array(codes))
         # Only the fitted code table knows whether an inverse can return
         # None for an unknown, including after set_params or a reload.
-        return np.asarray(out, dtype=object if model.has_unknown_code() else self._dtype)
+        if not model.has_unknown_code():
+            return np.asarray(out, dtype=self._dtype)
+        if self._numeric and self._dtype.kind in "biu":
+            cast = bool if self._dtype.kind == "b" else int
+            out = [[None if v is None else cast(v) for v in row] for row in out]
+        return np.asarray(out, dtype=object)
 
 
 class OneHotEncoder(_Transformer):

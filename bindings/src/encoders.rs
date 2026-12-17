@@ -499,6 +499,23 @@ mod ordinal {
         )
     }
 
+    // Every column uses a prefix starting at zero. A trailing learned
+    // missing marker uses its reserved code instead of another position.
+    pub(super) fn domain<T: Key>(model: &OrdinalEncoder<T>) -> (usize, Option<f64>, Option<f64>) {
+        let (unknown, missing) = model.codes();
+        let mut observed = false;
+        let count = model
+            .categories()
+            .map(|keys| {
+                let last_missing = keys.last().is_some_and(T::missing);
+                observed |= last_missing;
+                keys.len() - usize::from(last_missing)
+            })
+            .max()
+            .unwrap_or(0);
+        (count, unknown, missing.filter(|_| observed))
+    }
+
     pub(super) fn serialize<T: Key + Serialize, S: Serializer>(
         model: &OrdinalEncoder<T>,
         s: S,
@@ -589,6 +606,13 @@ impl OrdinalEnc {
         match &self.0 {
             OrdinalModel::Numeric(m) => m.codes().0.is_some(),
             OrdinalModel::Mixed(m) => m.codes().0.is_some(),
+        }
+    }
+
+    fn code_domain(&self) -> (usize, Option<f64>, Option<f64>) {
+        match &self.0 {
+            OrdinalModel::Numeric(m) => ordinal::domain(m),
+            OrdinalModel::Mixed(m) => ordinal::domain(m),
         }
     }
 
