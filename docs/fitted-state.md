@@ -247,6 +247,38 @@ before rounding: `1.0000000000000000001` as a decimal string is not a
 bit. [Tests](../tests/test_one_hot.py) check both decoders and verify
 that the original sparse entries survive the call.
 
+### Can rounding erase a positive bit?
+
+Put `1` and `2**-60` in the same sparse cell and exactly `1` in the next.
+Only the first total is strictly above `1`. Converting the matrix to dense
+`float64` before the comparison rounds the first total back to `1`.
+
+```python
+from scipy.sparse import csr_array
+from sklearn_rust import Binarizer, Normalizer
+
+x = csr_array(([1., 2.**-60, 1.], [0, 0, 1], [0, 3]), shape=(1, 2))
+cut = Binarizer(threshold=1.)
+print(cut.transform(x).toarray())         # [[1. 0.]]
+print(cut.transform(x.toarray()))         # [[0. 0.]]
+print(Normalizer("l1").transform(x).toarray())  # [[0.5 0.5]]
+```
+
+`Binarizer` compares repeated coordinates **before** rounding their totals.
+It also distinguishes `2**60` from `2**60 + 1` in integer input. Negative
+thresholds require dense input: every implicit zero would become a one.
+`Normalizer` rounds each logical reading for arithmetic, divides by the
+largest magnitude, then accounts for small contributions to the L1 or
+L2 divisor. A zero row stays zero.
+
+Both steps can run before fitting. `fit` records the input width. Python
+`copy=False` allows writeback to compatible writable arrays or canonical
+compressed storage. Use the returned object: changing format, combining
+duplicates or normalizing integer readings can require new storage.
+[Lean](../proofs/RowUnits.lean) checks the strict comparison and exact
+changes of units. [Wide-row tests](../benchmarks/check_row_units.py)
+measure the effect of rounding in both feature and TF-IDF normalization.
+
 ## What if the columns trade places?
 
 Take a classifier that adds **3** per mention of `goal` and subtracts

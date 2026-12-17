@@ -18,6 +18,10 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
+- `Binarizer` and `Normalizer` accept sparse input in Rust and Python.
+  Python also supports `copy=False`. See [why the threshold comes before
+  rounding](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-rounding-erase-a-positive-bit)
+  for wide integers and repeated sparse coordinates.
 - `BernoulliNB`, `MultinomialNB`, `ComplementNB` and `CategoricalNB`
   accept `sample_weight` on `fit` and `partial_fit`, including after a
   restart. [See how a zero-weight category flips the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-zero-weight-row-change-the-winner).
@@ -50,6 +54,10 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- `Normalizer`, `TfidfTransformer` and `TfidfVectorizer` retain contributions
+  from small entries in long rows. Python `Binarizer` and `Normalizer`
+  read training inputs once, reject complex data and preserve the prior
+  fitted width if the training transform fails.
 - `MinMaxScaler` now multiplies before adding the offset, and sparse
   `MaxAbsScaler` uses the rounded reciprocal. This matches [scikit-learn’s operation order](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/tests/continuation_reference/numeric.rs)
   and can change rounded results, especially for readings near a large common origin.
