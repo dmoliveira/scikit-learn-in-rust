@@ -1,17 +1,54 @@
 """Negative controls for the operation recorder, independent of the native build."""
 from fractions import Fraction
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from operations import API, cases, encode_fixture, rejection
 from ridge_crossfit import exact_features, exact_line, fixture, responses
 import bayes_counts
+import mlp_restart
 import sparse_readings
 import empty_documents
 
 
 class OperationControls(unittest.TestCase):
+    def test_only_the_second_batch_can_satisfy_an_mlp_rejection(self):
+        for name, case, data, _, _ in mlp_restart.cases():
+            if case != "invalid":
+                continue
+            classifier = name == "MLPClassifier"
+            message = rejection(API(), name, data)
+            self.assertIn("not in `self.classes_`" if classifier else "expecting 1 features", message)
+            with self.assertRaises(ValueError):
+                rejection(API(), name, dict(data, y=[7]))
+            with patch("mlp_restart.pickle.loads", side_effect=ValueError("bad checkpoint")):
+                with self.assertRaisesRegex(ValueError, "bad checkpoint"):
+                    rejection(API(), name, data)
+            fixed = dict(data, update=dict(x=[[0], [2]], y=data["y"]))
+            self.assertIsNone(rejection(API(), name, fixed))
+
+    def test_the_two_mlp_updates_start_from_the_same_saved_fit(self):
+        for name, case, data, _, _ in mlp_restart.cases():
+            if case != "ordinary":
+                continue
+            def observations(order):
+                labels, values = mlp_restart.responses(API(), dict(data, calls=order), 1e-12)
+                return dict(zip(labels, values, strict=True))
+
+            result = observations(data["calls"])
+            self.assertEqual(result, observations(data["calls"][::-1]))
+            self.assertEqual(result["partial_fit · Last loss"], result["fit · Last loss"])
+            self.assertEqual(result["partial_fit · Samples"], result["fit · Samples"])
+            if name == "MLPClassifier":
+                self.assertEqual(result["partial_fit · query 1 · Label"], 7)
+                self.assertEqual(result["fit · query 1 · Label"], 41)
+            else:
+                self.assertEqual(result["partial_fit · Last loss"], 0)
+                self.assertEqual(result["fit · Prediction"], 2)
+                self.assertGreater(result["partial_fit · Prediction"], 2)
+
     def test_a_later_batch_does_not_rewrite_the_recorded_fit(self):
         for name, case, data, _, _ in bayes_counts.cases():
             if case != "difficult" or "update" not in data:

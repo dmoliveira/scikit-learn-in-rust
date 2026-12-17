@@ -31,7 +31,8 @@ revision; general source links follow the main branch.
 
 **Share a setting.** Use the link inside the experiment to include the
 weight and query, training mode and penalty, flag and reading, blank row
-or storage layout and query, Bayes batch and query, or tree replay, counts and query.
+or storage layout and query, Bayes batch and query, MLP step (and query
+for a classifier), or tree replay, counts and query.
 A repeated, missing or mixed setting can change
 the answer. For example, query 4 gives class 41 at weight `0.000010`
 but 97 at `0.000011`. A link specifying both weights is rejected. If
@@ -132,6 +133,63 @@ See [which fitted state survives a restart](../fitted-state.md). With all rows
 and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
+
+### Can the same loss give two different labels?
+
+Train a classifier on `−1 → 7` and `1 → 41` for one step. Save it.
+Ask about **−1**. Both engines predict 41. Now reload twice and train on
+the same two rows. Will keeping the previous velocity change the answer?
+
+| Call from the saved fit | Last loss | P(41) at −1 | Label |
+|---|---:|---:|---:|
+| [Saved state](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPClassifier&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=8496788a7e9be211e7d642b62e627e0f33a219166c57a9c7bc7b82f2e07bb7ad&step=saved&query=1) | 1.202035 | 0.753164 | 41 |
+| [Warm `fit`](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPClassifier&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=8496788a7e9be211e7d642b62e627e0f33a219166c57a9c7bc7b82f2e07bb7ad&step=fit&query=1) | 0.812577 | 0.589620 | 41 |
+| [`partial_fit`](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPClassifier&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=8496788a7e9be211e7d642b62e627e0f33a219166c57a9c7bc7b82f2e07bb7ad&step=partial_fit&query=1) | 0.812577 | 0.480562 | **7** |
+
+There is no hidden layer. The score at −1 is `bias − weight`. Both calls
+measure the loss **before** the update. Warm `fit` starts a new optimizer
+and leaves the score positive. `partial_fit` adds half the old velocity,
+so the weight overtakes the bias. A negative score selects 7. Try **+1**
+as a control: the score is now `bias + weight` and stays positive.
+With [one zero feature and a zero gradient](../mlp.md#can-a-perfect-prediction-move-after-a-restart),
+momentum alone moves a regression prediction from 2 to 2.21934.
+
+**Does Adam remember the first batch?** [Ask about x = 5](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPClassifier&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=bd15ea9321f8fbfccbaf59385fd33f55f7f52919132b55b5b34f759fbdc22a36&step=partial_fit&query=3).
+The second CSR batch moves P(41) from 0.472232 to 0.576920. For either
+parameter, call the two weighted mean gradients `g` and `h`. With decay
+rates ¾ and ⅞, the corrected moments after two updates are `(3g + 4h)/7`
+and `(7g² + 8h²)/15`. The [offline calculation](../../tools/src/reliability/operations/mlp.rs)
+uses these directly to check both engines. The two invalid updates test
+an unseen class and a changed feature count. Fitting and reloading must
+succeed before the recorder checks `partial_fit` for `ValueError`.
+
+**Can the engines disagree even when a restart is exact?**
+[Four zero rows](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPRegressor&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=62e008640f33c295850769d61501b8b325ca3bf04cedf943f1ee959fe7b49d09&step=fit)
+give identical validation scores. Both new scores are below the previous
+best. Rust selects the better new epoch; scikit-learn 1.10.0 returns
+the last one. [Work through the split](../mlp.md#what-if-the-next-validation-split-is-harder).
+The [recorder](../../benchmarks/mlp_restart.py) repeats every valid next
+call without reloading and checks the results exactly within each engine.
+
+The [twelfth archive](runs/operations-5d5d67c.json) repeats all 60 records
+of `07f7910` exactly. Six new comparisons add 97 pairs. The selected
+bias and prediction differ by **0.804835** in the validation example;
+the other 95 pairs agree within `5.56e-17`. Overall: **66 comparisons,
+1,110 pairs, 61 passes and five known differences**. One pipeline
+discrepancy covers two paths, giving six affected paths. Direct coverage
+rises from **17 to 19 of 207**, pipeline coverage stays at ten. Both MLPs
+already had archived checks. Each now links the same two new restart
+test files, [Rust](../../tests/mlp_state.rs) and [Python](../../tests/test_mlp_state.py).
+
+From [`5d5d67ce`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310)
+with the benchmark pins installed:
+
+```sh
+python benchmarks/operations.py --fixture 8496788a7e9be211e7d642b62e627e0f33a219166c57a9c7bc7b82f2e07bb7ad
+python benchmarks/operations.py --fixture 62e008640f33c295850769d61501b8b325ca3bf04cedf943f1ee959fe7b49d09
+python benchmarks/test_operations.py
+RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/operations.py
+```
 
 ### Does zero weight mean the row is gone?
 

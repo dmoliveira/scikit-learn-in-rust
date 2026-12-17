@@ -9,6 +9,7 @@ mod bayes;
 mod documents;
 mod forest;
 mod impute;
+mod mlp;
 mod ridge;
 pub(super) use forest::ForestReplay;
 
@@ -100,7 +101,9 @@ impl Measurement {
                 | "naive_bayes.BernoulliNB"
                 | "naive_bayes.MultinomialNB"
                 | "naive_bayes.ComplementNB"
-                | "naive_bayes.CategoricalNB",
+                | "naive_bayes.CategoricalNB"
+                | "neural_network.MLPClassifier"
+                | "neural_network.MLPRegressor",
             ) => "partial_fit",
             Some("neighbors.NearestCentroid") => "predict",
             Some("preprocessing.TargetEncoder") => "fit_transform",
@@ -231,6 +234,7 @@ pub(super) fn load(
         impute::verify(&report.records).with_context(|| path.clone())?;
         documents::verify(&report).with_context(|| path.clone())?;
         bayes::verify(&report).with_context(|| path.clone())?;
+        mlp::verify(&report).with_context(|| path.clone())?;
         for item in report.records {
             item.verify_format(format).with_context(|| path.clone())?;
             let outcome = item.outcome()?;

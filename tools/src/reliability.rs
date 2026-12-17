@@ -782,6 +782,8 @@ mod tests {
                 .all(|row| row.evidence.iter().any(|s| *s != "exported"))
         );
         for name in [
+            "MLPClassifier",
+            "MLPRegressor",
             "BernoulliNB",
             "MultinomialNB",
             "ComplementNB",
@@ -806,6 +808,7 @@ mod tests {
                 .find(|e| e.name == name)
                 .unwrap();
             for report in [
+                "docs/reliability/runs/operations-5d5d67c.json",
                 "docs/reliability/runs/operations-07f7910.json",
                 "docs/reliability/runs/operations-327ad62.json",
                 "docs/reliability/runs/operations-a818efc.json",
@@ -818,10 +821,12 @@ mod tests {
                 "docs/reliability/runs/operations-ab7a597.json",
                 "docs/reliability/runs/operations-d4599b3.json",
             ] {
-                let bayes = report.ends_with("operations-07f7910.json");
+                let mlp = report.ends_with("operations-5d5d67c.json");
+                let bayes = mlp || report.ends_with("operations-07f7910.json");
                 let text = bayes || report.ends_with("operations-327ad62.json");
                 let sparse = text || report.ends_with("operations-a818efc.json");
-                if (name.ends_with("NB") && !bayes)
+                if (name.starts_with("MLP") && !mlp)
+                    || (name.ends_with("NB") && !bayes)
                     || (name == "MissingIndicator" && !sparse)
                     || (matches!(name, "CountVectorizer" | "NearestCentroid") && !text)
                 {

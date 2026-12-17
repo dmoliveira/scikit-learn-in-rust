@@ -105,7 +105,7 @@ async function showReport(panel, load, prefix = "") {
 // is local to one experiment, even when two cards share a fixture.
 const params = new URLSearchParams(location.search);
 const settingKeys = ["weight", "query", "trace", "counts", "training", "alpha", "flags", "reading",
-  "blank", "layout", "batch"];
+  "blank", "layout", "batch", "step"];
 const hasSettings = settingKeys.some(key => params.has(key));
 const uniqueResult = ["model", "revision", "fixture"].every(key => params.getAll(key).length === 1);
 function checkSettings(pin, required, name) {
@@ -287,6 +287,71 @@ function inspectReadings(model, item, fixture, outputs, pin) {
       "so only x0, x1 and x3 remain. A positive ridge margin selects 99; otherwise 7."),
     raw, share, " · ", link("benchmarks/sparse_readings.py", "Exact calculation", item.revision),
     text("pre", "python benchmarks/sparse_readings.py"));
+  return panel;
+}
+
+function inspectRestart(model, item, fixture, outputs, pin) {
+  const classifier = model === "neural_network.MLPClassifier";
+  const validation = fixture.options.early_stopping;
+  const adam = fixture.options.solver === "adam";
+  checkSettings(pin, classifier ? ["step", "query"] : ["step"], "MLP step or query");
+  const panel = text("div", "", "votes restart");
+  const controls = text("div", "", "vote-controls");
+  const step = document.createElement("select"), query = document.createElement("select");
+  step.add(new Option("Saved fit", "saved"));
+  for (const call of fixture.calls)
+    step.add(new Option(call === "fit" ? "Warm fit" : "partial_fit", call));
+  fixture.query.forEach(([x], i) => query.add(new Option(`x = ${x}`, String(i+1))));
+  step.value = pin ? pin.get("step") : fixture.calls[0];
+  if (classifier) query.value = pin ? pin.get("query") : (adam ? "3" : "1");
+  if (!step.value || !query.value) throw Error("The requested MLP step or query is unavailable.");
+  for (const [name, input] of [["Training step", step], ["Query", query]]) {
+    if (!classifier && input === query) continue;
+    const label = text("label", name);
+    label.append(input);
+    controls.append(label);
+  }
+  const status = text("p", ""), result = text("div", "");
+  status.setAttribute("role", "status");
+  const raw = document.createElement("details");
+  raw.append(text("summary", "All recorded steps at full precision"),
+    outputTable(outputs, item.tolerance, String));
+  const share = text("a", "Link to this step");
+  const rows = new Map(outputs.map(([key, ...values]) => [key, values]));
+  function draw() {
+    const stage = step.value === "saved" ? "Saved" : step.value;
+    const key = classifier ? `query ${query.value} · ` : "";
+    const answer = classifier ? "Label" : "Prediction";
+    const selected = ["Samples", "Weight", "Bias", "Last loss"];
+    if (validation) selected.push("Validation 1", "Validation 2");
+    const table = selected.map(name => [name, ...rows.get(`${stage} · ${name}`)]);
+    const current = rows.get(`${stage} · ${key}${answer}`);
+    table.push([answer, ...current]);
+    if (classifier) {
+      for (const name of ["P(7)", "P(41)"]) table.push([name, ...rows.get(`${stage} · ${key}${name}`)]);
+    }
+    const saved = rows.get(`Saved · ${key}${answer}`);
+    const change = (before, after) => stage === "Saved" ? number(after) : `${number(before)} → ${number(after)}`;
+    status.textContent = `${answer}: Rust ${change(saved[0], current[0])}, Python ${change(saved[1], current[1])}.`;
+    result.replaceChildren(outputTable(table, item.tolerance));
+    const params = new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256, step:step.value});
+    if (classifier) params.set("query", query.value);
+    share.href = `?${params}`;
+  }
+  step.onchange = query.onchange = draw;
+  draw();
+  panel.append(text("strong", validation ? "Same scores, same prediction?"
+    : adam ? "Which query changes class after the next batch?"
+    : classifier ? "Can momentum change the winner?" : "Will a perfect prediction stay put?"),
+    text("p", validation ? "Both fits hold out rows 1 and 3 (counting from zero). In the warm fit the training targets are 4 and 4; validation targets are −1 and 1. Higher R² is better."
+      : adam ? "The second sparse batch gives x = 0 weight 2 and x = 2 weight ½. Adam keeps both gradient histories."
+      : "Start both calls from the same saved weights and repeat the training rows. Only partial_fit keeps the previous velocity."),
+    controls, status, result,
+    text("p", "Last loss is measured before the last update. " +
+      (validation ? "Only the selected bias and its prediction differ, even without reloading."
+        : classifier ? "A probability above ½ for class 41 selects it; otherwise class 7 wins."
+        : "At x = 0 the bias is the prediction. The new gradient is zero, but half the old velocity remains.")),
+    raw, share, " · ", link("benchmarks/mlp_restart.py", "Replay code", item.revision));
   return panel;
 }
 
@@ -499,7 +564,8 @@ async function inspectOperation(panel, model, item) {
   const centroids = record.models.at(-1) === "neighbors.NearestCentroid" && (fixture.train_sizes || fixture.layouts);
   const bayes = item.case === "difficult" && ((model === "naive_bayes.CategoricalNB" && fixture.train_sizes) ||
     (model === "naive_bayes.ComplementNB" && fixture.options?.norm));
-  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !item.forest_replay)
+  const restart = ["neural_network.MLPClassifier", "neural_network.MLPRegressor"].includes(model) && fixture.calls;
+  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !restart && !item.forest_replay)
     throw Error("The requested setting is unavailable for this comparison.");
   const outputs = record.rust.map((v, i) => [
     record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
@@ -528,6 +594,7 @@ async function inspectOperation(panel, model, item) {
   const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs, pin)
     : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, pin)
     : fixture.flags ? inspectReadings(model, item, fixture, outputs, pin)
+    : restart ? inspectRestart(model, item, fixture, outputs, pin)
     : bayes ? inspectBayes(model, item, fixture, outputs, pin)
     : centroids ? inspectCentroids(model, item, fixture, outputs, pin)
     : outputTable(outputs, item.tolerance);

@@ -26,6 +26,8 @@ one training transform; `fit_transform` still uses combined training methods.
 - Save `MLPClassifier` or `MLPRegressor` and resume `partial_fit` with
   its optimizer intact. [Can a perfect prediction move after a restart?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#can-a-perfect-prediction-move-after-a-restart)
   Training now rejects a non-finite optimizer update.
+- [Switch the next MLP training call](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPClassifier&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=8496788a7e9be211e7d642b62e627e0f33a219166c57a9c7bc7b82f2e07bb7ad&step=partial_fit&query=1)
+  in the evidence viewer. At the same loss, only one call changes the label.
 - Follow `TruncatedSVD`, `PCA`, `IncrementalPCA` and `KernelPCA` from
   sparse inputs to dense coordinates in a Python type checker.
   [Which word disappears in a two-axis projection?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-known-word-disappear-in-a-projection)

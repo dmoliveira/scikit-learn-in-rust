@@ -25,6 +25,7 @@ from threadpoolctl import threadpool_limits
 
 import bayes_counts
 import empty_documents
+import mlp_restart
 import ridge_crossfit
 import ridge_weights
 import sparse_readings
@@ -82,6 +83,8 @@ INVALID = {
     "RidgeCV": ("fit", "zero penalty in leave-one-out"),
     "TargetEncoder": ("fit_transform", "two targets for six rows"),
     "MiniBatchKMeans": ("partial_fit", "one initial row for two clusters"),
+    "MLPClassifier": ("partial_fit", "unseen class 99 after reload"),
+    "MLPRegressor": ("partial_fit", "two features after reloading a one-feature fit"),
     **dict.fromkeys(bayes_counts.MODELS, ("partial_fit", "all-zero weights after reload")),
 }
 
@@ -91,6 +94,8 @@ def invalid_call(api, name, data):
     stage, _ = INVALID[name]
     if name in bayes_counts.MODELS:
         return bayes_counts.update_call(bayes_counts.restored(api, data), data)
+    if name in mlp_restart.MODELS:
+        return mlp_restart.invalid_call(api, data)
     if name in WORDS:
         model = api(name, sparse_output=True) if api.rust else api(name)
         return partial(model.fit, data["x"])
@@ -193,6 +198,7 @@ MODULES = {
     "TargetEncoder": "preprocessing", "MiniBatchKMeans": "cluster",
     "Pipeline": "pipeline",
     **dict.fromkeys(bayes_counts.MODELS, "naive_bayes"),
+    **dict.fromkeys(mlp_restart.MODELS, "neural_network"),
 }
 
 
@@ -346,9 +352,12 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             message = rejection(api, name, fixture)
             details["rejection"]["rust" if api.rust else "reference"] = message
             values = [int(message is not None)]
-        elif projection or name in (*bayes_counts.MODELS, "crossfit", "readings", "NearestCentroid", "documents"):
+        elif projection or name in (*bayes_counts.MODELS, *mlp_restart.MODELS, "crossfit",
+                                     "readings", "NearestCentroid", "documents"):
             if name in bayes_counts.MODELS:
                 names, values = bayes_counts.responses(api, fixture, tolerance)
+            elif name in mlp_restart.MODELS:
+                names, values = mlp_restart.responses(api, fixture, tolerance)
             elif projection:
                 names, values = sparse_readings.projection(api, name, fixture)
             elif name == "readings":
@@ -464,6 +473,8 @@ def run(rust, selected=None):
         "word counts with or without a blank document → reload → class means and labels", 0)
     for name, case, data, operation, reason in bayes_counts.cases():
         yield from compare(name, case, data, operation, 1e-14, reason=reason)
+    for name, case, data, operation, reason in mlp_restart.cases():
+        yield from compare(name, case, data, operation, 1e-12, reason=reason)
 
 
 def main():
@@ -479,7 +490,7 @@ def main():
     paths = ["src", "bindings", "python", "Cargo.toml", "Cargo.lock", "benchmarks/fixtures",
              "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
              "benchmarks/sparse_readings.py", "benchmarks/empty_documents.py",
-             "benchmarks/bayes_counts.py", "benchmarks/requirements.txt"]
+             "benchmarks/bayes_counts.py", "benchmarks/mlp_restart.py", "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")

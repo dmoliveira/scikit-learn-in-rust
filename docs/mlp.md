@@ -77,7 +77,8 @@ The first MT19937 uniform draw initializes the unused weight. The
 second sets `b ≈ 1.561320`. The new gradient is zero, but `partial_fit`
 still moves by half the previous velocity: `0.5 × (2 − b)`. The warm
 refit starts with zero velocity. Scikit-learn 1.10.0 gives the same three
-predictions.
+predictions. [Switch between the recorded calls](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPRegressor&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=4e8eed9218a11e40fdc414be0978714c45e6651acd7ccfdaa1a266cf0e56bae1&step=partial_fit)
+or [try a classifier where the label changes](reliability/README.md#can-the-same-loss-give-two-different-labels).
 
 Both fitted MLPs support [same-version Python transfers](fitted-state.md#resume-a-fitted-python-model)
 and native Rust `serde`. The v1 Python record keeps the layers, histories,
@@ -151,6 +152,7 @@ toward 4 each epoch. Both implementations record R² of **−5.713678** and
 **2.390330**). In the reference, neither score beats the earlier zero,
 and the returned weights are those of the last epoch (**3.195165**).
 Reloading between calls reproduces each implementation's own result.
+[Inspect the two validation scores and the selected weights](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPRegressor&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=62e008640f33c295850769d61501b8b325ca3bf04cedf943f1ee959fe7b49d09&step=fit).
 
 ## What does a new call remember?
 

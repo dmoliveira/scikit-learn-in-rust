@@ -685,10 +685,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const sparse=rev=>!previous.some(id=>rev.startsWith(id));
             const text=rev=>sparse(rev) && !rev.startsWith('a818efc');
             const bayes=rev=>text(rev) && !rev.startsWith('327ad62');
-            const direct=rev=>bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62','07f7910'].every(id=>revisions.some(r=>r.startsWith(id))))
+            const mlp=rev=>bayes(rev) && !rev.startsWith('07f7910');
+            const direct=rev=>mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c'].every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==17 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
+            if(cards.children.length!==19 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -714,8 +715,9 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 if(models.size!==direct(rev) || models.has('impute.MissingIndicator')!==sparse(rev) ||
                    models.has('feature_extraction.CountVectorizer')!==text(rev) ||
                    models.has('neighbors.NearestCentroid')!==text(rev) ||
-                   ['Bernoulli','Multinomial','Complement','Categorical'].some(name=>
-                       models.has(`naive_bayes.${name}NB`)!==bayes(rev)) ||
+                    ['Bernoulli','Multinomial','Complement','Categorical'].some(name=>
+                        models.has(`naive_bayes.${name}NB`)!==bayes(rev)) ||
+                    ['Classifier','Regressor'].some(name=>models.has(`neural_network.MLP${name}`)!==mlp(rev)) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
                 if(cards.children.length!==direct(rev)+Number(sparse(rev)) || records.some(node=>node.dataset.revision!==rev) ||
@@ -728,7 +730,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 filter('scope','tested in a pipeline');
                 if(cards.children.length!==(text(rev)?10:sparse(rev)?8:current?7:5)) throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
-                if(cards.children.length!==(bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                if(cards.children.length!==(mlp(rev)?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                   cards.textContent.includes('MLPRegressor')!==mlp(rev) ||
                    cards.textContent.includes('ComplementNB')!==bayes(rev) ||
                    cards.textContent.includes('NearestCentroid')!==text(rev))
                     throw Error('wrong known differences at '+rev);
@@ -942,11 +945,89 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     check_sparse_readings(browser)?;
     check_centroids(browser)?;
     check_bayes(browser)?;
+    check_restarts(browser)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid and 9 Bayes settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes and 17 MLP settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_restarts(browser: &mut Browser) -> Result<()> {
+    let link = browser.eval("return el('restart-example').href")?;
+    let link = link.as_str().context("missing MLP example")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        check_operation_link(browser, link, "Label: Rust 41 → 7, Python 41 → 7.")?;
+        let links = browser.eval(r#"
+            el('search').value='neural_network.MLP';
+            el('search').dispatchEvent(new Event('input'));
+            const cards=[...el('cards').querySelectorAll('details[data-fixture]')];
+            for(const card of cards) card.open=true;
+            const end=performance.now()+5000;
+            while(el('cards').querySelectorAll('.restart').length<4 && performance.now()<end) await frame();
+            if(cards.length!==6) throw Error('wrong MLP revision scope');
+            const links=[];
+            // Each column is a query; each row is a step from the same checkpoint.
+            for(const [kind,which,size,steps,answers] of [
+                ['Classifier','ordinary',36,['saved','partial_fit','fit'],[[41,41],[7,41],[41,41]]],
+                ['Classifier','difficult',30,['saved','partial_fit'],[[41,41,7],[41,41,41]]],
+                ['Regressor','ordinary',15,['saved','partial_fit','fit'],[[2],[2.21934],[2]]],
+                ['Regressor','difficult',14,['saved','fit'],[[0.78066],[2.39033]]],
+            ]) {
+                const card=cards.find(c=>c.dataset.model.endsWith(kind) && c.querySelector('summary').textContent.includes(which));
+                const panel=card.querySelector('.restart'), raw=panel.querySelector('details');
+                const [step,q]=panel.querySelectorAll('select');
+                const holdout=size===14;
+                raw.open=true;
+                if(!step.labels.length || step.length!==steps.length || (q?.length??1)!==answers[0].length ||
+                   (q && !q.labels.length) || raw.querySelectorAll('tbody tr').length!==size ||
+                   raw.querySelectorAll('.outside').length!==(holdout?2:0)) throw Error('incomplete MLP state');
+                for(const [i,call] of steps.entries()) {
+                    step.value=call;
+                    for(const [j,expected] of answers[i].entries()) {
+                        if(q) q.selectedIndex=j;
+                        (q||step).dispatchEvent(new Event('change'));
+                        const rows=[...panel.querySelector('tbody').rows];
+                        const cell=key=>rows.find(r=>r.cells[0].textContent===key).cells;
+                        const out=cell(q?'Label':'Prediction');
+                        const params=new URL(panel.querySelector('a').href).searchParams;
+                        if(+out[1].textContent!==expected || +out[2].textContent!==(holdout && i?3.19517:expected) ||
+                           +cell('Samples')[1].textContent!==(holdout?4:2)*(i?2:1) ||
+                           (q && (+cell('P(41)')[1].textContent>0.5)!==(expected===41)) ||
+                           (holdout && i && +cell('Validation 1')[1].textContent!==-5.71368) ||
+                           params.get('step')!==call || params.get('query')!==(q?String(j+1):null) ||
+                           document.documentElement.scrollWidth>innerWidth)
+                            throw Error(`wrong ${kind} ${which}: ${call} query ${j+1}`);
+                    }
+                }
+                links.push(panel.querySelector('a').href);
+            }
+            return links;
+        "#)?;
+        let [warm, adam, zero, validation]: [String; 4] = serde_json::from_value(links)?;
+        check_operation_link(browser, &warm, "Label: Rust 41 → 41, Python 41 → 41.")?;
+        check_operation_link(browser, &adam, "Label: Rust 7 → 41, Python 7 → 41.")?;
+        check_operation_link(browser, &zero, "Prediction: Rust 2 → 2, Python 2 → 2.")?;
+        check_operation_link(
+            browser,
+            &validation,
+            "Rust 0.78066 → 2.39033, Python 0.78066 → 3.19517.",
+        )?;
+        for bad in [
+            warm.replace("&query=2", ""),
+            warm.replace("query=2", "query=02"),
+            warm.replace("&step=fit", ""),
+            adam.replace("step=partial_fit", "step=fit"),
+            validation.replace("step=fit", "step=partial_fit"),
+            format!("{zero}&query=1"),
+            format!("{warm}&step=fit"),
+            format!("{warm}&batch=update"),
+        ] {
+            check_operation_link(browser, &bad, "requested MLP step or query is unavailable")?;
+        }
+    }
     Ok(())
 }
 
