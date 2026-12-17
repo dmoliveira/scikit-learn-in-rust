@@ -227,12 +227,35 @@ fn categorical_unknowns_and_dropped_baselines_share_a_fixed_schema() -> Result<(
     let hot = enc.transform_sparse(&query)?;
     assert_eq!(hot.to_dense(), array![[1., 0., 0., 1.], [0., 0., 0., 0.]]);
     assert_eq!(enc.inverse_transform(&hot)?, decoded);
+    let known = array![[Some("tea"), Some("S")], [None, None]];
+    assert_eq!(enc.inverse_partial(&hot)?, known);
+    assert_eq!(restored.inverse_partial(&hot.to_dense())?, known);
     assert!(enc.inverse_transform(&array![[0., 1., 0., 1.]]).is_err());
     assert!(
         OneHotEncoder::fit(&train)?
             .transform_sparse(&query)
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn only_a_strict_vocabulary_can_certify_a_dropped_singleton() -> Result<()> {
+    let x = array![[3, 5, 7], [3, 6, 7]];
+    for ignore in [false, true] {
+        let model = OneHotEncoder::fit_with_options(&x, DropCategory::First, ignore)?;
+        let z = model.transform_sparse(&x)?;
+        assert_eq!(z.shape(), (2, 1));
+        assert_eq!(model.inverse_transform(&z)?, x.mapv(Some));
+        let expected = if ignore {
+            array![[None, None, None], [None, Some(6), None]]
+        } else {
+            x.mapv(Some)
+        };
+        assert_eq!(model.inverse_partial(&z)?, expected);
+        assert!(model.inverse_partial(&array![[0.5]]).is_err());
+        assert!(model.inverse_partial(&array![[1., 0.]]).is_err());
+    }
     Ok(())
 }
 

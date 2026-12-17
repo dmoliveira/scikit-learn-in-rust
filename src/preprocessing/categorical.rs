@@ -360,6 +360,15 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
         self.decode_block(z, 0..z.shape().1, true)
     }
 
+    /// Recover only identifiable levels. With ignored unknowns an empty
+    /// block yields `None`, even if a baseline was dropped. With unknowns
+    /// forbidden the same dropped baseline is recoverable. Invalid rows
+    /// (including multiple active indicators in a field) still fail.
+    pub fn inverse_partial<'a>(&self, z: impl Into<Features<'a>>) -> Result<Array2<Option<T>>> {
+        let z = z.into();
+        self.decode_block(z, 0..z.shape().1, false)
+    }
+
     /// The standalone inverse assumes a dropped baseline. A composition
     /// requesting unambiguous recovery must keep ignored unknowns unknown.
     pub(crate) fn decode_block(
