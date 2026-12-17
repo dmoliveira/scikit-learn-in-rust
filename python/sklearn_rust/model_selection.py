@@ -31,11 +31,13 @@ def _class_target(y):
     return _valid_label_numbers(y, discrete=True)
 
 
-def _stratified_test_folds(y, k):
-    _, first, inverse = np.unique(y, return_index=True, return_inverse=True)
-    _, order = np.unique(first, return_inverse=True)
-    codes = order[inverse.ravel()]
-    counts = np.bincount(codes)
+def _stratified_test_folds(y, k, *, rng=None):
+    # Group rows once. A stable sort puts the first occurrence of each
+    # class at the head of its run, even when label order differs.
+    rows = np.argsort(y, kind="stable")
+    ranked = y[rows]
+    bounds = np.r_[0, np.flatnonzero(ranked[1:] != ranked[:-1]) + 1, len(rows)]
+    counts = np.diff(bounds)
     if np.all(counts < k):
         raise ValueError(f"n_splits={k} cannot be greater than the number of members in each class.")
     if counts.min() < k:
@@ -43,11 +45,20 @@ def _stratified_test_folds(y, k):
             f"The least populated class in y has only {counts.min()} members, which is less than n_splits={k}.",
             UserWarning,
         )
-    ranked = np.sort(codes)
-    allocation = np.array([np.bincount(ranked[i::k], minlength=len(counts)) for i in range(k)])
-    folds = np.empty(len(codes), dtype=np.intp)
-    for c in range(len(counts)):
-        folds[codes == c] = np.arange(k).repeat(allocation[:, c])
+    # Visit runs by first occurrence. Deal cyclically across class
+    # boundaries, sorting the IDs within each run before any shuffle.
+    # Only this class's allocation is needed, not a k-by-classes table.
+    folds = np.empty(len(rows), dtype=np.intp)
+    offset = 0
+    for c in np.argsort(rows[bounds[:-1]]):
+        indices = rows[bounds[c]:bounds[c + 1]]
+        assigned = np.arange(offset, offset + len(indices), dtype=np.intp)
+        assigned %= k
+        assigned.sort()
+        if rng is not None:
+            rng.shuffle(assigned)
+        folds[indices] = assigned
+        offset += len(indices)
     return folds
 
 

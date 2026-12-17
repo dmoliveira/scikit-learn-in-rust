@@ -14,7 +14,7 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import TargetEncoder
 
 import sklearn_rust as rust
-from sklearn_rust.model_selection import _kfold_splits, _parameter_samples
+from sklearn_rust.model_selection import _kfold_splits, _parameter_samples, _stratified_test_folds
 
 
 @pytest.mark.parametrize("positive", [None, "left"])
@@ -90,6 +90,22 @@ def test_stratified_splits_raise_like_stratified_kfold():
         _kfold_splits(6, 3, y=np.array([0, 0, 1, 1, 2, 2]), stratified=True)
     with pytest.raises(ValueError, match="greater than the number of samples"):
         _kfold_splits(2, 3, y=np.array([0, 1]), stratified=True)
+
+
+def test_shuffled_class_runs_keep_a_single_cursor_across_small_wrapped_groups():
+    # The class visiting order is 8, 2, 7, 4. Class 2 gets the IDs
+    # [0, 1, 4] before its shuffle; restarting the deal would give [0, 1, 2].
+    y = np.array([8, 2, 7, 8, 4, 2, 8, 8, 4, 8, 7, 8, 2, 8, 8, 8])
+    stream, control = np.random.RandomState(39), np.random.RandomState(39)
+    for _ in range(2):
+        with pytest.warns(UserWarning, match="least populated"):
+            ids = _stratified_test_folds(y, 5, rng=stream)
+        with pytest.warns(UserWarning, match="least populated"):
+            expected = list(ref.StratifiedKFold(5, shuffle=True, random_state=control).split(y, y))
+        for f, (_, test) in enumerate(expected):
+            assert_array_equal(np.flatnonzero(ids == f), test)
+        assert_array_equal(np.sort(ids[y == 2]), [0, 1, 4])
+    assert_array_equal(stream.randint(2**32, size=8), control.randint(2**32, size=8))
 
 
 @pytest.mark.parametrize("n,k", [(10, 3), (11, 4), (7, 7)])
