@@ -308,6 +308,31 @@ one validated batch and records the input names and width only after
 the full transform succeeds. The same [inverse check](../tests/test_target_refit.py)
 runs for function pairs in `TransformedTargetRegressor`.
 
+### Does a full patch budget visit every window?
+
+There are four horizontal pairs in this image. Passing `max_patches=4`
+changes **how** the four positions are chosen:
+
+```python
+import numpy as np
+from sklearn_rust import PatchExtractor
+
+images = np.arange(6).reshape(1, 2, 3)
+step = PatchExtractor(patch_size=(1, 2), random_state=7)
+print(step.transform(images)[:, 0, 0])  # [0. 1. 3. 4.]
+step.set_params(max_patches=4)
+print(step.transform(images)[:, 0, 0])  # [4. 1. 4. 1.]
+```
+
+With no cap, the scan visits every valid top-left corner once. With a
+cap, Python draws vertical positions first, then horizontal positions,
+**with replacement** for each image. A fraction is rounded down to a
+count and can give an empty batch. The native gather reads just those
+windows, keeping channels together within each pixel.
+[Lean](../proofs/WindowGrid.lean) relates each selected patch to the
+full scan. The [reference comparison](../benchmarks/check_patch_layout.py)
+also checks the next random words.
+
 ## What if the columns trade places?
 
 Take a classifier that adds **3** per mention of `goal` and subtracts

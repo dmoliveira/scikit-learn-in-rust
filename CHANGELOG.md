@@ -12,12 +12,20 @@ Replace `FittedFeatureUnion { left, right }` literals with
 `FittedFeatureUnion::new(left, right, &training_rows)?`. Construction
 through `FeatureUnion::fit` is unchanged.
 
+Python `PatchExtractor` now treats `(1, height, width)` as a batch and
+returns patches with spatial axes. Pass `images[0]` for the flat 2D
+interface and its half-image default. Batched inputs default to one
+tenth of each dimension, with a minimum of one pixel.
+
 Python `FeatureUnion` now fits separate copies of its branch templates.
 Read fitted steps from `transformer_list_`. `fit` measures each branch with
 one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
+- `PatchExtractor` supports interleaved channels and repeated positions.
+  Python `max_patches` samples per image with replacement, even when the
+  requested count covers [every possible window](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-a-full-patch-budget-visit-every-window).
 - `Binarizer` and `Normalizer` accept sparse input in Rust and Python.
   Python also supports `copy=False`. See [why the threshold comes before
   rounding](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-rounding-erase-a-positive-bit)
