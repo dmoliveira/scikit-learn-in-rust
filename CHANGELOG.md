@@ -29,6 +29,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `MinMaxScaler` now multiplies before adding the offset, and sparse
   `MaxAbsScaler` uses the rounded reciprocal. This matches [scikit-learn’s operation order](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/tests/continuation_reference/numeric.rs)
   and can change rounded results, especially for readings near a large common origin.
+- `OutputCodeClassifier` in Rust and Python now distinguishes [nearby code words](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/multiclass.rs)
+  even when distances overflow or round to the same value. Predictions can
+  differ from scikit-learn on rounded ties. Exact ties still favor the first class.
 
 ## 0.9.0 — 2026-12-17
 

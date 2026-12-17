@@ -98,6 +98,20 @@ def test_nearest_word_uses_continuous_margins_of_the_actual_book():
     assert_array_equal(model.predict(q), nearest)
 
 
+def test_output_code_keeps_the_direction_of_small_and_large_ridge_margins():
+    x = np.eye(3)
+    labels = np.array([10, 20, 30])
+    model = sr.OutputCodeClassifier(sr.RidgeClassifier(fit_intercept=False), random_state=0)
+    model.fit(x, labels)
+    # Each nonconstant bit has the sign of its own code word along each
+    # training axis. Scaling the query by a positive factor preserves it.
+    for scale in (2.**-57, 1., 2.**688):
+        query = x * scale
+        assert_array_equal(np.sign(_bit_scores(model, query)), model.code_book_)
+        assert_array_equal(model.predict(query), labels)
+    assert_array_equal(model.predict(np.zeros((1, 3))), [10])
+
+
 @pytest.mark.parametrize("base", [sr.RidgeClassifier(), sr.LogisticRegression(),
                                   sr.KNeighborsClassifier(n_neighbors=3)])
 @pytest.mark.parametrize("size,seed", [(.5, 1), (1.5, 0), (2., 13)])

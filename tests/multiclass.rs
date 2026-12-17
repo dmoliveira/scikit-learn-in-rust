@@ -173,6 +173,40 @@ fn nearest_words_keep_continuous_magnitudes_and_reject_invalid_tables() -> Resul
 }
 
 #[test]
+fn code_words_keep_decisive_bits_when_distances_round_together() -> Result<()> {
+    let tiny = f64::from_bits(1);
+    let huge = f64::MAX;
+    // Swapping the high and low code bits makes only the order of the
+    // two responses matter. The last pair is a genuine tie.
+    let scores = array![[0., tiny], [0.25, 0.25_f64.next_up()], [0.5, 0.5]];
+    for low in [-1., 0.] {
+        let book = array![[1., low], [low, 1.]];
+        assert_eq!(decode_output_codes(&scores, &book)?, array![1, 1, 0]);
+    }
+    // Both norms overflow. The two large contributions cancel exactly
+    // in the comparison, leaving a single subnormal bit.
+    let book = array![[-1., -1., -1.], [1., 1., 1.]];
+    let scores = array![[huge, tiny, -huge], [-huge, -tiny, huge], [huge, 0., -huge]];
+    assert_eq!(decode_output_codes(&scores, &book)?, array![1, 0, 0]);
+    Ok(())
+}
+
+#[test]
+fn arbitrary_code_words_compare_before_underflow_or_overflow() -> Result<()> {
+    let tiny = f64::from_bits(1);
+    let huge = f64::MAX;
+    let book = array![[huge, tiny], [huge, 0.], [huge, 0.]];
+    let scores = array![[-huge, 0.], [huge, 0.], [-huge, tiny]];
+    assert_eq!(decode_output_codes(&scores, &book)?, array![1, 1, 0]);
+    // At the midpoint, distinct large products cancel down to a tie.
+    // The second coordinate alone decides, by the smallest possible square.
+    let book = array![[0., 0.], [huge, tiny]];
+    let scores = array![[huge / 2., tiny], [huge / 2., 0.]];
+    assert_eq!(decode_output_codes(&scores, &book)?, array![1, 0]);
+    Ok(())
+}
+
+#[test]
 fn reject_invalid_code_sizes_data_and_base_outputs() -> Result<()> {
     let x = array![[0.], [1.], [2.]];
     let y = array![1, 2, 3];

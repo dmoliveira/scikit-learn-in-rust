@@ -15,8 +15,8 @@
 //! and need not be contiguous. Responses use a signed decision margin if
 //! available, otherwise the probability of class 1. No calibration is applied.
 use crate::{
-    Array2, Axis, Labels, Matrix, Result, argmax, check, classes, euclidean,
-    metrics::native::accuracy_score, mt19937::Mt19937,
+    Array2, Axis, Labels, Matrix, Result, argmax, check, classes, metrics::native::accuracy_score,
+    mt19937::Mt19937,
 };
 
 #[cfg(feature = "full")]
@@ -25,6 +25,7 @@ pub mod backend {
 }
 
 mod base;
+mod codes;
 mod votes;
 pub use base::{BinaryModel, Classifier, ClassifierModel};
 pub(crate) use base::{margin, probabilities};
@@ -306,24 +307,18 @@ pub fn output_code_book(classes: usize, code_size: f64, signed: bool, seed: u32)
 
 /// Index of the first closest code word for each continuous response row.
 /// Compare one word at a time, without materializing pairwise distances.
+/// Resolve overlapping rounding intervals before breaking ties by index.
 pub fn decode_output_codes(scores: &Matrix, book: &Matrix) -> Result<Labels> {
     check(book, book.ncols())?;
     check(scores, book.ncols())?;
-    let mut out = Labels::zeros(scores.nrows());
-    for (index, row) in out.iter_mut().zip(scores.rows()) {
-        let mut best = f64::INFINITY;
-        for (j, code) in book.rows().into_iter().enumerate() {
-            let d = euclidean(row, code);
-            if d < best {
-                *index = j;
-                best = d;
-            }
-        }
-        if !best.is_finite() {
-            return Err("code distance overflow");
-        }
-    }
-    Ok(out)
+    let midpoint = if book.iter().all(|v| v.abs() == 1.) {
+        Some(0.)
+    } else if book.iter().all(|&v| v == 0. || v == 1.) {
+        Some(0.5)
+    } else {
+        None
+    };
+    Ok(scores.map_axis(Axis(1), |row| codes::nearest(row, book, midpoint)))
 }
 
 impl<C: Classifier> OutputCodeClassifier<C> {
