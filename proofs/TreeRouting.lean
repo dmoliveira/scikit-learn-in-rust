@@ -239,7 +239,7 @@ def emit (base : Nat) : Tree α → List (Node α)
     let right := base + 1 + l.nodes
     .split c right :: (emit (base+1) l ++ emit right r)
 
-private theorem emit_length (t : Tree α) (base : Nat) : (emit base t).length = t.nodes := by
+theorem emit_length (t : Tree α) (base : Nat) : (emit base t).length = t.nodes := by
   induction t generalizing base with
   | leaf => rfl
   | branch _ _ _ il ir => simp [emit, Tree.nodes, il, ir]; omega
