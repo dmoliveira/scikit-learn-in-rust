@@ -1,4 +1,5 @@
 """Feature-wise transforms with Rust fitting and inference."""
+import math
 import numbers
 import warnings
 from collections.abc import Iterable, Mapping, Set
@@ -444,10 +445,20 @@ def _indicator_matrix(y, width=None, *, scores=False):
     if (y.ndim != 2 or y.shape[1] < 2 or (width is not None and y.shape[1] != width)
             or (not scores and not y.shape[0]) or y.dtype.kind not in "biuf"):
         raise ValueError("Expected a numeric multilabel indicator matrix with the fitted width")
+    if scores:
+        if sparse:
+            # The decoder replaces the stored scores with decisions. Keep
+            # duplicate entries separate until their exact sum is compared.
+            if y.format in ("csr", "csc") and y.has_canonical_format:
+                y = y.copy()
+            else:
+                y = y.tocoo(copy=True)
+        if not np.isfinite(y.data if sparse else y).all():
+            raise ValueError("Expected finite multilabel scores")
+        return y
     dtype = y.dtype
     if sparse:
-        if not scores:
-            y = _sparse_indicators(y)
+        y = _sparse_indicators(y)
         # Two true entries count twice. Widen before the CSR reduction
         # can turn them into one bit or wrap a narrow integer count.
         if dtype.kind in "biu" and dtype.itemsize < 8 and not getattr(y, "has_canonical_format", False):
@@ -457,10 +468,7 @@ def _indicator_matrix(y, width=None, *, scores=False):
         y.sum_duplicates()
         y.eliminate_zeros()
     data = y.data if sparse else y
-    if scores:
-        if not np.isfinite(data).all():
-            raise ValueError("Expected finite multilabel scores")
-    elif not ((data == 0) | (data == 1)).all():
+    if not ((data == 0) | (data == 1)).all():
         raise ValueError("Expected zero or one in each multilabel indicator column")
     elif y.dtype != dtype:
         y = y.astype(dtype)
@@ -486,6 +494,49 @@ def _encode_indicators(y, labels, sparse):
     if negative < np.iinfo(dtype).min or positive > np.iinfo(dtype).max:
         dtype = np.dtype(np.intp)
     return np.where(y, dtype.type(positive), dtype.type(negative))
+
+
+def _decode_indicators(scores, labels, threshold, sparse):
+    from fractions import Fraction
+
+    if threshold is None:
+        cutoff = Fraction(sum(labels), 2)
+    elif isinstance(threshold, numbers.Integral):
+        cutoff = int(threshold)
+    else:
+        cutoff = float(threshold)
+        if not math.isfinite(cutoff):
+            raise ValueError("Expected a finite threshold")
+
+    stored = hasattr(scores, "tocsr")
+    values = scores.data if stored else scores
+    dtype = values.dtype if values.dtype.kind == "i" else np.intp
+    if values.dtype.kind in "iu":
+        # Never promote wide integer scores to floats for the comparison.
+        hits = values > math.floor(cutoff)
+    else:
+        # A strict comparison needs the greatest representable cutoff
+        # at or below the exact one. Do not narrow it to float32.
+        limit = float(cutoff)
+        if limit > cutoff:
+            limit = math.nextafter(limit, -math.inf)
+        hits = values > np.float64(limit)
+    if stored:
+        # Store exceptions to the implicit zero's decision. Each repeated
+        # coordinate contributes at most one exception, even for a tie.
+        default = cutoff < 0
+        if not scores.has_canonical_format:
+            for group, value in _indicator_sums(scores):
+                hits[group] = default
+                hits[group[0]] = value > cutoff
+        scores.data = ~hits if default else hits
+        hits = scores.tocsr()
+        hits.eliminate_zeros()
+        if not sparse:
+            hits = hits.toarray()
+        if default:
+            hits = hits == 0
+    return _as_csr(hits, dtype=dtype) if sparse else hits.astype(dtype)
 
 
 class LabelBinarizer(_Transformer):
@@ -547,19 +598,7 @@ class LabelBinarizer(_Transformer):
         model = self._fitted()
         if self.y_type_ == "multilabel-indicator":
             scores = _indicator_matrix(Y, len(self.classes_), scores=True)
-            if threshold is None:
-                # Keep adjacent integer codes distinguishable above 2**53.
-                cutoff = sum(model) // 2 if scores.dtype.kind in "iu" else sum(model) / 2
-            else:
-                cutoff = float(threshold)
-            if not np.isfinite(cutoff):
-                raise ValueError("Expected a finite threshold")
-            # For a negative cutoff even absent scores are positive.
-            if hasattr(scores, "toarray") and not self.sparse_input_:
-                scores = scores.toarray()
-            dtype = scores.dtype if scores.dtype.kind == "i" else np.intp
-            result = (scores > cutoff).astype(dtype)
-            return _as_csr(result) if self.sparse_input_ else result
+            return _decode_indicators(scores, model, threshold, self.sparse_input_)
         if not hasattr(Y, "tocsr"):
             Y = _array(Y)
             if Y.ndim == 1:
@@ -568,20 +607,17 @@ class LabelBinarizer(_Transformer):
         return np.asarray(out, dtype=self.classes_.dtype)
 
 
-def _combine_indicators(x):
-    """Combine repeated coordinates before conversion or a SciPy reduction."""
+def _indicator_sums(x):
+    """Yield positions and exact sums of repeated COO coordinates."""
     from fractions import Fraction
 
     def total(values):
-        if values.dtype.kind in "iu":
+        if values.dtype.kind in "biu":
             return sum(map(int, values))
         return sum(Fraction(*v.as_integer_ratio()) for v in values)
 
     # Keep arbitrary-precision arithmetic local to duplicate runs. Even
     # correctly rounding the final sum could turn 1 + a tiny tail into 1.
-    x = x.tocoo(copy=True)
-    if not np.isfinite(x.data).all():
-        raise ValueError("Expected finite indicators")
     order = np.lexsort((x.col, x.row))
     rows, cols = x.row[order], x.col[order]
     different = (rows[1:] != rows[:-1]) | (cols[1:] != cols[:-1])
@@ -591,7 +627,15 @@ def _combine_indicators(x):
         values = x.data[group]
         if np.iscomplexobj(values) and total(values.imag):
             raise ValueError("Expected real indicators")
-        value = total(values.real)
+        yield group, total(values.real)
+
+
+def _combine_indicators(x):
+    """Combine repeated coordinates before conversion or a SciPy reduction."""
+    x = x.tocoo(copy=True)
+    if not np.isfinite(x.data).all():
+        raise ValueError("Expected finite indicators")
+    for group, value in _indicator_sums(x):
         if value not in (0, 1):
             raise ValueError("Expected zero or one per indicator")
         x.data[group] = 0

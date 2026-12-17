@@ -92,6 +92,9 @@ one training transform; `fit_transform` still uses combined training methods.
   indicator matrices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_label_sequences.py),
   including labels absent at fit. Sparse targets decode to CSR. Custom codes
   retain their values even with boolean or unsigned inputs.
+- Python `LabelBinarizer` compares the sum at each repeated sparse
+  coordinate before rounding. A score just above the threshold now
+  keeps its label, even with `float32` scores or wide integer codes.
 - Python `Pipeline` exposes the final step's supported responses by name.
   Scikit-learn scorers can select the right binary probability or margin.
   Cloning also preserves subclass constructor settings

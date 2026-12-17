@@ -192,6 +192,39 @@ def test_sparse_indicator_inverse_counts_implicit_zeros_and_sums_duplicates():
     assert_array_equal(scores.data, [.25, .25, -1., .75])
 
 
+@pytest.mark.parametrize("storage", [np.asarray, sparse.csr_array, sparse.csc_matrix])
+def test_indicator_inverse_keeps_scores_strictly_above_the_cutoff(storage):
+    model = rust.LabelBinarizer().fit([[0, 1]])
+    a = 2**53
+    scores = storage(np.array([[a, a + 1], [a + 1, a + 2]], np.uint64))
+    assert_array_equal(model.inverse_transform(scores, threshold=a), [[0, 1], [1, 1]])
+    assert_array_equal(model.inverse_transform(scores, threshold=a + 1), [[0, 0], [0, 1]])
+    half = storage(np.array([[.5, .25]], np.float32))
+    below = np.nextafter(.5, 0.)
+    assert_array_equal(model.inverse_transform(half, threshold=below), [[1, 0]])
+    assert_array_equal(model.inverse_transform(half, threshold=.5), [[0, 0]])
+    # The half-integer midpoint rounds up to the positive score in float64.
+    model = rust.LabelBinarizer(neg_label=a + 1, pos_label=a + 2).fit([[0, 1]])
+    assert_array_equal(model.inverse_transform(storage([[float(a), float(a + 2)]])), [[0, 1]])
+
+
+@pytest.mark.parametrize("sparse_fit", [False, True])
+def test_indicator_inverse_compares_the_exact_coordinate_sum(sparse_fit):
+    model = rust.LabelBinarizer().fit(sparse.csr_array([[1, 0]]) if sparse_fit else [[1, 0]])
+    big = float(2**54)
+    for parts, threshold, expected in [
+        ([big, 1., -big], .5, [1, 0]),
+        ([big, -1., -big], -.5, [0, 1]),
+        ([.5, np.nextafter(0., 1.)], .5, [1, 0]),
+        (np.array([2**63, 2**63], np.uint64), 2**64 - 1, [1, 0]),
+    ]:
+        x = sparse.csr_matrix((parts, [0] * len(parts), [0, len(parts)]), shape=(1, 2))
+        out = model.inverse_transform(x, threshold=threshold)
+        assert sparse.isspmatrix_csr(out) == sparse_fit
+        assert_array_equal(out.toarray() if sparse_fit else out, [expected])
+        assert_array_equal(x.data, parts)
+
+
 def test_indicator_encoding_preserves_integer_precision_and_checks_combined_values():
     y = np.array([[0, 1], [1, 0]], dtype=np.int8)
     for data in (y, sparse.coo_array(y)):
