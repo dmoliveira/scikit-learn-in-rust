@@ -728,7 +728,7 @@ class _Classifier(_Estimator):
 
     def _partial_classes(self, classes: ArrayLike | None, *, unique: bool = False) -> NDArray[Any]:
         """Validate a declaration without replacing a fitted vocabulary."""
-        known = getattr(self, "classes_", None)
+        known = getattr(self, "_fitted_classes", getattr(self, "classes_", None))
         if classes is None:
             if known is None:
                 raise ValueError("Supply classes for the first batch")

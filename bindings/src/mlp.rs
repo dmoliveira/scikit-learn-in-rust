@@ -183,11 +183,13 @@ impl Mlp {
         options: Options<'_>,
         solver: Solver<'_>,
         partial: bool,
-    ) -> PyResult<()> {
+    ) -> PyResult<usize> {
         let (options, training) = settings(options, solver)?;
-        let classes = match &self.0 {
-            Model::Classifier(fit) => Some(fit.classes().len()),
-            Model::Regressor(_) => None,
+        // The Python loss curve is an editable report. Count the native
+        // prefix under the same borrow as the update, without copying it.
+        let (classes, previous) = match &self.0 {
+            Model::Classifier(fit) => (Some(fit.classes().len()), fit.loss_curve().len()),
+            Model::Regressor(fit) => (None, fit.loss_curve().len()),
         };
         let y = target(y, classes)?;
         let w = weights.map(|w| w.as_array().to_owned());
@@ -208,7 +210,8 @@ impl Mlp {
             }
             _ => Err("incompatible MLP response"),
         })
-        .map_err(invalid)
+        .map_err(invalid)?;
+        Ok(previous)
     }
 
     fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyAny>> {

@@ -1,6 +1,7 @@
 """Feed-forward networks and persistent Bernoulli models."""
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any, TypeVar
 
 import numpy as np
@@ -56,7 +57,7 @@ class _MlpBase(_Estimator):
         self.epsilon = epsilon
         self.n_iter_no_change = n_iter_no_change
 
-    def _train(self: _M, X: Any, y: NDArray[Any], classes: int | None,
+    def _train(self: _M, X: Any, y: NDArray[Any], labels: NDArray[Any] | None,
                sample_weight: ArrayLike | None, partial: bool) -> _M:
         if partial and self.early_stopping:
             raise ValueError("partial_fit does not support early_stopping=True")
@@ -77,27 +78,32 @@ class _MlpBase(_Estimator):
                    1 if partial else epochs, self.tol, patience, bool(self.shuffle), _seed(self.random_state))
         solver = (self.solver, self.learning_rate, self.power_t, self.momentum, bool(self.nesterovs_momentum),
                   self.beta_1, self.beta_2, self.epsilon, self.validation_fraction if self.early_stopping else None)
+        classes = None if labels is None else len(labels)
+        verbose = bool(self.verbose)
         if (partial or self.warm_start) and hasattr(self, "_model"):
-            model = self._model
-            previous = len(self.loss_curve_)
-            model.update(x, y, weights, options, solver, partial)
+            # Native updates already roll back on failure. A verbose call
+            # also has to survive a Python output stream raising after fit.
+            model = deepcopy(self._model) if verbose else self._model
+            previous = model.update(x, y, weights, options, solver, partial)
         else:
             previous = 0
             model = _native.Mlp(x, y, classes, weights, options, solver)
-        losses, scores, self.t_ = model.history()
-        self.loss_curve_ = losses
-        self.loss_ = losses[-1]
-        self.n_iter_ = len(losses) - previous
-        self.n_layers_ = len(layers) + 2
-        self.n_outputs_ = classes if classes is not None and classes > 2 else 1
-        self.out_activation_ = "identity" if classes is None else ("logistic" if classes <= 2 else "softmax")
-        self.validation_scores_ = scores or None
-        self.best_validation_score_ = max(scores) if scores else None
-        self.best_loss_ = None if scores else min(losses)
-        if self.verbose:
+        losses, scores, samples = model.history()
+        if verbose:
             for i, loss in enumerate(losses[previous:], 1):
                 print(f"Iteration {i}, loss = {loss:.8f}")
-        return self._store(model, x)
+        output = "identity" if classes is None else ("logistic" if classes <= 2 else "softmax")
+        reports: dict[str, Any] = dict(
+            _model=model, n_features_in_=x.shape[1], t_=samples, loss_curve_=losses, loss_=losses[-1],
+            n_iter_=len(losses) - previous, n_layers_=len(layers) + 2, out_activation_=output,
+            n_outputs_=classes if classes is not None and classes > 2 else 1,
+            validation_scores_=scores or None, best_validation_score_=max(scores) if scores else None,
+            best_loss_=None if scores else min(losses),
+        )
+        if labels is not None:
+            reports.update(_fitted_classes=labels, classes_=labels.copy())
+        self.__dict__.update(reports)
+        return self
 
     @property
     def coefs_(self) -> list[NDArray[np.float64]]:
@@ -111,26 +117,31 @@ class _MlpBase(_Estimator):
 class MLPClassifier(_Classifier, _MlpBase):
     """Native feed-forward classifier with logistic or softmax output."""
     classes_: NDArray[Any]
+    _fitted_classes: NDArray[Any]
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        # Initial v1 records stored the vocabulary only in the public report.
+        if "classes_" in state and "_fitted_classes" not in state:
+            state["_fitted_classes"] = state["classes_"].copy()
+        self.__dict__.update(state)
 
     def fit(self: _C, X: Any, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _C:
         classes, codes = self._labels(y)
-        if self.warm_start and hasattr(self, "classes_") and not _same_labels(classes, self.classes_):
-            raise ValueError("warm_start requires the same classes")
-        self._train(X, codes, len(classes), sample_weight, False)
-        self.classes_ = classes
-        return self
+        if self.warm_start and hasattr(self, "_model"):
+            if not _same_labels(classes, self._fitted_classes):
+                raise ValueError("warm_start requires the same classes")
+            classes = self._fitted_classes
+        return self._train(X, codes, classes, sample_weight, False)
 
     def partial_fit(self: _C, X: Any, y: ArrayLike, sample_weight: ArrayLike | None = None,
                     classes: ArrayLike | None = None) -> _C:
         known = self._partial_classes(classes)
         codes = self._known_labels(y, known)
-        self._train(X, codes, len(known), sample_weight, True)
-        self.classes_ = known
-        return self
+        return self._train(X, codes, known, sample_weight, True)
 
     def predict(self, X: Any) -> NDArray[Any]:
         codes = self._fitted().predict(_features(X))
-        return self.classes_[codes]
+        return self._fitted_classes[codes]
 
     def predict_proba(self, X: Any) -> NDArray[np.float64]:
         return self._fitted().predict_proba(_features(X))

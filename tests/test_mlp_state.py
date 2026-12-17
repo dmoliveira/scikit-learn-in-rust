@@ -109,3 +109,59 @@ def test_mlp_reducer_rejects_wrong_version_layout_and_trailing_data():
     for bad in (payload[:-1], payload + b"\0", shifted, payload.replace(b"Classifier", b"Regressor")):
         with pytest.raises(ValueError):
             restore(version, native, bad)
+
+
+@pytest.mark.parametrize("cls", [rust.MLPClassifier, rust.MLPRegressor])
+@pytest.mark.parametrize("partial", [False, True])
+def test_native_prefix_owns_the_next_iteration_count(restore, cls, partial, capsys):
+    x = np.arange(6.)[:, None]
+    y = np.array([0, 1, 1, 0, 1, 0])
+    first = cls(hidden_layer_sizes=(), warm_start=True, random_state=2, max_iter=3).fit(x, y)
+    edited = restore(first)
+    edited.loss_curve_[:] = [42.] * 10
+    edited.n_features_in_, edited.n_iter_, edited.t_ = 9, 10, 100
+    edited.verbose = True
+    for model in (first, edited):
+        (model.partial_fit if partial else model.fit)(x, y)
+    same_fit(first, edited, x)
+    assert edited.n_iter_ == (1 if partial else 3)
+    assert edited.n_features_in_ == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"Iteration {i}, loss = {v:.8f}" for i, v in enumerate(first.loss_curve_[3:], 1)
+    ]
+
+
+def test_class_report_cannot_reassign_a_saved_output_column(restore):
+    x = np.arange(6.)[:, None]
+    y = np.array([2**53, 2**53 + 1] * 3, dtype=np.uint64)
+    fit = rust.MLPClassifier(hidden_layer_sizes=(), warm_start=True, random_state=2, max_iter=2)
+    fit.partial_fit(x, y, classes=y[:2])
+    expected = restore(fit)
+    fit.classes_[:] = [0, 1]
+    saved = restore(fit)
+    assert_array_equal(saved.predict(x), expected.predict(x), strict=True)
+    with pytest.raises(ValueError):
+        saved.partial_fit(x, np.arange(6) % 2, classes=[0, 1])
+    with pytest.raises(ValueError, match="same classes"):
+        saved.fit(x, np.arange(6) % 2)
+    for model in (saved, expected):
+        model.partial_fit(x, y, classes=y[:2][::-1])
+        model.fit(x, y)
+    same_fit(saved, expected, x)
+
+
+@pytest.mark.parametrize("cls", [rust.MLPClassifier, rust.MLPRegressor])
+def test_failed_verbose_report_does_not_publish_the_update(cls, monkeypatch, restore):
+    x, y = np.arange(6.)[:, None], [0, 1, 1, 0, 1, 0]
+    model = cls(hidden_layer_sizes=(), max_iter=2, random_state=71).fit(x, y)
+    previous = restore(model)
+
+    def broken_output(*args, **kwargs):
+        raise BrokenPipeError
+
+    with monkeypatch.context() as patch:
+        patch.setattr("builtins.print", broken_output)
+        with pytest.raises(BrokenPipeError):
+            model.set_params(verbose=True).partial_fit(x, y)
+    same_fit(model, previous, x)
+    same_fit(model.set_params(verbose=False).partial_fit(x, y), previous.partial_fit(x, y), x)
