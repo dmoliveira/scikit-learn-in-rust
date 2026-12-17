@@ -116,16 +116,31 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
     ] {
         route(&[path], &JOBS, &["histogram_reference"]);
     }
+    route(
+        &["src/feature_extraction.rs"],
+        &JOBS,
+        &[
+            "dictionary_reference",
+            "hashing_reference",
+            "text_restart_reference",
+        ],
+    );
+    route(
+        &["src/feature_extraction/hashed_text.rs"],
+        &JOBS,
+        &["hashing_reference", "text_restart_reference"],
+    );
     for path in [
-        "src/feature_extraction.rs",
-        "src/feature_extraction/hashed_text.rs",
+        "src/feature_extraction/dictionary.rs",
+        "benchmarks/tests/dictionary_reference.rs",
     ] {
-        route(
-            &[path],
-            &JOBS,
-            &["hashing_reference", "text_restart_reference"],
-        );
+        route(&[path], &JOBS, &["dictionary_reference"]);
     }
+    route(
+        &["tests/dict_vectorizer.rs"],
+        &["native", "benchmarks"],
+        &["dictionary_reference"],
+    );
     for path in [
         "src/feature_extraction/patches.rs",
         "benchmarks/tests/patch_reference.rs",

@@ -1,0 +1,4474 @@
+{
+  "artifact": "extension",
+  "fields": 8,
+  "holdout": 8193,
+  "order_seed": 562,
+  "repeat": {
+    "build": "baseline",
+    "builds": [
+      {
+        "build": "baseline",
+        "sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76"
+      },
+      {
+        "build": "current",
+        "sha256": "c4021b3e7133de7c98263edf466fad2d85cc10adf08ef2b18f67a5ca170d0e79"
+      }
+    ],
+    "source_host": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
+    "source_sha256": "3e35578672451702b6cfe729e060f14d05929c4c086aaf28dc4b7b83d3d306a9",
+    "study": "dense-query-v1",
+    "worker_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76"
+  },
+  "rows": 32768,
+  "runner_sha256": "8d9db3b60697e48365cdbb60ba352fe78fd2e0e4b37b0780e20675ae513e4088",
+  "runner_sources_sha256": "3942fe2340ab301e3f17c92e81ad5e4ef4832ac55f6af604871c190a656d8934",
+  "runs": [
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.703125,
+          "extra_mib": 33.0,
+          "median_ms": 2.512584,
+          "peak_mib": 81.703125,
+          "rows_per_second": 3260786.5050481893,
+          "trials_ms": [
+            2.6193750000000002,
+            2.5583340000000003,
+            2.5982499999999997,
+            2.512584,
+            2.436,
+            2.4543749999999998,
+            2.504625
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.875,
+          "extra_mib": 32.921875,
+          "median_ms": 2.6197920000000003,
+          "peak_mib": 81.796875,
+          "rows_per_second": 3127347.514611847,
+          "trials_ms": [
+            2.71875,
+            2.6670000000000003,
+            2.6197920000000003,
+            2.633959,
+            2.601,
+            2.5951250000000003,
+            2.595917
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.0,
+          "extra_mib": 3.015625,
+          "median_ms": 2.289375,
+          "peak_mib": 52.015625,
+          "rows_per_second": 3578705.9787059785,
+          "trials_ms": [
+            2.42825,
+            2.355,
+            2.309833,
+            2.289375,
+            2.281875,
+            2.274833,
+            2.27075
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.375,
+          "extra_mib": 2.953125,
+          "median_ms": 2.498708,
+          "peak_mib": 52.328125,
+          "rows_per_second": 3278894.532694496,
+          "trials_ms": [
+            2.7349580000000002,
+            2.505084,
+            2.498708,
+            2.511375,
+            2.389958,
+            2.303958,
+            2.276542
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.609375,
+          "extra_mib": 5.0625,
+          "median_ms": 2.736333,
+          "peak_mib": 53.671875,
+          "rows_per_second": 2994153.1239070683,
+          "trials_ms": [
+            2.518833,
+            2.391,
+            2.702292,
+            2.736333,
+            2.944792,
+            3.017709,
+            2.88925
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.765625,
+          "extra_mib": 5.0625,
+          "median_ms": 2.43425,
+          "peak_mib": 53.828125,
+          "rows_per_second": 3365718.393755777,
+          "trials_ms": [
+            2.521958,
+            2.454542,
+            2.44475,
+            2.43425,
+            2.418625,
+            2.4185,
+            2.4019589999999997
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.796875,
+          "extra_mib": 32.921875,
+          "median_ms": 2.85975,
+          "peak_mib": 81.71875,
+          "rows_per_second": 2864935.746131655,
+          "trials_ms": [
+            3.503666,
+            3.031208,
+            2.877958,
+            2.85975,
+            2.8322909999999997,
+            2.834583,
+            2.851125
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.96875,
+          "extra_mib": 32.921875,
+          "median_ms": 2.6495830000000002,
+          "peak_mib": 81.890625,
+          "rows_per_second": 3092184.69472366,
+          "trials_ms": [
+            2.695833,
+            2.645375,
+            2.664208,
+            2.6495830000000002,
+            2.647333,
+            2.617042,
+            2.6593329999999997
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.515625,
+          "extra_mib": 65.0625,
+          "median_ms": 3.6632919999999998,
+          "peak_mib": 114.578125,
+          "rows_per_second": 2236512.950646577,
+          "trials_ms": [
+            3.693583,
+            3.6356669999999998,
+            3.675958,
+            3.767167,
+            3.6632919999999998,
+            3.62825,
+            3.598708
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.5625,
+          "extra_mib": 65.453125,
+          "median_ms": 4.186583,
+          "peak_mib": 115.015625,
+          "rows_per_second": 1956965.859747675,
+          "trials_ms": [
+            4.186583,
+            4.153874999999999,
+            4.667458,
+            4.2241670000000004,
+            4.111708,
+            4.102625000000001,
+            4.405
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.78125,
+          "extra_mib": 2.953125,
+          "median_ms": 2.543791,
+          "peak_mib": 51.734375,
+          "rows_per_second": 3220783.4684531866,
+          "trials_ms": [
+            2.674917,
+            2.597209,
+            2.543791,
+            2.522125,
+            2.497458,
+            2.544709,
+            2.433542
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.25,
+          "extra_mib": 3.171875,
+          "median_ms": 2.371125,
+          "peak_mib": 52.421875,
+          "rows_per_second": 3455321.8408983075,
+          "trials_ms": [
+            2.421083,
+            2.371125,
+            2.3444999999999996,
+            2.344833,
+            2.459041,
+            2.385167,
+            2.333
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.0625,
+          "extra_mib": 2.953125,
+          "median_ms": 2.411916,
+          "peak_mib": 52.015625,
+          "rows_per_second": 3396884.4686133345,
+          "trials_ms": [
+            2.476083,
+            2.411916,
+            2.400083,
+            2.377625,
+            2.368583,
+            2.643084,
+            2.475292
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.03125,
+          "extra_mib": 2.984375,
+          "median_ms": 2.4169590000000003,
+          "peak_mib": 52.015625,
+          "rows_per_second": 3389796.8480226593,
+          "trials_ms": [
+            2.475041,
+            2.4169590000000003,
+            2.36425,
+            2.3495,
+            2.753542,
+            2.432458,
+            2.391125
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.75,
+          "extra_mib": 65.265625,
+          "median_ms": 3.774917,
+          "peak_mib": 114.015625,
+          "rows_per_second": 2170378.845415674,
+          "trials_ms": [
+            3.745959,
+            3.656958,
+            3.680959,
+            3.824541,
+            3.774917,
+            4.208,
+            3.87525
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.078125,
+          "extra_mib": 65.0625,
+          "median_ms": 3.730375,
+          "peak_mib": 114.140625,
+          "rows_per_second": 2196293.938276983,
+          "trials_ms": [
+            4.033667,
+            3.734916,
+            3.730375,
+            3.769833,
+            3.690625,
+            3.718916,
+            3.700292
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.8125,
+          "extra_mib": 2.953125,
+          "median_ms": 2.459667,
+          "peak_mib": 52.765625,
+          "rows_per_second": 3330938.7002386907,
+          "trials_ms": [
+            2.9477499999999996,
+            2.774125,
+            2.453416,
+            2.459667,
+            2.491833,
+            2.433958,
+            2.416875
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.390625,
+          "extra_mib": 3.0,
+          "median_ms": 2.420958,
+          "peak_mib": 52.390625,
+          "rows_per_second": 3384197.4953716667,
+          "trials_ms": [
+            2.668166,
+            2.574084,
+            2.362666,
+            2.310291,
+            2.420958,
+            2.339333,
+            2.459792
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.03125,
+          "extra_mib": 5.0625,
+          "median_ms": 2.3171250000000003,
+          "peak_mib": 54.09375,
+          "rows_per_second": 3535847.2244699784,
+          "trials_ms": [
+            2.4746249999999996,
+            2.354833,
+            2.332417,
+            2.300625,
+            2.3171250000000003,
+            2.302167,
+            2.3042499999999997
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.859375,
+          "extra_mib": 5.03125,
+          "median_ms": 2.425084,
+          "peak_mib": 53.890625,
+          "rows_per_second": 3378439.6746669393,
+          "trials_ms": [
+            2.48525,
+            2.3713749999999996,
+            2.682667,
+            2.425084,
+            2.444709,
+            2.4104170000000003,
+            2.4093750000000003
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.890625,
+          "extra_mib": 32.90625,
+          "median_ms": 2.594875,
+          "peak_mib": 81.796875,
+          "rows_per_second": 3157377.5230020713,
+          "trials_ms": [
+            2.705958,
+            2.586167,
+            2.626333,
+            2.594875,
+            2.538417,
+            2.585042,
+            2.6738750000000002
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.15625,
+          "extra_mib": 32.921875,
+          "median_ms": 2.7769169999999996,
+          "peak_mib": 82.078125,
+          "rows_per_second": 2950394.2681758227,
+          "trials_ms": [
+            3.1978340000000003,
+            3.069,
+            2.7769169999999996,
+            2.7182920000000004,
+            2.937791,
+            2.752417,
+            2.737625
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.8125,
+          "extra_mib": 33.0,
+          "median_ms": 2.7233330000000002,
+          "peak_mib": 81.8125,
+          "rows_per_second": 3008445.9006665726,
+          "trials_ms": [
+            3.500042,
+            2.7280830000000003,
+            2.6589169999999998,
+            2.8214580000000002,
+            2.7233330000000002,
+            2.638083,
+            2.6153750000000002
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.046875,
+          "extra_mib": 32.953125,
+          "median_ms": 2.44825,
+          "peak_mib": 82.0,
+          "rows_per_second": 3346471.9697743286,
+          "trials_ms": [
+            2.848834,
+            2.44825,
+            2.482292,
+            2.435,
+            2.515708,
+            2.399333,
+            2.4454580000000004
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.65625,
+          "extra_mib": 33.078125,
+          "median_ms": 3.518042,
+          "peak_mib": 82.734375,
+          "rows_per_second": 2328852.242241565,
+          "trials_ms": [
+            3.518042,
+            2.824459,
+            3.3649169999999997,
+            3.617458,
+            2.890625,
+            4.208,
+            3.583709
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.515625,
+          "extra_mib": 32.703125,
+          "median_ms": 3.744584,
+          "peak_mib": 82.21875,
+          "rows_per_second": 2187959.9976926674,
+          "trials_ms": [
+            5.006875,
+            4.365708000000001,
+            3.9541669999999995,
+            3.744584,
+            3.424375,
+            3.409459,
+            3.4482079999999997
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.875,
+          "extra_mib": 5.109375,
+          "median_ms": 2.368583,
+          "peak_mib": 53.984375,
+          "rows_per_second": 3459030.1458720253,
+          "trials_ms": [
+            2.4250000000000003,
+            2.368583,
+            2.3566659999999997,
+            2.3526670000000003,
+            2.3983749999999997,
+            2.3962499999999998,
+            2.3622080000000003
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.90625,
+          "extra_mib": 5.046875,
+          "median_ms": 2.414459,
+          "peak_mib": 53.953125,
+          "rows_per_second": 3393306.7407647013,
+          "trials_ms": [
+            2.49575,
+            2.384584,
+            2.414459,
+            2.391458,
+            2.353875,
+            2.7653339999999997,
+            2.426667
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.828125,
+          "extra_mib": 65.015625,
+          "median_ms": 3.9157080000000004,
+          "peak_mib": 113.84375,
+          "rows_per_second": 2092341.9213077172,
+          "trials_ms": [
+            4.496499999999999,
+            3.9504170000000003,
+            3.9932910000000006,
+            3.890875,
+            3.795083,
+            3.867083,
+            3.9157080000000004
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.046875,
+          "extra_mib": 65.078125,
+          "median_ms": 3.695084,
+          "peak_mib": 114.125,
+          "rows_per_second": 2217270.297508798,
+          "trials_ms": [
+            3.9991669999999995,
+            3.690625,
+            3.6365,
+            3.661,
+            3.821667,
+            4.841375,
+            3.695084
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.125,
+          "extra_mib": 32.984375,
+          "median_ms": 2.610167,
+          "peak_mib": 82.109375,
+          "rows_per_second": 3138879.6195798963,
+          "trials_ms": [
+            2.956,
+            2.953541,
+            2.610167,
+            2.952458,
+            2.584084,
+            2.551667,
+            2.540416
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.921875,
+          "extra_mib": 32.96875,
+          "median_ms": 2.554209,
+          "peak_mib": 81.890625,
+          "rows_per_second": 3207646.672609798,
+          "trials_ms": [
+            3.131417,
+            2.540958,
+            2.472083,
+            2.576,
+            2.662167,
+            2.554209,
+            2.553875
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.9375,
+          "extra_mib": 2.953125,
+          "median_ms": 2.510708,
+          "peak_mib": 51.890625,
+          "rows_per_second": 3263222.9634031514,
+          "trials_ms": [
+            2.510708,
+            2.478917,
+            2.463292,
+            2.4703749999999998,
+            2.596708,
+            2.895875,
+            2.55775
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.71875,
+          "extra_mib": 2.96875,
+          "median_ms": 2.5327919999999997,
+          "peak_mib": 52.6875,
+          "rows_per_second": 3234770.1666777222,
+          "trials_ms": [
+            2.702541,
+            2.597083,
+            2.549875,
+            2.5327919999999997,
+            2.512209,
+            2.511583,
+            2.524083
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.6875,
+          "extra_mib": 3.21875,
+          "median_ms": 3.152583,
+          "peak_mib": 52.90625,
+          "rows_per_second": 2598821.347447474,
+          "trials_ms": [
+            2.927958,
+            3.3005,
+            3.277209,
+            3.216666,
+            3.152583,
+            2.9786669999999997,
+            2.7315
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.71875,
+          "extra_mib": 3.21875,
+          "median_ms": 2.515416,
+          "peak_mib": 52.9375,
+          "rows_per_second": 3257115.324065681,
+          "trials_ms": [
+            2.786542,
+            2.700708,
+            2.5455,
+            2.515416,
+            2.492333,
+            2.480792,
+            2.4994169999999998
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.984375,
+          "extra_mib": 65.28125,
+          "median_ms": 4.265459,
+          "peak_mib": 114.265625,
+          "rows_per_second": 1920778.0452232691,
+          "trials_ms": [
+            4.4948749999999995,
+            4.091584,
+            4.194624999999999,
+            4.395417,
+            4.3327089999999995,
+            4.265459,
+            4.091916
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.375,
+          "extra_mib": 64.625,
+          "median_ms": 3.9892499999999997,
+          "peak_mib": 114.0,
+          "rows_per_second": 2053769.5055461554,
+          "trials_ms": [
+            5.383334,
+            3.924209,
+            3.866,
+            3.900709,
+            4.108750000000001,
+            3.9892499999999997,
+            4.037708
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.296875,
+          "extra_mib": 32.921875,
+          "median_ms": 2.59775,
+          "peak_mib": 82.21875,
+          "rows_per_second": 3153883.168126263,
+          "trials_ms": [
+            3.0257080000000003,
+            2.6071660000000003,
+            2.567917,
+            2.717708,
+            2.59775,
+            2.437583,
+            2.387625
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.90625,
+          "extra_mib": 32.9375,
+          "median_ms": 2.8890000000000002,
+          "peak_mib": 81.84375,
+          "rows_per_second": 2835929.387331256,
+          "trials_ms": [
+            3.3864170000000002,
+            2.841916,
+            2.826834,
+            2.8890000000000002,
+            2.928625,
+            2.959417,
+            2.860125
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.09375,
+          "extra_mib": 2.953125,
+          "median_ms": 3.009208,
+          "peak_mib": 52.046875,
+          "rows_per_second": 2722643.30016403,
+          "trials_ms": [
+            2.928875,
+            3.381625,
+            3.1769160000000003,
+            3.2698750000000003,
+            3.009208,
+            2.501792,
+            2.504
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.21875,
+          "extra_mib": 3.09375,
+          "median_ms": 2.57,
+          "peak_mib": 52.3125,
+          "rows_per_second": 3187937.7431906615,
+          "trials_ms": [
+            2.61875,
+            2.59625,
+            2.582875,
+            2.57,
+            2.558875,
+            2.5577080000000003,
+            2.564916
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.265625,
+          "extra_mib": 2.953125,
+          "median_ms": 2.751166,
+          "peak_mib": 52.21875,
+          "rows_per_second": 2978010.0510110985,
+          "trials_ms": [
+            2.682084,
+            2.751166,
+            2.864958,
+            2.696167,
+            2.872166,
+            2.781875,
+            2.7081660000000003
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.875,
+          "extra_mib": 3.0625,
+          "median_ms": 2.538417,
+          "peak_mib": 51.9375,
+          "rows_per_second": 3227602.0842911154,
+          "trials_ms": [
+            2.577416,
+            2.543167,
+            2.538375,
+            2.5270420000000002,
+            2.5200829999999996,
+            2.538417,
+            2.676625
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.796875,
+          "extra_mib": 4.453125,
+          "median_ms": 2.807125,
+          "peak_mib": 54.25,
+          "rows_per_second": 2918644.5206394442,
+          "trials_ms": [
+            3.057666,
+            2.8982080000000003,
+            2.83225,
+            2.807125,
+            2.782,
+            2.7686249999999997,
+            2.7815000000000003
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.484375,
+          "extra_mib": 5.09375,
+          "median_ms": 3.119917,
+          "peak_mib": 54.578125,
+          "rows_per_second": 2626031.397630129,
+          "trials_ms": [
+            3.171167,
+            2.6466670000000003,
+            2.5531669999999997,
+            3.119917,
+            3.137541,
+            3.0302919999999998,
+            3.3262080000000003
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.9375,
+          "extra_mib": 32.953125,
+          "median_ms": 2.604166,
+          "peak_mib": 81.890625,
+          "rows_per_second": 3146112.8054048778,
+          "trials_ms": [
+            2.812541,
+            2.6269169999999997,
+            2.648834,
+            2.5974589999999997,
+            2.5569159999999997,
+            2.5809159999999998,
+            2.604166
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.046875,
+          "extra_mib": 32.921875,
+          "median_ms": 2.849416,
+          "peak_mib": 81.96875,
+          "rows_per_second": 2875326.031720184,
+          "trials_ms": [
+            3.328958,
+            2.976833,
+            2.849416,
+            2.799416,
+            2.767167,
+            2.7669159999999997,
+            2.970583
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.921875,
+          "extra_mib": 32.921875,
+          "median_ms": 2.9413329999999998,
+          "peak_mib": 81.84375,
+          "rows_per_second": 2785471.7571930825,
+          "trials_ms": [
+            3.6105,
+            2.9242909999999998,
+            2.869958,
+            2.9572079999999996,
+            2.895459,
+            2.9413329999999998,
+            3.5392919999999997
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.515625,
+          "extra_mib": 32.921875,
+          "median_ms": 3.1200419999999998,
+          "peak_mib": 82.4375,
+          "rows_per_second": 2625926.1894551422,
+          "trials_ms": [
+            3.1614590000000002,
+            3.0669579999999996,
+            3.0357499999999997,
+            3.565375,
+            3.1512919999999998,
+            3.1200419999999998,
+            3.061708
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.9375,
+          "extra_mib": 2.984375,
+          "median_ms": 2.5612500000000002,
+          "peak_mib": 51.921875,
+          "rows_per_second": 3198828.696925329,
+          "trials_ms": [
+            2.585708,
+            2.5612500000000002,
+            2.516666,
+            2.576,
+            2.626041,
+            2.5487499999999996,
+            2.529916
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.9375,
+          "extra_mib": 3.03125,
+          "median_ms": 2.5642080000000003,
+          "peak_mib": 52.96875,
+          "rows_per_second": 3195138.6159001137,
+          "trials_ms": [
+            2.660875,
+            2.583583,
+            2.574125,
+            2.522041,
+            2.509958,
+            2.5642080000000003,
+            2.5166250000000003
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.234375,
+          "extra_mib": 32.96875,
+          "median_ms": 2.618666,
+          "peak_mib": 82.203125,
+          "rows_per_second": 3128692.242538758,
+          "trials_ms": [
+            3.168916,
+            2.681375,
+            2.618666,
+            2.630375,
+            2.576542,
+            2.592125,
+            2.56925
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.078125,
+          "extra_mib": 33.015625,
+          "median_ms": 2.901584,
+          "peak_mib": 82.09375,
+          "rows_per_second": 2823630.1275441274,
+          "trials_ms": [
+            4.458958,
+            2.901584,
+            2.850125,
+            2.8645,
+            2.876208,
+            3.005042,
+            2.902
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.859375,
+          "extra_mib": 2.546875,
+          "median_ms": 2.981583,
+          "peak_mib": 52.40625,
+          "rows_per_second": 2747869.1688274317,
+          "trials_ms": [
+            3.14,
+            3.0347500000000003,
+            2.981583,
+            3.001792,
+            2.9395,
+            2.90925,
+            2.914167
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.9375,
+          "extra_mib": 2.9375,
+          "median_ms": 2.771125,
+          "peak_mib": 51.875,
+          "rows_per_second": 2956560.9635076006,
+          "trials_ms": [
+            3.203042,
+            2.845167,
+            2.78875,
+            2.771125,
+            2.755875,
+            2.747958,
+            2.740958
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.09375,
+          "extra_mib": 5.046875,
+          "median_ms": 2.872167,
+          "peak_mib": 54.140625,
+          "rows_per_second": 2852550.008408285,
+          "trials_ms": [
+            2.872167,
+            2.803208,
+            2.794333,
+            2.7791669999999997,
+            3.53425,
+            2.925875,
+            2.893333
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.703125,
+          "extra_mib": 5.296875,
+          "median_ms": 2.852541,
+          "peak_mib": 55.0,
+          "rows_per_second": 2872176.07038777,
+          "trials_ms": [
+            3.385,
+            2.852541,
+            2.815,
+            2.853792,
+            2.796459,
+            2.753959,
+            3.076292
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.234375,
+          "extra_mib": 65.359375,
+          "median_ms": 4.311625,
+          "peak_mib": 114.59375,
+          "rows_per_second": 1900211.6371437681,
+          "trials_ms": [
+            4.873083,
+            4.397166,
+            4.297958,
+            4.311625,
+            4.278541000000001,
+            4.856209,
+            4.282875000000001
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.390625,
+          "extra_mib": 65.359375,
+          "median_ms": 4.271417,
+          "peak_mib": 114.75,
+          "rows_per_second": 1918098.8416724475,
+          "trials_ms": [
+            4.667917,
+            4.098,
+            4.161042,
+            4.064417,
+            4.271417,
+            4.335584,
+            4.330958
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.15625,
+          "extra_mib": 2.484375,
+          "median_ms": 2.9367080000000003,
+          "peak_mib": 51.640625,
+          "rows_per_second": 2789858.576337858,
+          "trials_ms": [
+            2.9052919999999998,
+            3.027125,
+            3.073083,
+            2.963459,
+            2.8955420000000003,
+            2.831625,
+            2.9367080000000003
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.328125,
+          "extra_mib": 2.84375,
+          "median_ms": 2.7119169999999997,
+          "peak_mib": 52.171875,
+          "rows_per_second": 3021110.159344848,
+          "trials_ms": [
+            2.7119169999999997,
+            2.965792,
+            3.680542,
+            2.644333,
+            2.743916,
+            2.6384160000000003,
+            2.451375
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.78125,
+          "extra_mib": 2.9375,
+          "median_ms": 2.285666,
+          "peak_mib": 51.71875,
+          "rows_per_second": 3584513.222841833,
+          "trials_ms": [
+            2.341708,
+            2.302708,
+            2.285666,
+            2.269542,
+            2.3093329999999996,
+            2.285125,
+            2.249208
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.234375,
+          "extra_mib": 2.890625,
+          "median_ms": 2.30175,
+          "peak_mib": 52.125,
+          "rows_per_second": 3559465.623981753,
+          "trials_ms": [
+            2.3920410000000003,
+            2.292208,
+            2.2603329999999997,
+            2.259375,
+            2.360125,
+            2.329708,
+            2.30175
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.984375,
+          "extra_mib": 33.015625,
+          "median_ms": 2.4191249999999997,
+          "peak_mib": 82.0,
+          "rows_per_second": 3386761.742365525,
+          "trials_ms": [
+            2.83675,
+            2.4399170000000003,
+            2.38875,
+            2.4191249999999997,
+            2.446459,
+            2.373916,
+            2.366333
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.015625,
+          "extra_mib": 32.921875,
+          "median_ms": 2.7247500000000002,
+          "peak_mib": 81.9375,
+          "rows_per_second": 3006881.365262868,
+          "trials_ms": [
+            3.08275,
+            2.699125,
+            2.7355,
+            2.730417,
+            2.6492080000000002,
+            2.70025,
+            2.7247500000000002
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.109375,
+          "extra_mib": 33.0625,
+          "median_ms": 2.980792,
+          "peak_mib": 82.171875,
+          "rows_per_second": 2748598.3590938244,
+          "trials_ms": [
+            5.591083,
+            3.640542,
+            3.239875,
+            2.980792,
+            2.9155,
+            2.90325,
+            2.896292
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.375,
+          "extra_mib": 32.96875,
+          "median_ms": 2.933458,
+          "peak_mib": 82.34375,
+          "rows_per_second": 2792949.4814652195,
+          "trials_ms": [
+            3.4126659999999998,
+            2.929084,
+            2.933458,
+            2.9335,
+            2.9272080000000003,
+            2.909166,
+            2.940583
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.8125,
+          "extra_mib": 5.0625,
+          "median_ms": 2.514583,
+          "peak_mib": 53.875,
+          "rows_per_second": 3258194.301003387,
+          "trials_ms": [
+            2.908875,
+            2.603833,
+            2.547375,
+            2.514583,
+            2.5025,
+            2.5105,
+            2.5039580000000004
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.171875,
+          "extra_mib": 5.015625,
+          "median_ms": 2.5915410000000003,
+          "peak_mib": 54.1875,
+          "rows_per_second": 3161439.467868731,
+          "trials_ms": [
+            2.723667,
+            2.670625,
+            2.6284170000000002,
+            2.5915410000000003,
+            2.58275,
+            2.580084,
+            2.576209
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.890625,
+          "extra_mib": 65.0,
+          "median_ms": 3.9512080000000003,
+          "peak_mib": 113.890625,
+          "rows_per_second": 2073543.0784711915,
+          "trials_ms": [
+            6.1032079999999995,
+            4.023332999999999,
+            3.9512080000000003,
+            3.932375,
+            3.872958,
+            3.867292,
+            4.022125
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.921875,
+          "extra_mib": 65.0,
+          "median_ms": 4.016917,
+          "peak_mib": 113.921875,
+          "rows_per_second": 2039623.920534081,
+          "trials_ms": [
+            4.738917,
+            3.9937080000000003,
+            4.065375,
+            4.016917,
+            3.915208,
+            4.0822080000000005,
+            3.9360000000000004
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.21875,
+          "extra_mib": 32.921875,
+          "median_ms": 2.668292,
+          "peak_mib": 82.140625,
+          "rows_per_second": 3070503.528099623,
+          "trials_ms": [
+            3.335125,
+            2.8354589999999997,
+            2.7451670000000004,
+            2.668292,
+            2.6372090000000004,
+            2.596542,
+            2.602916
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.125,
+          "extra_mib": 32.921875,
+          "median_ms": 2.660875,
+          "peak_mib": 82.046875,
+          "rows_per_second": 3079062.3385164654,
+          "trials_ms": [
+            3.122458,
+            2.621875,
+            2.624625,
+            2.679083,
+            2.660875,
+            2.65475,
+            2.673833
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 50.0625,
+          "extra_mib": 4.296875,
+          "median_ms": 2.793084,
+          "peak_mib": 54.359375,
+          "rows_per_second": 2933316.7208719826,
+          "trials_ms": [
+            3.1840420000000003,
+            2.983375,
+            2.793084,
+            2.742,
+            2.80475,
+            2.6029590000000002,
+            2.543625
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.796875,
+          "extra_mib": 5.03125,
+          "median_ms": 2.307708,
+          "peak_mib": 53.828125,
+          "rows_per_second": 3550275.858124165,
+          "trials_ms": [
+            2.454166,
+            2.367,
+            2.345125,
+            2.307708,
+            2.292834,
+            2.3034589999999997,
+            2.2935
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.578125,
+          "extra_mib": 2.953125,
+          "median_ms": 2.336583,
+          "peak_mib": 51.53125,
+          "rows_per_second": 3506402.297714226,
+          "trials_ms": [
+            2.456833,
+            2.377083,
+            2.332916,
+            2.296458,
+            2.43225,
+            2.336583,
+            2.2966670000000002
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.71875,
+          "extra_mib": 3.109375,
+          "median_ms": 2.4797909999999996,
+          "peak_mib": 52.828125,
+          "rows_per_second": 3303907.466395354,
+          "trials_ms": [
+            3.343625,
+            2.6975409999999997,
+            2.5533330000000003,
+            2.4797909999999996,
+            2.470625,
+            2.460208,
+            2.455458
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.40625,
+          "extra_mib": 65.0,
+          "median_ms": 3.9757919999999998,
+          "peak_mib": 114.40625,
+          "rows_per_second": 2060721.4864359102,
+          "trials_ms": [
+            4.333125,
+            3.9757919999999998,
+            4.044166,
+            3.992,
+            3.947041,
+            3.946916,
+            3.945041
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.109375,
+          "extra_mib": 65.0625,
+          "median_ms": 4.103916,
+          "peak_mib": 114.171875,
+          "rows_per_second": 1996385.8909392883,
+          "trials_ms": [
+            4.719417,
+            4.252458,
+            4.2449580000000005,
+            4.103916,
+            4.078042,
+            4.088042,
+            4.088792
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.96875,
+          "extra_mib": 32.984375,
+          "median_ms": 2.6207499999999997,
+          "peak_mib": 81.953125,
+          "rows_per_second": 3126204.33082133,
+          "trials_ms": [
+            3.0946659999999997,
+            2.676042,
+            2.6513750000000003,
+            2.6195839999999997,
+            2.608416,
+            2.6207499999999997,
+            2.5885000000000002
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.375,
+          "extra_mib": 32.984375,
+          "median_ms": 2.680666,
+          "peak_mib": 82.359375,
+          "rows_per_second": 3056330.0314175654,
+          "trials_ms": [
+            2.8275,
+            2.7079999999999997,
+            2.6651249999999997,
+            2.7109170000000002,
+            2.680666,
+            2.666084,
+            2.6650419999999997
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.875,
+          "extra_mib": 2.953125,
+          "median_ms": 4.0450420000000005,
+          "peak_mib": 52.828125,
+          "rows_per_second": 2025442.5046760945,
+          "trials_ms": [
+            4.008792,
+            4.099625,
+            4.094542,
+            4.208667,
+            3.894667,
+            3.9177090000000003,
+            4.0450420000000005
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 50.34375,
+          "extra_mib": 2.796875,
+          "median_ms": 3.68,
+          "peak_mib": 53.140625,
+          "rows_per_second": 2226358.695652174,
+          "trials_ms": [
+            3.8006670000000002,
+            3.6822500000000002,
+            3.735333,
+            3.68,
+            3.562417,
+            3.559333,
+            3.538416
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 7
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.34375,
+          "extra_mib": 3.015625,
+          "median_ms": 4.5117910000000006,
+          "peak_mib": 52.359375,
+          "rows_per_second": 1815908.582644896,
+          "trials_ms": [
+            3.9635,
+            4.466666999999999,
+            4.608208,
+            4.615208,
+            4.5117910000000006,
+            4.542708999999999,
+            4.48825
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.90625,
+          "extra_mib": 3.0,
+          "median_ms": 2.881667,
+          "peak_mib": 51.90625,
+          "rows_per_second": 2843145.9984793523,
+          "trials_ms": [
+            2.958541,
+            2.881667,
+            2.866209,
+            2.826916,
+            2.8058750000000003,
+            5.302875,
+            3.388583
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.53125,
+          "extra_mib": 2.296875,
+          "median_ms": 3.669917,
+          "peak_mib": 51.828125,
+          "rows_per_second": 2232475.557349117,
+          "trials_ms": [
+            4.268291,
+            3.75475,
+            3.783584,
+            3.479541,
+            3.435042,
+            3.4968339999999998,
+            3.669917
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.90625,
+          "extra_mib": 2.40625,
+          "median_ms": 3.5101669999999996,
+          "peak_mib": 52.3125,
+          "rows_per_second": 2334076.982662079,
+          "trials_ms": [
+            3.497458,
+            3.393875,
+            3.55825,
+            3.547292,
+            3.5101669999999996,
+            3.5292090000000003,
+            3.447375
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.46875,
+          "extra_mib": 64.921875,
+          "median_ms": 4.886459,
+          "peak_mib": 114.390625,
+          "rows_per_second": 1676674.2543015298,
+          "trials_ms": [
+            5.034707999999999,
+            5.052292,
+            4.8641250000000005,
+            4.886459,
+            4.965416,
+            4.8735,
+            4.856625
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 50.046875,
+          "extra_mib": 65.171875,
+          "median_ms": 4.872541,
+          "peak_mib": 115.21875,
+          "rows_per_second": 1681463.532066739,
+          "trials_ms": [
+            4.913417,
+            4.814792,
+            5.034000000000001,
+            4.914125,
+            4.872541,
+            4.8567089999999995,
+            4.866083000000001
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.703125,
+          "extra_mib": 32.90625,
+          "median_ms": 3.635125,
+          "peak_mib": 82.609375,
+          "rows_per_second": 2253842.7151748566,
+          "trials_ms": [
+            3.760666,
+            3.635125,
+            3.703125,
+            3.686792,
+            3.538917,
+            3.4642079999999997,
+            3.461667
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.546875,
+          "extra_mib": 32.984375,
+          "median_ms": 3.368458,
+          "peak_mib": 82.53125,
+          "rows_per_second": 2432270.196036287,
+          "trials_ms": [
+            3.417208,
+            3.3648749999999996,
+            3.39275,
+            3.368458,
+            3.355541,
+            3.353167,
+            3.3827499999999997
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.203125,
+          "extra_mib": 33.046875,
+          "median_ms": 3.01175,
+          "peak_mib": 82.25,
+          "rows_per_second": 2720345.314186104,
+          "trials_ms": [
+            3.263583,
+            3.104,
+            2.733584,
+            3.01175,
+            2.495334,
+            3.333625,
+            2.705292
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.953125,
+          "extra_mib": 32.9375,
+          "median_ms": 3.020834,
+          "peak_mib": 81.890625,
+          "rows_per_second": 2712164.9186946386,
+          "trials_ms": [
+            3.060958,
+            3.1164579999999997,
+            2.980833,
+            2.950084,
+            2.916667,
+            3.2030000000000003,
+            3.020834
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.09375,
+          "extra_mib": 5.015625,
+          "median_ms": 2.6375,
+          "peak_mib": 54.109375,
+          "rows_per_second": 3106350.710900474,
+          "trials_ms": [
+            2.767792,
+            2.553541,
+            2.6375,
+            2.745625,
+            2.489375,
+            2.7259580000000003,
+            2.346084
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.71875,
+          "extra_mib": 5.015625,
+          "median_ms": 2.6350409999999997,
+          "peak_mib": 53.734375,
+          "rows_per_second": 3109249.5334987203,
+          "trials_ms": [
+            2.751625,
+            2.348875,
+            2.6350409999999997,
+            2.6310000000000002,
+            2.7751249999999996,
+            2.769125,
+            2.331292
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 8
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.328125,
+          "extra_mib": 2.953125,
+          "median_ms": 2.743125,
+          "peak_mib": 52.28125,
+          "rows_per_second": 2986739.57621326,
+          "trials_ms": [
+            2.536917,
+            3.0535829999999997,
+            2.743125,
+            2.6589579999999997,
+            2.491916,
+            3.011208,
+            2.86125
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.859375,
+          "extra_mib": 2.9375,
+          "median_ms": 2.621,
+          "peak_mib": 51.796875,
+          "rows_per_second": 3125906.1426936286,
+          "trials_ms": [
+            2.5095,
+            2.795667,
+            2.8101670000000003,
+            2.533625,
+            2.9068330000000002,
+            2.621,
+            2.417208
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.546875,
+          "extra_mib": 33.171875,
+          "median_ms": 2.82325,
+          "peak_mib": 82.71875,
+          "rows_per_second": 2901974.674577172,
+          "trials_ms": [
+            3.367833,
+            2.919875,
+            2.482375,
+            2.858916,
+            2.82325,
+            2.404959,
+            2.7195
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.296875,
+          "extra_mib": 33.359375,
+          "median_ms": 2.9056249999999997,
+          "peak_mib": 82.65625,
+          "rows_per_second": 2819703.1619703164,
+          "trials_ms": [
+            4.6072500000000005,
+            2.804542,
+            2.618334,
+            2.9056249999999997,
+            3.1207079999999996,
+            2.7117500000000003,
+            2.9682910000000002
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.140625,
+          "extra_mib": 5.296875,
+          "median_ms": 2.537292,
+          "peak_mib": 54.4375,
+          "rows_per_second": 3229033.1581859714,
+          "trials_ms": [
+            2.537292,
+            2.5855420000000002,
+            2.40575,
+            2.613833,
+            2.417292,
+            2.528125,
+            2.554625
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 48.9375,
+          "extra_mib": 5.1875,
+          "median_ms": 2.55025,
+          "peak_mib": 54.125,
+          "rows_per_second": 3212626.213116361,
+          "trials_ms": [
+            2.414833,
+            2.8855,
+            2.669166,
+            2.445917,
+            2.55025,
+            2.80775,
+            2.435333
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.078125,
+          "extra_mib": 33.140625,
+          "median_ms": 2.900042,
+          "peak_mib": 82.21875,
+          "rows_per_second": 2825131.498095545,
+          "trials_ms": [
+            4.277709,
+            3.1201250000000003,
+            2.894125,
+            2.870834,
+            2.900042,
+            3.1875,
+            2.800542
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.140625,
+          "extra_mib": 33.140625,
+          "median_ms": 3.201958,
+          "peak_mib": 82.28125,
+          "rows_per_second": 2558746.8667609007,
+          "trials_ms": [
+            2.906208,
+            2.973959,
+            2.928083,
+            3.2642499999999997,
+            3.253292,
+            3.201958,
+            3.3228329999999997
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.5625,
+          "extra_mib": 3.109375,
+          "median_ms": 2.724167,
+          "peak_mib": 52.671875,
+          "rows_per_second": 3007524.869070068,
+          "trials_ms": [
+            3.060875,
+            3.056375,
+            2.724167,
+            2.701542,
+            2.538375,
+            2.9955,
+            2.354583
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.390625,
+          "extra_mib": 3.140625,
+          "median_ms": 2.383458,
+          "peak_mib": 52.53125,
+          "rows_per_second": 3437442.572933947,
+          "trials_ms": [
+            2.378083,
+            2.383458,
+            2.3205,
+            2.298416,
+            2.866625,
+            3.239875,
+            3.309916
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.828125,
+          "extra_mib": 64.625,
+          "median_ms": 5.427458,
+          "peak_mib": 114.453125,
+          "rows_per_second": 1509546.4580287864,
+          "trials_ms": [
+            5.28425,
+            6.450791,
+            5.550625,
+            5.470959,
+            4.972207999999999,
+            5.270083,
+            5.427458
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 50.140625,
+          "extra_mib": 64.4375,
+          "median_ms": 4.838875000000001,
+          "peak_mib": 114.578125,
+          "rows_per_second": 1693162.1502931982,
+          "trials_ms": [
+            4.763125,
+            4.3772910000000005,
+            4.87575,
+            4.479334,
+            5.021542,
+            5.201166,
+            4.838875000000001
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 9
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.765625,
+          "extra_mib": 2.40625,
+          "median_ms": 2.4901250000000004,
+          "peak_mib": 52.171875,
+          "rows_per_second": 3290196.2752873846,
+          "trials_ms": [
+            3.211958,
+            2.4901250000000004,
+            2.392625,
+            2.397084,
+            2.575416,
+            2.346291,
+            2.72725
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "5a16b02e7c5271290cd3491d38bc91dc477e5ebba0d9b18d02915137214dc260",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "e2f6985ae973d49b742fd75f8330ab2049980098174027a5108e08362856047e",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.125,
+          "extra_mib": 2.96875,
+          "median_ms": 2.401833,
+          "peak_mib": 52.09375,
+          "rows_per_second": 3411144.738206195,
+          "trials_ms": [
+            2.550792,
+            2.327667,
+            2.401833,
+            2.3127500000000003,
+            2.464042,
+            2.395125,
+            2.4379589999999998
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.15625,
+          "extra_mib": 5.046875,
+          "median_ms": 2.5549589999999998,
+          "peak_mib": 54.203125,
+          "rows_per_second": 3206705.07824196,
+          "trials_ms": [
+            2.7065829999999997,
+            2.5549589999999998,
+            2.516667,
+            2.568875,
+            2.6244169999999998,
+            2.544041,
+            2.509916
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "f195110fa5a7a1ffff24c054437c56806575d7d2b49f88c4a0c321461b76adc7",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 0.0,
+        "query_entries": 46995,
+        "query_sha256": "8f61e2e0bc33b733d752cd73e764b045d3d2d76013470634b5e0438af954d181",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.46875,
+          "extra_mib": 5.3125,
+          "median_ms": 3.581167,
+          "peak_mib": 54.78125,
+          "rows_per_second": 2287801.7137988815,
+          "trials_ms": [
+            3.298208,
+            3.271917,
+            3.2753330000000003,
+            3.725084,
+            3.624875,
+            3.581167,
+            3.5917499999999998
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "68e6e3e2d019534339997d1567e293df4b35fe7c4e6d5ee28ae5f64257f04565",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.703125,
+          "extra_mib": 64.90625,
+          "median_ms": 5.5494580000000004,
+          "peak_mib": 114.609375,
+          "rows_per_second": 1476360.394114164,
+          "trials_ms": [
+            5.294583,
+            5.312333,
+            5.600625,
+            5.629708,
+            5.5845,
+            5.517875,
+            5.5494580000000004
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_i64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "a21693e3adb3f950da5cfbd19fbc5952eda8e2a19138fea9f802e1574bab38a6",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "b6c84f0083498eb05ca18a088400d7366039e7a52800e6762b6ea57d1542846c",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.84375,
+          "extra_mib": 65.28125,
+          "median_ms": 5.438,
+          "peak_mib": 115.125,
+          "rows_per_second": 1506620.0809121002,
+          "trials_ms": [
+            5.325583,
+            5.431,
+            5.480292,
+            5.561833,
+            5.438,
+            5.485917,
+            5.386666
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.875,
+          "extra_mib": 2.453125,
+          "median_ms": 3.751625,
+          "peak_mib": 52.328125,
+          "rows_per_second": 2183853.663412521,
+          "trials_ms": [
+            3.849209,
+            3.661708,
+            3.751625,
+            3.866458,
+            3.9207089999999996,
+            3.6702079999999997,
+            3.6397500000000003
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 32
+      },
+      "result": {
+        "csr_sha256": "282d41eee0a63162fee26816be90aeda5e19be73fc95ff9839317fccc5696fd4",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "70156f6428b6bcd5d08eb6a271bbdbeb438e1fe31596430a0c052a62c79681b1",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 46995,
+        "query_sha256": "d5e6edaf77b29f4f2fc5fbfe2536512efb39ca95ccd844adfda3f6e5742aa3de",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.984375,
+          "extra_mib": 3.03125,
+          "median_ms": 3.3801669999999997,
+          "peak_mib": 53.015625,
+          "rows_per_second": 2423844.739032125,
+          "trials_ms": [
+            3.2433750000000003,
+            3.3801669999999997,
+            3.197709,
+            3.404875,
+            3.542,
+            3.315,
+            3.506625
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "1ae0af331735a1da40038e1fb856db7538567944823c6838b3c36da4d12dc5c6",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.34375,
+          "extra_mib": 32.6875,
+          "median_ms": 3.1106670000000003,
+          "peak_mib": 82.03125,
+          "rows_per_second": 2633840.266412316,
+          "trials_ms": [
+            3.2572080000000003,
+            3.174625,
+            3.098542,
+            3.1106670000000003,
+            3.098292,
+            3.155667,
+            3.055875
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "tfidf_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0c8b698759c86b56b4d2903a1cfd71a013f7b8a47384b762a75efb8028195644",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 2.220446049250313e-16,
+        "query_entries": 51109,
+        "query_sha256": "812942ea3f175976e2dffc47061791cc20cca3d9bbdb475cb98d0772993dce4f",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.6875,
+          "extra_mib": 32.765625,
+          "median_ms": 3.917667,
+          "peak_mib": 82.453125,
+          "rows_per_second": 2091295.6614229847,
+          "trials_ms": [
+            4.102209,
+            3.917667,
+            3.897167,
+            3.864584,
+            3.889125,
+            4.015375,
+            4.073416
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "3cf7ea066b74ca56070e3f410f072628be670a5d32ca65de6a5cc40e0e25fc79",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.453125,
+          "extra_mib": 32.953125,
+          "median_ms": 4.002708,
+          "peak_mib": 82.40625,
+          "rows_per_second": 2046864.2728872553,
+          "trials_ms": [
+            4.026208,
+            3.9457090000000004,
+            4.099917,
+            4.048625,
+            3.885625,
+            4.002708,
+            3.9049169999999997
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    },
+    {
+      "build": "current",
+      "job": {
+        "output": "count_f64",
+        "repeats": 7,
+        "width": 512
+      },
+      "result": {
+        "csr_sha256": "0f89ac122a7f08550d7008ebabbe0d1caf87b260c14dc8f3a6b579ad8832138b",
+        "extension_sha256": "a754125957e095b79aa77f2be322a722df0ee8cf828b59f1bb778e106211ff76",
+        "inputs_sha256": "6b07763e50c536a776f13dba5b9dd56993fe1649dfff7b6cdb5eb4126f41ca4a",
+        "max_abs_error": 0.0,
+        "query_entries": 51109,
+        "query_sha256": "138afd306b03f16422e1a8009ca79371fe277bbab9a5690673efe99d52966239",
+        "shared_modules_sha256": "535fbd7eefc7d30bc09a9df606e775f94e60503984867404bbb02332f63298da",
+        "transform": {
+          "baseline_mib": 49.5,
+          "extra_mib": 32.78125,
+          "median_ms": 4.044792,
+          "peak_mib": 82.28125,
+          "rows_per_second": 2025567.6929740761,
+          "trials_ms": [
+            4.150084,
+            4.044792,
+            4.0287500000000005,
+            3.9750840000000003,
+            4.185166,
+            6.0785,
+            3.9424580000000002
+          ]
+        },
+        "versions": "CPython 3.12.16 · NumPy 2.3.5 · SciPy 1.18.1 · scikit-learn 1.10.0",
+        "vocabulary_sha256": "204729e822ec2b1217472ed6f4f963e51190d3c88d651ecdcb6163a5f8420913",
+        "wrapper_sha256": "bc5adab1448c75a3cd40f51a87bf2b3dcaa0f5808d53372b7206110052a6a385"
+      },
+      "round": 10
+    }
+  ],
+  "seeds": [
+    552,
+    553
+  ],
+  "study": "dense-query-v1",
+  "threads": 1
+}

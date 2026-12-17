@@ -7,44 +7,81 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Fixed
+
+- A [large offset in regression targets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-adding-a-constant-flatten-the-line)
+  could turn a sloped `SVR` fit into a constant and change the winning
+  `epsilon`. `SVR` and `NuSVR` now keep small target differences through
+  fitting, prediction and reload in both Rust and Python.
+
+## 0.13.0 — 2026-12-17
+
+Can two searches pick the same model, earn the same score and still
+make different predictions? [Put the unused row fourth](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac&zero=fourth&epsilon=0.25).
+Both searches pick ε = ¼ and score **55/64**. After refitting, Rust
+predicts **2.25** and scikit-learn 1.10.0 predicts **3.25**. Follow
+the kernel columns to see why. This release brings weighted kernel
+models to the default Python build and adds ways to turn text, images
+and named readings into features.
+
+**Upgrading Python:** check count dtypes, single-image batches and
+hash keys under **Changed**. Hash collisions can now increase CSR
+`nnz` even after reloading a saved vectorizer. For dictionary width
+use `len(model.vocabulary_)` instead of `n_features_in_`.
+
 ### Added
 
-- Extract [image patches](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/patches.md) from a batch with Rust `PatchExtractor::transform_batch`
+- Select dictionary columns with `DictVectorizer.restrict` and recover
+  nonzero readings with `inverse_transform`. Python accepts a mask or
+  ordered indices. Rust returns a compact dictionary and a permutation.
+  [Follow the columns through a reload](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/fitted-state.md#can-two-columns-both-be-called-1).
+- Extract [image patches](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/patches.md) from a batch with Rust `PatchExtractor::transform_batch`
   or Python `PatchExtractor`. Scan all positions or draw a count or
   fraction per image with replacement. Color channels stay together.
 - Learn a vocabulary in one pass with Rust `VocabularyBuilder` or Python
   `CountVectorizer` and `TfidfVectorizer`. Filter by document frequency,
   limit the number of words or declare columns in advance. Python also
   accepts files, callbacks and character windows.
-  [Which word gets the only column?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/vocabulary.md)
+  [Which word gets the only column?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/vocabulary.md)
 - Stream documents through `HashingVectorizer`. Choose word or character
   windows, signs, binary presence and normalization. Python also accepts
   byte streams, files, custom analyzers and output dtypes.
-  [Count a hit even when two signs cancel](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/hashing.md#does-a-cancelled-word-still-count-as-present).
+  [Count a hit even when two signs cancel](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/hashing.md#does-a-cancelled-word-still-count-as-present).
 - Stream mappings, repeated pairs or token lists through `FeatureHasher`.
   Python adds `input_type`, `alternate_sign` and `dtype`. Rust adds
-  `transform_pairs` and `hash_bytes`. [Try two names in one column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/hashing.md).
+  `transform_pairs` and `hash_bytes`. [Try two names in one column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/hashing.md).
 - Pass weights and other fit arguments through Python `GridSearchCV` and
   `RandomizedSearchCV`. Keep named columns and original category keys in
-  each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-weight-change-the-winner).
+  each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/model_selection.md#can-a-weight-change-the-winner).
+- [Learn the tube width](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/svm.md#how-wide-is-a-learned-tube)
+  with Python `NuSVR` in the default build. Fit weighted dense, sparse or
+  dense precomputed rows, inspect `epsilon_` and reload the fitted model.
+  The previous `full` solver required a positive limit for linear and
+  polynomial fits. Both builds now use the same Rust solver.
 - Fit and reload weighted Python `SVR` on dense or sparse rows in the
   default build. The previous `full` solver could predict zero on a
-  straight line. [Widen the epsilon tube](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-a-regressor-have-no-support-vectors)
+  straight line. [Widen the epsilon tube](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/svm.md#can-a-regressor-have-no-support-vectors)
   to see when a constant is correct and why precomputed predictions
   can differ from scikit-learn.
 - [Change the width of a sparse reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c&storage=uint8)
   in the evidence viewer. Trace a higher validation score to a byte
   overflow that reverses all three predictions.
-- Check [whether an imputer returns sparse columns or a dense array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-call-decides-whether-a-fill-is-sparse)
+- Check [whether an imputer returns sparse columns or a dense array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/research/contracts.md#which-call-decides-whether-a-fill-is-sparse)
   in typed Python calls. Follow the fitted subclass, Boolean flags and
   individual `IterativeImputer` steps.
 - Fit and reload weighted Python `OneClassSVM` on dense or sparse rows
   in the default build. The native solver corrects the boundary when all
-  supports reach their limits. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-moving-an-unused-row-change-a-prediction)
+  supports reach their limits. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/svm.md#can-moving-an-unused-row-change-a-prediction)
   to see why precomputed predictions can differ from scikit-learn.
 
 ### Changed
 
+- Python `DictVectorizer.fit` now collects distinct names from ordinary
+  numeric dictionaries. Queries read those mappings directly and write
+  only known features. In the [matched wheel study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/BENCHMARKS.md#does-a-numeric-dictionary-need-the-training-values),
+  peak memory fell in all 40 pairs. Extra memory measured from the
+  lower query baseline rose in 19 of 20 queries. Verify the reports
+  with `cargo xtask dictionary-repeat --check`.
 - Python `PatchExtractor` now treats `(1, height, width)` as a batch
   and returns `(patches, h, w)`. The batch default is one tenth of each
   side, rounded down. Set `patch_size` for sides under ten. To keep the
@@ -52,35 +89,72 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - New Python `CountVectorizer` instances return `int64` counts. Pass
   `dtype="float64"` to keep floating-point counts. Older pickles keep
   their floating-point default. Use `sparse_output=True` for SciPy CSR.
-- `FeatureHasher` keeps a stored zero when nonzero contributions cancel.
-  A zero input still adds no entry. Python hashes bytes directly, treats
-  string values as `name=value`, and requires string or byte names for
-  numeric entries. Convert numeric names with `str` to keep their old keys.
+- Dense `CountVectorizer` and `TfidfVectorizer` queries on Python lists
+  and tuples can now write straight into the result in blocks of 256
+  notes. This avoids a second dense array for default integer counts.
+  [Trace the first count after 256 empty rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/vocabulary.md#where-does-the-first-word-after-a-blank-block-go).
+- `FeatureHasher` and `HashingVectorizer` store a zero when opposite
+  signs cancel. At width one, `cat dog` and an empty document both
+  score zero, but only the first has a stored entry. For the previous
+  compact layout, call `X.eliminate_zeros()` on the SciPy CSR result.
+- Python `FeatureHasher` hashes bytes directly, treats string values as
+  `name=value`, and requires string or byte names for numeric entries.
+  Convert numeric names with `str` to keep their old keys.
 - `cargo xtask profile-summary` now splits seeded time ratios by which
-  build started first. [Read the two columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
+  build started first. [Read the two columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/BENCHMARKS.md#comparing-two-native-builds)
   to see whether a speedup holds in both launch orders.
+
+### Removed
+
+- Python `DictVectorizer` no longer sets `n_features_in_`. Mappings can
+  contain different keys in each row. Use `len(model.vocabulary_)`
+  for the number of output columns, including after selection.
 
 ### Fixed
 
-- A [large offset in regression targets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-adding-a-constant-flatten-the-line)
-  could turn a sloped `SVR` fit into a constant and change the winning
-  `epsilon`. Rust `SVR` and `NuSVR` and Python `SVR` now keep small
-  target differences through fitting, prediction and reload.
-- [Keep tied Ridge classes together across penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-the-penalty-break-a-class-tie).
+- Python `DictVectorizer` keeps [adjacent integer readings above `2**53`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/fitted-state.md#can-a-counter-go-up-without-the-matrix-changing)
+  distinct with `dtype=np.int64` or `np.uint64`. Rerun `transform` on
+  the original integers to recover lost precision. Individual readings
+  must fit the requested integer type; repeated tags can wrap at its limit.
+- Python `DictVectorizer(sort=False)` now distinguishes keys such as `1`
+  and `"1"`. Use `sort=False` when keys cannot be sorted together.
+  Earlier pickles keep string lookup until you refit.
+- [Keep tied Ridge classes together across penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/sample-weights.md#can-the-penalty-break-a-class-tie).
   With one feature and no intercept, `RidgeClassifier` and
   `RidgeClassifierCV` use a shared denominator when the weighted sums
   are exact. Rounding a tie differently on dense and sparse rows could
   change a prediction or the selected penalty.
-- [Retry a rejected Python Ridge CV fit with the same generator](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-you-retry-a-one-shot-split).
+- [Retry a rejected Python Ridge CV fit with the same generator](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/model_selection.md#can-you-retry-a-one-shot-split).
   `RidgeCV` and `RidgeClassifierCV` now check inputs before taking the
   first fold. `RidgeCV` also accepts scalar sample weights, reports
   multi-output support and checks query width and complex values.
 - The [forecast replay](https://dmoliveira.github.io/scikit-learn-in-rust/streams/)
   retries a temporary HTTP error once for the affected study file and
   shows which chart recovered. Other charts keep their loaded data.
-- [Sparse RBF and Laplacian kernels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/kernels.rs)
+- [Sparse RBF and Laplacian kernels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/tests/kernels.rs)
   now sum in column order. Grouping the last few terms could make a
   symmetric Gram matrix fail its own symmetry check.
+
+### Known limits
+
+- For precomputed kernels, keep one column per original training row,
+  including rows with zero weight. Rust uses the original column IDs.
+  [Trace the refit by hand](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/docs/reliability/README.md#same-svr-scores-same-refit)
+  to see how compressed IDs change a prediction in the pinned reference.
+- `NuSVR` initialization can take quadratic work even with a short
+  update budget. Repeating rows and using integer weights can give
+  different results here and upstream. Check the kernel scale and
+  solver tolerance before comparing.
+- For local `full` wheels on macOS, see the [Homebrew OpenBLAS instructions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/CONTRIBUTING.md#local-checks).
+  A wheel built with `--auditwheel skip` depends on that local installation.
+
+Thanks to @wevonosky for the sparse input, typing and parameter reports
+[#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162),
+[#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166) and
+[#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+This experimental, community-driven release includes AI-assisted work.
+The [Lean proofs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.13.0/proofs/Baselines.lean)
+cover signed collisions, patch coordinates and integer sums.
 
 ## 0.12.0 — 2026-12-17
 

@@ -1,5 +1,6 @@
 {
   "operation_reports": [
+    "docs/reliability/runs/operations-f5f2ec3.json",
     "docs/reliability/runs/operations-6da7e9b.json",
     "docs/reliability/runs/operations-f128103.json",
     "docs/reliability/runs/operations-fc56490.json",
@@ -24,6 +25,7 @@
     "report": "docs/profiles/forest-votes.json",
     "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3",
     "compare_with": [
+      "f5f2ec356c249b06512407ee8fde691e4dd54a2c",
       "6da7e9b02f65414248f2321ae12752e364d7f34b",
       "f128103954fcf58061c718e7f035d56b39796881",
       "fc56490e75005066e199e13e0a3a52142ad15312",
@@ -977,13 +979,23 @@
     {
       "module": "feature_extraction",
       "name": "DictVectorizer",
-      "source": ["src/feature_extraction.rs", "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"],
-      "tests": ["tests/features.rs", "tests/test_text.py", "benchmarks/tests/dictionary_reference.rs"],
+      "source": ["src/feature_extraction/dictionary.rs", "bindings/src/features/dictionary.rs", "python/sklearn_rust/feature_extraction.py"],
+      "tests": ["tests/features.rs", "tests/dict_vectorizer.rs", "tests/test_text.py", "tests/test_dict_vectorizer.py", "benchmarks/examples/encoder_suite.rs", "benchmarks/pipeline_types.py", "benchmarks/tests/dictionary_reference.rs"],
       "theorems": [
         {
           "name": "dictionary_known_entries",
           "path": "proofs/Baselines.lean",
           "scope": "When column names invert the training index, decoding stored entries recovers exactly the known key-value pairs in order. Values can include zero."
+        },
+        {
+          "name": "dictionary_selected_nonzero",
+          "path": "proofs/Baselines.lean",
+          "scope": "For integer readings, if each selected slot preserves its key and value, reading the compact columns in the requested order and dropping zeros recovers exactly the selected nonzero readings."
+        },
+        {
+          "name": "dictionary_unsigned_sum",
+          "path": "proofs/Baselines.lean",
+          "scope": "For nonnegative integer contributions to a single column, reducing the running sum modulo the unsigned range at each addition agrees with reducing the total once."
         }
       ],
       "checks": [
@@ -995,6 +1007,16 @@
           "samples": 32768,
           "status": "passed",
           "test": "dictionary_preserves_known_entries_including_signed_zero",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference dictionary_reference",
+          "date": "2026-12-17",
+          "options": "Learn 32,768 keys from one mapping. Keep columns 32,767 and 0 in that order. On 16,385 held-out mappings compare both dense columns, the coordinates and bits of 16,384 stored entries (including negative zeros), and 12,288 decoded nonzero readings.",
+          "report": "docs/reliability/runs/dictionary-18fd7e3.txt",
+          "samples": 1,
+          "status": "passed",
+          "test": "selected_readings_round_trip_without_a_full_width_dense_matrix",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ]
@@ -4384,7 +4406,17 @@
       ],
       "module": "svm",
       "name": "NuSVR",
+      "source": [
+        "src/svm/nu.rs",
+        "src/svm/kernel.rs",
+        "src/svm/smo/reference.rs",
+        "bindings/src/kernel_svr.rs",
+        "python/sklearn_rust/svm.py"
+      ],
       "tests": [
+        "tests/svm_nu.rs",
+        "tests/test_nu_svr.py",
+        "tests/test_kernel_svr.py",
         "benchmarks/tests/svm_reference.rs"
       ],
       "theorems": [

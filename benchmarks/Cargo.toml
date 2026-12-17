@@ -42,6 +42,10 @@ name = "vocabulary_binding"
 required-features = ["reference"]
 
 [[example]]
+name = "dense_query"
+required-features = ["reference"]
+
+[[example]]
 name = "patch_binding"
 required-features = ["reference"]
 

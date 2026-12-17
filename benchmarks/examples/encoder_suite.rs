@@ -10,9 +10,15 @@ fn main() -> Result<()> {
     let mut flags = args.iter().map(String::as_str).peekable();
     let target = flags.next_if(|&arg| arg != "--upstream");
     let upstream = flags.next_if_eq(&"--upstream").is_some();
-    const USAGE: &str = "usage: encoder_suite [--feature-hasher|--hashing-vectorizer|--vocabulary|--patches] [--upstream]";
+    const USAGE: &str = "usage: encoder_suite [--dictionary|--feature-hasher|--hashing-vectorizer|--vocabulary|--patches] [--upstream]";
     ensure!(flags.next().is_none(), USAGE);
     let (module, suite, names, count): (_, _, &[&str], usize) = match target {
+        Some("--dictionary") => (
+            "sklearn.feature_extraction",
+            "test_dict_vectorizer",
+            &["DictVectorizer"],
+            38,
+        ),
         Some("--patches") => (
             "sklearn.feature_extraction.image",
             "test_image",
@@ -47,6 +53,7 @@ fn main() -> Result<()> {
     };
     let words = target == Some("--vocabulary");
     let patches = target == Some("--patches");
+    let dictionary = target == Some("--dictionary");
     Python::initialize();
     Python::attach(|py| -> Result<()> {
         let sys = py.import("sys")?;
@@ -109,6 +116,12 @@ fn main() -> Result<()> {
         let file = tests.getattr("__file__")?.extract::<PathBuf>()?;
         let source_hash = hex(Sha256::new().chain_update(fs::read(&file)?));
         println!("{suite}.py SHA-256 {source_hash}");
+        if dictionary {
+            ensure!(
+                source_hash == "b097dcc3221ded78ebb3769a912f878e43efb74773b952ea22e0909a9c673795",
+                "review the new dictionary tests before changing the pinned selection"
+            );
+        }
         if patches {
             ensure!(
                 source_hash == "7d2026c66a7e20ae21028f9a1498ebea4431b736fd6cbb2d506b6e359800f384",
@@ -187,6 +200,19 @@ def pytest_runtest_logreport(report):
             args.extend(["-k", "not test_hashing_transform_seed"]);
         }
         let mut plugins = vec![audit.clone()];
+        if dictionary {
+            println!("Seed 566 for the deterministic vocabulary shuffle");
+            plugins.push(PyModule::from_code(
+                py,
+                c"import pytest
+
+@pytest.fixture
+def global_random_seed():
+    return 566",
+                c"dictionary_fixtures.py",
+                c"dictionary_fixtures",
+            )?);
+        }
         if patches {
             // Supply only the two missing conftest fixtures. Keep the actual
             // downsampler, color conversion and test bodies from scikit-learn.
@@ -218,6 +244,12 @@ def global_random_seed():
             "{passed}/{} passed · ordered case names SHA-256 {selection}",
             cases.len()
         );
+        if dictionary {
+            ensure!(
+                selection == "00d42d162ec6703c56eca8b32b4d14aa9e649c28006db663701f12ca81a07167",
+                "different dictionary cases or collection order"
+            );
+        }
         if patches {
             ensure!(
                 selection == "f3c6b4bd2cf9f5d40198b8e0d8dc1a63f58f334860718db5a43c7d91060b3c2b",

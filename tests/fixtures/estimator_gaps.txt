@@ -126,7 +126,7 @@ semi_supervised.SelfTrainingClassifier verbose
 svm.LinearSVC random_state verbose
 svm.LinearSVR dual random_state verbose
 svm.NuSVC cache_size random_state shrinking verbose
-svm.NuSVR cache_size shrinking verbose
+svm.NuSVR verbose
 svm.OneClassSVM verbose
 svm.SVC cache_size random_state verbose
 svm.SVR verbose

@@ -123,11 +123,13 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   intercepts and stopping diagnostics. The classifier also keeps the class
   order. Both predict on dense or sparse rows after reload without the
   training rows or their dual coefficients. A new `fit` starts from zero.
-- [SVR](svm.md#can-a-regressor-have-no-support-vectors) saves the signed
-  support expansion, intercept, tube width, kernel, original input shape
-  and solver status. A constant fit can have no support rows. Sparse
-  supports stay sparse. A precomputed fit needs one query column per
-  original training row after [reload](../tests/test_kernel_svr.py).
+- [SVR](svm.md#can-a-regressor-have-no-support-vectors) and
+  [NuSVR](svm.md#how-wide-is-a-learned-tube) save the signed support
+  expansion, intercept, tube width, kernel, original input shape and
+  solver status. `NuSVR` recovers its learned `epsilon_` even after
+  [a pipeline search](../tests/test_nu_svr.py). A constant fit can have
+  no support rows. Sparse supports stay sparse. A precomputed fit needs
+  one query column per original training row after [reload](../tests/test_kernel_svr.py).
 - [OneClassSVM](svm.md#can-moving-an-unused-row-change-a-prediction)
   keeps the support rows, their original indices, dual coefficients,
   offset, input shape and stopping diagnostics. Sparse supports stay
@@ -170,6 +172,91 @@ The gap is `(3 − (−2)) × (2 − 1) = 5`. The [Lean proof](../proofs/Baselin
 two counts or the two coefficients must agree. Use distinct counts when
 testing a saved vocabulary. With `DictVectorizer(sort=False)`, the saved
 permutation also restores the order in which keys first appeared.
+
+### Can two columns both be called 1?
+
+Yes. An integer sensor ID `1` and a text key `"1"` have the same
+display name. They can carry different readings. Predict the columns
+after selecting the text key first:
+
+```python
+import pickle
+from sklearn_rust import DictVectorizer
+
+rows = [{1: 2, "1": 3, "sky": ["rain", "rain"], "height": 0}, {}]
+model = DictVectorizer(sort=False).fit(rows)
+assert model.get_feature_names_out().tolist() == ["1", "1", "sky=rain", "height"]
+assert model.feature_names_ == [1, "1", "sky=rain", "height"]
+model.restrict([1, 0, 2], indices=True)
+saved = pickle.loads(pickle.dumps(model))
+x = saved.transform(rows)
+assert x.toarray().tolist() == [[3, 2, 2], [0, 0, 0]]
+assert saved.inverse_transform(x) == [{"1": 3, 1: 2, "sky=rain": 2}, {}]
+```
+
+Use the keys in `feature_names_` or `vocabulary_` for identity. Use
+`get_feature_names_out()` for labels. `sort=False` keeps first appearances
+and works even when Python cannot sort the keys together. A string value
+or a tag still expands into a string key: two mentions of rain yield
+`"sky=rain": 2`. An inverse query returns the expanded counts. It omits
+both explicit and implicit zeros, so it cannot recover a list of tags
+or distinguish a missing reading from a measured zero.
+
+`restrict` changes the Python estimator in place. Pass a selector's
+Boolean mask to retain the existing order or use `indices=True` to
+choose another order. The [Rust method](../src/feature_extraction/dictionary.rs)
+returns a compact, sorted dictionary and a permutation. For `[2, 0]`
+it stores the keys at `[0, 2]` and reads them back at `[1, 0]`.
+Apply the same selection to the names and the values.
+[Lean's `dictionary_selected_nonzero`](../proofs/Baselines.lean)
+shows why dropping zeros then gives the requested readings in order.
+The [wide test](../tests/test_dict_vectorizer.py) selects before
+requesting dense output.
+
+**Upgrading a saved model.** Older Python wrappers converted numeric
+keys to strings. They keep that lookup on reload. Refit from the
+original records to separate any keys that were combined. Use
+`len(model.vocabulary_)` for the number of output columns: mappings
+have no fixed input width.
+
+The [typed example](../benchmarks/pipeline_types.py) keeps the fitted
+subclass through `restrict` and uses a custom `dict_type` for each
+decoded row. Because `set_params` can change `sparse` after fitting,
+check for a NumPy array before calling sparse-only methods.
+
+### Can a counter go up without the matrix changing?
+
+Two readings differ by one. At `2**53`, the next larger `float64`
+is two units away. The reading in between rounds down to the even
+significand. Converting the result back to an integer cannot recover
+the tick. Choose the integer type **before** encoding:
+
+```python
+import numpy as np
+from sklearn_rust import DictVectorizer
+
+rows = [{"meter": 2**53}, {"meter": 2**53 + 1}]
+meter = DictVectorizer().fit(rows)
+assert meter.transform(rows).data.tolist() == [2**53, 2**53]
+meter.set_params(dtype=np.uint64)
+x = meter.transform(rows)
+assert x.data.tolist() == [2**53, 2**53 + 1]
+assert int(meter.inverse_transform(x)[1]["meter"]) == 2**53 + 1
+```
+
+Why can you reuse the fit? A numeric dictionary learns **names**.
+It never needs to round training readings. A query skips unknown keys
+before converting their numbers. Pass actual integers: if the source
+already rounded a reading, changing the dtype cannot undo it.
+
+There is a different limit when two contributions share a key.
+`{"tag=x": 255, "tag": "x"}` adds one to 255. With `np.uint8`
+the stored sum is **0**; with `np.uint16` it is **256**. Python
+converts each contribution first. An individual Python integer of
+256 is out of range for `np.uint8` and raises `OverflowError` on
+NumPy 2. A rejected `fit_transform` keeps the last good dictionary.
+Compare the [dense and CSR tests](../tests/test_dict_vectorizer.py)
+with the [unsigned sum proof](../proofs/Baselines.lean).
 
 ### What does a repeated word weigh?
 

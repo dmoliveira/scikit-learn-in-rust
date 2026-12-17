@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod bayes;
 mod documents;
+mod epsilon;
 mod forest;
 mod impute;
 mod linear_svm;
@@ -109,7 +110,7 @@ impl Measurement {
                 | "neural_network.MLPClassifier"
                 | "neural_network.MLPRegressor",
             ) => "partial_fit",
-            Some("neighbors.NearestCentroid" | "svm.OneClassSVM") => "predict",
+            Some("neighbors.NearestCentroid" | "svm.OneClassSVM" | "svm.SVR") => "predict",
             Some("preprocessing.TargetEncoder") => "fit_transform",
             _ => "fit",
         };
@@ -242,6 +243,7 @@ pub(super) fn load(
         mlp::verify(&report).with_context(|| path.clone())?;
         linear_svm::verify(&report).with_context(|| path.clone())?;
         one_class::verify(&report).with_context(|| path.clone())?;
+        epsilon::verify(&report).with_context(|| path.clone())?;
         search::verify(&report).with_context(|| path.clone())?;
         for item in report.records {
             item.verify_format(format).with_context(|| path.clone())?;

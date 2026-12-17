@@ -136,6 +136,62 @@ and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
 
+### Same SVR scores, same refit?
+
+Start with the [zero-weight row fourth](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac&zero=fourth&epsilon=0.25).
+Both searches pick ε = ¼. Both score **55/64** on the held-out rows.
+After a six-row refit, the prediction at 2 is **2.25 in Rust and 3.25
+in scikit-learn 1.10.0**. Why did the difference appear only then?
+
+Train on `x = [−1, 0, 1, 2]`, `y = 2x`, weights `[¼, ½, 1, 0]`.
+For validation, add two rows `x = [−2, 2]` with targets `[−2, 2]`.
+Each implementation runs its own `GridSearchCV` and `Pipeline`.
+`reg__sample_weight` trains the step. The validation score counts both
+errors equally; weights `1, 2` on the new rows enter only the refit.
+The four-row fit at ε = ¼ predicts `x + ¾`, so R² is
+`1 − (¾² + ¾²) / 8 = 55/64`. Inspecting another ε leaves the winner in place.
+
+| Kernel input and position of unused row | R² at ε = 2, 1, ¼, 0 | Winner | Refit at −2, 2 |
+|---|---|---:|---|
+| [CSR features](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=pipeline.Pipeline&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=06d9939f243339acc433998a0fa0182f80035510f3546013ec5fe631ce7282a3&zero=fourth&epsilon=0.25), all three orders, both engines | 0, 11/16, 55/64, ¾ | ¼ | −1.75, 2.25 |
+| Precomputed, Rust in all three orders or Python [last](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac&zero=last&epsilon=0.25) | 0, 11/16, 55/64, ¾ | ¼ | −1.75, 2.25 |
+| Precomputed, Python fourth | 0, 11/16, 55/64, ¾ | ¼ | −2.75, 3.25 |
+| Precomputed, Python [first](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac&zero=first&epsilon=0.25) | 0, −21/16, −9/64, −¼ | 2 | 0, 0 |
+
+With the unused row fourth, it comes **after** the three training
+supports but **before** the two new supports. At ε = ¼ both refits put
+coefficients `−1/16, −3/16` on these last two. Rust reads columns 4 and 5
+of the precomputed kernel. Python reads 3 and 4, using `2, −2` in place
+of `−2, 2`. The slope increases by `−4/16 + 12/16 = ½`. The intercept
+stays at ¼. Refit predictions are now in-sample.
+
+With the unused row **first**, the [signed sum already changes in the fold](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=1859163d2ea36706c834595fae7a953308dfbca65b4af1b03c0af7c63e5b3da9&zero=first).
+Python selects a constant with zero supports. The largest gap of **5**
+is a difference in support counts. Even an empty fit [requires every
+kernel column at prediction](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=1c6d7b74cb12115e71a9c6c31652068b48705bb5944ecd49e09ec2c1eeb17177).
+In a separate [unweighted fit](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=11a6e57be4e07e9703d75aac938fdca827e6626bae20568f697600849e2f6f97&layout=CSR&epsilon=3),
+widen ε from 0.1 to 3: the [line through the tube](../svm.md#can-a-regressor-have-no-support-vectors)
+becomes the constant 1. Counts use the length of `support_`; the pinned
+sparse reference can report `n_support_ = [1]` for an empty expansion.
+
+The [recorder](../../benchmarks/epsilon_tube.py) checks equality of the
+primal and dual objectives using small fractions, then checks the actual
+column lookup separately. The [offline verifier](../../tools/src/reliability/operations/epsilon.rs)
+reconstructs the lines, scores and refits. With the [benchmark pins](../../benchmarks/requirements.txt)
+at `f5f2ec356c249b06512407ee8fde691e4dd54a2c`:
+
+```sh
+python benchmarks/operations.py --fixture f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac
+python benchmarks/test_operations.py
+```
+
+The [nineteenth archive](runs/operations-f5f2ec3.json) repeats all 87
+previous comparisons and adds 209 pairs: **92 comparisons, 1,798 paired
+values, 81 passes and 11 known differences**. Direct coverage rises from
+**25 to 26 of 207**. This run covers 15 pipeline paths and 12 paths with
+differences. Across all records, 16 paths have pipeline evidence and 14
+have a known difference. `SVR` and `GridSearchCV` already had archived checks.
+
 ### Can an unused row change the winning ν?
 
 Fit [`OneClassSVM` to 0, 4, 1, 2](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.OneClassSVM&revision=6da7e9b02f65414248f2321ae12752e364d7f34b&fixture=1e600774c6d10d515c20a534c1a07a24880eaf05999912cb548be34b51c2e8d1&zero=first)
@@ -852,6 +908,17 @@ For `DictVectorizer`, `cargo xtask reference dictionary_reference`
 checks [stored values and row boundaries](runs/dictionary-2026-12-16.txt)
 on 16,385 new records. A dense comparison alone cannot distinguish an
 absent key from a stored zero.
+The [selection check](runs/dictionary-18fd7e3.txt) learns 32,768 keys
+from one record. Keep the **last** column, then the **first**. Of
+16,384 stored readings in the query, 4,096 are negative zeros. Both
+implementations recover 12,288 nonzero readings. [Can two different
+keys have the same label?](../fitted-state.md#can-two-columns-both-be-called-1)
+Then try [two adjacent integer counters](../fitted-state.md#can-a-counter-go-up-without-the-matrix-changing).
+The [installed-wheel tests](../../tests/test_dict_vectorizer.py) compare
+the integer buffers before decoding. Converting either side to `float64`
+would make a missing tick at `2**53` invisible. For repeated tags,
+compare the reference after summing duplicate coordinates in its
+requested dtype. The Rust wrapper stores one entry for that sum.
 
 For `HDBSCAN`, `cargo xtask reference hdbscan_reference` checks
 [four pairs on a line](runs/hdbscan-2026-12-16.txt). Rust receives a

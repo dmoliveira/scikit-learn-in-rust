@@ -1,0 +1,1981 @@
+{
+  "builds": [
+    {
+      "build": "baseline",
+      "sha256": "77100942e600dffee1fde27626bcdc8c19516a39a86f30217e283cab5eee78d8"
+    },
+    {
+      "build": "current",
+      "sha256": "5b01d813427071ba0c6af1e44114e5920829d7462a0cef2d9e6e8a761bf38285"
+    }
+  ],
+  "holdout": 16385,
+  "order_seed": 566,
+  "runs": [
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.125,
+          "extra_mib": 30.5625,
+          "median_ms": 13.195667,
+          "peak_mib": 119.6875,
+          "rows_per_second": 4966478.76912929,
+          "trials_ms": [
+            13.166125000000001,
+            13.126375,
+            12.586084000000001,
+            13.195667,
+            13.344292000000001,
+            15.324667,
+            13.384125000000001
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.75,
+          "extra_mib": 0.171875,
+          "median_ms": 6.720166,
+          "peak_mib": 119.921875,
+          "rows_per_second": 2438183.818673527,
+          "trials_ms": [
+            6.677417,
+            6.827500000000001,
+            6.719125,
+            6.66325,
+            6.720166,
+            6.821041,
+            7.2435
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.6875,
+          "extra_mib": 30.546875,
+          "median_ms": 14.742084,
+          "peak_mib": 120.234375,
+          "rows_per_second": 4445504.448353435,
+          "trials_ms": [
+            15.287416,
+            15.230917,
+            14.742084,
+            14.745917,
+            14.078334,
+            13.727875000000001,
+            13.793375
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 120.265625,
+          "extra_mib": 0.140625,
+          "median_ms": 7.331791,
+          "peak_mib": 120.40625,
+          "rows_per_second": 2234788.1984088197,
+          "trials_ms": [
+            7.331791,
+            7.483334,
+            7.024167,
+            7.575625,
+            7.313625,
+            7.439125000000001,
+            7.190542000000001
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 1
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.78125,
+          "extra_mib": 30.453125,
+          "median_ms": 14.291666999999999,
+          "peak_mib": 99.234375,
+          "rows_per_second": 4585609.2224930795,
+          "trials_ms": [
+            15.158875,
+            14.441167,
+            13.570709,
+            15.098583,
+            14.03325,
+            14.291666999999999,
+            13.31175
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 99.265625,
+          "extra_mib": 2.109375,
+          "median_ms": 3.627791,
+          "peak_mib": 101.375,
+          "rows_per_second": 4516522.589090716,
+          "trials_ms": [
+            3.6340410000000003,
+            3.593292,
+            3.627791,
+            3.434875,
+            3.482083,
+            3.65625,
+            3.766292
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.890625,
+          "extra_mib": 30.46875,
+          "median_ms": 13.758334000000001,
+          "peak_mib": 99.359375,
+          "rows_per_second": 4763367.425154818,
+          "trials_ms": [
+            15.246875,
+            14.377125,
+            14.781084,
+            13.758334000000001,
+            13.488,
+            12.392417,
+            13.585334
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 99.4375,
+          "extra_mib": 2.109375,
+          "median_ms": 3.7342500000000003,
+          "peak_mib": 101.546875,
+          "rows_per_second": 4387761.933453839,
+          "trials_ms": [
+            3.672042,
+            3.7342500000000003,
+            3.7705830000000002,
+            3.652625,
+            3.821333,
+            3.427834,
+            4.1352079999999996
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 1
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.21875,
+          "extra_mib": 30.375,
+          "median_ms": 13.615125,
+          "peak_mib": 119.59375,
+          "rows_per_second": 4813470.31334637,
+          "trials_ms": [
+            13.615125,
+            13.874292,
+            13.762167,
+            13.253209,
+            13.840791,
+            13.468334,
+            13.325750000000001
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.625,
+          "extra_mib": 0.15625,
+          "median_ms": 7.160583,
+          "peak_mib": 119.78125,
+          "rows_per_second": 2288221.5037518595,
+          "trials_ms": [
+            6.834541000000001,
+            7.160583,
+            7.291584,
+            6.933666,
+            7.195041,
+            7.126292,
+            7.364041
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.515625,
+          "extra_mib": 30.59375,
+          "median_ms": 14.039375,
+          "peak_mib": 120.109375,
+          "rows_per_second": 4668014.067577795,
+          "trials_ms": [
+            14.523916,
+            14.039375,
+            13.141207999999999,
+            13.992332999999999,
+            13.624583,
+            15.172833,
+            14.158917
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 120.15625,
+          "extra_mib": 0.140625,
+          "median_ms": 7.146167,
+          "peak_mib": 120.296875,
+          "rows_per_second": 2292837.5449384265,
+          "trials_ms": [
+            7.222459,
+            7.146167,
+            7.095541000000001,
+            7.3899159999999995,
+            7.510333,
+            6.9127920000000005,
+            6.895625
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 2
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.390625,
+          "extra_mib": 30.5,
+          "median_ms": 14.586417,
+          "peak_mib": 98.890625,
+          "rows_per_second": 4492947.102773765,
+          "trials_ms": [
+            14.338541,
+            13.776708000000001,
+            15.072208,
+            15.004415999999999,
+            14.122917000000001,
+            14.586417,
+            16.084125
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 98.9375,
+          "extra_mib": 2.5,
+          "median_ms": 3.7115,
+          "peak_mib": 101.4375,
+          "rows_per_second": 4414657.146706183,
+          "trials_ms": [
+            3.815292,
+            3.78975,
+            3.8655410000000003,
+            3.692583,
+            3.612625,
+            3.7115,
+            3.648208
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.5625,
+          "extra_mib": 30.453125,
+          "median_ms": 13.307583,
+          "peak_mib": 99.015625,
+          "rows_per_second": 4924710.971180867,
+          "trials_ms": [
+            13.713833,
+            13.130167,
+            13.839,
+            13.307583,
+            13.764625,
+            12.547042,
+            13.287084
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 99.109375,
+          "extra_mib": 2.5,
+          "median_ms": 3.424875,
+          "peak_mib": 101.609375,
+          "rows_per_second": 4784116.208620752,
+          "trials_ms": [
+            3.424875,
+            3.400125,
+            3.7165000000000004,
+            3.535,
+            3.3665000000000003,
+            3.270125,
+            3.561458
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 2
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.90625,
+          "extra_mib": 30.421875,
+          "median_ms": 14.631207999999999,
+          "peak_mib": 99.328125,
+          "rows_per_second": 4479192.695504022,
+          "trials_ms": [
+            14.957208,
+            14.514541000000001,
+            13.916875000000001,
+            16.132292,
+            14.514459,
+            14.631207999999999,
+            15.579542
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 100.875,
+          "extra_mib": 2.171875,
+          "median_ms": 3.901917,
+          "peak_mib": 103.046875,
+          "rows_per_second": 4199217.974139378,
+          "trials_ms": [
+            4.046374999999999,
+            3.783375,
+            3.9032080000000002,
+            3.755417,
+            4.080958,
+            3.901917,
+            3.895125
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.765625,
+          "extra_mib": 30.46875,
+          "median_ms": 13.094667000000001,
+          "peak_mib": 99.234375,
+          "rows_per_second": 5004785.535974301,
+          "trials_ms": [
+            14.885957999999999,
+            12.3255,
+            12.854125,
+            12.995458,
+            13.094667000000001,
+            14.486834,
+            13.621291000000001
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 100.71875,
+          "extra_mib": 2.515625,
+          "median_ms": 3.461709,
+          "peak_mib": 103.234375,
+          "rows_per_second": 4733211.254903287,
+          "trials_ms": [
+            3.465125,
+            3.421417,
+            3.440667,
+            3.477791,
+            3.461709,
+            3.474958,
+            3.371625
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 3
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.015625,
+          "extra_mib": 30.5625,
+          "median_ms": 12.361291,
+          "peak_mib": 119.578125,
+          "rows_per_second": 5301711.609248581,
+          "trials_ms": [
+            12.708041999999999,
+            12.420209,
+            12.054959,
+            12.213792,
+            12.203000000000001,
+            12.361291,
+            14.025125
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.625,
+          "extra_mib": 0.140625,
+          "median_ms": 6.538208,
+          "peak_mib": 119.765625,
+          "rows_per_second": 2506038.3517930293,
+          "trials_ms": [
+            6.597208,
+            6.498167,
+            6.538208,
+            6.443416,
+            6.515917000000001,
+            6.709083000000001,
+            6.559209
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.140625,
+          "extra_mib": 30.453125,
+          "median_ms": 14.282124999999999,
+          "peak_mib": 119.59375,
+          "rows_per_second": 4588672.9040671475,
+          "trials_ms": [
+            14.215625000000001,
+            14.582666,
+            14.356291,
+            13.412333,
+            13.992375,
+            14.486167,
+            14.282124999999999
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.625,
+          "extra_mib": 0.140625,
+          "median_ms": 6.7561670000000005,
+          "peak_mib": 119.765625,
+          "rows_per_second": 2425191.6804306344,
+          "trials_ms": [
+            6.699167,
+            6.936875000000001,
+            6.788333,
+            6.7561670000000005,
+            6.818209,
+            6.660791,
+            6.6145
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 3
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.796875,
+          "extra_mib": 30.4375,
+          "median_ms": 12.885166,
+          "peak_mib": 99.234375,
+          "rows_per_second": 5086158.765824204,
+          "trials_ms": [
+            14.91,
+            12.885166,
+            13.241875,
+            12.786499999999998,
+            13.869042,
+            11.864375,
+            12.203958
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 99.28125,
+          "extra_mib": 2.109375,
+          "median_ms": 3.331792,
+          "peak_mib": 101.390625,
+          "rows_per_second": 4917773.9786877455,
+          "trials_ms": [
+            3.285375,
+            3.237542,
+            3.297083,
+            3.3948329999999998,
+            3.37925,
+            3.369041,
+            3.331792
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.484375,
+          "extra_mib": 30.4375,
+          "median_ms": 12.849834,
+          "peak_mib": 98.921875,
+          "rows_per_second": 5100143.706136593,
+          "trials_ms": [
+            15.75075,
+            12.117125,
+            14.124457999999999,
+            13.467291,
+            12.849834,
+            12.319125,
+            12.395292000000001
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 98.953125,
+          "extra_mib": 2.5,
+          "median_ms": 3.534125,
+          "peak_mib": 101.453125,
+          "rows_per_second": 4636225.374031762,
+          "trials_ms": [
+            3.481667,
+            3.5500000000000003,
+            3.476916,
+            3.534125,
+            3.575917,
+            3.596667,
+            3.42325
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.359375,
+          "extra_mib": 30.359375,
+          "median_ms": 12.317125,
+          "peak_mib": 119.71875,
+          "rows_per_second": 5320722.1652780175,
+          "trials_ms": [
+            12.737,
+            12.608792000000001,
+            11.989542,
+            12.0085,
+            12.093291,
+            12.317125,
+            14.854917
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.75,
+          "extra_mib": 0.1875,
+          "median_ms": 6.56,
+          "peak_mib": 119.9375,
+          "rows_per_second": 2497713.4146341463,
+          "trials_ms": [
+            6.690792,
+            6.633709,
+            6.56,
+            6.665208,
+            6.507166,
+            6.553708,
+            6.546084
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 4
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 88.671875,
+          "extra_mib": 30.578125,
+          "median_ms": 13.30925,
+          "peak_mib": 119.25,
+          "rows_per_second": 4924094.145049496,
+          "trials_ms": [
+            13.743833,
+            13.30925,
+            14.005958000000001,
+            13.451457999999999,
+            12.200625,
+            12.213667,
+            12.921167
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.28125,
+          "extra_mib": 0.140625,
+          "median_ms": 7.062708,
+          "peak_mib": 119.421875,
+          "rows_per_second": 2319931.674932618,
+          "trials_ms": [
+            6.681834,
+            6.93875,
+            7.062708,
+            6.885790999999999,
+            8.372124999999999,
+            7.277041,
+            7.1013329999999995
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 4
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.765625,
+          "extra_mib": 30.46875,
+          "median_ms": 12.116166,
+          "peak_mib": 120.234375,
+          "rows_per_second": 5408971.781997705,
+          "trials_ms": [
+            13.692791,
+            11.907709,
+            11.960709,
+            12.189959,
+            12.519375,
+            12.0985,
+            12.116166
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 120.28125,
+          "extra_mib": 0.21875,
+          "median_ms": 6.724667,
+          "peak_mib": 120.5,
+          "rows_per_second": 2436551.8768438646,
+          "trials_ms": [
+            6.724667,
+            6.614,
+            6.571167,
+            7.107709,
+            6.751583,
+            6.705834,
+            6.839208
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 90.484375,
+          "extra_mib": 29.25,
+          "median_ms": 16.1595,
+          "peak_mib": 119.734375,
+          "rows_per_second": 4055571.02633126,
+          "trials_ms": [
+            15.801124999999999,
+            17.707666,
+            17.515584,
+            18.941542,
+            16.1595,
+            15.926540999999999,
+            14.524000000000001
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 122.640625,
+          "extra_mib": 0.1875,
+          "median_ms": 8.223374999999999,
+          "peak_mib": 122.828125,
+          "rows_per_second": 1992490.917658504,
+          "trials_ms": [
+            7.683792,
+            7.527500000000001,
+            8.160959,
+            8.223374999999999,
+            8.77525,
+            9.037999999999998,
+            8.5465
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 5
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 69.390625,
+          "extra_mib": 30.4375,
+          "median_ms": 14.137375,
+          "peak_mib": 99.828125,
+          "rows_per_second": 4635655.487670094,
+          "trials_ms": [
+            16.119167,
+            13.9835,
+            14.715708,
+            14.314375,
+            14.137375,
+            14.083791,
+            13.908625
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 101.0625,
+          "extra_mib": 2.109375,
+          "median_ms": 3.659917,
+          "peak_mib": 103.171875,
+          "rows_per_second": 4476877.481101347,
+          "trials_ms": [
+            3.659917,
+            3.726459,
+            3.49375,
+            3.62375,
+            3.660541,
+            3.672083,
+            3.649375
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 70.34375,
+          "extra_mib": 30.4375,
+          "median_ms": 16.570125,
+          "peak_mib": 100.78125,
+          "rows_per_second": 3955069.741477508,
+          "trials_ms": [
+            17.739749999999997,
+            17.979667000000003,
+            16.570125,
+            18.820417,
+            15.120667000000001,
+            15.841125000000002,
+            15.864584
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 101.078125,
+          "extra_mib": 2.515625,
+          "median_ms": 3.854667,
+          "peak_mib": 103.59375,
+          "rows_per_second": 4250691.434564905,
+          "trials_ms": [
+            4.22675,
+            3.791792,
+            3.8000830000000003,
+            4.282792,
+            4.26675,
+            3.854667,
+            3.618125
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 5
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 69.109375,
+          "extra_mib": 30.421875,
+          "median_ms": 15.28,
+          "peak_mib": 99.53125,
+          "rows_per_second": 4289005.235602095,
+          "trials_ms": [
+            17.232125,
+            16.519125,
+            15.421417,
+            15.062624999999999,
+            14.928208999999999,
+            14.96675,
+            15.28
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 101.078125,
+          "extra_mib": 2.109375,
+          "median_ms": 3.940333,
+          "peak_mib": 103.1875,
+          "rows_per_second": 4158277.9932559,
+          "trials_ms": [
+            3.9622909999999996,
+            3.762084,
+            3.51925,
+            3.940333,
+            4.307334,
+            3.816625,
+            4.52325
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 69.28125,
+          "extra_mib": 30.4375,
+          "median_ms": 15.060667,
+          "peak_mib": 99.71875,
+          "rows_per_second": 4351467.302211781,
+          "trials_ms": [
+            15.516375,
+            15.040292,
+            13.264042,
+            15.935042,
+            14.577083,
+            15.060667,
+            15.841125000000002
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 101.265625,
+          "extra_mib": 2.109375,
+          "median_ms": 3.665625,
+          "peak_mib": 103.375,
+          "rows_per_second": 4469906.223358909,
+          "trials_ms": [
+            3.665625,
+            4.276958,
+            3.56825,
+            3.8271249999999997,
+            3.576542,
+            3.433375,
+            3.676208
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.390625,
+          "extra_mib": 30.578125,
+          "median_ms": 14.530625,
+          "peak_mib": 119.96875,
+          "rows_per_second": 4510198.288098413,
+          "trials_ms": [
+            15.809959,
+            13.542917,
+            14.472083,
+            14.619167000000001,
+            14.386583,
+            14.681417,
+            14.530625
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 120.0,
+          "extra_mib": 0.140625,
+          "median_ms": 6.704792,
+          "peak_mib": 120.140625,
+          "rows_per_second": 2443774.542148362,
+          "trials_ms": [
+            6.704792,
+            6.676833,
+            6.656084,
+            6.8547080000000005,
+            6.805000000000001,
+            6.670917,
+            6.922458000000001
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 6
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.375,
+          "extra_mib": 30.359375,
+          "median_ms": 12.497292,
+          "peak_mib": 119.734375,
+          "rows_per_second": 5244016.063640027,
+          "trials_ms": [
+            13.431125,
+            12.328875,
+            13.101292,
+            12.78875,
+            12.497292,
+            12.467333,
+            12.451291999999999
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.765625,
+          "extra_mib": 0.140625,
+          "median_ms": 6.5765,
+          "peak_mib": 119.90625,
+          "rows_per_second": 2491446.8182163765,
+          "trials_ms": [
+            6.565084,
+            6.546334,
+            6.506583,
+            6.606208,
+            6.607041,
+            6.5765,
+            7.4622079999999995
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 6
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.046875,
+          "extra_mib": 30.5,
+          "median_ms": 13.370125,
+          "peak_mib": 119.546875,
+          "rows_per_second": 4901674.442086368,
+          "trials_ms": [
+            14.433375,
+            14.467583,
+            13.370125,
+            14.5365,
+            13.350582999999999,
+            12.798792,
+            12.835708
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 121.125,
+          "extra_mib": 0.203125,
+          "median_ms": 6.665292,
+          "peak_mib": 121.328125,
+          "rows_per_second": 2458256.892571248,
+          "trials_ms": [
+            6.665292,
+            6.935833,
+            6.71525,
+            6.602167,
+            6.737333,
+            6.658416000000001,
+            6.608875
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 7
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.40625,
+          "extra_mib": 30.65625,
+          "median_ms": 12.643666,
+          "peak_mib": 120.0625,
+          "rows_per_second": 5183306.803580544,
+          "trials_ms": [
+            16.332084000000002,
+            12.666916,
+            12.189209,
+            12.643666,
+            12.486625,
+            12.306625,
+            13.097332999999999
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 120.109375,
+          "extra_mib": 0.234375,
+          "median_ms": 6.7815,
+          "peak_mib": 120.34375,
+          "rows_per_second": 2416132.124161321,
+          "trials_ms": [
+            6.7815,
+            6.74075,
+            6.631375,
+            6.989917,
+            6.955208,
+            6.976333,
+            6.647832999999999
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 7
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.78125,
+          "extra_mib": 30.453125,
+          "median_ms": 13.411041,
+          "peak_mib": 99.234375,
+          "rows_per_second": 4886719.830324879,
+          "trials_ms": [
+            16.744959,
+            12.603207999999999,
+            13.411041,
+            14.222,
+            13.746791,
+            13.067832999999998,
+            12.845708
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 99.28125,
+          "extra_mib": 2.5,
+          "median_ms": 3.474708,
+          "peak_mib": 101.78125,
+          "rows_per_second": 4715504.151715769,
+          "trials_ms": [
+            3.474708,
+            3.6055,
+            3.4614580000000004,
+            3.471292,
+            3.512333,
+            3.470625,
+            3.543
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 7
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.859375,
+          "extra_mib": 30.46875,
+          "median_ms": 13.062125,
+          "peak_mib": 99.328125,
+          "rows_per_second": 5017254.083849297,
+          "trials_ms": [
+            13.167042,
+            15.685417,
+            14.135290999999999,
+            13.062125,
+            11.633790999999999,
+            11.739292,
+            11.551959
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 99.375,
+          "extra_mib": 2.109375,
+          "median_ms": 3.459625,
+          "peak_mib": 101.484375,
+          "rows_per_second": 4736062.434512411,
+          "trials_ms": [
+            3.399417,
+            3.525167,
+            3.387292,
+            3.489708,
+            3.459625,
+            3.471958,
+            3.451125
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 7
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.6875,
+          "extra_mib": 30.4375,
+          "median_ms": 13.097959,
+          "peak_mib": 99.125,
+          "rows_per_second": 5003527.648849718,
+          "trials_ms": [
+            13.097959,
+            13.223417,
+            14.367042,
+            12.99175,
+            12.347875,
+            12.882791,
+            13.970209
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 99.171875,
+          "extra_mib": 2.109375,
+          "median_ms": 3.434333,
+          "peak_mib": 101.28125,
+          "rows_per_second": 4770940.965829464,
+          "trials_ms": [
+            3.821709,
+            3.444041,
+            3.417125,
+            3.399375,
+            3.392958,
+            3.434333,
+            3.4684999999999997
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 8
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.640625,
+          "extra_mib": 30.4375,
+          "median_ms": 13.426625,
+          "peak_mib": 99.078125,
+          "rows_per_second": 4881047.917849795,
+          "trials_ms": [
+            14.358584,
+            12.781667,
+            13.426625,
+            12.923667,
+            12.158916000000001,
+            13.698666999999999,
+            15.786000000000001
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 99.125,
+          "extra_mib": 2.5,
+          "median_ms": 3.455334,
+          "peak_mib": 101.625,
+          "rows_per_second": 4741943.904699227,
+          "trials_ms": [
+            3.5877499999999998,
+            3.455334,
+            3.327042,
+            3.287875,
+            3.351458,
+            3.528792,
+            4.437125
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 8
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.171875,
+          "extra_mib": 30.515625,
+          "median_ms": 12.597999999999999,
+          "peak_mib": 119.6875,
+          "rows_per_second": 5202095.570725513,
+          "trials_ms": [
+            13.009417000000001,
+            12.199042,
+            12.597999999999999,
+            11.820333,
+            12.035292,
+            13.243625,
+            12.640042000000001
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.75,
+          "extra_mib": 0.1875,
+          "median_ms": 6.551291,
+          "peak_mib": 119.9375,
+          "rows_per_second": 2501033.7657112163,
+          "trials_ms": [
+            6.619792,
+            6.600791,
+            6.467667,
+            6.617999999999999,
+            6.551291,
+            6.457167,
+            6.490082999999999
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 8
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 88.921875,
+          "extra_mib": 30.546875,
+          "median_ms": 12.701167,
+          "peak_mib": 119.46875,
+          "rows_per_second": 5159840.824075457,
+          "trials_ms": [
+            12.96275,
+            13.255542,
+            11.863083,
+            11.832541,
+            12.209291,
+            13.037999999999998,
+            12.701167
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.5,
+          "extra_mib": 0.140625,
+          "median_ms": 6.544417,
+          "peak_mib": 119.640625,
+          "rows_per_second": 2503660.7538914466,
+          "trials_ms": [
+            6.622709,
+            6.573625,
+            6.544417,
+            6.495833,
+            6.499542,
+            6.516875,
+            6.711625
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 8
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.125,
+          "extra_mib": 30.4375,
+          "median_ms": 11.988999999999999,
+          "peak_mib": 119.5625,
+          "rows_per_second": 5466344.14880307,
+          "trials_ms": [
+            12.483083,
+            12.518166,
+            12.298417,
+            11.9615,
+            11.988999999999999,
+            11.776583,
+            11.841875
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.59375,
+          "extra_mib": 0.140625,
+          "median_ms": 6.636416,
+          "peak_mib": 119.734375,
+          "rows_per_second": 2468953.1216849578,
+          "trials_ms": [
+            6.513958000000001,
+            6.5325,
+            6.505666000000001,
+            6.706334,
+            6.636416,
+            6.6514169999999995,
+            6.668541
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 9
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 88.96875,
+          "extra_mib": 30.5625,
+          "median_ms": 12.292875,
+          "peak_mib": 119.53125,
+          "rows_per_second": 5331218.2870158525,
+          "trials_ms": [
+            14.051499999999999,
+            12.398417,
+            13.898666,
+            12.213459,
+            12.2075,
+            12.292875,
+            12.090166
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 119.5625,
+          "extra_mib": 0.1875,
+          "median_ms": 6.642459,
+          "peak_mib": 119.75,
+          "rows_per_second": 2466706.983061544,
+          "trials_ms": [
+            6.5754589999999995,
+            6.642459,
+            6.568292,
+            6.650083,
+            6.626042,
+            6.86125,
+            6.781209
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 9
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 70.1875,
+          "extra_mib": 30.15625,
+          "median_ms": 21.260792000000002,
+          "peak_mib": 100.34375,
+          "rows_per_second": 3082481.59334798,
+          "trials_ms": [
+            22.249583,
+            16.051292,
+            16.823583,
+            21.260792000000002,
+            17.1195,
+            23.018625,
+            37.886833
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 102.15625,
+          "extra_mib": 2.125,
+          "median_ms": 4.300166,
+          "peak_mib": 104.28125,
+          "rows_per_second": 3810318.0202810774,
+          "trials_ms": [
+            4.309417000000001,
+            4.267458,
+            4.242625,
+            7.5815,
+            4.792125,
+            4.2515,
+            4.300166
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 9
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 69.359375,
+          "extra_mib": 30.453125,
+          "median_ms": 19.768417,
+          "peak_mib": 99.8125,
+          "rows_per_second": 3315187.048108101,
+          "trials_ms": [
+            20.749750000000002,
+            20.937667,
+            19.768417,
+            18.65675,
+            16.304458,
+            21.438667000000002,
+            16.818541999999997
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 100.9375,
+          "extra_mib": 2.125,
+          "median_ms": 4.272042,
+          "peak_mib": 103.0625,
+          "rows_per_second": 3835402.3672988233,
+          "trials_ms": [
+            4.3055,
+            4.272042,
+            4.267708,
+            4.269375,
+            4.258875,
+            4.2848749999999995,
+            4.276167
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 9
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 90.390625,
+          "extra_mib": 29.53125,
+          "median_ms": 22.01175,
+          "peak_mib": 119.921875,
+          "rows_per_second": 2977318.9319340806,
+          "trials_ms": [
+            19.788875,
+            28.68,
+            20.387415999999998,
+            77.156042,
+            51.40175,
+            20.591333,
+            22.01175
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 121.203125,
+          "extra_mib": 0.140625,
+          "median_ms": 9.656667,
+          "peak_mib": 121.34375,
+          "rows_per_second": 1696755.205496886,
+          "trials_ms": [
+            15.225333000000001,
+            9.212583,
+            9.846917,
+            9.656667,
+            9.836417,
+            9.326542,
+            9.151833
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 10
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": true,
+        "width": 4096
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 89.8125,
+          "extra_mib": 29.890625,
+          "median_ms": 27.956458,
+          "peak_mib": 119.703125,
+          "rows_per_second": 2344216.85322225,
+          "trials_ms": [
+            20.387958,
+            18.726291999999997,
+            30.978749999999998,
+            19.683583000000002,
+            29.259833,
+            27.956458,
+            32.8055
+          ]
+        },
+        "inputs_and_values_sha256": "e136ab8eb70f53608c4018480035841fa2c9d6bbd5a08a4851eeeaed214682e9",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 121.25,
+          "extra_mib": 0.140625,
+          "median_ms": 13.40925,
+          "peak_mib": 121.390625,
+          "rows_per_second": 1221917.7060611146,
+          "trials_ms": [
+            12.085167,
+            9.108667,
+            15.0765,
+            9.131958000000001,
+            23.44125,
+            13.40925,
+            15.464708
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 10
+    },
+    {
+      "build": "current",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.78125,
+          "extra_mib": 30.421875,
+          "median_ms": 18.397541999999998,
+          "peak_mib": 99.203125,
+          "rows_per_second": 3562214.9958945606,
+          "trials_ms": [
+            22.763708,
+            16.203209,
+            21.575416999999998,
+            18.397541999999998,
+            17.592708,
+            36.999375,
+            15.753791999999999
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 100.65625,
+          "extra_mib": 2.109375,
+          "median_ms": 4.207458,
+          "peak_mib": 102.765625,
+          "rows_per_second": 3894275.355808662,
+          "trials_ms": [
+            4.399125000000001,
+            4.207458,
+            4.214875,
+            4.322042,
+            4.182375,
+            4.1672080000000005,
+            4.199416
+          ]
+        },
+        "wrapper_sha256": "132f4a051431666d6e9e54ffd720114c3b63788806f113cdf9e8b4b5d8e1d9ef"
+      },
+      "round": 10
+    },
+    {
+      "build": "baseline",
+      "job": {
+        "extension": "target/typed/package0120/sklearn_rust/_native.cpython-312-darwin.so",
+        "repeats": 7,
+        "rows": 65536,
+        "sparse": false,
+        "width": 16
+      },
+      "result": {
+        "fit": {
+          "baseline_mib": 68.734375,
+          "extra_mib": 30.4375,
+          "median_ms": 12.26625,
+          "peak_mib": 99.171875,
+          "rows_per_second": 5342790.176296749,
+          "trials_ms": [
+            12.539583,
+            12.295541,
+            12.26625,
+            12.223166,
+            12.407625,
+            12.218791,
+            11.354917
+          ]
+        },
+        "inputs_and_values_sha256": "9a650cb919baf50130e24f1151e3e68533b8366e265ebd2e1a9ef60c109e42c8",
+        "known_entries": 61684,
+        "package_sha256": "2b553fb8adcd2a9b6659293812d69144c19fb0c93f7a3692c364ae8ae923b806",
+        "transform": {
+          "baseline_mib": 99.203125,
+          "extra_mib": 2.109375,
+          "median_ms": 3.327833,
+          "peak_mib": 101.3125,
+          "rows_per_second": 4923624.472742472,
+          "trials_ms": [
+            3.327833,
+            3.2905,
+            3.272541,
+            3.389666,
+            3.343709,
+            3.289958,
+            3.328208
+          ]
+        },
+        "wrapper_sha256": "1cf05f2b64f1becc74d831df61528372483dcb50f69b4b044335c0e9079fc1d2"
+      },
+      "round": 10
+    }
+  ],
+  "seeds": [
+    174,
+    175
+  ],
+  "threads": 1
+}

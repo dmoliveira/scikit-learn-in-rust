@@ -6,7 +6,7 @@ from numpy.typing import NDArray
 from scipy.sparse import csc_array, csr_matrix  # type: ignore[import-untyped]
 from sklearn.model_selection import GroupKFold  # type: ignore[import-untyped]
 from sklearn_rust import (SVR, GridSearchCV, KMeans, LinearSVC, LinearSVR, LogisticRegression,
-                          Pipeline, RandomizedSearchCV)
+                          NuSVR, Pipeline, RandomizedSearchCV)
 
 
 class Separator(LinearSVC):
@@ -22,6 +22,10 @@ class PenaltyDraws(RandomizedSearchCV[LinearSVR]):
 
 
 class Tube(SVR):
+    pass
+
+
+class LearnedTube(NuSVR):
     pass
 
 
@@ -69,6 +73,18 @@ def check_search() -> None:
     selected = GridSearchCV(tube, {"epsilon": [0., .25]}, cv=2).fit(train, values, sample_weight=weights)
     assert_type(selected.best_estimator_, Tube)
     assert_type(selected.predict(query), NDArray[np.float64])
+
+    learned = LearnedTube().set_params(kernel="linear").fit(train, values, sample_weight=weights)
+    assert_type(learned, LearnedTube)
+    assert_type(learned.epsilon_, float)
+    assert_type(learned.support_, NDArray[np.intp])
+    assert_type(learned.n_support_, NDArray[np.int32])
+    assert_type(learned.intercept_, NDArray[np.float64])
+    assert_type(learned.score(train, values, sample_weight=weights), float)
+    tuned = GridSearchCV(learned, {"nu": [.25, .5]}, cv=2).fit(train, values, sample_weight=weights)
+    assert_type(tuned.best_estimator_, LearnedTube)
+    assert_type(tuned.best_estimator_.epsilon_, float)
+    assert_type(tuned.predict(query), NDArray[np.float64])
 
     odds = GridSearchCV(LogisticRegression(), {"alpha": [.5, 1.]}, cv=2).fit(train, labels)
     assert_type(odds, GridSearchCV[LogisticRegression])

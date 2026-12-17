@@ -14,10 +14,53 @@ import ridge_slopes
 import search_weights
 import sparse_readings
 import empty_documents
+import epsilon_tube
 import support_columns
 
 
 class OperationControls(unittest.TestCase):
+    def test_a_constant_tube_needs_a_certificate_not_just_agreement(self):
+        (_, _, data, _, tol, _), *_ = epsilon_tube.cases()
+        labels, values = epsilon_tube.responses(API(), data, tol)
+        outputs = dict(zip(labels, values, strict=True))
+        for layout in data["layouts"]:
+            self.assertEqual(outputs[f"{layout} · ε 0.1 · Supports"], 2)
+            self.assertEqual(outputs[f"{layout} · ε 3 · Supports"], 0)
+            self.assertEqual(outputs[f"{layout} · ε 3 · Prediction at -1"], 1)
+        x, y = np.asarray(data["x"], float), np.asarray(data["y"], float)
+        model = API()("SVR", kernel="linear", epsilon=3).fit(x, y)
+        # Same zero coefficients, same predictions, but the endpoints
+        # no longer fit. A simple round trip would still pass.
+        model.epsilon = .1
+        with self.assertRaisesRegex(AssertionError, "nonoptimal"):
+            epsilon_tube.trace(API(), model, x, y, np.ones(4), x, x)
+
+    def test_the_kernel_lookup_can_change_only_after_refitting(self):
+        _, moved, _, features, gram = epsilon_tube.cases()
+        from sklearn import svm
+        with self.assertRaisesRegex(AssertionError, "support IDs"):
+            epsilon_tube.responses(API(svm), moved[2], 0)
+        self.assertEqual(dict(features[2], kernel="precomputed"), gram[2])
+        for _, _, data, _, tol, _ in (features, gram):
+            labels, values = epsilon_tube.responses(API(), data, tol)
+            outputs = dict(zip(labels, values, strict=True))
+            for pos in data["orders"]:
+                first = pos == "first" and data["kernel"] == "precomputed"
+                fourth = pos == "fourth" and data["kernel"] == "precomputed"
+                scores = [outputs[f"{pos} · ε {eps} · R²"] for eps in data["epsilon"]]
+                self.assertEqual(scores, [0, -21/16, -9/64, -1/4] if first else [0, 11/16, 55/64, 3/4])
+                self.assertEqual(outputs[f"{pos} · Selected ε"], 2 if first else .25)
+                self.assertEqual(outputs[f"{pos} · Refit · Prediction at 2"],
+                                 0 if first else 3.25 if fourth else 2.25)
+
+    def test_empty_supports_do_not_waive_the_kernel_width_check(self):
+        _, _, (name, _, data, *_), *_ = epsilon_tube.cases()
+        self.assertIn("expecting 4 features", rejection(API(), name, data))
+        self.assertIsNone(rejection(API(), name, dict(data, query=[[-4, 2, 0, -2]])))
+        with patch("epsilon_tube.pickle.loads", side_effect=ValueError("bad checkpoint")):
+            with self.assertRaisesRegex(ValueError, "bad checkpoint"):
+                rejection(API(), name, data)
+
     def test_moving_the_zero_changes_the_lookup_but_not_the_dual(self):
         from sklearn import svm
 

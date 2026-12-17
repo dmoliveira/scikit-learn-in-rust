@@ -173,6 +173,24 @@ restores the original imports before running the cases. It requires
 users. Keep [our own regression cases](tests/test_encoder_inputs.py) for
 boundaries the upstream suite misses, including checkpoint reloads.
 
+For `DictVectorizer`, run `--dictionary --upstream` and `--dictionary`
+in separate processes. Both must collect all 38 cases in the same
+order. The only supplied fixture is seed 566 for the vocabulary shuffle.
+Run `cargo xtask reference dictionary_reference` for wide numeric
+records and [test the Python key identities](tests/test_dict_vectorizer.py)
+after selection and reload. Display names alone can hide a swapped column.
+For integer output, compare the stored dtype and values **before** any
+float conversion. Try [two adjacent counters](docs/fitted-state.md#can-a-counter-go-up-without-the-matrix-changing),
+a tag that shares a numeric column, and an out-of-range unknown key.
+Check both the original CSR positions and the sum when tags repeat.
+
+For [dictionary timings](BENCHMARKS.md#does-a-numeric-dictionary-need-the-training-values),
+keep each wheel's `feature_extraction.py` beside its extension. Check
+the archived comparison with `cargo xtask dictionary-repeat --check`.
+For new timings use the same frozen driver for both wheels and both
+controls. Compare query starting RSS as well as its peak: memory left
+over from fitting can make the next call look unusually cheap.
+
 For `FeatureHasher`, pass `--feature-hasher` first. This mode runs the
 12 public cases without requiring pandas. It excludes the one test that
 only calls scikit-learn's private Cython seed function.
@@ -204,6 +222,13 @@ For changes to [vocabulary selection](docs/vocabulary.md), also exercise
 the dense default, narrow counters, empty batches and one-shot streams in
 [the local tests](tests/test_vocabulary.py). A suite import failure has
 no pass count.
+
+For [dense query changes](BENCHMARKS.md#how-much-memory-does-a-dense-query-need),
+compare the same fitted columns on mixed and all-absent notes. Sample RSS
+before inspecting the output: reading every zero can change residency.
+Keep each wheel's `_vocabulary.py` beside its extension. Run `cargo xtask
+query-repeat --check` for the archived controls. A new measurement needs
+both same-build replays from its own comparison, in the same launch order.
 
 For `PatchExtractor`, run `--patches --upstream` and `--patches`. The
 six pinned tests use a synthetic 768 × 1024 ramp and seed 561 in place

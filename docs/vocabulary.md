@@ -103,6 +103,54 @@ green has infinite weight. It contributes nothing while absent; when
 present, the unnormalized result can contain infinity. Normalization and
 finite Rust CSR reject that result.
 
+## Where does the first word after a blank block go?
+
+Take two columns, **blue** and **red**. Send 256 notes containing no
+known words, then one with two mentions of red. How many rows should
+the encoder advance before writing its first count?
+
+```python
+from sklearn_rust import CountVectorizer
+
+words = CountVectorizer(vocabulary=["blue", "red"])
+notes = ["", "yellow"] * 128 + ["red red"]
+dense = words.transform(notes)
+assert dense.shape == (257, 2)
+assert dense[:256].sum() == 0
+assert dense[-1].tolist() == [0, 2]
+assert dense.nbytes == 257 * 2 * 8
+
+csr = words.set_params(sparse_output=True).transform(notes)
+assert csr.nnz == 1
+assert csr.indptr[-2:].tolist() == [0, 1]
+assert csr.toarray().tobytes() == dense.tobytes()
+```
+
+The first block has **zero stored entries but 256 rows**. The next
+block starts at element `256 × 2 = 512`, so red lands at index 513.
+Advancing by the number of hits would overwrite the first blank row.
+[Lean's `query_block_offset`](../proofs/Baselines.lean) proves that
+each local position lands in its block and agrees with the global
+row-major index, including in a short final block.
+
+For dense Python queries on a built-in list or tuple, the
+[Rust binding](../bindings/src/features/vocabulary.rs) can count up to
+256 documents at a time and write directly into an `int64` or `float64`
+result. The trained weights are fixed and normalization uses only one
+row. A callback can change the length of the list, so the final shape
+uses the number of documents actually read. Generators still work in a
+single pass. Normalized, unsmoothed TF-IDF consumes the whole input before
+weighting so an earlier unseen term cannot hide a later input error.
+
+**Try a larger width on paper.** A dense `2048 × 8192` array of eight-byte
+values has 128 MiB of elements even when every row is blank. Requesting
+zeroed storage can let the operating system defer committing pages.
+Explicitly writing every zero can make the entire array resident.
+`nbytes` counts elements in bytes; process RSS includes resident pages
+from the rest of the program, too. Use `sparse_output=True` if the dense
+result itself is too large.
+[Compare the two ways to allocate the result](../BENCHMARKS.md#how-much-memory-does-a-dense-query-need).
+
 ## Which details matter in a comparison?
 
 - Learned columns are sorted by name. At a tied cutoff Rust favors the

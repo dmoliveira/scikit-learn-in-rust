@@ -21,6 +21,7 @@ full = [
 
 [dependencies]
 sklearn_rust = { package = "scikit-learn-in-rust", path = "..", features = ["serde"] }
+bytemuck = { version = "1.25", features = ["extern_crate_alloc"] }
 # Keep the v1 writer's shortest exact floats. The slice reader must
 # accept half-, single- and double-precision encodings of an f64.
 ciborium = "0.2"
