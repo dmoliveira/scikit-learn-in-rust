@@ -108,3 +108,41 @@ fn custom_functions_validate_inverse_and_schema() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn inverse_probe_checks_only_the_selected_rows_and_requires_the_full_shape() {
+    use sklearn_rust::Matrix;
+
+    for n in 1..=401 {
+        let x = Matrix::from_shape_fn((n, 2), |(i, _)| i as f64);
+        // Smallest stride that needs no more than 100 probes.
+        let step = (1..).find(|step| step * 100 >= n).unwrap();
+        let ids: Vec<_> = (0..n).filter(|i| i % step == 0).collect();
+        for changed in [0, 1, n / 2, n - 1, n] {
+            let fit = FunctionTransformer::new(|sample| {
+                assert_eq!(sample.nrows(), ids.len());
+                assert!(sample.nrows() <= 100);
+                let seen: Vec<_> = sample.column(0).iter().map(|&x| x as usize).collect();
+                assert_eq!(seen, ids);
+                Ok(sample.clone())
+            })
+            .with_inverse(|z| {
+                let mut restored = z.clone();
+                for mut row in restored.rows_mut() {
+                    if row[0] == changed as f64 {
+                        row[1] += 1.;
+                    }
+                }
+                Ok(restored)
+            })
+            .fit(&x);
+            assert_eq!(fit.is_err(), ids.contains(&changed));
+        }
+        assert!(
+            FunctionTransformer::new(|sample| Ok(sample.clone()))
+                .with_inverse(|z| Ok(Matrix::zeros((z.nrows(), 1))))
+                .fit(&x)
+                .is_err()
+        );
+    }
+}
