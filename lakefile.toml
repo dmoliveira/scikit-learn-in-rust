@@ -15,7 +15,13 @@ defaultTargets = [
     "ProductDigits", "ClippedRecovery", "RowUnits", "InverseProbe", "WindowGrid", "KernelBands",
     "SketchBuckets", "ExposureMean", "RateDeviance", "EpochClock", "MonitorSuffix", "ThresholdSweep",
     "RollingOrder", "HeapBoundary", "BranchStorage", "ValidationRecord", "RegressionScatter",
+    "RegressionCheckpoint",
 ]
+
+[[lean_lib]]
+name = "RegressionCheckpoint"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "RegressionScatter"
