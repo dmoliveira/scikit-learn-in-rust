@@ -500,9 +500,14 @@ incoming values and shift just the part between them. This costs O(W)
 time in the worst case, O(1) per query and O(W) space. Windows range
 from 1 to 65,536; the rank is explicit and one-based. With `serde`,
 only the chronological values, parameters and count are saved. Lean’s
-[`rolling_retention` and `rolling_at_issue`](../../proofs/Streaming.lean)
-show why a retained suffix plus new answers suffices to recover exactly
-the same ordered history as a full replay.
+[`rolling_rank`](../../proofs/RollingOrder.lean) checks that the two
+insertion points, interval shift and replacement give the same rank as
+sorting the retained answers from scratch, including after a restart.
+
+Why compare the signs of retained zeros? The minimum of `[-0.0, +0.0]`
+is `-0.0`, as it is in the reverse order. Append `1.0` to each two-entry
+window: the first minimum is now `+0.0`, the second `-0.0`. The two
+[states](../../tests/online_rank.rs) must compare unequal before the update.
 
 Both paths start full. A overwrites one ring entry, copies to preallocated
 scratch space and selects rank `ceil(0.9 W)`. B updates the index and
@@ -537,9 +542,12 @@ exchange it with the smallest on the right. Now the two groups contain
 Each reading has a ring slot. An inverse map locates its heap position
 on expiry, so we repair at most one path per heap. No expired entries
 accumulate. Updates take O(log W) worst case and a rank query takes
-O(1). The [Lean statement](../../proofs/Streaming.lean) `partition_rank`
-assumes the two groups partition the live window, with the first group
-of size k. It proves that its maximum is at rank k even with ties.
+O(1). [Lean](../../proofs/HeapBoundary.lean) checks why exchanging just
+those two entries suffices, how each move updates the inverse map, and
+why the left root then matches sorting. The rank result assumes repair
+preserves each group's entries and restores heap order. A [native check](../../src/metrics/rolling_error_rank.rs)
+forces both algorithms on every replacement for windows of one to six
+entries drawn from four values, checking parent order and slot positions.
 
 At `W = 65,536`, zero-based slot numbers and heap positions still fit in
 16 bits. With an eight-byte error per slot the three buffers reserve

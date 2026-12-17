@@ -42,6 +42,8 @@ cargo test --locked --lib -- ensemble::bagging::tests:: ensemble::adaboost::test
 cargo test --locked --lib --test compose -- voting
 cargo test --locked --features serde --test online_levels --test classification_metrics
 cargo xtask reference online_levels_reference
+cargo test --locked --features serde --lib --test online_rank
+cargo xtask reference online_rank_reference
 cargo test --locked --features serde --test online_classifier_restart --test checkpoints
 cargo test --locked --features serde --test online_class_updates --test stochastic
 cargo test --locked -p sklearn-cli --bin sklearn-rust --test workflow --test stream_series
@@ -305,12 +307,14 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `restored_question`, `recent_bits`, `pending_input` | The first eligible resolution uses the saved probability even if the local sigmoid differs. Shifting in answers retains exactly the newest 32. A pending change flag needs a compatible last answer or a possible skip on the same side of the cutoff. These are necessary checks on saved state. | The [reader](../cli/src/forecast/changes.rs) accepted six changes, no skips and a pending repeat with a matching probability and checksum. It now rejects that state. Across 2,500 flag checks, 318 contradictions were rejected and 2,182 possibilities retained. A [skip can separate the newest bit from the feature](../docs/streams/README.md#what-if-we-only-remember-32-answers). |
 | [Streaming](Streaming.lean) · `level_wins_pairs`, `level_wins_u128` | Given ascending score groups, the doubled ROC AUC numerator equals a direct comparison of all positive–negative pairs: win 2, tie 1, loss 0. For fewer than 2⁶⁴ rows the numerator and doubled pair count fit in `u128`. | [Batch](../src/metrics.rs) and [streaming](../src/metrics/binary_ranking.rs) share the count routine. [All 1,296 four-row, three-level inputs](../tests/online_levels.rs) are also checked against individual pairs. Both classes are required for the ratio; the proof stops before `f64` division. |
 | [ThresholdSweep](ThresholdSweep.lean) · `checked_counts`, `iterator_recount`, `merged_table`, `checkpoint_iff`, `average_precision` | The descending iterator emits one matrix per observed level. Its four counts equal inclusive row decisions. A saved total matches the histogram iff some stream of that size realizes it. Exact precision credit agrees with the matrix increments, including a first empty level or no positives. | All 37,449 [merged streams](../tests/online_levels.rs) of up to five rows on four levels matched 112,472 direct matrices and skipped 37,324 empty levels. Average precision on the 37,448 nonempty streams matched individual positive credits in sixtieths within one `f64` epsilon. [Pinned comparisons](../benchmarks/tests/online_levels_reference.rs) cover ties and restarts. |
+| [RollingOrder](RollingOrder.lean) · `first_copy`, `shift_slices`, `full_index`, `ring_write`, `rolling_rank`, `expiration_witness` | Using keys ordered as `total_cmp`, both offsets can be computed before eviction. Removing one equal key and shifting just the intervening slice returns the order statistic of the chronological suffix at every full window, including after reload. | [State equality](../tests/online_rank.rs) used to miss 30,948 pairs differing in a retained zero's sign; in 5,460 pairs even the current rank differed in bits. All pairs are now distinguished. [NumPy](../benchmarks/tests/online_rank_reference.rs) agreed on 43,480 full small windows and 144 large-window ranks. |
+| [HeapBoundary](HeapBoundary.lean) · `replace_low`, `replace_high`, `repaired_rank`, `move_hole`, `displaced_slot`, `finish_hole` | One strict exchange restores the partition. Each parent or child move correctly relocates a slot, allowing outstanding inverse writes. The root matches sorting given within-half permutations and repaired parent order. | [Forcing both indexes](../src/metrics/rolling_error_rank.rs) on the same four keys, including both zeros, matched sorting bit for bit on 123,792 replacements over every rank at widths 1–6. [Parent order, boundary and position checks](../src/metrics/rolling_error_rank/heaps.rs) passed on those updates and 177,796 warm-up steps. |
 
 ### How to read coverage
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1419 across 80 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+to 1457 across 82 Lean files. The [dashboard data](../docs/reliability/evidence.json)
 now links **207 paths** (previously 55) to **1331 distinct declarations**
 (previously 143) through 2158 scoped links. Of the 1985 added links, 148 point
 to existing declarations and 1837 to new ones. A link can describe just one
@@ -352,6 +356,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [FoldWeights](FoldWeights.lean) | 12 | Mean-one training weights, active origins, zero rows, sign cancellation, validation mass and weighted joint errors |
 | [FrozenSlots](FrozenSlots.lean) | 8 | Editable and published wrapper separation, shared model references, local writes and previous refit preservation |
 | [GaussianMass](GaussianMass.lean) | 16 | Bandwidth units, shifted kernel sums, residuals, training counts and invariance under reordering and replication |
+| [HeapBoundary](HeapBoundary.lean) | 17 | Rank partition, boundary exchanges, parent order, slot moves and deferred inverse writes |
 | [Histogram](Histogram.lean) | 13 | Byte bins, missingness, cached split decisions, best-first layout, packed prediction and stage order |
 | [Holdout](Holdout.lean) | 16 | Quota rounding bounds, shuffled ties, residual counts, training isolation and single-logit validation |
 | [IndexedTraining](IndexedTraining.lean) | 17 | Tiled gathers, indexed CSR transpose, complete columns, path size, warm starts, ratio resets and gap isolation |
@@ -386,6 +391,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [ProductDigits](ProductDigits.lean) | 12 | Signed product budgets, carries, exact comparison, weight multiplication and nearest-even window rounding |
 | [RankInterpolation](RankInterpolation.lean) | 10 | Equivalent endpoint formulas, percentile brackets, nearest-even midpoints and changes in outlier counts |
 | [RateDeviance](RateDeviance.lean) | 15 | Constant-rate loss differences, log remainders, rationalized root gaps and D² under changes of units |
+| [RollingOrder](RollingOrder.lean) | 21 | Rolling order statistic, tied insertions, interval shifts, chronological ring wrap and exact restart |
 | [RowUnits](RowUnits.lean) | 19 | Strict integer and sparse thresholds, compensated mass, implicit zeros and unit lengths after rescaling |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [ScaleRecovery](ScaleRecovery.lean) | 16 | Optional statistics, affine recovery witnesses, stored zeros, active units and missing-batch moment transitions |
@@ -453,9 +459,9 @@ three tables against the inventory and dashboard, including the totals above.
 | tree | `DecisionTreeClassifier`, `DecisionTreeRegressor`, `ExtraTreeClassifier`, `ExtraTreeRegressor` | `sorted_scan`, `stored_decisions`, `stack_layout`, `fit_apply` | Check the feature-budget stop and strict gain tie rule against the full sequence of eligible proposed cuts, including constant columns. [Trees](../tests/tree.rs) |
 | ensemble | `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` | `two_pass_split`, `bin_cut`, `multiclass_curvature`, `gap_gain`, `growth_prediction`, `first_window`, `final_prediction` | Match the gain heap against an exhaustive scan of pending leaves, including ties and the last split at the leaf budget. [Histogram tests](../tests/histogram_boosting.rs) |
 
-Shared P1 work outside the inventory: prove that eviction and insertion
-in the [rolling rank](../tests/online_rank.rs)
-return the same order statistic as sorting the retained suffix. For [regression
+Shared P1 work outside the inventory: prove that the two sift loops in
+[heap repair](../src/metrics/rolling_error_rank/heaps.rs) restore the parent
+order assumed by `repaired_rank`. For [regression
 scores](../tests/regression_metrics.rs), distinguish a valid residual sum from a
 valid target scatter when merging or restoring a checkpoint.
 
