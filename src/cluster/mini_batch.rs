@@ -1,6 +1,8 @@
 //! Weighted mini-batch updates. `fit` samples row indices with replacement;
 //! `partial_fit` uses the supplied batch once, applying weights directly.
-use super::centroid::{Batch, CentroidInit, cdf, draw, nearest_labels, restarts, shift, transform};
+use super::centroid::{
+    Batch, CentroidInit, ShiftLimit, cdf, draw, nearest_labels, restarts, transform,
+};
 use crate::{Labels, Matrix, Result, Vector, csr::Features, mt19937::Mt19937};
 
 /// Online k-means. Provide at least `n_clusters` rows in the first batch.
@@ -239,7 +241,8 @@ impl MiniBatchKMeans {
         let mut model = self.start(data, false)?;
         let n = data.len();
         let size = model.batch_size;
-        let threshold = data.tolerance(self.tol)?;
+        let limit = data.tolerance(self.tol)?;
+        let limit = (limit.threshold > 0.).then_some(limit);
         let steps = self.max_iter.checked_mul(n).ok_or("step count overflow")? / size;
         let cumulative = data.weights.map(|w| cdf(w.iter().copied())).transpose()?;
         let mut ids = vec![0; size];
@@ -253,7 +256,7 @@ impl MiniBatchKMeans {
                     None => (model.rng.uniform() * n as f64) as usize,
                 };
             }
-            let (inertia, moved) = model.step(data.subset(&ids, true), false, threshold > 0.)?;
+            let (inertia, converged) = model.step(data.subset(&ids, true), false, limit)?;
             let mean = inertia / size as f64;
             smoothed = if i < 2 {
                 mean
@@ -263,7 +266,7 @@ impl MiniBatchKMeans {
             if i == 0 {
                 continue;
             }
-            if threshold > 0. && moved <= threshold {
+            if converged {
                 break;
             }
             if smoothed < best {
@@ -335,11 +338,16 @@ impl MiniBatchClusters {
             .seen
             .checked_add(batch.len())
             .ok_or("sample count overflow")?;
-        self.step(batch, self.compute_labels, false)?;
+        self.step(batch, self.compute_labels, None)?;
         self.seen = count;
         Ok(())
     }
-    fn step(&mut self, batch: Batch<'_>, label: bool, measure: bool) -> Result<(f64, f64)> {
+    fn step(
+        &mut self,
+        batch: Batch<'_>,
+        label: bool,
+        limit: Option<ShiftLimit>,
+    ) -> Result<(f64, bool)> {
         let steps = self.n_steps.checked_add(1).ok_or("step count overflow")?;
         let assignments = batch.assign(&self.centers)?;
         let (mut centers, mut counts) =
@@ -352,11 +360,7 @@ impl MiniBatchClusters {
                 reassign(batch, &mut centers, &mut counts, self.ratio, &mut rng);
             }
         }
-        let moved = if measure {
-            shift(&centers, &self.centers)
-        } else {
-            0.
-        };
+        let converged = limit.is_some_and(|limit| limit.reached(&centers, &self.centers));
         let result = if label {
             Some(batch.assign(&centers)?)
         } else {
@@ -370,7 +374,7 @@ impl MiniBatchClusters {
         self.rng = rng;
         self.centers = centers;
         self.counts = counts;
-        Ok((assignments.inertia, moved))
+        Ok((assignments.inertia, converged))
     }
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
         nearest_labels(x.into(), &self.centers)

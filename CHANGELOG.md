@@ -29,6 +29,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `KMeans`, `BisectingKMeans` and `MiniBatchKMeans` compare [very small center shifts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  in scaled units. Rounding the move or the stopping threshold could
+  end a fit early or disable a positive mini-batch tolerance.
 - `KMeans` and `MiniBatchKMeans` use [variation around a common offset](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
   to decide when to stop. A large constant column no longer causes a
   variance overflow, and a finite stopping threshold can survive an

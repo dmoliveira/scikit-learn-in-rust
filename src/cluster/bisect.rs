@@ -1,6 +1,6 @@
 //! Divisive clustering. Working leaves partition a single set of row IDs;
 //! only the two child centroids at each split are needed for routing.
-use super::centroid::{Batch, CentroidInit, Clusters, Distances};
+use super::centroid::{Batch, CentroidInit, Clusters, Distances, ShiftLimit};
 use crate::{Labels, Matrix, Result, Vector, csr::Features, mt19937::Mt19937};
 use rayon::prelude::*;
 
@@ -147,7 +147,8 @@ impl BisectingKMeans {
             let mut loss = f64::INFINITY;
             for _ in 0..self.n_init {
                 let initial = batch.initialize(&self.init, 2, &mut rng)?;
-                let (centers, assigned, steps) = batch.lloyd(initial, self.max_iter, self.tol)?;
+                let (centers, assigned, steps) =
+                    batch.lloyd(initial, self.max_iter, ShiftLimit::absolute(self.tol))?;
                 if assigned.inertia < loss * (1. - 1e-6) {
                     loss = assigned.inertia;
                     best = Some((centers, assigned, steps));

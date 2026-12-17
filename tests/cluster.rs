@@ -395,6 +395,110 @@ fn lloyd_stops_at_the_same_variance_threshold_after_translation() -> Result<()> 
 }
 
 #[test]
+fn lloyd_compares_tiny_shifts_before_rounding_the_limit_up() -> Result<()> {
+    // In units of the smallest subnormal, the first squared shift is
+    // 16 and the limit is 0.75 * 20.75 = 15.5625, which rounds to 16.
+    let unit = 2_f64.powi(-537);
+    let x = array![[0.], [2.], [4.], [12.]] * unit;
+    let csr = Features::from(&x).to_csr()?;
+    let init = CentroidInit::Centers(array![[0.], [2. * unit]]);
+    for rows in [Features::from(&x), Features::from(&csr)] {
+        let fit = KMeans::new(2).fit_with_options(rows, None, &init, None, 0.75)?;
+        assert_eq!(fit.iterations, 2);
+        assert_eq!(fit.centers / unit, array![[1.], [8.]]);
+        assert_eq!(fit.labels, array![0, 0, 0, 1]);
+    }
+    // A separate stationary cluster makes the variance normal. Multiplying
+    // by the smallest tolerance would now round 11.25²/8 up to 16.
+    let mut rows = Matrix::zeros((8, 2));
+    rows.slice_mut(ndarray::s![..4, ..1]).assign(&x);
+    rows.slice_mut(ndarray::s![4.., 1]).fill(11.25);
+    let init = CentroidInit::Centers(rows.select(Axis(0), &[0, 1, 4]));
+    let fit = KMeans::new(3).fit_with_options(&rows, None, &init, None, f64::from_bits(1))?;
+    assert_eq!(fit.labels, array![0, 0, 0, 1, 2, 2, 2, 2]);
+    Ok(())
+}
+
+#[test]
+fn zero_tolerance_requires_an_unchanged_center() -> Result<()> {
+    // The first center moves by -1/5, switching 4 to the other cluster.
+    // The next update switches 3 too. Squaring the first move gives zero.
+    let unit = 2_f64.powi(-537);
+    let x = array![[-4.], [-3.], [-1.], [3.], [4.], [8.]] * unit;
+    let csr = Features::from(&x).to_csr()?;
+    let init = CentroidInit::Centers(array![[0.], [8. * unit]]);
+    for rows in [Features::from(&x), Features::from(&csr)] {
+        for tol in [0., f64::from_bits(1)] {
+            let fit = KMeans::new(2).fit_with_options(rows, None, &init, None, tol)?;
+            assert_eq!(fit.labels, array![0, 0, 0, 1, 1, 1]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn bisecting_compares_the_full_shift_with_an_absolute_limit() -> Result<()> {
+    // Seed 2 starts at 2 and 0. The first mean moves to 3.5, giving
+    // a squared shift of 2.25, strictly greater than the limit of 2.
+    for unit in [1., 2_f64.powi(-537)] {
+        let x = array![[0.], [1.], [2.], [3.], [8.]] * unit;
+        let csr = Features::from(&x).to_csr()?;
+        for rows in [Features::from(&x), Features::from(&csr)] {
+            let fit = BisectingKMeans {
+                seed: 2,
+                tol: 2. * unit * unit,
+                ..BisectingKMeans::new(2)
+            }
+            .fit(rows)?;
+            assert_eq!(fit.labels, array![1, 1, 1, 0, 0]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_positive_mini_batch_tolerance_cannot_round_to_disabled() -> Result<()> {
+    // In unscaled units, the squared shifts on draws 2, 3 and 4 are
+    // 49/16, 121/144 and 1225/6084. Only the last is below 0.2075.
+    for unit in [1., 2_f64.powi(-537)] {
+        let x = array![[0.], [2.], [4.], [12.]] * unit;
+        let csr = Features::from(&x).to_csr()?;
+        let cfg = MiniBatchKMeans {
+            init: CentroidInit::Centers(array![[0.], [2. * unit]]),
+            tol: 0.01,
+            batch_size: 4,
+            max_iter: 6,
+            max_no_improvement: None,
+            reassignment_ratio: 0.,
+            ..MiniBatchKMeans::new(2)
+        };
+        for rows in [Features::from(&x), Features::from(&csr)] {
+            let model = cfg.fit(rows)?;
+            assert_eq!(model.n_steps, 4);
+            assert_eq!(model.counts(), &array![3., 13.]);
+            assert_eq!(model.labels, Some(array![0, 0, 1, 1]));
+        }
+    }
+    // The variance is one squared unit even when the unit itself is
+    // subnormal. The second draw moves the mean by less than one unit.
+    let unit = f64::from_bits(1);
+    let x = array![[0.], [2.], [0.], [2.]] * unit;
+    let cfg = MiniBatchKMeans {
+        init: CentroidInit::Centers(array![[0.]]),
+        batch_size: 4,
+        max_iter: 7,
+        max_no_improvement: None,
+        reassignment_ratio: 0.,
+        ..MiniBatchKMeans::new(1)
+    };
+    for (tol, steps) in [(0., 7), (1., 2)] {
+        let fit = MiniBatchKMeans { tol, ..cfg.clone() }.fit(&x)?;
+        assert_eq!(fit.n_steps, steps);
+    }
+    Ok(())
+}
+
+#[test]
 fn tolerance_ignores_constant_features_and_scales_finite_variances() -> Result<()> {
     // A constant first column contributes nothing. In the second column
     // the sum of squared deviations is 2^1024, but the variance is 2^1022.

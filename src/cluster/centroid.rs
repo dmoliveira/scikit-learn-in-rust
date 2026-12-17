@@ -168,39 +168,67 @@ impl<'a> Batch<'a> {
         to.row_mut(j).fill(0.);
         self.x.visit(self.row(i), |c, v| to[[j, c]] = v);
     }
-    pub fn tolerance(self, tol: f64) -> Result<f64> {
+    pub fn tolerance(self, tol: f64) -> Result<ShiftLimit> {
         if !tol.is_finite() || tol < 0. {
             return Err("tolerance must be finite and nonnegative");
         }
         if tol == 0. {
-            return Ok(0.);
+            return Ok(ShiftLimit::absolute(0.));
         }
-        let mut threshold = self.mean_variance(|v| v) * tol;
+        let variance = self.mean_variance(|v, origin| v - origin);
+        if variance < f64::MIN_POSITIVE {
+            return Ok(self.small_variance_limit(tol));
+        }
+        let mut threshold = variance * tol;
+        if threshold < f64::MIN_POSITIVE {
+            return Ok(ShiftLimit::small_product(variance, tol));
+        }
         if !threshold.is_finite() {
             // A sum of squares can overflow before division by the row and
             // feature counts. Leave headroom for both counts on the retry.
             // Apply a small tolerance before restoring the squared units.
             let unit = 2_f64.powi(576);
-            threshold =
-                self.mean_variance(|v| v / unit) * (tol.min(1.) * unit) * unit * tol.max(1.);
+            let scaled = self.mean_variance(|v, origin| v / unit - origin / unit);
+            threshold = scaled * (tol.min(1.) * unit) * unit * tol.max(1.);
         }
         if !threshold.is_finite() {
             return Err("variance overflow; rescale X");
         }
-        Ok(threshold)
+        Ok(ShiftLimit::absolute(threshold))
     }
 
-    fn mean_variance(self, scale: impl Fn(f64) -> f64) -> f64 {
+    #[cold]
+    fn small_variance_limit(self, tol: f64) -> ShiftLimit {
+        // Scale differences, not values: a constant column can be huge.
+        let scale = 2_f64.powi(640);
+        let scaled = self.mean_variance(|v, origin| (v - origin) * scale);
+        if scaled == 0. {
+            return ShiftLimit::absolute(0.);
+        }
+        let threshold = scaled * tol;
+        if !threshold.is_finite() {
+            // A large tolerance can overflow only in the enlarged units.
+            return ShiftLimit::absolute((scaled / scale) * (tol / scale));
+        }
+        // Even the smallest nonzero change now squares to 2^-868. A
+        // smaller floor keeps a positive mini-batch tolerance enabled.
+        ShiftLimit {
+            threshold: threshold.max(f64::MIN_POSITIVE),
+            scale,
+        }
+    }
+
+    fn mean_variance(self, difference: impl Fn(f64, f64) -> f64) -> f64 {
         // Run Welford relative to the first row so a common offset does
         // not round away small changes in the running mean.
         let (n, p) = self.x.shape();
         let mut columns = vec![(0., 0., 0.); p];
-        self.x.visit(0, |j, v| columns[j] = (scale(v), 0., 1.));
+        self.x.visit(0, |j, v| columns[j] = (v, 0., 1.));
         let mut scatter = 0.;
         for i in 1..n {
             self.x.visit(i, |j, v| {
                 let (origin, mean, count) = &mut columns[j];
-                let v = scale(v) - *origin;
+                let v = difference(v, *origin);
                 *count += 1.;
                 let d = v - *mean;
                 *mean += d / *count;
@@ -211,7 +239,7 @@ impl<'a> Batch<'a> {
         // column can have a mean whose square overflows.
         for (origin, mean, c) in columns {
             if c < n as f64 {
-                let m = origin + mean;
+                let m = mean - difference(0., origin);
                 scatter += m * m * c * ((n as f64 - c) / n as f64);
             }
         }
@@ -348,7 +376,7 @@ impl<'a> Batch<'a> {
         self,
         mut centers: Matrix,
         max_iter: usize,
-        threshold: f64,
+        limit: ShiftLimit,
     ) -> Result<(Matrix, Assignments, usize)> {
         let mut assigned = self.assign(&centers)?;
         let mut iterations = 0;
@@ -359,10 +387,10 @@ impl<'a> Batch<'a> {
                 break;
             }
             let (next, _) = self.update(&centers, &assigned, None)?;
-            let moved = shift(&centers, &next);
+            let converged = limit.reached(&centers, &next);
             centers = next;
             changed = self.reassign(&centers, &mut assigned)?;
-            if moved <= threshold {
+            if converged {
                 break;
             }
         }
@@ -685,8 +713,44 @@ impl Clusters {
     }
 }
 
-pub(super) fn shift(a: &Matrix, b: &Matrix) -> f64 {
-    a.iter().zip(b).map(|(u, v)| (u - v).powi(2)).sum()
+#[derive(Clone, Copy)]
+pub(super) struct ShiftLimit {
+    pub threshold: f64,
+    scale: f64,
+}
+
+impl ShiftLimit {
+    pub fn absolute(threshold: f64) -> Self {
+        if threshold.is_subnormal() {
+            return Self::small_product(threshold, 1.);
+        }
+        Self {
+            threshold,
+            scale: 1.,
+        }
+    }
+
+    // If the product alone is tiny, enlarge the factors before multiplying.
+    #[cold]
+    fn small_product(a: f64, b: f64) -> Self {
+        let scale = 2_f64.powi(640);
+        Self {
+            threshold: (a * scale) * (b * scale),
+            scale,
+        }
+    }
+
+    pub fn reached(self, a: &Matrix, b: &Matrix) -> bool {
+        if self.threshold == 0. {
+            return a == b;
+        }
+        let moved: f64 = a
+            .iter()
+            .zip(b)
+            .map(|(u, v)| ((u - v) * self.scale).powi(2))
+            .sum();
+        moved <= self.threshold
+    }
 }
 
 pub(super) fn restarts(
@@ -736,13 +800,13 @@ impl KMeans {
         if self.max_iter == 0 {
             return Err("max_iter must be positive");
         }
-        let threshold = batch.tolerance(tol)?;
+        let limit = batch.tolerance(tol)?;
         let seed: u32 = self.seed.try_into().map_err(|_| "expected 32-bit seed")?;
         let mut rng = Mt19937::new(seed);
         let mut best: Option<Clusters> = None;
         for _ in 0..restarts(init, n_init, 10)? {
             let start = batch.initialize(init, self.n_clusters, &mut rng)?;
-            let (centers, assigned, iterations) = batch.lloyd(start, self.max_iter, threshold)?;
+            let (centers, assigned, iterations) = batch.lloyd(start, self.max_iter, limit)?;
             if best.as_ref().is_none_or(|m| assigned.inertia < m.inertia) {
                 best = Some(Clusters {
                     centers,
