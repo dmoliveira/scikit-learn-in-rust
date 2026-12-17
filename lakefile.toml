@@ -11,8 +11,13 @@ defaultTargets = [
     "ParameterKeys", "FoldColumns", "MemberLabels", "CallbackBuffers", "TargetUnits",
     "SparseVariance", "FeatureMask", "KeyStorage", "IndicatorBlocks", "OrdinalStorage",
     "IndicatorRows", "ColumnRecovery", "MissingFlags", "DocumentCounts", "ScaleRecovery",
-    "BatchExtrema", "PartitionPaths", "GaussianMass", "RankInterpolation",
+    "BatchExtrema", "PartitionPaths", "GaussianMass", "RankInterpolation", "NeighborhoodMass",
 ]
+
+[[lean_lib]]
+name = "NeighborhoodMass"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "RankInterpolation"
