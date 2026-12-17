@@ -54,6 +54,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `FunctionTransformer` checks inverse results against a private
+  sample of the same shape. An in-place callback can no longer change
+  its own control. [See which rows are checked](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-one-more-training-row-hide-a-bad-inverse).
 - `Normalizer`, `TfidfTransformer` and `TfidfVectorizer` retain contributions
   from small entries in long rows. Python `Binarizer` and `Normalizer`
   read training inputs once, reject complex data and preserve the prior

@@ -279,6 +279,35 @@ duplicates or normalizing integer readings can require new storage.
 changes of units. [Wide-row tests](../benchmarks/check_row_units.py)
 measure the effect of rounding in both feature and TF-IDF normalization.
 
+### Can one more training row hide a bad inverse?
+
+Suppose the forward function returns its input, but the inverse changes
+`1` to `−1` in place. With rows numbered from zero, Python's
+`FunctionTransformer` warns when fitted to `0, …, 198` and misses the
+error when fitted to `0, …, 199`. Why?
+
+| Rows | Python stride | Python rows checked | Rust stride | Rust rows checked |
+|---:|---:|---:|---:|---:|
+| 100 | 1 | 100 | 1 | 100 |
+| 101 | 1 | 101 | 2 | 51 |
+| 199 | 1 | 199 | 2 | 100 |
+| 200 | 2 | 100 | 2 | 100 |
+| 201 | 2 | 101 | 3 | 67 |
+
+Both checks start at row zero. Python follows the reference slice, using
+`max(1, n // 100)`. [Rust](../src/preprocessing/function.rs) rounds the
+stride up to keep the sample at or below 100. At 200 rows both skip row
+one. [Lean](../proofs/InverseProbe.lean) proves when the two schedules
+agree and when a row-local error can escape. A function that depends on
+the entire batch can behave differently on a sample.
+
+Python now retains a private control. Even if the callback overwrites
+its argument, the check compares against the original readings and
+requires matching shapes. With `validate=True`, `fit_transform` reuses
+one validated batch and records the input names and width only after
+the full transform succeeds. The same [inverse check](../tests/test_target_refit.py)
+runs for function pairs in `TransformedTargetRegressor`.
+
 ## What if the columns trade places?
 
 Take a classifier that adds **3** per mention of `goal` and subtracts
