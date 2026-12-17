@@ -1003,7 +1003,7 @@ def _category_dtype(X, values):
         return np.dtype(object)
     # Booleans compare like 0 and 1, but the fitted representatives must
     # still appear as False and True in names, vocabularies and inverses.
-    if inferred.kind in "iuf" and any(isinstance(v, bool) for col in values for v in col):
+    if inferred.kind in "iuf" and any(isinstance(v, (bool, np.bool_)) for col in values for v in col):
         return np.dtype(object)
     if inferred.kind in "biuS":
         return inferred
@@ -1011,6 +1011,50 @@ def _category_dtype(X, values):
     if inferred.kind == "f" and not any(_wide_id(v) for col in values for v in col):
         return inferred
     return np.dtype(object)
+
+
+def _declared_column(column, dtype, i):
+    """Use training storage only when it can also hold the absent categories."""
+    if isinstance(column, np.ndarray) and column.dtype == dtype and dtype.kind in "biufS":
+        values = column.copy()
+    else:
+        # Do not let NumPy infer a common type for the proposed keys first.
+        values = np.array(column, dtype=object, copy=True)
+    if values.ndim != 1 or not values.size:
+        raise ValueError(f"Expected nonempty 1D categories in column {i}")
+    if values.dtype.kind != "O":
+        return values
+    # NumPy comparisons can promote an integer to a rounded float even
+    # inside an object array. Compare the original Python scalars instead.
+    kinds = set(map(type, values))
+    if any(issubclass(t, np.generic) for t in kinds):
+        values[:] = [v.item() if isinstance(v, np.generic) else v for v in values]
+        kinds = set(map(type, values))
+    if dtype.kind == "S":
+        # A text declaration for a bytes array names the encoded bytes.
+        for j, v in enumerate(values):
+            if isinstance(v, str):
+                values[j] = v.encode("ascii")
+        if all(isinstance(v, bytes) and len(v) <= dtype.itemsize and not v.endswith(b"\0")
+               for v in values):
+            return values.astype(dtype)
+    elif dtype.kind == "b" and kinds == {bool}:
+        return values.astype(dtype)
+    elif dtype.kind in "iu" and kinds == {int}:
+        info = np.iinfo(dtype)
+        if info.min <= values.min() and values.max() <= info.max:
+            return values.astype(dtype)
+    elif dtype.kind == "f" and kinds <= {float, int}:
+        # Float declarations follow the column precision. Integer IDs must
+        # survive that conversion exactly, including above 2**53.
+        with np.errstate(over="ignore"):
+            proposed = values.astype(dtype)
+        if kinds == {float} and not np.isinf(proposed).any():
+            return proposed
+        if all(v == w or (type(v) is float and not np.isinf(w))
+               for v, w in zip(values, proposed.tolist())):
+            return proposed
+    return values
 
 
 class _Categorical(_Transformer):
@@ -1034,26 +1078,28 @@ class _Categorical(_Transformer):
         if hasattr(X, "iloc") and getattr(X, "ndim", 0) == 2:
             dtypes = [np.asarray(X.iloc[:, i]).dtype for i in range(X.shape[1])]
         else:
-            dtype = X.dtype if isinstance(X, np.ndarray) else np.asarray(table).dtype
-            if (dtype.kind == "f" and not isinstance(X, np.ndarray)
-                    and any(_wide_id(v) for row in table for v in row)):
-                dtype = np.dtype(object)
+            dtype = X.dtype if isinstance(X, np.ndarray) else _label_array(table).dtype
             dtypes = [dtype] * len(self.categories)
 
         levels = []
         for i, (column, dtype) in enumerate(zip(self.categories, dtypes)):
-            # A training string can be shorter than an unobserved label.
-            values = np.array(column, dtype=object if dtype.kind == "U" else dtype, copy=True)
-            if values.ndim != 1 or not values.size:
-                raise ValueError(f"Expected nonempty 1D categories in column {i}")
-            if values.dtype.kind == "O" and isinstance(values[0], bytes):
+            values = _declared_column(column, dtype, i)
+            if dtype.kind == "U" and isinstance(values[0], bytes):
                 first = X[0, i] if isinstance(X, np.ndarray) else table[0][i]
                 raise ValueError(f"In column {i}, the predefined categories have type 'bytes'"
                                  f" which is incompatible with values of type '{type(first).__name__}'.")
             if dtype.kind in "biuf":
-                if dtype.kind == "f" and np.isnan(values[:-1]).any():
+                if values.dtype.kind == "f" and np.isnan(values[:-1]).any():
                     raise ValueError("Nan should be the last element in user provided categories")
-                if np.any(values[1:] < values[:-1]):
+                if values.dtype.kind == "O":
+                    # The native object path checks NaN placement separately.
+                    numeric = [v for v in values if v is not None]
+                    if any(not isinstance(v, (int, float)) for v in numeric):
+                        raise TypeError(f"Expected numeric categories in column {i}")
+                    unsorted = any(a > b for a, b in zip(numeric, numeric[1:]))
+                else:
+                    unsorted = np.any(values[1:] < values[:-1])
+                if unsorted:
                     raise ValueError("Unsorted categories are not supported for numerical categories")
             levels.append(values)
         return levels
@@ -1136,6 +1182,13 @@ class OrdinalEncoder(_Categorical, _OneToOne):
             unk = None
         table = _ordinal_table(X)
         categories = self._declared(X, table)
+        if (isinstance(table, np.ndarray) and categories is not None
+                and any(c.dtype.kind == "O" for c in categories)):
+            # Numeric native models also store the declaration as float64.
+            # Use the exact mixed lookup for the whole table in this case.
+            if np.isinf(table).any():
+                raise ValueError("expected finite categories or NaN")
+            table = table.tolist()
         model = _native.OrdinalEnc(table, unk, missing,
                                    None if categories is None else [c.tolist() for c in categories])
         output = self._output_dtype(model)

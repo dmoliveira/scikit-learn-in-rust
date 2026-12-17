@@ -53,6 +53,58 @@ def test_vocabulary_order_and_precision_survive_clone_and_query(encoder, x, leve
     same_cells(model.inverse_transform(z), ref.inverse_transform(expected))
 
 
+@pytest.mark.parametrize("encoder", ENCODERS)
+@pytest.mark.parametrize("dtype,keys", [
+    (np.float16, [2**11, 2**11 + 1]),
+    (np.float32, [2**24, np.int64(2**24 + 1)]),
+    (np.float64, [float(2**53), np.uint64(2**53 + 1)]),
+    (np.int16, [1, 1.25, 2**64 - 1]),
+    (np.uint64, [0, np.bool_(True), 2**64 - 1]),
+    ("S1", [b"a", b"a\0", b"ab"]),
+    (object, [b"a", b"\xff", b"a\0"]),
+])
+def test_absent_keys_need_not_fit_training_storage(restore, encoder, dtype, keys):
+    train = np.array([[keys[0]]], dtype=dtype)
+    model = encoder(categories=[keys])
+    model.fit_transform(train)
+    model = restore(model)
+    expected = [v.item() if isinstance(v, np.generic) else v for v in keys]
+    query = [[v] for v in reversed(expected)]
+    z = model.transform(query)
+    if encoder is rust.OneHotEncoder:
+        assert_array_equal(z.toarray(), np.eye(len(keys))[::-1])
+        assert model.get_feature_names_out().tolist() == [f"x0_{v}" for v in expected]
+    else:
+        assert_array_equal(z[:, 0], np.arange(len(keys))[::-1])
+    for values in (model.categories_[0].tolist(), model.inverse_transform(z)[::-1, 0].tolist()):
+        assert values == expected
+        assert list(map(type, values)) == list(map(type, expected))
+
+
+@pytest.mark.parametrize("encoder", ENCODERS)
+def test_an_unrepresentable_declaration_cannot_approve_its_rounded_neighbor(encoder):
+    low = 2**53
+    train = np.array([[float(low)]])
+    model = encoder().fit(train)
+    original = model._model
+    with pytest.raises(ValueError, match="unknown"):
+        model.set_params(categories=[[low + 1]]).fit_transform(train)
+    with pytest.raises(ValueError, match="Unsorted"):
+        model.set_params(categories=[[np.uint64(low + 1), float(low)]]).fit(train)
+    assert model._model is original
+    assert_array_equal(model.inverse_transform(model.transform(train)), train)
+
+
+def test_declared_missing_is_separate_from_none_and_unknown_on_an_integer_fit():
+    model = rust.OrdinalEncoder(categories=[[1, None, np.nan], [2, 3]],
+                                handle_unknown="use_encoded_value", unknown_value=-1,
+                                encoded_missing_value=-2)
+    model.fit(np.array([[1, 2]], dtype=np.uint16))
+    z = model.transform([[None, np.nan], [np.nan, 3], [0, 2]])
+    assert_array_equal(z, [[1, -1], [-2, 1], [-1, 0]])
+    same_cells(model.inverse_transform(z), np.array([[None, None], [np.nan, 3], [None, 2]], object))
+
+
 @pytest.mark.parametrize("drop", [None, "first", "if_binary"])
 @pytest.mark.parametrize("sparse", [False, True])
 @pytest.mark.parametrize("policy", ["warn", "ignore", "infrequent_if_exist"])
