@@ -73,6 +73,25 @@ def test_integer_weights_repeat_rows_with_a_fixed_vocabulary(name):
     _compare(weighted, repeated, X)
 
 
+@pytest.mark.parametrize("norm", [False, True])
+def test_other_classes_keep_their_weight_after_a_dominant_batch(norm, restore):
+    model = rust.ComplementNB(norm=norm, alpha=0.)
+    x = sparse.csr_array([[1., 1.], [1., 2.], [1., 2.]])
+    model.fit(x, [41, 7, 99], sample_weight=[2.**60, .25, .25])
+    query = sparse.csc_array(np.eye(2))
+    # Outside class 41: (.5, 1.) initially, then (1.5, 1.). The other
+    # classes have identical counts, so 7 wins any tie between them.
+    assert_array_equal(model.predict(query), [41, 7])
+    saved = restore(model)
+    saved.partial_fit(sparse.csr_array([[2., 0.], [2., 0.]]), [7, 99], sample_weight=.25)
+    assert_array_equal(saved.predict(query), [7, 41])
+    assert_array_equal(model.predict(query), [41, 7])
+    expected = -np.log(np.array([1.5, 1.]) / 2.5)
+    if norm:
+        expected /= expected.sum()
+    assert_allclose(saved.feature_log_prob_[1], expected, atol=1e-14, rtol=0.)
+
+
 def test_normalized_complement_ties_use_the_fitted_setting_after_reload(restore):
     # The weighted first class contains one token and the second is empty.
     # The reported prior cannot break a tie in multiclass ComplementNB.

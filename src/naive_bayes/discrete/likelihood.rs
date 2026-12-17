@@ -2,7 +2,7 @@
 //! denominators first, then overwrite each class's existing output buffers.
 use super::{DiscreteModel, DiscreteOptions, Likelihood};
 use crate::naive_bayes::EMPTY_LIKELIHOOD;
-use crate::{Axis, Matrix, Result, Vector};
+use crate::{Matrix, Result, Vector};
 use ndarray::{ArrayViewMut1, Zip};
 
 const OVERFLOW: &str = "discrete likelihood overflow; rescale counts or smoothing";
@@ -11,9 +11,69 @@ const OVERFLOW: &str = "discrete likelihood overflow; rescale counts or smoothin
 // arguments only: fractional weights must take the ordinary logarithm.
 const CACHE: usize = 64;
 
+enum Complements<'a> {
+    Pair(&'a Matrix),
+    // Keep one largest class count out of each column sum. Subtracting it
+    // from a rounded grand total can erase every other class in that column.
+    Split {
+        counts: &'a Matrix,
+        largest: Vector,
+        rest: Vector,
+    },
+}
+
+impl<'a> Complements<'a> {
+    fn new(counts: &'a Matrix) -> Result<Self> {
+        if counts.nrows() == 2 {
+            return Ok(Self::Pair(counts));
+        }
+        let mut largest = counts.row(0).to_owned();
+        let mut rest = Vector::zeros(counts.ncols());
+        for row in counts.rows().into_iter().skip(1) {
+            Zip::from(&mut largest)
+                .and(&mut rest)
+                .and(row)
+                .for_each(|top, sum, &n| {
+                    *sum += top.min(n);
+                    *top = top.max(n);
+                });
+        }
+        // A one-class fit never uses its own counts in a denominator.
+        if counts.nrows() == 1 && largest.iter().any(|v| !v.is_finite()) {
+            return Err(OVERFLOW);
+        }
+        Ok(Self::Split {
+            counts,
+            largest,
+            rest,
+        })
+    }
+
+    fn map(&self, k: usize, out: ArrayViewMut1<f64>, f: impl Fn(f64) -> f64) {
+        match self {
+            Self::Pair(counts) => Zip::from(out)
+                .and(counts.row(1 - k))
+                .for_each(|v, &n| *v = f(n)),
+            Self::Split {
+                counts,
+                largest,
+                rest,
+            } => Zip::from(out)
+                .and(counts.row(k))
+                .and(largest)
+                .and(rest)
+                .for_each(|v, &n, &top, &sum| {
+                    // When n < top, the result includes top, so cancellation
+                    // in the smaller terms cannot dominate the result.
+                    *v = f(if n == top { sum } else { top + (sum - n) });
+                }),
+        }
+    }
+}
+
 fn denominators(
     counts: &Matrix,
-    totals: Option<&Vector>,
+    complements: Option<&Complements<'_>>,
     options: DiscreteOptions,
 ) -> Result<Vector> {
     let DiscreteOptions { kind, alpha, .. } = options;
@@ -21,12 +81,9 @@ fn denominators(
     // additions. Adding width * alpha after summation rounds differently.
     let mut scratch = Vector::zeros(counts.ncols());
     let mut out = Vector::zeros(counts.nrows());
-    for (dst, row) in out.iter_mut().zip(counts.rows()) {
-        if let Some(all) = totals {
-            Zip::from(&mut scratch)
-                .and(row)
-                .and(all)
-                .for_each(|v, &n, &t| *v = t - n + alpha);
+    for (k, dst) in out.iter_mut().enumerate() {
+        if let Some(other) = complements {
+            other.map(k, scratch.view_mut(), |n| n + alpha);
             if alpha == 0.
                 && matches!(kind, Likelihood::Complement(true))
                 && scratch.iter().any(|&v| v == 0.)
@@ -35,7 +92,7 @@ fn denominators(
             }
         } else {
             Zip::from(&mut scratch)
-                .and(row)
+                .and(counts.row(k))
                 .for_each(|v, &n| *v = n + alpha);
         }
         let total = scratch.sum();
@@ -58,7 +115,9 @@ pub(super) fn tables(
     previous: Option<&mut DiscreteModel>,
 ) -> Result<(Matrix, Option<Matrix>)> {
     let DiscreteOptions { kind, alpha, .. } = options;
-    let totals = matches!(kind, Likelihood::Complement(_)).then(|| counts.sum_axis(Axis(0)));
+    let complements = matches!(kind, Likelihood::Complement(_))
+        .then(|| Complements::new(counts))
+        .transpose()?;
     let denom = match kind {
         Likelihood::Binary(_) => {
             if alpha == 0. && classes.iter().any(|&n| n == 0.) {
@@ -73,7 +132,7 @@ pub(super) fn tables(
         Likelihood::Complement(true) if counts.ncols() == 1 => {
             return Err("cannot normalize zero complement weights");
         }
-        _ => denominators(counts, totals.as_ref(), options)?,
+        _ => denominators(counts, complements.as_ref(), options)?,
     };
 
     // All fallible checks must finish before reusing either fitted table.
@@ -136,7 +195,7 @@ pub(super) fn tables(
             rows.for_each(binary);
         }
     } else {
-        if totals.is_some() && classes.len() > 1 {
+        if complements.is_some() && classes.len() > 1 {
             // ComplementNB uses its prior only in the single-class case.
             bias.fill(0.);
         }
@@ -157,11 +216,8 @@ pub(super) fn tables(
                 };
                 log - denom[k]
             };
-            if let Some(all) = &totals {
-                Zip::from(&mut row)
-                    .and(counts.row(k))
-                    .and(all)
-                    .for_each(|w, &n, &t| *w = log_prob(t - n));
+            if let Some(other) = &complements {
+                other.map(k, row.view_mut(), log_prob);
                 let divisor = if matches!(kind, Likelihood::Complement(true)) {
                     row.sum()
                 } else {

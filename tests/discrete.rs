@@ -104,6 +104,47 @@ fn normalized_complements_tie_only_for_a_full_constant_query_in_two_words() -> R
 }
 
 #[test]
+fn complement_weights_exclude_the_class_before_losing_smaller_counts() -> Result<()> {
+    let huge = 2_f64.powi(60);
+    let x = array![[huge, huge], [1., 3.]];
+    let y = array![7, 41];
+    let q = Matrix::eye(2);
+    for norm in [false, true] {
+        for alpha in [0., 1.] {
+            let fit = ComplementNB { norm, alpha }.fit(&x, &y)?;
+            // Class 7 scores the first word higher, since it occurs less
+            // often outside that class. Class 41 sees equal counts.
+            assert_eq!(fit.predict(&q)?, array![7, 41]);
+            let weights = fit.feature_log_prob();
+            let first = ((4. + 2. * alpha) / (1. + alpha)).ln();
+            let second = ((4. + 2. * alpha) / (3. + alpha)).ln();
+            let divisor = if norm { first + second } else { 1. };
+            assert!((weights[[0, 0]] - first / divisor).abs() < 1e-14);
+            assert!((weights[[0, 1]] - second / divisor).abs() < 1e-14);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn complement_counts_need_only_the_outside_sum_to_fit() -> Result<()> {
+    let x = array![[1e308, 1e307], [9e307, 4e307]];
+    let fit = ComplementNB::default().fit(&x, &array![7, 41])?;
+    assert_eq!(fit.predict(&Matrix::eye(2))?, array![7, 41]);
+    // Still reject an overflowing individual count, even with one class
+    // where it would never enter a complement.
+    let one = array![[1., 2.]];
+    let mut fit = ComplementNB::default().fit(&one, &array![7])?;
+    let bad = array![[f64::MAX, 0.]];
+    assert!(
+        fit.partial_fit_with_sample_weight(&bad, &array![7], &array![2.])
+            .is_err()
+    );
+    assert_eq!(fit.feature_count(), &one);
+    Ok(())
+}
+
+#[test]
 fn rejected_normalizers_leave_all_likelihood_tables_available() -> Result<()> {
     let x = array![[1., 0.], [0., 1.]];
     let y = array![0, 1];

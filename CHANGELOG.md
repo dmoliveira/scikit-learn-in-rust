@@ -26,6 +26,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `ComplementNB` now keeps [small counts from other classes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_bayes_weights.py)
+  when one class dominates a word. Predictions can differ from scikit-learn
+  when subtracting that class from a rounded total loses the other counts.
 - `ComplementNB(norm=True)` now gives equal probabilities when every
   word has the [same count](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-repeating-every-word-break-a-tie).
   The winning label can differ from scikit-learn when rounding breaks a tie.
