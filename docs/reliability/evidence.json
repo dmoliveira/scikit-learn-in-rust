@@ -3,9 +3,9 @@
   "direct_count": 13,
   "pipeline_count": 10,
   "difference_count": 4,
-  "imported_count": 193,
-  "unknown_count": 14,
-  "untested_count": 91,
+  "imported_count": 196,
+  "unknown_count": 11,
+  "untested_count": 94,
   "passed_count": 102,
   "failed_count": 0,
   "estimators": [
@@ -1480,6 +1480,7 @@
         "tests/column_recovery.rs",
         "tests/test_column_recovery.py",
         "benchmarks/check_column_recovery.py",
+        "benchmarks/check_scale_recovery.py",
         "tests/test_column_transformer.py",
         "tests/test_composed_names.py",
         "tests/test_fitted_templates.py",
@@ -1621,6 +1622,41 @@
           "path": "proofs/ColumnRecovery.lean",
           "name": "unique_source",
           "scope": "The sum of occurrences across non-dropped selectors is one exactly when the original input has a single source position, counting repetitions within one selector too."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "active_units",
+          "scope": "For a dense scaling branch, the recovery check requires a defined center only when centering and a defined nonzero divisor only when scaling. A disabled statistic cannot invalidate the field."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "known_gap",
+          "scope": "A missing query reading is recoverable as a missing reading exactly when the applied units are available. The separate loss mask distinguishes these cases."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "row_collision",
+          "scope": "Two dense input rows have equal exact scaled branches iff they agree on each selected field with defined units. Each source has fixed units within the branch."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "alternative",
+          "scope": "For a selected field in the modeled scaling branch, an alternative source row with a different value there and the same encoded row exists exactly when the field has no usable units."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "forced_reading",
+          "scope": "The exact inverse reports a selected reading iff every row producing the same scaled branch agrees on that reading, including a known gap. Provenance across branches is checked separately."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "recovered_slice",
+          "scope": "At the fitted branch widths, decoding a selected slot of the concatenation recovers its source reading or reports loss for undefined units. This assumes exact arithmetic and a lossless join."
+        },
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "combine_run",
+          "scope": "Replacing repeated sparse contributions by an exact sum and trailing zeros preserves every coordinate of a numeric inverse block. Apply separately to finite real and imaginary components before conversion."
         },
         {
           "path": "proofs/ColumnRecovery.lean",
@@ -24202,17 +24238,98 @@
       "name": "MaxAbsScaler",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/preprocessing/scaling.rs"
+        "src/preprocessing/scaling.rs",
+        "src/preprocessing/scaling/checkpoint.rs",
+        "bindings/src/transforms.rs",
+        "python/sklearn_rust/__init__.py",
+        "python/sklearn_rust/_column_inverse.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/preprocess.rs",
+        "tests/numeric_state.rs",
+        "tests/test_sparse_scaling.py",
+        "tests/test_reference.py",
+        "tests/test_fitted_state.py",
+        "tests/test_estimator_protocol.py",
+        "tests/test_column_recovery.py",
+        "benchmarks/tests/continuation_reference/numeric.rs",
+        "benchmarks/check_scale_recovery.py",
+        "benchmarks/check_batch_extrema.py"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "magnitude_endpoints",
+          "scope": "On a common integer grid, the maximum absolute observation equals the larger of the upper endpoint and the negated lower endpoint. Missing readings are excluded."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "history",
+          "scope": "Merging raw absolute maxima over any nonempty history equals the maximum over all observed readings if each batch supplies one, and is undefined otherwise."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "split_difference",
+          "scope": "A split changes the raw maximum from the combined fit exactly when one batch lacks readings but at least one reading is present overall."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "extrema_resume_gap",
+          "scope": "A zero maximum and a unit maximum can give the same initial divisor but different scaled outputs after a positive subunit reading. Keep the raw maximum for restart."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "scan_bound",
+          "scope": "One pass over stored entries counts exactly the missing readings and respects a cap iff both the previous maximum and every observed magnitude respect it."
+        },
+        {
+          "path": "proofs/SparseVariance.lean",
+          "name": "observation_counts",
+          "scope": "Subtracting only stored NaNs from the row count treats absent CSR entries as measurements. A column is all missing only if every row stores a gap."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "sparse_max",
+          "scope": "From any defined nonnegative prior maximum, scanning stored entries and rejecting an entirely missing batch agrees with merging the dense logical maximum, including implicit zeros."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "indexed_max",
+          "scope": "On canonical sparse rows, the flat indexed maximum and missing-count updates yield the same result at each feature as the logical column rule, starting at zero or a nonnegative prior maximum."
+        },
+        {
+          "path": "proofs/DocumentCounts.lean",
+          "name": "integral_budget",
+          "scope": "Under the integral magnitude guard, every partial sum of co-located readings lies in the consecutive binary64 integer range before taking its absolute value."
+        },
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "combine_run",
+          "scope": "For finite sparse readings, replacing a repeated coordinate by its exact rational total and zeros preserves all logical entries before rounding and taking magnitudes."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "positive_divisor",
+          "scope": "Replacing a measured magnitude strictly below a positive threshold by one guarantees a positive divisor. Exactly the fallback and a measured unit magnitude give one."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "stored_zero",
+          "scope": "A stored zero in a scale-only transform agrees with the untouched implicit zero exactly for a defined nonzero divisor. With an undefined maximum the stored cell becomes missing."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "recovered",
+          "scope": "Using the same fitted nonzero divisor in both directions restores each dense reading in exact arithmetic. An undefined divisor reports the field as unavailable."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },
@@ -24221,17 +24338,88 @@
       "name": "MinMaxScaler",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/preprocessing/scaling.rs"
+        "src/preprocessing/scaling.rs",
+        "src/preprocessing/scaling/checkpoint.rs",
+        "bindings/src/transforms.rs",
+        "python/sklearn_rust/__init__.py",
+        "python/sklearn_rust/_column_inverse.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/preprocess.rs",
+        "tests/numeric_state.rs",
+        "tests/test_sparse_scaling.py",
+        "tests/test_reference.py",
+        "tests/test_fitted_state.py",
+        "tests/test_estimator_protocol.py",
+        "tests/test_column_recovery.py",
+        "benchmarks/tests/continuation_reference/numeric.rs",
+        "benchmarks/check_scale_recovery.py",
+        "benchmarks/check_batch_extrema.py"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "peak_spec",
+          "scope": "For observed values on a common integer grid, either endpoint expressed as a maximum has an observed witness and bounds every transformed reading."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "no_readings",
+          "scope": "Ignoring gaps leaves the endpoint undefined exactly when every reading in that feature is missing."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "endpoints",
+          "scope": "Computing maxima of the values and of their negatives yields exactly the observed upper and lower bounds, when the feature has a reading."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "append_peak",
+          "scope": "When two batches each observe a feature, merging either endpoint gives the same result as concatenating their rows before fitting."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "history",
+          "scope": "The merged endpoint of a sequence of batches is the endpoint of all readings if each batch observes the feature. Otherwise it is undefined."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "lost_batch",
+          "scope": "A missing endpoint persists across updates exactly when some batch contained only missing readings for this feature."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "split_difference",
+          "scope": "Splitting rows changes an endpoint iff a whole batch is missing for that field and a different batch has an observation. Requiring a reading somewhere excludes a wholly missing fit."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "extrema_resume_gap",
+          "scope": "For nonnegative features with minimum zero, remembering the unit divisor alone cannot distinguish a constant column from a unit span when a new reading arrives."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "fallback_units",
+          "scope": "Given finite lower endpoint and span, substituting one below a positive cutoff always produces usable affine units, even for a constant column."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "reciprocal_range",
+          "scope": "For a nonzero span, multiplying a centered value by its reciprocal and dividing by that multiplier on inverse agree with the divisor-based affine formulas in exact arithmetic."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "recovered",
+          "scope": "With the same defined lower endpoint and nonzero effective span, exact inversion restores held-out values even outside the training interval. There is no clipping."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },
@@ -25582,17 +25770,74 @@
       "name": "RobustScaler",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/preprocessing/scaling.rs"
+        "src/preprocessing/scaling.rs",
+        "src/preprocessing.rs",
+        "src/preprocessing/scaling/checkpoint.rs",
+        "bindings/src/transforms.rs",
+        "python/sklearn_rust/__init__.py",
+        "python/sklearn_rust/_column_inverse.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/preprocess.rs",
+        "tests/numeric_state.rs",
+        "tests/test_sparse_scaling.py",
+        "tests/test_reference.py",
+        "tests/test_fitted_state.py",
+        "tests/test_estimator_protocol.py",
+        "tests/test_column_recovery.py",
+        "benchmarks/tests/continuation_reference/numeric.rs",
+        "benchmarks/check_scale_recovery.py",
+        "benchmarks/check_batch_extrema.py"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "rank_neighbors",
+          "scope": "For a positive observation count, the two exact quartile interpolation slots are in range and adjacent or equal. Equality holds precisely for an integral rank."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "reflected_quartiles",
+          "scope": "The outer supporting indices of the lower and upper quartiles sum to the last index of a nonempty column. The inner pair obeys the same reflection rule."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "median_slots",
+          "scope": "The interpolated median selects the middle observation for odd samples and averages the central pair for even samples, using exact quarter units."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "interpolate_bounds",
+          "scope": "On ordered neighbors the exact interpolant lies between the readings, reaching either endpoint only if both supporting values agree."
+        },
+        {
+          "path": "proofs/BatchExtrema.lean",
+          "name": "zero_iqr",
+          "scope": "For nonempty sorted observations on a common grid, the exact interquartile range is nonnegative and zero iff the two outermost supporting observations agree. Other values may vary."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "positive_divisor",
+          "scope": "Given the measured interquartile range, the strict positive-cutoff rule produces a positive divisor. A unit divisor can also come from a genuine unit IQR."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "fallback_units",
+          "scope": "A defined median and measured IQR always supply usable affine units after the small-span fallback. Floating-point interpolation accuracy is separate."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "recovered",
+          "scope": "With the fitted median and a nonzero effective divisor, the exact inverse recovers every dense reading, including an input gap. Undefined fitted units instead report loss."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },
@@ -25683,7 +25928,8 @@
         "src/preprocessing/standard/moments.rs",
         "src/preprocessing/standard/matrix.rs",
         "bindings/src/standard.rs",
-        "python/sklearn_rust/__init__.py"
+        "python/sklearn_rust/__init__.py",
+        "python/sklearn_rust/_column_inverse.py"
       ],
       "tests": [
         "tests/checkpoints.rs",
@@ -25691,6 +25937,13 @@
         "tests/scaler_units.rs",
         "tests/online_rebase.rs",
         "tests/test_standard_observed.py",
+        "tests/observed_scaler.rs",
+        "tests/test_sparse_scaling.py",
+        "tests/test_column_recovery.py",
+        "tests/test_fitted_state.py",
+        "tests/test_reference.py",
+        "tests/test_estimator_protocol.py",
+        "benchmarks/check_scale_recovery.py",
         "tests/test_feature_selection.py",
         "tests/test_target_refit.py",
         "benchmarks/tests/online_scaler_reference.rs",
@@ -25701,6 +25954,51 @@
         "benchmarks/tests/scaler_inverse_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "active_units",
+          "scope": "Only enabled operations require available statistics. Scaling without centering can recover a feature with a missing mean if its divisor is defined and nonzero."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "dense_second",
+          "scope": "After one initial batch and one dense update, mean availability follows the first observation count and scatter availability follows the second. This models missingness, not rounding or overflow."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "sparse_second",
+          "scope": "A sparse second batch preserves initial per-column mean and scatter availability, except when the entire prior count vector is zero and the incoming batch replaces it."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "independent_units",
+          "scope": "After an empty feature and a nonempty dense update supplying a nonzero divisor, the exact scale-only inverse recovers the reading while the centered version cannot."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "next_scatter",
+          "scope": "With positive total count after a dense second batch, a nonempty third batch has defined merged scatter iff each of the first two batches observed the feature, assuming finite initial statistics and no overflow."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "stored_zero",
+          "scope": "For scale-only sparse queries, an explicit zero gives the same exact zero as an unstored coordinate iff the divisor is defined and nonzero."
+        },
+        {
+          "path": "proofs/ScaleRecovery.lean",
+          "name": "same_image",
+          "scope": "Given exact usable affine units, two dense observations, including missing readings, have equal images iff equal. An undefined required statistic erases this distinction."
+        },
+        {
+          "path": "proofs/DocumentCounts.lean",
+          "name": "integral_budget",
+          "scope": "The integral guard bounds all partial sums of repeated sparse readings by the binary64 consecutive integer limit, including contributions of opposite sign."
+        },
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "combine_run",
+          "scope": "Before rounding, combining finite sparse contributions into one exact sum and remaining zeros preserves all underlying readings for the moment update."
+        },
         {
           "path": "proofs/SparseVariance.lean",
           "name": "column_scan",
