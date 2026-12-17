@@ -141,19 +141,20 @@ theorem column_at (ok : check keys w s) (row : k < keys.length) (col : c < w) :
   rw [column, List.getElem?_map, height, List.getElem?_range row, Option.map_some]
   exact ⟨_, congrArg some (List.getElem?_eq_getElem room), List.getElem?_eq_getElem room⟩
 
-private theorem flat_cell (keys : List Nat) (f : Nat → List A) (shape : ∀ a, (f a).length = w)
-    (hit : keys[k]? = some x) (col : c < w) :
-    (keys.map f).flatten[k*w+c]? = (f x)[c]? := by
-  induction keys generalizing k with
+-- The same concatenation rule also lays out entire feature blocks.
+theorem in_block {B : Type} {xs : List B} {a : B} (make : B → List A)
+    (size : ∀ v, (make v).length = w) (hit : xs[k]? = some a) (inside : c < w) :
+    (xs.flatMap make)[k*w+c]? = (make a)[c]? := by
+  induction xs generalizing k with
   | nil => simp at hit
-  | cons y tail ih =>
-    rw [List.map_cons, List.flatten_cons]
+  | cons b xs ih =>
+    rw [List.flatMap_cons]
     cases k with
     | zero =>
-      have eq : y = x := Option.some.inj hit
-      rw [Nat.zero_mul, Nat.zero_add, List.getElem?_append_left (by rw [shape]; exact col), eq]
+      have eq : b = a := Option.some.inj hit
+      rw [Nat.zero_mul, Nat.zero_add, List.getElem?_append_left (by rw [size]; exact inside), eq]
     | succ k =>
-      rw [Nat.succ_mul, List.getElem?_append_right (by rw [shape]; omega), shape,
+      rw [Nat.succ_mul, List.getElem?_append_right (by rw [size]; omega), size,
         show k*w + w + c - w = k*w + c by omega]
       exact ih hit
 
@@ -162,8 +163,8 @@ theorem saved_cell (sorted : keys.Pairwise (· < ·)) (atKey : keys[k]? = some x
     (shape : ∀ x ∈ seen, (value x).length = prior.length) (col : c < prior.length) :
     cell (saveTable keys seen prior value) k c =
       (if x ∈ seen then value x else prior)[c]? := by
-  rw [saveTable, table_order sorted]
-  exact flat_cell keys (fun x => if x ∈ seen then value x else prior)
+  simp only [saveTable, table_order sorted, cell, save, ← List.flatMap_def]
+  exact in_block (fun x => if x ∈ seen then value x else prior)
     (by intro a; split; exact shape a ‹_›; rfl) atKey col
 
 def query (keys : List Nat) (s : Saved A) (prior : List A) (x c : Nat) :=
