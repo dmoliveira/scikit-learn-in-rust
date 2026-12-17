@@ -120,6 +120,24 @@ def test_repeated_readings_can_overflow_before_they_cancel():
     assert_array_equal(model.statistics_, [0., .5, 4.])
 
 
+def test_adjacent_duplicate_runs_keep_their_own_rounding_and_missingness():
+    # In one column, only the row offsets separate the runs. The tiny term
+    # breaks a halfway tie; the nested cancellation needs two residuals.
+    big = np.finfo(float).max
+    runs = [[2.**54, 1., -2.**54], [1., 2.**-53, np.nextafter(0., 1.)],
+            [2.**120, 2.**60, 1., -2.**60, -2.**120], [big, big, -big, -big, 4.],
+            [np.nan, 2., 3.], [2., -2.]] * 128
+    values = np.concatenate(runs)
+    offsets = np.cumsum([0, *map(len, runs)])
+    x = sparse.csr_array((values, np.zeros(values.size, dtype=int), offsets), shape=(len(runs), 1))
+    model = rust.SimpleImputer().fit([[7.]])
+    with np.errstate(over="raise", invalid="raise"):
+        result = model.transform(x)
+    assert_array_equal(result.data, [1., np.nextafter(1., 2.), 1., 4., 7., 0.] * 128)
+    assert_array_equal(result.indices, np.arange(len(runs)))
+    assert_array_equal(x.data, np.concatenate(runs))
+
+
 @pytest.mark.parametrize("factory", [rust.SimpleImputer, rust.MissingIndicator])
 def test_empty_projection_still_validates_inputs_and_failed_refits_preserve_state(factory):
     model = factory()
