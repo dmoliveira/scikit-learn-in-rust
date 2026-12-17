@@ -244,6 +244,22 @@ def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -
     return np.hstack([block.toarray() if hasattr(block, "tocsr") else block for block in blocks])
 
 
+def _csr_rows(x: Any) -> Any:
+    """Make sparse rows indexable without wrapping repeated COO readings."""
+    rows = x.tocsr()
+    # Only retry if conversion actually combined coordinates. In particular,
+    # unsorted but unique integer features keep their exact values and dtype.
+    if (getattr(x, "format", None) == "coo" and rows.nnz < x.nnz
+            and (x.dtype.kind in "biu" or (x.dtype.kind == "f" and x.dtype.itemsize < 8))):
+        # Widen the values before the CSR reduction. COO.astype can instead
+        # sort every coordinate and sum duplicates before converting.
+        del rows
+        wide = copy.copy(x)
+        wide.data = x.data.astype(np.float64)
+        return wide.tocsr()
+    return rows
+
+
 def _features(x: Any, *, allow_nan: bool = False) -> Any:
     """Accept dense arrays or SciPy sparse objects without densifying them."""
     storage = _native.MissingInput if allow_nan else _native.Input

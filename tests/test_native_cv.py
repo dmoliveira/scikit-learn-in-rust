@@ -353,6 +353,29 @@ def test_search_keeps_sparse_folds_and_refit(name, storage, grouped, data):
     assert_allclose(actual.predict(design), expected.predict(x), rtol=1e-12, atol=1e-12)
 
 
+@pytest.mark.parametrize("storage", [sparse.coo_matrix, sparse.coo_array])
+@pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV", "TunedThresholdClassifierCV"])
+def test_duplicate_sparse_readings_reach_folds_and_refit_in_the_same_units(storage, name):
+    # Each four-row fold contains [-200, -50, 50, 200]. Adding the two
+    # readings in int8 instead would give [56, -50, 50, -56].
+    y = np.tile([-200., -50., 50., 200.], 3)
+    rows = np.arange(len(y)).repeat(2)
+    values = (y / 2).astype(np.int8).repeat(2)
+    x = storage((values.copy(), (rows, np.zeros_like(rows))), shape=(len(y), 1))
+    if name == "TunedThresholdClassifierCV":
+        model = rust.TunedThresholdClassifierCV(
+            rust.RidgeClassifier(), thresholds=[0., .1], cv=3, scoring="accuracy",
+        ).fit(x, y > 0)
+        assert model.best_score_ == 1.
+        assert_array_equal(model.predict(x), y > 0)
+    else:
+        opts = dict(n_iter=1, random_state=0) if name == "RandomizedSearchCV" else {}
+        model = getattr(rust, name)(rust.Ridge(), {"alpha": [0.]}, cv=3, **opts).fit(x, y)
+        assert model.best_score_ == pytest.approx(1.)
+        assert_allclose(model.predict(x), y, rtol=1e-13)
+    assert_array_equal(x.data, values, strict=True)
+
+
 @pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV"])
 @pytest.mark.parametrize("storage", [np.asarray, sparse.coo_array])
 def test_search_without_targets_preserves_splitter_input_and_scores(name, storage):
