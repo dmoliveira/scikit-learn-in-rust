@@ -1082,6 +1082,13 @@ def _declared_column(column, dtype, i):
     return values
 
 
+def _training_dtypes(X, table):
+    if hasattr(X, "iloc") and getattr(X, "ndim", 0) == 2:
+        return [np.asarray(X.iloc[:, i]).dtype for i in range(X.shape[1])]
+    dtype = X.dtype if isinstance(X, np.ndarray) else _label_array(table).dtype
+    return [dtype] * len(table[0])
+
+
 def _declared_levels(categories, X, table):
     if isinstance(categories, str) and categories == "auto":
         return None
@@ -1091,14 +1098,8 @@ def _declared_levels(categories, X, table):
         raise ValueError("Shape mismatch: if categories is an array,"
                          " it has to be of shape (n_features,).")
 
-    if hasattr(X, "iloc") and getattr(X, "ndim", 0) == 2:
-        dtypes = [np.asarray(X.iloc[:, i]).dtype for i in range(X.shape[1])]
-    else:
-        dtype = X.dtype if isinstance(X, np.ndarray) else _label_array(table).dtype
-        dtypes = [dtype] * len(categories)
-
     levels = []
-    for i, (column, dtype) in enumerate(zip(categories, dtypes)):
+    for i, (column, dtype) in enumerate(zip(categories, _training_dtypes(X, table))):
         values = _declared_column(column, dtype, i)
         if dtype.kind == "U" and isinstance(values[0], bytes):
             first = X[0, i] if isinstance(X, np.ndarray) else table[0][i]
@@ -1362,11 +1363,18 @@ class OneHotEncoder(_Categorical):
         warn = self.handle_unknown == "warn" or self.drop is not None
         drop = self.drop
         if drop is not None and not isinstance(drop, str):
-            if isinstance(drop, (bytes, Set, Mapping)) or np.ndim(drop) != 1:
+            if isinstance(drop, (bytes, Set, Mapping)) or np.asarray(drop, dtype=object).ndim != 1:
                 raise ValueError("drop must specify one category per feature")
             drop = list(drop)
         table = _to_table_list(X)
         categories = _declared_levels(self.categories, X, table)
+        if isinstance(drop, list) and table and any(isinstance(v, (float, np.floating)) for v in drop):
+            # A floating baseline follows the training precision, even
+            # when another declaration forced the level array to object.
+            # Never round an integer onto a different baseline.
+            for i, (value, dtype) in enumerate(zip(drop, _training_dtypes(X, table))):
+                if dtype.kind == "f" and isinstance(value, (float, np.floating)):
+                    drop[i] = _declared_column([value], dtype, i).item()
         model = _native.OneHotEnc(table, drop, ignore,
                                   None if categories is None else [c.tolist() for c in categories],
                                   frequency, route)

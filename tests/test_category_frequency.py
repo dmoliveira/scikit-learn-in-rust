@@ -146,6 +146,77 @@ def test_drop_is_applied_after_grouping_and_still_references_the_original_catego
     assert model.inverse_transform(z).tolist() == [[POOL, "east"], [3, "west"]]
 
 
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+@pytest.mark.parametrize("declared", [False, True])
+@pytest.mark.parametrize("group", [None, 2])
+def test_manual_baseline_uses_the_same_precision_as_the_vocabulary(dtype, declared, group):
+    x = np.array([[.1], [.2], [.3], [.2], [.3]], dtype=dtype)
+    opts = dict(categories=[[.1, .2, .3]] if declared else "auto", drop=[.2], min_frequency=group)
+    model = rust.OneHotEncoder(**opts)
+    ref = reference.OneHotEncoder(**opts)
+    z = model.fit_transform(x)
+    assert_array_equal(z.toarray(), ref.fit_transform(x).toarray())
+    assert_array_equal(model.drop_idx_, [1])
+    expected = x[:, 0].astype(object)
+    if group:
+        expected[0] = POOL
+    assert_array_equal(model.inverse_transform(z)[:, 0], expected)
+    assert model.get_feature_names_out().tolist() == (["x0_0.3", "x0_" + POOL] if group
+                                                      else ["x0_0.1", "x0_0.3"])
+    if group:
+        with pytest.raises(ValueError, match="infrequent"):
+            model.set_params(drop=[.1]).fit(x)
+        assert_array_equal(model.transform(x).toarray(), z.toarray())
+
+
+@pytest.mark.parametrize("dtype,bits", [(np.float16, 11), (np.float32, 24), (np.float64, 53)])
+def test_drop_precision_is_per_key_even_when_an_integer_forces_object_storage(dtype, bits):
+    key = 2**bits
+    x = np.array([[.1, key], [.1, key], [.2, 0]], dtype=dtype)
+    model = rust.OneHotEncoder(categories=[[.1, .2, key+1], [0, key]], min_frequency=2, drop=[.1, key])
+    z = model.fit_transform(x)
+    assert_array_equal(model.drop_idx_, [0, 1])
+    assert_array_equal(z.toarray(), [[0, 0], [0, 0], [1, 1]])
+    with pytest.raises(ValueError, match="not found"):
+        model.set_params(drop=[.1, key+1]).fit(x)
+    with pytest.raises(ValueError, match="infrequent"):
+        model.set_params(drop=[key+1, key]).fit(x)
+    assert_array_equal(model.inverse_transform(z)[0], x[0])
+
+
+@pytest.mark.parametrize("encoder", ENCODERS)
+def test_group_reports_follow_the_fitted_keys_after_reload(encoder, restore):
+    x = np.array([2**64-1, 2**64-3, 2**64-2, 2**64-2], dtype=np.uint64)[:, None]
+    model = encoder(min_frequency=2).fit(x)
+    model.categories_[0][:] = 0
+    model.infrequent_categories_[0][:] = 1
+    saved = restore(model.set_params(min_frequency=None))
+    assert_array_equal(saved.infrequent_categories_[0], x[[1, 0], 0], strict=True)
+    if encoder is rust.OneHotEncoder:
+        def typed(name, value):
+            return f"{name}:{type(value).__name__}:{value}"
+
+        saved.set_params(feature_name_combiner=typed)
+        assert saved.get_feature_names_out().tolist() == [typed("x0", x[2, 0]), typed("x0", POOL)]
+    assert saved.inverse_transform(saved.transform(x)).tolist() == [[POOL], [POOL], [2**64-2], [2**64-2]]
+
+
+@pytest.mark.parametrize("dtype,width", [(np.int8, 128), (np.uint8, 256), (np.float16, 2049)])
+def test_ordinal_storage_limit_counts_the_shared_code_once(dtype, width, restore):
+    x = np.arange(width + 3, dtype=np.int32)[:, None]
+    model = restore(rust.OrdinalEncoder(dtype=dtype, max_categories=width).fit(x))
+    z = model.transform(x)
+    assert z.dtype == dtype
+    assert_array_equal(z[:4, 0], [width-1] * 4)
+    assert_array_equal(z[4:, 0], np.arange(width-1))
+    back = model.inverse_transform(z)[:, 0]
+    assert back[:4].tolist() == [POOL] * 4
+    assert type(back[-1]) is int and back[-1] == width + 2
+    with pytest.raises(ValueError, match="Ordinal positions"):
+        model.set_params(max_categories=width+1).fit(x)
+    assert_array_equal(model.transform(x), z)
+
+
 def test_column_inverse_tracks_actual_loss_not_the_display_name(restore):
     rows = np.array([[POOL, None], [POOL, None], ["a", "x"], ["b", "y"]], dtype=object)
     model = rust.ColumnTransformer([
