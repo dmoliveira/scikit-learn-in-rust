@@ -7,8 +7,8 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _class_factors, _class_multipliers, _Classifier, _Estimator, _features, _integer,
-                    _real_array, _Regressor, _require_full, _weight_vector)
+from ._base import (_array, _class_factors, _class_multipliers, _Classifier, _csr_rows, _Estimator,
+                    _features, _integer, _real_array, _Regressor, _require_full, _weight_vector)
 from ._row_types import _Rows, _SparseRows
 from .linear_model import _linear_labels
 
@@ -447,11 +447,9 @@ class _SupportExpansion(_Estimator):
             if self._pairwise_input:
                 raise ValueError("Sparse precomputed kernels are not supported")
             from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
-            # Widen before duplicate reduction and leave the caller's rows intact.
-            x = csr_matrix(x.astype(np.float64, copy=False))
-            if not x.has_canonical_format:
-                x = x.copy()
-                x.sum_duplicates()
+            # Gamma, supports and future queries must see the same coordinate
+            # sums. Casting each reading first can erase a small residual.
+            x = csr_matrix(_csr_rows(x, native=True), dtype=np.float64)
         else:
             x = np.ascontiguousarray(x, dtype=np.float64)
         gamma = _kernel_gamma(x, self.kernel, self.gamma)

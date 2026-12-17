@@ -530,6 +530,14 @@ that zero is a **stored edge**. Removing it would discard the closest
 document. Change `p` to 2 and rerun: rows 0 and 1 swap places.
 
 SciPy inputs are converted to CSR, summing duplicate coordinates.
+For example, put the three readings `[2**54, 1., -2**54]` at a single
+coordinate in row 0 and leave row 1 empty. A query of `1` at radius zero
+matches only row 0. Ordinary floating addition can lose the unit and
+make both rows look empty. Likewise, converting the two `int64` entries
+`[2**53 + 1, -2**53]` separately to `float64` would erase the difference.
+The Python binding rounds the combined feature to `float64`. It cannot
+restore readings already lost in a prior conversion to CSR.
+
 Values must be finite. In Rust, `NearestNeighbors::fit_sparse` and
 `fit_sparse_with_metric` return a `SparseIndex` that takes dense or CSR
 queries. A dense `Index` accepts CSR via `kneighbors_sparse` and

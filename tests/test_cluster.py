@@ -116,11 +116,14 @@ def test_dbscan_duplicate_coordinates_and_failed_sparse_refits(monkeypatch):
 @pytest.mark.parametrize("dtype,readings,total", [
     (np.int8, [100, 100], 200), (bool, [True, True], 2),
     (np.float32, [1e8, 1, -1e8], 1),
+    (np.float32, [2**60, 1, -(2**60)], 1),
+    (np.float64, [2**54, 1, -(2**54)], 1),
+    (np.int64, [2**53 + 1, -(2**53)], 1),
 ])
 def test_dbscan_clusters_and_returns_the_same_duplicate_readings(family, dtype, readings, total):
     values = np.array(readings, dtype=dtype)
     n = len(values)
-    # A narrow reduction would turn 200 into -56, 2 into True, or 1 into 0.
+    # Premature rounding would turn 200 into -56, 2 into True, or 1 into 0.
     # Compare with a reference that has already summed the coordinates exactly.
     ref = DBSCAN(eps=abs(total) / 2, min_samples=1).fit([[total], [0]])
     for name, args in [
@@ -134,7 +137,7 @@ def test_dbscan_clusters_and_returns_the_same_duplicate_readings(family, dtype, 
         assert_array_equal(model.core_sample_indices_, ref.core_sample_indices_)
         assert_array_equal(model.components_.toarray(), ref.components_)
         assert type(model.components_) is getattr(sparse, f"csr_{family}")
-        assert model.components_.dtype == np.float64
+        assert model.components_.dtype == (np.int64 if dtype is np.int64 else np.float64)
         assert_array_equal(rows.data, readings)
         assert rows.nnz == n
 
@@ -146,6 +149,50 @@ def test_dbscan_keeps_unique_unsorted_integer_components_exact():
     assert fit.components_.dtype == x.dtype
     assert fit.components_[0, 1] == value
     assert_array_equal(x.indices, [1, 0])
+
+
+@pytest.mark.parametrize("dtype,key", [(np.int64, -2**53 - 1), (np.uint64, 2**63 + 1)])
+def test_dbscan_duplicate_count_does_not_round_a_core_coordinate(dtype, key):
+    # The same key appears once as a singleton and once as a sum.
+    data = np.array([key, 2, 3, key - 1, 1, 5], dtype=dtype)
+    cols = [1, 0, 0, 1, 1, 0]
+    for rows in [sparse.coo_array((data, ([0, 0, 0, 1, 1, 1], cols)), shape=(3, 2)),
+                 sparse.csr_matrix((data, cols, [0, 3, 6, 6]), shape=(3, 2))]:
+        model = rust.DBSCAN(min_samples=2).fit(rows)
+        assert_array_equal(model.labels_, [0, 0, -1])
+        assert_array_equal(model.components_.toarray(), np.array([[5, key]] * 2, dtype=dtype), strict=True)
+        assert rows.nnz == 6
+
+
+def test_dbscan_checks_integer_storage_before_replacing_the_fit():
+    def counts(key):
+        values = np.array([2**63, key, 2**63], dtype=np.uint64)
+        return sparse.csc_array((values, [0, 1, 0], [0, 3]), shape=(2, 1))
+
+    model = rust.DBSCAN(min_samples=1).fit(counts(3))
+    # 2**64 fits only in floating storage. An adjacent odd key above 2**53
+    # would lose a unit there, even though it fits the original dtype.
+    with pytest.raises(ValueError, match="integer precision"):
+        model.fit(counts(2**53 + 1))
+    assert model.components_.toarray().tolist() == [[2**64], [3]]
+    assert_array_equal(model.labels_, [0, 1])
+
+
+@pytest.mark.parametrize("factory", [sparse.csr_matrix, sparse.csr_array])
+def test_dbscan_core_rows_cannot_lose_a_unit_when_scipy_reorders_equal_columns(factory):
+    # An unstable sort can put the large terms together and produce the
+    # correct result by accident. Reading the original row still gives zero.
+    data = np.zeros(32)
+    indices = np.ones(32, dtype=int)
+    positions = [0, 23, 30]
+    data[positions] = [2.**54, 1., -2.**54]
+    indices[positions] = 0
+    x = factory((data, indices, [0, 32, 32]), shape=(2, 2))
+    model = rust.DBSCAN(eps=.5, min_samples=1).fit(x)
+    assert_array_equal(model.labels_, [0, 1])
+    assert_array_equal(model.components_.toarray(), [[1., 0.], [0., 0.]])
+    assert x.nnz == 32
+    assert_array_equal(x.data[positions], [2.**54, 1., -2.**54])
 
 
 def test_dbscan_common_column_cannot_make_an_isolated_row_core():

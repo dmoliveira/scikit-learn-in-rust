@@ -84,6 +84,31 @@ def test_repeated_sparse_readings_cannot_change_the_weighted_winner():
     assert_array_equal(x.data, readings, strict=True)
 
 
+def test_repeated_sparse_fit_metadata_keeps_rank_and_original_buffers():
+    data = np.array([2.**54, 1., -2.**54, 3.])
+    ids = np.array([1, 1, 1, 0])
+    side = sparse.coo_array((data.copy(), (ids.copy(),)), shape=(3,))
+    phase = sparse.coo_array(([1j, 2j], ([0, 0], [0, 0])), shape=(3, 1))
+    seen = []
+
+    class Probe(rust.Ridge):
+        def fit(self, X, y, *, side, phase):
+            rows = X[:, 0]
+            assert_array_equal(side.toarray(), np.array([3., 1., 0.])[rows])
+            assert_array_equal(phase.toarray(), np.array([[3j], [0j], [0j]])[rows])
+            seen.append(rows.tolist())
+            return self
+
+        def score(self, X, y):
+            return 1.
+
+    grid = rust.GridSearchCV(Probe(), {"alpha": [1.]}, cv=[([1, 0], [2])])
+    grid.fit(np.arange(3)[:, None], [0, 0, 0], side=side, phase=phase)
+    assert seen == [[1, 0], [0, 1, 2]]
+    assert_array_equal(side.data, data)
+    assert_array_equal(side.coords[0], ids)
+
+
 def test_splitter_and_pairwise_estimator_receive_distinct_arguments_without_a_target():
     # A square side array is still metadata: select its rows, never its columns.
     x = np.arange(36).reshape(6, 6)

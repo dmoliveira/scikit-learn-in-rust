@@ -298,6 +298,10 @@ score. The pinned reference can reject this last case as nonfinite.
 Python accepts finite dense or sparse rows for `linear`, `rbf`, `poly`
 and `sigmoid`. Supply a dense symmetric positive semidefinite matrix
 for `precomputed`; the fit checks shape, symmetry and the diagonal.
+When a sparse position repeats, training and prediction both add the
+original readings before rounding to `float64`. For example, storing
+**2** above as `2**54, 2, -(2**54)` still puts it above **1.5**. If
+you sum the duplicates first in SciPy, that **2** can become a zero.
 Weights must be finite and nonnegative with positive total mass.
 `gamma="scale"` uses **all** training values, including implicit zeros
 and zero-weight rows. The [two integer-weight checks](https://scikit-learn.org/stable/modules/generated/sklearn.utils.estimator_checks.check_estimator.html)
