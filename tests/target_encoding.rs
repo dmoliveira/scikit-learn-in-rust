@@ -213,6 +213,96 @@ fn smoothing_preserves_constant_targets_even_when_halves_round_to_zero() -> Resu
 }
 
 #[test]
+fn a_small_prior_survives_a_local_weight_that_rounds_to_one() -> Result<()> {
+    let x = array![[0], [1], [0], [1]];
+    let folds = array![0, 0, 1, 1];
+    for (kind, high) in [
+        (TargetType::Binary, 1.),
+        (TargetType::Continuous, 2_f64.powi(401)),
+    ] {
+        // The local mean at 0 is zero. Its prior is high/2. The total
+        // mass rounds to 1 on the complement and 2 on the full data.
+        for s in [2_f64.powi(-55), f64::from_bits(1)] {
+            let cfg = TargetEncoder {
+                target_type: kind,
+                smooth: Some(s),
+                ..Default::default()
+            };
+            let y = array![0., high, 0., high];
+            let (map, held) = cfg.fit_transform_with_folds(&x, &y, &folds)?;
+            let contribution = (high / 2.) * s;
+            assert_eq!(held[[0, 0]], contribution);
+            assert_eq!(map.transform(&x)?[[0, 0]], contribution / 2.);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn adaptive_smoothing_keeps_the_small_within_category_scatter() -> Result<()> {
+    let x = array![[0], [0], [1], [1], [0], [0], [1], [1]];
+    let folds = array![0, 0, 0, 0, 1, 1, 1, 1];
+    let cfg = TargetEncoder {
+        target_type: TargetType::Continuous,
+        ..Default::default()
+    };
+    for power in [30, 400, 536, 537] {
+        let t = 2_f64.powi(-power);
+        // Category 0 has mean zero and variance t². The training mean
+        // is 1/4 and variance 1/16 + t²/2. Even when t² is one subnormal
+        // unit, the final prior contribution is two units (one at query).
+        let y = array![-t, t, 0.5, 0.5, -t, t, 0.5, 0.5];
+        let (map, held) = cfg.fit_transform_with_folds(&x, &y, &folds)?;
+        assert_eq!(held[[0, 0]], 2. * (t * t));
+        assert_eq!(map.transform(&x)?[[0, 0]], t * t);
+    }
+    Ok(())
+}
+
+#[test]
+fn smoothing_handles_overflowing_and_cancelling_products() -> Result<()> {
+    let x = array![[0], [1]];
+    let mut cfg = TargetEncoder {
+        target_type: TargetType::Continuous,
+        smooth: Some(f64::MAX),
+        ..Default::default()
+    };
+    let map = cfg.fit(&x, &array![0., 8.])?;
+    assert_eq!(map.transform(&x)?.column(0), array![4., 4.]);
+    // The prior is 1. The two terms -1 and 1-epsilon/2 cancel except
+    // for the low bit. Rounding both shares to 1/2 would erase it.
+    cfg.smooth = Some(1_f64.next_down());
+    let map = cfg.fit(&x, &array![-1., 3.])?;
+    assert_eq!(map.transform(&x)?[[0, 0]], -f64::EPSILON / 4.);
+    Ok(())
+}
+
+#[test]
+fn multiclass_smoothing_keeps_each_prior_without_normalizing_the_block() -> Result<()> {
+    let x = array![[0], [0], [1], [0], [0], [1]];
+    let y = array![0., 1., 2., 0., 1., 2.];
+    let folds = array![0, 0, 0, 1, 1, 1];
+    let mut cfg = TargetEncoder::default();
+    let (map, held) = cfg.fit_transform_with_folds(&x, &y, &folds)?;
+    // With two local rows, the first two indicators each have variance
+    // 1/4 against a prior variance of 2/9. The last has none.
+    for (row, expected) in [
+        (held.row(0), 11. / 25.),
+        (map.encodings()[0].row(0), 19. / 41.),
+    ] {
+        assert!((row[0] - expected).abs() < 1e-15);
+        assert!((row[1] - expected).abs() < 1e-15);
+        assert_eq!(row[2], 0.);
+    }
+    let s = 2_f64.powi(-55);
+    cfg.smooth = Some(s);
+    let (map, held) = cfg.fit_transform_with_folds(&x, &y, &folds)?;
+    assert!((held[[0, 2]] / s - 1. / 6.).abs() < 1e-15);
+    assert!((map.encodings()[0][[0, 2]] / s - 1. / 12.).abs() < 1e-15);
+    Ok(())
+}
+
+#[test]
 fn subnormal_scatter_retains_nontrivial_weights_and_between_fold_variation() -> Result<()> {
     let cfg = TargetEncoder {
         target_type: TargetType::Continuous,

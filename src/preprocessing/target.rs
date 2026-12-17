@@ -2,8 +2,8 @@
 //! validation fold without subtracting large, nearly equal totals.
 use super::LabelEncoder;
 use crate::{
-    Array2, Labels, Matrix, Result, Vector, check_folds, mt19937::Mt19937, stratified_ids,
-    validation_range,
+    Array2, Labels, Matrix, Result, Vector, check_folds, mt19937::Mt19937,
+    reduction::weighted_mean, stratified_ids, validation_range,
 };
 use std::cmp::Ordering;
 
@@ -112,8 +112,8 @@ impl Stats {
             return Ok(prior.mean);
         }
         let n = self.n as f64;
-        let weight = if let Some(s) = smooth {
-            n / (n + s)
+        let (local, global) = if let Some(s) = smooth {
+            (n, s)
         } else if prior.m2 == 0. {
             return Ok(prior.mean);
         } else {
@@ -123,16 +123,45 @@ impl Stats {
                 return Err("target moments overflow");
             }
             let total = prior.n as f64;
+            if self.m2 == 0. {
+                return Ok(self.mean);
+            }
             let variance = prior.m2 / total;
-            if variance < f64::MIN_POSITIVE {
-                // Positive scatter can round to zero after division.
-                // Normalize by the *training* scatter before dividing.
-                1. / (1. + (self.m2 / prior.m2) * total / n / n)
+            let penalty = self.m2 / n / n;
+            if variance < f64::MIN_POSITIVE || penalty < f64::MIN_POSITIVE {
+                // Clear both count denominators before either scatter
+                // loses bits. Avoid overflowing the larger mass when
+                // the two scatters are at opposite ends of the range.
+                let masses = (prior.m2 * n * n, self.m2 * total);
+                if masses.0.is_finite() && masses.1.is_finite() {
+                    masses
+                } else {
+                    (variance, penalty)
+                }
             } else {
-                variance / (variance + self.m2 / n / n)
+                (variance, penalty)
             }
         };
-        Ok(self.mean * weight + prior.mean * (1. - weight))
+        if global == 0. {
+            return Ok(self.mean);
+        }
+        // Keep both masses: 1 - local/(local + global) can round to
+        // zero even when the prior makes a large contribution.
+        let a = self.mean * local;
+        let b = prior.mean * global;
+        let sum = a + b;
+        let mass = local + global;
+        let mean = if !sum.is_finite()
+            || !mass.is_finite()
+            || (self.mean != 0. && !a.is_normal())
+            || (prior.mean != 0. && !b.is_normal())
+            || sum.abs() < 0.25 * a.abs().max(b.abs())
+        {
+            weighted_mean([(self.mean, local), (prior.mean, global)].into_iter())
+        } else {
+            sum / mass
+        };
+        Ok(mean.clamp(self.mean.min(prior.mean), self.mean.max(prior.mean)))
     }
 }
 
