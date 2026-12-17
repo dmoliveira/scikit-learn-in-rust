@@ -130,6 +130,42 @@ The same rule applies to joint fits and validation paths. Each training
 and validation set needs a nonzero weight. In Python a finite scalar,
 including zero, selects an unweighted fit; a vector of zeros is invalid.
 
+## Can a tiny weight determine the slope?
+
+Yes. Set `z = 2^600` and train Lasso at `alpha = 1/4`:
+
+| Row | x | y | Weight |
+|---|---:|---:|---:|
+| First | 1 | 0 | z |
+| Second | z | z | 1/z |
+
+Dividing the second weight by the first gives `2^−1200`, which rounds
+to zero in binary64. Yet the second row contributes almost **one** to
+the weighted mean of `x*y`. Taking the roots separately keeps the
+relative row scale `1/z`, so the scaled reading and target are both 1.
+The [training code](../src/linear_model/coordinate/design.rs) also
+applies the common factor that makes the weights average one.
+
+Without an intercept the weighted mean of `x²` is about 2, giving a
+slope of `(1 − 1/4)/2 = 3/8` to working precision. With an intercept,
+the variance is about 1 and the slope is `3/4`. Both fits predict `3/4`
+at `x = 2`. In the [validation check](../tests/multitask.rs), erasing
+the second row tied four penalties and selected `7/8` instead of `1/4`.
+
+Now change the readings to `x = [z, 0]` and fit an intercept. The slope
+is about **−3/4**. The zero in the second row can be absent from CSR
+storage, yet it accounts for almost all the centered variance. Subtracting
+the stored mass from the total can give zero. When that difference is
+at most `sqrt(f64::EPSILON)` times the total, the weighted fit visits
+the gaps between stored rows directly, scaling before squaring. This
+costs a row scan for each such column without storing a dense copy.
+
+[Lean](../proofs/SparseCenter.lean) checks that the gap scan covers every
+missing position exactly once and gives the dense centered mean, norm,
+correlation and residual update in exact arithmetic. The switching rule,
+rounding and convergence are checked separately, including a
+[joint fit with three different column layouts](../tests/test_multitask.py).
+
 ## Does a uniform weight change a Huber fit?
 
 Try three rows: `(0, 1), (0, −1), (1, 8)`. Fit one slope `b` without

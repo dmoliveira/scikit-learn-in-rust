@@ -4622,6 +4622,21 @@
       "tests": ["tests/linear.rs", "tests/multitask.rs", "tests/test_linear_model.py", "benchmarks/tests/coordinate_reference.rs", "benchmarks/tests/solver_reference.rs"],
       "theorems": [
         {
+          "name": "split_root",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "Given exact square roots of the weight magnitude, gain and nonzero scale, the separately scaled row factor squares to the two-stage normalized weight."
+        },
+        {
+          "name": "norm_and_correlation",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For sorted distinct row positions and implicit zeros, the stored and gap terms give the dense centered coordinate's squared norm and residual correlation in exact arithmetic."
+        },
+        {
+          "name": "residual_update",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For a canonical sparse column with implicit zeros, applying a fixed signed coefficient change to the stored rows and then the gaps gives each row the dense centered update."
+        },
+        {
           "name": "training_weights",
           "path": "proofs/FoldWeights.lean",
           "scope": "For nonzero mass and scaling unit, normalizing weights in two stages gives each observation its original weight times the row count divided by total weight, in exact arithmetic."
@@ -4681,6 +4696,16 @@
       "source": ["src/linear_model/coordinate/cv.rs", "python/sklearn_rust/linear_model.py"],
       "tests": ["tests/multitask.rs", "tests/test_native_cv.py"],
       "theorems": [
+        {
+          "name": "scatter_visits",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "On canonical CSR input the scattered positions of a feature and the intervening runs cover the ordered training window exactly once, even after a shuffle."
+        },
+        {
+          "name": "norm_and_correlation",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "At fixed row scales, origin, shift and residual, the gap traversal for a canonical sparse training column gives the dense norm squared and correlation at each penalty in exact arithmetic."
+        },
         {
           "name": "score_budget",
           "path": "proofs/IndexedTraining.lean",
@@ -4856,6 +4881,21 @@
       "tests": ["tests/linear.rs", "tests/multitask.rs", "tests/test_linear_model.py", "benchmarks/tests/coordinate_reference.rs", "benchmarks/tests/solver_reference.rs"],
       "theorems": [
         {
+          "name": "anchor_threshold",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For a nonnegative stored root outside the open interval between the binary64 cutoff and its predecessor, passing the cutoff is equivalent to the exact square being at least one half."
+        },
+        {
+          "name": "root_anchor",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For nonnegative row roots respecting the cutoff gap, the first qualifying root is at the same position as the first qualifying exact squared mass, including the no-hit case."
+        },
+        {
+          "name": "implicit_rows",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For strictly increasing in-range positions the gap iterator selects precisely the missing rows. An explicitly stored zero is not visited a second time."
+        },
+        {
           "name": "training_weights",
           "path": "proofs/FoldWeights.lean",
           "scope": "In exact arithmetic with nonzero mass, the signed scaling unit cancels in the final training weights, so reversing every nonzero weight's sign preserves the normalized entries."
@@ -4910,6 +4950,21 @@
       "source": ["src/linear_model/coordinate/cv.rs", "python/sklearn_rust/linear_model.py"],
       "tests": ["tests/multitask.rs", "tests/validation_plans.rs", "tests/test_native_cv.py"],
       "theorems": [
+        {
+          "name": "split_root",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "With exact roots and a nonzero fold scale, scaling a training row through separate roots has the desired squared weight. This does not bound rounding of the roots."
+        },
+        {
+          "name": "scatter_visits",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For a canonical input row format and any list of training indices, visiting one scattered column and its gaps gives a permutation of all local positions."
+        },
+        {
+          "name": "column_mean",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "On a nonempty training fold with mean-one squared scales, rebasing a canonical sparse feature and including its implicit zeros recovers the dense weighted mean exactly."
+        },
         {
           "name": "score_budget",
           "path": "proofs/IndexedTraining.lean",
@@ -5403,6 +5458,26 @@
       "tests": ["tests/multitask.rs", "tests/test_multitask.py", "benchmarks/tests/coordinate_reference.rs"],
       "theorems": [
         {
+          "name": "visit_once",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "A sorted sublist of the row range followed by the runs before, between and after the stored positions visits every row exactly once."
+        },
+        {
+          "name": "column_mean",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For nonempty data with mean-one squared scales and ordered distinct stored rows, the shared feature mean including implicit zeros is the exact weighted mean."
+        },
+        {
+          "name": "norm_and_correlation",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For sorted stored positions with implicit zeros, the shared squared feature norm and each target's correlation agree with the full centered design in exact arithmetic."
+        },
+        {
+          "name": "residual_update",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For each target separately, applying its block coefficient change over a canonical column and its gaps gives the dense centered residual change on every row."
+        },
+        {
           "name": "training_mass",
           "path": "proofs/FoldWeights.lean",
           "scope": "For nonzero mass and scaling unit, the exact normalized weight vector shared by all responses retains the observation count and sums to that count."
@@ -5442,6 +5517,16 @@
       "source": ["src/linear_model/coordinate/cv.rs", "python/sklearn_rust/linear_model.py"],
       "tests": ["tests/multitask.rs", "tests/test_native_cv.py"],
       "theorems": [
+        {
+          "name": "scatter_visits",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "Given canonical CSR rows, the shared feature traversal covers the fold-local positions exactly once across stored and missing entries."
+        },
+        {
+          "name": "centered_column",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "At fixed training scales and centering terms, enumerating sorted stored rows and implicit zeros gives a permutation of the dense centered feature with its row identities."
+        },
         {
           "name": "score_budget",
           "path": "proofs/IndexedTraining.lean",
@@ -5540,6 +5625,26 @@
       "tests": ["tests/multitask.rs", "tests/test_multitask.py", "benchmarks/tests/coordinate_reference.rs"],
       "theorems": [
         {
+          "name": "root_anchor",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For nonnegative roots outside the gap between the two adjacent cutoff values, the common anchor search agrees with scanning the exact squares for the first mass at least one half."
+        },
+        {
+          "name": "centered_column",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "With canonical positions and zero implicit readings, the rebased stored entries and scaled missing entries are exactly the indexed centered column up to order."
+        },
+        {
+          "name": "column_mean",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "When the nonempty vector of squared row factors has mean one, the sparse anchor correction including all gaps gives the same feature mean as dense weighting."
+        },
+        {
+          "name": "residual_update",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "At a fixed block change, each target's residual receives the dense centered update once per observation for a canonical column with implicit zeros."
+        },
+        {
           "name": "training_mass",
           "path": "proofs/FoldWeights.lean",
           "scope": "For nonzero mass and scaling unit, exact normalization leaves one weight per row, summing to the sample count independently of the number of responses."
@@ -5579,6 +5684,21 @@
       "source": ["src/linear_model/coordinate/cv.rs", "python/sklearn_rust/linear_model.py"],
       "tests": ["tests/multitask.rs", "tests/test_native_cv.py", "tests/validation_plans.rs"],
       "theorems": [
+        {
+          "name": "split_root",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "With exact roots of the magnitudes and a nonzero scaling unit, the common training-row factor squares to the normalized mass for all targets."
+        },
+        {
+          "name": "scatter_visits",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For each canonical training column, combining the locally numbered stored positions and their complement reaches exactly the positions used by each response."
+        },
+        {
+          "name": "norm_and_correlation",
+          "path": "proofs/SparseCenter.lean",
+          "scope": "For any fixed response residual and canonical column with implicit zeros, the gap traversal gives the exact centered squared norm and the corresponding component of the block correlation."
+        },
         {
           "name": "score_budget",
           "path": "proofs/IndexedTraining.lean",
