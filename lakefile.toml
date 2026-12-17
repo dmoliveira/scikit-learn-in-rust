@@ -12,8 +12,13 @@ defaultTargets = [
     "SparseVariance", "FeatureMask", "KeyStorage", "IndicatorBlocks", "OrdinalStorage",
     "IndicatorRows", "ColumnRecovery", "MissingFlags", "DocumentCounts", "ScaleRecovery",
     "BatchExtrema", "PartitionPaths", "GaussianMass", "RankInterpolation", "NeighborhoodMass",
-    "ProductDigits", "ClippedRecovery",
+    "ProductDigits", "ClippedRecovery", "RowUnits",
 ]
+
+[[lean_lib]]
+name = "RowUnits"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "ClippedRecovery"
