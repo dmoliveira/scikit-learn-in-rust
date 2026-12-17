@@ -39,8 +39,10 @@ def test_column_names_follow_fitted_selectors_and_remainder(verbose):
         model.get_feature_names_out(NAMES[:-1])
 
 
+@pytest.mark.parametrize("kind", ["union", "columns"])
+@pytest.mark.parametrize("callback", [False, True])
 @pytest.mark.parametrize("compressed", [False, True])
-def test_union_rejects_a_lossy_passthrough_join(compressed):
+def test_join_rejects_a_lossy_integer_branch(kind, callback, compressed):
     from scipy import sparse
 
     def keys(low):
@@ -50,13 +52,20 @@ def test_union_rejects_a_lossy_passthrough_join(compressed):
         return np.array([[2**63 + low], [5]], dtype=np.uint64)
 
     ones = rust.FunctionTransformer(lambda x: np.ones((x.shape[0], 1)))
-    model = rust.FeatureUnion([("flag", ones), ("key", "passthrough")])
+    key = rust.FunctionTransformer() if callback else "passthrough"
+
+    def build(branches):
+        if kind == "columns":
+            return rust.ColumnTransformer([(name, step, [0]) for name, step in branches])
+        return rust.FeatureUnion(branches)
+
+    model = build([("flag", ones), ("key", key)])
     good = model.fit_transform(keys(0))
     assert int(good[0, 1]) == 2**63
     for method in (model.transform, model.fit_transform):
         with pytest.raises(ValueError, match="key.*lose integer precision"):
             method(keys(1))
-    raw = rust.FeatureUnion([("key", "passthrough")]).fit_transform(keys(1))
+    raw = build([("key", key)]).fit_transform(keys(1))
     assert int(raw[0, 0]) == 2**63 + 1
 
 

@@ -104,15 +104,14 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
             raise ValueError("Expected a feature matrix")
         blocks = []
         fitted = []
-        passthrough = []
+        names = []
         for name, trans, idx in self._branches(arr):
             if idx and trans != "drop":
                 sub = arr[:, idx]
-                if trans == "passthrough":
-                    passthrough.append((name, sub))
-                else:
+                if trans != "passthrough":
                     trans = _fresh_estimator(trans)
                     sub = _feature_block(_fit_transform(trans, sub, y))
+                names.append(name)
                 blocks.append(sub)
             fitted.append((name, trans, idx))
         sparse = False
@@ -120,7 +119,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
             stored = sum(b.nnz if hasattr(b, "tocsr") else b.size for b in blocks)
             total = sum(b.shape[0] * b.shape[1] for b in blocks)
             sparse = total > 0 and stored / total < self.sparse_threshold
-        result = _stack_blocks(blocks, arr.shape[0], passthrough, sparse=sparse)
+        result = _stack_blocks(blocks, arr.shape[0], names, sparse=sparse)
         self.lineage_ = self._column_lineage(fitted, blocks)
         self.sparse_output_ = sparse
         self.transformers_ = fitted
@@ -158,17 +157,14 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         if arr.ndim != 2 or arr.shape[1] != self.n_features_in_:
             raise ValueError("Expected a matrix with matching feature count")
         blocks = []
-        passthrough = []
+        names = []
         for i, name, trans, idx in branches:
             sub = arr[:, idx]
-            if trans == "passthrough":
-                block = sub
-                passthrough.append((name, block))
-            else:
-                block = _feature_block(trans.transform(sub))
+            block = sub if trans == "passthrough" else _feature_block(trans.transform(sub))
             self._check_width(i, name, block.shape[1])
+            names.append(name)
             blocks.append(block)
-        return _stack_blocks(blocks, arr.shape[0], passthrough, sparse=self.sparse_output_)
+        return _stack_blocks(blocks, arr.shape[0], names, sparse=self.sparse_output_)
 
 
 class TransformedTargetRegressor(_Regressor, _Estimator):

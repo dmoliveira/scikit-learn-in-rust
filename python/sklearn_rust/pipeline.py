@@ -286,15 +286,13 @@ class FeatureUnion(_Transformer):
 
     def _combine(self, X, apply):
         blocks = []
-        passthrough = []
+        names = []
         for name, trans in self._active_branches():
             out = X if trans == "passthrough" else apply(trans)
-            block = self._weighted(name, _feature_block(out))
-            blocks.append(block)
-            if trans == "passthrough":
-                passthrough.append((name, block))
+            names.append(name)
+            blocks.append(self._weighted(name, _feature_block(out)))
         rows = X.shape[0] if hasattr(X, "shape") else len(X)
-        return _stack_blocks(blocks, rows, passthrough)
+        return _stack_blocks(blocks, rows, names)
 
     def transform(self, X):
         return self._combine(X, lambda trans: trans.transform(X))

@@ -34,9 +34,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python [`FeatureUnion`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_full_coverage.py)
   widens integer counts before weighting dense and sparse branches. It
   rejects products that cannot be stored exactly instead of wrapping them.
-- Python [`FeatureUnion`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_composed_names.py)
-  now names the passthrough branch in an error when a floating-point
-  sibling would round an integer ID, as `ColumnTransformer` already does.
+- Python [`FeatureUnion` and `ColumnTransformer`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_composed_names.py)
+  now identify the branch whose integer IDs would be rounded by a
+  floating-point join, including IDs returned by a transformer.
 - Python [model search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_native_cv.py)
   can split one-dimensional COO readings without overwriting their values
   or indices. Matrix-only fits also leave rejected vectors untouched.

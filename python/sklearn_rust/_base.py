@@ -246,7 +246,7 @@ def _fit_transform(step: Any, x: Any, y: Any, /, **fit_params: Any) -> Any:
     return step.fit(x, y, **fit_params).transform(x)
 
 
-def _stack_blocks(blocks: list[Any], rows: int, passthrough: list[tuple[str, Any]],
+def _stack_blocks(blocks: list[Any], rows: int, names: list[str],
                   *, sparse: bool | None = None) -> Any:
     """A union follows any sparse branch; a column transformer supplies its fitted policy."""
     if not blocks:
@@ -268,7 +268,7 @@ def _stack_blocks(blocks: list[Any], rows: int, passthrough: list[tuple[str, Any
     # the original values while the offending branch can still be identified.
     if result.dtype.kind in "fc":
         bits = np.finfo(result.dtype).nmant + 1
-        for name, block in passthrough:
+        for name, block in zip(names, blocks, strict=True):
             if block.dtype.kind not in "iu" or block.dtype.itemsize * 8 <= bits:
                 continue
             if hasattr(block, "tocsr"):
