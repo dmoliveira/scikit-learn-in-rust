@@ -45,6 +45,7 @@ cargo test --locked --features serde --test online_levels --test classification_
 cargo xtask reference online_levels_reference
 cargo test --locked --features serde --lib --test online_rank
 cargo test --locked --lib lean_heap_streams -- --ignored --nocapture
+cargo test --locked --lib lean_rank_guards -- --ignored --nocapture
 cargo xtask reference online_rank_reference
 cargo test --locked --features serde --test online_classifier_restart --test checkpoints
 cargo test --locked --features serde --test online_class_updates --test stochastic
@@ -346,13 +347,15 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [HeapWrites](HeapWrites.lean) · `copy_safe`, `up_writes`, `down_writes`, `crossed_writes`, `crossed_rank` | Given the post-exchange split and one gap in each half, local copies with global position writes restore all inverse positions and the correct rank. Inactive slots stay put. | Every small [repair](../docs/streams/online.md#what-happens-at-65536-errors) started at a nonzero base with a stale held position. The final slot also traversed all 16 edges in both directions at the limit. |
 | [HeapUpdate](HeapUpdate.lean) · `active_permutation`, `position`, `exchanged`, `warm_order`, `dispatch`, `updated` | The inverse finds **any** live ring slot. From that single changed key, derive the partition and gaps required for one or both repairs. A new leaf and a replacement use the same guards; equality stays in the original half. | [Running the model](../benchmarks/check_heap_stream.lean) against [Rust](../src/metrics/rolling_error_rank/heaps/tests.rs) matched the cursor, physical ring, slot and inverse arrays, and exact answer in 139,643 states. The test independently sorts each input suffix, distinguishing both zeros. |
 | [HeapStream](HeapStream.lean) · `overwrite`, `stream_rank`, `prefix_index`, `checkpoint_iff`, `restart`, `indexes_agree` | For ordered keys, every valid window and rank through 65,536, and any accepted history, the two-heap answer is absent until full and then equals sorting the chronological suffix. Prefix insertion on reload preserves all future readings. The saved length check is necessary and sufficient given admitted keys. | Of 6,015 [streams](../benchmarks/check_heap_stream.lean) covering every ternary window and rank at widths 1–6, 4,892 rebuilt a different slot map. Every continuation still agreed. [Native checkpoint tests](../tests/online_rank.rs) also exercise the large-window loader and count overflow. |
+| [RankBits](RankBits.lean) · `finite_nonnegative`, `bit_range`, `signed_key`, `tie_iff`, `decode_rank` | For binary64 words, exponent and exact signed subnormal units characterize admission. On that domain Rust's arithmetic shift, logical shift and XOR followed by signed comparison order `−0` first, then nonnegative words by unsigned value. Decoding a sorted key recovers the original rank in bits. | [Executable comparisons](../benchmarks/check_rank_guard.lean) span both signs, all 2,048 exponents and five fraction patterns. They include the least subnormal, the greatest finite value and both sides of the quiet-NaN bit. |
+| [RankGuard](RankGuard.lean) · `rejection`, `run`, `checkpoint_iff`, `restart`, `save_continue` | Filter invalid inputs **before** taking the remaining count budget. For any positive counter width the complete index sees exactly those keys. The stored count, retained words and rank agree on both paths after any attempted prefix and reload. | On 77,824 [attempts per native index](../src/metrics/rolling_error_rank/guard_tests.rs), 30,710 writes, 28,680 invalid errors and 18,434 count overflows matched. Validation took precedence in all 9,949 invalid attempts at the limit. |
 | [RegressionCheckpoint](RegressionCheckpoint.lean) · `sole_contributor`, `replay_iff`, `loss_guard`, `rollback` | With zero-preserving nonnegative addition and a two-unit minimum for two positives, a single row or one mass unit determines a single contributor given positive mass. Replaying the stored bases characterizes those summaries. Deterministic preflight protects all columns. | [Reload checks](../tests/checkpoints.rs) accepted 960 impossible one-step changes before the fix and none after. All 120 valid summaries reloaded, including zero-weight padding. The [underflow example](../docs/streams/online.md#how-much-of-a-saved-score-can-be-checked) explains why zero directional losses need not imply zero residual scatter. |
 
 ### How to read coverage
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1751 across 98 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+to 1789 across 100 Lean files. The [dashboard data](../docs/reliability/evidence.json)
 now links **207 paths** (previously 55) to **1506 distinct declarations**
 (previously 143) through 2567 scoped links. Of the 2394 added links, 148 point
 to existing declarations and 2246 to new ones. A link can describe just one
@@ -437,6 +440,8 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
 | [PooledCalibration](PooledCalibration.lean) | 16 | Validation coverage, original-row scatter, label alignment, binary projection, target exclusion and single full-data refit |
 | [ProductDigits](ProductDigits.lean) | 12 | Signed product budgets, carries, exact comparison, weight multiplication and nearest-even window rounding |
+| [RankBits](RankBits.lean) | 19 | Binary64 admission, exact subnormal units, signed comparison, bitwise ties and sorted suffix decoding |
+| [RankGuard](RankGuard.lean) | 19 | Checked increments, rejection, accepted subsequence, checkpoint feasibility and continued binary64 readings |
 | [RankInterpolation](RankInterpolation.lean) | 10 | Equivalent endpoint formulas, percentile brackets, nearest-even midpoints and changes in outlier counts |
 | [RateDeviance](RateDeviance.lean) | 15 | Constant-rate loss differences, log remainders, rationalized root gaps and D² under changes of units |
 | [RegressionCheckpoint](RegressionCheckpoint.lean) | 13 | Single-contributor histories, replay, directional loss consistency and multi-column rollback |
@@ -516,10 +521,10 @@ three tables against the inventory and dashboard, including the totals above.
 | tree | `DecisionTreeClassifier`, `DecisionTreeRegressor`, `ExtraTreeClassifier`, `ExtraTreeRegressor` | `sorted_scan`, `stored_decisions`, `stack_layout`, `fit_apply` | Check the feature-budget stop and strict gain tie rule against the full sequence of eligible proposed cuts, including constant columns. [Trees](../tests/tree.rs) |
 | ensemble | `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` | `two_pass_split`, `bin_cut`, `multiclass_curvature`, `gap_gain`, `growth_prediction`, `first_window`, `final_prediction` | Match the gain heap against an exhaustive scan of pending leaves, including ties and the last split at the leaf budget. [Histogram tests](../tests/histogram_boosting.rs) |
 
-Shared P1 work outside the inventory: connect the [accepted key
-model](HeapStream.lean) to the binary64 admission and `total_cmp` bit
-operations. Include signed zeros, the finite boundary and rejection
-before a [count overflow](../tests/online_rank.rs) can change the ring.
+Shared P1 work outside the inventory: connect [checkpoint feasibility](RankGuard.lean)
+to the [bounded input reader](../src/metrics/rolling_error_rank.rs). Check
+the maximum number of elements consumed before rejection with and without
+a length hint, including when the errors precede the window parameters.
 
 ## P2: Prove on change
 

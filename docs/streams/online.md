@@ -568,6 +568,19 @@ has a converse: if the retained count is `min(count, W)`, some history
 of `count` accepted keys ends in that suffix. Prepend `count − W` zeros
 if the checkpoint has already forgotten that many errors.
 
+**Which errors count?** The [binary64 model](../../proofs/RankBits.lean)
+measures a finite value in units of the least positive subnormal, `2⁻¹⁰⁷⁴`.
+Both zeros qualify. The signed integer comparison inside `total_cmp`
+gives `−0` the value `−1` and `+0` the value `0`. Adding one to these
+comparison keys puts both in the range used by the index proofs.
+
+With one count left, submit `NaN`, `−0`, `+0`. Only `−0` enters the ring.
+The [receipt proof](../../proofs/RankGuard.lean) filters invalid words
+before taking the remaining budget. A negative error still reports an
+invalid value when the count is full. [Both native indexes](../../src/metrics/rolling_error_rank/guard_tests.rs)
+matched the [Lean trace](../../benchmarks/check_rank_guard.lean) on all
+77,824 attempts each, including 9,949 invalid errors at the count limit.
+
 A [native check](../../src/metrics/rolling_error_rank.rs) forces both
 indexes on every replacement for windows of one to six entries drawn
 from four values. A [second check](../../src/metrics/rolling_error_rank/heaps/tests.rs)
