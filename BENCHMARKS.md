@@ -154,7 +154,7 @@ release mode. No Python setup is needed for `cargo xtask benchmark` alone.
 
 ### How many prediction batches repay a slower fit?
 
-Try `cargo xtask curve-summary` on the [two-host reports](https://github.com/dmoliveira/scikit-learn-in-rust/tree/bcf8c8b88a1cab9d6f151319bd592408c8427608/docs/research/curves-d9d3ceb).
+Try `cargo xtask curve-summary` on the [two-host reports](docs/research/curves-d9d3ceb/README.md).
 The Rust command reads local JSONL files. It needs neither the datasets
 nor a Python environment. Pass reports together to check the ordered
 workload names, shapes and full input hashes before printing any results.
@@ -188,6 +188,12 @@ M1. Recompute both medians together in every block resample. The middle
 larger queries, 3,125 of 3,125 EPYC draws and 3,093 of 3,125 M1 draws
 never recover. The table keeps these draws at the high end when trimming
 2.5% from each tail, rounding the number removed down.
+
+Change `curves-d9d3ceb` to `curves-e3e5f13` in both paths to replay the
+[second pair of hosts](docs/research/curves-e3e5f13/README.md#did-the-timing-reversals-repeat).
+They needed 40 and 50 small batches on EPYC and virtual M1 respectively.
+The [forest trace](docs/research/curves-e3e5f13/README.md#follow-query-1)
+asks a separate question: can tied training splits change test predictions?
 
 Check the numerical evidence first. The command checks recorded error
 bounds and counts; the original experiment checks individual predictions.

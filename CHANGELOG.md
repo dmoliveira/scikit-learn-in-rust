@@ -25,6 +25,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Replay matched benchmarks offline with `cargo xtask curve-summary`.
   See [when prediction repays a slower fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#how-many-prediction-batches-repay-a-slower-fit)
   and use `--rss` to compare memory by phase.
+  Compare [two Linux and macOS runs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/curves-e3e5f13/README.md)
+  and trace why a forest can agree on every training leaf yet change 22 test predictions.
 - Measure binary `expected_calibration_error` in Rust using uniform or
   equal-frequency bins. [Change the bin count](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
   to see why two bad forecasts can score zero.
@@ -37,6 +39,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python k-neighbor and radius classifiers and regressors now accept
   [sparse training and query rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162).
   Dense and sparse rows can be mixed, including after a model reload.
+- `LocalOutlierFactor` keeps [large finite scores](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/neighbors.rs)
+  through fitting, novelty queries and model reloads. A score outside the
+  finite range now raises an error instead of returning infinity.
 - Python `Pipeline` exposes the final step's supported responses by name.
   Scikit-learn scorers can select the right binary probability or margin.
   Cloning also preserves subclass constructor settings
