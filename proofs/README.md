@@ -10,7 +10,7 @@ trusted implementation on difficult inputs usually buys more confidence.
 |---|---:|---:|---|
 | [P1: Prove first](#p1-prove-first) | 66 | 66 | A shared rule has a precise specification and a mistake can look like a valid result. Examples: group isolation, sparse column maps and online state. |
 | [P2: Prove on change](#p2-prove-on-change) | 81 | 81 | A local identity justifies a shortcut or a solver step. Compare against a simple implementation on small inputs. |
-| [P3: Test first](#p3-test-first) | 60 | 58 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
+| [P3: Test first](#p3-test-first) | 60 | 60 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
 
 ## What is checked
 
@@ -53,6 +53,9 @@ cargo test --locked --lib covariance::graphical::tests::
 cargo test --locked --test random_projection --test ransac --test kernels --test covariance
 cargo test --locked --features serde --test kernel_units --test kernel_map_state
 cargo xtask reference kernel_restart_reference
+cargo test --locked --features serde --test glm --test glm_state --test regression_metrics
+cargo xtask reference solver_reference
+cargo xtask reference sample_weight_reference
 cargo test --locked --test svm_linear --test mlp --test nmf --test imputation
 cargo test --locked --features serde --test sparse_imputation --test numeric_state
 cargo test --locked --features serde --test csr --test features --test text_state
@@ -78,6 +81,8 @@ python -m pytest -q tests/test_patch_extractor.py
 python benchmarks/check_patch_layout.py
 python -m pytest -q tests/test_kernel_map_state.py tests/test_kernels.py tests/test_decomposition_state.py
 python benchmarks/check_kernel_units.py
+python -m pytest -q tests/test_glm.py tests/test_regression_metrics.py
+python benchmarks/check_glm_units.py
 python benchmarks/check_batch_extrema.py
 python -m pytest -q tests/test_covariance.py
 python -m pytest -q tests/test_column_transformer.py tests/test_composed_names.py tests/test_frozen_composition.py tests/test_target_refit.py
@@ -160,6 +165,8 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [IndexedTraining](IndexedTraining.lean) · `training_triples`, `sparse_column`, `column_count`, `complete_iff`, `score_budget` | Feature and target tiles may differ in size. Each must cover the ordered training list. CSR transposition numbers rows locally; on canonical rows, the completeness check covers exactly the columns storing every active row. The byte limit includes every fold and ratio. | The [gather test](../tests/multitask.rs) crosses a 64-row tile boundary into a reversed window, with a masked first row and empty columns. Four oversized native requests and ten Python requests returned size errors. The old code panicked on three probed counts. |
 | `warm_start`, `fresh_ratios`, `fold_column`, `indexed_fold`, `gap_rows` | With fixed grids, correct column packing and successful deterministic steps, the path matches gathering both sides and running each ratio separately. Each penalty sees the preceding solves in its path. This does not compare cold starts or assert convergence. | Across 864 dense and CSR plans with gaps, zero weights, both signs and 1, 4 or 100 sweeps allowed, the old code rejected 288 and differed on 7,858 returned cells (all within `1e-10`). All 20,736 cells now equal the gathered runs and 10,368 refit values match separate fixed-penalty fits. On the 288 ordinary plans all decisions and refits were unchanged; the largest loss change was `3.56e-15` or less. |
 | [FoldWeights](FoldWeights.lean) · `training_weights`, `anchor_hit`, `centered_entry`, `validation_mass`, `validation_weights` | For nonzero training mass and unit, exact normalization gives mean one. The anchor is active and a complete column stores its value. Validation ignores zero weights and cancels a common sign using its own positive unit. | On 8,000 [five-row fits](../tests/test_native_cv.py) with an extreme omitted weight, full-data scaling caused 3,200 rejections, 31,056 incorrect returned losses and 936 wrong winners. Gathering original weights first restored all 60,000 scores and every decision. [Example](../docs/model_selection.md#can-an-unused-weight-change-the-winner) |
+| [ExposureMean](ExposureMean.lean) · `common_sign`, `masked_mean`, `order_invariant`, `positive_mean`, `stationary_mean` | For nonzero total weight, common signs characterize nonnegative shares. The exact mean survives row permutations and dropping zero shares. It is the unique group rate with zero summed slope for a common nonzero derivative factor. | Across 4,448 [Poisson and Gamma fits](../benchmarks/check_glm_units.py), 2,220 rejections and four wrong results fell to zero. Worst relative mean error was `5.53e-14`. Nine [reloaded models](../tests/test_glm.py) resumed at zero steps. Before reload support, 1,800 of the same 1,818 dense and CSR predictions lost a small log coordinate; all now agree. |
+| [RateDeviance](RateDeviance.lean) · `best_constant`, `rational_gap`, `score_units`, `two_rates` | With the two strict log bounds at a competing rate, the mean beats it for both Poisson and Gamma loss. Common nonzero loss factors cancel from D². At power zero, predicting the first of two distinct targets weighted 1 and w scores −w. | [96-digit controls](../benchmarks/check_glm_units.py) at powers 0, 1, 1.5, 2 and 3 removed 522 rejections and 747 errors across 5,601 finite deviances. For 15,680 [close-response scores](../docs/sample-weights.md#can-rounding-the-mean-change-the-score), 728 rejections and 13,468 wrong scores fell to zero. Worst absolute score error was `1.07e-14`. |
 | `retry_square`, `retry_row`, `split_loss`, `holdout` · [FoldMeans](FoldMeans.lean) `scaled_mass` | With exact weight factors and corrections, rows divided early and rows divided together have the original weighted MSE when both use the same mass times response count. | After isolating fold weights, 2,016 large-sum and 2,496 tiny-weight [cases](../tests/validation_plans.rs) still gave 1,600 false rejections, 5,376 inaccurate scores and 896 wrong winners. With the new reduction, all 14,520 returned values matched rational controls within `2e-15` relative error, all winners agreed and 504 unrepresentable paths were rejected. |
 | [SparseCenter](SparseCenter.lean) · `split_root`, `anchor_threshold`, `root_anchor` | Given exact factor squares, taking the roots separately recovers the normalized mass. For nonnegative stored roots outside the gap between the binary64 cutoff and its predecessor, the first qualifying root is the first whose exact square reaches one half. | Preserving [tiny training rows](../docs/sample-weights.md#can-a-tiny-weight-determine-the-slope) fixed 1,152 slopes in 1,920 direct fits. On 1,536 fixed-grid fits the old code missed 3,072 losses and 608 winners. All 6,144 cells and every winner now agree with one-feature rational controls (`rtol=1e-12`, `atol=1e-16` for losses). |
 | `scatter_visits`, `implicit_rows`, `centered_column`, `column_mean`, `norm_and_correlation`, `residual_update` | For canonical CSR rows, scattered positions and gaps visit every local row exactly once. Including implicit zeros gives the dense centered column up to order, its exact reductions and the same per-target residual update. The proof assumes mean-one squared scales for the mean. | Among 896 reversed-feature fits, 160 rejections and 448 wrong returned slopes fell to zero. In 560 [mixed-layout](../tests/test_multitask.py) dense/CSR pairs the old sparse solver rejected 62 and failed to converge on 44. Both now converged on every pair; 5,040 slopes and 840 intercepts agreed (`rtol=1e-7`, `atol=1e-8`). All 14,016 recorded ordinary control values were bit-identical before and after. |
@@ -293,16 +300,16 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1343 across 75 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **205 paths** (previously 55) to **1281 distinct declarations**
-(previously 143) through 2069 scoped links. Of the 1896 added links, 148 point
-to existing declarations and 1748 to new ones. A link can describe just one
+to 1369 across 77 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **207 paths** (previously 55) to **1308 distinct declarations**
+(previously 143) through 2112 scoped links. Of the 1939 added links, 148 point
+to existing declarations and 1791 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
 The [reference results](../docs/reliability/README.md) are independent: 104 paths
-have a recorded pass (all 104 also have a theorem link), 101 have mappings without
-outcomes, and two are uncurated. The operation archives distinguish 13 directly
+have a recorded pass and 103 have mappings without recorded outcomes.
+The operation archives distinguish 13 directly
 compared paths, ten exercised in pipelines and four with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
@@ -326,6 +333,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [DeletedScores](DeletedScores.lean) | 10 | Masked deletion losses, shared and per-target optima, equality cases and Ridge refit lookup |
 | [DocumentCounts](DocumentCounts.lean) | 20 | Term multiplicities, shared CSR offsets, repeated counts, blank documents and direct versus staged IDF inputs |
 | [Elimination](Elimination.lean) | 14 | Original IDs, magnitude ties, removal dates, reachable widths, fold snapshots and first-best refitting |
+| [ExposureMean](ExposureMean.lean) | 11 | Exposure signs, masking, positive rates, row permutations, centered residuals and group slopes |
 | [FeatureMask](FeatureMask.lean) | 13 | Ordered support, names, compact ranks, dense and sparse projection, block reads and inverse selection |
 | [FoldBuffers](FoldBuffers.lean) | 15 | Rolling splits, stratified capacity, column projection, target alignment, first errors and copy counts |
 | [FoldColumns](FoldColumns.lean) | 14 | First active input, external reference columns, candidate-specific projections, nested splits and source separation |
@@ -365,6 +373,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [PooledCalibration](PooledCalibration.lean) | 16 | Validation coverage, original-row scatter, label alignment, binary projection, target exclusion and single full-data refit |
 | [ProductDigits](ProductDigits.lean) | 12 | Signed product budgets, carries, exact comparison, weight multiplication and nearest-even window rounding |
 | [RankInterpolation](RankInterpolation.lean) | 10 | Equivalent endpoint formulas, percentile brackets, nearest-even midpoints and changes in outlier counts |
+| [RateDeviance](RateDeviance.lean) | 15 | Constant-rate loss differences, log remainders, rationalized root gaps and D² under changes of units |
 | [RowUnits](RowUnits.lean) | 19 | Strict integer and sparse thresholds, compensated mass, implicit zeros and unit lengths after rescaling |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [ScaleRecovery](ScaleRecovery.lean) | 16 | Optional statistics, affine recovery witnesses, stored zeros, active units and missing-batch moment transitions |
@@ -504,8 +513,9 @@ does not control eigensolver accuracy or convergence.
 | kernel_approximation | `PolynomialCountSketch` | `collision_sum`, `corrected_factor`, `tensor_sketch`, `degree_one` | Check sampled tables, cancellation and FFT accuracy against [direct tensor expansion](../benchmarks/check_kernel_units.py). |
 | kernel_approximation | `RBFSampler`, `SkewedChi2Sampler` | `inferred_gamma`, `frequency_units`, `implicit_baseline`, `half_shift` | Check the learned basis, log domain, extreme units and unseen sparse queries after reload. [Maps](../tests/test_kernel_map_state.py), [approximations](../tests/test_kernels.py) |
 | linear_model | `ARDRegression`, `BayesianRidge` | `diagonal_gap`, `posterior_variance` | Active-set thresholds and predictive uncertainty in wide or rank-deficient designs. [Bayesian](../tests/bayesian.rs) |
-| linear_model | `GammaRegressor`, `PoissonRegressor` | — | Domain errors and overflow at extreme log links. [GLMs](../tests/glm.rs) |
-| linear_model | `TweedieRegressor`, `TheilSenRegressor` | `tweedie_square`, `median_minimizes_odd` | Deviance near the fitted mean; spatial median with coincident subset estimates. [Deviance](../tests/glm.rs), [robust regression](../tests/test_robust.py) |
+| linear_model | `GammaRegressor`, `PoissonRegressor` | `common_sign`, `stationary_mean`, `best_constant`, `score_units` | Test very unequal exposures, cancellation before exponentiation and [warm starts after reload](../tests/test_glm.py). Check domain errors and overflow separately. |
+| linear_model | `TweedieRegressor` | `tweedie_square`, `rational_gap`, `centered_residual`, `two_rates` | Compare powers and links near a perfect prediction and between adjacent responses. [Deviance](../tests/glm.rs), [decimal checks](../benchmarks/check_glm_units.py) |
+| linear_model | `TheilSenRegressor` | `median_minimizes_odd` | Exercise spatial median convergence with coincident subset estimates. [Robust regression](../tests/test_robust.py) |
 | manifold | `ClassicalMDS`, `Isomap`, `LocallyLinearEmbedding`, `MDS`, `SpectralEmbedding`, `TSNE` | `classical_scaling`, `stress_bound`, `least_squares`, `laplacian_edge`, `tsne_pair_balance` | Measure distance, stress and neighborhood behavior across seeds, graph disconnections and repeated eigenvalues. [Geometry](../tests/manifold.rs), [t-SNE](../tests/tsne.rs) |
 | mixture | `BayesianGaussianMixture`, `GaussianMixture` | `first_best` | Component permutations, covariance regularization and convergence; the link covers assignment only. [Mixtures](../tests/mixture.rs) |
 | multioutput | `MultiOutputClassifier`, `MultiOutputRegressor` | `independent_output`, `captured_entry`, `independent_calls`, `decoded_column`, `label_outputs`, `subset_coding`, `full_score` | Compare per-output R² and the uniform aggregate with separate fits on constant, varying and singleton targets. [Multi-output](../tests/multioutput.rs) |
