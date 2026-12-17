@@ -132,6 +132,29 @@ def test_rounded_operations_use_the_fitted_moments_even_after_reports_change(dty
         model.transform(x)
 
 
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+def test_rejected_training_writeback_preserves_fit_and_source(dtype):
+    # The moments fit in binary64; the first centered reading does not
+    # fit in the original dtype. No other column may be overwritten.
+    maximum = np.finfo(dtype).max
+    x = np.array([[1., maximum], [2., -maximum], [3., -maximum]], dtype)
+    source = x.copy()
+    model = rust.StandardScaler(copy=False)
+    with pytest.raises(ValueError, match="overflow"):
+        model.fit_transform(x)
+    assert not hasattr(model, "_model") and not hasattr(model, "mean_")
+    model.fit([[2.], [8.]])
+    with pytest.raises(ValueError, match="overflow"):
+        model.fit_transform(x)
+    assert_array_equal(x, source)
+    assert_array_equal(model.mean_, [5.])
+    assert_array_equal(model.transform([[2.]]), [[-1.]])
+    clean = np.array([[1., 0.], [3., 4.]], dtype)
+    assert model.fit_transform(clean) is clean
+    assert_array_equal(clean, [[-1., -1.], [1., 1.]])
+    assert_array_equal(model.mean_, [2., 2.])
+
+
 def test_reject_before_promotion_or_copy_and_do_not_densify(monkeypatch):
     def forbid(*args, **kwargs):
         pytest.fail("unexpected dense materialization")

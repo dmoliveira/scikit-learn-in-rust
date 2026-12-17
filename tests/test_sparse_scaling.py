@@ -12,6 +12,36 @@ from sklearn.preprocessing import MaxAbsScaler
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("step", [
+    rust.StandardScaler(), rust.MinMaxScaler(), rust.MaxAbsScaler(), rust.RobustScaler(),
+])
+def test_scalers_apply_the_statistics_to_the_same_training_readings(step):
+    class Readings:
+        calls = 0
+
+        def __array__(self, dtype=None, **kwargs):
+            self.calls += 1
+            return np.array([[0., 2.], [4., 8.]], dtype=dtype) + 10 * (self.calls - 1)
+
+    x = Readings()
+    z = step.fit_transform(x)
+    assert_array_equal(z, step.transform([[0., 2.], [4., 8.]]))
+    assert x.calls == 1
+
+
+@pytest.mark.parametrize("step", [rust.MinMaxScaler(), rust.MaxAbsScaler(), rust.RobustScaler()])
+def test_complex_readings_rejected_before_conversion_or_update(step):
+    step.fit([[2., 4.]])
+    before = step._model.__reduce__()[1]
+    for layout in (np.asarray, sparse.coo_array):
+        x = layout([[0., 3j]])
+        for name in ("fit", "fit_transform", "partial_fit", "transform", "inverse_transform"):
+            if hasattr(step, name):
+                with pytest.raises(ValueError, match="Complex"):
+                    getattr(step, name)(x)
+    assert step._model.__reduce__()[1] == before
+
+
 @pytest.mark.parametrize("container", [sparse.csr_matrix, sparse.csr_array, sparse.csc_array])
 def test_max_abs_matches_dense_fit_with_empty_rows_and_columns(container):
     # The first row stores 5 and -7 at the same coordinate. Its magnitude is

@@ -240,9 +240,27 @@ class StandardScaler(_OneToOne):
             lost |= ~np.isfinite(scale) | (scale == 0)
         return lost
 
-    def fit(self, X, y=None):
+    def _fit(self, X, *, transform):
         x = self._training_data(X)
-        return self._store(_native.Scale(_features(x, allow_nan=True)), x)._stats(x)
+        sparse = hasattr(x, "tocsr")
+        if transform and not sparse and x.dtype not in (np.float16, np.float32):
+            x = _array(x)  # convert object readings only once
+        data = _features(x, allow_nan=True)
+        model = _native.Scale(data)
+        result = self
+        if transform:
+            # Reuse the canonical CSR input. Dense rounding or sparse
+            # writeback can still fail after the moments have been fitted.
+            result = (self._sparse(model, x, data, self.copy, False) if sparse
+                      else self._dense(model, x, self.copy, False))
+        self._store(model, x)._stats(x)
+        return result
+
+    def fit(self, X, y=None):
+        return self._fit(X, transform=False)
+
+    def fit_transform(self, X, y=None):
+        return self._fit(X, transform=True)
 
     def partial_fit(self, X, y=None):
         if not hasattr(self, "_model"):
@@ -251,10 +269,10 @@ class StandardScaler(_OneToOne):
         self._model.update(_features(x, allow_nan=True))
         return self._stats(x)
 
-    def _sparse(self, x, copy, inverse):
+    def _sparse(self, model, x, data, copy, inverse):
         from scipy.sparse import csr_array, sparray
 
-        parts = self._model.transform_sparse(_features(x, allow_nan=True), bool(self.with_std), inverse)
+        parts = model.transform_sparse(data, bool(self.with_std), inverse)
         out = _unpack(parts)
         if x.dtype == np.float32:
             try:
@@ -281,7 +299,10 @@ class StandardScaler(_OneToOne):
             copy = self.copy
         x = self._input(X, self.n_features_in_)
         if hasattr(x, "tocsr"):
-            return self._sparse(x, copy, inverse)
+            return self._sparse(model, x, _features(x, allow_nan=True), copy, inverse)
+        return self._dense(model, x, copy, inverse)
+
+    def _dense(self, model, x, copy, inverse):
         if x.dtype in (np.float16, np.float32):
             # The reference rounds the fitted vectors and each operation to
             # the query dtype. A final cast of the f64 result is different.
@@ -317,24 +338,35 @@ class _ScaleFeatures(_OneToOne):
     def _undefined_scales(self):
         return self._fitted().undefined()
 
-    def fit(self, X, y=None):
-        x = _features(X, allow_nan=self._allow_nan)
-        self._store(_native.Scaler(x, self._kind), x)
+    def _input(self, X):
+        return _features(self._checked_matrix(X), allow_nan=True)
+
+    def _fit(self, X, *, transform):
+        x = self._input(X)
+        model = _native.Scaler(x, self._kind)
+        result = _unpack(model.transform(x, False)) if transform else self
+        self._store(model, x)
         self._stats()
-        return self
+        return result
+
+    def fit(self, X, y=None):
+        return self._fit(X, transform=False)
+
+    def fit_transform(self, X, y=None):
+        return self._fit(X, transform=True)
 
     def transform(self, X):
-        return _unpack(self._fitted().transform(_features(X, allow_nan=self._allow_nan), False))
+        return _unpack(self._fitted().transform(self._input(X), False))
 
     def inverse_transform(self, X):
-        return _unpack(self._fitted().transform(_features(X, allow_nan=self._allow_nan), True))
+        return _unpack(self._fitted().transform(self._input(X), True))
 
 
 class _Extrema(_ScaleFeatures):
     def partial_fit(self, X, y=None):
         if not hasattr(self, "_model"):
             return self.fit(X)
-        self._model.update(_features(X, allow_nan=self._allow_nan))
+        self._model.update(self._input(X))
         self._stats()
         return self
 
