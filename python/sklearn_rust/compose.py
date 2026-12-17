@@ -47,10 +47,13 @@ class ColumnTransformer(_Transformer):
             return list(range(n_cols))[cols]
         if isinstance(cols, (int, np.integer)) and not isinstance(cols, bool):
             return [_norm(cols)]
-        seq = np.asarray(cols)
+        # Inferring a common dtype for a list can turn [True, 0] into
+        # two indices, or promote mixed signed/unsigned integers to floats.
+        seq = cols if isinstance(cols, np.ndarray) else np.asarray(cols, dtype=object)
         if seq.ndim != 1:
             raise ValueError("Expected a one-dimensional column selection")
-        if seq.dtype == bool:
+        if seq.dtype == bool or (seq.dtype == object and seq.size and
+                                 all(isinstance(c, (bool, np.bool_)) for c in seq)):
             if seq.shape != (n_cols,):
                 raise ValueError("Boolean mask length must match n_features_in_")
             return np.flatnonzero(seq).tolist()

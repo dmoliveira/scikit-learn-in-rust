@@ -77,7 +77,7 @@ def test_callable_selector_cannot_rewrite_explicit_positions_or_input_values():
     assert model.transformers_[-1][2] == [0, 2]
 
 
-@pytest.mark.parametrize("bad", [[1.25], ["1"], [[1]], True])
+@pytest.mark.parametrize("bad", [[1.25], ["1"], [[1]], True, [True, 0], [1, np.bool_(False)]])
 def test_invalid_column_cannot_silently_select_another_feature(bad):
     x = np.arange(12.).reshape(3, 4)
     model = rust.ColumnTransformer([("keep", "passthrough", [2])]).fit(x)
@@ -85,6 +85,17 @@ def test_invalid_column_cannot_silently_select_another_feature(bad):
         model.set_params(transformers=[("bad", "passthrough", bad)]).fit(x)
     assert_array_equal(model.transform(x), x[:, 2:3])
     assert model.output_indices_["keep"] == slice(0, 1)
+
+
+def test_column_positions_keep_integer_identity_before_mask_detection():
+    x = np.arange(12.).reshape(3, 4)
+    ids = [np.uint64(3), np.int64(-4), -1]
+    mask = [np.bool_(False), True, False, False]
+    model = rust.ColumnTransformer([("ids", "passthrough", ids), ("mask", "drop", mask)],
+                                   remainder="passthrough")
+    assert_array_equal(model.fit_transform(x), x[:, [3, 0, 3, 2]])
+    assert_array_equal(model.transform(x[::-1]), x[::-1, [3, 0, 3, 2]])
+    assert_array_equal(model.get_feature_names_out(), ["ids__x3", "ids__x0", "ids__x3", "remainder__x2"])
 
 
 @pytest.mark.parametrize("method", ["fit", "fit_transform"])
