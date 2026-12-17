@@ -865,6 +865,17 @@ the [worked example](../tests/numeric_state.rs). The [Lean proof](../proofs/Stre
 `extrema_resume_gap` compares the divisors in exact arithmetic. Multiply
 the example by four to get `q=1`, `a=2` and `u=4`.
 
+`RobustScaler` can also use one for a **varying** column. On
+`[-9, 0, 0, 0, 10]`, the lower and upper quartiles are the second and
+fourth readings. Both are zero. In general, on `n` sorted observations,
+look at zero-based positions `floor((n-1)/4)` and `ceil(3*(n-1)/4)`.
+The exact interquartile range is zero **if and only if** those two readings
+agree. The [proof](../proofs/BatchExtrema.lean) includes interpolated
+quartiles and two-row samples. The implementation also substitutes one for
+positive ranges strictly below `10 * np.finfo(float).eps`. The
+[enumeration](../benchmarks/check_batch_extrema.py) checks both sides of
+that threshold.
+
 ### Does an absent pixel change the scale?
 
 For `MaxAbsScaler`, an absent CSR entry is an observed zero. Try two
@@ -889,6 +900,12 @@ Only the first maximum rises. You can mix dense and sparse batches.
 Python combines repeated coordinates before taking absolute values, so
 `5` and `-7` at the same position contribute `2`, not `7`. Sparse
 transforms return CSR, retaining stored zeros and empty rows.
+
+For `MaxAbsScaler` and `StandardScaler`, even `[2**60, 1, -(2**60)]`
+at one coordinate contributes **1**. A stored NaN makes that reading
+missing; it cannot hide an infinite contribution. The
+[sparse tests](../tests/test_sparse_scaling.py) check training, updates
+and both transform directions without modifying repeated entries.
 
 In Rust, pass `&CsrMatrix` to `fit` or `partial_fit`, then call
 `transform_sparse` or `inverse_transform_sparse`. For stored NaNs use
@@ -935,6 +952,44 @@ Use missing-aware CSR in Rust for a transform that might produce NaNs;
 the finite-only type returns an error in that case. [Run the pinned
 comparison](../tests/test_sparse_scaling.py) with
 `python -m pytest -q tests/test_sparse_scaling.py`.
+
+### Can a missing mean still give a usable scale?
+
+Yes. After the first batch below, the feature has zero observations.
+The next **dense** update yields a variance of 9, but the old undefined
+mean still enters the running sum. With centering disabled, the only
+statistic needed to invert a reading is the divisor, 3.
+
+```python
+import numpy as np
+from sklearn_rust import ColumnTransformer, StandardScaler
+
+columns = ColumnTransformer([("sensor", StandardScaler(with_mean=False), [0])])
+columns.fit([[np.nan], [np.nan]])
+sensor = columns.transformers_[0][1]
+sensor.partial_fit([[2.], [8.]])
+assert np.isnan(sensor.mean_[0]) and sensor.scale_[0] == 3
+z = columns.transform([[9.], [np.nan]])
+np.testing.assert_equal(z, [[3.], [np.nan]])
+part = columns.inverse_transform(z, partial=True)
+assert not part.missing.any()
+np.testing.assert_equal(part.values.astype(float), [[9.], [np.nan]])
+```
+
+The second query reading is a known NaN. With centering enabled, the
+undefined mean would erase both rows and the mask would mark both as
+unavailable. A **sparse** update restarts the moments if all old feature
+counts are zero. Otherwise it keeps a feature's previous scatter when
+the incoming batch lacks readings. The [history check](../benchmarks/check_scale_recovery.py)
+derives the mask from batch gaps and active settings across reloads.
+
+The four Python scalers use fitted native units for transformations and
+recovery. Editing exported arrays such as `scale_` does not set new units.
+`fit_transform` reads the training input once and finishes the output
+before replacing a prior fit. This matters when a centered reading
+overflows the query dtype even though its moments fit in binary64.
+[Lean](../proofs/ScaleRecovery.lean) covers the exact inverse and the
+availability of the required statistics. Rounding is checked separately.
 
 ### Which columns survive a restart?
 

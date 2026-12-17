@@ -54,6 +54,11 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `ColumnTransformer` now checks the [active fitted scaler statistics](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-missing-mean-still-give-a-usable-scale)
+  when recovering columns. Editing exported statistics no longer changes
+  recovery or narrow `StandardScaler` queries. The four affine scalers
+  use one training input in `fit_transform` and keep the prior fit on
+  output errors. Sparse scaling preserves repeated readings under cancellation.
 - Python `CountVectorizer`, `TfidfVectorizer` and `TfidfTransformer` use
   one training snapshot in `fit_transform` and keep the prior fit on output
   errors. [Repeated sparse counts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#when-does-adding-nothing-change-a-weight)

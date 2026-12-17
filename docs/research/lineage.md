@@ -51,8 +51,10 @@ print(part.reasons)  # {0: 'unknown or ambiguous all-zero category'}
   A branch without a verified inverse is treated as lost, even if its output
   width matches its input width.
 * A scaler fitted to an all-NaN field can turn **both** 7 and 2 into NaN.
-  The mask flags the entire field if the fitted scale or center is undefined.
-  An ordinary NaN passing through a defined scale remains a recoverable NaN.
+  The mask checks only the fitted statistics actually applied. With
+  `StandardScaler(with_mean=False)`, a [missing mean](../fitted-state.md#can-a-missing-mean-still-give-a-usable-scale)
+  can coexist with a usable divisor. An ordinary NaN passing through defined
+  units remains a recoverable NaN.
 * Joining integer passthrough columns to floating indicators can turn
   `2**53 + 1` into `2**53`. Python rejects a lossy join while it still has
   both values. Supply a correctly typed input array: rounding **before**
