@@ -223,6 +223,30 @@ def test_sparse_passthrough_checks_logical_keys_before_float_promotion(threshold
     assert identity.inverse_transform(identity.fit_transform(bad)).tolist() == [[2**63 + 1, 0], [0, 5]]
 
 
+@pytest.mark.parametrize("threshold", [0., 1.])
+def test_sparse_column_sums_survive_reordering_and_inverse_queries(threshold, restore):
+    sp = pytest.importorskip("scipy.sparse")
+    parts = np.array([-100, 5, -100, 5], dtype=np.int8)
+    x = sp.coo_array((parts, ([0, 1, 0, 1], [0, 1, 0, 1])), shape=(2, 2))
+    model = rust.ColumnTransformer([("last", "passthrough", [1])],
+                                   remainder="passthrough", sparse_threshold=threshold)
+    train = model.fit_transform(x)
+    model = restore(model)
+    for result in (train, model.transform(x)):
+        assert sp.issparse(result) == (threshold == 1.)
+        if sp.issparse(result):
+            assert isinstance(result, sp.csr_array)
+            result = result.toarray()
+        assert result.tolist() == [[0, -200], [10, 0]]
+        assert model.inverse_transform(result).tolist() == [[-200, 0], [0, 10]]
+
+    # A fresh inverse query can have repeated coordinates of its own.
+    query = sp.csc_matrix((parts, [0, 0, 0, 0], [0, 0, 4]), shape=(1, 2))
+    assert model.inverse_transform(query).tolist() == [[-190, 0]]
+    assert x.nnz == query.nnz == 4
+    assert x.data.tolist() == query.data.tolist() == [-100, 5, -100, 5]
+
+
 def test_old_fitted_layout_needs_refit_only_for_recovery():
     model = rust.ColumnTransformer([], remainder="passthrough").fit([[1, 2]])
     del model.lineage_

@@ -5,27 +5,15 @@ from typing import Any, TypeVar
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ._base import (_Estimator, _feature_block, _fit_transform, _fresh_estimator, _input_names,
-                    _not_fitted, _Regressor, _responses, _sparse_branch, _stack_blocks,
-                    _stack_names, _tags_of, _Transformer, _transform_names)
+from ._base import (_column_input, _Estimator, _feature_block, _fit_transform, _fresh_estimator,
+                    _input_names, _not_fitted, _Regressor, _responses, _sparse_branch,
+                    _stack_blocks, _stack_names, _tags_of, _Transformer, _transform_names)
 from .preprocessing import FunctionTransformer
 from ._column_inverse import (ColumnLineage as ColumnLineage, PartialColumns as PartialColumns,
                               _ColumnInverse)
 
 
 _ColumnT = TypeVar("_ColumnT", bound="ColumnTransformer")
-
-
-def _column_input(X):
-    if not hasattr(X, "tocsr"):
-        return np.asarray(X)
-    # Column indexing needs a subscriptable format. Combine duplicates in
-    # the original dtype before any branch can promote a split integer key.
-    arr = X if X.format in ("csr", "csc") else X.tocsr()
-    if not arr.has_canonical_format:
-        arr = arr.copy()
-        arr.sum_duplicates()
-    return arr
 
 
 def _stack_columns(blocks, rows, sparse, passthrough):

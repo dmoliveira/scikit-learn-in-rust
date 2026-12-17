@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [`ColumnTransformer`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_column_recovery.py)
+  sums repeated sparse readings before scaling or reordering columns,
+  including fresh sparse inputs to `inverse_transform`.
 - Python [sparse row selection](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_feature_selection.py)
   preserves 64-bit integer IDs alongside repeated counts. A sum too large
   for the input type can use floating point only if every value stays exact.

@@ -178,6 +178,21 @@ def _unpack(result: Any) -> Any:
     return csr_matrix((data, indices.view(np.intp), offsets.view(np.intp)), shape=shape)
 
 
+def _column_input(values: Any) -> Any:
+    """Keep one value per coordinate before selecting or recovering columns."""
+    if not hasattr(values, "tocsr"):
+        return np.asarray(values)
+    if values.format in ("csr", "csc") and values.has_canonical_format:
+        return values
+    # A transposed CSC is already row-indexed. Keep the original format for
+    # column selectors and avoid allocating one pointer per input row.
+    block = _csr_rows(values.T).T if values.format == "csc" else _csr_rows(values)
+    if not block.has_canonical_format:
+        block = block.copy()
+        block.sum_duplicates()
+    return block
+
+
 def _feature_block(values: Any) -> Any:
     """Keep sparse branch results out of NumPy's scalar object conversion."""
     if not hasattr(values, "tocsr"):

@@ -129,6 +129,17 @@ def test_sparse_input_preserves_column_order_and_training_density(storage, thres
     assert sparse.issparse(model.transform(q)) == model.sparse_output_
 
 
+def test_column_scaling_uses_the_sum_before_float32_cancellation():
+    # The first observation is 1, not 0. With 3 as the other observation
+    # the two-point population standard deviation is exactly 1.
+    parts = np.array([2**25, 1, -(2**25), 3], dtype=np.float32)
+    x = sparse.csr_matrix((parts, [0, 0, 0, 0], [0, 3, 4]), shape=(2, 1))
+    model = rust.ColumnTransformer([("scale", rust.StandardScaler(with_mean=False), [0])])
+    assert_array_equal(model.fit_transform(x), [[1.], [3.]])
+    assert_array_equal(model.transform([[5.]]), [[5.]])
+    assert x.nnz == 4
+
+
 def test_sparse_column_selection_never_expands_the_input(monkeypatch):
     def forbid_dense(*args, **kwargs):
         raise AssertionError("expanded a sparse feature matrix")
