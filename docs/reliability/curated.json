@@ -710,6 +710,7 @@
         "tests/test_column_recovery.py",
         "benchmarks/check_column_recovery.py",
         "benchmarks/check_scale_recovery.py",
+        "benchmarks/check_clipped_recovery.py",
         "tests/test_column_transformer.py",
         "tests/test_composed_names.py",
         "tests/test_fitted_templates.py",
@@ -881,6 +882,41 @@
           "name": "recovered_slice",
           "path": "proofs/ScaleRecovery.lean",
           "scope": "At the fitted branch widths, decoding a selected slot of the concatenation recovers its source reading or reports loss for undefined units. This assumes exact arithmetic and a lossless join."
+        },
+        {
+          "name": "inside",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "With clipping enabled, a strict interior output has just one pre-clipping score, namely itself. This does not extend to equality at either bound."
+        },
+        {
+          "name": "two_sources",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "With a nonzero affine multiplier, two distinct rational readings give the same clipped value exactly at the two endpoint images. This covers a collapsed interval."
+        },
+        {
+          "name": "candidate_windows",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "For a realizable scalar and supplied candidate windows, the original rational reading is forced iff the scalar is not an endpoint of any candidate. Inferring possible precisions after a join is tested separately."
+        },
+        {
+          "name": "gap",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "With clipping active, an input gap remains recoverable as a gap exactly when the applied affine units are defined."
+        },
+        {
+          "name": "mask",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "With defined units and a fixed clipping interval, the partial inverse returns a finite source reading exactly when the unbounded affine score is strictly interior."
+        },
+        {
+          "name": "forced_cell",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "For a clipped exact affine field, a returned reading or gap is equivalent to agreement among every input giving the same output, including the case of undefined units."
+        },
+        {
+          "name": "forced_slice",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "At fitted widths and fixed bounds a decoded clipped slot reports a reading iff every source row with that whole scaled branch agrees there. The join must preserve values; cross-branch source counts are checked separately."
         },
         {
           "name": "combine_run",
@@ -12253,7 +12289,8 @@
         "tests/test_reference.py", "tests/test_fitted_state.py", "tests/test_estimator_protocol.py",
         "tests/test_column_recovery.py", "benchmarks/tests/continuation_reference.rs",
         "benchmarks/tests/continuation_reference/numeric.rs",
-        "benchmarks/check_scale_recovery.py", "benchmarks/check_batch_extrema.py"
+        "benchmarks/check_scale_recovery.py", "benchmarks/check_batch_extrema.py",
+        "benchmarks/check_clipped_recovery.py"
       ],
       "checks": [
         {
@@ -12339,6 +12376,26 @@
           "scope": "A stored zero in a scale-only transform agrees with the untouched implicit zero exactly for a defined nonzero divisor. With an undefined maximum the stored cell becomes missing."
         },
         {
+          "name": "magnitude_map",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "With zero offset and a nonzero reciprocal multiplier, the exact forward and inverse formulas reduce to division and multiplication by the fitted divisor."
+        },
+        {
+          "name": "in_range",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "Clamping a finite score to the ordered limits minus one and one always yields a score within those limits."
+        },
+        {
+          "name": "endpoint_tails",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "With clipping, the output is minus one exactly for scores at or below minus one, and one exactly for scores at or above one."
+        },
+        {
+          "name": "two_sources",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "At either clipping endpoint the unbounded rational input cannot be identified, even with the fitted divisor. No other finite clipped value has two such sources."
+        },
+        {
           "name": "recovered",
           "path": "proofs/ScaleRecovery.lean",
           "scope": "Using the same fitted nonzero divisor in both directions restores each dense reading in exact arithmetic. An undefined divisor reports the field as unavailable."
@@ -12358,7 +12415,8 @@
         "tests/test_reference.py", "tests/test_fitted_state.py", "tests/test_estimator_protocol.py",
         "tests/test_column_recovery.py", "benchmarks/tests/continuation_reference.rs",
         "benchmarks/tests/continuation_reference/numeric.rs",
-        "benchmarks/check_scale_recovery.py", "benchmarks/check_batch_extrema.py"
+        "benchmarks/check_scale_recovery.py", "benchmarks/check_batch_extrema.py",
+        "benchmarks/check_clipped_recovery.py"
       ],
       "checks": [
         {
@@ -12377,6 +12435,31 @@
           "name": "clipping_loses_distance",
           "path": "proofs/Streaming.lean",
           "scope": "For positive training and output spans in exact arithmetic, two distinct readings at or above the training maximum clip to the same endpoint. No inverse can recover both."
+        },
+        {
+          "name": "affine_inverse",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "Subtracting the saved offset then dividing by the nonzero multiplier inverts multiplication followed by addition in both directions in exact arithmetic, before clipping."
+        },
+        {
+          "name": "range_map",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "For an offset formed from the lower bound and training minimum, the saved affine map equals scaling the displacement and adding the lower bound. Floating-point operation order matters separately."
+        },
+        {
+          "name": "in_range",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "Clipping a finite score places it inside the supplied closed interval even if the query bounds differ from those used to fit the map."
+        },
+        {
+          "name": "endpoint_tails",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "With strictly increasing query bounds, the scores yielding each endpoint are exactly the corresponding inclusive tail, regardless of the training span."
+        },
+        {
+          "name": "two_sources",
+          "path": "proofs/ClippedRecovery.lean",
+          "scope": "Exactly the clipping endpoints admit distinct source readings under a fixed nonzero rational multiplier and offset, including when a constant training feature used a fallback divisor."
         },
         {
           "name": "peak_spec",
