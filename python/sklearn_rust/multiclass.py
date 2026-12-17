@@ -50,6 +50,7 @@ def _binary_response(model, x):
 class _Multiclass(_Classifier):
     _params: tuple[str, ...] = ("estimator", "n_jobs")
     _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
+    _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
     n_jobs = None  # Older checkpoints were serial.
 
     def __init__(self, estimator, *, n_jobs=None):
@@ -73,8 +74,6 @@ class _Multiclass(_Classifier):
 
 
 class _OneVs(_Multiclass):
-    _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
-
     @property
     def n_classes_(self):
         return len(self.classes_)

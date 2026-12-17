@@ -300,20 +300,25 @@ def test_trainable_pairs_find_the_first_consumer_after_an_empty_transform():
                        cross_val_score(OneVsOneClassifier(base), distances, Y, cv=2))
 
 
-@pytest.mark.parametrize("strategy", [OneVsOneClassifier, OneVsRestClassifier])
+@pytest.mark.parametrize("strategy", [OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier])
 def test_precomputed_distances_follow_both_the_cv_fold_and_the_binary_fit(strategy):
     x = np.array([-1., 3., 9., -2., 4., 10.])
     distances = np.abs(x[:, None] - x)
     y = np.array([1, 2, 3, 1, 2, 3])
     folds = [([4, 5, 3], [1, 0, 2]), ([2, 0, 1], [5, 3, 4])]
     base = KNeighborsClassifier(1, metric="precomputed")
-    model = getattr(sr, strategy.__name__)(base)
+    options = dict(code_size=3., random_state=2) if strategy is OutputCodeClassifier else {}
+    model = getattr(sr, strategy.__name__)(base, **options)
     assert get_tags(model).input_tags.pairwise
-    ref = cross_val_score(strategy(base), distances, y, cv=folds, error_score="raise")
+    # The pinned OutputCodeClassifier does not forward the pairwise tag.
+    # Slice the square training blocks explicitly for the reference.
+    ref = [strategy(base, **options).fit(distances[np.ix_(train, train)], y[train])
+           .score(distances[np.ix_(test, train)], y[test]) for train, test in folds]
     assert_array_equal(ref, [1., 1.])
     assert_array_equal(cross_val_score(model, distances, y, cv=folds, error_score="raise"), ref)
     search = sr.GridSearchCV(model, {}, cv=folds).fit(distances, y)
-    assert_array_equal(search.cv_results_["mean_test_score"], [ref.mean()])
+    assert_array_equal(search.cv_results_["mean_test_score"], [np.mean(ref)])
+    assert not get_tags(model.set_params(estimator=sr.RidgeClassifier())).input_tags.pairwise
 
 
 @pytest.mark.parametrize("base", [

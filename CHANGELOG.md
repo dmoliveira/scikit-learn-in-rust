@@ -34,6 +34,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `OneVsOneClassifier` and cross-validation keep all [external distance columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
   for frozen models. A trainable model after a nested passthrough step
   still gets only the columns for its own training rows.
+- `OutputCodeClassifier` now selects [training columns in fold order](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  when validating a classifier that takes precomputed kernels or distances.
 - Python `OneVsRestClassifier` rejects [empty queries for constant labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py),
   including when all training rows have the same label.
 - Python estimators now [validate empty NumPy slices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_reference.py)
