@@ -40,6 +40,82 @@ def test_dictionary_fit_transform_reads_a_generator_once():
     assert_array_equal(model.fit_transform(records())[:, 0], np.arange(4))
 
 
+@pytest.mark.parametrize("sort", [False, True])
+@pytest.mark.parametrize("compressed", [False, True])
+def test_dictionary_reads_nested_values_before_resuming(sort, compressed):
+    def records():
+        tags, number = [], np.array(0.)
+        row = {"tags": tags, "count": number}
+        for names, value in [(["red", "red"], -0.), ([], 2.), (["blue"], 3.)]:
+            tags[:] = names
+            number[()] = value
+            yield row
+        tags.clear()
+        number[()] = -1
+
+    opts = dict(sort=sort, sparse=compressed)
+    original = [{"tags": ["red", "red"], "count": -0.}, {"count": 2.},
+                {"tags": ["blue"], "count": 3.}]
+    expected = rust.DictVectorizer(**opts)
+    control = expected.fit_transform(original)
+    model = rust.DictVectorizer(**opts)
+    for result in (model.fit_transform(records()), model.fit(records()).transform(records())):
+        if compressed:
+            assert_array_equal(result.indptr, [0, 2, 3, 5])
+            assert_array_equal(result.indices, control.indices)
+            assert_array_equal(result.data.view(np.uint64), control.data.view(np.uint64))
+        else:
+            assert_array_equal(result, control)
+    assert_array_equal(model.get_feature_names_out(), expected.get_feature_names_out())
+
+
+def test_dictionary_rejects_bad_nested_value_before_requesting_another_row():
+    model = rust.DictVectorizer().fit([{"saved": 1.}])
+
+    def bad():
+        yield {"tags": ["blue", 2]}
+        raise AssertionError("requested a later row")
+
+    with pytest.raises(TypeError, match="Expected strings"):
+        model.fit_transform(bad())
+    assert_array_equal(model.transform({"saved": -1.}).data, [-1.])
+
+
+def test_dictionary_stream_stores_cancelled_tag_but_omits_empty_rows():
+    class Source(list):
+        def __iter__(self):
+            tags = ["cat"]
+            yield {"pet": tags, "pet=cat": -1.}
+            tags.clear()
+            yield {"pet": tags}
+            tags.extend(["cat", "cat"])
+            yield {"pet=cat": -1, "pet": iter(tags)}
+            tags.clear()
+
+    model = rust.DictVectorizer()
+    result = model.fit_transform(Source())
+    assert_array_equal(model.get_feature_names_out(), ["pet=cat"])
+    assert_array_equal(result.indptr, [0, 1, 1, 2])
+    assert_array_equal(result.data, [0., 1.])
+
+
+def test_dictionary_settings_and_column_reports_cannot_relabel_a_stream():
+    model = rust.DictVectorizer(sort=False, separator=":", dtype=np.float32)
+
+    def rows():
+        yield {"z": -0., "color": "red"}
+        model.set_params(sort=True, separator="=", sparse=False, dtype=np.int32)
+        yield {"a": 0.5}
+
+    result = model.fit_transform(rows())
+    assert_array_equal(result.indptr, [0, 2, 3])
+    assert_array_equal(result.data, np.array([-0., 1., .5], dtype=np.float32), strict=True)
+    model.feature_names_.reverse()
+    model.vocabulary_.clear()
+    assert_array_equal(model.get_feature_names_out(), ["z", "color:red", "a"])
+    assert_array_equal(model.transform({"a": 5}), np.array([[0, 0, 5]], dtype=np.int32), strict=True)
+
+
 @pytest.mark.parametrize("sort", [True, False])
 @pytest.mark.parametrize("compressed", [True, False])
 def test_dictionary_mixed_records_and_categorical_counts(sort, compressed):

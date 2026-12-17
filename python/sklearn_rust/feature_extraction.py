@@ -145,8 +145,17 @@ class TfidfTransformer(_Tfidf, _OneToOne):
 
 def _expanded_record(row, separator):
     """Map categorical values to numeric indicators; repeated tags count."""
+    if type(row) is not dict and not isinstance(row, Mapping):
+        row = dict(row)
     result = {}
     for key, value in row.items():
+        # Plain numeric items need no expansion. A preceding tag can still
+        # have produced the same name, e.g. "pet"="cat" then "pet=cat".
+        if type(key) is str and (type(value) is float or type(value) is int) and key not in result:
+            result[key] = float(value)
+            continue
+        if isinstance(value, np.ndarray) and value.ndim == 0:
+            value = value.item()
         if isinstance(value, Mapping):
             raise TypeError(f"Nested mappings are not supported for {key}")
         if isinstance(value, str) or isinstance(value, Iterable):
@@ -173,25 +182,28 @@ class DictVectorizer(_Transformer):
         self.sort = sort
 
     def _encode(self, X, method, *args, fitting=False):
+        separator, first_seen = self.separator, fitting and not self.sort
         if isinstance(X, Mapping):
-            rows = [X]
-        elif isinstance(X, (list, tuple)):
-            rows = X
-        else:
-            # An iterator may refill and yield the same mapping each time.
-            rows = [dict(row) for row in X]
-        if not self.sort and fitting:
-            rows = [_expanded_record(row, self.separator) for row in rows]
-            names = list(dict.fromkeys(key for row in rows for key in row))
-            return method(rows, *args), names
-        try:
-            # Let PyO3 unpack ordinary numeric dictionaries directly.
-            return method(rows, *args), None
-        except TypeError:
-            expanded = [_expanded_record(row, self.separator) for row in rows]
-            return method(expanded, *args), None
+            X = [X]
+        if not first_seen and type(X) in (list, tuple):
+            try:
+                # PyO3 can unpack a stable batch of numeric dictionaries directly.
+                return method(X, *args), None
+            except TypeError:
+                pass
+        # A shallow dictionary copy still borrows tag lists, iterators and
+        # boxed numbers. Finish each expansion before requesting another row.
+        rows = [_expanded_record(row, separator) for row in X]
+        names = list(dict.fromkeys(key for row in rows for key in row)) if first_seen else None
+        return method(rows, *args), names
 
-    def _finish(self, model, names, encoded=None):
+    def _fit(self, X, transform):
+        dtype = self.dtype
+        if transform:
+            (model, encoded), names = self._encode(X, _native.DictVec.fit_transform, self.sparse,
+                                                   fitting=True)
+        else:
+            model, names = self._encode(X, _native.DictVec, fitting=True)
         ordered = model.vocabulary()
         columns = None
         if names is None:
@@ -199,37 +211,36 @@ class DictVectorizer(_Transformer):
         else:
             index = {key: j for j, key in enumerate(ordered)}
             columns = np.asarray([index[key] for key in names], dtype=np.intp)
-        if encoded is not None:
-            result = self._output(encoded, columns)
+        result = self._output(encoded, columns, dtype) if transform else self
         self._model, self._columns = model, columns
         self.feature_names_ = names
         self.vocabulary_ = {name: i for i, name in enumerate(names)}
         self.n_features_in_ = len(names)
-        return self if encoded is None else result
+        return result
 
-    def _output(self, encoded, columns):
+    @staticmethod
+    def _output(encoded, columns, dtype):
         out = _unpack(encoded)
         if columns is not None:
             out = out[:, columns]
-            if self.sparse:
+            if hasattr(out, "sort_indices"):
                 out.sort_indices()
-        return out.astype(self.dtype, copy=False)
+        return out.astype(dtype, copy=False)
 
     def fit(self, X, y=None):
-        model, names = self._encode(X, _native.DictVec, fitting=True)
-        return self._finish(model, names)
+        return self._fit(X, False)
 
     def fit_transform(self, X, y=None):
-        (model, encoded), names = self._encode(X, _native.DictVec.fit_transform, self.sparse, fitting=True)
-        return self._finish(model, names, encoded)
+        return self._fit(X, True)
 
     def transform(self, X):
-        encoded, _ = self._encode(X, self._fitted().transform, self.sparse)
-        return self._output(encoded, self._columns)
+        model, columns, dtype = self._fitted(), self._columns, self.dtype
+        encoded, _ = self._encode(X, model.transform, self.sparse)
+        return self._output(encoded, columns, dtype)
 
     def get_feature_names_out(self, input_features=None):
-        self._fitted()
-        return np.asarray(self.feature_names_, dtype=object)
+        names = np.asarray(self._fitted().vocabulary(), dtype=object)
+        return names if self._columns is None else names[self._columns]
 
 
 class FeatureHasher(_Transformer):
