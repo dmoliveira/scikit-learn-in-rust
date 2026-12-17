@@ -714,6 +714,13 @@ keeps only a few running counts beyond the existing table, taking
 exercise](README.md#when-would-you-call-a-change), remember that the
 slider uses a strict cutoff while the iterator includes the current level.
 
+[Lean](../../proofs/ThresholdSweep.lean) checks the entire sequence against
+recounting the original rows at each observed level. That includes ties
+split across shards. It also checks average precision in exact arithmetic:
+each new hit earns the precision **after** the whole tie enters. Skipping a
+level with no hits skips the division, but its false alarms still count
+against the next precision.
+
 The [benchmark](../../examples/online_thresholds.rs) starts with the
 same 65,536 integer scores and labels as the ranking test above. A copies
 the pairs, sorts once and scans groups of equal scores. B allocates a

@@ -40,7 +40,8 @@ cargo test --locked --test solver_stress --test logistic_cv --test classify --te
 cargo test --locked --lib ensemble::histogram::stopping:: -- --nocapture
 cargo test --locked --lib -- ensemble::bagging::tests:: ensemble::adaboost::tests::
 cargo test --locked --lib --test compose -- voting
-cargo test --locked --test online_levels --test classification_metrics
+cargo test --locked --features serde --test online_levels --test classification_metrics
+cargo xtask reference online_levels_reference
 cargo test --locked --features serde --test online_classifier_restart --test checkpoints
 cargo test --locked --features serde --test online_class_updates --test stochastic
 cargo test --locked -p sklearn-cli --bin sklearn-rust --test workflow --test stream_series
@@ -303,12 +304,13 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [Pending](Pending.lean) · `answered_pair`, `answers_before`, `issued_prediction`, `scored_answers`, `pending_replay`, `pending_restart` | With fixed issue features, gap flags, deterministic updates and a lossless checkpoint, the one-question stream matches an independent replay of adjacent answered pairs. Each uses only previous answers. Scoring excludes the longer of warm-up and the pre-cutoff training prefix. | [CLI tests](../cli/src/forecast/changes.rs) round-trip JSON after each reading in 625 four-issue histories, with and without recent answers. They compare the fitted model at each step and the scored Brier loss to direct updates. [Saved series](../cli/tests/stream_series/changes.rs) exercise SGD, recent, Gaussian and blended predictions. |
 | `restored_question`, `recent_bits`, `pending_input` | The first eligible resolution uses the saved probability even if the local sigmoid differs. Shifting in answers retains exactly the newest 32. A pending change flag needs a compatible last answer or a possible skip on the same side of the cutoff. These are necessary checks on saved state. | The [reader](../cli/src/forecast/changes.rs) accepted six changes, no skips and a pending repeat with a matching probability and checksum. It now rejects that state. Across 2,500 flag checks, 318 contradictions were rejected and 2,182 possibilities retained. A [skip can separate the newest bit from the feature](../docs/streams/README.md#what-if-we-only-remember-32-answers). |
 | [Streaming](Streaming.lean) · `level_wins_pairs`, `level_wins_u128` | Given ascending score groups, the doubled ROC AUC numerator equals a direct comparison of all positive–negative pairs: win 2, tie 1, loss 0. For fewer than 2⁶⁴ rows the numerator and doubled pair count fit in `u128`. | [Batch](../src/metrics.rs) and [streaming](../src/metrics/binary_ranking.rs) share the count routine. [All 1,296 four-row, three-level inputs](../tests/online_levels.rs) are also checked against individual pairs. Both classes are required for the ratio; the proof stops before `f64` division. |
+| [ThresholdSweep](ThresholdSweep.lean) · `checked_counts`, `iterator_recount`, `merged_table`, `checkpoint_iff`, `average_precision` | The descending iterator emits one matrix per observed level. Its four counts equal inclusive row decisions. A saved total matches the histogram iff some stream of that size realizes it. Exact precision credit agrees with the matrix increments, including a first empty level or no positives. | All 37,449 [merged streams](../tests/online_levels.rs) of up to five rows on four levels matched 112,472 direct matrices and skipped 37,324 empty levels. Average precision on the 37,448 nonempty streams matched individual positive credits in sixtieths within one `f64` epsilon. [Pinned comparisons](../benchmarks/tests/online_levels_reference.rs) cover ties and restarts. |
 
 ### How to read coverage
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1393 across 79 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+to 1419 across 80 Lean files. The [dashboard data](../docs/reliability/evidence.json)
 now links **207 paths** (previously 55) to **1331 distinct declarations**
 (previously 143) through 2158 scoped links. Of the 1985 added links, 148 point
 to existing declarations and 1837 to new ones. A link can describe just one
@@ -401,6 +403,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [TargetEncoding](TargetEncoding.lean) | 15 | Fold runs, reverse slices, prior and category exclusion, rational refits and adaptive weights |
 | [TargetUnits](TargetUnits.lean) | 7 | Affine inversion, detecting changed or repeated inverses, constant targets and per-output decoding |
 | [ThresholdCurves](ThresholdCurves.lean) | 20 | Binary response orientation, sorted class counts, tied decisions and first winning cutoff |
+| [ThresholdSweep](ThresholdSweep.lean) | 26 | Inclusive count scan, observed levels, merges, checkpoint feasibility and exact average precision |
 | [TreeRouting](TreeRouting.lean) | 15 | Sorted and random cuts, in-place partitions, depth-first stack, training membership and flat traversal |
 | [Voting](Voting.lean) | 21 | Active weights, averaging, soft lookup, mass, signed hard winners, gap handling and scratch reuse |
 | [WindowGrid](WindowGrid.lean) | 17 | Row-major layout, interleaved pixels, complete window scans, sampling with replacement and storage limits |
@@ -450,9 +453,8 @@ three tables against the inventory and dashboard, including the totals above.
 | tree | `DecisionTreeClassifier`, `DecisionTreeRegressor`, `ExtraTreeClassifier`, `ExtraTreeRegressor` | `sorted_scan`, `stored_decisions`, `stack_layout`, `fit_apply` | Check the feature-budget stop and strict gain tie rule against the full sequence of eligible proposed cuts, including constant columns. [Trees](../tests/tree.rs) |
 | ensemble | `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` | `two_pass_split`, `bin_cut`, `multiclass_curvature`, `gap_gain`, `growth_prediction`, `first_window`, `final_prediction` | Match the gain heap against an exhaustive scan of pending leaves, including ties and the last split at the leaf budget. [Histogram tests](../tests/histogram_boosting.rs) |
 
-Shared P1 work outside the inventory: connect `threshold_step` to the entire
-[confusion-matrix iterator](../src/metrics/binary_ranking.rs), including skipped
-empty levels; prove that eviction and insertion in the [rolling rank](../tests/online_rank.rs)
+Shared P1 work outside the inventory: prove that eviction and insertion
+in the [rolling rank](../tests/online_rank.rs)
 return the same order statistic as sorting the retained suffix. For [regression
 scores](../tests/regression_metrics.rs), distinguish a valid residual sum from a
 valid target scatter when merging or restoring a checkpoint.
