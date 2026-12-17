@@ -278,6 +278,82 @@ fn weighted_lloyd_repairs_empty_centers_and_scores_held_out_rows() -> Result<()>
 }
 
 #[test]
+fn lloyd_keeps_distinct_centers_when_weighted_coordinates_vanish() -> Result<()> {
+    let cfg = KMeans {
+        max_iter: 1,
+        ..KMeans::new(2)
+    };
+    for (unit, weight) in [
+        (2_f64.powi(-250), 2_f64.powi(-850)),
+        (1., f64::from_bits(1)),
+    ] {
+        let x = array![[0.], [2.], [10.], [12.]] * unit;
+        let csr = Features::from(&x).to_csr()?;
+        let w = Vector::from_elem(4, weight);
+        for rows in [Features::from(&x), Features::from(&csr)] {
+            let fit = |b| {
+                let init = CentroidInit::Centers(array![[0.], [b * unit]]);
+                cfg.fit_with_options(rows, Some(&w), &init, None, 0.)
+            };
+            let model = fit(10.)?;
+            assert_eq!(model.centers / unit, array![[1.], [11.]]);
+            assert_eq!(model.labels, array![0, 0, 1, 1]);
+            // Two identical seeds move the furthest point to the empty
+            // cluster, leaving the mean of 0, 2 and 10 in the first one.
+            assert_eq!(fit(0.)?.centers / unit, array![[4.], [12.]]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn center_units_retain_subnormal_coordinates_and_small_weight_shares() -> Result<()> {
+    let tiny = f64::from_bits(1);
+    let x = array![[f64::MAX, tiny], [f64::MAX, tiny]];
+    let init = CentroidInit::Centers(array![[f64::MAX, tiny]]);
+    let cfg = KMeans::new(1);
+    for w in [tiny, 0.5, 2_f64.powi(1022)] {
+        let model = cfg.fit_with_options(&x, Some(&array![w, w]), &init, None, 0.)?;
+        assert_eq!(model.centers, array![[f64::MAX, tiny]]);
+        assert_eq!(model.inertia, 0.);
+    }
+    // The light row's share rounds to zero, but its contribution to the
+    // center is 2^(-600 + 500 - 800), which is exactly representable.
+    let x = array![[0.], [2_f64.powi(500)]];
+    let w = array![2_f64.powi(800), 2_f64.powi(-600)];
+    let init = CentroidInit::Centers(array![[0.]]);
+    let model = cfg.fit_with_options(&x, Some(&w), &init, None, 0.)?;
+    assert_eq!(model.centers, array![[2_f64.powi(-900)]]);
+    Ok(())
+}
+
+#[test]
+fn mini_batch_keeps_counts_in_the_original_weight_units() -> Result<()> {
+    let x = 2_f64.powi(50);
+    let w = 2_f64.powi(975);
+    let cfg = MiniBatchKMeans {
+        init: CentroidInit::Centers(array![[x]]),
+        reassignment_ratio: 0.,
+        ..MiniBatchKMeans::new(1)
+    };
+    // The weighted coordinates overflow, but neither distance nor mass does.
+    let mut model = cfg.partial_fit_with_sample_weight(&array![[x]], &array![w])?;
+    model.partial_fit_with_sample_weight(&array![[x + 2.]], &array![w])?;
+    assert_eq!(model.centers(), &array![[x + 1.]]);
+    assert_eq!(model.counts(), &array![2. * w]);
+    assert_eq!(model.inertia, Some(w));
+    let huge = array![2_f64.powi(1023)];
+    let same = array![[x + 1.]];
+    model.partial_fit_with_sample_weight(&same, &huge)?;
+    let before = model.counts().clone();
+    assert!(model.partial_fit_with_sample_weight(&same, &huge).is_err());
+    assert_eq!(model.counts(), &before);
+    assert_eq!(model.centers(), &same);
+    assert_eq!(model.n_steps, 3);
+    Ok(())
+}
+
+#[test]
 fn partial_fit_matches_weighted_means_and_rejects_bad_batches_atomically() -> Result<()> {
     let cfg = MiniBatchKMeans {
         init: CentroidInit::Centers(array![[0., 0.], [8., 0.]]),

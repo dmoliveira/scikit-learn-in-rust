@@ -29,6 +29,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `KMeans` and `MiniBatchKMeans.partial_fit` now keep distinct centers
+  when [tiny weights erase the weighted coordinates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  and accept finite means even when the weighted sum overflows. Total
+  weights and inertia must still fit in `f64`.
 - Python `LinearSVC` and `LinearSVR` reject [complex solver settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_svr.py)
   instead of warning and fitting with only the real part. Use a boolean for
   `fit_intercept` and a positive `intercept_scaling` even when it is off.

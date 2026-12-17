@@ -102,6 +102,29 @@ pub(super) fn cdf(values: impl Iterator<Item = f64>) -> Result<Vec<f64>> {
     Ok(out)
 }
 
+// Use a common power-of-two divisor for the weights and their sum. Leave
+// 128 bits below the scaled mass for small shares of subnormal coordinates,
+// and ample room above it for coordinates with finite squared distances.
+// Dividing by the smallest subnormal works even when its reciprocal doesn't.
+fn center_unit(mass: f64) -> f64 {
+    let power = f64::from_bits(mass.to_bits() & f64::INFINITY.to_bits());
+    (power * 2_f64.powi(-128)).max(f64::from_bits(1))
+}
+
+fn contribution(weight: f64, unit: f64) -> impl Fn(f64) -> f64 {
+    let scaled = weight / unit;
+    // A very light row can still determine a coordinate that is zero
+    // everywhere else. Don't round away its weight while scaling down.
+    let tiny = unit > 1. && scaled < f64::MIN_POSITIVE;
+    move |v| {
+        if tiny {
+            (v / unit) * weight
+        } else {
+            v * scaled
+        }
+    }
+}
+
 impl<'a> Batch<'a> {
     pub fn new(x: Features<'a>, weights: Option<&'a Vector>) -> Result<Self> {
         x.validate(|_| true)?;
@@ -327,17 +350,23 @@ impl<'a> Batch<'a> {
         for (i, &(j, _)) in assignments.rows.iter().enumerate() {
             mass[j] += self.weight(i);
         }
+        let mut units: Vec<_> = (0..k)
+            .map(|j| center_unit(mass[j] + previous.map_or(0., |v| v[j])))
+            .collect();
         let mut sums = Matrix::zeros(centers.dim());
         if let Some(counts) = previous {
             for (j, &old) in counts.iter().enumerate() {
                 if mass[j] > 0. {
-                    sums.row_mut(j).scaled_add(old, &centers.row(j));
+                    let term = contribution(old, units[j]);
+                    for (sum, &v) in sums.row_mut(j).iter_mut().zip(centers.row(j)) {
+                        *sum = term(v);
+                    }
                 }
             }
         }
         for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-            let w = self.weight(i);
-            self.x.visit(self.row(i), |c, v| sums[[j, c]] += w * v);
+            let term = contribution(self.weight(i), units[j]);
+            self.x.visit(self.row(i), |c, v| sums[[j, c]] += term(v));
         }
         if previous.is_none() && mass.as_slice().unwrap().contains(&0.) {
             // Lloyd's empty-cluster repair moves the furthest observations.
@@ -361,10 +390,13 @@ impl<'a> Batch<'a> {
                 };
                 let from = assignments.rows[i].0;
                 let w = self.weight(i);
+                let remove = contribution(w, units[from]);
                 self.x.visit(self.row(i), |c, v| {
-                    sums[[from, c]] -= w * v;
-                    sums[[j, c]] = w * v;
+                    sums[[from, c]] -= remove(v);
+                    sums[[j, c]] = v;
                 });
+                // The relocated sample is already its own mean.
+                units[j] = w;
                 mass[from] -= w;
                 mass[j] = w;
             }
@@ -373,7 +405,19 @@ impl<'a> Batch<'a> {
             let added = mass[j];
             mass[j] += previous.map_or(0., |v| v[j]);
             if added > 0. {
-                sum *= mass[j].recip();
+                let divisor = mass[j] / units[j];
+                if divisor != 1. {
+                    let factor = divisor.recip();
+                    sum.zip_mut_with(&centers.row(j), |s, &old| {
+                        // At this magnitude even one ULP of movement would
+                        // have made the assignment's squared distance infinite.
+                        *s = if old.abs() >= 2_f64.powi(565) {
+                            old
+                        } else {
+                            *s * factor
+                        };
+                    });
+                }
             } else if previous.is_some() {
                 sum.assign(&centers.row(j));
             }
