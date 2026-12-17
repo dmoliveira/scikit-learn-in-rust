@@ -51,6 +51,40 @@ def test_repeated_sparse_readings_keep_the_perfectly_correlated_column():
     assert_array_equal(model.transform(query).toarray()[:, 0], ids[::-1], strict=True)
 
 
+@pytest.mark.parametrize("dtype, key", [(np.int64, -(2**53) - 1), (np.uint64, 2**63 + 1)])
+@pytest.mark.parametrize("compressed", [False, True])
+def test_summing_a_sparse_count_does_not_round_an_integer_key(dtype, key, compressed):
+    # The first ID is stored as a single value, the second as two parts.
+    data = np.array([key, 2, 3, key - 1, 1], dtype=dtype)
+    cols = [1, 0, 0, 1, 1]
+    if compressed:
+        x = csr_matrix((data, cols, [0, 3, 5]), shape=(2, 2))
+    else:
+        x = coo_array((data, ([0, 0, 0, 1, 1], cols)), shape=(2, 2))
+    selector = rust.SelectKBest(lambda X, y: [0, 1], k=1).fit(x)
+    selected = selector.transform(x)
+    assert_array_equal(selected.toarray(), np.array([[key], [key]], dtype=dtype), strict=True)
+    assert selector.inverse_transform(selected).toarray().tolist() == [[0, key], [0, key]]
+    assert x.nnz == 5
+
+
+def test_oversized_sparse_sums_must_not_round_a_neighboring_key():
+    selector = rust.SelectKBest(lambda X, y: [1, 2], k="all").fit(np.eye(2))
+
+    signed = np.array([2**63 - 1, 2, 3], dtype=np.int64)
+    positive = csr_matrix((signed, [0, 0, 1], [0, 3]), shape=(1, 2))
+    assert selector.transform(positive).toarray().tolist() == [[2**63 + 1, 3]]
+
+    def counts(key):
+        values = np.array([2**63, key, 2**63], dtype=np.uint64)
+        return coo_array((values, ([0, 0, 0], [0, 1, 0])), shape=(1, 2))
+
+    # 2**64 needs a floating output. The second count must still be exact.
+    assert selector.transform(counts(5)).toarray().tolist() == [[2**64, 5]]
+    with pytest.raises(ValueError, match="integer precision"):
+        selector.transform(counts(2**63 + 1))
+
+
 def _check_selected_names(model, expected, width):
     from sklearn.exceptions import NotFittedError
 

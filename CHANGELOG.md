@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [sparse row selection](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_feature_selection.py)
+  preserves 64-bit integer IDs alongside repeated counts. A sum too large
+  for the input type can use floating point only if every value stays exact.
 - Python `FeatureUnion` reports sparse support from its branches and
   preserves SciPy sparse arrays when joining them with dense outputs
   ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
