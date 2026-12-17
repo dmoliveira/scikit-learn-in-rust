@@ -151,6 +151,26 @@ fn nearby_rates_have_positive_second_order_loss() -> Result<()> {
 }
 
 #[test]
+fn d2_uses_the_residual_to_the_unrounded_baseline() -> Result<()> {
+    // At this spacing every tested deviance agrees with the quadratic
+    // term to within a few ulps. Predicting the first rate everywhere
+    // costs (1 + w) times the loss at the weighted mean.
+    for exponent in [-1022, -11, 0, 500, 1023] {
+        let a = 2_f64.powi(exponent);
+        let y = array![a, a.next_up()];
+        let mu = array![a, a];
+        for power in [0., 1., 1.5, 2., 3.] {
+            assert!((d2_tweedie_score(&y, &mu, power)? + 1.).abs() < 1e-13);
+            for w in [1., 2., 5., 13.] {
+                let d2 = d2_tweedie_score_with_sample_weight(&y, &mu, power, &array![-1., -w])?;
+                assert!((d2 + w).abs() < 1e-13, "{exponent} {power} {w}: {d2}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn deviance_ratios_cancel_extreme_common_response_units() -> Result<()> {
     let y = array![1., 2., 5., 7.];
     let mu = array![2., 1., 4., 6.];

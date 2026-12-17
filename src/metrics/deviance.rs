@@ -1,20 +1,9 @@
 //! Unit deviances shared by regression scores and generalized linear models.
 use crate::{
     Result, Vector, array_all,
-    reduction::{FoldSum, Products, binary_unit, fold_mean},
+    reduction::{FoldSum, Products, binary_unit},
     sample_weight::{self, Rules},
 };
-
-/// Half the unit deviance, including the target-only term so a perfect
-/// prediction has zero loss. `mu` must be positive unless `power == 0`.
-#[inline]
-fn half(y: f64, mu: f64, power: f64) -> f64 {
-    if power == 0. {
-        let delta = mu - y;
-        return 0.5 * delta * delta;
-    }
-    positive_mean_half(y, mu, mu - y, power)
-}
 
 // r - log1p(r) is second order at zero. For |r| <= 1/64 the
 // remainder after degree ten is at most |r|^11 / (11 * (1 - |r|)).
@@ -105,15 +94,25 @@ pub(crate) fn relative_slope(delta: f64, mu: f64, weight: f64) -> f64 {
 /// unweighted loss is not. All callers skip zero normalized weights.
 #[inline]
 pub(crate) fn weighted_half(y: f64, mu: f64, power: f64, weight: f64) -> f64 {
-    let loss = half(y, mu, power);
+    weighted_delta(y, mu, mu - y, power, weight)
+}
+
+// A constant predictor can have a mean between adjacent floats. Accept
+// its residual separately so rounding the mean need not erase the gap.
+#[inline]
+fn weighted_delta(y: f64, mu: f64, delta: f64, power: f64, weight: f64) -> f64 {
+    if power == 0. {
+        return weight * (0.5 * delta * delta);
+    }
+    let loss = positive_mean_half(y, mu, delta, power);
     if loss.is_finite() {
         return weight * loss;
     }
     if power == 1. {
-        return weight * (mu - y) - (weight * y) * (mu.ln() - y.ln());
+        return weight * delta - (weight * y) * (mu.ln() - y.ln());
     }
     if power == 2. {
-        return weight * (mu.ln() - y.ln()) - relative_slope(mu - y, mu, weight);
+        return weight * (mu.ln() - y.ln()) - relative_slope(delta, mu, weight);
     }
     weight * loss
 }
@@ -148,8 +147,15 @@ impl<'a> Targets<'a> {
         self.weights.map_or(1., |w| w[i]) / self.mass
     }
     pub fn mean(&self) -> f64 {
+        self.mean_offset(0.)
+    }
+    fn mean_offset(&self, origin: f64) -> f64 {
         if self.weights.is_none() {
-            return fold_mean(self.y.view());
+            let mut total = FoldSum::ZERO;
+            for &y in self.y {
+                total.add(y - origin);
+            }
+            return total.mean(self.y.len());
         }
         // A large final share can round to one and erase the entire
         // previous mean in an online update. Sum products before rounding,
@@ -162,10 +168,11 @@ impl<'a> Targets<'a> {
             if w == 0. {
                 continue;
             }
-            numerator.add(w, y);
+            let offset = y - origin;
+            numerator.add(w, offset);
             mass.add(w);
-            lo = lo.min(y);
-            hi = hi.max(y);
+            lo = lo.min(offset);
+            hi = hi.max(offset);
         }
         // The rounded shares may sum to slightly more than one.
         (numerator.rounded() / mass.mean(1)).clamp(lo, hi)
@@ -207,7 +214,7 @@ impl<'a> Targets<'a> {
                 // then too: even finite inputs can overflow on subtraction.
                 let w = raw / self.mass;
                 if w > 0. {
-                    loss += w * half(target, prediction, 0.);
+                    loss += weighted_half(target, prediction, 0., w);
                 }
             }
             return loss;
@@ -225,33 +232,37 @@ impl<'a> Targets<'a> {
         if self.y.len() < 2 {
             return Ok(f64::NAN);
         }
-        // Unit changes multiply both Poisson losses by the same factor
-        // and preserve Gamma losses. Bring extreme responses into range
-        // before taking the mean or accumulating either side of D².
-        if self.power == 1. || self.power == 2. {
-            let mut active = (0..self.y.len()).filter(|&i| self.weight(i) > 0.);
-            let peak = active.clone().map(|i| self.y[i]).fold(0., f64::max);
-            // Allow room for a squared one-ulp residual at the low end,
-            // and the largest finite log ratio at the high end.
-            let ordinary = f64::MIN_POSITIVE / f64::EPSILON.powi(2)..=f64::MAX / 2048.;
-            if peak > 0. && !ordinary.contains(&peak) {
-                let unit = binary_unit(peak);
-                let exact = |v: f64| v / unit * unit == v;
-                if active.all(|i| exact(self.y[i]) && exact(predicted[i])) {
-                    let y = self.y / unit;
-                    let scaled = Targets { y: &y, ..*self };
-                    return scaled.ratio(&(predicted / unit));
-                }
+        let mut active = (0..self.y.len()).filter(|&i| self.weight(i) > 0.);
+        let (lo, hi) = active
+            .clone()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), i| {
+                (lo.min(self.y[i]), hi.max(self.y[i]))
+            });
+        let peak = lo.abs().max(hi.abs());
+        // Within a factor of two the subtraction of the origin is exact.
+        // Otherwise it can erase small positive rates, so keep zero.
+        let origin = if hi - lo <= peak / 2. { lo } else { 0. };
+        // A unit change multiplies both losses by unit^(power-2). For
+        // powers 0..3 allow room for one-ulp squares and opposite signs.
+        let ordinary = f64::MIN_POSITIVE.sqrt() / f64::EPSILON..=f64::MAX.sqrt() / 2.;
+        if (0. ..=3.).contains(&self.power) && peak > 0. && !ordinary.contains(&peak) {
+            let unit = binary_unit(peak);
+            let exact = |v: f64| v / unit * unit == v;
+            if active.all(|i| exact(self.y[i]) && exact(predicted[i])) {
+                let y = self.y / unit;
+                let scaled = Targets { y: &y, ..*self };
+                return scaled.ratio(&(predicted / unit), origin / unit);
             }
         }
-        self.ratio(predicted)
+        self.ratio(predicted, origin)
     }
-    fn ratio(&self, predicted: &Vector) -> Result<f64> {
+    fn ratio(&self, predicted: &Vector, origin: f64) -> Result<f64> {
         let loss = self.half_loss(predicted);
         if !loss.is_finite() {
             return Err("deviance overflow; rescale targets");
         }
-        let mean = self.mean();
+        let offset = self.mean_offset(origin);
+        let mean = origin + offset;
         if self.power != 0. && mean <= 0. {
             return Ok(if mean == 0. && self.power > 0. && loss > 0. {
                 f64::NEG_INFINITY
@@ -263,7 +274,7 @@ impl<'a> Targets<'a> {
         for (i, &y) in self.y.iter().enumerate() {
             let w = self.weight(i);
             if w > 0. {
-                baseline += weighted_half(y, mean, self.power, w);
+                baseline += weighted_delta(y, mean, offset - (y - origin), self.power, w);
             }
         }
         Ok(1. - loss / baseline)
