@@ -9,6 +9,7 @@ from numpy.typing import ArrayLike, NDArray
 from . import _native
 from ._base import (_array, _class_indices, _features, _input_names, _integer, _label_array,
                     _seed, _Transformer, _unpack, _valid_label_numbers, _wide_id)
+from ._sparse import combine_duplicates
 
 
 def _names(model: _Transformer, input_features: ArrayLike | None) -> NDArray[np.object_]:
@@ -466,35 +467,11 @@ class LabelBinarizer(_Transformer):
         return np.asarray(out, dtype=self.classes_.dtype)
 
 
-def _combine_indicators(x):
-    """Combine repeated coordinates before conversion or a SciPy reduction."""
-    from fractions import Fraction
-
-    def total(values):
-        if values.dtype.kind in "iu":
-            return sum(map(int, values))
-        return sum(Fraction(*v.as_integer_ratio()) for v in values)
-
-    # Keep arbitrary-precision arithmetic local to duplicate runs. Even
-    # correctly rounding the final sum could turn 1 + a tiny tail into 1.
-    x = x.tocoo(copy=True)
-    if not np.isfinite(x.data).all():
-        raise ValueError("Expected finite indicators")
-    order = np.lexsort((x.col, x.row))
-    rows, cols = x.row[order], x.col[order]
-    different = (rows[1:] != rows[:-1]) | (cols[1:] != cols[:-1])
-    edges = np.flatnonzero(np.r_[True, different, True])
-    for i in np.flatnonzero(np.diff(edges) > 1):
-        group = order[edges[i]:edges[i + 1]]
-        values = x.data[group]
-        if np.iscomplexobj(values) and total(values.imag):
-            raise ValueError("Expected real indicators")
-        value = total(values.real)
-        if value not in (0, 1):
-            raise ValueError("Expected zero or one per indicator")
-        x.data[group] = 0
-        x.data[group[0]] = int(value)
-    return x
+def _indicator_bit(value):
+    # Even correctly rounding the final sum could turn 1 + a tiny tail into 1.
+    if value not in (0, 1):
+        raise ValueError("Expected zero or one per indicator")
+    return int(value)
 
 
 def _object_indicators(x):
@@ -541,7 +518,7 @@ def _indicator_input(X):
         # A sum of ordinary bits can only be 0, 1 or too large. No
         # cancellation is possible, so use the normal CSR path for those.
         if not x.has_canonical_format and np.any((x.data != 0) & (x.data != 1)):
-            x = _combine_indicators(x)
+            x = combine_duplicates(x, _indicator_bit)
     elif x.dtype.kind in "OUS":
         x = _object_indicators(x)
     if x.dtype.kind == "c":

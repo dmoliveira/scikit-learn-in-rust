@@ -275,6 +275,57 @@ def test_transformer_canonicalizes_sparse_counts_without_mutating_input():
         model.transform([[1, -1, 0, 0]])
 
 
+@pytest.mark.parametrize("layout", ["csr", "csc", "coo"])
+def test_tfidf_counts_each_logical_term_after_exact_duplicate_reduction(layout):
+    def repeated(values):
+        n = len(values)
+        if layout == "coo":
+            return sparse.coo_array((values, ([1] * n, [1] * n)), shape=(3, 3))
+        return getattr(sparse, layout + "_array")((values, [1] * n, [0, 0, n, n]), shape=(3, 3))
+
+    big = 2**60
+    for values, count in [
+        ([big + 1, -big], 1.),
+        ([float(big), 1., -float(big)], 1.),
+        ([float(big), 1., -float(big), -1.], 0.),
+        ([2.**53, 1., 1.], 2.**53 + 2.),
+        ([1e308, 1e308, -1e308], 1e308),
+    ]:
+        x = repeated(values)
+        dense = np.zeros((3, 3))
+        dense[1, 1] = count
+        model = rust.TfidfTransformer(smooth_idf=False, sparse_output=True)
+        expected = rust.TfidfTransformer(smooth_idf=False).fit(dense)
+        actual = model.fit_transform(x)
+        assert_array_equal(model.idf_, expected.idf_)
+        assert actual.has_canonical_format and actual.nnz == 1
+        assert_array_equal(actual.toarray(), expected.transform(dense))
+        raw = rust.TfidfTransformer(norm=None, use_idf=False).fit(dense)
+        assert_array_equal(raw.transform(x), dense)
+        assert_array_equal(x.data, values)
+        assert x.nnz == len(values)
+
+    empty = rust.TfidfTransformer(smooth_idf=False).fit(np.zeros((3, 3)))
+    with pytest.raises(ValueError, match="infinite"):
+        empty.transform(repeated([float(big), np.nextafter(0., 1.), -float(big)]))
+    for bad in ([big - 1, -big], [float(big), -1., -float(big)], [1e308, 1e308]):
+        x = repeated(bad)
+        for op in (model.fit, model.fit_transform, model.transform):
+            with pytest.raises(ValueError):
+                op(x)
+        assert_array_equal(x.data, bad)
+
+
+@pytest.mark.parametrize("layout", [np.asarray, sparse.csr_matrix, sparse.coo_array])
+def test_tfidf_rejects_complex_frequencies_before_casting_them_to_zero(layout):
+    model = rust.TfidfTransformer().fit([[0., 1.]])
+    before = model.idf_.copy()
+    for op in (model.fit, model.fit_transform, model.transform):
+        with pytest.raises(ValueError, match="Complex"):
+            op(layout([[1j, 1.]]))
+    assert_array_equal(model.idf_, before)
+
+
 @pytest.mark.parametrize("norm", [None, "l1", "l2"])
 @pytest.mark.parametrize("use_idf", [False, True])
 @pytest.mark.parametrize("smooth_idf", [False, True])
