@@ -1,4 +1,4 @@
-use super::{Graph, Index, SparseIndex, search::SupervisedIndex};
+use super::{Graph, Index, SparseIndex, search::RowIndex};
 use crate::{
     Labels, Matrix, Result, Vector, argmax, check_targets, class_ids, classes,
     csr::{CsrMatrix, Features},
@@ -92,9 +92,7 @@ mod checkpoint {
     use super::*;
     use serde::{Deserialize, Deserializer, de::Error};
 
-    impl<'de, I: SupervisedIndex + Deserialize<'de>> Deserialize<'de>
-        for FittedKNeighborsClassifier<I>
-    {
+    impl<'de, I: RowIndex + Deserialize<'de>> Deserialize<'de> for FittedKNeighborsClassifier<I> {
         fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
             #[derive(Deserialize)]
             #[serde(rename = "FittedKNeighborsClassifier", deny_unknown_fields)]
@@ -143,7 +141,7 @@ mod checkpoint {
         }
     }
 
-    impl<'de, I: SupervisedIndex + Deserialize<'de>> Deserialize<'de> for FittedKNeighborsRegressor<I> {
+    impl<'de, I: RowIndex + Deserialize<'de>> Deserialize<'de> for FittedKNeighborsRegressor<I> {
         fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
             #[derive(Deserialize)]
             #[serde(rename = "FittedKNeighborsRegressor", deny_unknown_fields)]
@@ -318,7 +316,7 @@ impl RadiusNeighborsClassifier {
 
 const EMPTY: &str = "no neighbors within radius; set outlier_label or increase radius";
 
-impl<I: SupervisedIndex> FittedKNeighborsClassifier<I> {
+impl<I: RowIndex> FittedKNeighborsClassifier<I> {
     fn new(index: I, y: Labels, weights: Weights, outlier_label: Option<usize>) -> Result<Self> {
         let mut classes = match index.training() {
             Features::Dense(x) => classes(x, &y)?,
@@ -351,7 +349,7 @@ impl<I: SupervisedIndex> FittedKNeighborsClassifier<I> {
     /// Predict from dense or CSR rows, regardless of training storage.
     pub fn predict_features(&self, x: Features<'_>) -> Result<Labels> {
         self.index
-            .predict_rows(x, |edges| {
+            .map_rows(Some(x), |edges| {
                 if edges.is_empty() {
                     return self.outlier_label.ok_or(EMPTY);
                 }
@@ -380,7 +378,7 @@ impl<I: SupervisedIndex> FittedKNeighborsClassifier<I> {
         self.index.check_queries(x)?;
         let mut out = Matrix::zeros((x.shape().0, self.classes.len()));
         self.index
-            .fill_predictions(x, out.as_slice_mut().unwrap(), |edges, row| {
+            .fill_rows(Some(x), out.as_slice_mut().unwrap(), |edges, row| {
                 let mut row = ArrayViewMut1::from(row);
                 if edges.is_empty() {
                     let label = self.outlier_label.ok_or(EMPTY)?;
@@ -446,7 +444,7 @@ impl RadiusNeighborsRegressor {
     }
 }
 
-impl<I: SupervisedIndex> FittedKNeighborsRegressor<I> {
+impl<I: RowIndex> FittedKNeighborsRegressor<I> {
     pub fn predict(&self, x: &Matrix) -> Result<Vector> {
         self.predict_features(x.into())
     }
@@ -454,7 +452,7 @@ impl<I: SupervisedIndex> FittedKNeighborsRegressor<I> {
     /// Average the targets of dense or CSR queries without building a graph.
     pub fn predict_features(&self, x: Features<'_>) -> Result<Vector> {
         self.index
-            .predict_rows(x, |edges| {
+            .map_rows(Some(x), |edges| {
                 if edges.is_empty() {
                     return Ok(f64::NAN);
                 }

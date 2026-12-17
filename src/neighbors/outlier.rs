@@ -1,5 +1,9 @@
-use super::Index;
-use crate::{Array1, Matrix, Result, Vector, check, preprocessing::quantile};
+use super::{Index, SparseIndex, search::RowIndex};
+use crate::{
+    Array1, Matrix, Result, Vector, check,
+    csr::{CsrMatrix, Features},
+    preprocessing::quantile,
+};
 
 /// Local density ratio. The default cutoff is -1.5; a contamination
 /// fraction replaces it with a training-score quantile.
@@ -20,8 +24,8 @@ impl Default for LocalOutlierFactor {
 
 #[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
-pub struct FittedLocalOutlierFactor {
-    index: Index,
+pub struct FittedLocalOutlierFactor<I = Index> {
+    index: I,
     distances: Vector,
     density: Vector,
     pub n_neighbors: usize,
@@ -30,13 +34,14 @@ pub struct FittedLocalOutlierFactor {
 }
 
 #[cfg(feature = "serde")]
-impl<'de> serde::Deserialize<'de> for FittedLocalOutlierFactor {
+impl<'de, I: RowIndex + serde::Deserialize<'de>> serde::Deserialize<'de>
+    for FittedLocalOutlierFactor<I>
+{
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
         #[derive(serde::Deserialize)]
         #[serde(rename = "FittedLocalOutlierFactor", deny_unknown_fields)]
-        struct State {
-            #[serde(deserialize_with = "Index::read_euclidean")]
-            index: Index,
+        struct State<I> {
+            index: I,
             distances: Vector,
             density: Vector,
             n_neighbors: usize,
@@ -50,9 +55,10 @@ impl<'de> serde::Deserialize<'de> for FittedLocalOutlierFactor {
             n_neighbors,
             negative_outlier_factor,
             offset,
-        } = State::deserialize(d)?;
-        let n = index.n_samples_fit();
-        if index.limits() != (n_neighbors, f64::INFINITY)
+        } = State::<I>::deserialize(d)?;
+        let n = index.training().shape().0;
+        if !index.is_euclidean()
+            || index.limits() != (n_neighbors, f64::INFINITY)
             || n_neighbors >= n
             || distances.len() != n
             || density.len() != n
@@ -130,20 +136,30 @@ impl LocalOutlierFactor {
     }
     pub fn fit_owned(&self, x: Matrix) -> Result<FittedLocalOutlierFactor> {
         check(&x, x.ncols())?;
-        if x.nrows() < 2 || self.contamination.is_some_and(|q| !(q > 0. && q <= 0.5)) {
+        let k = self.count(x.nrows())?;
+        self.fit_index(Index::knn(x, k)?)
+    }
+    /// Keep the training rows compressed during all three leave-one-out passes.
+    pub fn fit_sparse(&self, x: &CsrMatrix) -> Result<FittedLocalOutlierFactor<SparseIndex>> {
+        let k = self.count(x.shape().0)?;
+        self.fit_index(SparseIndex::knn(x, k)?)
+    }
+    fn count(&self, rows: usize) -> Result<usize> {
+        if rows < 2 || self.contamination.is_some_and(|q| !(q > 0. && q <= 0.5)) {
             return Err("LOF needs at least two rows and contamination in (0, 0.5]");
         }
-        let k = self.n_neighbors.min(x.nrows() - 1);
-        let index = Index::knn(x, k)?;
+        Ok(self.n_neighbors.min(rows - 1))
+    }
+    fn fit_index<I: RowIndex>(&self, index: I) -> Result<FittedLocalOutlierFactor<I>> {
+        let k = index.limits().0;
         // Three passes trade repeated queries for O(n) retained statistics,
         // without storing all n*k edges or the pairwise distance matrix.
-        let distances = Vector::from_vec(index.leave_one_out(|edges| edges[k - 1].1)?);
-        let densities = Vector::from_vec(
-            index.leave_one_out(|edges| mean_reachability(edges, &distances).recip())?,
-        );
-        let scores = Vector::from_vec(index.map(None, index.limits(), |edges| {
-            score(edges, &distances, &densities)
+        let distances = Vector::from_vec(index.map_rows(None, |edges| Ok(edges[k - 1].1))?);
+        let densities = Vector::from_vec(index.map_rows(None, |edges| {
+            Ok(mean_reachability(edges, &distances).recip())
         })?);
+        let scores =
+            Vector::from_vec(index.map_rows(None, |edges| score(edges, &distances, &densities))?);
         let offset = if let Some(q) = self.contamination {
             let mut sorted = scores.to_vec();
             sorted.sort_unstable_by(f64::total_cmp);
@@ -162,8 +178,8 @@ impl LocalOutlierFactor {
     }
 }
 
-impl FittedLocalOutlierFactor {
-    pub fn index(&self) -> &Index {
+impl<I: RowIndex> FittedLocalOutlierFactor<I> {
+    pub fn index(&self) -> &I {
         &self.index
     }
     /// Training scores leave out each observation itself.
@@ -174,18 +190,28 @@ impl FittedLocalOutlierFactor {
     /// Novelty scoring treats each query as a new observation, even if its
     /// coordinates happen to occur in the training set.
     pub fn score_samples(&self, x: &Matrix) -> Result<Vector> {
+        self.score_samples_features(x.into())
+    }
+    /// Score explicit dense or CSR queries without excluding matching rows.
+    pub fn score_samples_features(&self, x: Features<'_>) -> Result<Vector> {
         self.index
-            .map(Some(x), self.index.limits(), |edges| {
+            .map_rows(Some(x), |edges| {
                 score(edges, &self.distances, &self.density)
             })
             .map(Vector::from_vec)
     }
     pub fn decision_function(&self, x: &Matrix) -> Result<Vector> {
-        Ok(self.score_samples(x)? - self.offset)
+        self.decision_function_features(x.into())
+    }
+    pub fn decision_function_features(&self, x: Features<'_>) -> Result<Vector> {
+        Ok(self.score_samples_features(x)? - self.offset)
     }
     pub fn predict(&self, x: &Matrix) -> Result<Array1<isize>> {
+        self.predict_features(x.into())
+    }
+    pub fn predict_features(&self, x: Features<'_>) -> Result<Array1<isize>> {
         Ok(self
-            .decision_function(x)?
+            .decision_function_features(x)?
             .mapv_into_any(|v| if v < 0. { -1 } else { 1 }))
     }
 }

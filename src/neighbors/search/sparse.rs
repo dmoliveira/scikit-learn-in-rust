@@ -219,7 +219,7 @@ fn scan_row(
 // Shared by the two fitted storage types. Dense pairs retain the accelerated
 // kernels. A mixed or sparse pair reduces each row before reusing its buffer,
 // so a large radius never requires a graph of all query/training pairs.
-pub trait SupervisedIndex: Sync {
+pub trait RowIndex: Sync {
     fn training(&self) -> Features<'_>;
     fn limits(&self) -> (usize, f64);
     fn dense_index(&self) -> Option<&Index>;
@@ -230,34 +230,38 @@ pub trait SupervisedIndex: Sync {
         check_queries(x, self.training().shape().1)
     }
 
-    fn fill_predictions<T: Send>(
+    fn fill_rows<T: Send>(
         &self,
-        x: Features<'_>,
+        x: Option<Features<'_>>,
         out: &mut [T],
         write: impl Fn(&[Edge], &mut [T]) -> Result<()> + Sync,
     ) -> Result<()> {
         let limits = self.limits();
-        if let (Some(index), Features::Dense(q)) = (self.dense_index(), x) {
-            return index.fill(Some(q), limits, out, write);
-        }
         let train = self.training();
-        out.par_chunks_exact_mut(out.len() / x.shape().0)
+        let queries = x.unwrap_or(train);
+        if let (Some(index), Features::Dense(q)) = (self.dense_index(), queries) {
+            // Keep None for training queries, so only their own ID is excluded.
+            return index.fill(x.map(|_| q), limits, out, write);
+        }
+        out.par_chunks_exact_mut(out.len() / queries.shape().0)
             .enumerate()
             .try_for_each_init(Vec::new, |edges, (i, dst)| {
-                scan_row(train, Metric::Euclidean, Some(x), i, limits, edges)?;
+                scan_row(train, Metric::Euclidean, x, i, limits, edges)?;
                 write(edges, dst)
             })
     }
 
-    fn predict_rows<T: Default + Send>(
+    fn map_rows<T: Default + Send>(
         &self,
-        x: Features<'_>,
+        x: Option<Features<'_>>,
         predict: impl Fn(&[Edge]) -> Result<T> + Sync,
     ) -> Result<Vec<T>> {
-        self.check_queries(x)?;
+        if let Some(q) = x {
+            self.check_queries(q)?;
+        }
         let mut out = Vec::new();
-        out.resize_with(x.shape().0, T::default);
-        self.fill_predictions(x, &mut out, |edges, dst| {
+        out.resize_with(x.unwrap_or_else(|| self.training()).shape().0, T::default);
+        self.fill_rows(x, &mut out, |edges, dst| {
             dst[0] = predict(edges)?;
             Ok(())
         })?;
@@ -265,7 +269,7 @@ pub trait SupervisedIndex: Sync {
     }
 }
 
-impl SupervisedIndex for Index {
+impl RowIndex for Index {
     fn training(&self) -> Features<'_> {
         (&self.train).into()
     }
@@ -281,7 +285,7 @@ impl SupervisedIndex for Index {
     }
 }
 
-impl SupervisedIndex for SparseIndex {
+impl RowIndex for SparseIndex {
     fn training(&self) -> Features<'_> {
         (&self.train).into()
     }

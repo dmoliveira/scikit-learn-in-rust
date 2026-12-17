@@ -3,7 +3,7 @@ use sklearn_rust::{
     csr::{CsrMatrix, Features},
     neighbors::{
         DistanceMetric, KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer,
-        NearestNeighbors, RadiusNeighborsClassifier, RadiusNeighborsRegressor,
+        LocalOutlierFactor, NearestNeighbors, RadiusNeighborsClassifier, RadiusNeighborsRegressor,
         RadiusNeighborsTransformer, Weights,
     },
 };
@@ -188,6 +188,92 @@ fn sparse_votes_and_means_keep_exact_matches_and_closed_boundaries() -> Result<(
         mean.fit_sparse(&sx, &array![0., 2., 3., f64::INFINITY])
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn sparse_local_density_excludes_the_row_only_during_training() -> Result<()> {
+    // The first two rows are duplicates. The third reaches a dense cluster
+    // during training, but reaches itself when submitted as a new query.
+    let x = array![[0.], [0.], [1.]];
+    let sparse = Features::from(&x).to_csr()?;
+    let rule = LocalOutlierFactor::new().with_n_neighbors(1);
+    let model = rule.fit_sparse(&sparse)?;
+    assert_eq!(
+        model.negative_outlier_factor,
+        array![-1., -1., -10000000001.]
+    );
+    assert_eq!(model.training_labels(), array![1, 1, -1]);
+    let dense = rule.fit(&x)?;
+    for q in [Features::from(&x), Features::from(&sparse)] {
+        assert_eq!(model.score_samples_features(q)?, array![-1., -1., -1.]);
+        assert_eq!(dense.score_samples_features(q)?, model.score_samples(&x)?);
+        assert_eq!(model.decision_function_features(q)?, array![0.5, 0.5, 0.5]);
+        assert_eq!(model.predict_features(q)?, array![1, 1, 1]);
+    }
+    assert!(model.score_samples(&Matrix::zeros((1, 2))).is_err());
+    assert!(
+        dense
+            .predict_features((&sparse.transpose()).into())
+            .is_err()
+    );
+    assert!(rule.fit_sparse(&sparse.transpose()).is_err());
+    assert!(rule.with_n_neighbors(0).fit_sparse(&sparse).is_err());
+    assert!(rule.with_contamination(0.).fit_sparse(&sparse).is_err());
+    let clipped = rule.with_n_neighbors(10).fit_sparse(&sparse)?;
+    assert_eq!(clipped.n_neighbors, 2);
+    assert_eq!(clipped.negative_outlier_factor, array![-1., -1., -1.]);
+    Ok(())
+}
+
+#[test]
+fn sparse_outlier_scores_retain_wide_rows_and_finite_extreme_ratios() -> Result<()> {
+    let last = usize::MAX - 1;
+    let x = CsrMatrix::new(
+        (4, usize::MAX),
+        vec![0, 0, 0, 0, 1],
+        vec![last],
+        vec![1.2e298],
+    )?;
+    let model = LocalOutlierFactor::new()
+        .with_n_neighbors(2)
+        .fit_sparse(&x)?;
+    assert!((model.negative_outlier_factor[3] / -1.2e308 - 1.).abs() < 4. * f64::EPSILON);
+    assert_eq!(model.predict_features((&x).into())?, array![1, 1, 1, -1]);
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn sparse_lof_requires_euclidean_k_neighbors_and_aligned_statistics()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use serde_json::{from_value, json, to_value};
+    use sklearn_rust::neighbors::{FittedLocalOutlierFactor, SparseIndex};
+    let x = Features::from(&array![[0.], [1.], [3.]]).to_csr()?;
+    let model = LocalOutlierFactor::new()
+        .with_n_neighbors(2)
+        .fit_sparse(&x)?;
+    let state = to_value(&model)?;
+    let saved: FittedLocalOutlierFactor<SparseIndex> = from_value(state.clone())?;
+    assert_eq!(
+        saved.score_samples_features((&x).into())?,
+        model.score_samples_features((&x).into())?
+    );
+    for (field, value) in [
+        ("metric", json!("Manhattan")),
+        ("by_radius", json!(true)),
+        ("defaults", json!({"n_neighbors": 1, "radius": 1.})),
+    ] {
+        let mut bad = state.clone();
+        bad["index"][field] = value;
+        assert!(
+            from_value::<FittedLocalOutlierFactor<SparseIndex>>(bad).is_err(),
+            "{field}"
+        );
+    }
+    let mut bad = state;
+    bad["density"] = to_value(array![1., 2.])?;
+    assert!(from_value::<FittedLocalOutlierFactor<SparseIndex>>(bad).is_err());
     Ok(())
 }
 
