@@ -478,8 +478,8 @@ class KernelDensity(_Estimator):
         self.bandwidth = bandwidth
 
     def fit(self, X, y=None):
-        x = _array(X)
+        x = self._checked_dense(X)
         return self._store(_native.Density(x, self.bandwidth), x)
 
     def score_samples(self, X):
-        return self._fitted().score_samples(_array(X))
+        return self._fitted().score_samples(self._checked_dense(X, self.n_features_in_))

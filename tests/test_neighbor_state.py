@@ -193,6 +193,15 @@ def test_restored_density_uses_the_fitted_bandwidth(restore, observations):
     assert_allclose(saved.score_samples(q), reference.KernelDensity(bandwidth=.25).fit(x).score_samples(q))
 
 
+def test_density_rejects_complex_coordinates_before_casting():
+    model = rust.KernelDensity().fit([[0.], [1.]])
+    before = model.score_samples([[.5]])
+    for op in (model.fit, model.score_samples):
+        with pytest.raises(ValueError, match="Complex"):
+            op(np.array([[1. + 2j]]))
+    assert_array_equal(model.score_samples([[.5]]), before)
+
+
 def test_restored_class_means_keep_label_order(restore, observations):
     x, y, q = observations
     model = rust.NearestCentroid().fit(x, y)
