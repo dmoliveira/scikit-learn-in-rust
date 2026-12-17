@@ -14,8 +14,13 @@ defaultTargets = [
     "BatchExtrema", "PartitionPaths", "GaussianMass", "RankInterpolation", "NeighborhoodMass",
     "ProductDigits", "ClippedRecovery", "RowUnits", "InverseProbe", "WindowGrid", "KernelBands",
     "SketchBuckets", "ExposureMean", "RateDeviance", "EpochClock", "MonitorSuffix", "ThresholdSweep",
-    "RollingOrder", "HeapBoundary",
+    "RollingOrder", "HeapBoundary", "BranchStorage",
 ]
+
+[[lean_lib]]
+name = "BranchStorage"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "HeapBoundary"
