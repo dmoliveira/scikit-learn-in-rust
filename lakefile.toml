@@ -19,8 +19,13 @@ defaultTargets = [
     "CategoryPool", "CategoryRouting", "HeapUpdate", "HeapStream", "TargetBlend", "TargetMass",
     "TargetBlock", "RankBits", "RankGuard", "TargetTable", "TargetCells", "TargetLayout",
     "SplitInputs", "TargetSplits", "TargetRefits", "FeatureRows", "HashRows",
-    "CheckpointRead", "MetricRestore", "TargetFolds",
+    "CheckpointRead", "MetricRestore", "TargetFolds", "ClassRuns",
 ]
+
+[[lean_lib]]
+name = "ClassRuns"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "TargetFolds"
