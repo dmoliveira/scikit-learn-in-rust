@@ -295,6 +295,10 @@ def _integer_rows(source: Any, rows: Any) -> Any:
 
 def _csr_rows(x: Any) -> Any:
     """Make sparse rows indexable without wrapping repeated readings."""
+    if x.ndim == 1 and x.format == "coo":
+        # SciPy's vector conversion can reduce in the caller's data and
+        # coordinate buffers. Use the matrix path before restoring rank.
+        return _csr_rows(x.reshape(1, x.shape[0])).reshape(x.shape).tocsr()
     rows = x.tocsr()
     if not (rows.dtype.kind in "biu" or (rows.dtype.kind == "f" and rows.dtype.itemsize < 8)):
         return rows

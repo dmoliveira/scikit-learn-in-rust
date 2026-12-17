@@ -376,6 +376,37 @@ def test_duplicate_sparse_readings_reach_folds_and_refit_in_the_same_units(stora
     assert_array_equal(x.data, values, strict=True)
 
 
+def test_sparse_vector_search_preserves_counts_and_caller_storage():
+    pytest.importorskip("scipy", minversion="1.14")  # One-dimensional COO arrays.
+
+    class Total:
+        def fit(self, X):
+            assert X.ndim == 1
+            self.readings = X.toarray()
+            return self
+
+        def score(self, X):
+            return X.toarray().sum()
+
+        def set_params(self, **params):
+            return self
+
+    data = np.array([100, 100, 4, 5, -70, -70], dtype=np.int8)
+    slots = np.array([0, 0, 1, 2, 3, 3])
+    x = sparse.coo_array((data.copy(), (slots.copy(),)), shape=(4,))
+    # Matrix-only estimators must not overwrite the vector on rejection.
+    with pytest.raises(ValueError, match="matrix"):
+        rust.ColumnTransformer([], remainder="passthrough").fit(x)
+    assert_array_equal(x.data, data)
+    assert_array_equal(x.coords[0], slots)
+
+    model = rust.GridSearchCV(Total(), {}, cv=2).fit(x)
+    assert model.best_score_ == (200 + 4 + 5 - 140) / 2
+    assert_array_equal(model.best_estimator_.readings, [200, 4, 5, -140])
+    assert_array_equal(x.data, data)
+    assert_array_equal(x.coords[0], slots)
+
+
 @pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV"])
 @pytest.mark.parametrize("storage", [np.asarray, sparse.coo_array])
 def test_search_without_targets_preserves_splitter_input_and_scores(name, storage):

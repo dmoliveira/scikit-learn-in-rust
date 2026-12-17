@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [model search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_native_cv.py)
+  can split one-dimensional COO readings without overwriting their values
+  or indices. Matrix-only fits also leave rejected vectors untouched.
 - Python [composed transformers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_full_coverage.py)
   combine repeated sparse branch outputs before applying `FeatureUnion`
   weights or counting stored slots for `ColumnTransformer` output density.
