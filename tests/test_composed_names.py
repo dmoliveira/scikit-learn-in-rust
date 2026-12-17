@@ -229,6 +229,68 @@ def test_text_branches_name_their_vocabularies_without_an_input_width():
                        ["count__rain", "count__sun", "count__today", "tf__rain", "tf__sun", "tf__today"])
 
 
+def test_saved_union_with_fitted_templates_retains_weights_and_names(restore):
+    # Earlier unions fitted the constructor's steps in place, and saved
+    # n_features_in_ when the input had a column count.
+    scale = rust.StandardScaler().fit(X)
+    model = rust.FeatureUnion([("scale", scale), ("skip", "drop"), ("raw", "passthrough")],
+                              transformer_weights={"raw": -2.})
+    model.n_features_in_ = X.shape[1]
+    vars(model).pop("_widths", None)
+    saved = restore(model)
+    q = X[:1]
+    saved.transformer_weights["raw"] = 0.
+    assert_allclose(saved.transform(q), np.column_stack((scale.transform(q), -2. * q)))
+    assert_array_equal(saved.get_feature_names_out(NAMES),
+                       [f"{step}__{name}" for step in ("scale", "raw") for name in NAMES])
+    assert saved.fit(X)._widths == {"scale": 4, "raw": 4}
+
+
+def test_saved_text_union_uses_its_fitted_vocabulary_without_an_input_width(restore):
+    docs = ["rain today", "sun today"]
+    count = rust.CountVectorizer(sparse_output=True).fit(docs)
+    model = rust.FeatureUnion([("count", count)])
+    # New templates can themselves be fitted; that alone does not fit a union.
+    with pytest.raises(NotFittedError):
+        restore(model).transform(["sun"])
+    vars(model).pop("_widths", None)
+    saved = restore(model)
+    assert not hasattr(saved, "n_features_in_")
+    assert_array_equal(saved.transform(["sun"]).toarray(), [[0., 1., 0.]])
+    assert_array_equal(saved.get_feature_names_out(), ["count__rain", "count__sun", "count__today"])
+    assert_array_equal(saved.fit(["cloud cloud"]).get_feature_names_out(), ["count__cloud"])
+
+
+def test_saved_unfitted_vectorizer_does_not_fit_the_union(restore):
+    model = rust.FeatureUnion([("count", rust.CountVectorizer())])
+    vars(model).pop("_widths", None)
+    saved = restore(model)
+    assert not hasattr(saved, "transformer_list_")
+    with pytest.raises(NotFittedError):
+        saved.get_feature_names_out()
+
+
+class _WordLookup:
+    def fit(self, docs, y=None):
+        self.words_ = set(docs)
+        return self
+
+    def transform(self, docs):
+        return np.array([[doc in self.words_] for doc in docs])
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_saved_custom_branch_does_not_require_sklearn_to_reload(monkeypatch, restore, nested):
+    import sys
+
+    step = rust.Pipeline([("lookup", _WordLookup())]) if nested else _WordLookup()
+    step.fit(["rain", "sun"])
+    model = rust.FeatureUnion([("seen", step)])
+    vars(model).pop("_widths", None)
+    monkeypatch.setitem(sys.modules, "sklearn.exceptions", None)
+    assert_array_equal(restore(model).transform(["rain", "snow"]), [[True], [False]])
+
+
 @pytest.mark.parametrize("sparse", [False, True])
 def test_saved_pipeline_names_follow_indicators_categories_and_fitted_remainder(restore, sparse):
     train = np.array([

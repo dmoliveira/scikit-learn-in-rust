@@ -210,6 +210,33 @@ class FeatureUnion(_Transformer):
         self.transformer_list = transformer_list
         self.transformer_weights = transformer_weights
         self.verbose_feature_names_out = verbose_feature_names_out
+        # Distinguish a new, unfitted union with pretrained templates from
+        # older snapshots in which the templates were the fitted branches.
+        self._widths = {}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if "_widths" in state:
+            return
+        self._widths = {}
+        steps = list(self.transformer_list)
+        active = [(name, step) for name, step in steps if step not in (None, "drop")]
+        width = state.get("n_features_in_")
+        if width is None:
+            # Text branches can be fitted without an input width. Check
+            # native attributes only: a custom fitted-state hook (including
+            # one reached through a pipeline) may require optional packages.
+            for _, step in active:
+                if step == "passthrough":
+                    return
+                if (isinstance(step, _Estimator) and not hasattr(step, "__sklearn_is_fitted__")
+                        and not _wrapped_is_fitted(step)):
+                    return
+        self.transformer_list_ = steps
+        self._weights = dict(self.transformer_weights or {})
+        # Only passthrough has a known output width. Do not run callbacks
+        # on new rows to infer what a training transform would have returned.
+        self._widths = {name: width if step == "passthrough" else None for name, step in active}
 
     def _active_branches(self):
         if not hasattr(self, "transformer_list_"):

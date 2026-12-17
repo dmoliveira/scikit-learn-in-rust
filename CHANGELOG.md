@@ -31,6 +31,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Older Python `ColumnTransformer` and `FeatureUnion` snapshots still
+  [transform rows and name features](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_composed_names.py).
+  Refit to record branch widths that were absent from the snapshot.
 - Python `ColumnTransformer` and `FeatureUnion` preserve earlier values
   and names when callbacks reuse buffers. They reject changes in individual
   branch widths and ambiguous names. Column selectors can mix signed and
