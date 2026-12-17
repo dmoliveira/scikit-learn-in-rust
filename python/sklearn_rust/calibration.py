@@ -102,6 +102,11 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
         self.cv = cv
         self.ensemble = ensemble
 
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        # Before pooling was supported even frozen classifiers averaged folds.
+        self.__dict__.setdefault("ensemble", True)
+
     @property
     def _pairwise_input(self):
         return _pairwise_input_of(self.estimator)

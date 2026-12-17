@@ -1,4 +1,6 @@
 """Compare calibrated probabilities with the same base models and held-out rows."""
+from copy import copy
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -84,6 +86,29 @@ class _ReportedProbability(ClassifierMixin, BaseEstimator):
 
     def decision_function(self, X):
         raise AssertionError("1.10 prefers predict_proba when both responses exist")
+
+
+def test_older_pairwise_calibration_keeps_its_training_columns():
+    x = np.arange(8.)
+    distances = abs(x[:, None] - x)
+    model = rust.CalibratedClassifierCV(KNeighborsClassifier(1, metric="precomputed"), cv=2)
+    model.fit(distances, [11, 11, 37, 37] * 2)
+    before = model.predict_proba(distances)
+    del model.ensemble  # Fold column orders were saved before pooling was supported.
+    saved = copy(model.set_params(cv=3))
+    assert saved.get_params()["ensemble"] is True
+    assert_array_equal(saved.predict_proba(distances), before)
+
+
+def test_older_unfitted_calibration_still_averages_frozen_classifiers(restore):
+    x = np.arange(8.)[:, None]
+    y = np.array([11, 37] * 4)
+    base = rust.FrozenEstimator(_Margins().fit(x, y))
+    model = rust.CalibratedClassifierCV(base, cv=2)
+    del model.ensemble
+    saved = restore(model)
+    assert not hasattr(saved, "calibrated_classifiers_")
+    assert len(saved.fit(x, y).calibrated_classifiers_) == 2
 
 
 @pytest.mark.parametrize("reverse", [False, True])
