@@ -42,7 +42,7 @@ private theorem maximum_rank {α : Type} {rank : α → Int} {order : List α} {
   exact ⟨by simp, by grind⟩
 
 -- With indices in increasing order, "first" means the smallest index.
-private theorem ordered_max (score : Nat → Int) (j : Nat) (js : List Nat)
+theorem ordered_max (score : Nat → Int) (j : Nat) (js : List Nat)
     (sorted : (j :: js).Pairwise (· < ·)) :
     let best := winner score j js
     best ∈ j :: js ∧ ∀ k ∈ j :: js,

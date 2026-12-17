@@ -10,7 +10,9 @@ open ClassColumns
 -- below is relative to the fitted vocabulary, not to the current batch.
 variable {keys labels : List Nat}
 
-theorem before_slot (ordered : keys.Pairwise (· < ·)) (x i : Nat) (hi : i < keys.length) :
+-- The search itself also works on repeated response values. Uniqueness
+-- is needed later when a position must identify a particular class.
+theorem before_slot (ordered : keys.Pairwise (· ≤ ·)) (x i : Nat) (hi : i < keys.length) :
     i < slot keys x ↔ keys[i] < x := by
   induction keys generalizing i with
   | nil => simp at hi
@@ -37,7 +39,7 @@ def lower (keys : List Nat) (x lo hi : Nat) : Nat :=
 termination_by hi - lo
 decreasing_by all_goals omega
 
-theorem search_window (ordered : keys.Pairwise (· < ·)) (x lo hi : Nat)
+theorem search_window (ordered : keys.Pairwise (· ≤ ·)) (x lo hi : Nat)
     (left : lo ≤ slot keys x) (right : slot keys x ≤ hi) (bound : hi ≤ keys.length) :
     lower keys x lo hi = slot keys x := by
   rw [lower]
@@ -57,7 +59,8 @@ decreasing_by all_goals omega
 
 theorem binary_cut (ordered : keys.Pairwise (· < ·)) (x : Nat) :
     lower keys x 0 keys.length = slot keys x :=
-  search_window ordered x 0 _ (Nat.zero_le _) (List.takeWhile_prefix _).length_le (Nat.le_refl _)
+  search_window (ordered.imp Nat.le_of_lt) x 0 _ (Nat.zero_le _)
+    (List.takeWhile_prefix _).length_le (Nat.le_refl _)
 
 def lookup (keys : List Nat) (x : Nat) : Option Nat :=
   let i := lower keys x 0 keys.length

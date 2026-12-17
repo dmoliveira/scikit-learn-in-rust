@@ -7,7 +7,13 @@ defaultTargets = [
     "Normalization", "LogitTail", "NewtonGain", "MemberOrder", "LabelIdentity", "OutputColumns",
     "Bounded", "NativeColumns", "PathWinners", "FoldMeans", "DeletedScores", "AdaptiveGrid",
     "IndexedTraining", "FoldWeights", "SparseCenter", "BranchLayout", "ParameterTable",
+    "ThresholdCurves",
 ]
+
+[[lean_lib]]
+name = "ThresholdCurves"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "ParameterTable"
