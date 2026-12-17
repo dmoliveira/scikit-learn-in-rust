@@ -47,6 +47,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `MinMaxScaler` now multiplies before adding the offset, and sparse
   `MaxAbsScaler` uses the rounded reciprocal. This matches [scikit-learn’s operation order](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/tests/continuation_reference/numeric.rs)
   and can change rounded results, especially for readings near a large common origin.
+- `BernoulliNB`, `CategoricalNB`, `ComplementNB` and `MultinomialNB` now
+  choose the largest class score before normalization. A [fractional word](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-equal-probabilities-hide-a-winner)
+  can decide the label even when the reported probabilities round to a tie.
 
 ## 0.9.0 — 2026-12-17
 

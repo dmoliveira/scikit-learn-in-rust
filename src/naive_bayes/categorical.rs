@@ -1,4 +1,4 @@
-use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, classes, sample_weight};
+use crate::{Axis, Labels, Matrix, Result, Vector, check, classes, sample_weight};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
@@ -276,7 +276,7 @@ impl CategoricalModel {
         Ok(())
     }
 
-    pub fn predict_log_proba(&self, x: &Matrix) -> Result<Matrix> {
+    fn log_scores(&self, x: &Matrix, normalize: bool) -> Result<Matrix> {
         self.validate(x)?;
         let mut bias = self.class_log_prior();
         let alpha = self.config.alpha;
@@ -305,16 +305,21 @@ impl CategoricalModel {
                         scores += alpha.ln();
                     }
                 }
-                super::normalize_log(scores)
+                if normalize {
+                    super::normalize_log(scores)?;
+                }
+                Ok(())
             })?;
         Ok(out)
+    }
+
+    pub fn predict_log_proba(&self, x: &Matrix) -> Result<Matrix> {
+        self.log_scores(x, true)
     }
     pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
         Ok(self.predict_log_proba(x)?.mapv_into(f64::exp))
     }
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
-        Ok(self
-            .predict_log_proba(x)?
-            .map_axis(Axis(1), |row| self.labels[argmax(row)]))
+        super::predict_labels(&self.log_scores(x, false)?, &self.labels)
     }
 }

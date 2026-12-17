@@ -90,14 +90,36 @@ fn valid_class_counts(labels: &[usize], counts: &Vector, weighted: bool) -> bool
                 .all(|&n| n <= 2_f64.powi(53) && n.fract() == 0.))
 }
 
-fn normalize_log(mut scores: ArrayViewMut1<'_, f64>) -> Result<()> {
-    let best = scores[argmax(scores.view())];
-    if best == f64::NEG_INFINITY {
+fn best_class(scores: ArrayView1<'_, f64>) -> Result<usize> {
+    let best = argmax(scores);
+    if scores[best] == f64::NEG_INFINITY {
         return Err("no class gives this observation positive probability");
     }
-    if !best.is_finite() {
+    if !scores[best].is_finite() {
         return Err("score overflow; rescale counts");
     }
+    Ok(best)
+}
+
+// Subtracting log(sum(exp(...))) can round distinct scores to the same
+// log probability. Compare the original scores and keep the first true tie.
+fn predict_labels(scores: &Matrix, labels: &[usize]) -> Result<Labels> {
+    scores
+        .rows()
+        .into_iter()
+        .map(|row| {
+            let best = best_class(row)?;
+            // Without a normalizer, check for NaN in losing scores here.
+            if row.iter().any(|v| v.is_nan()) {
+                return Err("invalid class scores");
+            }
+            Ok(labels[best])
+        })
+        .collect()
+}
+
+fn normalize_log(mut scores: ArrayViewMut1<'_, f64>) -> Result<()> {
+    let best = scores[best_class(scores.view())?];
     scores -= best;
     let z = scores.iter().map(|v| v.exp()).sum::<f64>().ln();
     if !z.is_finite() {

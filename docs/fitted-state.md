@@ -943,6 +943,25 @@ Run `cargo test --locked --features serde --test discrete_state` to
 in CSR. The [binding tests](../tests/test_text.py) compare the four
 estimators with scikit-learn, including a change of prior after a restart.
 
+## Can equal probabilities hide a winner?
+
+```python
+from sklearn_rust import ComplementNB
+
+model = ComplementNB().fit([[1, 0], [0, 1]], [41, 7])
+query = [[2.**-100, 0], [0, 0]]
+print(model.predict_proba(query))  # Both rows are [0.5, 0.5].
+print(model.predict(query))        # [41  7]
+```
+
+After smoothing, the first word occurs with probability `1/3` outside
+class 41 and `2/3` outside class 7. Its negative log weight gives 41
+a lead of `2**-100 × ln(2)`. The lead is smaller than one step between
+adjacent `float64` log probabilities near `-ln(2)`. Only the empty row
+ties before normalization, so only that row takes the first sorted label.
+Use `predict` for the [four count models](../tests/test_bayes_smoothing.py):
+`predict_log_proba(...).argmax(axis=1)` can lose this distinction.
+
 ## Can repeating every word break a tie?
 
 Train on one occurrence of the second word for class 7 and an empty

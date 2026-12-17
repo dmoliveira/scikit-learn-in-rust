@@ -1,5 +1,5 @@
 use super::{Classes, X, Y, features::Input, invalid, state};
-use numpy::{IntoPyArray, PyArray2};
+use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::naive_bayes::{
     BernoulliNB, CategoricalModel, CategoricalNB, ComplementNB, DiscreteModel, DiscreteOptions,
@@ -85,6 +85,13 @@ impl Categories {
     }
     fn n_categories(&self) -> Vec<usize> {
         self.0.batch_categories().to_vec()
+    }
+    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.predict(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
     }
     fn probabilities<'py>(
         &self,
@@ -190,6 +197,12 @@ impl Discrete {
     }
     fn feature_log_prob<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
         self.0.feature_log_prob().clone().into_pyarray(py)
+    }
+    fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray1<usize>>> {
+        Ok(py
+            .detach(|| self.0.predict(x.view()))
+            .map_err(invalid)?
+            .into_pyarray(py))
     }
     fn probabilities<'py>(
         &self,

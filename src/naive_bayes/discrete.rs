@@ -1,4 +1,4 @@
-use crate::{Axis, Labels, Matrix, Result, Vector, argmax, csr::Features, sample_weight};
+use crate::{Axis, Labels, Matrix, Result, Vector, csr::Features, sample_weight};
 use rayon::prelude::*;
 
 #[cfg(feature = "serde")]
@@ -415,8 +415,7 @@ impl DiscreteModel {
         })
     }
 
-    pub fn predict_log_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
-        let x = x.into();
+    fn log_scores(&self, x: Features<'_>, normalize: bool) -> Result<Matrix> {
         let (n, p) = x.shape();
         if p != self.feature_count.ncols() {
             return Err("feature count mismatch");
@@ -424,6 +423,12 @@ impl DiscreteModel {
         let kind = self.options.kind;
         kind.validate(x)?;
         let weights = self.log_odds.as_ref().unwrap_or(&self.feature_log_prob);
+        let finish = |row| {
+            if normalize {
+                super::normalize_log(row)?;
+            }
+            Ok(())
+        };
         let mut out = Matrix::zeros((n, self.labels.len()));
         let rows = out
             .axis_iter_mut(Axis(0))
@@ -456,7 +461,7 @@ impl DiscreteModel {
                             *s = f64::NEG_INFINITY;
                         }
                     }
-                    super::normalize_log(row)
+                    finish(row)
                 },
             )?;
         } else {
@@ -466,7 +471,7 @@ impl DiscreteModel {
                 // constant row adds the same score everywhere. Cancel it
                 // before rounded products can break the tie or overflow.
                 if matches!(kind, Likelihood::Complement(true)) && x.is_constant_row(i) {
-                    return super::normalize_log(row);
+                    return finish(row);
                 }
                 x.visit(i, |j, v| {
                     let value = kind.value(v);
@@ -484,18 +489,19 @@ impl DiscreteModel {
                         "cannot normalize infinite complement scores; use a positive alpha",
                     );
                 }
-                super::normalize_log(row)
+                finish(row)
             })?;
         }
         Ok(out)
     }
 
+    pub fn predict_log_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        self.log_scores(x.into(), true)
+    }
     pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         Ok(self.predict_log_proba(x)?.mapv_into(f64::exp))
     }
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
-        Ok(self
-            .predict_log_proba(x)?
-            .map_axis(Axis(1), |row| self.labels[argmax(row)]))
+        super::predict_labels(&self.log_scores(x.into(), false)?, &self.labels)
     }
 }

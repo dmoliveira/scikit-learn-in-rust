@@ -184,6 +184,32 @@ fn class_order_is_fixed_before_count_allocation() -> Result<()> {
 }
 
 #[test]
+fn fractional_words_can_decide_a_label_even_when_log_probabilities_round_equal() -> Result<()> {
+    let x = Matrix::eye(2);
+    let y = array![41, 7];
+    let tiny = 2_f64.powi(-100);
+    let q = array![[tiny, 0.], [0., tiny], [0., 0.]];
+    let sparse = Features::from(&q).to_csr()?;
+    for model in [
+        ComplementNB::default().fit(&x, &y)?,
+        DiscreteOptions::from(MultinomialNB::default()).fit_with_prior(
+            &x,
+            &y,
+            &[7, 41],
+            Some(vec![1., 1.]),
+        )?,
+    ] {
+        let logs = model.predict_log_proba(&q)?;
+        assert_eq!(logs.column(0), logs.column(1));
+        // Each word favors its own class by tiny * ln(2). Only the
+        // empty document ties and takes the first sorted label.
+        assert_eq!(model.predict(&q)?, array![41, 7, 7]);
+        assert_eq!(model.predict(&sparse)?, array![41, 7, 7]);
+    }
+    Ok(())
+}
+
+#[test]
 fn binary_absences_influence_empty_documents() -> Result<()> {
     let train = array![[0., 0.], [0., 1.], [1., 1.], [1., 1.]];
     let y = array![8, 8, 3, 3];
@@ -214,6 +240,8 @@ fn unsmoothed_counts_exclude_only_classes_that_miss_a_required_event() -> Result
     let impossible = array![[1., 0.]];
     assert!(bernoulli.predict_proba(&impossible).is_err());
     assert!(categorical.predict_proba(&impossible).is_err());
+    assert!(bernoulli.predict(&impossible).is_err());
+    assert!(categorical.predict(&impossible).is_err());
     // The absence of word 1 has no cost in a multinomial model.
     assert_eq!(multinomial.predict(&impossible)?, array![3]);
     assert_eq!(

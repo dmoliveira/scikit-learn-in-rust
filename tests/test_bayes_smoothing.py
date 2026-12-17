@@ -15,6 +15,37 @@ import sklearn_rust as rust
 MODELS = ["BernoulliNB", "CategoricalNB", "ComplementNB", "MultinomialNB"]
 
 
+@pytest.mark.parametrize("name,options", [
+    ("ComplementNB", {}),
+    ("ComplementNB", {"norm": True}),
+    ("MultinomialNB", {"class_prior": [1., 1.]}),
+])
+def test_predict_compares_scores_before_normalizing_a_fractional_word(name, options, restore):
+    x, y = np.eye(2), ["rose", "goal"]
+    query = np.array([[2.**-100, 0.], [0., 2.**-100], [0., 0.]])
+    ref = getattr(naive_bayes, name)(**options).fit(x, y)
+    model = restore(getattr(rust, name)(**options).fit(sparse.csr_array(x), y))
+    expected = ref.predict(query)
+    assert_array_equal(expected, ["rose", "goal", "goal"])
+    for rows in (query, sparse.csc_matrix(query)):
+        logs = model.predict_log_proba(rows)
+        assert_array_equal(logs[:, 0], logs[:, 1])
+        assert_array_equal(model.predict(rows), expected)
+        assert model.score(rows, expected) == 1.
+
+
+@pytest.mark.parametrize("name", ["BernoulliNB", "CategoricalNB", "MultinomialNB"])
+def test_equal_likelihoods_keep_the_largest_fitted_prior(name):
+    # The one observed outcome is certain for every class. The last two
+    # priors tie one step above the rest, so the penultimate label wins.
+    y = np.arange(8) * 5 + 7
+    prior = [np.nextafter(1., 0.)] * 6 + [1., 1.]
+    x = np.ones((len(y), 1))
+    model = getattr(rust, name)(alpha=0., class_prior=prior).fit(x, y)
+    model.set_params(class_prior=None)
+    assert_array_equal(model.predict(x[:1]), [y[-2]])
+
+
 @pytest.mark.parametrize("name", MODELS)
 @pytest.mark.parametrize("alpha", [0., 1e-12, 1e-10])
 def test_force_alpha_floor_is_fitted_not_a_constructor_change(name, alpha):
