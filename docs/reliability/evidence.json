@@ -37130,6 +37130,7 @@
       "imported": true,
       "source": [
         "src/preprocessing/target.rs",
+        "bindings/src/target.rs",
         "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
@@ -37141,6 +37142,7 @@
         "tests/test_declared_categories.py",
         "benchmarks/check_category_pool.py",
         "benchmarks/check_target_blend.py",
+        "benchmarks/check_target_layout.py",
         "benchmarks/check_branch_keys.py"
       ],
       "theorems": [
@@ -37158,6 +37160,11 @@
           "path": "proofs/SplitSnapshots.lean",
           "name": "owned_fold",
           "scope": "Each explicit pair passed to the Python fold-ID builder retains the row lists at their separate yields. The builder additionally requires complementary folds and exact coverage."
+        },
+        {
+          "path": "proofs/CallbackBuffers.lean",
+          "name": "borrow_iff",
+          "scope": "The delayed read of training features or labels survives arbitrary splitter writes exactly when their storage addresses are disjoint. Snapshotting inputs covers a lazy source that reuses the caller's arrays."
         },
         {
           "path": "proofs/SplitSnapshots.lean",
@@ -37253,6 +37260,11 @@
           "path": "proofs/TargetEncoding.lean",
           "name": "complement_refit",
           "scope": "The two ordered scans compute exactly the rational moments of all rows outside the held fold."
+        },
+        {
+          "path": "proofs/TargetEncoding.lean",
+          "name": "forward_refit",
+          "scope": "The final forward accumulator, including the centered updates within each fold run, equals the rational moments of the full input in original row order."
         },
         {
           "path": "proofs/TargetEncoding.lean",
@@ -37433,6 +37445,171 @@
           "path": "proofs/TargetBlock.lean",
           "name": "cross_fitted_mass",
           "scope": "With fold-sorted rows, a nonempty complement and a distinct covering class axis, the rational held-out callbacks return every column in order. The same total and equality criterion apply using just the complementary rows."
+        },
+        {
+          "path": "proofs/TargetTable.lean",
+          "name": "search_row",
+          "scope": "Binary search in a strictly increasing native vocabulary returns a given row exactly when that row holds the query key."
+        },
+        {
+          "path": "proofs/TargetTable.lean",
+          "name": "table_row",
+          "scope": "Starting with copies of the prior, writing one class vector per seen key leaves a declared row equal to its own vector if visited and the prior otherwise."
+        },
+        {
+          "path": "proofs/TargetTable.lean",
+          "name": "table_order",
+          "scope": "The whole table follows native vocabulary order, independently of the order in which category groups are written."
+        },
+        {
+          "path": "proofs/TargetTable.lean",
+          "name": "same_training_keys",
+          "scope": "For fixed group estimates and prior, only membership of declared keys among visited groups affects the final table. An excluded training key may still affect the prior."
+        },
+        {
+          "path": "proofs/TargetTable.lean",
+          "name": "checked_shape",
+          "scope": "After scalar decoding, the per-field structural checks require nonempty ordered keys, positive width, matching dimensions and exactly one payload entry per category-class cell."
+        },
+        {
+          "path": "proofs/TargetTable.lean",
+          "name": "saved_shape",
+          "scope": "A nonempty sorted vocabulary with equal-width class vectors and prior yields a row-major record that passes the shape checks."
+        },
+        {
+          "path": "proofs/TargetTable.lean",
+          "name": "saved_cell",
+          "scope": "At each valid class position the saved row-major offset retrieves the corresponding entry of the assigned category vector or untouched prior."
+        },
+        {
+          "path": "proofs/TargetTable.lean",
+          "name": "saved_query",
+          "scope": "Searching the stored vocabulary and indexing its payload reads a group estimate exactly on declared and seen keys, with prior fallback on either kind of miss."
+        },
+        {
+          "path": "proofs/TargetTable.lean",
+          "name": "complete_probe",
+          "scope": "At fixed keys and class width, two structurally valid decoded tables and priors are identical iff all class responses agree on every declared key and one outside key."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "peer_order",
+          "scope": "For the same row permutation domain, filtering the global fold-row order to a category gives exactly its row sequence in the category-fold-row sort, including within-fold ties."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "seen_iff",
+          "scope": "A key occurs among the sorted category runs exactly when its peer list in the original training rows is nonempty."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "automatic_row",
+          "scope": "For learned categories, using the current run number as the table row agrees with searching its key and the group has training rows."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "block_refit",
+          "scope": "Direct refit cells in class order form the rational smoothing block on the chosen rows, including the prior branch for an empty or excluded category."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "absent_class",
+          "scope": "An indicator absent on the training side has exact value zero on every category, including both fallback cases, with fixed or adaptive smoothing."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "prior_refit",
+          "scope": "The forward class accumulators give the full-sample frequency vector in the original fitted class order, in exact arithmetic."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "values_refit",
+          "scope": "The forward local and global moments for a populated category give exactly the class estimates from its original rows and the full training set."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "snapshot_shape",
+          "scope": "With nonempty axes and the two specified row orders the saved field passes the structural checks at the number of fitted class positions."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "full_lookup",
+          "scope": "At any fitted class position, a lookup in the saved rational payload equals the direct full-data refit for that label and query key."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "declared_empty",
+          "scope": "A declared key absent from all rows retains the full-data class frequency in its actual saved cell, even before the query fallback is considered."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "held_refit",
+          "scope": "Combining the separate global and per-category sorts in the reverse callback gives a direct rational refit on the complementary rows."
+        },
+        {
+          "path": "proofs/TargetCells.lean",
+          "name": "held_zero",
+          "scope": "If every occurrence of a label lies in the held fold, its actual class callback returns zero for the held row."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "fitted_axes",
+          "scope": "With a strictly increasing nonempty class axis and valid nonempty features, the complete decoded multiclass map passes the paired axis and table checks."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "field_at",
+          "scope": "An accepted multiclass layout supplies matching keys and a checked table at each input position and a shared prior of the class width."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "valid_read",
+          "scope": "For every in-range field and class an aligned decoded map has a defined reading on any query, whether the category is known or missing."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "design_budget",
+          "scope": "For positive input dimensions, the successive training width divisions and the inference cell-count division each test the exact eight-byte output budget."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "physical_offsets",
+          "scope": "Training stores samples contiguously per output column; inference stores columns contiguously per sample. Both physical offsets uniquely identify the same sample, field and class."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "training_cell",
+          "scope": "Reading through the reversed training axes at a feature-major class position selects that feature and label's held callback for the original sample."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "query_cell",
+          "scope": "In row-major inference the feature-major class slot selects the saved lookup on that query row and feature."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "name_at",
+          "scope": "At a given output slot the name uses the input field and fitted label in the same order as the values. This does not assume that string formatting is injective."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "report_at",
+          "scope": "Flattening the class columns of successive feature tables gives exactly the table count times the class width, with each reported vector at its own feature-major slot."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "report_value",
+          "scope": "The original reported vector at a feature-class slot contains the full rational refit for the key at each category position."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "held_only",
+          "scope": "A class seen only in the held fold keeps a real output slot containing zero in the transposed training buffer."
+        },
+        {
+          "path": "proofs/TargetLayout.lean",
+          "name": "same_slot",
+          "scope": "For a fixed feature and class, one slot identifies its name, complementary training refit and saved full-data refit at any later query row, even when their values differ."
         },
         {
           "path": "proofs/Streaming.lean",
