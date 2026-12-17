@@ -7,6 +7,12 @@ use std::array;
 mod products;
 pub(crate) use products::{Products, weighted_contrast};
 
+/// Power-of-two divisor for a finite, nonnegative maximum. Keep the
+/// smallest normal divisor for an all-zero or subnormal input.
+pub(crate) fn binary_unit(peak: f64) -> f64 {
+    f64::from_bits(peak.to_bits() & (0x7ff << 52)).max(f64::MIN_POSITIVE)
+}
+
 /// Neumaier's correction for a rounded `sum = a + b` (also for `a + (-b)`).
 pub(crate) fn roundoff(a: f64, b: f64, sum: f64) -> f64 {
     if a.abs() >= b.abs() {

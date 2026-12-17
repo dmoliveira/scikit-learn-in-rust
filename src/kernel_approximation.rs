@@ -4,7 +4,7 @@ use crate::{
     Array2, Axis, Matrix, Result, Vector, check,
     csr::{CsrMatrix, Features},
     mt19937::Mt19937,
-    reduction::{FoldSum, Products, roundoff, row_mass},
+    reduction::{FoldSum, Products, binary_unit, roundoff, row_mass},
 };
 use crate::{covariance::symmetric_eigen, metrics::pairwise::Basis};
 use rayon::prelude::*;
@@ -362,8 +362,7 @@ fn radial_scale<I: Iterator<Item = f64>>(
     stored: impl Fn() -> I,
 ) -> (f64, f64) {
     let peak = stored().map(f64::abs).fold(0., f64::max);
-    // Clear the fraction for an exact power-of-two change of units.
-    let unit = f64::from_bits(peak.to_bits() & (0x7ff << 52)).max(f64::MIN_POSITIVE);
+    let unit = binary_unit(peak);
     let origin = if implicit == 0 {
         stored().next().unwrap() / unit
     } else {
