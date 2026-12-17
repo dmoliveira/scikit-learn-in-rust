@@ -148,4 +148,73 @@ theorem heap_offsets {base size i : Nat} (fits : base + size ≤ 65536) (inside 
     (i < size / 2 → i < 2 * i + 1 ∧ base + (2 * i + 1) ≤ 65535) ∧
     (2 * i + 2 < size → base + (2 * i + 2) ≤ 65535) := by omega
 
+-- Slot and position arrays, restricted to the allocated range. During
+-- repair the held slot logically occupies the hole. Crossing the boundary
+-- leaves two inverse writes pending until the two repairs finish.
+abbrev Map := Nat → Nat
+def put (xs : Map) (i v : Nat) := fun j => if j = i then v else xs j
+def swap (i j k : Nat) := if k = i then j else if k = j then i else k
+def Inverse (n : Nat) (slots positions : Map) (pending : Nat → Prop) :=
+  (∀ i < n, ∀ j < n, slots i = slots j → i = j) ∧
+  (∀ i < n, ¬pending i → positions (slots i) = i)
+
+variable {n i j : Nat} {slots positions : Map} {pending : Nat → Prop}
+
+theorem initial_maps (n : Nat) : Inverse n id id (fun _ => False) :=
+  ⟨fun _ _ _ _ eq => eq, fun _ _ _ => rfl⟩
+
+theorem swap_positions (hi : i < n) (hj : j < n) (k : Nat) (hk : k < n) :
+    swap i j k < n ∧ swap i j (swap i j k) = k := by
+  unfold swap
+  grind
+
+private theorem unique_swap (ok : Inverse n slots positions pending) (hi : i < n) (hj : j < n) :
+    ∀ p < n, ∀ q < n, slots (swap i j p) = slots (swap i j q) → p = q := by
+  intro p hp q hq eq
+  have ep := swap_positions hi hj p hp
+  have eq' := swap_positions hi hj q hq
+  exact ep.2.symm.trans ((congrArg (swap i j) (ok.1 _ ep.1 _ eq'.1 eq)).trans eq'.2)
+
+theorem crossed_maps (ok : Inverse n slots positions (fun _ => False)) (hi : i < n) (hj : j < n) :
+    Inverse n (slots ∘ swap i j) positions (fun k => k = i ∨ k = j) := by
+  refine ⟨unique_swap ok hi hj, ?_⟩
+  intro k hk other
+  obtain ⟨a, b⟩ := not_or.mp other
+  simpa [swap, a, b] using ok.2 k hk (by simp)
+
+-- One copy from a chosen parent or child is logically a transposition:
+-- the new physical hole is filled only on the final write.
+theorem move_hole (xs : Map) (held : Nat) (different : i ≠ j) :
+    put (put xs i (xs j)) j held = put xs i held ∘ swap i j := by
+  funext k
+  simp only [put, Function.comp_apply, swap]
+  grind
+
+theorem displaced_slot (ok : Inverse n slots positions (fun k => k = i ∨ pending k))
+    (hi : i < n) (hj : j < n) :
+    Inverse n (slots ∘ swap i j) (put positions (slots j) i) (fun k => k = j ∨ pending k) := by
+  refine ⟨unique_swap ok hi hj, ?_⟩
+  intro k hk free
+  obtain ⟨ne, done⟩ := not_or.mp free
+  by_cases eq : k = i
+  · simp [Function.comp_apply, put, swap, eq]
+  · have other : slots k ≠ slots j := fun same => ne (ok.1 _ hk _ hj same)
+    simpa [Function.comp_apply, put, swap, eq, ne, other] using ok.2 k hk (by simp [eq, done])
+
+theorem finish_hole (ok : Inverse n slots positions (fun k => k = i ∨ pending k))
+    (hi : i < n) : Inverse n slots (put positions (slots i) i) pending := by
+  refine ⟨ok.1, ?_⟩
+  intro k hk done
+  by_cases eq : k = i
+  · simp [put, eq]
+  · have other : slots k ≠ slots i := fun same => eq (ok.1 _ hk _ hi same)
+    simpa [put, other] using ok.2 k hk (by simp [eq, done])
+
+-- Any in-range location holding the expiring slot is found directly,
+-- including a slot moved across the boundary at the previous update.
+theorem locate (ok : Inverse n slots positions (fun _ => False)) (hi : i < n) :
+    positions (slots i) = i ∧ slots (positions (slots i)) = slots i := by
+  rw [ok.2 i hi (by simp)]
+  exact ⟨rfl, rfl⟩
+
 end HeapBoundary
