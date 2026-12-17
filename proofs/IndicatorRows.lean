@@ -241,6 +241,54 @@ private theorem position {xs : List Nat} (unique : xs.Nodup) (x i : Nat) :
   rintro ⟨h, eq⟩
   exact ⟨h, eq, fun _ lt e => (Nat.ne_of_lt lt) (unique.getElem_inj.mp (e.trans eq.symm))⟩
 
+-- Training gaps may arrive repeatedly in any row order. Sorting just
+-- the stored positions and removing repetitions gives the same axis
+-- as a dense left-to-right membership scan, without a width-sized mask.
+theorem collect_columns {width : Nat} (xs : List Nat) (inside : ∀ j ∈ xs, j < width) :
+    (xs.mergeSort (fun i j => decide (i ≤ j))).eraseDups =
+      (List.range width).filter xs.contains := by
+  have identity : xs.filterMap (List.range width).idxOf? = xs := by
+    induction xs with
+    | nil => rfl
+    | cons j xs ih =>
+      obtain ⟨head, rest⟩ := List.forall_mem_cons.mp inside
+      rw [List.filterMap_cons, (position List.nodup_range _ _).mpr (List.getElem?_range head)]
+      simp [ih rest]
+  have sorted := (Selection.multilabel_columns (List.range width) xs List.nodup_range).1
+  rw [identity] at sorted
+  apply strict_eq sorted (List.pairwise_lt_range.filter _)
+  intro j
+  simp only [List.mem_eraseDups, List.mem_mergeSort, List.mem_filter, List.mem_range,
+    List.contains_iff_mem]
+  exact ⟨fun h => ⟨inside j h, h⟩, And.right⟩
+
+-- When both the fitted axis and the query positions are strictly
+-- increasing, the binary lookups can emit directly in query order.
+theorem ordered_hits {xs : List Nat} (sorted : axis.Pairwise (· < ·))
+    (query : xs.Pairwise (· < ·)) :
+    xs.filterMap (LabelIdentity.lookup axis) =
+      (axis.zipIdx.filter (fun p => xs.contains p.1)).map Prod.snd := by
+  have unique := sorted.imp Nat.ne_of_lt
+  rw [show LabelIdentity.lookup axis = axis.idxOf? from funext (LabelIdentity.checked_lookup sorted)]
+  have ordered : (xs.filterMap axis.idxOf?).Pairwise (· < ·) := by
+    apply List.pairwise_filterMap.mpr
+    apply query.imp
+    intro a b lt i hi j hj
+    have ka := (position unique a i).mp hi
+    have kb := (position unique b j).mp hj
+    obtain ⟨inside, ai⟩ := List.getElem?_eq_some_iff.mp ka
+    obtain ⟨bound, bj⟩ := List.getElem?_eq_some_iff.mp kb
+    by_cases rev : j < i
+    · have := sorted.rel_getElem_of_lt bound inside rev
+      omega
+    · have ne : i ≠ j := by
+        rintro rfl
+        exact (Nat.ne_of_lt lt) (Option.some.inj (ka.symm.trans kb))
+      omega
+  rw [← dense_positions unique]
+  apply strict_eq ordered (Selection.multilabel_columns axis xs unique).1
+  simp
+
 theorem declared_column (aligned : index.Perm axis.zipIdx)
     (strict : (index.map Prod.fst).Pairwise (· < ·)) (x : Nat) :
     column index x = axis.idxOf? x := by
