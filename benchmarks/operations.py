@@ -25,6 +25,7 @@ from threadpoolctl import threadpool_limits
 
 import bayes_counts
 import empty_documents
+import linear_margins
 import mlp_restart
 import ridge_crossfit
 import ridge_weights
@@ -86,6 +87,7 @@ INVALID = {
     "MLPClassifier": ("partial_fit", "unseen class 99 after reload"),
     "MLPRegressor": ("partial_fit", "two features after reloading a one-feature fit"),
     **dict.fromkeys(bayes_counts.MODELS, ("partial_fit", "all-zero weights after reload")),
+    **dict.fromkeys(linear_margins.MODELS, ("fit", "all-zero sample weights")),
 }
 
 
@@ -96,6 +98,8 @@ def invalid_call(api, name, data):
         return bayes_counts.update_call(bayes_counts.restored(api, data), data)
     if name in mlp_restart.MODELS:
         return mlp_restart.invalid_call(api, data)
+    if name in linear_margins.MODELS:
+        return linear_margins.fit_call(linear_margins.estimator(api, name, data), data)
     if name in WORDS:
         model = api(name, sparse_output=True) if api.rust else api(name)
         return partial(model.fit, data["x"])
@@ -130,6 +134,8 @@ def rejection(api, name, data):
 def responses(api, name, data):
     x, q = data["x"], data.get("query")
     options = data.get("options", {})
+    if name in linear_margins.MODELS:
+        return linear_margins.responses(api, name, data)
     if "last_row_weights" in data:
         fits = []
         for weight in data.pop("last_row_weights"):
@@ -198,6 +204,7 @@ MODULES = {
     "TargetEncoder": "preprocessing", "MiniBatchKMeans": "cluster",
     "Pipeline": "pipeline",
     **dict.fromkeys(bayes_counts.MODELS, "naive_bayes"),
+    **dict.fromkeys(linear_margins.MODELS, "svm"),
     **dict.fromkeys(mlp_restart.MODELS, "neural_network"),
 }
 
@@ -305,9 +312,12 @@ def output_labels(name, case, parts, features):
     if name == "MiniBatchKMeans":
         return ["Steps", *[f"Cluster · query {i+1}" for i in range(len(parts[1]))],
                 *matrix("Center", parts[2], "cluster", first=0)]
+    if name == "LinearSVR":
+        return [f"{loss} · {field}" for loss in linear_margins.LOSSES
+                for field in ["Slope", *(f"Prediction · query {i+1}" for i in range(len(parts[1])))]]
     classes, labels, scores = parts
     ids = classes[-1:] if scores.ndim == 1 else classes
-    title = "Margin" if name == "RidgeClassifier" else "Probability"
+    title = "Margin" if name in ("RidgeClassifier", "LinearSVC") else "Probability"
     return [*[f"Class {i+1}" for i in range(len(classes))],
             *[f"Label · query {i+1}" for i in range(len(labels))],
             *matrix(title, scores.reshape(len(labels), -1), columns=[f"class {c}" for c in ids])]
@@ -325,9 +335,10 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
         representation = "documents → CSR"
     if name == "NearestCentroid" and "layouts" in data:
         representation = "dense and CSR"
-    if name == "tabular":
+    if name in ("tabular", "boundary"):
         representation = "dense → CSR"
     models = {"tabular": ["SimpleImputer", "OneHotEncoder", "LogisticRegression"],
+              "boundary": ["OneHotEncoder", "LinearSVC"],
               "text": ["TfidfVectorizer", "TruncatedSVD"],
               "documents": ["CountVectorizer", "NearestCentroid"],
               "readings": ["SimpleImputer", "StandardScaler", "RidgeClassifier"],
@@ -352,12 +363,14 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             message = rejection(api, name, fixture)
             details["rejection"]["rust" if api.rust else "reference"] = message
             values = [int(message is not None)]
-        elif projection or name in (*bayes_counts.MODELS, *mlp_restart.MODELS, "crossfit",
+        elif projection or name in (*bayes_counts.MODELS, *mlp_restart.MODELS, "boundary", "crossfit",
                                      "readings", "NearestCentroid", "documents"):
             if name in bayes_counts.MODELS:
                 names, values = bayes_counts.responses(api, fixture, tolerance)
             elif name in mlp_restart.MODELS:
                 names, values = mlp_restart.responses(api, fixture, tolerance)
+            elif name == "boundary":
+                names, values = linear_margins.pipeline(api, fixture)
             elif projection:
                 names, values = sparse_readings.projection(api, name, fixture)
             elif name == "readings":
@@ -414,6 +427,10 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
     if name == "crossfit":
         continuous = np.array(["Predict 41" not in label for label in labels])
         np.testing.assert_allclose(actual[continuous], reference[continuous], rtol=0, atol=tolerance)
+    if name == "boundary":
+        for key in data["tolerances"]:
+            continuous = np.array([s.startswith(f"tol {key} · ") and "Predict sky" not in s for s in labels])
+            np.testing.assert_allclose(actual[continuous], reference[continuous], rtol=0, atol=float(key))
     gap = float(np.max(np.abs(actual - reference)))
     return dict(models=[f"{MODULES[m]}.{m}" for m in models], case=case,
                 operation=operation, **details,
@@ -475,6 +492,11 @@ def run(rust, selected=None):
         yield from compare(name, case, data, operation, 1e-14, reason=reason)
     for name, case, data, operation, reason in mlp_restart.cases():
         yield from compare(name, case, data, operation, 1e-12, reason=reason)
+    for name, case, data, operation in linear_margins.cases():
+        yield from compare(name, case, data, operation, 1e-14)
+    yield from compare("boundary", "pipeline", linear_margins.fixture(), linear_margins.BOUNDARY, 1e-4,
+        reason="Both grids select the same penalty. Where the exact margin is zero, the fitted "
+               "margins can have opposite signs. A gap of 1 means a changed label.")
 
 
 def main():
@@ -490,7 +512,8 @@ def main():
     paths = ["src", "bindings", "python", "Cargo.toml", "Cargo.lock", "benchmarks/fixtures",
              "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
              "benchmarks/sparse_readings.py", "benchmarks/empty_documents.py",
-             "benchmarks/bayes_counts.py", "benchmarks/mlp_restart.py", "benchmarks/requirements.txt"]
+             "benchmarks/bayes_counts.py", "benchmarks/mlp_restart.py", "benchmarks/linear_margins.py",
+             "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")

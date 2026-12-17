@@ -32,7 +32,7 @@ revision; general source links follow the main branch.
 **Share a setting.** Use the link inside the experiment to include the
 weight and query, training mode and penalty, flag and reading, blank row
 or storage layout and query, Bayes batch and query, MLP step (and query
-for a classifier), or tree replay, counts and query.
+for a classifier), SVM tolerance and query, or tree replay, counts and query.
 A repeated, missing or mixed setting can change
 the answer. For example, query 4 gives class 41 at weight `0.000010`
 but 97 at `0.000011`. A link specifying both weights is rejected. If
@@ -133,6 +133,76 @@ See [which fitted state survives a restart](../fitted-state.md). With all rows
 and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
+
+### Same fold scores, same label?
+
+Both searches tried `C = 0.025, 0.1, 0.4` in that order. Every penalty
+scored **82%, 88%, 86%** on the three folds, so both selected the first.
+Now ask about an **unknown hue** with tone **dark**. Will tightening the
+solver tolerance make the predictions agree?
+
+| Query | `tol` | Rust margin | scikit-learn margin | Rust / scikit-learn |
+|---|---:|---:|---:|---|
+| [unknown / dark](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.LinearSVC&revision=4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a&fixture=2720b5fe613255b890583ce853858e4cd91a0f4a3bca37d3c6f4b90e9147c1ef&tol=1e-4&query=5) | 1e-4 | −4.89e-5 | +4.21e-13 | ash / sky |
+| [unknown / dark](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.LinearSVC&revision=4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a&fixture=2720b5fe613255b890583ce853858e4cd91a0f4a3bca37d3c6f4b90e9147c1ef&tol=1e-9&query=5) | 1e-9 | −3.81e-13 | +6.72e-13 | ash / sky |
+| [missing / light](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.LinearSVC&revision=4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a&fixture=2720b5fe613255b890583ce853858e4cd91a0f4a3bca37d3c6f4b90e9147c1ef&tol=1e-4&query=2) | 1e-4 | +4.48e-5 | −1.02e-13 | sky / ash |
+| [missing / light](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.LinearSVC&revision=4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a&fixture=2720b5fe613255b890583ce853858e4cd91a0f4a3bca37d3c6f4b90e9147c1ef&tol=1e-9&query=2) | 1e-9 | +3.52e-13 | +2.44e-13 | sky / sky |
+
+The encoder ignores `unknown`. It reserves a column for the literal
+string `missing`, but no training row activates it. Compare queries 5
+and 7: the two sparse rows differ, yet each model gives them identical
+margins. Only a **strictly positive** margin predicts sky. A smaller
+gap between scores need not resolve a disagreement. Even agreement can
+be misleading: both fits predict sky for `missing / light` at `1e-9`,
+while the exact optimum gives zero and therefore ash.
+
+**Check the optimum.** Give `hue_sky` weight +1, `hue_ash` weight −1
+and every other column and the bias weight zero. Correctly labelled rows
+sit at the hinge; each can contribute anywhere from zero to its full
+penalty. Flipped labels contribute their full penalty against that hue.
+The class masses are 79.5 for sky and 66.25 for ash, giving penalties
+`11/480` and `11/400` per unit of sample weight at `C = 1/40`.
+In each of the six hue/tone groups, the available correct penalty minus
+the flipped penalty is at least `671/1920 > 1/3`. Choose the correct
+contributions to leave exactly 1/3 per group. The three tones sum to
+one for each hue, and opposite hues cancel for every tone and the bias.
+This balances the gradient of the squared norm. The regularized hinge
+objective has its unique minimum here, with value `2377/1200`.
+
+**Replay.** The [recorder](../../benchmarks/linear_margins.py) uses
+scikit-learn's `GridSearchCV` around each engine's nested pipeline.
+Both use the same 150 rows, saved fold assignments and fit weights;
+test accuracy is unweighted. PCG64 seed 164 draws tones before weights.
+The stratified splitter and reference dual solver each use seed 42.
+Rust shuffles active coordinates from seed zero. After reload the
+recorder checks column names, CSR entries, dense scores and predictions.
+The [offline check](../../tools/src/reliability/operations/linear_svm.rs)
+reconstructs the margins from the active columns and checks their signs.
+Use the pinned environment above at `4b44bc8a`:
+
+```sh
+python benchmarks/operations.py --fixture 2720b5fe613255b890583ce853858e4cd91a0f4a3bca37d3c6f4b90e9147c1ef
+```
+
+The largest absolute margin gap fell from `9.17e-5` to `1.52e-12`;
+the fitted labels disagreed on **3/7** and **2/7** probes respectively.
+These are boundary probes, not an estimate of the population error.
+The report uses the larger tolerance `1e-4` for the whole grid; both
+validators also enforce `1e-9` on the tighter fit. A gap of one means
+the binary decision changed. The encoder shares this pipeline result;
+the feature names and sparse rows agreed.
+
+The [fourteenth archive](runs/operations-4b44bc8.json) also includes
+[weighted class costs and ties](../svm.md#which-class-wins-a-tie),
+[both regression losses](../svm.md#can-a-zero-weight-row-overflow)
+and two all-zero weight rejections at `fit`. All 53 direct pairs agreed
+exactly. The grid adds 64 pairs. The previous 1,110 pairs repeated;
+only the Rust wording for an unknown category changed. Overall:
+**73 comparisons, 1,227 pairs, 68 passes and five known differences**
+covering seven paths at this revision, eight across the archives.
+Direct coverage rises from **19 to 21 of 207** and pipeline coverage
+from **10 to 11**. Both SVMs already had archived checks; each now
+links the shared native test and its own Python test.
 
 ### Can the same loss give two different labels?
 

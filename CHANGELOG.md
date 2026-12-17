@@ -23,6 +23,13 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
+- Group rare labels in `OrdinalEncoder` and `OneHotEncoder` with Rust
+  `CategoryOptions` or Python `min_frequency` and `max_categories`. Choose
+  a one-hot baseline per field after grouping. [Which size wins a tie?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#which-size-wins-a-tie)
+- Fit Python L2 one-vs-rest `LinearSVC` with sparse rows and sample
+  weights in the default build. [Check the class weights and margin](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#which-class-wins-a-tie).
+  Zero now selects the first binary label. The native solver can give
+  different results on short fits; L1 and Crammer–Singer still need `full`.
 - Reserve `OrdinalEncoder` codes and `OneHotEncoder` columns for levels
   absent from training with `from_declared_categories` in Rust or
   `categories=` in Python. [Why do S and XL both decode as S?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#why-do-s-and-xl-both-decode-as-s)
@@ -174,6 +181,11 @@ one training transform; `fit_transform` still uses combined training methods.
 - `Lasso` and `ElasticNet` keep [tiny but influential training rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-tiny-weight-determine-the-slope)
   in dense and CSR fits, including joint responses and validation paths.
   Very large centered sums of squares can still exceed floating-point range.
+- Python `LinearSVC` and `LinearSVR` reject [complex solver settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_svr.py)
+  instead of warning and fitting with only the real part. Use a boolean for
+  `fit_intercept` and a positive `intercept_scaling` even when it is off.
+- `cargo xtask live` [retries a temporary Pages error once](https://github.com/dmoliveira/scikit-learn-in-rust/issues/528)
+  for the affected download. A wrong SHA-256 still fails immediately.
 
 ## 0.11.0 — 2026-12-17
 

@@ -173,7 +173,7 @@ PORT_GAPS = {
         CalibratedClassifierCV ClassifierChain ColumnTransformer DecisionTreeClassifier
         DecisionTreeRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
-        KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer LinearSVC
+        KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer
         LocalOutlierFactor
         MultiOutputClassifier MultiOutputRegressor NuSVC NuSVR
         OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier

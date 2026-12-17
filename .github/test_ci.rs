@@ -129,6 +129,11 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
         &["ordinal_reference", "preprocessing_reference"],
     );
     route(
+        &["tests/category_frequency.rs"],
+        &["native", "benchmarks"],
+        &["ordinal_reference"],
+    );
+    route(
         &["tests/encoding.rs"],
         &["native", "benchmarks"],
         &["ordinal_reference", "preprocessing_reference"],

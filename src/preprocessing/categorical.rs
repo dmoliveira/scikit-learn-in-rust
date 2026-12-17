@@ -1,8 +1,30 @@
-use super::labels::{LabelOrder, indicators, ordered_keys};
+use super::labels::{LabelOrder, indicators, ordered_keys, sort_keys};
 use crate::{
     Array2, Matrix, Result,
     csr::{CsrMatrix, Features},
 };
+
+mod frequency;
+pub use frequency::{CategoryOptions, MinFrequency};
+use frequency::{Group, Rule};
+
+/// An inverse can identify a literal label, a shared code, or an unknown.
+/// In particular, a label literally named `"infrequent_sklearn"` is a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecodedCategory<T> {
+    Value(T),
+    Infrequent,
+    Unknown,
+}
+
+impl<T: Clone> DecodedCategory<&T> {
+    fn literal(self) -> Option<T> {
+        match self {
+            Self::Value(v) => Some(v.clone()),
+            Self::Infrequent | Self::Unknown => None,
+        }
+    }
+}
 
 /// One vocabulary per input column. Learning sorts the values; an explicit
 /// declaration can give each feature its own order.
@@ -26,11 +48,19 @@ struct Column<T> {
     values: Vec<T>,
     known: usize,
     order: LabelOrder,
+    group: Option<Box<Group>>,
 }
 
 impl<T: PartialOrd> Column<T> {
     fn position(&self, value: &T) -> Result<Option<usize>> {
         self.order.lookup(&self.values[..self.known], value)
+    }
+
+    fn decode(&self, code: usize) -> DecodedCategory<&T> {
+        match self.original(code) {
+            Some(i) => DecodedCategory::Value(&self.values[i]),
+            None => DecodedCategory::Infrequent,
+        }
     }
 }
 
@@ -50,7 +80,7 @@ fn valid_code(code: f64, known: usize) -> bool {
 
 impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
     pub fn fit(x: &Array2<T>) -> Result<Self> {
-        Self::learn(x, None)
+        Self::learn(x, None, None)
     }
 
     /// Treat values selected by `detect` as one missing category. Only
@@ -66,7 +96,7 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
     /// # Ok::<_, &'static str>(())
     /// ```
     pub fn fit_with_missing(x: &Array2<T>, detect: fn(&T) -> bool, code: f64) -> Result<Self> {
-        Self::learn(x, Some(Missing { detect, code }))
+        Self::learn(x, Some(Missing { detect, code }), None)?.configure(None)
     }
 
     /// Restore sorted columns returned by [`Self::categories`]. For custom
@@ -77,7 +107,8 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
         detect: fn(&T) -> bool,
         code: f64,
     ) -> Result<Self> {
-        Self::from_columns(categories, Some(Missing { detect, code }), Layout::Sorted)
+        Self::from_columns(categories, Some(Missing { detect, code }), Layout::Sorted)?
+            .configure(None)
     }
 
     /// Assign codes by position, even to categories absent from the input.
@@ -99,7 +130,22 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
         detect: fn(&T) -> bool,
         code: f64,
     ) -> Result<Self> {
-        Self::from_columns(categories, Some(Missing { detect, code }), Layout::Declared)
+        Self::from_columns(categories, Some(Missing { detect, code }), Layout::Declared)?
+            .configure(None)
+    }
+
+    /// Restore a grouped vocabulary, checking positions against the ordinary
+    /// keys and reserved codes against the *compressed* vocabulary.
+    pub fn from_grouped_categories_with_missing(
+        categories: Vec<Vec<T>>,
+        infrequent: Vec<Vec<usize>>,
+        detect: fn(&T) -> bool,
+        code: f64,
+    ) -> Result<Self> {
+        let mut model =
+            Self::from_columns(categories, Some(Missing { detect, code }), Layout::Declared)?;
+        model.restore_groups(infrequent)?;
+        model.configure(None)
     }
 
     fn from_columns(
@@ -117,9 +163,6 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
             if let Some(rule) = &missing {
                 if (rule.detect)(last) {
                     known -= 1;
-                    if !valid_code(rule.code, known) {
-                        return Err("encoded_missing_value must be NaN or an unused integer");
-                    }
                 }
                 if values[..known].iter().any(rule.detect) {
                     return Err("expected only one trailing missing category");
@@ -134,6 +177,7 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
                 values,
                 known,
                 order,
+                group: None,
             });
         }
         Ok(Self {
@@ -143,7 +187,7 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
         })
     }
 
-    fn learn(x: &Array2<T>, missing: Option<Missing<T>>) -> Result<Self> {
+    fn learn(x: &Array2<T>, missing: Option<Missing<T>>, rule: Option<Rule>) -> Result<Self> {
         if x.is_empty() {
             return Err("expected nonempty categorical data");
         }
@@ -162,18 +206,29 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
             } else {
                 keys.extend(col);
             }
-            let mut values = ordered_keys(keys)?;
-            let known = values.len();
-            if let (Some(v), Some(rule)) = (marker, &missing) {
-                if !valid_code(rule.code, known) {
-                    return Err("encoded_missing_value must be NaN or an unused integer");
+            let (mut values, group) = if let Some(rule) = rule {
+                // Sorted runs give both the keys and counts. Avoid a second
+                // binary search for every row in a learned vocabulary.
+                sort_keys(&mut keys)?;
+                let mut values = Vec::new();
+                let mut counts = Vec::new();
+                for run in keys.chunk_by(|a, b| a == b) {
+                    values.push(run[0].clone());
+                    counts.push(run.len());
                 }
+                (values, rule.group(counts))
+            } else {
+                (ordered_keys(keys)?, None)
+            };
+            let known = values.len();
+            if let Some(v) = marker {
                 values.push(v.clone());
             }
             columns.push(Column {
                 values,
                 known,
                 order: LabelOrder::default(),
+                group,
             });
         }
         Ok(Self {
@@ -182,7 +237,22 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
             missing,
         })
     }
-    /// Values in code order, followed by the missing marker if present.
+    fn configure(self, unknown: Option<f64>) -> Result<Self> {
+        if let Some(rule) = &self.missing
+            && self
+                .columns
+                .iter()
+                .any(|c| c.known < c.values.len() && !valid_code(rule.code, c.width()))
+        {
+            return Err("encoded_missing_value must be NaN or an unused integer");
+        }
+        match unknown {
+            Some(value) => self.with_unknown_value(value),
+            None => Ok(self),
+        }
+    }
+
+    /// Original vocabulary order, followed by the missing marker if present.
     pub fn categories(&self) -> impl Iterator<Item = &[T]> {
         self.columns.iter().map(|column| column.values.as_slice())
     }
@@ -200,10 +270,20 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
     pub fn has_missing(&self) -> bool {
         self.columns.iter().any(|c| c.known != c.values.len())
     }
+
+    /// Length of the longest zero-based ordinary code range after grouping,
+    /// plus any reachable unknown and missing codes. An absent declared
+    /// level can be queried later, so its code still needs to fit.
+    pub fn code_domain(&self) -> (usize, Option<f64>, Option<f64>) {
+        let width = self.columns.iter().map(Column::width).max().unwrap_or(0);
+        let (unknown, missing) = self.codes();
+        (width, unknown, missing.filter(|_| self.has_missing()))
+    }
+
     /// By default new categories are errors. To represent them, reserve
     /// a distinct integer (or NaN) that cannot denote a learned category.
     pub fn with_unknown_value(mut self, value: f64) -> Result<Self> {
-        if self.columns.iter().any(|c| !valid_code(value, c.known)) {
+        if self.columns.iter().any(|c| !valid_code(value, c.width())) {
             return Err("unknown code must be NaN or an unused integer");
         }
         self.unknown = Some(value);
@@ -222,7 +302,7 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
             Some(rule) if (rule.detect)(value) => {
                 Ok((col.known < col.values.len()).then_some(rule.code))
             }
-            _ => Ok(col.position(value)?.map(|k| k as f64)),
+            _ => Ok(col.position(value)?.map(|k| col.code(k) as f64)),
         }
     }
 
@@ -267,35 +347,51 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
         }
         Ok(out)
     }
+    /// Only literal labels are returned. Use [`Self::inverse_categories`] to
+    /// distinguish a pooled level from an unknown without cloning labels.
     pub fn inverse_transform(&self, z: &Matrix) -> Result<Array2<Option<T>>> {
+        self.decode_as(z, DecodedCategory::literal)
+    }
+
+    pub fn inverse_categories(&self, z: &Matrix) -> Result<Array2<DecodedCategory<&T>>> {
+        self.decode_as(z, std::convert::identity)
+    }
+
+    fn decode_as<'a, U: Clone>(
+        &'a self,
+        z: &Matrix,
+        map: impl Fn(DecodedCategory<&'a T>) -> U,
+    ) -> Result<Array2<U>> {
         self.check(z)?;
-        let mut out = Array2::from_elem(z.dim(), None);
+        let mut out = Array2::from_elem(z.dim(), map(DecodedCategory::Unknown));
         for ((i, j), &v) in z.indexed_iter() {
             let col = &self.columns[j];
-            // As in scikit-learn, restore the observed missing position
-            // before identifying unknowns. Never modify the caller's codes.
-            let index = if col.known < col.values.len()
+            let missing = col.known < col.values.len()
                 && self
                     .missing
                     .as_ref()
-                    .is_some_and(|rule| same_code(v, rule.code))
-            {
-                col.known as f64
-            } else {
-                v
-            };
+                    .is_some_and(|rule| same_code(v, rule.code));
+            // A missing marker is outside the compact codebook. Never index
+            // that smaller array using its position in the original catalog.
+            if missing && col.group.is_some() {
+                out[[i, j]] = map(DecodedCategory::Value(&col.values[col.known]));
+                continue;
+            }
+            // Ungrouped records restore the missing position before checking
+            // the unknown code, including when those two positions coincide.
+            let index = if missing { col.known as f64 } else { v };
             if self.unknown.is_some_and(|u| same_code(index, u)) {
                 continue;
             }
-            if index.fract() != 0. || index < 0. {
+            let width = if col.group.is_some() {
+                col.width()
+            } else {
+                col.values.len()
+            };
+            if index.fract() != 0. || index < 0. || index >= width as f64 {
                 return Err("invalid ordinal code");
             }
-            out[[i, j]] = Some(
-                col.values
-                    .get(index as usize)
-                    .ok_or("invalid ordinal code")?
-                    .clone(),
-            );
+            out[[i, j]] = map(col.decode(index as usize));
         }
         Ok(out)
     }
@@ -321,6 +417,21 @@ pub enum DropCategory {
     IfBinary,
 }
 
+/// How an unseen value is encoded in a one-hot block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnknownCategory {
+    Error,
+    Ignore,
+    /// Use the shared last code if the column has one, otherwise all zeros.
+    InfrequentIfExist,
+}
+
+impl UnknownCategory {
+    fn legacy(ignore: bool) -> Self {
+        if ignore { Self::Ignore } else { Self::Error }
+    }
+}
+
 /// Disjoint indicator blocks, one for each input feature. CSR storage
 /// needs at most one nonzero per original field, regardless of cardinality.
 #[derive(Clone)]
@@ -328,7 +439,9 @@ pub struct OneHotEncoder<T> {
     ordinal: OrdinalEncoder<T>,
     offsets: Vec<usize>,
     drop: DropCategory,
-    ignore_unknown: bool,
+    // Empty for a shared rule. Otherwise one compact code per column.
+    manual: Box<[usize]>,
+    unknown: UnknownCategory,
 }
 
 #[cfg(feature = "serde")]
@@ -343,7 +456,12 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
         drop: DropCategory,
         ignore_unknown: bool,
     ) -> Result<Self> {
-        Self::with_ordinal(OrdinalEncoder::fit(x)?, drop, ignore_unknown)
+        Self::with_ordinal(
+            OrdinalEncoder::fit(x)?,
+            drop,
+            UnknownCategory::legacy(ignore_unknown),
+            Vec::new(),
+        )
     }
 
     /// Restore a sorted schema without materializing a rectangular training table.
@@ -353,7 +471,12 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
         ignore_unknown: bool,
     ) -> Result<Self> {
         let ordinal = OrdinalEncoder::from_columns(categories, None, Layout::Sorted)?;
-        Self::with_ordinal(ordinal, drop, ignore_unknown)
+        Self::with_ordinal(
+            ordinal,
+            drop,
+            UnknownCategory::legacy(ignore_unknown),
+            Vec::new(),
+        )
     }
 
     /// Use the supplied order for each block. `First` drops the first
@@ -364,44 +487,115 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
         ignore_unknown: bool,
     ) -> Result<Self> {
         let ordinal = OrdinalEncoder::from_declared_categories(categories)?;
-        Self::with_ordinal(ordinal, drop, ignore_unknown)
+        Self::with_ordinal(
+            ordinal,
+            drop,
+            UnknownCategory::legacy(ignore_unknown),
+            Vec::new(),
+        )
     }
 
     /// Validate training rows without materializing their indicator blocks.
     pub fn validate_input(&self, x: &Array2<T>) -> Result<()> {
-        self.ordinal.validate_table(x, self.ignore_unknown)
+        self.ordinal
+            .validate_table(x, self.unknown != UnknownCategory::Error)
     }
 
     fn with_ordinal(
         ordinal: OrdinalEncoder<T>,
         drop: DropCategory,
-        ignore_unknown: bool,
+        unknown: UnknownCategory,
+        manual: Vec<usize>,
     ) -> Result<Self> {
-        let mut offsets = vec![0];
-        for categories in ordinal.categories() {
-            let skip = drop == DropCategory::First
-                || (drop == DropCategory::IfBinary && categories.len() == 2);
-            let width = categories.len() - usize::from(skip);
-            offsets.push(
-                usize::checked_add(*offsets.last().unwrap(), width)
-                    .ok_or("feature width overflow")?,
-            );
+        if !manual.is_empty()
+            && (manual.len() != ordinal.columns.len() || drop != DropCategory::None)
+        {
+            return Err("expected a single drop rule or one baseline per field");
         }
-        Ok(Self {
+        let mut model = Self {
+            offsets: Vec::with_capacity(ordinal.columns.len() + 1),
             ordinal,
-            offsets,
             drop,
-            ignore_unknown,
+            manual: manual.into_boxed_slice(),
+            unknown,
+        };
+        let mut start = 0usize;
+        model.offsets.push(start);
+        for (j, col) in model.ordinal.columns.iter().enumerate() {
+            if let Some(&code) = model.manual.get(j)
+                && (code >= col.width() || col.original(code).is_none())
+            {
+                return Err("a manual baseline must identify a frequent category");
+            }
+            let width = col.width() - usize::from(model.dropped(j).is_some());
+            start = start.checked_add(width).ok_or("feature width overflow")?;
+            model.offsets.push(start);
+        }
+        Ok(model)
+    }
+
+    /// Replace the automatic drop rule with a specific, ungrouped value for
+    /// every feature. Removing a single member of a pool is impossible.
+    pub fn with_dropped_categories(self, values: &[T]) -> Result<Self> {
+        if values.len() != self.ordinal.columns.len() {
+            return Err("`drop` should have length equal to the number of features");
+        }
+        let mut codes = Vec::with_capacity(values.len());
+        for (col, value) in self.ordinal.columns.iter().zip(values) {
+            let i = col
+                .position(value)?
+                .ok_or("drop category was not found in the training data")?;
+            let code = col.code(i);
+            if col.original(code).is_none() {
+                return Err("cannot drop an infrequent category");
+            }
+            codes.push(code);
+        }
+        Self::with_ordinal(self.ordinal, DropCategory::None, self.unknown, codes)
+    }
+
+    /// Shared drop rule and whether unseen values are accepted. Use
+    /// [`Self::drop_indices`] for per-field manual baselines.
+    pub fn options(&self) -> (DropCategory, bool) {
+        (self.drop, self.unknown != UnknownCategory::Error)
+    }
+
+    pub fn infrequent_indices(&self) -> Vec<Vec<usize>> {
+        self.ordinal.infrequent_indices()
+    }
+
+    /// Inspect membership before applying the unknown policy or dropping a
+    /// baseline. This distinguishes an absent key from a member of the pool.
+    pub fn category(&self, feature: usize, value: &T) -> Result<DecodedCategory<&T>> {
+        let col = self
+            .ordinal
+            .columns
+            .get(feature)
+            .ok_or("invalid feature index")?;
+        Ok(match col.position(value)? {
+            Some(i) => col.decode(col.code(i)),
+            None => DecodedCategory::Unknown,
         })
     }
-    pub fn options(&self) -> (DropCategory, bool) {
-        (self.drop, self.ignore_unknown)
+
+    /// Whether an unseen value maps to this field's shared code.
+    pub fn maps_unknown_to_infrequent(&self, j: usize) -> bool {
+        self.unknown == UnknownCategory::InfrequentIfExist
+            && self
+                .ordinal
+                .columns
+                .get(j)
+                .is_some_and(|col| col.group.is_some())
     }
-    /// The first category is the only possible baseline under the supported policies.
+
+    /// Indices in the original vocabulary, before frequency grouping.
     pub fn drop_indices(&self) -> Option<Vec<Option<usize>>> {
-        (self.drop != DropCategory::None).then(|| {
+        (self.drop != DropCategory::None || !self.manual.is_empty()).then(|| {
             (0..self.ordinal.columns.len())
-                .map(|j| (self.skip(j) == 1).then_some(0))
+                .map(|j| {
+                    self.dropped(j)
+                        .map(|k| self.ordinal.columns[j].original(k).unwrap_or(0))
+                })
                 .collect()
         })
     }
@@ -411,8 +605,12 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
     pub fn n_features_out(&self) -> usize {
         *self.offsets.last().unwrap()
     }
-    fn skip(&self, j: usize) -> usize {
-        self.ordinal.columns[j].known - (self.offsets[j + 1] - self.offsets[j])
+    fn dropped(&self, j: usize) -> Option<usize> {
+        match self.drop {
+            DropCategory::None => self.manual.get(j).copied(),
+            DropCategory::First => Some(0),
+            DropCategory::IfBinary => (self.ordinal.columns[j].width() == 2).then_some(0),
+        }
     }
     fn encode(
         &self,
@@ -421,11 +619,21 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
         unknown: &mut impl FnMut(usize),
     ) -> Result<()> {
         for (j, value) in row.iter().enumerate() {
-            match self.ordinal.columns[j].position(value)? {
-                Some(k) if k >= self.skip(j) => hit(self.offsets[j] + k - self.skip(j)),
-                Some(_) => (),
-                None if self.ignore_unknown => unknown(j),
+            let col = &self.ordinal.columns[j];
+            let code = match col.position(value)? {
+                Some(k) => col.code(k),
+                None if self.unknown != UnknownCategory::Error => {
+                    unknown(j);
+                    if !self.maps_unknown_to_infrequent(j) {
+                        continue;
+                    }
+                    col.width() - 1
+                }
                 None => return Err("Found unknown categories during transform"),
+            };
+            let dropped = self.dropped(j);
+            if dropped != Some(code) {
+                hit(self.offsets[j] + code - usize::from(dropped.is_some_and(|d| code > d)));
             }
         }
         Ok(())
@@ -434,7 +642,7 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
         self.transform_sparse_with_unknowns(x, |_| {})
     }
 
-    /// Emit the input column of each ignored value during the CSR pass.
+    /// Emit the input column of each unknown value during the CSR pass.
     /// Dropped baselines have the same empty block but do not call `unknown`.
     pub fn transform_sparse_with_unknowns(
         &self,
@@ -463,20 +671,37 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
         }
         Ok(out)
     }
-    /// An all-zero block denotes the dropped category, or an unknown value
-    /// when no category was dropped and `ignore_unknown` is enabled.
+    /// Return literal values and `None` for unknown or pooled levels. An
+    /// all-zero block denotes the dropped category when there is one.
     pub fn inverse_transform<'a>(&self, z: impl Into<Features<'a>>) -> Result<Array2<Option<T>>> {
         let z = z.into();
         self.decode_block(z, 0..z.shape().1, true)
     }
 
-    /// Recover only identifiable levels. With ignored unknowns an empty
-    /// block yields `None`, even if a baseline was dropped. With unknowns
-    /// forbidden the same dropped baseline is recoverable. Invalid rows
-    /// (including multiple active indicators in a field) still fail.
+    /// Recover literal levels only. Pooled codes and all-zero blocks that
+    /// could denote an ignored unknown return `None`. If unknowns route to
+    /// a visible pool, a dropped literal baseline is still identifiable.
     pub fn inverse_partial<'a>(&self, z: impl Into<Features<'a>>) -> Result<Array2<Option<T>>> {
         let z = z.into();
         self.decode_block(z, 0..z.shape().1, false)
+    }
+
+    /// Keep shared codes distinct from both literal labels and unknowns.
+    pub fn inverse_categories<'a>(
+        &self,
+        z: impl Into<Features<'a>>,
+    ) -> Result<Array2<DecodedCategory<&T>>> {
+        let z = z.into();
+        self.decode_as(z, 0..z.shape().1, true, std::convert::identity)
+    }
+
+    /// Also mark ambiguous all-zero blocks unknown, for loss-aware pipelines.
+    pub fn recover_categories<'a>(
+        &self,
+        z: impl Into<Features<'a>>,
+    ) -> Result<Array2<DecodedCategory<&T>>> {
+        let z = z.into();
+        self.decode_as(z, 0..z.shape().1, false, std::convert::identity)
     }
 
     /// The standalone inverse assumes a dropped baseline. A composition
@@ -487,34 +712,66 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
         span: std::ops::Range<usize>,
         assume_baseline: bool,
     ) -> Result<Array2<Option<T>>> {
+        self.decode_as(z, span, assume_baseline, DecodedCategory::literal)
+    }
+
+    fn decode_as<'a, U: Clone>(
+        &'a self,
+        z: Features<'_>,
+        span: std::ops::Range<usize>,
+        assume_baseline: bool,
+        map: impl Fn(DecodedCategory<&'a T>) -> U,
+    ) -> Result<Array2<U>> {
         let (n, width) = z.shape();
         if n == 0 || span.end > width || span.len() != self.n_features_out() {
             return Err("one-hot feature count mismatch");
         }
-        let mut decoded = Array2::from_elem((n, self.ordinal.columns.len()), None);
+        let mut decoded = Array2::from_elem(
+            (n, self.ordinal.columns.len()),
+            map(DecodedCategory::Unknown),
+        );
         for (i, mut row) in decoded.rows_mut().into_iter().enumerate() {
-            let mut j = 0;
-            let mut invalid = false;
+            // Nonzeros arrive in column order. Finalize intervening empty
+            // blocks (including zero-width blocks) as we advance the cursor.
+            let mut next = 0;
+            let mut status = Ok(());
+            let empty = |j: usize| {
+                let ambiguous =
+                    self.unknown != UnknownCategory::Error && !self.maps_unknown_to_infrequent(j);
+                match self.dropped(j) {
+                    Some(k) if assume_baseline || !ambiguous => {
+                        Ok(self.ordinal.columns[j].decode(k))
+                    }
+                    _ if ambiguous => Ok(DecodedCategory::Unknown),
+                    _ => Err("empty indicator block"),
+                }
+            };
             z.visit_block(i, span.clone(), |col, v| {
-                if v == 0. {
+                if v == 0. || status.is_err() {
                     return;
                 }
-                while self.offsets[j + 1] <= col {
-                    j += 1;
+                if v != 1. || col < self.offsets[next] {
+                    status = Err("expected at most one active indicator per feature");
+                    return;
                 }
-                invalid |= v != 1. || row[j].is_some();
-                let id = col - self.offsets[j] + self.skip(j);
-                row[j] = Some(self.ordinal.columns[j].values[id].clone());
+                while self.offsets[next + 1] <= col {
+                    match empty(next) {
+                        Ok(value) => row[next] = map(value),
+                        Err(e) => {
+                            status = Err(e);
+                            return;
+                        }
+                    }
+                    next += 1;
+                }
+                let local = col - self.offsets[next];
+                let code = local + usize::from(self.dropped(next).is_some_and(|d| local >= d));
+                row[next] = map(self.ordinal.columns[next].decode(code));
+                next += 1;
             });
-            if invalid {
-                return Err("expected at most one active indicator per feature");
-            }
-            for (j, slot) in row.iter_mut().enumerate().filter(|(_, v)| v.is_none()) {
-                if self.skip(j) == 1 && (assume_baseline || !self.ignore_unknown) {
-                    *slot = Some(self.ordinal.columns[j].values[0].clone());
-                } else if !self.ignore_unknown {
-                    return Err("empty indicator block");
-                }
+            status?;
+            for j in next..row.len() {
+                row[j] = map(empty(j)?);
             }
         }
         Ok(decoded)

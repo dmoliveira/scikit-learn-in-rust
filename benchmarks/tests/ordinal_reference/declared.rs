@@ -8,10 +8,10 @@ use sklearn_rust::{
 };
 
 const LEVELS: usize = 131_073;
-const BASE: u64 = u64::MAX - (LEVELS - 1) as u64;
-const PROBES: usize = 4_097;
+pub(super) const BASE: u64 = u64::MAX - (LEVELS - 1) as u64;
+pub(super) const PROBES: usize = 4_097;
 
-fn catalog() -> Vec<Vec<u64>> {
+pub(super) fn catalog() -> Vec<Vec<u64>> {
     // 2 × 65,536 ≡ −1 modulo LEVELS. Every key occurs once, but sorted
     // rank, order of appearance and declared position all disagree.
     let ids = (0..LEVELS)
@@ -39,7 +39,7 @@ fn query() -> Array2<u64> {
 
 // Numeric arrays require increasing categories in Python. Object arrays
 // allow another order and keep these unsigned keys as exact Python ints.
-fn objects<'py>(py: Python<'py>, x: &Array2<u64>) -> PyResult<Bound<'py, PyAny>> {
+pub(super) fn objects<'py>(py: Python<'py>, x: &Array2<u64>) -> PyResult<Bound<'py, PyAny>> {
     x.to_pyarray(py).call_method1("astype", ("object",))
 }
 

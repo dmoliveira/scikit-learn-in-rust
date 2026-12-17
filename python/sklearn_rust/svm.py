@@ -1,16 +1,18 @@
 """Support Vector Machines with native and FerroLearn pair solvers."""
 import warnings
 from numbers import Real
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _class_multipliers, _Classifier, _Estimator, _features, _integer,
+from ._base import (_array, _class_factors, _class_multipliers, _Classifier, _Estimator, _features, _integer,
                     _real_array, _Regressor, _require_full, _weight_vector)
 from ._row_types import _Rows
+from .linear_model import _linear_labels
 
+_SVC = TypeVar("_SVC", bound="LinearSVC")
 _SVR = TypeVar("_SVR", bound="LinearSVR")
 
 
@@ -174,8 +176,52 @@ class SVR(_Regressor, _KernelSvm):
         return self._store(model, x)
 
 
+def _linear_solver(model):
+    if not isinstance(model.fit_intercept, (bool, np.bool_)):
+        raise ValueError("fit_intercept must be boolean")
+    for name in ("C", "intercept_scaling", "tol"):
+        value = getattr(model, name)
+        if not isinstance(value, Real) or not 0. < float(value) < np.inf:
+            raise ValueError(f"{name} must be a finite positive real number")
+    return (bool(model.fit_intercept), float(model.intercept_scaling), float(model.tol),
+            _integer(model.max_iter, "max_iter", 1))
+
+
+def _linear_sample_weights(sample_weight, rows):
+    if sample_weight is not None and not isinstance(sample_weight, Real):
+        sample_weight = _real_array(sample_weight)
+    weights = _weight_vector(sample_weight, rows)
+    if weights is not None and weights.shape != (rows,):
+        raise ValueError("Expected one sample weight per row")
+    return weights
+
+
+def _svc_multipliers(classes, codes, class_weight, weights):
+    if class_weight is None:
+        return None
+    if isinstance(class_weight, dict):
+        factors = _real_array(_class_factors(classes, class_weight))
+    elif isinstance(class_weight, str) and class_weight == "balanced":
+        # LinearSVC balances the mass of each original class, before any
+        # one-vs-rest split. The pooled negatives still use their row weights.
+        mass = np.bincount(codes.view(np.intp), weights=weights)
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            factors = mass.sum() / (len(classes) * mass)
+    else:
+        raise ValueError("class_weight must be None, 'balanced' or a dictionary")
+    if factors.shape != classes.shape or not np.isfinite(factors).all() or np.any(factors <= 0.):
+        raise ValueError("Expected a finite positive class_weight for every class")
+    return factors
+
+
 class LinearSVC(_Classifier, _Estimator):
-    """Linear Support Vector Classification."""
+    """Linear classifier with sparse, weighted L2 one-vs-rest training."""
+    classes_: NDArray[Any]
+    coef_: NDArray[np.float64]
+    intercept_: NDArray[np.float64]
+    n_iter_: int
+    converged_: bool | None
+    violation_: float | None
     _params = ("penalty", "loss", "dual", "tol", "C", "multi_class", "fit_intercept",
                "intercept_scaling", "class_weight", "max_iter")
 
@@ -186,27 +232,64 @@ class LinearSVC(_Classifier, _Estimator):
         self.dual, self.multi_class, self.class_weight = dual, multi_class, class_weight
         self.fit_intercept, self.intercept_scaling, self.max_iter = fit_intercept, intercept_scaling, max_iter
 
-    def fit(self, X, y):
-        _require_full("LinearSVC")
-        x = _array(X)
-        classes, codes = self._labels(y)
-        weights = None if self.class_weight is None else _class_multipliers(classes, codes, self.class_weight)
+    @property
+    def _sparse_input(self):
+        return self.penalty == "l2" and self.multi_class == "ovr"
+
+    def fit(self: _SVC, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _SVC:
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
         if not isinstance(self.dual, (bool, np.bool_)) and self.dual != "auto":
             raise ValueError("dual must be a boolean or 'auto'")
-        model = _native.FerroLinearSvc(
-            x, codes, float(self.C), self.loss, self.penalty,
-            bool(self.fit_intercept), float(self.intercept_scaling),
-            float(self.tol), _integer(self.max_iter, "max_iter", 1),
-            weights, None if self.dual == "auto" else bool(self.dual), self.multi_class,
-        )
-        self.classes_ = classes
-        self.coef_ = model.coef()
-        self.intercept_ = model.intercept()
-        self.n_iter_ = model.n_iter()
+        if self.penalty not in ("l1", "l2") or self.loss not in ("hinge", "squared_hinge"):
+            raise ValueError("Expected an l1 or l2 penalty and hinge or squared_hinge loss")
+        if self.multi_class not in ("ovr", "crammer_singer"):
+            raise ValueError("Expected multi_class='ovr' or 'crammer_singer'")
+        if self.multi_class == "ovr":
+            if self.loss == "hinge" and (self.penalty == "l1" or not self.dual):
+                raise ValueError("hinge requires penalty='l2' and dual=True or 'auto'")
+            if self.penalty == "l1" and self.dual != "auto" and self.dual:
+                raise ValueError("penalty='l1' requires dual=False or 'auto'")
+        x = self._checked_matrix(X)
+        classes, codes = _linear_labels(y)
+        if len(codes) != x.shape[0]:
+            raise ValueError("Expected one label per row")
+        if len(classes) < 2:
+            raise ValueError("LinearSVC needs at least 2 classes, but got only one class")
+        solver = _linear_solver(self)
+        if self._sparse_input:
+            weights = _linear_sample_weights(sample_weight, len(codes))
+            factors = _svc_multipliers(classes, codes, self.class_weight, weights)
+            loss = (float(self.C), self.loss == "squared_hinge")
+            model, steps, violation, converged = _native.Responses.svc(
+                _features(x), codes, loss, solver, factors, weights)
+            if not converged:
+                warnings.warn(f"LinearSVC reached max_iter with violation {violation:.3g}",
+                              RuntimeWarning, stacklevel=2)
+        else:
+            _require_full("LinearSVC with L1 or Crammer-Singer")
+            if hasattr(x, "tocsr") or sample_weight is not None:
+                raise ValueError("L1 and Crammer-Singer fits do not support sparse X or sample_weight")
+            factors = _svc_multipliers(classes, codes, self.class_weight, None)
+            model, steps = _native.ferro_linear_svc(
+                _array(x), codes, float(self.C), solver, self.multi_class == "crammer_singer", factors)
+            violation = converged = None
+        self.coef_, self.intercept_ = model.parameters()
+        self.classes_, self.n_iter_ = classes, steps
+        self.violation_, self.converged_ = violation, converged
         return self._store(model, x)
 
-    def decision_function(self, X):
-        return self._fitted().decision_function(_array(X))
+    def decision_function(self, X: _Rows) -> NDArray[np.float64]:
+        scores = self._fitted().decision_svc(_features(self._checked_matrix(X, self.n_features_in_)))
+        return scores[:, 0] if scores.shape[1] == 1 else scores
+
+    def predict(self, X: _Rows) -> NDArray[Any]:
+        scores = self.decision_function(X)
+        codes = (scores > 0.).astype(np.intp) if scores.ndim == 1 else scores.argmax(axis=1)
+        return self.classes_[codes]
+
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
 
 class LinearSVR(_Regressor, _Estimator):
@@ -229,6 +312,9 @@ class LinearSVR(_Regressor, _Estimator):
             raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
         if self.loss not in ("epsilon_insensitive", "squared_epsilon_insensitive"):
             raise ValueError("Unknown LinearSVR loss")
+        if not isinstance(self.epsilon, Real):
+            raise ValueError("epsilon must be a real number")
+        solver = _linear_solver(self)
         x = _features(self._checked_matrix(X))
         target = _real_array(y)
         if target.ndim == 2 and target.shape[1] == 1:
@@ -241,12 +327,8 @@ class LinearSVR(_Regressor, _Estimator):
             target = target[:, 0]
         if target.shape != (x.shape[0],):
             raise ValueError("Expected one target per row")
-        if sample_weight is not None and not isinstance(sample_weight, Real):
-            sample_weight = _real_array(sample_weight)
-        weights = _weight_vector(sample_weight, x.shape[0])
+        weights = _linear_sample_weights(sample_weight, x.shape[0])
         loss = (float(self.C), float(self.epsilon), self.loss == "squared_epsilon_insensitive")
-        solver = (bool(self.fit_intercept), float(self.intercept_scaling), float(self.tol),
-                  _integer(self.max_iter, "max_iter", 1))
         model, steps, violation, converged = _native.Linear.svr(x, target, loss, solver, weights)
         if not converged:
             warnings.warn(f"LinearSVR reached max_iter with violation {violation:.3g}",

@@ -198,11 +198,11 @@ class _ColumnInverse:
                 decoded[:, col] = block[:, j]
                 missing[:, col] = False if ambiguous is None else ambiguous[:, j]
                 if missing[:, col].any():
+                    decoded[missing[:, col], col] = None
                     if kind == "scale":
-                        decoded[missing[:, col], col] = None
                         reasons[col] = "at or beyond clipping bounds"
                     else:
-                        reasons[col] = "unknown or ambiguous all-zero category"
+                        reasons[col] = "unknown, infrequent or ambiguous category"
         if partial:
             return PartialColumns(decoded, missing, reasons)
         if reasons:

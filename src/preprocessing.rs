@@ -20,7 +20,10 @@ pub use labels::{LabelBinarizer, LabelEncoder};
 mod multilabel;
 pub use multilabel::MultiLabelBinarizer;
 mod categorical;
-pub use categorical::{DropCategory, OneHotEncoder, OrdinalEncoder};
+pub use categorical::{
+    CategoryOptions, DecodedCategory, DropCategory, MinFrequency, OneHotEncoder, OrdinalEncoder,
+    UnknownCategory,
+};
 mod target;
 pub use target::{TargetEncoder, TargetMap, TargetType};
 mod polynomial;

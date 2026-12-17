@@ -20,7 +20,7 @@ From the repository root, with the [pinned Lean toolchain](../lean-toolchain):
 cargo xtask proofs                       # Lake, reliability snapshot and priority tables
 cargo test --locked --test grid_search --test validation_plans
 cargo test --locked --test polynomial
-cargo test --locked --features serde --test encoding --test discretization --test column_recovery
+cargo test --locked --features serde --test encoding --test discretization --test column_recovery --test category_frequency
 cargo test --locked --features serde --test preprocess --test observed_scaler --test online_scaler --test scaler_units
 cargo test --locked --test row_transforms
 cargo xtask reference preprocessing_reference
@@ -115,7 +115,7 @@ python benchmarks/check_mlp_state.py
 python -m pytest -q tests/test_class_columns.py tests/test_calibration.py tests/test_voting.py tests/test_estimator_protocol.py
 python -m pytest -q tests/test_label_identity.py tests/test_label_sequences.py tests/test_stochastic.py tests/test_logistic_cv.py
 python -m pytest -q tests/test_one_hot.py tests/test_ordinal.py tests/test_reference.py tests/test_expansions.py
-python -m pytest -q tests/test_declared_categories.py tests/test_multilabel.py
+python -m pytest -q tests/test_declared_categories.py tests/test_category_frequency.py tests/test_multilabel.py
 python benchmarks/check_declared_keys.py
 python -m pytest -q tests/test_chains.py tests/test_output_columns.py tests/test_neighbors.py tests/test_neighbor_state.py
 python -m pytest -q tests/test_isolation_forest.py tests/test_tree_embedding.py
@@ -340,17 +340,17 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1614 across 91 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **207 paths** (previously 55) to **1424 distinct declarations**
-(previously 143) through 2448 scoped links. Of the 2275 added links, 148 point
-to existing declarations and 2127 to new ones. A link can describe just one
+to 1615 across 91 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **207 paths** (previously 55) to **1425 distinct declarations**
+(previously 143) through 2450 scoped links. Of the 2277 added links, 148 point
+to existing declarations and 2129 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
 The [reference results](../docs/reliability/README.md) are independent: 108 paths
 have a recorded pass and 99 have mappings without recorded outcomes.
-The operation archives distinguish 19 directly
-compared paths, ten exercised in pipelines and six with known differences.
+The operation archives distinguish 21 directly
+compared paths, eleven exercised in pipelines and eight with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
 Metrics and other shared code can have proofs without a corresponding estimator.
@@ -358,7 +358,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | Source | Public theorems | Examples of scope |
 |---|---:|---|
 | [AdaptiveGrid](AdaptiveGrid.lean) | 18 | Stable refinement, cached likelihoods, repeated penalties, failed scores, adjacent bounds and empirical baseline |
-| [Baselines](Baselines.lean) | 59 | Split gains, bootstrap and feature draws, signed votes, fold coverage, tied ranks, kernel centering, declared vocabularies, binary stacking penalties and exact margins |
+| [Baselines](Baselines.lean) | 60 | Split gains, bootstrap and feature draws, signed votes, fold coverage, tied ranks, kernel centering, declared vocabularies, pooled category collisions, binary stacking penalties and exact margins |
 | [BatchExtrema](BatchExtrema.lean) | 16 | Missing batches, endpoints, indexed absolute maxima, quartile slots and zero interquartile range |
 | [BitMasks](BitMasks.lean) | 6 | Lowest set bit, bounded traversal, reversal, strict winners and cross-block tie budgets |
 | [Bounded](Bounded.lean) | 8 | Saturating batch ends, indexed completions, arbitrary ordered updates, first errors and exact work counts |

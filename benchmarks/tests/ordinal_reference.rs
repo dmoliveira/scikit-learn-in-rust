@@ -12,6 +12,22 @@ use sklearn_rust::{
 
 #[path = "ordinal_reference/declared.rs"]
 mod declared;
+#[path = "ordinal_reference/frequency.rs"]
+mod frequency;
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn tied_counts_preserve_declared_ordinal_order_after_grouping() -> PyResult<()> {
+    Python::initialize();
+    Python::attach(frequency::ordinal)
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn grouped_sparse_columns_survive_automatic_and_manual_drops() -> anyhow::Result<()> {
+    Python::initialize();
+    Python::attach(frequency::one_hot)
+}
 
 #[test]
 #[ignore = "requires the pinned scikit-learn reference environment"]

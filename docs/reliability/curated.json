@@ -1,5 +1,6 @@
 {
   "operation_reports": [
+    "docs/reliability/runs/operations-4b44bc8.json",
     "docs/reliability/runs/operations-e246193.json",
     "docs/reliability/runs/operations-5d5d67c.json",
     "docs/reliability/runs/operations-07f7910.json",
@@ -19,6 +20,7 @@
     "report": "docs/profiles/forest-votes.json",
     "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3",
     "compare_with": [
+      "4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a",
       "e2461938dde54b1fafeee365f8c878329c47eb9f",
       "5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310",
       "07f79102cc5d9eb961340d359872ca5912312d66",
@@ -14172,14 +14174,21 @@
       "name": "OneHotEncoder",
       "source": [
         "src/preprocessing/categorical.rs", "src/preprocessing/categorical/checkpoint.rs", "src/preprocessing/labels.rs",
+        "src/preprocessing/categorical/frequency.rs", "python/sklearn_rust/_column_inverse.py",
         "bindings/src/encoders.rs", "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
         "tests/encoding.rs", "tests/test_one_hot.py", "tests/test_reference.py", "tests/test_fitted_state.py",
         "tests/test_column_recovery.py", "benchmarks/check_column_recovery.py", "tests/test_declared_categories.py",
+        "tests/category_frequency.rs", "tests/test_category_frequency.py", "benchmarks/tests/ordinal_reference/frequency.rs",
         "benchmarks/tests/ordinal_reference.rs", "benchmarks/tests/ordinal_reference/declared.rs"
       ],
       "theorems": [
+        {
+          "name": "frequency_pool_collision",
+          "path": "proofs/Baselines.lean",
+          "scope": "Before dropping a baseline or routing unknowns, two different vocabulary positions get the same compact code exactly when both are pooled."
+        },
         {
           "name": "reported_iff",
           "path": "proofs/DeclaredKeys.lean",
@@ -14460,6 +14469,16 @@
         {
           "command": "cargo xtask reference ordinal_reference",
           "date": "2026-12-17",
+          "options": "Pool by fraction 1/65,536 and cap 8,193. Of 32,768 tied IDs only 8,192 keep separate columns. Reload with if_binary and with three manual drops. Check pool membership, original drop positions and every CSR offset, index and value on 65,539 queries, then 4,097 independent sparse inverse probes per policy. Unknowns reach the pool in two fields and zeros in the other.",
+          "report": "docs/reliability/runs/frequency-8f284b0.txt",
+          "samples": 98304,
+          "status": "passed",
+          "test": "grouped_sparse_columns_survive_automatic_and_manual_drops",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference ordinal_reference",
+          "date": "2026-12-17",
           "options": "Declare a binary field, 131,073 permuted adjacent IDs ending at u64::MAX and a constant. Validate training rows and reload each drop policy (none, first, if_binary). Compare vocabulary order and every CSR offset, index and value for 32,769 held-out rows. Decode 4,097 independent sparse probes per policy, including empty blocks.",
           "report": "docs/reliability/runs/categories-dfcad86.txt",
           "samples": 32768,
@@ -14484,14 +14503,21 @@
       "name": "OrdinalEncoder",
       "source": [
         "src/preprocessing/categorical.rs", "src/preprocessing/labels.rs",
+        "src/preprocessing/categorical/frequency.rs", "bindings/src/encoders/ordinal.rs",
         "bindings/src/encoders.rs", "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
         "tests/encoding.rs", "tests/test_ordinal.py", "tests/test_declared_categories.py",
+        "tests/category_frequency.rs", "tests/test_category_frequency.py", "benchmarks/tests/ordinal_reference/frequency.rs",
         "benchmarks/tests/ordinal_reference.rs", "benchmarks/tests/ordinal_reference/declared.rs",
         "tests/test_fitted_state.py", "tests/test_reference.py", "tests/test_one_hot.py"
       ],
       "theorems": [
+        {
+          "name": "frequency_pool_collision",
+          "path": "proofs/Baselines.lean",
+          "scope": "For any fitted membership mask, two distinct ordinary positions collide exactly when they both use the shared last code. The statement excludes missing and unknown tokens."
+        },
         {
           "name": "declared_code_stability",
           "path": "proofs/Baselines.lean",
@@ -14554,6 +14580,16 @@
         }
       ],
       "checks": [
+        {
+          "command": "cargo xtask reference ordinal_reference",
+          "date": "2026-12-17",
+          "options": "Use three declared fields, one with 131,073 permuted unsigned IDs. At fraction 1/65,536 and cap 8,193, keep 8,192 of 32,768 equally frequent IDs. Restore from original positions, compare all memberships, 196,617 query codes and 12,291 independently decoded cells including pooled values and unknowns. No missing markers in this comparison.",
+          "report": "docs/reliability/runs/frequency-8f284b0.txt",
+          "samples": 98304,
+          "status": "passed",
+          "test": "tied_counts_preserve_declared_ordinal_order_after_grouping",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
         {
           "command": "cargo xtask reference ordinal_reference",
           "date": "2026-12-17",
@@ -15328,6 +15364,7 @@
       ],
       "tests": [
         "tests/svm_linear.rs",
+        "tests/test_linear_svc.py",
         "benchmarks/tests/svm_reference.rs"
       ]
     },
@@ -15355,6 +15392,7 @@
       ],
       "tests": [
         "tests/svm_linear.rs",
+        "tests/test_linear_svr.py",
         "benchmarks/tests/svm_reference.rs"
       ]
     },

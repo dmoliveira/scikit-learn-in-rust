@@ -53,6 +53,7 @@ const REFERENCES: &[(&str, &[&str])] = &[
             "src/preprocessing/categorical/",
             "src/preprocessing/labels.rs",
             "tests/encoding.rs",
+            "tests/category_frequency.rs",
         ],
     ),
     (

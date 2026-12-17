@@ -1,17 +1,14 @@
-use super::{Classes, X, Y, invalid};
+use super::{Classes, X, Y, invalid, robust::Responses};
 use ferrolearn_core::{Fit, Predict};
 use ferrolearn_linear::{
-    FittedLinearSVC, FittedNuSVC, FittedNuSVR, FittedOneClassSVM, FittedSVC, FittedSVR,
-    LinearKernel, LinearSVC, LinearSVCLoss, NuSVC, NuSVR, OneClassSVM, PolynomialKernel, RbfKernel,
-    SVC, SVR, SigmoidKernel,
-    linear_svc::{
-        ClassWeight as LinearWeight, DecisionScores, DualMode, LinearSVCPenalty, MultiClass,
-    },
+    FittedNuSVC, FittedNuSVR, FittedOneClassSVM, FittedSVC, FittedSVR, LinearKernel, LinearSVC,
+    NuSVC, NuSVR, OneClassSVM, PolynomialKernel, RbfKernel, SVC, SVR, SigmoidKernel,
+    linear_svc::{ClassWeight as LinearWeight, DualMode, LinearSVCPenalty, MultiClass},
     svm::{ClassWeight, Gamma, SvmDecisionShape, SvmScores},
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
-use sklearn_rust::{Array2, Axis, svm as native};
+use sklearn_rust::{Array2, Axis, Vector, linear_model::MultiLinearModel, svm as native};
 
 mod weighted;
 
@@ -389,107 +386,54 @@ impl FerroSvr {
     }
 }
 
-#[pyclass(frozen)]
-pub struct FerroLinearSvc(FittedLinearSVC<f64>);
-
-#[pymethods]
-impl FerroLinearSvc {
-    #[new]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        py: Python<'_>,
-        x: X<'_>,
-        y: Classes<'_>,
-        c: f64,
-        loss: &str,
-        penalty: &str,
-        fit_intercept: bool,
-        intercept_scaling: f64,
-        tol: f64,
-        max_iter: usize,
-        weights: Option<Y<'_>>,
-        dual: Option<bool>,
-        multi_class: &str,
-    ) -> PyResult<Self> {
-        let loss = match loss {
-            "hinge" => LinearSVCLoss::Hinge,
-            "squared_hinge" => LinearSVCLoss::SquaredHinge,
-            _ => return Err(invalid("expected 'hinge' or 'squared_hinge'")),
-        };
-        let penalty = match penalty {
-            "l1" => LinearSVCPenalty::L1,
-            "l2" => LinearSVCPenalty::L2,
-            _ => return Err(invalid("expected 'l1' or 'l2'")),
-        };
-        let weight = match weights {
-            Some(w) => LinearWeight::Explicit(penalties(c, w)?),
-            None => LinearWeight::None,
-        };
-        let dual = match dual {
-            Some(true) => DualMode::True,
-            Some(false) => DualMode::False,
-            None => DualMode::Auto,
-        };
-        let multi_class = match multi_class {
-            "ovr" => MultiClass::Ovr,
-            "crammer_singer" => MultiClass::CrammerSinger,
-            _ => return Err(invalid("expected multi_class='ovr' or 'crammer_singer'")),
-        };
-        let x = x.as_array().to_owned();
-        let y = y.as_array().to_owned();
-        py.detach(|| {
-            LinearSVC::new()
-                .with_c(c)
-                .with_loss(loss)
-                .with_penalty(penalty)
-                .with_class_weight(weight)
-                .with_dual(dual)
-                .with_multi_class(multi_class)
-                .with_fit_intercept(fit_intercept)
-                .with_intercept_scaling(intercept_scaling)
-                .with_tol(tol)
-                .with_max_iter(max_iter)
-                .fit(&x, &y)
-        })
-        .map(Self)
-        .map_err(ferro)
+/// The two dense-only solvers share the native predictor and checkpoint.
+#[pyfunction]
+pub fn ferro_linear_svc(
+    py: Python<'_>,
+    x: X<'_>,
+    y: Classes<'_>,
+    c: f64,
+    solver: (bool, f64, f64, usize),
+    crammer_singer: bool,
+    weights: Option<Y<'_>>,
+) -> PyResult<(Responses, usize)> {
+    let (fit_intercept, intercept_scaling, tol, max_iter) = solver;
+    if !c.is_finite() || !tol.is_finite() || (fit_intercept && !intercept_scaling.is_finite()) {
+        return Err(invalid("expected finite LinearSVC settings"));
     }
-
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.predict(&x))
-            .map_err(ferro)?
-            .into_pyarray(py))
+    let weight = match weights {
+        Some(w) => LinearWeight::Explicit(penalties(c, w)?),
+        None => LinearWeight::None,
+    };
+    let cfg = LinearSVC::new()
+        .with_c(c)
+        .with_class_weight(weight)
+        .with_fit_intercept(fit_intercept)
+        .with_intercept_scaling(intercept_scaling)
+        .with_tol(tol)
+        .with_max_iter(max_iter);
+    let cfg = if crammer_singer {
+        cfg.with_multi_class(MultiClass::CrammerSinger)
+    } else {
+        cfg.with_penalty(LinearSVCPenalty::L1)
+            .with_dual(DualMode::False)
+    };
+    let x = x.as_array().to_owned();
+    let y = y.as_array().to_owned();
+    let fit = py.detach(|| cfg.fit(&x, &y)).map_err(ferro)?;
+    let vectors = fit.weight_vectors();
+    let mut coef = Array2::zeros((vectors.len(), fit.n_features_in()));
+    for (mut row, v) in coef.rows_mut().into_iter().zip(vectors) {
+        row.assign(v);
     }
-
-    fn decision_function<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyAny>> {
-        let x = x.as_array().to_owned();
-        let d = py.detach(|| self.0.decision_function(&x)).map_err(ferro)?;
-        match d {
-            DecisionScores::Binary(v) => Ok(v.into_pyarray(py).into_any()),
-            DecisionScores::Multiclass(m) => Ok(m.into_pyarray(py).into_any()),
-        }
+    let intercept = Vector::from_vec(fit.intercepts().to_vec());
+    if coef.iter().chain(&intercept).any(|v| !v.is_finite()) {
+        return Err(invalid("nonfinite LinearSVC fit"));
     }
-
-    fn coef<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-        let vecs = self.0.weight_vectors();
-        let rows = vecs.len();
-        let cols = self.0.n_features_in();
-        let mut out = Array2::zeros((rows, cols));
-        for (i, v) in vecs.iter().enumerate() {
-            out.row_mut(i).assign(v);
-        }
-        out.into_pyarray(py)
-    }
-
-    fn intercept<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        self.0.intercepts().to_vec().into_pyarray(py)
-    }
-
-    fn n_iter(&self) -> usize {
-        self.0.n_iter()
-    }
+    Ok((
+        Responses(MultiLinearModel { coef, intercept }),
+        fit.n_iter(),
+    ))
 }
 
 enum NuSvcKind {

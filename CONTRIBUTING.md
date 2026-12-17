@@ -292,6 +292,10 @@ endpoint, the command closes it and tries once with a fresh profile.
 An early exit or failed lesson is reported immediately.
 Use `cargo xtask live` to compare the published site with the checkout.
 It checks downloaded bytes by SHA-256 and reports HTTP failures separately.
+On HTTP 502, 503 or 504 it reports the affected file and retries that
+download once after one second. A `Retry-After` header, another HTTP error
+or a digest mismatch stops the check. Run the local recovery exercise with
+`cargo test --locked -p xtask --bin xtask playbook::published_file_recovery -- --ignored --exact`.
 Both preview and live checks open every operation in the evidence viewer,
 including the separate tree replays. To check just the viewer in Chrome
 from `docs/` without building the site, run this at the repository root:

@@ -8,12 +8,30 @@ import numpy as np
 from operations import API, cases, encode_fixture, rejection
 from ridge_crossfit import exact_features, exact_line, fixture, responses
 import bayes_counts
+import linear_margins
 import mlp_restart
 import sparse_readings
 import empty_documents
 
 
 class OperationControls(unittest.TestCase):
+    def test_zero_weight_rejection_disappears_with_positive_mass(self):
+        for name, case, data, _ in linear_margins.cases():
+            if case == "invalid":
+                self.assertIn("non-zero", rejection(API(), name, data))
+                self.assertIsNone(rejection(API(), name, dict(data, weights=[1, 1])))
+
+    def test_hinge_boundary_needs_enough_mass_in_each_group(self):
+        data = linear_margins.fixture()
+        linear_margins.certify(data)
+        # Keep both classes and all six groups present, but remove the
+        # leverage of the correctly labelled sky/medium examples.
+        for i, (x, y) in enumerate(zip(data["x"], data["y"], strict=True)):
+            if x == ["sky", "medium"] and y == "sky":
+                data["weights"][i] = 0.
+        with self.assertRaisesRegex(ValueError, "insufficient hinge mass"):
+            linear_margins.certify(data)
+
     def test_only_the_second_batch_can_satisfy_an_mlp_rejection(self):
         for name, case, data, _, _ in mlp_restart.cases():
             if case != "invalid":

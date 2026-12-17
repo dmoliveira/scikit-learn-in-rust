@@ -1,0 +1,18 @@
+Rust 1.100.1 • scikit-learn 1.10.0 • NumPy 2.3.5 • SciPy 1.18.1 • CPython 3.12.16 • macOS arm64 • 2026-12-17
+Source revision: 8f284b00acd9e267fdea872743303818f74934a9
+cargo xtask reference ordinal_reference
+
+running 6 tests
+test declared_one_hot_blocks_and_independent_sparse_inverse_match_after_reload ... ok
+test declared_ordinal_codes_and_independent_inverse_match ... ok
+test grouped_sparse_columns_survive_automatic_and_manual_drops ... ok
+test observed_missing_and_unknown_are_feature_local ... ok
+test reloaded_one_hot_preserves_sparse_columns_above_signed_range ... ok
+test tied_counts_preserve_declared_ordinal_order_after_grouping ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.05s
+
+Reference warnings on stderr (six calls, summarized):
+2 × unknowns in columns [0, 1, 2] encoded as all zeros
+2 × unknowns in columns [1, 2] encoded as infrequent; column [0] as all zeros
+2 × unknowns in column [2] encoded as all zeros

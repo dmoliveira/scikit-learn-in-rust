@@ -555,6 +555,29 @@ theorem declared_code_stability {α : Type} (old new : List α) :
   · rintro ⟨extra, rfl⟩ i hi
     exact List.getElem?_append_left hi
 
+-- Mark pooled positions true. A retained position counts its retained
+-- predecessors. Every pooled position uses the total number retained.
+def frequencyCode (mask : List Bool) (i : Nat) : Nat :=
+  if mask[i]? = some true then mask.count false else (mask.take i).count false
+
+-- For any fitted membership mask, two different ordinary positions
+-- collide exactly when both belong to the pool. Neither an unknown nor
+-- an ordinal missing token is an ordinary position in this statement.
+theorem frequency_pool_collision (mask : List Bool) (i j : Nat)
+    (before : i < j) (bound : j < mask.length) :
+    frequencyCode mask i = frequencyCode mask j ↔
+      mask[i]? = some true ∧ mask[j]? = some true := by
+  have earlier : i < mask.length := by omega
+  have step : (mask.take (i + 1)).count false ≤ (mask.take j).count false := by
+    have sub := (List.take_sublist (i + 1) (mask.take j)).count_le false
+    rwa [List.take_take, Nat.min_eq_left before] at sub
+  have total := (List.take_sublist (j + 1) mask).count_le false
+  rw [List.take_succ_eq_append_getElem earlier, List.count_append] at step
+  rw [List.take_succ_eq_append_getElem bound, List.count_append] at total
+  cases hi : mask[i] <;> cases hj : mask[j] <;>
+    simp [frequencyCode, List.getElem?_eq_getElem earlier, List.getElem?_eq_getElem bound,
+      hi, hj] at step total ⊢ <;> omega
+
 -- In a column with n ordinary levels and a learned NaN at index n,
 -- restore the missing index before checking for an unknown. The input
 -- uses none for the NaN token; the output uses none for an unknown.

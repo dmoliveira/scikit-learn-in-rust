@@ -83,6 +83,68 @@ between those fits was `1.10e-4` here and `1.98e-4` upstream at the
 default tolerance. Both fail the checks. At `tol=1e-10` the gaps fell
 to `1.03e-10` and `1.11e-10`, respectively.
 
+## Which class wins a tie?
+
+There are two `ash` rows and one `sky` row. Give the last `ash` row
+zero weight. Which class gets the larger multiplier, and what label
+does the classifier give a query at zero?
+
+```python
+from scipy.sparse import csr_matrix
+from sklearn_rust import LinearSVC
+
+x = csr_matrix([[-1.], [2.], [16.]])
+model = LinearSVC(C=1/16, loss="hinge", class_weight="balanced",
+                  fit_intercept=False)
+model.fit(x, ["ash", "sky", "ash"], sample_weight=[1., 3., 0.])
+print(model.decision_function([[-1.], [0.], [1.]]).tolist())
+print(model.predict([[0.], [1.]]).tolist())
+# [-0.375, 0.0, 0.375]
+# ['ash', 'sky']
+```
+
+**`ash` gets the larger multiplier.** Python balances the class
+weights using the total mass (4) divided by twice each class's mass
+(1 and 3). The multipliers are 2 and 2/3. Both active rows now have
+penalty 1/8. While both margins are below one, the derivative of the
+objective is `w − (1 + 2)/8`, so the slope is `3/8`. Remove
+`class_weight="balanced"` and the slope becomes `7/16`.
+Rust's `ClassWeight::Balanced` uses row counts; pass
+`ClassWeight::Values(vec![2., 2./3.])` to reproduce the Python fit.
+
+**`ash` also wins the tie.** The second sorted label needs a strictly
+positive margin. With more than two classes the first maximum wins.
+Dense and sparse predictions start at the bias and add products in
+column order. Regrouping those additions can [turn a positive margin
+into a tie](../tests/svm_linear.rs).
+
+**What if the exact margin is zero but the fitted margins are not?**
+In a [weighted one-hot search](reliability/README.md#same-fold-scores-same-label)
+all 18 fold scores agreed. For an unseen hue, Rust returned `−3.81e-13`
+and scikit-learn `+6.72e-13` at `tol=1e-9`. The signs select different
+labels. [Change the tolerance or the query](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.LinearSVC&revision=4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a&fixture=2720b5fe613255b890583ce853858e4cd91a0f4a3bca37d3c6f4b90e9147c1ef&tol=1e-9&query=5)
+to see which columns contribute.
+
+The [Python L2 one-vs-rest solver](../tests/test_linear_svc.py) accepts
+hinge and squared hinge in the default and `full` builds. Each class
+needs positive mass. In multiclass fits, only the positive side gets
+its class multiplier; both sides keep the sample weights. `n_iter_`
+and `violation_` report the largest sweep count and largest final
+violation across the fits. All must converge for `converged_` to be true.
+
+For comparison use scikit-learn's `dual=True`. Here `dual` checks
+compatible settings: even `dual=False` with L2 squared hinge runs the
+dual solver. The shuffle and stopping rules match the Rust `LinearSVR`
+above. Short fits can differ from both scikit-learn and the previous
+FerroLearn solver. On the same two integer-weight checks, the largest
+margin gaps were `1.13e-4` here and `5.25e-5` upstream. Both fail at
+default tolerance; at `tol=1e-10` the gaps fell to `1.02e-10` and
+`7.99e-11`.
+
+L1 and Crammer–Singer training require `full`, dense input and no
+sample weights. They expose `n_iter_` but set `violation_` and
+`converged_` to `None`. All fitted variants can score sparse rows.
+
 ## What if every support vector reaches its limit?
 
 With `class_weight="balanced"` the penalty for each class is `C` times

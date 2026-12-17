@@ -7,15 +7,20 @@ use std::cmp::Ordering;
 // Ordinal columns may have no ordinary keys when every entry is missing.
 // Only clone the distinct keys, especially for repeated string categories.
 pub(super) fn ordered_keys<T: PartialOrd + Clone>(mut keys: Vec<&T>) -> Result<Vec<T>> {
+    sort_keys(&mut keys)?;
+    keys.dedup();
+    Ok(keys.into_iter().cloned().collect())
+}
+
+pub(super) fn sort_keys<T: PartialOrd>(keys: &mut [&T]) -> Result<()> {
     if keys.iter().any(|v| v.partial_cmp(v).is_none()) {
         return Err("expected ordered categories");
     }
     keys.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-    keys.dedup();
     if !keys.is_sorted() {
         return Err("categories must be comparable");
     }
-    Ok(keys.into_iter().cloned().collect())
+    Ok(())
 }
 
 pub(super) fn lookup<T: PartialOrd>(keys: &[T], value: &T) -> Result<Option<usize>> {

@@ -9,6 +9,7 @@ mod bayes;
 mod documents;
 mod forest;
 mod impute;
+mod linear_svm;
 mod mlp;
 mod ridge;
 pub(super) use forest::ForestReplay;
@@ -235,6 +236,7 @@ pub(super) fn load(
         documents::verify(&report).with_context(|| path.clone())?;
         bayes::verify(&report).with_context(|| path.clone())?;
         mlp::verify(&report).with_context(|| path.clone())?;
+        linear_svm::verify(&report).with_context(|| path.clone())?;
         for item in report.records {
             item.verify_format(format).with_context(|| path.clone())?;
             let outcome = item.outcome()?;

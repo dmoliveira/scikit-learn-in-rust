@@ -124,8 +124,6 @@ neural_network.MLPClassifier max_fun
 neural_network.MLPRegressor loss max_fun
 pipeline.FeatureUnion n_jobs verbose
 pipeline.Pipeline memory transform_input verbose
-preprocessing.OneHotEncoder max_categories min_frequency
-preprocessing.OrdinalEncoder max_categories min_frequency
 semi_supervised.LabelPropagation n_jobs
 semi_supervised.LabelSpreading n_jobs
 semi_supervised.SelfTrainingClassifier verbose

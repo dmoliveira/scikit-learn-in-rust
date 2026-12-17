@@ -49,7 +49,7 @@ def test_class_penalties_shift_the_boundary_only_for_c_solvers(name, options, we
     model = clone(getattr(sr, name)(**opts))
     for key, value in opts.items():
         assert model.get_params()[key] == value
-    if not _HAS_FULL:
+    if not _HAS_FULL and name != "LinearSVC":
         with pytest.raises(RuntimeError, match="requires the 'full' feature"):
             model.fit(X, y)
         return

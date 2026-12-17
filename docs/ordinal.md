@@ -75,8 +75,8 @@ falls to zero. What if you insert XS at the front instead? Every old
 code now identifies a different size. The [Lean proof](../proofs/Baselines.lean)
 `declared_code_stability` shows that **every** old ordinary code keeps
 its meaning exactly when the original list is a prefix of the new one.
-This applies to one field. Widening its one-hot block shifts the columns
-of later fields.
+This applies to one ungrouped field. Widening its one-hot block shifts
+the columns of later fields.
 
 In Python, try `OneHotEncoder(categories=[["S", "M", "L"]], drop="first",
 handle_unknown="ignore")`. It warns once about columns with unknowns.
@@ -139,6 +139,91 @@ of key identity changes the lookup of at least one old key. That key may be
 absent from every training row, so the [checks](../benchmarks/check_declared_keys.py)
 also query the unused keys and their neighbors.
 
+## Which size wins a tie?
+
+The shop now lists **S, M, L, XL**. It sold one S, two M and one L.
+You have room for **three codes**, including one for rare sizes. XL
+has no orders, so it enters the pool first. S and L tie for the next
+place in the pool. Which one keeps its own code?
+
+**L keeps it.** On equal counts the earlier catalog position enters
+the pool first. Then the survivors keep their original relative order:
+M, L, followed by the pool. Drop M as the one-hot baseline and route
+unknown sizes to the pool when one exists.
+
+| Query | Training count | Ordinal | Bits `[L, pool]` | What the bits tell us |
+|---|---:|---:|---|---|
+| S | 1 | 2 | `[0, 1]` | A pooled or unseen size |
+| M | 2 | 0 | `[0, 0]` | M |
+| L | 1 | 1 | `[1, 0]` | L |
+| XL | 0 | 2 | `[0, 1]` | A pooled or unseen size |
+| XXL | outside catalog | −1 | `[0, 1]` | A pooled or unseen size |
+
+```rust
+use sklearn_rust::{array, preprocessing::{
+    CategoryOptions, DecodedCategory, DropCategory, MinFrequency, UnknownCategory,
+}};
+
+fn main() -> sklearn_rust::Result<()> {
+    let options = CategoryOptions {
+        categories: Some(vec![vec!["S", "M", "L", "XL"]]),
+        min_frequency: Some(MinFrequency::Count(1)),
+        max_categories: Some(3),
+    };
+    let train = array![["S"], ["M"], ["M"], ["L"]];
+    let query = array![["S"], ["M"], ["L"], ["XL"], ["XXL"]];
+    let codes = options.clone().fit_ordinal(&train, Some(-1.))?;
+    assert_eq!(codes.transform(&query)?, array![[2.], [0.], [1.], [2.], [-1.]]);
+    let bits = options
+        .fit_one_hot(&train, DropCategory::None, UnknownCategory::InfrequentIfExist)?
+        .with_dropped_categories(&["M"])?;
+    assert_eq!(bits.drop_indices(), Some(vec![Some(1)]));
+    let z = bits.transform_sparse(&query)?;
+    assert_eq!(z.to_dense(), array![[0., 1.], [0., 0.], [1., 0.], [0., 1.], [0., 1.]]);
+    let back = bits.recover_categories(&z)?;
+    assert_eq!(back[[1, 0]], DecodedCategory::Value(&"M"));
+    assert_eq!(back[[4, 0]], DecodedCategory::Infrequent);
+    Ok(())
+}
+```
+
+**Try it:** swap S and L in the catalog alone. L now shares XL's
+code, S gets code 1, and the baseline stays M. The
+[Lean proof](../proofs/Baselines.lean) `frequency_pool_collision`
+shows exactly when two ordinary positions share a code for **any**
+fitted membership mask. Routing unknowns can add further collisions.
+
+In Python, use `OneHotEncoder(categories=[["S", "M", "L", "XL"]],
+min_frequency=1, max_categories=3, drop=["M"],
+handle_unknown="infrequent_if_exist")`. Read `infrequent_categories_[0]`
+for S and XL. `drop_idx_[0]` is **1**, M's original position, even
+though M got compact code 0. You may drop a retained label, but cannot
+drop just one member of a shared column. `"if_binary"` looks at the
+width **after** grouping. `"warn"` reports which fields sent unknowns
+to a pool and which had to use zeros.
+
+`min_frequency` accepts a positive integer count or a fraction between
+zero and one, excluding both endpoints. A count exactly at the threshold
+survives the minimum. Fractions use **all training rows** in the
+denominator, including blanks and ignored values. The cap reserves room
+for the pool when reached, even if this puts only one label in it.
+An ordinal missing marker stays separate, as does the unknown code.
+
+**A difference to check:** train on `3, 3, 1, 2, NaN` with a minimum
+of two, missing code 3 and unknown code 2. For `1, NaN, 3, 0` both
+encoders return `1, 3, 0, 2`. The scikit-learn 1.10.0 ordinal inverse
+then tries to read position 3 from two remaining labels and raises
+`IndexError`. [Our inverse](../tests/test_category_frequency.py) reads
+the saved missing marker separately and returns `"infrequent_sklearn"`,
+NaN, 3 and `None`. Keep distinct codes if you need to tell them apart.
+
+**Scale it up:** the [comparison](../benchmarks/tests/ordinal_reference/frequency.rs)
+fits 98,304 rows. Of 32,768 equally frequent IDs, just 8,192 keep
+individual codes. Rust selects the boundary by **(count, position)**
+without sorting all counts. The [recorded run](reliability/runs/frequency-8f284b0.txt)
+checks membership, 65,539 query rows and 4,097 independent inverse
+probes per configuration. Run `cargo xtask reference ordinal_reference`.
+
 ## Can we recover the original form?
 
 A column with two ordinary levels uses indices 0 and 1. If it saw a
@@ -146,8 +231,8 @@ blank, NaN appears last in `categories_`, at index 2. **It doesn't use
 up an ordinary output code.** A learned Python `None`, by contrast, is
 an ordinary level. An all-NaN column has no ordinary levels.
 
-The inverse first restores the missing position, then checks for the
-unknown token. With codes −2 and −1, this gives `Some(NaN)` and `None`
+Without grouping, the inverse first restores the missing position, then
+checks for the unknown token. With −2 and −1 this gives `Some(NaN)` and `None`
 in Rust. An unknown token cannot tell us *which* unseen value was sent.
 Two other choices can discard information even earlier:
 

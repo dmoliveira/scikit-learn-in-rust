@@ -118,6 +118,12 @@ def test_one_column_and_scalar_weight_match_a_vector():
     assert_array_equal(model.predict(x), LinearSVR().fit(x, [3., -3.], [.25, .25]).predict(x))
 
 
+def test_tube_width_and_solver_settings_must_be_real():
+    for name in ("epsilon", "C", "tol", "intercept_scaling"):
+        with pytest.raises(ValueError, match=name):
+            LinearSVR(**{name: np.complex128(.25 + 1j)}).fit([[1.]], [1.])
+
+
 def test_duplicate_columns_and_implicit_zeros_stay_sparse():
     class SparseOnly(sparse.csr_matrix):
         def toarray(self, *args, **kwargs):

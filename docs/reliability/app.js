@@ -105,7 +105,7 @@ async function showReport(panel, load, prefix = "") {
 // is local to one experiment, even when two cards share a fixture.
 const params = new URLSearchParams(location.search);
 const settingKeys = ["weight", "query", "trace", "counts", "training", "alpha", "flags", "reading",
-  "blank", "layout", "batch", "step"];
+  "blank", "layout", "batch", "step", "tol"];
 const hasSettings = settingKeys.some(key => params.has(key));
 const uniqueResult = ["model", "revision", "fixture"].every(key => params.getAll(key).length === 1);
 function checkSettings(pin, required, name) {
@@ -287,6 +287,60 @@ function inspectReadings(model, item, fixture, outputs, pin) {
       "so only x0, x1 and x3 remain. A positive ridge margin selects 99; otherwise 7."),
     raw, share, " · ", link("benchmarks/sparse_readings.py", "Exact calculation", item.revision),
     text("pre", "python benchmarks/sparse_readings.py"));
+  return panel;
+}
+
+function inspectMargins(model, item, fixture, outputs, pin) {
+  checkSettings(pin, ["tol", "query"], "tolerance or query");
+  const panel = text("div", "", "votes margins");
+  const controls = text("div", "", "vote-controls");
+  const tol = document.createElement("select"), query = document.createElement("select");
+  for (const key of fixture.tolerances) tol.add(new Option(key, key));
+  fixture.query.forEach(([hue, tone], i) => query.add(new Option(`${i+1}: ${hue} / ${tone}`, String(i+1))));
+  tol.value = pin ? pin.get("tol") : "1e-9";
+  query.value = pin ? pin.get("query") : "5";
+  if (!tol.value || !query.value) throw Error("The requested tolerance or query is unavailable.");
+  for (const [name, input] of [["Solver tolerance", tol], ["Query: hue / tone", query]]) {
+    const label = text("label", name);
+    label.append(input);
+    controls.append(label);
+  }
+  const status = text("p", ""), result = text("div", ""), raw = document.createElement("details");
+  status.setAttribute("role", "status");
+  const share = text("a", "Link to this tolerance and query");
+  function draw() {
+    const prefix = `tol ${tol.value} · `;
+    const fit = outputs.filter(([key]) => key.startsWith(prefix));
+    const rows = new Map(fit.map(([key, a, b]) => [key.slice(prefix.length), [a, b]]));
+    const levels = fixture.query[query.selectedIndex], hue = levels[0];
+    const exact = hue === "sky" ? 1 : hue === "ash" ? -1 : 0;
+    const terms = [["Bias", 0, ...rows.get("Bias")]];
+    for (const [i, level] of levels.entries()) {
+      if (!fixture.encoder.categories[i].includes(level)) continue;
+      const column = `${i === 0 ? "hue" : "tone"}_${level}`;
+      terms.push([column, i === 0 ? exact : 0, ...rows.get(column)]);
+    }
+    const label = positive => positive ? "sky" : "ash";
+    const [rust, python] = rows.get(`Predict sky · query ${query.value}`).map(label);
+    terms.push(["Margin", exact, ...rows.get(`Margin · query ${query.value}`)],
+      ["Label", label(exact > 0), rust, python]);
+    status.textContent = `Exact optimum: ${label(exact > 0)}. Rust: ${rust}. Python: ${python}.`;
+    const table = comparisonTable("Bias plus active columns. Only a positive margin selects sky.",
+      ["Term", "Optimum", "Rust", "Python"], terms, v => typeof v === "number" ? number(v) : v);
+    if (rust !== python) table.querySelector("tbody tr:last-child").className = "changed-vote";
+    result.replaceChildren(table);
+    raw.replaceChildren(text("summary", `All recorded outputs at tol = ${tol.value}`),
+      outputTable(fit, Number(tol.value), String));
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256,
+      tol:tol.value, query:query.value})}`;
+  }
+  tol.onchange = query.onchange = draw;
+  draw();
+  panel.append(text("strong", "Same fold scores, same label?"),
+    text("p", "All three penalties scored 82%, 88% and 86% on the three folds. Both searches picked the first, C = 0.025. Try tightening the tolerance on queries 2 and 5."),
+    controls, status, result,
+    text("p", "At the exact minimum only hue_sky and hue_ash have nonzero weights. An unknown level activates no column. The declared level “missing” activates a column that was never trained. Either can leave the decision to a tiny fitted margin."),
+    raw, share, " · ", link("benchmarks/linear_margins.py", "Replay and exact check", item.revision));
   return panel;
 }
 
@@ -577,7 +631,8 @@ async function inspectOperation(panel, model, item) {
   const bayes = item.case === "difficult" && ((model === "naive_bayes.CategoricalNB" && fixture.train_sizes) ||
     (model === "naive_bayes.ComplementNB" && fixture.options?.norm));
   const restart = ["neural_network.MLPClassifier", "neural_network.MLPRegressor"].includes(model) && fixture.calls;
-  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !restart && !item.forest_replay)
+  const margins = record.models.at(-1) === "svm.LinearSVC" && fixture.tolerances;
+  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !restart && !margins && !item.forest_replay)
     throw Error("The requested setting is unavailable for this comparison.");
   const outputs = record.rust.map((v, i) => [
     record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
@@ -606,6 +661,7 @@ async function inspectOperation(panel, model, item) {
   const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs, pin)
     : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, pin)
     : fixture.flags ? inspectReadings(model, item, fixture, outputs, pin)
+    : margins ? inspectMargins(model, item, fixture, outputs, pin)
     : restart ? inspectRestart(model, item, fixture, outputs, pin)
     : bayes ? inspectBayes(model, item, fixture, outputs, pin)
     : centroids ? inspectCentroids(model, item, fixture, outputs, pin)
