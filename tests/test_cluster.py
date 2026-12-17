@@ -137,7 +137,7 @@ def test_dbscan_clusters_and_returns_the_same_duplicate_readings(family, dtype, 
         assert_array_equal(model.core_sample_indices_, ref.core_sample_indices_)
         assert_array_equal(model.components_.toarray(), ref.components_)
         assert type(model.components_) is getattr(sparse, f"csr_{family}")
-        assert model.components_.dtype == np.float64
+        assert model.components_.dtype == (np.int64 if dtype is np.int64 else np.float64)
         assert_array_equal(rows.data, readings)
         assert rows.nnz == n
 
@@ -149,6 +149,33 @@ def test_dbscan_keeps_unique_unsorted_integer_components_exact():
     assert fit.components_.dtype == x.dtype
     assert fit.components_[0, 1] == value
     assert_array_equal(x.indices, [1, 0])
+
+
+@pytest.mark.parametrize("dtype,key", [(np.int64, -2**53 - 1), (np.uint64, 2**63 + 1)])
+def test_dbscan_duplicate_count_does_not_round_a_core_coordinate(dtype, key):
+    # The same key appears once as a singleton and once as a sum.
+    data = np.array([key, 2, 3, key - 1, 1, 5], dtype=dtype)
+    cols = [1, 0, 0, 1, 1, 0]
+    for rows in [sparse.coo_array((data, ([0, 0, 0, 1, 1, 1], cols)), shape=(3, 2)),
+                 sparse.csr_matrix((data, cols, [0, 3, 6, 6]), shape=(3, 2))]:
+        model = rust.DBSCAN(min_samples=2).fit(rows)
+        assert_array_equal(model.labels_, [0, 0, -1])
+        assert_array_equal(model.components_.toarray(), np.array([[5, key]] * 2, dtype=dtype), strict=True)
+        assert rows.nnz == 6
+
+
+def test_dbscan_checks_integer_storage_before_replacing_the_fit():
+    def counts(key):
+        values = np.array([2**63, key, 2**63], dtype=np.uint64)
+        return sparse.csc_array((values, [0, 1, 0], [0, 3]), shape=(2, 1))
+
+    model = rust.DBSCAN(min_samples=1).fit(counts(3))
+    # 2**64 fits only in floating storage. An adjacent odd key above 2**53
+    # would lose a unit there, even though it fits the original dtype.
+    with pytest.raises(ValueError, match="integer precision"):
+        model.fit(counts(2**53 + 1))
+    assert model.components_.toarray().tolist() == [[2**64], [3]]
+    assert_array_equal(model.labels_, [0, 1])
 
 
 @pytest.mark.parametrize("factory", [sparse.csr_matrix, sparse.csr_array])

@@ -22,6 +22,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   This can change a neighbor, cluster or imputed value compared with summing
   in SciPy first. Refit from the original entries to recover those differences.
   An infinite contribution can no longer become a missing value.
+- `DBSCAN` keeps [64-bit integer coordinates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_cluster.py)
+  in `components_` when another sparse entry repeats. It rejects sums that
+  cannot share an exact storage type. Distances still use `float64`.
 
 ## 0.9.0 — 2026-12-17
 

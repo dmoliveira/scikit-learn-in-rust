@@ -245,10 +245,45 @@ def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -
     return np.hstack([block.toarray() if hasattr(block, "tocsr") else block for block in blocks])
 
 
-def _csr_rows(x: Any, *, canonical: bool = False) -> Any:
+def _integer_rows(source: Any, rows: Any) -> Any:
+    """Keep 64-bit keys exact even when another coordinate needs a sum."""
+    # At most all removed entries and one survivor belong to the same cell.
+    terms = source.nnz - rows.nnz + 1
+    bounds = np.iinfo(source.dtype)
+    if int(source.data.min()) * terms >= bounds.min and int(source.data.max()) * terms <= bounds.max:
+        return rows
+
+    # No wider SciPy integer type exists. When overflow is possible, sum
+    # in Python integers in the same coordinate order as canonical CSR.
+    coo = source.tocoo(copy=False)
+    order = np.lexsort((coo.col, coo.row))
+    r, c = coo.row[order], coo.col[order]
+    starts = np.r_[0, 1 + np.flatnonzero((r[1:] != r[:-1]) | (c[1:] != c[:-1]))]
+    sums = np.add.reduceat(coo.data[order], starts, dtype=object)
+    lo, hi = sums.min(), sums.max()
+    if bounds.min <= lo and hi <= bounds.max:
+        rows.data = sums.astype(source.dtype)
+    elif lo >= 0 and hi <= np.iinfo(np.uint64).max:
+        rows.data = sums.astype(np.uint64)
+    else:
+        # A sum outside the integer range can still be an exact power of
+        # two. Never round a neighboring key to accommodate that sum.
+        values = sums.astype(np.float64)
+        if not np.array_equal(values.astype(object), sums):
+            raise ValueError("Sparse coordinate sums would lose integer precision")
+        rows.data = values
+    return rows
+
+
+def _csr_rows(x: Any, *, native: bool = False) -> Any:
     """Make sparse rows indexable without losing repeated readings."""
     rows = x.tocsr()
+    # Native inputs use float64. Rows returned to Python can keep integers
+    # that cannot be represented exactly in the distance calculation.
+    wide_integer = not native and rows.dtype.kind in "iu" and rows.dtype.itemsize == 8
     if getattr(x, "format", None) == "coo" and rows.nnz < x.nnz:
+        if wide_integer:
+            return _integer_rows(x, rows)
         # COO converts and combines at once. Widen the private values first.
         if rows.dtype != np.float64:
             del rows
@@ -258,14 +293,16 @@ def _csr_rows(x: Any, *, canonical: bool = False) -> Any:
         correct_sums(x, rows)
     elif not rows.has_canonical_format:
         # CSR and CSC can retain duplicates until a later slice is read.
-        wide = rows.astype(np.float64)
+        wide = rows.copy() if wide_integer else rows.astype(np.float64)
         wide.sum_duplicates()
         if wide.nnz < rows.nnz:
+            if wide_integer:
+                return _integer_rows(rows, wide)
             # Preserve DBSCAN's original double-precision core rows only
             # when the coordinate sums are independent of addition order.
             if correct_sums(rows, wide) or rows.dtype != np.float64:
                 return wide
-        if canonical:
+        if native:
             return wide
     return rows
 
@@ -279,7 +316,7 @@ def _features(x: Any, *, allow_nan: bool = False) -> Any:
         raise ValueError("Expected a two-dimensional sparse input")
     if np.iscomplexobj(x):
         raise ValueError("Complex data not supported")
-    csr = _csr_rows(x, canonical=True).astype(np.float64, copy=False)
+    csr = _csr_rows(x, native=True).astype(np.float64, copy=False)
     return storage.csr(csr.shape, csr.indptr.astype(np.uintp, copy=False),
                        csr.indices.astype(np.uintp, copy=False), csr.data)
 
