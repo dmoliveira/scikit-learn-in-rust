@@ -1089,7 +1089,12 @@ def _declared_column(column, dtype, i):
         # Float declarations follow the column precision. Integer IDs must
         # survive that conversion exactly, including above 2**53.
         with np.errstate(over="ignore"):
-            proposed = values.astype(dtype)
+            try:
+                proposed = values.astype(dtype)
+            except OverflowError:
+                # Python integers can exceed even float64. Only floating
+                # cells need a proposed value in the object fallback below.
+                proposed = np.array([v if type(v) is float else np.nan for v in values], dtype=dtype)
         if kinds == {float} and not np.isinf(proposed).any():
             return proposed
         if kinds <= {float, int} and all(v == w or (type(v) is float and not np.isinf(w))

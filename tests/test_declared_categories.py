@@ -96,18 +96,23 @@ def test_an_unrepresentable_declaration_cannot_approve_its_rounded_neighbor(enco
 
 
 @pytest.mark.parametrize("encoder", [*ENCODERS, rust.TargetEncoder])
-@pytest.mark.parametrize("dtype,bits", [(np.float16, 11), (np.float32, 24)])
+@pytest.mark.parametrize("dtype,bits", [(np.float16, 11), (np.float32, 24),
+                                        (np.float32, 1024), (np.float64, 16384)])
 def test_exact_integer_fallback_does_not_change_the_precision_of_float_levels(encoder, dtype, bits):
     absent = 2**bits + 1
     x = np.array([[.1], [.2]] * 2, dtype=dtype)
-    model = encoder(categories=[[.1, .2, absent]])
+    levels = [-absent, .1, .2, absent, absent + 1]
+    model = encoder(categories=[levels])
+    query = [[absent + 1], [-absent], [absent]]
     if encoder is rust.TargetEncoder:
         model.set_params(target_type="continuous", smooth=0.).fit(x, [0., 10., 2., 8.])
         assert_array_equal(model.transform(x)[:, 0], [1., 9., 1., 9.])
+        assert_array_equal(model.transform(query)[:, 0], [5., 5., 5.])
     else:
         z = model.fit_transform(x)
         assert_array_equal(model.inverse_transform(z), x)
-    assert model.categories_[0].tolist() == [*x[:2, 0].tolist(), absent]
+        assert model.inverse_transform(model.transform(query)).tolist() == query
+    assert model.categories_[0].tolist() == [-absent, *x[:2, 0].tolist(), absent, absent + 1]
 
 
 @pytest.mark.parametrize("encoder", [*ENCODERS, rust.TargetEncoder])

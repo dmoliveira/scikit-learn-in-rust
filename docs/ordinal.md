@@ -127,8 +127,9 @@ assert hot.inverse_transform(hot.transform(query)).tolist() == query
 
 Pass the integer keys before any lossy conversion. Python keeps object
 storage when a declared integer would round, a byte key would be cut short
-or a trailing zero would disappear. Floating declarations still follow the
-training column's floating precision. `dtype=` controls the **output codes**.
+or a trailing zero would disappear. Even beside a declared integer larger
+than `float64` can store, floating declarations follow the training column's
+precision. `dtype=` controls the **output codes**.
 Scikit-learn 1.10.0 casts this catalog to doubles and rejects the duplicate.
 
 This also matters for ordinary decimals. On a `float32` column,
