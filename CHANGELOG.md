@@ -7,6 +7,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Fixed
+
+- `DictVectorizer` keeps column order, tag separators and output type
+  throughout a [streamed call](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_dict_vectorizer.py).
+  Editing the public key reports no longer changes which readings a
+  query or inverse transform returns.
+
 ## 0.13.0 — 2026-12-17
 
 Can two searches pick the same model, earn the same score and still

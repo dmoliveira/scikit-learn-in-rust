@@ -178,6 +178,7 @@ class DictVectorizer(_Estimator):
     _params = ("dtype", "separator", "sparse", "sort")
     feature_names_: list[Hashable]
     vocabulary_: dict[Hashable, int]
+    _names: tuple[Hashable, ...]
     _columns: NDArray[np.intp] | None
     _tokens: dict[Hashable, str] | None = None
     _legacy_keys = False
@@ -194,25 +195,51 @@ class DictVectorizer(_Estimator):
         tags.input_tags.two_d_array = False
         return tags
 
+    def _set_keys(self, names, tokens):
+        # Public reports are editable. Expanded queries need the same keys
+        # as native queries, including when skipping out-of-range readings.
+        known = tokens if tokens is not None else dict.fromkeys(names)
+        self._names, self._known = tuple(names), known
+
+    def __getstate__(self):
+        # Both indexes can be reconstructed from the fitted lookup.
+        state = vars(self).copy()
+        state.pop("_names", None)
+        state.pop("_known", None)
+        return state
+
     def __setstate__(self, state):
         self.__dict__.update(state)
-        # Older wrappers stringified numeric keys before learning columns.
-        # The original key types cannot be recovered without refitting.
-        if "_model" in state and "_tokens" not in state:
-            self._legacy_keys = True
+        if "_model" in state:
+            # Older wrappers stringified numeric keys before learning columns.
+            # The original key types cannot be recovered without refitting.
+            if "_tokens" not in state:
+                self._legacy_keys = True
+            # Interned keys are in output order, including after restriction.
+            if self._tokens is not None:
+                names = self._tokens.keys()
+            else:
+                ordered = self._model.vocabulary()
+                names = ordered if self._columns is None else [ordered[j] for j in self._columns]
+            self._set_keys(names, self._tokens)
         self.__dict__.pop("n_features_in_", None)
 
-    def _encode(self, X, method, *args, fitting=False):
+    def _encode(self, X, method, *args, fitting=False, dtype=None):
+        # A producer can change settings, restrict columns or refit between
+        # yields. Keep the lookup paired with the bound native method.
+        separator, sort = self.separator, self.sort
+        legacy = not fitting and self._legacy_keys
+        tokens = None if fitting else self._tokens
+        known = None if fitting else self._known
         rows = [X] if isinstance(X, Mapping) else X
         fit_only = fitting and not args
-        dtype = None if fit_only else np.dtype(self.dtype)
         integer = dtype.type if dtype is not None and dtype.kind in "iu" else None
         if integer is not None:
             args = (*args, dtype.kind)
         # Rust accepts full-width Python integers directly. Narrow types
         # need NumPy's scalar bounds checks before any repeated tags add.
         direct = integer is None or dtype.itemsize == 8
-        if direct and type(rows) in (list, tuple) and (self.sort if fitting else self._tokens is None):
+        if direct and type(rows) in (list, tuple) and (sort if fitting else tokens is None):
             try:
                 # Ordinary string-key numeric dictionaries go straight to Rust.
                 return method(rows, *args), None, None
@@ -220,12 +247,11 @@ class DictVectorizer(_Estimator):
                 pass
         # Finish each mapping and its nested iterables before advancing a
         # generator that may reuse the same record or tag list.
-        expanded = (_expanded_record(row, self.separator, fit_only=fit_only,
-                                     legacy=not fitting and self._legacy_keys, integer=integer,
-                                     known=None if fitting else self.vocabulary_) for row in rows)
+        expanded = (_expanded_record(row, separator, fit_only=fit_only, legacy=legacy,
+                                     integer=integer, known=known) for row in rows)
         if not fitting:
-            if self._tokens is not None:
-                encoded = self._intern(expanded, self._tokens)
+            if tokens is not None:
+                encoded = self._intern(expanded, tokens)
             else:
                 # An unknown integer 1 must not hit a training key "1".
                 encoded = [{str.__str__(k): v for k, v in row.items() if isinstance(k, str)}
@@ -236,7 +262,7 @@ class DictVectorizer(_Estimator):
         # retain each record once until its internal column IDs are known.
         records = expanded if fit_only else list(expanded)
         names = list(dict.fromkeys(key for row in records for key in row))
-        if self.sort:
+        if sort:
             names.sort()
         tokens = None
         if not all(type(k) is str for k in names):
@@ -255,13 +281,15 @@ class DictVectorizer(_Estimator):
     def _intern(records, tokens):
         return [{tokens[k]: v for k, v in row.items() if k in tokens} for row in records]
 
-    def _publish(self, model, names, columns, tokens):
+    def _publish(self, model, names, columns, tokens, *, legacy=False):
         vocabulary = {name: i for i, name in enumerate(names)}
+        self._set_keys(names, tokens)
         self._model, self._columns, self._tokens = model, columns, tokens
+        self._legacy_keys = legacy
         self.feature_names_ = names
         self.vocabulary_ = vocabulary
 
-    def _finish(self, model, names, tokens, encoded=None):
+    def _finish(self, model, names, tokens, encoded=None, dtype=None):
         ordered = model.vocabulary()
         columns = None
         if names is None:
@@ -272,40 +300,43 @@ class DictVectorizer(_Estimator):
                 positions = {key: j for j, key in enumerate(ordered)}
                 columns = np.asarray([positions[key] for key in internal], dtype=np.intp)
         if encoded is not None:
-            result = self._output(encoded, columns)
+            result = self._output(encoded, columns, dtype)
         self._publish(model, names, columns, tokens)
-        self._legacy_keys = False
         return self if encoded is None else result
 
-    def _output(self, encoded, columns):
+    @staticmethod
+    def _output(encoded, columns, dtype):
         out = _unpack(encoded)
         if columns is not None:
             out = out[:, columns]
-            if self.sparse:
+            if hasattr(out, "sort_indices"):
                 out.sort_indices()
-        return out.astype(self.dtype, copy=False)
+        return out.astype(dtype, copy=False)
 
     def fit(self: _Dictionary, X: _Mappings, y: object = None) -> _Dictionary:
         return self._finish(*self._encode(X, _native.DictVec, fitting=True))
 
     def fit_transform(self, X: _Mappings, y: object = None) -> _Encoded:
+        dtype = np.dtype(self.dtype)
         (model, encoded), names, tokens = self._encode(
-            X, _native.DictVec.fit_transform, self.sparse, fitting=True)
-        return self._finish(model, names, tokens, encoded)
+            X, _native.DictVec.fit_transform, self.sparse, fitting=True, dtype=dtype)
+        return self._finish(model, names, tokens, encoded, dtype)
 
     def transform(self, X: _Mappings) -> _Encoded:
-        encoded, _, _ = self._encode(X, self._fitted().transform, self.sparse)
-        return self._output(encoded, self._columns)
+        model, columns, dtype = self._fitted(), self._columns, np.dtype(self.dtype)
+        encoded, _, _ = self._encode(X, model.transform, self.sparse, dtype=dtype)
+        return self._output(encoded, columns, dtype)
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         self._fitted()
-        return np.asarray([str(name) for name in self.feature_names_], dtype=object)
+        return np.asarray([str(name) for name in self._names], dtype=object)
 
     def restrict(self: _Dictionary, support: Iterable[SupportsIndex | np.bool_],
                  indices: bool = False) -> _Dictionary:
         """Keep a mask or ordered column indices, updating this estimator in place."""
         model = self._fitted()
-        width = len(self.feature_names_)
+        keys, columns, tokens, legacy = self._names, self._columns, self._tokens, self._legacy_keys
+        width = len(keys)
         if indices:
             positions = range(width)
             chosen = [positions[int(i) if isinstance(i, np.bool_) else i] for i in support]
@@ -314,12 +345,12 @@ class DictVectorizer(_Estimator):
             if mask.shape != (width,):
                 raise ValueError("Expected a mask with one entry per feature")
             chosen = np.flatnonzero(mask).tolist()
-        internal = chosen if self._columns is None else self._columns[chosen].tolist()
+        internal = chosen if columns is None else columns[chosen].tolist()
         compact, order = model.restrict(internal)
-        names = [self.feature_names_[j] for j in chosen]
-        tokens = None if self._tokens is None else {key: self._tokens[key] for key in names}
+        names = [keys[j] for j in chosen]
+        tokens = None if tokens is None else {key: tokens[key] for key in names}
         columns = None if order == list(range(len(order))) else np.asarray(order, dtype=np.intp)
-        self._publish(compact, names, columns, tokens)
+        self._publish(compact, names, columns, tokens, legacy=legacy)
         return self
 
     @overload
@@ -331,7 +362,7 @@ class DictVectorizer(_Estimator):
     def inverse_transform(self, X: _Rows, dict_type: Callable[[], Any] = dict) -> list[Any]:
         """Recover nonzero features, keeping expanded categories and their counts."""
         self._fitted()
-        names = self.feature_names_
+        names = self._names
         x = self._checked_matrix(X, len(names))
         if x.dtype.kind == "O":
             x = x.astype(np.float64)

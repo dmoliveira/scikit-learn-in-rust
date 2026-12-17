@@ -177,6 +177,68 @@ def test_each_record_and_tag_iterator_is_finished_before_the_next_yield():
         assert decoded == [{"tag=fog": 1., "height": 1.}, {"tag=fog": 3., "height": 3.}, {}]
 
 
+@pytest.mark.parametrize("sparse", [False, True])
+def test_stream_keeps_the_initial_order_separator_and_reading_type(sparse):
+    model = rust.DictVectorizer(sort=False, sparse=sparse, separator=":", dtype=np.uint64)
+
+    def records():
+        yield {"z": 2**53 + 1}
+        model.set_params(sort=True, sparse=not sparse, separator="=", dtype=np.float32)
+        yield {"tag": ["x", "x"], "a": 3}
+
+    x = model.fit_transform(records())
+    assert model.feature_names_ == ["z", "tag:x", "a"]
+    assert sp.issparse(x) == sparse
+    assert_array_equal(dense(x), np.array([[2**53 + 1, 0, 0], [0, 2, 3]], np.uint64), strict=True)
+    next_x = model.transform({"tag": "x", "a": 4})
+    assert sp.issparse(next_x) != sparse
+    assert_array_equal(dense(next_x), np.array([[0, 0, 4]], np.float32), strict=True)
+
+
+def test_refit_during_query_only_changes_later_queries():
+    model = rust.DictVectorizer(sort=False).fit([{"z": 1, "a": 2}])
+
+    def records():
+        yield {"a": 3}
+        model.fit([{1: 0, "1": 0}])
+        yield {"z": 4, 1: 5}
+
+    assert_array_equal(model.transform(records()).toarray(), [[0, 3], [4, 0]])
+    assert_array_equal(model.transform({1: 6, "1": 7}).toarray(), [[6, 7]])
+
+
+def test_selection_keeps_the_key_map_that_its_indices_refer_to(restore):
+    model = rust.DictVectorizer(sort=False).fit([{1: 1, "1": 2, "z": 3}])
+
+    def columns():
+        yield 2
+        model.fit([{"new": 0}])
+        yield 0
+
+    model.restrict(columns(), indices=True)
+    assert model.feature_names_ == ["z", 1]
+    saved = restore(model)
+    assert_array_equal(saved.transform({1: 4, "1": 5, "z": 6}).toarray(), [[6, 4]])
+
+
+@pytest.mark.parametrize("key", ["a", 1])
+def test_public_reports_cannot_relabel_a_query_or_its_inverse(key, restore):
+    model = rust.DictVectorizer(sort=False).fit([{key: 1, "tag": "x"}])
+
+    def make_row():
+        model.feature_names_.reverse()
+        model.vocabulary_.clear()
+        return OrderedDict()
+
+    row, = model.inverse_transform([[4, 2]], dict_type=make_row)
+    assert list(row.items()) == [(key, 4), ("tag=x", 2)]
+    saved = restore(model)
+    assert_array_equal(saved.get_feature_names_out(), [str(key), "tag=x"])
+    assert_array_equal(saved.transform(iter([{key: 7, "tag": "x"}])).toarray(), [[7, 1]])
+    saved.restrict([1], indices=True)
+    assert saved.inverse_transform([[2]]) == [{"tag=x": 2}]
+
+
 def test_inverse_coalesces_privately_and_preserves_exact_input_values():
     model = rust.DictVectorizer().fit([{"a": 0, "b": 2, "c": -1}])
     x = sp.csr_matrix(([3., -0., 5., -3., 4.], [2, 0, 1, 2, 1], [0, 4, 4, 5]), shape=(3, 3))
