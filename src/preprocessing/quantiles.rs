@@ -3,7 +3,7 @@ use crate::{
     Axis, Matrix, Result, Vector,
     csr::{CsrMatrix, Features},
     mt19937::Mt19937,
-    reduction::column_sums,
+    reduction::{column_sums, segment},
     sample_weight::{self, Rules},
 };
 use ndarray::ArrayView1;
@@ -366,13 +366,7 @@ fn interpolate(x: f64, from: &[f64], to: &[f64]) -> f64 {
 }
 
 fn between(x: f64, from: &[f64], to: &[f64], i: usize) -> f64 {
-    let (a, b) = (from[i - 1], from[i]);
-    let fraction = if (b - a).is_finite() {
-        (x - a) / (b - a)
-    } else {
-        (0.5 * x - 0.5 * a) / (0.5 * b - 0.5 * a)
-    };
-    (1. - fraction) * to[i - 1] + fraction * to[i]
+    segment(x, (from[i - 1], to[i - 1]), (from[i], to[i]))
 }
 
 // Only the inverse has an evenly spaced input grid. Multiplication locates

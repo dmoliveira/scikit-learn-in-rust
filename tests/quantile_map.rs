@@ -37,7 +37,28 @@ fn inverse_uses_the_fitted_knots_when_a_product_rounds_up() -> Result<()> {
     assert_eq!(knot.next_down(), 0.3);
     let query = array![[0.3], [knot], [knot.next_up()]];
     let values = model.inverse_transform(&query)?;
-    assert_eq!(values.column(0), array![-0.5551115123125783, 0., 0.]);
+    // In units of 2^-54 the query is one step below the upper knot
+    // and the two stored knots are exactly 1_801_439_850_948_199 apart.
+    assert_eq!(
+        values.column(0),
+        array![-1e15 / 1_801_439_850_948_199., 0., 0.]
+    );
+    Ok(())
+}
+
+#[test]
+fn inverse_resolves_adjacent_ranks_on_opposite_landmarks() -> Result<()> {
+    let y = array![[0.5_f64.next_down()], [0.5], [0.5_f64.next_up()]];
+    for v in [1., 2f64.powi(800), f64::MAX] {
+        let model = QuantileTransformer::new(2).fit(&array![[-v], [v]])?;
+        let x = model.inverse_transform(&y)?;
+        // The spacing below one half is half the spacing above it.
+        assert_eq!(
+            x.column(0),
+            array![-v * 2f64.powi(-53), 0., v * 2f64.powi(-52)]
+        );
+        assert_eq!(model.transform(&x)?, y);
+    }
     Ok(())
 }
 
