@@ -1,6 +1,6 @@
 use super::{
     Classes, X,
-    features::{Input, output},
+    features::{Input, output, sparse_output},
     invalid, state,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
@@ -187,9 +187,6 @@ fn extract_rows(items: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<CatVal>>> {
         let values = row?.try_iter()?.map(|v| extract_cat(&v?));
         rows.push(values.collect::<PyResult<Vec<_>>>()?);
     }
-    if rows.is_empty() {
-        return Err(invalid("expected non-empty rows"));
-    }
     Ok(rows)
 }
 
@@ -372,19 +369,35 @@ impl LabelBin {
 
 #[pyclass(frozen, module = "sklearn_rust._native")]
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct MultiLabelBin(MultiLabelBinarizer<CatVal>);
+pub struct MultiLabelBin(Option<MultiLabelBinarizer<CatVal>>);
 
 impl MultiLabelBin {
+    fn keys(&self) -> &[CatVal] {
+        self.0.as_ref().map_or(&[], MultiLabelBinarizer::classes)
+    }
+
     fn encode<'py>(
         &self,
         py: Python<'py>,
         rows: &[Vec<CatVal>],
         sparse: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let indicators = py
-            .detach(|| self.0.transform_sparse(rows))
-            .map_err(invalid)?;
-        output(py, indicators, sparse)
+        if let Some(model) = &self.0
+            && !rows.is_empty()
+        {
+            let indicators = py
+                .detach(|| model.transform_sparse(rows))
+                .map_err(invalid)?;
+            return output(py, indicators, sparse);
+        }
+        // Native CSR has positive dimensions. An empty Python axis has
+        // no entries, but still needs one boundary per row plus the end.
+        let shape = (rows.len(), self.keys().len());
+        if sparse {
+            sparse_output::<f64>(py, shape, (vec![0; rows.len() + 1], vec![], vec![]))
+        } else {
+            Ok(Matrix::zeros(shape).into_pyarray(py).into_any())
+        }
     }
 }
 
@@ -408,15 +421,36 @@ impl MultiLabelBin {
     ) -> PyResult<(Self, Option<Bound<'py, PyAny>>)> {
         let rows = extract_rows(rows)?;
         let model = Self(
-            py.detach(|| MultiLabelBinarizer::fit(&rows))
-                .map_err(invalid)?,
+            py.detach(|| {
+                if rows.iter().all(Vec::is_empty) {
+                    Ok(None)
+                } else {
+                    MultiLabelBinarizer::fit(&rows).map(Some)
+                }
+            })
+            .map_err(invalid)?,
         );
         let z = sparse.map(|s| model.encode(py, &rows, s)).transpose()?;
         Ok((model, z))
     }
 
+    #[staticmethod]
+    fn from_classes(py: Python<'_>, classes: &Bound<'_, PyList>) -> PyResult<Self> {
+        let keys = extract_seq(classes)?;
+        if keys.is_empty() {
+            return Ok(Self(None));
+        }
+        py.detach(move || MultiLabelBinarizer::from_classes(keys))
+            .map(|model| Self(Some(model)))
+            .map_err(invalid)
+    }
+
+    fn n_classes(&self) -> usize {
+        self.keys().len()
+    }
+
     fn classes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-        cats_to_py(py, self.0.classes())
+        cats_to_py(py, self.keys())
     }
 
     fn transform<'py>(
@@ -429,8 +463,9 @@ impl MultiLabelBin {
     }
 
     fn inverse<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyList>> {
+        let model = self.0.as_ref().ok_or_else(|| invalid("empty class axis"))?;
         let rows = py
-            .detach(|| self.0.inverse_transform(x.view()))
+            .detach(|| model.inverse_transform(x.view()))
             .map_err(invalid)?;
         let outer = PyList::empty(py);
         for row in rows {

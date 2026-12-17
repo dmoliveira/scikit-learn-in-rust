@@ -517,17 +517,42 @@ def _indicator_input(X):
 
 
 class MultiLabelBinarizer(_Transformer):
-    """Transform between iterable of iterables and a multilabel format."""
-    _params = ("sparse_output",)
+    """Encode sets of labels in sorted or explicitly declared class order.
 
-    def __init__(self, *, sparse_output=False):
+    With ``classes`` supplied, fit leaves the row stream untouched. Repeated
+    labels count once, unknown labels are ignored, and empty rows are kept.
+    """
+    _params = ("classes", "sparse_output")
+    classes = None  # Earlier fitted objects always learned a sorted axis.
+
+    def __init__(self, *, classes=None, sparse_output=False):
+        self.classes = classes
         self.sparse_output = sparse_output
 
     def _fit(self, y, sparse):
-        model, output = _native.MultiLabelBin.fit(y, sparse)
+        if self.classes is None:
+            model, output = _native.MultiLabelBin.fit(y, sparse)
+        else:
+            if (isinstance(self.classes, (str, bytes, Mapping, Set))
+                    or not isinstance(self.classes, Iterable) or not hasattr(self.classes, "__len__")
+                    or getattr(self.classes, "ndim", 1) != 1):
+                raise ValueError("Expected a one-dimensional sequence of classes")
+            keys = list(self.classes)
+            if any(v is not None and not isinstance(v, (str, bytes, numbers.Real, np.bool_)) for v in keys):
+                raise ValueError("Expected scalar classes")
+            model = _native.MultiLabelBin.from_classes(keys)
+            output = None if sparse is None else model.transform(y, sparse)
         z = _unpack(output)
         values = model.classes()
-        self.classes_ = np.asarray(values, dtype=_category_dtype(None, [values]))
+        # The public classes and inverse must use the same representatives,
+        # even if small integer labels could all be promoted to floats.
+        if not values:
+            dtype = int
+        elif any(type(v) is not type(values[0]) for v in values):
+            dtype = object
+        else:
+            dtype = _category_dtype(None, [values])
+        self.classes_ = np.asarray(values, dtype=dtype)
         self._model = model
         return z
 
@@ -542,7 +567,14 @@ class MultiLabelBinarizer(_Transformer):
         return self._fit(y, bool(self.sparse_output))
 
     def inverse_transform(self, yt):
-        return [tuple(r) for r in self._fitted().inverse(_indicator_input(yt))]
+        model = self._fitted()
+        if not hasattr(yt, "tocsr"):
+            yt = np.asarray(yt)
+        if yt.ndim == 2 and 0 in yt.shape:
+            if yt.shape[1] != model.n_classes() or getattr(yt, "nnz", 0):
+                raise ValueError("Expected one column per class")
+            return [()] * yt.shape[0]
+        return [tuple(r) for r in model.inverse(_indicator_input(yt))]
 
 
 def _ordinal_table(X, *, numeric=True):

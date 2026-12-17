@@ -212,6 +212,34 @@ def test_saved_multilabel_vocabulary_keeps_sparse_columns(restore):
     assert resumed.inverse_transform(result) == [("b",), (), ("a", "c")]
 
 
+def test_sorted_multilabel_record_from_before_declarations_can_be_refitted():
+    native = rust._native
+    keys = b"\x82\xa1cInt\x01\xa1cInt\x02"
+    model = rust.MultiLabelBinarizer()
+    del model.classes  # This constructor field was absent in the original pickle.
+    model._model = native._restore_fitted(1, native.MultiLabelBin, keys)
+    assert model.get_params()["classes"] is None
+    assert model.inverse_transform(model.transform([[2, 1]])) == [(1, 2)]
+    assert model.fit([[4, 3]]).classes_.tolist() == [3, 4]
+
+
+def test_saved_multilabel_axis_uses_the_fitted_positions_not_the_edited_declaration(restore):
+    n = 2**63
+    axis = [n + 1, b"k\0", n, b"k", False, None]
+    model = rust.MultiLabelBinarizer(classes=axis, sparse_output=True).fit(None)
+    axis.reverse()
+    saved = restore(model.set_params(classes=None))
+    assert saved.classes_.tolist() == axis[::-1]
+    z = saved.transform([[n, n + 1, 0, n], [], ["unknown"], [None, b"k", b"k\0"]])
+    assert_array_equal(z.indptr, [0, 3, 3, 3, 6])
+    assert_array_equal(z.indices, [0, 2, 4, 1, 3, 5])
+    rows = saved.inverse_transform(z)
+    assert rows == [(n + 1, n, False), (), (), (b"k\0", b"k", None)]
+    assert rows[0][2] is False
+    empty = restore(rust.MultiLabelBinarizer(sparse_output=True).fit([[], []]))
+    assert empty.inverse_transform(empty.transform([[7], [], [8]])) == [(), (), ()]
+
+
 def test_saved_label_columns_keep_integer_ids_next_to_floats(restore):
     low, high = float(2**53), 2**53 + 1
     labels = [high, low, -1]

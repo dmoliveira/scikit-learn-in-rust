@@ -92,10 +92,10 @@ pub(crate) fn output<const ALLOW_NAN: bool>(
     sparse_output(py, x.shape(), x.into_parts())
 }
 
-fn sparse_output(
+pub(crate) fn sparse_output<T: numpy::Element>(
     py: Python<'_>,
     shape: (usize, usize),
-    (offsets, indices, data): (Vec<usize>, Vec<usize>, Vec<f64>),
+    (offsets, indices, data): (Vec<usize>, Vec<usize>, Vec<T>),
 ) -> PyResult<Bound<'_, PyAny>> {
     let arrays = (
         data.into_pyarray(py),

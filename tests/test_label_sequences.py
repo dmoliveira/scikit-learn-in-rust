@@ -128,3 +128,63 @@ def test_failed_sparse_encoding_keeps_the_last_complete_fit():
     assert model.y_type_ == "binary"
     model.set_params(sparse_output=False)
     assert_array_equal(model.transform(["b", "a"]), before)
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+def test_multilabel_declaration_keeps_absent_columns_without_reading_training_rows(sparse):
+    classes = ["west", "absent", "east", "north"]
+    rows = [["north", "west", "west"], [], ["east"], [], ["north", "east"]]
+    expected = preprocessing.MultiLabelBinarizer(classes=classes).fit_transform(rows)
+    source = Once([Once(row) for row in rows])
+    model = rust.MultiLabelBinarizer(classes=classes, sparse_output=sparse).fit(source)
+    for actual in (model.transform(source), model.fit_transform(Once([Once(row) for row in rows]))):
+        if sparse:
+            assert actual.has_canonical_format
+            assert_array_equal(actual.indptr, [0, 2, 2, 3, 3, 5])
+            assert_array_equal(actual.indices, [0, 3, 2, 2, 3])
+        assert_array_equal(actual.toarray() if sparse else actual, expected)
+    assert model.inverse_transform(expected) == [("west", "north"), (), ("east",), (), ("east", "north")]
+    assert model.inverse_transform(model.transform([["new"], [], ["absent"]])) == [(), (), ("absent",)]
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+@pytest.mark.parametrize("classes, rows, width", [
+    (None, [], 0), (None, [[], [], []], 0), ([], [["unknown"], []], 0), (["x", "y"], [], 2),
+])
+def test_multilabel_empty_axes_retain_every_row_and_the_fitted_width(classes, rows, width, sparse):
+    model = rust.MultiLabelBinarizer(classes=classes, sparse_output=sparse)
+    z = model.fit_transform(iter(rows))
+    assert z.shape == (len(rows), width)
+    if sparse:
+        assert_array_equal(z.indptr, np.zeros(len(rows) + 1))
+        z = z.tocsc()
+    assert model.inverse_transform(z) == [()] * len(rows)
+    assert model.transform(iter(())).shape == (0, width)
+    assert model.inverse_transform(model.transform([[], ["unknown"]])) == [(), ()]
+    with pytest.raises(ValueError):
+        model.inverse_transform(np.empty((0, width + 1)))
+
+
+def test_multilabel_declaration_errors_and_failed_rows_preserve_the_last_axis():
+    model = rust.MultiLabelBinarizer(classes=["z", "a"]).fit(None)
+    for bad in [["a", "b", "a"], [True, 1], [1, 1.], [[1], [2]], "ab", {"z", "a"}, iter([1, 2])]:
+        with pytest.raises(ValueError):
+            model.set_params(classes=bad).fit_transform(Once([["a"]]))
+
+    def faulty():
+        yield [7]
+        raise RuntimeError("lost the next row")
+
+    with pytest.raises(RuntimeError, match="next row"):
+        model.set_params(classes=[7, 6, 5]).fit_transform(faulty())
+    assert model.classes_.tolist() == ["z", "a"]
+    assert model.inverse_transform(model.transform([["a", "z"]])) == [("z", "a")]
+
+
+@pytest.mark.parametrize("classes", [None, [2.5, 4, -2]])
+def test_multilabel_public_axis_and_inverse_keep_the_same_numeric_representatives(classes):
+    model = rust.MultiLabelBinarizer(classes=classes).fit([[2.5, 4, -2]])
+    expected = classes or [-2, 2.5, 4]
+    for values in [model.classes_.tolist(), model.inverse_transform([[1, 1, 1]])[0]]:
+        assert list(values) == expected
+        assert list(map(type, values)) == list(map(type, expected))
