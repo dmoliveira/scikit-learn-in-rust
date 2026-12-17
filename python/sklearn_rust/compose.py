@@ -3,10 +3,11 @@ import numbers
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ._base import (_checked_steps, _Estimator, _feature_block, _fit_transform, _fresh_estimator,
-                    _input_names, _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names,
-                    _tags_of, _Transformer, _transform_names)
-from ._members import _fresh_member, _member_input
+from ._base import (_checked_steps, _Estimator, _feature_block, _fit_transform, _input_names,
+                    _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
+                    _Transformer, _transform_names)
+from ._members import _fit_member, _fresh_member, _member_input
+from .frozen import _frozen
 from .preprocessing import FunctionTransformer
 
 
@@ -210,13 +211,17 @@ class TransformedTargetRegressor(_Regressor, _Estimator):
         else:
             if self.func is not None or self.inverse_func is not None:
                 raise ValueError("Use either transformer or func and inverse_func")
-            transformer = _fresh_estimator(self.transformer)
-        # Use the fitted mapping, not a training-only fit_transform shortcut.
-        transformer.fit(targets)
-        yt = transformer.transform(targets)
+            transformer = _fresh_member(self.transformer)
+        # A target can be a view of X. Fit and apply the mapping on
+        # separate copies so neither callback can change the design.
+        if _frozen(transformer):
+            transformer.fit(_member_input(targets), None)  # sklearn requires y
+        else:
+            transformer.fit(_member_input(targets))
+        yt = transformer.transform(_member_input(targets))
         if vector and yt.ndim == 2 and yt.shape[1] == 1:
             yt = yt[:, 0]
-        regressor = _fresh_estimator(self._regressor()).fit(X, yt)
+        regressor = _fit_member(self._regressor(), X, yt)
         width = X.shape[1] if hasattr(X, "shape") else np.shape(X)[1]
         self.transformer_, self.regressor_ = transformer, regressor
         self._vector_target, self.n_features_in_ = vector, width
@@ -225,6 +230,7 @@ class TransformedTargetRegressor(_Regressor, _Estimator):
     def predict(self, X):
         if not hasattr(self, "regressor_"):
             raise _not_fitted()
-        pred, _ = _responses(self.regressor_.predict(X))
-        out = self.transformer_.inverse_transform(pred)
+        pred, _ = _responses(self.regressor_.predict(_member_input(X)))
+        # An in-place inverse must not rescale a predictor's cached values.
+        out = self.transformer_.inverse_transform(_member_input(pred))
         return out[:, 0] if self._vector_target and out.ndim == 2 and out.shape[1] == 1 else out

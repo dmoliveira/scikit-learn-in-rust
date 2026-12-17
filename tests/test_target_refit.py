@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from sklearn import compose, linear_model, preprocessing
 from sklearn.exceptions import NotFittedError
+from sklearn.frozen import FrozenEstimator
 from sklearn.utils.validation import check_is_fitted
 
 import sklearn_rust as rust
@@ -78,6 +79,49 @@ def test_frozen_scaler_keeps_its_original_units_during_training():
     ).fit(x, y)
     np.testing.assert_array_equal(scaler.mean_, [2.5])
     np.testing.assert_array_equal(model.regressor_.predict(x), rust.Ridge().fit(x, expected).predict(x))
+
+
+@pytest.mark.parametrize("freeze", [rust.FrozenEstimator, FrozenEstimator])
+def test_frozen_regression_and_inverse_stay_paired_until_refit(freeze):
+    x = np.arange(6.)[:, None]
+    y = x[:, 0]
+    first, second = (rust.StandardScaler().fit(x + shift) for shift in (0., 100.))
+    a, b = (rust.DummyRegressor(strategy="constant", constant=c).fit(x, y) for c in (0., 1.))
+    model = rust.TransformedTargetRegressor(freeze(a), transformer=freeze(first)).fit(x, y)
+    model.set_params(transformer__estimator=second, regressor__estimator=b)
+    np.testing.assert_array_equal(model.predict(x), np.full(len(x), y.mean()))
+    model.fit(x, y)
+    model.set_params(regressor__estimator=rust.Ridge())
+    with pytest.raises(NotFittedError):
+        model.fit(x, y)
+    np.testing.assert_array_equal(model.predict(x), second.inverse_transform(np.ones_like(x))[:, 0])
+
+
+def test_in_place_target_scaling_cannot_rewrite_a_feature_view():
+    x = np.arange(7.)[:, None]
+    original = x.copy()
+    query = np.array([[1.], [3.]])
+    model = rust.TransformedTargetRegressor(
+        linear_model.Ridge(copy_X=False), transformer=rust.StandardScaler(copy=False)
+    ).fit(x, x[:, 0])
+    np.testing.assert_allclose(model.predict(query), [1. + 2. / 29., 3.])
+    np.testing.assert_array_equal(x, original)
+
+
+def test_in_place_inverse_cannot_rescale_a_cached_prediction_twice():
+    class Cached:
+        def fit(self, X, y):
+            self.values_ = y.copy()
+            return self
+
+        def predict(self, X):
+            return self.values_
+
+    x = np.arange(6.)[:, None]
+    y = x[:, 0] + 42.
+    model = rust.TransformedTargetRegressor(Cached(), transformer=rust.StandardScaler(copy=False)).fit(x, y)
+    for _ in range(2):
+        np.testing.assert_allclose(model.predict(x), x[:, 0] + 42.)
 
 
 @pytest.mark.parametrize("columns", [0, 1, 2], ids=["vector", "column", "matrix"])

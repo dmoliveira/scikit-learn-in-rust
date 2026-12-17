@@ -32,7 +32,7 @@ def _fresh_member(estimator):
 
 def _fit_member(estimator, x, y, sample_weight=None):
     params = {} if sample_weight is None else {"sample_weight": _member_input(sample_weight)}
-    return _fresh_member(estimator).fit(_member_input(x), y.copy(), **params)
+    return _fresh_member(estimator).fit(_member_input(x), _member_input(y), **params)
 
 
 def _original_labels(model, classes):
