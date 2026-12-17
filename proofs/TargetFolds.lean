@@ -111,6 +111,25 @@ theorem automatic (perm : rows.Perm (List.range n)) (hk : 2 ≤ k) (fits : k ≤
   rw [labels, ← (repeat_scatter (by simpa using perm.length_eq : rows.length = n) hk fits).2,
     last_write, ids]
 
+-- A user-supplied permutation method could repeat a destination. With n
+-- writes, passing the native bound on every cell rules out this mistake.
+theorem filled_iff (len : rows.length = n) (hk : 2 ≤ k) (fits : k ≤ n) :
+    (∀ i < n, labels n k rows i < n) ↔ rows.Perm (List.range n) := by
+  constructor
+  · intro valid
+    refine (coverage_iff ..).mp ⟨len, fun i hi => ?_⟩
+    have h := valid i hi
+    rw [labels, ← (repeat_scatter len hk fits).2, last_write] at h
+    apply Decidable.byContradiction
+    intro miss
+    have skipped : i ∉ tests (block n k rows) k := by
+      rw [visit_prefix n k rows k hk fits (by omega)]
+      exact fun hit => miss (List.mem_of_mem_take hit)
+    rw [(fold_stamp ..).1.mpr skipped, Option.getD_none] at h
+    omega
+  · intro perm i hi
+    exact Nat.lt_of_lt_of_le (assigned_holdout (automatic perm hk fits) hi).bound fits
+
 theorem native_labels (perm : rows.Perm (List.range n)) (hk : 2 ≤ k) (fits : k ≤ n)
     (hi : i < n) :
     Stratified.scatter (updates (block n k rows) k) i = labels n k rows i := by
