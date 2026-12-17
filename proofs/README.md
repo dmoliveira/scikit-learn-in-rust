@@ -21,7 +21,7 @@ cargo xtask proofs                       # Lake build and reliability snapshot
 cargo test --locked --test grid_search --test validation_plans --test encoding
 cargo test --locked --test lars --test pursuit --test ridge
 cargo test --locked --lib -- parallel::tests:: ensemble::tests::bounded_voting
-cargo test --locked --test multitask --test compose
+cargo test --locked --test multitask --test compose --test mixed_pipeline
 cargo test --locked --test stacking --test chains --test target_encoding
 cargo test --locked --test multioutput --test classifier_pipeline --test composition --test neighbors
 cargo test --locked --features serde --test neighbor_state
@@ -53,6 +53,7 @@ class order, calibration and histogram histories:
 ```sh
 python -m pytest -q tests/test_cv_splits.py tests/test_native_cv.py tests/test_search_results.py tests/test_search_stream.py
 python -m pytest -q tests/test_covariance.py
+python -m pytest -q tests/test_column_transformer.py tests/test_composed_names.py tests/test_frozen_composition.py
 python -m pytest -q tests/test_ridge.py tests/test_multitask.py tests/test_active.py
 python -m pytest -q tests/test_histogram.py tests/test_stacking.py tests/test_ensemble_members.py tests/test_target_encoding.py
 python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py
@@ -82,6 +83,9 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [SplitSnapshots](SplitSnapshots.lean) · `safe_borrow`, `lazy_overwrite`, `snapshot_at`, `snapshot_prefix`, `snapshot_size` | For a finite stream of pairs, save each side when yielded. Reading both after unpacking is safe if both views keep their values until then. A later yield or the terminal call may change the whole buffer. | On 38,400 [Python plans](../python/sklearn_rust/model_selection.py) with tuples, lists, generators and list subclasses across ten dtypes, copying too late corrupted 18,240 plans and rejected 960 more. The new code preserved all 153,600 sides and their dtypes, without sharing memory with the producer. |
 | `mask_positions`, `mask_gather`, `checked_rows`, `word_index`, `native_rows`, `native_plan` | A mask gathers exactly its true rows in order. With a signed-size axis and representable IDs, checking bounds after conversion to an unsigned word gives the same result as checking the original values. The additional native uniqueness check is separate. | Both readers agreed on 8,184 mask shapes and contents (502 accepted) and 79,128 integer inputs (15,010 in range), including big-endian and unaligned views. [Tests](../tests/test_native_cv.py) also pass offset byte buffers through the [native binding](../bindings/src/folds.rs). |
 | `accepted_plan`, `owned_fold`, `native_fold`, `candidate_replay`, `ordered_evaluation`, `pairwise_cell`, `refinement_cache` | Given successful snapshots, each candidate sees the original ordered folds. Nested evaluation agrees with independent gathers through the first error. Pairwise columns follow training targets. Fixed fold summaries suffice for every adaptive refinement. | Compared [20 consumers](../tests/test_native_cv.py) on 1,080 fits against independent row lists. A lazy pair could change the selected Ridge penalty from 10 to 0.1. There were 570 false rejections and 132 differing results before the fix. All 48,780 checked entries across 5,184 outputs now match exactly. |
+| [BranchLayout](BranchLayout.lean) · `position_alias`, `signed_positions`, `selected_column`, `remainder_columns`, `named_slice` | Each integer selector names one input in range, with a negative alias. A dropped selection consumes its inputs. Distinct branch names recover their slices, with different endpoints for a skipped slot and a genuinely empty block after a nonempty one. | On 11,110 [selector cases](../tests/test_column_transformer.py), separating Boolean masks from integer sequences before dtype promotion removed 3,912 false acceptances and 1,740 false rejections. All 5,878 valid selections recovered the requested order and ranges. |
+| `unique_owner`, `fitted_slice`, `name_and_value`, `sparse_join`, `sparse_local` | At fitted widths, every column has one owning branch and local position for labels and values. With ordered local entries, sparse placement matches filtering the concatenated row. The proofs assume fixed outputs and do not validate callback contents. | In 960 [shared-buffer cases](../tests/test_composed_names.py), wrong cells fell from 13,680 to zero of 34,992 and wrong names from 2,148 to zero of 3,888. The 960 independent controls agreed with scikit-learn 1.10.0 before and after. All 2,400 reference slices are now available and match. |
+| `width_budget`, `same_boundaries`, `union_order`, `nested_widths`, `nested_slice` | Checking each child at every join of a fixed tree preserves all training leaf widths and recovers each query leaf. Equal total width alone is insufficient. Checked width sums do not imply a byte budget. | A [nested Rust union](../tests/composition.rs) previously accepted `[0, 2] → [1, 1]`. Both [Python composers](../docs/model_selection.md#which-branch-owns-a-column) now reject all 4,128 compensating changes for values and names and accept 512 stable layouts. Across 648 in-place scaling cases, 13,608 changed input cells and 20,916 incorrect output cells fell to zero. |
 | [AdaptiveGrid](AdaptiveGrid.lean) · `equal_penalties`, `history_replay`, `cached_path`, `cached_means` | On the evaluated trace, stable sorting after each extension agrees with one final sort by decreasing penalty and increasing evaluation ID. Cached means stay with their fold vectors, even across repeated penalties. | On 576 [graphical searches](../src/covariance/graphical.rs) over 144 plans, caching halved the selection reductions from 9,600 to 4,800, excluding final reporting. All 30,624 recorded values were bit-identical. Checked 7,488 cells against separate fold runs, 8,640 retained cells and 8,928 refit entries. |
 | `no_finite`, `scan_iff`, `chosen_row`, `retained_winner`, `upper_neighbor`, `failed_suffix` | The last finite maximum favors the lower penalty and then the latest evaluation. An entirely failed extension cannot erase an earlier finite choice. The predecessor bounds the next grid only if it exists and some later score is finite. | The [Rust scan](../src/covariance/graphical/tests.rs) agreed with direct ranks on 169,496 histories that reached the final scan, including 88,184 tied maxima, 48,368 with a repeated winning penalty, 18,306 gaps after the winner and 62 all-invalid paths. Another 12,400 stopped at an invalid first round. |
 | `report_rows`, `selected_payload`, `next_bracket`, `positive_grid`, `table_budget` | For descending positive magnitudes and an extension no larger than the winner, clipping keeps every grid point positive. The [extra row](../docs/model_selection.md#which-graphical-penalties-can-win) counts toward the byte budget but cannot win. | Among 1,600 [tiny paths](../tests/covariance.rs), the old code produced 4,500 nonpositive and 9,000 NaN penalties and selected zero 1,392 times. All 18,000 candidates are now positive and finite; 1,184 paths have duplicates. Two oversized dimension cases now return errors. |
@@ -179,10 +183,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 795 across 41 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **185 paths** (previously 55) to **737 distinct declarations**
-(previously 143) through 1247 scoped links. Of the 1074 added links, 148 point
-to existing declarations and 926 to new ones. A link can describe just one
+to 814 across 42 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **185 paths** (previously 55) to **756 distinct declarations**
+(previously 143) through 1274 scoped links. Of the 1101 added links, 148 point
+to existing declarations and 953 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -200,6 +204,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Baselines](Baselines.lean) | 53 | Split gains, signed votes, fold coverage, tied ranks, kernel centering, binary stacking penalties and exact margins |
 | [BitMasks](BitMasks.lean) | 6 | Lowest set bit, bounded traversal, reversal, strict winners and cross-block tie budgets |
 | [Bounded](Bounded.lean) | 8 | Saturating batch ends, indexed completions, arbitrary ordered updates, first errors and exact work counts |
+| [BranchLayout](BranchLayout.lean) | 19 | Signed selectors, remainder, slice ownership, aligned names and values, native union trees and sparse placement |
 | [ClassColumns](ClassColumns.lean) | 22 | Stack partitions, class positions, zero padding, calibration coverage, binary reversal and soft voting layouts |
 | [Continuation](Continuation.lean) | 7 | Epoch limits, per-class sample counts, PA-I skips, paused averages and staged updates |
 | [Coordinate](Coordinate.lean) | 50 | Conditional minima, residuals, regularization, block inversion and signed-weight counterexamples |
@@ -242,11 +247,10 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 The next shared checks, in order:
 
-1. **Fitted column order.** Check that [column transformers](../tests/mixed_pipeline.rs)
-   and [unions](../tests/composition.rs) recover each branch at its fitted offset,
-   even across consecutive empty branches.
-2. **Candidate identity.** Recover the original dictionaries from [search results](../tests/test_search_results.py)
+1. **Candidate identity.** Recover the original dictionaries from [search results](../tests/test_search_results.py)
    when an absent parameter and an explicit default produce the same fitted model.
+2. **Equivalent thresholds.** Check when two [cutoffs](../tests/grid_search.rs)
+   give identical decisions and how the first winning index survives a tie.
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -265,8 +269,8 @@ per-estimator assumptions.
 | linear_model | `RidgeCV`, `RidgeClassifierCV`, `LogisticRegressionCV` | `ridge_deleted_residual`, `deleted_mean`, `separate_optima`, `logistic_winner`, `winner_average` | Check dual versus primal predictions at the sample/feature boundary, and class-major to solver-major indexing when initializing the logistic refit. [Ridge](../tests/ridge.rs), [logistic](../tests/logistic_cv.rs) |
 | ensemble | `StackingClassifier`, `StackingRegressor` | `stack_holdout`, `stacked_column`, `held_out_target`, `stack_methods`, `stack_address`, `one_hot_cell`, `final_classes`, `failed_final` | Check the first error across held-out calls and full refits under both training schedules, including a later member failing in an earlier fold. [Stacking](../tests/stacking.rs) |
 | multioutput | `ClassifierChain`, `RegressorChain` | `chain_order`, `chain_prefix`, `chain_readout`, `chain_design`, `column_hits`, `rolling_gather`, `scatter_gather` | Check constant-response substitution in a single-class fold, including hard labels, margins and probabilities. [Chains](../tests/chains.rs) |
-| compose | `ColumnTransformer` | `bin_disjoint` | Concatenation preserves branch order and feature identity after zero-width branches. [Mixed rows](../tests/mixed_pipeline.rs) |
-| pipeline | `FeatureUnion` | `bin_disjoint` | Splitting a nested union at its fitted widths recovers the branch outputs. [Composition](../tests/composition.rs) |
+| compose | `ColumnTransformer` | `signed_positions`, `remainder_columns`, `named_slice`, `sparse_local`, `name_and_value` | Characterize the fitted density cutoff with stored zeros, empty branches and full dense blocks. [Density](../tests/test_full_coverage.py) |
+| pipeline | `FeatureUnion` | `same_boundaries`, `unique_owner`, `nested_widths`, `nested_slice`, `name_and_value` | Relate weighted query blocks to independently fitted branches under an explicit input and output ownership contract. [Composition](../tests/test_composed_names.py) |
 | preprocessing | `LabelBinarizer`, `OneHotEncoder`, `OrdinalEncoder` | `sparse_argmax`, `bin_disjoint`, `ordinal_roundtrip` | Characterize exactly when dropping a category makes an unknown indistinguishable from the baseline. [Encoding](../tests/encoding.rs) |
 | preprocessing | `LabelEncoder`, `MultiLabelBinarizer` | `checked_lookup`, `batch_roundtrip`, `decode_roundtrip`, `multilabel_columns` | Connect per-row membership to CSR offsets across consecutive empty rows and deduplicated labels. [Empty and repeated labels](../tests/encoding.rs) |
 | preprocessing | `TargetEncoder` | `target_isolation`, `encoding_refit`, `stratified_prior`, `adaptive_weight` | Check per-class bounds and when blending preserves a multiclass row sum of one. Adaptive weights can differ by class. [Held-out means](../tests/target_encoding.rs), [class labels](../tests/test_target_encoding.py) |

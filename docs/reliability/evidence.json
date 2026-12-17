@@ -1213,12 +1213,106 @@
       ],
       "imported": true,
       "source": [
-        "src/compose.rs"
+        "src/compose.rs",
+        "python/sklearn_rust/compose.py"
       ],
       "tests": [
+        "tests/mixed_pipeline.rs",
+        "tests/test_column_transformer.py",
+        "tests/test_composed_names.py",
         "benchmarks/tests/selection_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "position_alias",
+          "scope": "After separating masks from integers, a valid input column j has exactly the selectors j and j minus the input width."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "signed_positions",
+          "scope": "Normalizing an integer sequence succeeds exactly when every position lies between negative width inclusive and positive width exclusive."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "mask_positions",
+          "scope": "For a Boolean selector of the input width, the chosen positions are strictly increasing and exactly the true entries."
+        },
+        {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "mask_gather",
+          "scope": "Gathering the true positions gives the same input columns as a direct scan of a fixed Boolean selector."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "selected_column",
+          "scope": "At each resolved selector position the name and value come from the same input index, including repetitions."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "remainder_columns",
+          "scope": "The Python remainder selects exactly the inputs absent from all explicit selectors, including dropped branches, in strict input order."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "width_budget",
+          "scope": "From a valid starting offset, all checked width additions succeed exactly when the final offset fits. This does not bound the matrix allocation."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "boundary",
+          "scope": "The running output cursor at each boundary is the sum of all preceding branch widths."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "same_boundaries",
+          "scope": "Two width lists agree exactly when their branch counts and every boundary agree, including the final one."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "unique_owner",
+          "scope": "Every in-range output column belongs to exactly one fitted interval, even with consecutive empty branches."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "fitted_slice",
+          "scope": "For a row of blocks matching the fitted widths, slicing the concatenation at a branch's fitted offsets recovers that block."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "name_and_value",
+          "scope": "If each branch supplies the fitted number of names and values, both outputs use the same branch and local column. The names themselves are supplied."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "named_range",
+          "scope": "With distinct slot names, lookup returns the running interval for an active branch and zero endpoints for a skipped slot."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "named_slice",
+          "scope": "Reading a named output slice recovers that slot's row or the empty row when skipped, assuming distinct names."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "sparse_join",
+          "scope": "Filtering numbered branch entries while advancing by full widths agrees with filtering the concatenated row, assuming the same retention rule."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "sparse_order",
+          "scope": "With ordered local visits, the retained global column numbers form a sublist of the full output range."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "sparse_cell",
+          "scope": "A value and global column appear together in the sparse row exactly when that dense entry matches and the retention test passes."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "sparse_local",
+          "scope": "At matching widths, a local entry survives at its fitted start plus local index exactly when retained, regardless of preceding zeros."
+        },
         {
           "path": "proofs/Streaming.lean",
           "name": "bin_disjoint",
@@ -20030,12 +20124,62 @@
       ],
       "imported": true,
       "source": [
-        "src/pipeline.rs"
+        "src/pipeline.rs",
+        "src/pipeline/union.rs",
+        "python/sklearn_rust/pipeline.py"
       ],
       "tests": [
+        "tests/composition.rs",
+        "tests/test_composed_names.py",
+        "tests/test_frozen_composition.py",
         "benchmarks/tests/composition_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "width_budget",
+          "scope": "Checked native width addition from the left width reaches the exact combined width iff it fits. The separate nonempty test and allocation are outside the model."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "boundary",
+          "scope": "For the active branches in order, the start of each output block equals the sum of all earlier widths."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "same_boundaries",
+          "scope": "Checking each query width against training is equivalent to preserving the branch count and all interior and exterior boundaries."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "unique_owner",
+          "scope": "Every valid union output column has one owning branch. A branch returning zero columns owns none."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "fitted_slice",
+          "scope": "At fixed widths, slicing a concatenated row recovers the supplied branch output, after any Python weighting."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "name_and_value",
+          "scope": "For ordered Python blocks of the fitted widths, a name and a value in the same global column use the same local branch position."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "union_order",
+          "scope": "Joining the two child rows at every native union node emits the leaves in left-to-right order, regardless of nesting."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "nested_widths",
+          "scope": "At fixed tree shape, checking both child widths at every join preserves every leaf width, including zero."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "nested_slice",
+          "scope": "A row passing all nested width checks recovers each query leaf using the corresponding training leaf interval."
+        },
         {
           "path": "proofs/Streaming.lean",
           "name": "bin_disjoint",

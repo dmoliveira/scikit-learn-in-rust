@@ -48,6 +48,46 @@ remainder="passthrough")` maps `["age", "height"]` to `["keep__height",
 in **transformer, feature** order.
 [Follow the labels through a sparse union](../tests/test_composed_names.py).
 
+### Which branch owns a column?
+
+Suppose two branches return zero and two columns during fitting. If each
+returns one on a query, the total still matches but the first column has
+changed owners. Both composers check **each** width, including inside a
+[nested Rust union](../tests/composition.rs). Python checks the number of
+feature names for each branch too. A callback that swaps two features
+within one block must still supply their names in the right order.
+
+For Python `ColumnTransformer`, use the same slice for values and labels:
+
+```python
+from sklearn_rust import ColumnTransformer
+
+columns = ColumnTransformer([
+    ("pair", "passthrough", [-1, 0]),
+    ("hide", "drop", [1]),
+], remainder="passthrough").fit([[10, 20, 30, 40]])
+pair = columns.output_indices_["pair"]
+assert columns.transform([[1, 2, 3, 4]])[:, pair].tolist() == [[4, 1]]
+assert columns.get_feature_names_out()[pair].tolist() == ["pair__x3", "pair__x0"]
+assert columns.output_indices_["remainder"] == slice(2, 3)
+```
+
+Dropped branches, empty selections and an unused remainder get `slice(0, 0)`.
+An active encoder dropping its only category after `pair` gets `slice(2, 2)`.
+Both slices recover an empty block. Rust `output_indices()` returns half-open
+ranges in declaration order, local to the current node. A branch's entire
+width advances the next start, even when [CSR stores no entries](../tests/mixed_pipeline.rs)
+for that branch in a row.
+
+Python `FeatureUnion` keeps fitted copies in `transformer_list_`. Changes to
+templates or weights apply on refit. `fit` calls each fitted transform on
+the training inputs to measure its width. `fit_transform` measures the
+returned training block directly, including cross-fitted values. An in-place
+scaler receives a separate dense or sparse array so a passthrough branch
+still returns the original features.
+
+### Training and validation
+
 **What does freezing a scaler preserve?** A scaler trained on `0, …, 5`
 subtracts **2.5**. Feed a pipeline `100, …, 105`. An ordinary scaler
 learns **102.5**, but a Python `FrozenEstimator` must keep subtracting

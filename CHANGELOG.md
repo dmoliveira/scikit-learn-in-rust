@@ -12,8 +12,15 @@ Replace `FittedFeatureUnion { left, right }` literals with
 `FittedFeatureUnion::new(left, right, &training_rows)?`. Construction
 through `FeatureUnion::fit` is unchanged.
 
+Python `FeatureUnion` now fits separate copies of its branch templates.
+Read fitted steps from `transformer_list_`. `fit` measures each branch with
+one training transform; `fit_transform` still uses combined training methods.
+
 ### Added
 
+- Use Python `ColumnTransformer.output_indices_` to
+  [slice a fitted branch](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-branch-owns-a-column)
+  in dense or CSR output.
 - Inspect fitted Rust branch ranges with `output_indices()` on a
   [column transform](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/mixed_pipeline.rs)
   or [feature union](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/composition.rs).
@@ -24,6 +31,10 @@ through `FeatureUnion::fit` is unchanged.
 
 ### Fixed
 
+- Python `ColumnTransformer` and `FeatureUnion` preserve earlier values
+  and names when callbacks reuse buffers. They reject changes in individual
+  branch widths and ambiguous names. Column selectors can mix signed and
+  unsigned integers, but cannot mix positions with Boolean flags.
 - `Lasso` and `ElasticNet` keep [tiny but influential training rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-tiny-weight-determine-the-slope)
   in dense and CSR fits, including joint responses and validation paths.
   Very large centered sums of squares can still exceed floating-point range.
