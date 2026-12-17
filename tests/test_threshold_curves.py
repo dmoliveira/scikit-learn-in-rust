@@ -254,3 +254,24 @@ def test_interpolated_fold_score_survives_an_unrepresentable_slope(unit, values,
     assert_array_equal(model.cv_results_["scores"], expected)
     assert model.best_threshold_ == 3 * unit
     assert next(scores, None) is None
+
+
+@pytest.mark.parametrize("grid", [2, [0., 1.]])
+@pytest.mark.parametrize("folds,expected", [
+    ([(LIMIT * .75, LIMIT)] * 2, [LIMIT * .75, LIMIT]),
+    ([(LIMIT, LIMIT), (0., 3.), (-LIMIT, -LIMIT)], [0., 1.]),
+    ([(LIMIT, LIMIT), (0., 1.5e-323), (-LIMIT, -LIMIT)], [0., 5e-324]),
+    ([(LIMIT, LIMIT), (0., 3.), (LIMIT, LIMIT), (-LIMIT, -LIMIT), (-LIMIT, -LIMIT)], [0., .6]),
+])
+def test_finite_callback_means_preserve_the_winner_without_replaying_scores(grid, folds, expected):
+    scores = iter(value for pair in folds for value in pair)
+    x = np.array([0., 1.] * 2)[:, None]
+    with np.errstate(all="raise"):
+        model = rust.TunedThresholdClassifierCV(
+            _Margins(), cv=PAIRS[:1] * len(folds), thresholds=grid,
+            scoring=lambda y, p: next(scores), store_cv_results=True,
+        ).fit(x, [0, 1] * 2)
+    assert_array_equal(model.cv_results_["scores"], expected)
+    assert model.best_threshold_ == 1. and model.best_score_ == expected[1]
+    assert_array_equal(model.predict(x), [0, 1] * 2)
+    assert next(scores, None) is None

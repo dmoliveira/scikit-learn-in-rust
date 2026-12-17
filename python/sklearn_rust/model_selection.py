@@ -843,6 +843,33 @@ def _interpolate_cutoffs(grid, knots, scores):
     return values
 
 
+class _CutoffMean:
+    """One running total per cutoff, after any fold interpolation."""
+    # Every finite binary64 score is an integral multiple of 2**-1074.
+    _unit = 1 << 1074
+
+    def __init__(self, count, custom):
+        self._total = [0] * count if custom else np.zeros(count)
+
+    def add(self, scores):
+        if isinstance(self._total, np.ndarray):
+            # Built-in classification scores are bounded by zero and one.
+            self._total += scores
+        else:
+            # Callbacks can return arbitrary signed scores. Keep even a
+            # subnormal contribution through overflow and cancellation,
+            # without storing every fold or calling a scorer twice.
+            for i, value in enumerate(scores):
+                num, den = value.as_integer_ratio()
+                self._total[i] += num * (self._unit // den)
+
+    def mean(self, folds):
+        if isinstance(self._total, np.ndarray):
+            return self._total / folds
+        divisor = folds * self._unit
+        return np.fromiter((v / divisor for v in self._total), float, count=len(self._total))
+
+
 class TunedThresholdClassifierCV(_ThresholdClassifier):
     """Tune a probability or margin cutoff by averaging validation fold scores.
 
@@ -903,7 +930,8 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             grid = np.array(self.thresholds, dtype=np.float64, copy=True)
             if grid.ndim != 1 or grid.size < 2 or not np.isfinite(grid).all():
                 raise ValueError("Expected at least two finite thresholds")
-            total = np.zeros_like(grid)
+            count = len(grid)
+        total = _CutoffMean(count, callable(scoring))
 
         # Capture the whole plan before advancing a user-supplied splitter.
         if prefit:
@@ -935,13 +963,13 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             else:
                 # Explicit cutoffs are already aligned. Interpolating them
                 # would assume increasing order and corrupt descending grids.
-                total += scores
+                total.add(scores)
 
         if automatic:
             grid = _cutoff_grid(min(g[0] for g, _ in curves), max(g[-1] for g, _ in curves), count)
-            mean = np.mean([_interpolate_cutoffs(grid, g, scores) for g, scores in curves], axis=0)
-        else:
-            mean = total / len(splits)
+            for knots, scores in curves:
+                total.add(_interpolate_cutoffs(grid, knots, scores))
+        mean = total.mean(len(splits))
         best = np.argmax(mean)
         results = {"thresholds": grid, "scores": mean} if store else None
         model = _fresh_estimator(base).fit(x, y_arr) if refit else m
