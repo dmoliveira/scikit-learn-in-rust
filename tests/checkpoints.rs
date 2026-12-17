@@ -276,6 +276,94 @@ fn reject_inconsistent_sgd_state_without_relying_on_a_saved_fast_path_flag()
 }
 
 #[test]
+fn regression_replays_the_only_contributor_in_each_column() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut checks = 0;
+    let mut accepted = 0;
+    for mass in [f64::from_bits(1), f64::MIN_POSITIVE, 0.25, 1., 1e150] {
+        for target in [-2., -0., 1., 3.] {
+            for prediction in [-2., -1., 0., 0.5, 2.] {
+                let mut stats = RegressionStats::from_weighted(
+                    &array![[1., target]],
+                    &array![[1., prediction]],
+                    &array![mass],
+                )?;
+                // Even with many rows, two strictly positive weights could
+                // not add up to the least positive binary64 number.
+                for extra in [false, true] {
+                    if extra {
+                        if mass != f64::from_bits(1) {
+                            continue;
+                        }
+                        stats.partial_fit_with_sample_weight(
+                            &array![[0., 1.], [1., 0.]],
+                            &array![[2., 0.], [0., 2.]],
+                            &array![0., 0.],
+                        )?;
+                    }
+                    let saved = to_value(&stats)?;
+                    let restored: RegressionStats = from_slice(&to_vec(&stats)?)?;
+                    assert_eq!(to_value(restored)?, saved);
+                    for path in [
+                        "truth/offset",
+                        "truth/scatter",
+                        "error/offset",
+                        "error/scatter",
+                        "under",
+                        "over",
+                        "squared",
+                        "relative",
+                    ] {
+                        let mut bad = saved.clone();
+                        let value = bad.pointer_mut(&format!("/outputs/1/{path}")).unwrap();
+                        *value = json!(value.as_f64().unwrap().next_up());
+                        checks += 1;
+                        accepted += usize::from(from_value::<RegressionStats>(bad).is_ok());
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        accepted, 0,
+        "{accepted}/{checks} impossible fields accepted"
+    );
+    Ok(())
+}
+
+#[test]
+fn zero_directional_totals_constrain_the_losses_but_not_target_scatter()
+-> Result<(), Box<dyn std::error::Error>> {
+    let y = array![[-3.], [0.], [3.]];
+    let perfect = RegressionStats::from_batch(&y, &y)?;
+    let saved = to_value(&perfect)?;
+    assert_eq!(
+        from_value::<RegressionStats>(saved.clone())?.score(RegressionMetric::R2)?,
+        1.
+    );
+    for field in ["squared", "relative"] {
+        let mut bad = saved.clone();
+        bad["outputs"][0][field] = json!(1.);
+        assert!(from_value::<RegressionStats>(bad).is_err(), "{field}");
+    }
+
+    // w * |error| rounds to zero in each observation. Two opposite
+    // constant shards can nevertheless have nonzero between-shard scatter.
+    let min = f64::from_bits(1);
+    let errors = array![[0.5], [0.5]];
+    let zero = array![[0.], [0.]];
+    let mut pair = RegressionStats::from_weighted(&errors, &zero, &array![min, min])?;
+    pair.partial_fit_with_sample_weight(&(-errors), &zero, &array![min, min])?;
+    let out = &to_value(&pair)?["outputs"][0];
+    assert_eq!(out["under"], 0.);
+    assert_eq!(out["over"], 0.);
+    assert_eq!(out["error"]["scatter"], min);
+    let bytes = to_vec(&pair)?;
+    assert_eq!(to_vec(&from_slice::<RegressionStats>(&bytes)?)?, bytes);
+    Ok(())
+}
+
+#[test]
 fn weighted_regression_scores_continue_across_empty_and_nonempty_snapshots()
 -> Result<(), Box<dyn std::error::Error>> {
     let y = array![[1e12, -1.], [1e12 + 1., 3.]];

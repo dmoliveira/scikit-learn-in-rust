@@ -124,7 +124,10 @@ impl Output {
     }
 
     fn observation(y: f64, p: f64, w: f64) -> Self {
-        let d = y - p;
+        Self::from_residual(y, y - p, w)
+    }
+
+    fn from_residual(y: f64, d: f64, w: f64) -> Self {
         Self {
             truth: Moments {
                 base: y,
@@ -140,6 +143,27 @@ impl Output {
             relative: (w * d.abs()) / y.abs().max(f64::EPSILON),
         }
     }
+
+    #[cfg(feature = "serde")]
+    fn valid_snapshot(&self, rows: usize, mass: f64) -> bool {
+        if self.validate().is_err() {
+            return false;
+        }
+        if mass == 0. {
+            return *self == Self::default();
+        }
+        // Two positive weights already sum to at least two subnormal
+        // units. With just one contributor the two bases and mass suffice
+        // to replay every field, including rounded and underflowed losses.
+        if rows == 1 || mass == f64::from_bits(1) {
+            return *self == Self::from_residual(self.truth.base, self.error.base, mass);
+        }
+        // Each squared and relative loss starts with the same rounded
+        // w*|d| stored on one side. This does not bound centered scatter:
+        // between-shard corrections can survive underflow in those totals.
+        self.under > 0. || self.over > 0. || (self.squared == 0. && self.relative == 0.)
+    }
+
     #[inline]
     fn merge(&mut self, other: Self, blend: Blend) {
         match blend {
@@ -218,9 +242,7 @@ impl<'de> serde::Deserialize<'de> for RegressionStats {
         if !finite_nonnegative(mass)
             || (rows == 0) != outputs.is_empty()
             || (rows == 0 && mass != 0.)
-            || outputs
-                .iter()
-                .any(|o| o.validate().is_err() || (mass == 0. && *o != Output::default()))
+            || outputs.iter().any(|o| !o.valid_snapshot(rows, mass))
         {
             return Err(serde::de::Error::custom(
                 "invalid regression metric summary",
