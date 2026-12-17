@@ -26,9 +26,23 @@ is expected to reproduce scikit-learn's exact trees or numeric outputs.
 Why is the dot product of two encoded rows a similarity measure? Each
 tree's block contributes one if both points reach the same leaf and zero
 otherwise. [`shared_leaf_count`](../proofs/Baselines.lean) checks that
-count given the two leaf IDs per tree. [Rust tests](../tests/anomaly_forest.rs)
-check the actual CSR offsets, paths and contamination ties. The proof does
-not cover sampling, the path-length approximation or anomaly quality.
+count given the two leaf IDs per tree. For fixed splits,
+[`flat_hit` and `path_reads`](../proofs/PartitionPaths.lean) connect the
+preorder walk to the number of decisions and the count of sampled rows
+reaching the same leaf. A row drawn three times counts three times.
+[Rust tests](../tests/anomaly_forest.rs) check the actual offsets and scores.
+Sampling, the path-length approximation and anomaly quality are separate.
+
+### How many outliers does a fraction request?
+
+With four sorted scores `[-0.8, -0.6, -0.6, -0.4]` and contamination
+`0.5`, the rank is `1.5`. Both neighbors are `-0.6`, so just **one**
+score falls strictly below the cutoff. For any interpolated cutoff
+inside its rank bracket, the number of outliers is at most the upper
+zero-based index. If the cutoff exceeds the lower score, the count
+equals that upper index. [`contamination`](../proofs/PartitionPaths.lean)
+uses the **computed** rank and cutoff. The [rounding example](../docs/fitted-state.md#can-a-cutoff-move-past-both-neighbors)
+shows why that qualification matters.
 
 ## Can a missing reading be an outlier?
 
@@ -86,8 +100,11 @@ Rust's `fit` and `fit_sparse` shuffle rows and features without replacement.
 Python uses `fit_with_replacement` or `fit_sparse_with_replacement`:
 draw exactly `max_samples_` rows with replacement and try up to twice
 the width in feature draws at each split. Both use Rust's `StdRng`.
-Python keeps the original `ferrolearn-tree` 0.5.0 sampling and score
-rounding on finite inputs. Its `max_samples` takes `"auto"` or a positive
+Python keeps the original `ferrolearn-tree` 0.5.0 draws and score
+rounding. When subtracting two finite endpoints overflows, replacement
+draws now interpolate as `min * (1-u) + max * u` with the same `u`.
+The percentile rank uses `(100 * contamination) / 100` before multiplying
+by `n - 1`. Its `max_samples` takes `"auto"` or a positive
 integer, capped at the training size. Unlike Python here, scikit-learn
 defaults to sampling **without** replacement. Equal seeds need not select
 the same rows or splits.
@@ -126,6 +143,16 @@ zero-based rank within each tree. [Lean checks](../proofs/Baselines.lean)
 that looking up that rank recovers the reached node (`leaf_column_node`).
 Python's `apply()` reports node IDs, just like the names. Supply **one**
 input name to `get_feature_names_out` here because there was one sensor.
+
+The [partition proofs](../proofs/PartitionPaths.lean) extend this lookup
+across trees. If every leaf has a training occurrence, sorting the distinct
+training node IDs per tree recovers the column names (`training_catalog`,
+`leaf_order`). Each query activates one increasing address per tree,
+offset by the previous trees' **leaf counts** (`column_at`, `csr_order`).
+Run `python benchmarks/check_partition_paths.py` to reconstruct those
+columns from `apply()` and check both dense and CSR output. Python
+`fit_transform` and isolation `fit_predict` use one snapshot of the
+training readings, even for objects that change between conversions.
 
 These draws use `fit_with_replacement`: all rows participate, but a split
 can try the same feature twice. This is the Python binding's historical

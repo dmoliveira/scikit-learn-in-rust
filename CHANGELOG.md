@@ -65,6 +65,15 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `IsolationForest.fit_predict` and `RandomTreesEmbedding.fit_transform`
+  use the same readings for fitting and training output. [Replacement splits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md)
+  can separate finite endpoints whose difference overflows.
+- `LocalOutlierFactor` and `EllipticEnvelope` preserve [ties at the training percentile](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-cutoff-move-past-both-neighbors).
+  Dense median imputation, robust centering and unweighted median baselines
+  no longer lose subnormal readings by rounding each half separately.
+- `KernelDensity` handles [extreme bandwidths](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#how-far-is-one-bandwidth)
+  and retains small contributions to Gaussian log densities. Python now
+  rejects complex coordinates before converting them to real values.
 - Python `ColumnTransformer` now checks the [active fitted scaler statistics](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-missing-mean-still-give-a-usable-scale)
   when recovering columns. Editing exported statistics no longer changes
   recovery or narrow `StandardScaler` queries. The four affine scalers

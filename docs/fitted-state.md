@@ -749,6 +749,57 @@ when it extends the decoder. A known fallback uses its existing column;
 [restart tests](../tests/test_neighbor_state.py) check the labels and
 probability rows before and after saving.
 
+### Can a cutoff move past both neighbors?
+
+Fit `LocalOutlierFactor` to four readings. At contamination `0.345`
+the requested rank is about `1.035`. Three scores tie, including both
+neighbors of that rank.
+
+```python
+from sklearn_rust import LocalOutlierFactor
+
+model = LocalOutlierFactor(n_neighbors=3, contamination=.345)
+print(model.fit_predict([[0.], [0.], [1.], [2.]]).tolist())  # [1, 1, -1, 1]
+print(model.offset_)  # -0.9444444444472223
+```
+
+Multiplying each tied score by its interpolation weight before adding
+used to give `-0.9444444444472222`. That one-step increase marked **all
+four** readings as outliers. Interpolating from the nearer score keeps
+the tie. Both this estimator and `EllipticEnvelope` compute the rank
+through a percentage: for `5/12` of 13 readings it becomes
+`5.000000000000001` rather than `5`. Either change can move a whole
+group across the strict cutoff. [Lean](../proofs/RankInterpolation.lean)
+counts the affected scores. The [percentile check](../benchmarks/check_percentile_cuts.py)
+uses NumPy on each detector's own training scores.
+
+### How far is one bandwidth?
+
+Fit a Gaussian to a single point at zero. Moving one bandwidth away
+subtracts exactly `0.5` from the mathematical log density. Try two
+units in which squaring the distance first would give zero or infinity:
+
+```python
+import pickle
+from sklearn_rust import KernelDensity
+
+for h in (1e-200, 1e200):
+    model = KernelDensity(bandwidth=h).fit([[0.]])
+    model.set_params(bandwidth=.5)  # for a future fit
+    saved = pickle.loads(pickle.dumps(model))
+    origin, moved = saved.score_samples([[0.], [h]])
+    print(moved - origin)  # -0.5 in both units
+```
+
+When the squares leave range, the [scorer](../src/neighbors.rs) changes
+units before squaring. It also keeps a correction for tiny weights and
+rescales it when a larger weight arrives. A point too far away to
+contribute still counts in the training size; if every log weight is
+beyond range, the log density is `-inf`. [Lean](../proofs/GaussianMass.lean)
+checks the exact unit changes and mass conservation given weight ratios
+and exact residuals. The [numerical check](../benchmarks/check_density_units.py)
+compares reloaded scores with direct small-coordinate formulas.
+
 ## What does an empty indicator block mean?
 
 Two shops both show one column for **coffee** and one for **tea**.
@@ -847,6 +898,16 @@ and scale. The [restart checks](../tests/test_marginals.py) include a
 worker that applies a power fitted on negatives to a positive reading.
 The [larger comparison](../benchmarks/tests/projection_restart_reference.rs)
 checks both directions on 17 columns with continuous and rounded readings.
+
+### Can two identical readings have a different median?
+
+Let `u` be the smallest positive binary64 value. Rounding `u/2` to
+nearest even gives zero, so `u/2 + u/2` loses both halves. Computing
+the midpoint once returns `u`. Dense and sparse median imputation,
+the `RobustScaler` center and the unweighted `DummyRegressor` median
+now agree on all 8,385 [pairs](../benchmarks/check_percentile_cuts.py)
+from `-64u` to `64u`. [`split_halves`](../proofs/RankInterpolation.lean)
+shows exactly when a constant is lost on this uniform grid.
 
 ## What does a scale of one mean?
 
