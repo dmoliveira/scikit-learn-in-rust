@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _class_indices, _features, _input_names, _integer, _label_array,
+from ._base import (_array, _check_real, _class_indices, _features, _input_names, _integer, _label_array,
                     _names, _OneToOne as _OneToOne, _seed, _Transformer, _unpack,
                     _valid_label_numbers, _wide_id)
 from ._row_transform import Binarizer as Binarizer, Normalizer as Normalizer
@@ -692,6 +692,11 @@ class TargetEncoder(_Transformer):
         labels = np.asarray(y) if kind == "continuous" else _label_array(y)
         if labels.ndim != 1:
             raise ValueError("Expected one target per row")
+        # Validate before a float cast drops an imaginary part or np.unique
+        # replaces a boxed nonfinite label with a finite class position.
+        _check_real(labels)
+        if labels.dtype.kind == "O" and not _valid_label_numbers(labels, discrete=False):
+            raise ValueError("expected finite targets")
         classes = None
         # Preserve the native continuous-target decision for fractional
         # responses boxed with an integer too wide for float64.

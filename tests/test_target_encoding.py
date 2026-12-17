@@ -295,3 +295,18 @@ def test_lazy_fold_source_can_reuse_the_original_training_buffers():
     model = TargetEncoder(cv=folds(), target_type="continuous", smooth=0.)
     assert_array_equal(model.fit_transform(x, y)[:, 0], [3., 4., 1., 2.])
     assert_array_equal(model.transform([[2.], [1.]])[:, 0], [3., 2.])
+
+
+@pytest.mark.parametrize("kind", ["auto", "binary", "multiclass", "continuous"])
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf, 1j])
+def test_invalid_targets_cannot_be_hidden_by_class_codes_or_a_float_cast(kind, bad):
+    x = np.array([[1.], [2.]] * 2)
+    model = TargetEncoder(cv=KFold(2), target_type=kind).fit(x, [0., 1.] * 2)
+    names, values = model.get_feature_names_out(), model.transform(x)
+    for dtype in (object, None):
+        y = np.array([0., 0., 0., bad], dtype=dtype)
+        for fit in (model.fit, model.fit_transform):
+            with pytest.raises(ValueError, match="finite|Complex"):
+                fit(x, y)
+            assert_array_equal(model.get_feature_names_out(), names)
+            assert_array_equal(model.transform(x), values)
