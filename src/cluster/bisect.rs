@@ -237,8 +237,7 @@ impl BisectingClusters {
                     match self.nodes[node] {
                         Node::Leaf(label) => return Ok(label),
                         Node::Split(left) => {
-                            let a = metric.squared(i, left - 1);
-                            let b = metric.squared(i, left);
+                            let [a, b] = metric.squared(i, left - 1);
                             if !a.min(b).is_finite() {
                                 return Err("distance overflow; rescale X");
                             }

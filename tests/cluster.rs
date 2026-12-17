@@ -723,6 +723,32 @@ fn sparse_center_distance_keeps_the_fractional_part_of_an_unshared_square() -> R
 }
 
 #[test]
+fn sparse_center_pairs_keep_ties_and_the_last_strided_center() -> Result<()> {
+    // Both shared squares overflow. Only the middle column matters,
+    // whether its zero is stored explicitly or left out of the row.
+    let h = 2_f64.powi(512);
+    let model = cluster::Clusters {
+        centers: array![[h, h, h], [3., 1., -1.], [h, h, h]].reversed_axes(),
+        labels: array![0, 1, 2],
+        inertia: 0.,
+        iterations: 1,
+    };
+    let rows = CsrMatrix::new(
+        (3, 3),
+        vec![0, 2, 5, 8],
+        vec![0, 2, 0, 1, 2, 0, 1, 2],
+        vec![h, h, h, 0., h, h, -1., h],
+    )?;
+    assert_eq!(model.predict(&rows)?, array![1, 1, 2]);
+    assert_eq!(
+        model.transform(&rows)?,
+        array![[3., 1., 1.], [3., 1., 1.], [4., 2., 0.]]
+    );
+    assert_eq!(model.score(&rows)?, -2.);
+    Ok(())
+}
+
+#[test]
 fn bisecting_prediction_preserves_the_parent_decision() -> Result<()> {
     // Root centers 2 and 20 split at 11. After splitting the left child,
     // the flat nearest-center boundary between 4 and 20 would be at 12.

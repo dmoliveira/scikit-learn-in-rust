@@ -567,7 +567,7 @@ fn closest(distances: impl Iterator<Item = f64>) -> (usize, f64) {
 
 // Keep the low part of the squared norm: the CSR row may share almost
 // all the center's energy, leaving just that low part at implicit zeros.
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 struct CenterEnergy {
     sum: f64,
     error: f64,
@@ -575,13 +575,22 @@ struct CenterEnergy {
 }
 
 impl CenterEnergy {
-    fn new(values: impl Iterator<Item = f64>) -> Self {
+    fn new(row: ndarray::ArrayView1<'_, f64>) -> Self {
         let mut energy = Self::default();
-        for v in values {
-            accumulate(&mut energy.sum, &mut energy.error, v * v);
-            energy.count += usize::from(v != 0.);
+        for &z in row {
+            accumulate(&mut energy.sum, &mut energy.error, z * z);
+            energy.count += usize::from(z != 0.);
         }
         energy
+    }
+
+    fn remove(&mut self, z: f64) {
+        // The remaining energy includes this square. Recover the part
+        // lost when subtracting it (FastTwoSum).
+        let square = z * z;
+        let next = self.sum - square;
+        self.error += (self.sum - next) - square;
+        self.sum = next;
     }
 }
 
@@ -596,11 +605,7 @@ impl<'a> Distances<'a> {
         check(centers, x.shape().1)?;
         let energy = match x {
             Features::Dense(_) => vec![],
-            Features::Sparse(_) => centers
-                .rows()
-                .into_iter()
-                .map(|row| CenterEnergy::new(row.iter().copied()))
-                .collect(),
+            Features::Sparse(_) => centers.rows().into_iter().map(CenterEnergy::new).collect(),
         };
         Ok(Self { x, centers, energy })
     }
@@ -636,38 +641,48 @@ impl<'a> Distances<'a> {
                 ),
             };
         }
-        closest((0..self.centers.nrows()).map(|j| self.squared(i, j)))
+        closest(self.distances(i))
     }
 
-    pub fn squared(&self, i: usize, j: usize) -> f64 {
-        let center = self.centers.row(j);
-        match self.x {
-            Features::Dense(a) => distance2(a.row(i), center),
-            Features::Sparse(a) => {
-                let total = &self.energy[j];
-                let (mut sum, mut rest, mut low) = (0., total.sum, total.error);
-                for (c, v) in a.row(i) {
-                    let z = center[c];
-                    sum += (v - z).powi(2);
-                    // The remaining energy includes this square. Recover
-                    // the part lost when subtracting it (FastTwoSum).
-                    let square = z * z;
-                    let next = rest - square;
-                    low += (rest - next) - square;
-                    rest = next;
-                }
-                let d = sum + (rest + low);
-                if d > total.sum * 1e-10 || total.count == 0 {
-                    d
-                } else if a.row(i).filter(|&(c, _)| center[c] != 0.).count() == total.count {
-                    sum
-                } else {
-                    // Even the corrections can cancel, or a shared
-                    // square can overflow. Subtract the coordinates first.
-                    squared_distance(self.x, i, self.centers.into(), j)
-                }
+    fn distances(&self, i: usize) -> impl Iterator<Item = f64> + '_ {
+        let k = self.centers.nrows();
+        (0..k / 2)
+            .flat_map(move |j| self.squared::<2>(i, 2 * j))
+            .chain((k / 2 * 2..k).flat_map(move |j| self.squared::<1>(i, j)))
+    }
+
+    // Share each CSR index and value across adjacent centers while keeping
+    // the center order, including the tie rule at a bisection.
+    pub fn squared<const N: usize>(&self, i: usize, j: usize) -> [f64; N] {
+        let a = match self.x {
+            Features::Dense(x) => {
+                return std::array::from_fn(|k| distance2(x.row(i), self.centers.row(j + k)));
+            }
+            Features::Sparse(a) => a,
+        };
+        let centers: [_; N] = std::array::from_fn(|k| self.centers.row(j + k));
+        let mut rest: [_; N] = std::array::from_fn(|k| self.energy[j + k]);
+        let mut sum = [0.; N];
+        for (c, v) in a.row(i) {
+            for k in 0..N {
+                let z = centers[k][c];
+                sum[k] += (v - z).powi(2);
+                rest[k].remove(z);
             }
         }
+        std::array::from_fn(|k| {
+            let total = &self.energy[j + k];
+            let d = sum[k] + (rest[k].sum + rest[k].error);
+            if d > total.sum * 1e-10 || total.count == 0 {
+                d
+            } else if a.row(i).filter(|&(c, _)| centers[k][c] != 0.).count() == total.count {
+                sum[k]
+            } else {
+                // Even the corrections can cancel, or a shared
+                // square can overflow. Subtract the coordinates first.
+                squared_distance(self.x, i, self.centers.into(), j + k)
+            }
+        })
     }
 }
 
@@ -706,8 +721,8 @@ pub(super) fn transform(x: Features<'_>, centers: &Matrix) -> Result<Matrix> {
         .with_min_len(128)
         .enumerate()
         .for_each(|(i, mut row)| {
-            for (j, d) in row.iter_mut().enumerate() {
-                *d = metric.squared(i, j).sqrt();
+            for (d, square) in row.iter_mut().zip(metric.distances(i)) {
+                *d = square.sqrt();
             }
         });
     check(&out, centers.nrows())?;
