@@ -47,6 +47,8 @@ cargo xtask reference online_levels_reference
 cargo test --locked --features serde --lib --test online_rank
 cargo test --locked --lib lean_heap_streams -- --ignored --nocapture
 cargo test --locked --lib lean_rank_guards -- --ignored --nocapture
+cargo test --locked --features serde --test online_limits --test online_calibration_restart
+cargo test --locked --features serde --lib lean_metric_ -- --ignored --nocapture
 cargo xtask reference online_rank_reference
 cargo test --locked --features serde --test online_classifier_restart --test checkpoints
 cargo test --locked --features serde --test online_class_updates --test stochastic
@@ -363,13 +365,15 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [HeapStream](HeapStream.lean) · `overwrite`, `stream_rank`, `prefix_index`, `checkpoint_iff`, `restart`, `indexes_agree` | For ordered keys, every valid window and rank through 65,536, and any accepted history, the two-heap answer is absent until full and then equals sorting the chronological suffix. Prefix insertion on reload preserves all future readings. The saved length check is necessary and sufficient given admitted keys. | Of 6,015 [streams](../benchmarks/check_heap_stream.lean) covering every ternary window and rank at widths 1–6, 4,892 rebuilt a different slot map. Every continuation still agreed. [Native checkpoint tests](../tests/online_rank.rs) also exercise the large-window loader and count overflow. |
 | [RankBits](RankBits.lean) · `finite_nonnegative`, `bit_range`, `signed_key`, `tie_iff`, `decode_rank` | For binary64 words, exponent and exact signed subnormal units characterize admission. On that domain Rust's arithmetic shift, logical shift and XOR followed by signed comparison order `−0` first, then nonnegative words by unsigned value. Decoding a sorted key recovers the original rank in bits. | [Executable comparisons](../benchmarks/check_rank_guard.lean) span both signs, all 2,048 exponents and five fraction patterns. They include the least subnormal, the greatest finite value and both sides of the quiet-NaN bit. |
 | [RankGuard](RankGuard.lean) · `rejection`, `run`, `checkpoint_iff`, `restart`, `save_continue` | Filter invalid inputs **before** taking the remaining count budget. For any positive counter width the complete index sees exactly those keys. The stored count, retained words and rank agree on both paths after any attempted prefix and reload. | On 77,824 [attempts per native index](../src/metrics/rolling_error_rank/guard_tests.rs), 30,710 writes, 28,680 invalid errors and 18,434 count overflows matched. Validation took precedence in all 9,949 invalid attempts at the limit. |
+| [CheckpointRead](CheckpointRead.lean) · `work`, `bounded`, `first_failure`, `full_probe`, `no_extra_payload` | An excessive hint rejects immediately. Otherwise the [reader](../src/metrics/checkpoint.rs) decodes at most the limit and needs at most one additional request to detect another entry. Its payload is irrelevant. An accurate hint and no hint produce the same optional output. | All 49,131 [instrumented reads](../src/metrics/checkpoint/tests.rs) matched the [model](../benchmarks/check_metric_restore.lean), including 1,922 malformed excess entries. On three metrics and both field orders, [streaming JSON](../tests/online_limits.rs) needed only the opening quote of an extra 4,096-character string at the 65,536 limit. |
+| [MetricRestore](MetricRestore.lean) · `rank_history`, `saved_errors`, `ranking_history`, `ranking_thresholds`, `calibration_history` | With well-typed fields and an absent or accurate hint, characterize the possible error suffixes, ranking levels and calibration counts. Both indexes continue correctly after loading. Calibration's numerical support and loss checks are additional constraints. | [Native reloads](../src/metrics/checkpoint/tests.rs) agreed on 20,400 rank windows, 24,780 ranking tables and 24,600 calibration cases using interior dyadic forecasts. Across materialized and streaming JSON, 3,234 succeeded and 66,546 were rejected. |
 | [RegressionCheckpoint](RegressionCheckpoint.lean) · `sole_contributor`, `replay_iff`, `loss_guard`, `rollback` | With zero-preserving nonnegative addition and a two-unit minimum for two positives, a single row or one mass unit determines a single contributor given positive mass. Replaying the stored bases characterizes those summaries. Deterministic preflight protects all columns. | [Reload checks](../tests/checkpoints.rs) accepted 960 impossible one-step changes before the fix and none after. All 120 valid summaries reloaded, including zero-weight padding. The [underflow example](../docs/streams/online.md#how-much-of-a-saved-score-can-be-checked) explains why zero directional losses need not imply zero residual scatter. |
 
 ### How to read coverage
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1914 across 108 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+to 1942 across 110 Lean files. The [dashboard data](../docs/reliability/evidence.json)
 now links **207 paths** (previously 55) to **1612 distinct declarations**
 (previously 143) through 2746 scoped links. Of the 2573 added links, 148 point
 to existing declarations and 2425 to new ones. A link can describe just one
@@ -397,6 +401,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [CallbackBuffers](CallbackBuffers.lean) | 14 | Safe delayed reads, private batches, immediate capture, indexed schedules and chain feedback |
 | [CategoryPool](CategoryPool.lean) | 28 | Learned and declared counts, stable selection, compact width, forward and reverse codes, storage and membership records |
 | [CategoryRouting](CategoryRouting.lean) | 19 | Manual baselines, shifted addresses, captions, unknown collisions, singleton losses and ordinal markers |
+| [CheckpointRead](CheckpointRead.lean) | 13 | Typed reads, end probes, hint rejection, earliest failure, published output and excess-payload independence |
 | [ClassColumns](ClassColumns.lean) | 24 | Coverage, fold ownership, stack partitions, class positions, zero padding, calibration coverage, binary reversal and soft voting layouts |
 | [ClippedRecovery](ClippedRecovery.lean) | 12 | Affine offsets, inclusive tails, endpoint witnesses, possible clipping windows and identifiable readings across a fitted slice |
 | [ColumnRecovery](ColumnRecovery.lean) | 16 | Partial inverses, ambiguity witnesses, fitted one-hot slices, source counts and sparse cursor ownership |
@@ -437,6 +442,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [LogitTail](LogitTail.lean) | 21 | Omitted maxima, balanced gradients, log-score gaps, weighted deltas and curvature recovery |
 | [MemberLabels](MemberLabels.lean) | 13 | Frozen vocabulary selection, ambiguous tokens, mixed votes, hard features, output decoding and margin orientation |
 | [MemberOrder](MemberOrder.lean) | 21 | Worker limits, indexed outcomes, first errors, named slots, weight alignment, stacked columns and refit rejection |
+| [MetricRestore](MetricRestore.lean) | 15 | Checkpoint acceptance and histories for error windows, interleaved ranking counts and calibration row budgets |
 | [MissingFlags](MissingFlags.lean) | 19 | Fixed indicator order, new-gap errors, observed counts, dropped values, mask collisions and appended sparse columns |
 | [MonitorSuffix](MonitorSuffix.lean) | 11 | Feasible monitor starts, monotone cutoffs, stale counter replay and validation-to-training transitions |
 | [NaiveBayes](NaiveBayes.lean) | 12 | Class counts, prior odds, smoothing switches, mandatory hits, likelihoods, discriminants and topic mass |
@@ -543,10 +549,11 @@ three tables against the inventory and dashboard, including the totals above.
 | tree | `DecisionTreeClassifier`, `DecisionTreeRegressor`, `ExtraTreeClassifier`, `ExtraTreeRegressor` | `sorted_scan`, `stored_decisions`, `stack_layout`, `fit_apply` | Check the feature-budget stop and strict gain tie rule against the full sequence of eligible proposed cuts, including constant columns. [Trees](../tests/tree.rs) |
 | ensemble | `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` | `two_pass_split`, `bin_cut`, `multiclass_curvature`, `gap_gain`, `growth_prediction`, `first_window`, `final_prediction` | Match the gain heap against an exhaustive scan of pending leaves, including ties and the last split at the leaf budget. [Histogram tests](../tests/histogram_boosting.rs) |
 
-Shared P1 work outside the inventory: connect [checkpoint feasibility](RankGuard.lean)
-to the [bounded input reader](../src/metrics/rolling_error_rank.rs). Check
-the maximum number of elements consumed before rejection with and without
-a length hint, including when the errors precede the window parameters.
+Shared P1 work outside the inventory: extend [calibration counts](MetricRestore.lean)
+to the [per-bin loss bounds](../src/metrics/binary_calibration/checkpoint.rs).
+For a fixed probability sum, characterize which assignments to positive
+and negative labels attain each bound. Test rounding near both bin edges
+separately, including the first representable value above an interior edge.
 
 ## P2: Prove on change
 

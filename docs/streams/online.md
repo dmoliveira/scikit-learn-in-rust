@@ -581,6 +581,29 @@ invalid value when the count is full. [Both native indexes](../../src/metrics/ro
 matched the [Lean trace](../../benchmarks/check_rank_guard.lean) on all
 77,824 attempts each, including 9,949 invalid errors at the count limit.
 
+**Does a full checkpoint need one more read?** Suppose `errors` comes
+first, before `window`. After 65,536 valid entries, the next token could
+end the array or start an extra value. The [shared reader](../../src/metrics/checkpoint.rs)
+asks which it is. If another entry exists, it reports a length error
+without invoking the decoder for that entry. An excessive length hint
+lets it reject before requesting the first entry.
+
+The [bound](../../proofs/CheckpointRead.lean) is **65,537 sequence
+requests, 65,536 typed reads**. It also applies to score levels and
+calibration bins. Bytes depend on the format: with the [streaming JSON
+test](../../tests/online_limits.rs), an extra 4,096-character string
+previously cost 4,100 bytes from its opening quote. Now just the quote
+is read, with either field order.
+
+Passing the length check is only the first step. The [history checks](../../proofs/MetricRestore.lean)
+require the right chronological suffix for a rank, a checked sum of
+negative and positive counts for ranking, or valid positive counts and
+an exact exhaustion of the row budget for calibration. Calibration also
+checks [forecast sums and loss](../../src/metrics/binary_calibration/checkpoint.rs)
+separately. To compare the typed reads and all three loaders with the
+executable model, run `cargo xtask proofs`, then
+`cargo test --locked --features serde --lib lean_metric_ -- --ignored --nocapture`.
+
 A [native check](../../src/metrics/rolling_error_rank.rs) forces both
 indexes on every replacement for windows of one to six entries drawn
 from four values. A [second check](../../src/metrics/rolling_error_rank/heaps/tests.rs)
