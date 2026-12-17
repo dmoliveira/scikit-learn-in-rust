@@ -166,6 +166,7 @@ class _Text(_DocumentAnalysis, _Transformer):
 
     def _train(self, documents, transform):
         dtype = self._settings(documents, True)
+        sparse = bool(self.sparse_output)
         settings = self._weighting() if self._weighted else None
         single = self._weighted and dtype == np.float32
         options = None if settings is None else (settings, _single_idf if single else None)
@@ -181,16 +182,17 @@ class _Text(_DocumentAnalysis, _Transformer):
         if terms and self.lowercase and any(any(map(str.isupper, word)) for word in terms):
             warnings.warn("Upper case characters found in vocabulary while 'lowercase' "
                           "is True. These entries will not be matched with any documents", stacklevel=3)
-        sparse = bool(single or self.sparse_output) if transform else None
+        # Single precision needs raw CSR counts even for dense output.
+        storage = (single or sparse) if transform else None
         model, encoded = _native.Vocabulary.fit(
-            self._stream(documents), terms, bounds, ranking, options, sparse)
+            self._stream(documents), terms, bounds, ranking, options, storage)
         idf = None
         if settings and settings[1]:
             idf = np.asarray(model.idf(), dtype=dtype)
             if not settings[2] and not single and np.isinf(idf).any():
                 warnings.warn("divide by zero encountered in divide", RuntimeWarning, stacklevel=3)
         if transform:
-            result = (_single_output(encoded, settings, idf, self.sparse_output) if single
+            result = (_single_output(encoded, settings, idf, sparse) if single
                       else _unpack(encoded).astype(dtype, copy=False))
         self._publish(model, terms is not None, idf)
         return result if transform else self
@@ -218,13 +220,13 @@ class _Text(_DocumentAnalysis, _Transformer):
 
     def transform(self, raw_documents):
         dtype = self._settings(raw_documents, False)
+        # Even opening the stream can run user code or refit the vectorizer.
+        binary, sparse = bool(self.binary), bool(self.sparse_output)
         model = self._fitted() if self._weighted else self._columns()
         single = self._weighted and dtype == np.float32
-        encoded = model.transform(self._stream(raw_documents), bool(self.binary),
-                                  bool(single or self.sparse_output), single)
+        encoded = model.transform(self._stream(raw_documents), binary, single or sparse, single)
         if single:
-            return _single_output(encoded, model.weighting(), getattr(self, "idf_", None),
-                                  self.sparse_output)
+            return _single_output(encoded, model.weighting(), getattr(self, "idf_", None), sparse)
         return _unpack(encoded).astype(dtype, copy=False)
 
     def get_feature_names_out(self, input_features=None):

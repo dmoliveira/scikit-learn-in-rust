@@ -86,6 +86,41 @@ def test_single_precision_idf_transfer_and_pending_options(norm, compressed, res
     _check_matrix(saved.transform(iter(query)), reference.transform(query), compressed)
 
 
+@pytest.mark.parametrize("name", ["CountVectorizer", "TfidfVectorizer"])
+@pytest.mark.parametrize("compressed", [True, False])
+def test_opening_a_document_stream_cannot_change_its_counts_or_layout(name, compressed):
+    model = getattr(rust, name)(sparse_output=compressed)
+    if name == "TfidfVectorizer":
+        model.set_params(norm=None, use_idf=False)
+    model.fit(["blue red"])
+
+    class Documents:
+        def __iter__(self):
+            model.set_params(binary=True, sparse_output=not compressed)
+            return iter(["red red"])
+
+    out = model.transform(Documents())
+    assert sparse.isspmatrix_csr(out) == compressed
+    assert_array_equal(out.toarray() if compressed else out, [[0, 2]])
+    later = model.transform(["red red"])
+    assert sparse.isspmatrix_csr(later) != compressed
+    assert_array_equal(later if compressed else later.toarray(), [[0, 1]])
+
+
+@pytest.mark.parametrize("compressed", [True, False])
+def test_float32_fit_transform_keeps_the_requested_layout(compressed):
+    model = rust.TfidfVectorizer(dtype=np.float32, norm=None, sparse_output=compressed)
+
+    def train():
+        yield "red blue"
+        model.set_params(sparse_output=not compressed)
+        yield "red blue"
+
+    out = model.fit_transform(train())
+    assert sparse.isspmatrix_csr(out) == compressed
+    assert_array_equal(out.toarray() if compressed else out, np.ones((2, 2), dtype=np.float32))
+
+
 def test_finish_each_callback_iterator_before_the_next_document():
     row = []
     calls = []
