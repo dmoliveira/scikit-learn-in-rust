@@ -10,7 +10,13 @@ defaultTargets = [
     "ThresholdCurves", "PooledCalibration", "IsotonicPool", "NestedParams", "FrozenSlots",
     "ParameterKeys", "FoldColumns", "MemberLabels", "CallbackBuffers", "TargetUnits",
     "SparseVariance", "FeatureMask", "KeyStorage", "IndicatorBlocks", "OrdinalStorage",
+    "IndicatorRows",
 ]
+
+[[lean_lib]]
+name = "IndicatorRows"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "OrdinalStorage"
