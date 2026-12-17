@@ -24674,15 +24674,129 @@
       "imported": true,
       "source": [
         "bindings/src/mlp.rs",
+        "python/sklearn_rust/neural_network.py",
         "src/neural_network.rs"
       ],
       "tests": [
         "tests/test_neural_network.py",
         "tests/test_label_identity.py",
+        "tests/test_mlp_state.py",
         "tests/mlp.rs",
+        "tests/mlp_state.rs",
+        "benchmarks/check_mlp_state.py",
         "benchmarks/tests/rbm_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "combine_run",
+          "scope": "Replacing a repeated input coordinate by its exact sum and zero contributions preserves the reading at every site, before conversion to the first layer's units."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "step_index",
+          "scope": "For positive batch size the live zero-based update indices are exactly those starting before the end of the training rows."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "batch_count",
+          "scope": "Chunking any ordered training IDs at a positive width gives the ceiling number of optimizer steps, including the short tail."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "step_bounds",
+          "scope": "A nonempty epoch with a positive batch width takes at least one step and no more steps than training rows."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "advance_valid",
+          "scope": "Keeping or resetting the optimizer preserves the bounds on the epoch and update counts relative to the cumulative training sample count."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "history_valid",
+          "scope": "For any sequence of successful nonempty epochs the epoch count equals the history length, and both clocks are bounded by cumulative samples."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "saved_bounds",
+          "scope": "Given the final training size, each earlier epoch used at least one row, and the saved optimizer took the final batch count plus at most one step per earlier row."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "first_epoch",
+          "scope": "After just one epoch all recorded samples belong to it and determine the exact optimizer step count even without a saved permutation."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "tight_bounds",
+          "scope": "A fresh optimizer attains the lower bound; continuing after one step per earlier sample attains the upper bound. Intermediate clocks are not certified."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "checked_epoch",
+          "scope": "If the new sample count fits, every update count fits and the saturating end calculation selects the intended nonempty training slice."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "new_epochs",
+          "scope": "Subtracting the native prefix length after an append counts just the new epochs, and dropping the prefix leaves exactly the new losses."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "candidate_cons",
+          "scope": "A possible minimum before a stale tail is the newest observation or a compatible earlier minimum no larger than it."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "anchor_possible",
+          "scope": "A successful backward scan returns the minimum of a nonempty suffix and never crosses an observation better than the claimed final best."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "anchor_least",
+          "scope": "Among all possible starting minima at least as large as the claimed best, the backward scan finds the least one."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "final_minimum",
+          "scope": "The best after a run of stale epochs bounds the starting minimum and each loss or negated accuracy in that run from below."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "lower_start",
+          "scope": "For monotone cutoffs a smaller initial minimum down to the same final best preserves every stale decision and the final minimum."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "count_bound",
+          "scope": "Replaying a history increases the stale counter by at most its length."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "replay_iff",
+          "scope": "The full counter increase and final best agree exactly with a sequence of strict stale decisions that update the minimum on each observation."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "possible_start",
+          "scope": "Under a monotone cutoff, replaying from the least admissible minimum succeeds iff some nonempty pre-tail suffix explains every stale observation."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "snapshot_iff",
+          "scope": "For losses or negated validation scores and a monotone cutoff, the saved best and counter pass iff some monitor suffix and last counter reset explain them. The solver's rate reductions are not reconstructed."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "training_suffix",
+          "scope": "Dropping one initial loss per earlier validation score cannot drop a loss from a later uninterrupted training-only segment."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "extends_history",
+          "scope": "An admissible monitor suffix stays admissible with any older history prepended, given the same monotone cutoff."
+        },
         {
           "path": "proofs/LabelIdentity.lean",
           "name": "same_declaration",
@@ -25744,14 +25858,128 @@
       "imported": true,
       "source": [
         "bindings/src/mlp.rs",
+        "python/sklearn_rust/neural_network.py",
         "src/neural_network.rs"
       ],
       "tests": [
         "tests/test_neural_network.py",
+        "tests/test_mlp_state.py",
         "tests/mlp.rs",
+        "tests/mlp_state.rs",
+        "benchmarks/check_mlp_state.py",
         "benchmarks/tests/rbm_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "combine_run",
+          "scope": "Replacing a repeated input coordinate by its exact sum and zero contributions preserves the reading at every site, before conversion to the first layer's units."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "step_index",
+          "scope": "For positive batch size the live zero-based update indices are exactly those starting before the end of the training rows."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "batch_count",
+          "scope": "Chunking any ordered training IDs at a positive width gives the ceiling number of optimizer steps, including the short tail."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "step_bounds",
+          "scope": "A nonempty epoch with a positive batch width takes at least one step and no more steps than training rows."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "advance_valid",
+          "scope": "Keeping or resetting the optimizer preserves the bounds on the epoch and update counts relative to the cumulative training sample count."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "history_valid",
+          "scope": "For any sequence of successful nonempty epochs the epoch count equals the history length, and both clocks are bounded by cumulative samples."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "saved_bounds",
+          "scope": "Given the final training size, each earlier epoch used at least one row, and the saved optimizer took the final batch count plus at most one step per earlier row."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "first_epoch",
+          "scope": "After just one epoch all recorded samples belong to it and determine the exact optimizer step count even without a saved permutation."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "tight_bounds",
+          "scope": "A fresh optimizer attains the lower bound; continuing after one step per earlier sample attains the upper bound. Intermediate clocks are not certified."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "checked_epoch",
+          "scope": "If the new sample count fits, every update count fits and the saturating end calculation selects the intended nonempty training slice."
+        },
+        {
+          "path": "proofs/EpochClock.lean",
+          "name": "new_epochs",
+          "scope": "Subtracting the native prefix length after an append counts just the new epochs, and dropping the prefix leaves exactly the new losses."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "candidate_cons",
+          "scope": "A possible minimum before a stale tail is the newest observation or a compatible earlier minimum no larger than it."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "anchor_possible",
+          "scope": "A successful backward scan returns the minimum of a nonempty suffix and never crosses an observation better than the claimed final best."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "anchor_least",
+          "scope": "Among all possible starting minima at least as large as the claimed best, the backward scan finds the least one."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "final_minimum",
+          "scope": "The best after a run of stale epochs bounds the starting minimum and each loss or negated R² in that run from below."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "lower_start",
+          "scope": "For monotone cutoffs a smaller initial minimum down to the same final best preserves every stale decision and the final minimum."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "count_bound",
+          "scope": "Replaying a history increases the stale counter by at most its length."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "replay_iff",
+          "scope": "The full counter increase and final best agree exactly with a sequence of strict stale decisions that update the minimum on each observation."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "possible_start",
+          "scope": "Under a monotone cutoff, replaying from the least admissible minimum succeeds iff some nonempty pre-tail suffix explains every stale observation."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "snapshot_iff",
+          "scope": "For losses or negated validation scores and a monotone cutoff, the saved best and counter pass iff some monitor suffix and last counter reset explain them. The solver's rate reductions are not reconstructed."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "training_suffix",
+          "scope": "Dropping one initial loss per earlier validation score cannot drop a loss from a later uninterrupted training-only segment."
+        },
+        {
+          "path": "proofs/MonitorSuffix.lean",
+          "name": "extends_history",
+          "scope": "An admissible monitor suffix stays admissible with any older history prepended, given the same monotone cutoff."
+        },
         {
           "path": "proofs/Holdout.lean",
           "name": "plain_holdout",

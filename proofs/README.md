@@ -58,7 +58,10 @@ cargo xtask reference kernel_restart_reference
 cargo test --locked --features serde --test glm --test glm_state --test regression_metrics
 cargo xtask reference solver_reference
 cargo xtask reference sample_weight_reference
-cargo test --locked --test svm_linear --test mlp --test nmf --test imputation
+cargo test --locked --test svm_linear --test nmf --test imputation
+cargo test --locked --features serde --test mlp --test mlp_state
+cargo test --locked --features serde --lib -- patience::tests
+cargo xtask reference rbm_reference
 cargo test --locked --features serde --test sparse_imputation --test numeric_state
 cargo test --locked --features serde --test csr --test features --test text_state
 ```
@@ -96,7 +99,8 @@ python -m pytest -q tests/test_text.py tests/test_text_restart.py tests/test_spa
 python benchmarks/check_document_counts.py
 python -m pytest -q tests/test_ridge.py tests/test_multitask.py tests/test_active.py
 python -m pytest -q tests/test_histogram.py tests/test_stacking.py tests/test_ensemble_members.py tests/test_target_encoding.py
-python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py
+python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py tests/test_mlp_state.py
+python benchmarks/check_mlp_state.py
 python -m pytest -q tests/test_class_columns.py tests/test_calibration.py tests/test_voting.py tests/test_estimator_protocol.py
 python -m pytest -q tests/test_label_identity.py tests/test_label_sequences.py tests/test_stochastic.py tests/test_logistic_cv.py
 python -m pytest -q tests/test_one_hot.py tests/test_ordinal.py tests/test_reference.py tests/test_expansions.py
@@ -160,6 +164,8 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `rounded_budget`, `rounded_residual`, `second_pass`, `remaining_quota` | For class size `c` in `n` rows, first-pass absolute share error strictly below `c/n` suffices for a safe budget. In the full residual pass, error below half a row makes every one-short floor outrank every full class. These conditions permit floors to change at integers. | Comparing the computed binary64 shares as integer ratios to exact products found no bound violations in 699,008 first-pass cases through `n = 128`, including 82 changed floors. A further 322,560 first-pass cases near powers of two through 2⁵¹ also passed. All 8,394,752 residual shares through `n = 4096` passed, including 312,720 rounded below their integer. These are tests of the bounds, not a proof of floating-point execution. |
 | `plain_holdout`, `shuffled_holdout`, `two_pass_split`, `training_only` | Given sorted tie groups and the two rounding bounds, the quota loops, adjacent per-class slices and final shuffles produce the requested sizes with no missing or shared rows. Taking a shuffled prefix also works. With fixed order, encoding and stage count, changes confined to validation cannot affect a pure training-only computation. | Comparing the [splitter](../src/holdout.rs) with scikit-learn 1.10.0 on 28,447 plans reduced mismatches from 1,368 to zero: 21,426 rejections and 7,021 accepted splits with 132,542 ordered IDs and matching next draws. [Histogram tests](../tests/histogram_boosting.rs) check training-only refits and nine validation perturbations. [MLP tests](../tests/mlp.rs) check weighted gradients via learned layers after initialization. |
 | `logit_class`, `single_label_restore` | The single-logit validation hit rule agrees with public prediction for exact scaled probabilities. With one fitted label and positive fixed validation mass, every epoch ties and the first wins. A binary vocabulary still uses the threshold when a batch contains one label. | On 128 single-label fits over 32 seeds, two storage types and two weight policies, [validation](../src/neural_network/train.rs) mismatches with scikit-learn fell from 56 to zero. Epoch counts and restored probabilities previously differed in 40 cases each. All 128 binary controls agreed before and after. [Regression test](../tests/test_neural_network.py) and [example](../docs/mlp.md#which-labels-count-for-validation). |
+| [EpochClock](EpochClock.lean) · `batch_count`, `checked_epoch`, `saved_bounds`, `tight_bounds`, `new_epochs` | A checked sample increment covers every batch step. When the last training size is recoverable, its chunk count and the earlier row count bound the optimizer clock, even across refits. A native history prefix determines the new iteration count. | In 3,024 [restarts](../benchmarks/check_mlp_state.py), all 12,096 impossible step counts were previously accepted and all are now rejected. Editing reports caused 3,024 wrong call counts and 12,096 relabeled predictions; both fell to zero. Combining repeated coordinates fixed 384 histories and 12,192 of 12,288 query cells. All 128 [seed controls](../tests/test_neural_network.py) agreed after input validation. |
+| [MonitorSuffix](MonitorSuffix.lean) · `anchor_least`, `lower_start`, `replay_iff`, `snapshot_iff`, `training_suffix` | Given a monotone cutoff, one replay from the least possible pre-stall minimum accepts exactly the histories consistent with some monitor start and a possible counter reset. This does not reconstruct optimizer rate changes. | [Enumerating starts and resets](../src/patience.rs) over ternary histories up to six epochs checked 63,963 candidate states for both losses and negated scores. Checking only against the final best admitted 2,298 impossible states. [Replay](../docs/mlp.md#which-training-histories-can-explain-a-saved-state) admitted none and rejected no feasible states. |
 | [CrossFit](CrossFit.lean) · `contiguous_holdout`, `stratified_holdout`, `member_column`, `out_of_fold`, `held_out_target` | Given contiguous folds or valid stratified IDs and a prediction block with the expected shape, both loop orders write each training cell once, from the matching local row and member. With fixed folds, features, encoding and pure trainers, changing one target cannot change that row's held-out features. | [Stacking](../tests/stacking.rs) decodes the training rows and query index from six hard votes for both schedules on 1,080 six-row, three-class plans. A separate test perturbs all seven regression targets in turn and checks the [full refit](../docs/bounded-folds.md#sharing-a-fold-across-models) too. |
 | [Bounded](Bounded.lean) · `batch_order`, `batch_at`, `batch_range`, `workspace_bound`, `indexed_batch` | At positive width, the saturated exclusive end gives consecutive nonempty batches, possibly short at the end. One completion per job in any order restores the indexed batch. The bound counts jobs including pending results, not bytes or retained outputs. | The [native buffer check](../docs/bounded-folds.md#native-buffer-check) measured exactly 64 and 128 KiB of live payloads at widths one and two. The [Rayon tests](../src/parallel.rs) also cover empty plans, one and three workers, and widths through `usize::MAX`. |
 | `serial_merge`, `complete_merge`, `first_failure` | At fixed outcomes even an order-dependent merge agrees with the sequential scan. The [first failed job](../docs/bounded-folds.md#what-happens-when-two-folds-fail) fixes the error, merged prefix and exact number of started jobs. This applies per helper call, including a single shared fold in native bounded stacking. | Across every failure mask up to eight jobs and eight widths, all 8,176 plans matched an independent scan. Of 38,404 jobs, 22,340 were after the first error in its batch; exactly 8,032 results reached the merge. A separate two-worker test forces the higher index to fail first. |
@@ -302,10 +308,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1372 across 77 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **207 paths** (previously 55) to **1310 distinct declarations**
-(previously 143) through 2114 scoped links. Of the 1941 added links, 148 point
-to existing declarations and 1793 to new ones. A link can describe just one
+to 1393 across 79 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **207 paths** (previously 55) to **1331 distinct declarations**
+(previously 143) through 2158 scoped links. Of the 1985 added links, 148 point
+to existing declarations and 1837 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -335,6 +341,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [DeletedScores](DeletedScores.lean) | 10 | Masked deletion losses, shared and per-target optima, equality cases and Ridge refit lookup |
 | [DocumentCounts](DocumentCounts.lean) | 20 | Term multiplicities, shared CSR offsets, repeated counts, blank documents and direct versus staged IDF inputs |
 | [Elimination](Elimination.lean) | 14 | Original IDs, magnitude ties, removal dates, reachable widths, fold snapshots and first-best refitting |
+| [EpochClock](EpochClock.lean) | 10 | Minibatch indices and counts, step bounds after restart, sample limits and iteration reports |
 | [ExposureMean](ExposureMean.lean) | 11 | Exposure signs, masking, positive rates, row permutations, centered residuals and group slopes |
 | [FeatureMask](FeatureMask.lean) | 13 | Ordered support, names, compact ranks, dense and sparse projection, block reads and inverse selection |
 | [FoldBuffers](FoldBuffers.lean) | 15 | Rolling splits, stratified capacity, column projection, target alignment, first errors and copy counts |
@@ -358,6 +365,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [MemberLabels](MemberLabels.lean) | 13 | Frozen vocabulary selection, ambiguous tokens, mixed votes, hard features, output decoding and margin orientation |
 | [MemberOrder](MemberOrder.lean) | 21 | Worker limits, indexed outcomes, first errors, named slots, weight alignment, stacked columns and refit rejection |
 | [MissingFlags](MissingFlags.lean) | 19 | Fixed indicator order, new-gap errors, observed counts, dropped values, mask collisions and appended sparse columns |
+| [MonitorSuffix](MonitorSuffix.lean) | 11 | Feasible monitor starts, monotone cutoffs, stale counter replay and validation-to-training transitions |
 | [NaiveBayes](NaiveBayes.lean) | 12 | Class counts, prior odds, smoothing switches, mandatory hits, likelihoods, discriminants and topic mass |
 | [NativeColumns](NativeColumns.lean) | 11 | Fit order, weighted predictions, packed fold paths, stack addresses, class indicators and response domains |
 | [NeighborhoodMass](NeighborhoodMass.lean) | 20 | Self exclusion, relative distance shifts, label-group masses, directed contrasts and symmetric gradients |
@@ -483,7 +491,7 @@ leaves stopping tolerances and finite-precision convergence to tests.
 | linear_model | `HuberRegressor`, `QuantileRegressor`, `RANSACRegressor` | `huber_clipped`, `signed_huber_unbounded`, `pinball_support`, `consensus_pruning` | Check equality at clipping, pinball and inlier boundaries; compare pruning with exhaustive scoring. [Huber counterexample](../docs/sample-weights.md#can-a-solver-stop-at-the-wrong-point), [quantiles](../tests/quantile.rs), [consensus](../tests/ransac.rs) |
 | multiclass | `OneVsOneClassifier`, `OneVsRestClassifier`, `OutputCodeClassifier` | `pairwise_vote_lead`, `first_best` | Prove pair enumeration and class decoding with missing classes, constant bits and duplicate code words. [Reductions](../tests/multiclass.rs) |
 | neighbors | `LocalOutlierFactor`, `NearestCentroid` | `density_ratio`, `contamination`, `tie_jump`, `centroid_step`, `centroid_replacements` | Verify self-exclusion and duplicate handling for density; check when a compressed query needs the direct distance scan. [Neighbors](../tests/neighbors.rs) |
-| neural_network | `MLPClassifier`, `MLPRegressor` | `mlp_epoch_weighting`, `mlp_shuffle_resume`, `training_only`, `single_label_restore` | Model the optimizer and shuffle clock across rejected epochs and restarts, including a restored validation checkpoint. [Continuation](../tests/mlp.rs) |
+| neural_network | `MLPClassifier`, `MLPRegressor` | `mlp_epoch_weighting`, `mlp_shuffle_resume`, `training_only`, `single_label_restore`, `saved_bounds`, `snapshot_iff` | Relate adaptive rate reductions to the stopping counter across option changes. Test the first update after restoring earlier layers with later optimizer moments. [Continuation](../tests/mlp_state.rs) |
 | preprocessing | `KBinsDiscretizer`, `PolynomialFeatures`, `SplineTransformer` | `bin_midpoint`, `read_packed`, `quadratic_column_rank`, `rank_interval`, `spline_split` | Extend local formulas to all valid feature IDs and boundary knots. [Bins](../tests/discretization.rs), [monomials](../tests/polynomial.rs), [splines](../tests/splines.rs) |
 | preprocessing | `KernelCenterer`, `QuantileTransformer` | `centered_linear`, `centered_cross_kernel`, `quantile_roundtrip`, `tied_rank_center` | Relate the saved kernel summaries to each worker's centered query block; characterize quantile inverses on plateaus and clipped endpoints. [Centering](../tests/test_kernel_map_state.py), [ties](../docs/fitted-state.md#which-rank-does-a-tie-get) |
 | semi_supervised | `LabelPropagation`, `LabelSpreading`, `SelfTrainingClassifier` | `normalized_vote`, `soft_clamp_delta`, `first_best` | Track which labels are fixed, clamped or newly assigned on each round. [Semi-supervised](../tests/semi_supervised.rs) |
