@@ -10,7 +10,7 @@ trusted implementation on difficult inputs usually buys more confidence.
 |---|---:|---:|---|
 | [P1: Prove first](#p1-prove-first) | 66 | 66 | A shared rule has a precise specification and a mistake can look like a valid result. Examples: group isolation, sparse column maps and online state. |
 | [P2: Prove on change](#p2-prove-on-change) | 81 | 81 | A local identity justifies a shortcut or a solver step. Compare against a simple implementation on small inputs. |
-| [P3: Test first](#p3-test-first) | 60 | 49 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
+| [P3: Test first](#p3-test-first) | 60 | 50 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
 
 ## What is checked
 
@@ -27,6 +27,7 @@ cargo test --locked --test multitask --test compose --test mixed_pipeline
 cargo test --locked --test stacking --test chains --test target_encoding
 cargo test --locked --test multioutput --test classifier_pipeline --test composition --test neighbors
 cargo test --locked --features serde --test neighbor_state
+cargo test --locked --features serde --lib --test neighbors --test batch_errors --test regression_metrics
 cargo test --locked --features serde --test anomaly_forest --test isolation_state
 cargo test --locked --features full --test anomaly_forest
 cargo test --locked --test feature_selection --test variance_threshold --test selectors
@@ -83,6 +84,7 @@ python -m pytest -q tests/test_isolation_forest.py tests/test_tree_embedding.py
 python benchmarks/check_partition_paths.py
 python benchmarks/check_percentile_cuts.py
 python benchmarks/check_density_units.py
+python benchmarks/check_neighborhood_mass.py
 python -m pytest -q tests/test_dummy.py tests/test_marginals.py tests/test_kernel_map_state.py tests/test_robust.py
 ```
 
@@ -249,6 +251,9 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `from_either_end`, `nearest_even`, `middle_pair`, `split_halves` | Exact interpolation agrees from either end. In a uniform nearest-even grid, separately rounding both halves of an odd constant moves its median one unit outside its range. | All four [median reports](../docs/fitted-state.md#can-two-identical-readings-have-a-different-median) agreed with integer-grid midpoints for all 8,385 pairs. Dense imputation, robust centering and the dummy baseline previously missed 3,104 pairs each. CSR imputation was already correct. |
 | [GaussianMass](GaussianMass.lean) · `separate_endpoints`, `half_square`, `bandwidth_units` | Scaling observations and bandwidth together preserves the exact log-kernel penalty. Converting each endpoint before subtraction works even if the raw span would overflow in binary64. | Across 20,990 [restored fits](../benchmarks/check_density_units.py) covering every binary64 power of two and the maximum bandwidth, 43,626 nonfinite scores and 61,564 finite errors over `1e-12` fell to zero. Largest error over 209,900 scores: `4.55e-13`. All 1,700 ordinary scikit-learn comparisons passed. |
 | `shifted_parts`, `new_peak`, `running_mass`, `shifted_bounds`, `peak_order`, `skipped_row`, `replicated` | Given exact weight ratios and residuals, a positive peak bounds the shifted sum between one and the row count. Reordering or repeating the sample preserves the mean. Skipping a zero weight still counts the training row. | Over 48 [tail orders](../benchmarks/check_density_units.py) the worst log error fell from `2.12e-12` to `1.78e-15`. [Native checks](../tests/neighbors.rs) cover mixtures with unrepresentable penalties and the all-negative-infinity case. Exponentials, logarithms and residual rounding are outside the proof. |
+| [NeighborhoodMass](NeighborhoodMass.lean) · `off_diagonal`, `neighbor_count`, `relative_shift`, `shifted_denominator`, `shifted_probability` | A query has exactly `n−1` eligible rows, including duplicates. Shifting both label groups together preserves the hit probability for supplied weight ratios. A nearest neighbor with unit weight bounds the denominator away from zero. | [Direct unshifted controls](../benchmarks/check_neighborhood_mass.py) matched 762 objectives to `1.78e-15`. Across 198 seeded starts, one training snapshot and the saved native map removed 10,080 incorrect training cells and 10,260 incorrect warm-start cells out of 10,260 each. |
+| `translated_axis`, `squared_gap`, `factor_contrast`, `directed_contrast`, `quotient_contrast`, `symmetric_gradient` | The direct hit versus miss contrast, the directed probability residual and the symmetric gradient give the same cell given the log-weight slopes. A common feature shift cancels. | Over 12,144 [mirrored fits](../docs/fitted-state.md#can-a-distant-neighbor-still-win), 6,164 rejections, 5,812 wrong objectives and 5,820 wrong gradient norms fell to zero at `1e-12`. The worst gradient norm error against 4,572 ordinary central differences was `1.6e-10`. Exponentials and convergence remain numerical checks. |
+| [ProductDigits](ProductDigits.lean) · `aligned_product`, `triple_product`, `digit_budget`, `carry_value`, `scaled_partial`, `signed_top`, `exact_ceiling`, `sticky_window`, `round_even` | For supplied signed significands and digit bounds, carrying and scaling preserve the integer. The top and low digits decide strict positivity. A single sticky flag resolves an apparent tie at the rounding window. | The [shared reducer](../src/reduction/products.rs) checks 8,188 products after extreme cancellation. In a separate rational audit, 4,500 signed gaps, signs and weighted contrasts matched bitwise, including 1,151 contrasts beyond the finite range. Binary64 decoding, buffer indexing and overflow decisions are tested separately. [Regression limits](../tests/batch_errors.rs) |
 | [Histogram](Histogram.lean) · `observed_bin`, `byte_bin`, `bin_cut`, `saved_split` | With at most 254 ordered cuts, bin 255 is exclusively missing. An inclusive bin prefix matches a raw cut even with repeated edges. Promoting a missing-only split and setting a default for unseen NaNs preserve the training partition. | [Rust checks](../tests/histogram_boosting.rs) reconstruct 98,304 leaf IDs, counts and weighted means over 24,576 fits: all four-row columns over eight readings, three bin budgets and two weight policies. The readings include adjacent floats, clipped values, infinities and NaN. [An unseen bin in a child](../docs/sample-weights.md#can-64-queries-share-a-split) tests promotion. |
 | `active_rows`, `packed_decision`, `split_slots`, `growth_layout`, `flat_scan`, `packed_tree`, `growth_prediction` | Appending two children at each chosen leaf yields a valid scan even with interleaved subtrees. Caching by feature, threshold bits and missing direction preserves the mask stream. Each real row gets the same leaf as a scalar index walk exactly once; padding gets none, regardless of stale scratch. | [Growth](../src/ensemble/histogram/tree.rs) and [batching](../src/ensemble/histogram/batch.rs) share the comparison. [Checks](../tests/histogram_boosting.rs) use independent bin counts to verify 41,470 query leaf IDs, check single-parent initialization and exercise opposite NaN directions at the same numeric cut. |
 | `tree_order`, `score_cell` | Blocks of 64 trees and a tail visit the same ordered sequence of stage/class pairs as the scalar loop. Each write is in range and decodes to its intended row and class. No associativity of floating-point sums is required. | [Packed scores](../tests/histogram_boosting.rs) matched all **110,400** output values bit for bit against independent stage-wise bin walks for 256–319 queries. Regression and five-class fits both reach 63 nodes and 65 trees; the block boundary cuts through a class group. |
@@ -267,16 +272,16 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1212 across 67 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **196 paths** (previously 55) to **1152 distinct declarations**
-(previously 143) through 1917 scoped links. Of the 1744 added links, 148 point
-to existing declarations and 1596 to new ones. A link can describe just one
+to 1244 across 69 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **197 paths** (previously 55) to **1183 distinct declarations**
+(previously 143) through 1948 scoped links. Of the 1775 added links, 148 point
+to existing declarations and 1627 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
 The [reference results](../docs/reliability/README.md) are independent: 102 paths
-have a recorded pass (all 102 also have a theorem link), 94 have mappings without
-outcomes, and 11 are uncurated. The operation archives distinguish 13 directly
+have a recorded pass (all 102 also have a theorem link), 95 have mappings without
+outcomes, and 10 are uncurated. The operation archives distinguish 13 directly
 compared paths, ten exercised in pipelines and four with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
@@ -321,6 +326,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [MissingFlags](MissingFlags.lean) | 19 | Fixed indicator order, new-gap errors, observed counts, dropped values, mask collisions and appended sparse columns |
 | [NaiveBayes](NaiveBayes.lean) | 12 | Class counts, prior odds, smoothing switches, mandatory hits, likelihoods, discriminants and topic mass |
 | [NativeColumns](NativeColumns.lean) | 11 | Fit order, weighted predictions, packed fold paths, stack addresses, class indicators and response domains |
+| [NeighborhoodMass](NeighborhoodMass.lean) | 20 | Self exclusion, relative distance shifts, label-group masses, directed contrasts and symmetric gradients |
 | [Neighbors](Neighbors.lean) | 25 | Pruning, strict radius gaps, ordered folds over sparse rows, centroid corrections, exact votes, radius fallback labels, probability columns and density |
 | [NestedParams](NestedParams.lean) | 21 | Declared slots, metadata, replacement precedence, routing by prefix, independent branches and winning candidate replay |
 | [NewtonGain](NewtonGain.lean) | 10 | Step differences, optimal leaf costs, regularized gain, shrinkage and baseline sensitivity |
@@ -333,6 +339,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [PathWinners](PathWinners.lean) | 13 | Rectangular candidate order, two-index tie rules, saving winning coefficients and common pursuit budgets |
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
 | [PooledCalibration](PooledCalibration.lean) | 16 | Validation coverage, original-row scatter, label alignment, binary projection, target exclusion and single full-data refit |
+| [ProductDigits](ProductDigits.lean) | 12 | Signed product budgets, carries, exact comparison, weight multiplication and nearest-even window rounding |
 | [RankInterpolation](RankInterpolation.lean) | 10 | Equivalent endpoint formulas, percentile brackets, nearest-even midpoints and changes in outlier counts |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [ScaleRecovery](ScaleRecovery.lean) | 16 | Optional statistics, affine recovery witnesses, stored zeros, active units and missing-batch moment transitions |
@@ -473,7 +480,8 @@ does not control eigensolver accuracy or convergence.
 | manifold | `ClassicalMDS`, `Isomap`, `LocallyLinearEmbedding`, `MDS`, `SpectralEmbedding`, `TSNE` | `classical_scaling`, `stress_bound`, `least_squares`, `laplacian_edge`, `tsne_pair_balance` | Measure distance, stress and neighborhood behavior across seeds, graph disconnections and repeated eigenvalues. [Geometry](../tests/manifold.rs), [t-SNE](../tests/tsne.rs) |
 | mixture | `BayesianGaussianMixture`, `GaussianMixture` | `first_best` | Component permutations, covariance regularization and convergence; the link covers assignment only. [Mixtures](../tests/mixture.rs) |
 | multioutput | `MultiOutputClassifier`, `MultiOutputRegressor` | `independent_output`, `captured_entry`, `independent_calls`, `decoded_column`, `label_outputs`, `subset_coding`, `full_score` | Compare per-output R² and the uniform aggregate with separate fits on constant, varying and singleton targets. [Multi-output](../tests/multioutput.rs) |
-| neighbors | `KernelDensity`, `NeighborhoodComponentsAnalysis` | `bandwidth_units`, `running_mass`, `shifted_bounds`, `skipped_row` | Log-density tails, bandwidth and gradient checks. [Neighbors](../tests/neighbors.rs) |
+| neighbors | `KernelDensity` | `bandwidth_units`, `running_mass`, `shifted_bounds`, `skipped_row` | Log-density tails, bandwidth and extreme coordinates. [Density](../benchmarks/check_density_units.py) |
+| neighbors | `NeighborhoodComponentsAnalysis` | `off_diagonal`, `squared_gap`, `shifted_probability`, `directed_contrast`, `symmetric_gradient`, `sticky_window` | Check finite differences, large common distances, label ties and native warm starts. [Projection](../benchmarks/check_neighborhood_mass.py) |
 | neural_network | `BernoulliRBM` | `rbm_flip_logit` | Seeded sampling, persistent chains and minibatch boundaries. [RBM](../tests/test_neural_network.py) |
 | pipeline | `Pipeline` | `exported_path`, `replaced_subtree`, `path_resolution`, `route_order`, `first_consumer`, `training_axis` | Actual fit/transform dispatch, training-only state and invalid shapes. [Integration](../tests/classifier_pipeline.rs), [weight routing](../tests/test_workflow_contracts.py) |
 | preprocessing | `Binarizer`, `FunctionTransformer`, `Normalizer` | — | Strict thresholds, arbitrary callbacks and normalization at extreme magnitudes. [Scaling](../tests/preprocess.rs), [callbacks](../tests/test_full_coverage.py) |
