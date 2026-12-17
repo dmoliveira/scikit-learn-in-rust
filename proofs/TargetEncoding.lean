@@ -435,7 +435,7 @@ theorem complement_refit (fold : Nat → Nat) (i : Nat) (rows : List Nat)
 -- A refit may instead visit the training rows in original order. Only
 -- the exact model can rearrange the sums: target_isolation above keeps
 -- a fixed computation order and makes no claim about refit rounding.
-private theorem perm_moments {xs ys : List Rat} (p : xs.Perm ys) : moments xs = moments ys := by
+theorem perm_moments {xs ys : List Rat} (p : xs.Perm ys) : moments xs = moments ys := by
   have eq {a b : List Rat} (h : a.Perm b) : a.sum = b.sum := by
     induction h with
     | nil => rfl

@@ -23,6 +23,15 @@ private theorem fill (keys ids : List Nat) (distinct : keys.Nodup)
       rw [List.length_erase_of_mem hit, ← size, List.length_cons, Nat.add_sub_cancel]
     exact (List.Perm.cons a (ih _ rest tail shorter)).trans (List.perm_cons_erase hit).symm
 
+theorem coverage_iff (ids : List Nat) (n : Nat) :
+    (ids.length = n ∧ ∀ i < n, i ∈ ids) ↔ ids.Perm (List.range n) := by
+  constructor
+  · rintro ⟨size, covers⟩
+    exact (fill _ _ List.nodup_range (fun _ h => covers _ (List.mem_range.mp h))
+      (by rw [List.length_range, size])).symm
+  · exact fun perm => ⟨by simpa using perm.length_eq,
+      fun _ hi => perm.mem_iff.mpr (List.mem_range.mpr hi)⟩
+
 -- The owner buffer is initially empty. Fold f writes its own ID to
 -- every validation row before reading its training rows. Repeated writes
 -- to the same destination in one fold store the very same ID.
@@ -33,19 +42,20 @@ def owner (plan : Nat → Fold) : Nat → Nat → Option Nat
 def tests (plan : Nat → Fold) (k : Nat) :=
   (List.range k).flatMap fun g => (plan g).test
 
+theorem owner_before {plan : Nat → Fold} {k i f : Nat} (hit : owner plan k i = some f) :
+    f < k := by
+  induction k with
+  | zero => simp [owner] at hit
+  | succ k ih =>
+    rw [owner] at hit
+    split at hit
+    · have := Option.some.inj hit
+      omega
+    · exact Nat.lt_succ_of_lt (ih hit)
+
 theorem fold_stamp (plan : Nat → Fold) (k i : Nat) :
     (owner plan k i = none ↔ i ∉ tests plan k) ∧
     (owner plan (k+1) i = some k ↔ i ∈ (plan k).test) := by
-  have earlier (m : Nat) : ∀ f, owner plan m i = some f → f < m := by
-    induction m with
-    | zero => simp [owner]
-    | succ m ih =>
-      intro f hit
-      rw [owner] at hit
-      split at hit
-      · have := Option.some.inj hit
-        omega
-      · exact Nat.lt_succ_of_lt (ih _ hit)
   constructor
   · induction k with
     | zero => simp [owner, tests]
@@ -56,7 +66,7 @@ theorem fold_stamp (plan : Nat → Fold) (k i : Nat) :
   · rw [owner]
     split
     · simp_all
-    · have ne : owner plan k i ≠ some k := fun h => Nat.lt_irrefl _ (earlier _ _ h)
+    · have ne : owner plan k i ≠ some k := fun h => Nat.lt_irrefl _ (owner_before h)
       simp_all
 
 -- Row vectors and masks have already been checked and decoded. The
@@ -74,13 +84,7 @@ theorem stack_partition (plan : Nat → Fold) (k n : Nat) :
     simp
   have clear (f i : Nat) : owner plan (f+1) i ≠ some f ↔ i ∉ (plan f).test :=
     not_congr (fold_stamp plan f i).2
-  simp only [Accepted, touched, clear]
-  constructor
-  · rintro ⟨count, covered, separate⟩
-    exact ⟨(fill _ _ List.nodup_range (fun _ h => covered _ (List.mem_range.mp h))
-      (by rw [List.length_range, count])).symm, separate⟩
-  · rintro ⟨perm, separate⟩
-    exact ⟨by simpa using perm.length_eq, fun _ h => perm.mem_iff.mpr (List.mem_range.mpr h), separate⟩
+  simp only [Accepted, touched, clear, ← coverage_iff, and_assoc]
 
 theorem stack_holdout {plan : Nat → Fold} {k n i : Nat}
     (accepted : Accepted plan k n) (inside : i < n) : ∃ f, HeldOut plan k i f := by
