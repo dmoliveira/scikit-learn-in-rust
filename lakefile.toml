@@ -6,8 +6,13 @@ defaultTargets = [
     "FoldBuffers", "SearchRanks", "Stopping", "ClassColumns", "Voting", "SplitSnapshots",
     "Normalization", "LogitTail", "NewtonGain", "MemberOrder", "LabelIdentity", "OutputColumns",
     "Bounded", "NativeColumns", "PathWinners", "FoldMeans", "DeletedScores", "AdaptiveGrid",
-    "IndexedTraining", "FoldWeights",
+    "IndexedTraining", "FoldWeights", "SparseCenter",
 ]
+
+[[lean_lib]]
+name = "SparseCenter"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "FoldWeights"
