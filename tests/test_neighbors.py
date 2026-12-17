@@ -258,6 +258,44 @@ def test_nca_seeded_start_and_warm_start_stream_consumption():
         model.set_params(random_state=2**32).fit(x, y)
 
 
+@pytest.mark.parametrize("bad", ["X", "y", "one", "complex", "tol", "max_iter", "overflow", "warm_start"])
+def test_nca_validates_before_random_start(bad):
+    x = np.arange(24.).reshape(8, 3)
+    y = np.arange(len(x)) % 3
+    state = np.random.RandomState(33)
+    model = rust.NeighborhoodComponentsAnalysis(n_components=2, init="random", random_state=state)
+    if bad == "X":
+        x[0, 0] = np.nan
+    elif bad == "y":
+        y = y[:-1]
+    elif bad == "one":
+        x, y = x[:1], y[:1]
+    elif bad == "complex":
+        x = x + 1j
+    elif bad == "overflow":
+        model.set_params(max_iter=2**80)
+    else:
+        model.set_params(**{bad: {"tol": np.inf, "max_iter": 0, "warm_start": 1}[bad]})
+    with pytest.raises(ValueError):
+        model.fit(x, y)
+    assert state.randint(2**32) == np.random.RandomState(33).randint(2**32)
+
+
+def test_nca_single_label_column_and_real_projection():
+    from sklearn.exceptions import DataConversionWarning
+    x = np.arange(18.).reshape(6, 3)
+    y = np.arange(len(x)) % 2
+    model = rust.NeighborhoodComponentsAnalysis(init="identity", n_components=1, max_iter=2)
+    control = model.fit_transform(x, y)
+    with pytest.warns(DataConversionWarning, match="column-vector"):
+        assert_array_equal(model.fit_transform(x, y[:, None]), control)
+    with pytest.raises(ValueError, match="Complex"):
+        model.transform(x + 1j)
+    with pytest.raises(ValueError, match="Complex"):
+        model.set_params(init=np.eye(1, 3) + 1j).fit(x, y)
+    assert_array_equal(model.transform(x), control)
+
+
 def test_nca_first_step_and_leave_one_out_objective():
     rng = np.random.default_rng(908)
     x = rng.normal(size=(125, 4))

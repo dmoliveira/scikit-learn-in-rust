@@ -74,6 +74,9 @@ impl Nca {
             .map(Self)
             .map_err(invalid)
     }
+    fn output_width(&self) -> usize {
+        self.0.components.nrows()
+    }
     fn stats<'py>(&self, py: Python<'py>) -> (Bound<'py, PyArray2<f64>>, usize, f64, f64) {
         (
             self.0.components.clone().into_pyarray(py),

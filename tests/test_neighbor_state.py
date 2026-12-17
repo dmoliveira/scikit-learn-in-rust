@@ -220,6 +220,61 @@ def test_restored_embedding_can_warm_start_the_next_fit(restore, observations):
     assert_array_equal(saved.fit(x, y).transform(q), model.fit(x, y).transform(q))
 
 
+def test_nca_training_projection_owns_one_batch(observations):
+    x, y, _ = observations
+    original = x.copy()
+
+    class Batch:
+        reads = 0
+
+        def __array__(self, dtype=None, copy=None):
+            self.reads += 1
+            return np.asarray(x if self.reads == 1 else x[::-1], dtype=dtype)
+
+    class Labels:
+        def __array__(self, dtype=None, copy=None):
+            x.fill(0.)
+            return np.asarray(y, dtype=dtype)
+
+    batch = Batch()
+    opts = dict(init="identity", n_components=2, max_iter=2)
+    expected = rust.NeighborhoodComponentsAnalysis(**opts).fit(original, y)
+    model = rust.NeighborhoodComponentsAnalysis(**opts)
+    projected = model.fit_transform(batch, Labels())
+    assert_array_equal(projected, expected.transform(original))
+    assert_array_equal(model.components_, expected.components_)
+    assert batch.reads == 1
+
+
+def test_nca_warm_start_and_names_use_fitted_projection(restore, observations):
+    x, y, q = observations
+    model = rust.NeighborhoodComponentsAnalysis(n_components=2, init="identity",
+                                                warm_start=True, max_iter=2).fit(x, y)
+    expected = model.transform(q)
+    components = model.components_.copy()
+    model.components_ = np.zeros((1, x.shape[1]))
+    saved = restore(model)
+    assert len(saved.get_feature_names_out()) == expected.shape[1]
+    assert_array_equal(saved.transform(q), expected)
+    saved.set_params(n_components=1, tol=1e9).fit(x, y)
+    assert_array_equal(saved.transform(q), expected)
+    assert_array_equal(saved.components_, components)
+
+
+def test_failed_nca_projection_preserves_previous_fit(observations):
+    x, y, q = observations
+    model = rust.NeighborhoodComponentsAnalysis(n_components=1, init="identity", max_iter=2).fit(x, y)
+    before = model.transform(q)
+    report = model.components_, model.n_iter_, model.objective_, model.gradient_norm_
+    model.set_params(init=np.array([[2.]]))
+    with pytest.raises(ValueError, match="projection"):
+        model.fit_transform(np.full((4, 1), np.finfo(float).max), [0, 1, 0, 1])
+    assert model.n_features_in_ == x.shape[1]
+    assert_array_equal(model.transform(q), before)
+    assert model.components_ is report[0]
+    assert (model.n_iter_, model.objective_, model.gradient_norm_) == report[1:]
+
+
 def test_worker_returns_a_fitted_neighbor_index():
     def train():
         return os.getpid(), rust.NearestNeighbors(n_neighbors=1).fit([[1.], [1.], [4.]])

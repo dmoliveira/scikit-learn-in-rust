@@ -390,53 +390,86 @@ class NeighborhoodComponentsAnalysis(_Transformer):
         self.tol = tol
         self.random_state = random_state
 
-    def fit(self, X, y):
-        x = _array(X)
-        if x.ndim != 2 or not x.size:
-            raise ValueError("Expected a nonempty feature matrix")
-        classes, labels = _Classifier._labels(y)
+    def _initial_map(self, x, classes, labels):
         p = x.shape[1]
         k = p if self.n_components is None else _integer(self.n_components, "n_components", 1)
         if k > p:
             raise ValueError("n_components exceeds the number of features")
+        if not isinstance(self.warm_start, (bool, np.bool_)):
+            raise ValueError("warm_start must be boolean")
         # Validate even on deterministic starts. Only random initialization
         # draws from the caller's stream, directly in the requested shape.
         rng = np.random if self.random_state is None else self.random_state
         if rng is not np.random and not isinstance(rng, np.random.RandomState):
             rng = np.random.RandomState(_seed(rng))
-        init = self.components_ if self.warm_start and hasattr(self, "components_") else self.init
+        init = self.init
         if isinstance(init, str):
-            if init == "auto":
-                if k <= len(classes) - 1:
-                    init = "lda"
-                else:
-                    init = "pca" if k < min(x.shape) else "identity"
-            if init == "identity":
-                init = np.eye(k, p)
-            elif init == "lda":
-                from .discriminant_analysis import LinearDiscriminantAnalysis
-                init = LinearDiscriminantAnalysis(n_components=k).fit(x, labels).scalings_.T[:k]
-            elif init == "pca":
-                from .decomposition import PCA
-                init = PCA(k).fit(x).components_
-            elif init == "random":
-                init = rng.standard_normal((k, p))
-            else:
+            if init not in ("auto", "lda", "identity", "pca", "random"):
                 raise ValueError("Expected init='auto', 'lda', 'identity', 'pca', 'random' or a matrix")
         else:
-            init = _array(init)
-            if init.ndim != 2 or init.shape[1] != p or (
-                self.n_components is not None and len(init) != k
-            ):
+            init = self._checked_dense(init, p)
+            if len(init) > p or (self.n_components is not None and len(init) != k):
                 raise ValueError("Initial transformation shape does not match X and n_components")
-        model = _native.Nca(x, labels, init, _integer(self.max_iter, "max_iter", 1), self.tol)
+            if not np.isfinite(init).all():
+                raise ValueError("Initial transformation must be finite")
+        if self.warm_start and hasattr(self, "_model"):
+            # The same fitted map determines inference and the next start,
+            # including its rank. components_ is an editable report.
+            previous = self._model.stats()[0]
+            if previous.shape[1] != p:
+                raise ValueError("Initial transformation shape does not match X")
+            return previous
+        if not isinstance(init, str):
+            return init
+        if init == "auto":
+            if k < len(classes):
+                init = "lda"
+            else:
+                init = "pca" if k < min(x.shape) else "identity"
+        if init == "identity":
+            return np.eye(k, p)
+        if init == "lda":
+            from .discriminant_analysis import LinearDiscriminantAnalysis
+            return LinearDiscriminantAnalysis(n_components=k).fit(x, labels).scalings_.T[:k]
+        if init == "pca":
+            from .decomposition import PCA
+            return PCA(k).fit(x).components_
+        return rng.standard_normal((k, p))
+
+    def _train(self, X, y, *, project):
+        from .linear_model import _linear_labels
+
+        x = self._checked_dense(X).copy(order="C")
+        if len(x) < 2 or not np.isfinite(x).all():
+            raise ValueError("Expected at least two finite training rows")
+        classes, labels = _linear_labels(y)
+        if len(labels) != len(x):
+            raise ValueError("Expected one label per row")
+        iterations = _integer(self.max_iter, "max_iter", 1)
+        if iterations > np.iinfo(np.uintp).max:
+            raise ValueError("max_iter exceeds the native iteration limit")
+        if not isinstance(self.tol, Real) or not 0 <= self.tol <= np.finfo(float).max:
+            raise ValueError("tol must be finite and nonnegative")
+        tol = float(self.tol)
+        init = self._initial_map(x, classes, labels)
+        model = _native.Nca(x, labels, init, iterations, tol)
+        output = model.transform(x) if project else self
         self.components_, self.n_iter_, self.objective_, self.gradient_norm_ = model.stats()
-        return self._store(model, x)
+        self._store(model, x)
+        return output
+
+    def fit(self, X, y):
+        return self._train(X, y, project=False)
+
+    def fit_transform(self, X, y=None):
+        return self._train(X, y, project=True)
+
+    def transform(self, X):
+        return self._fitted().transform(self._checked_dense(X, self.n_features_in_))
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Label the coordinates of the fitted linear projection."""
-        self._fitted()
-        return self._prefixed_names(input_features, len(self.components_))
+        return self._prefixed_names(input_features, self._fitted().output_width())
 
 
 class NearestCentroid(_Classifier, _Estimator):
