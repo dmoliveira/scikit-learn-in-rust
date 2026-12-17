@@ -113,6 +113,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.
+- `PoissonRegressor`, `GammaRegressor` and `TweedieRegressor` keep the
+  resolved link, power and slopes. `warm_start=True` uses those saved
+  slopes even if you edited the displayed `coef_` array. The [worker
+  checks](../tests/test_glm.py) compare predictions, D² and the next fit.
 - A pipeline or search can be saved when **every** component supports it.
   A shared frozen model stays shared within the copy, even when the
   [search steps](model_selection.md#which-step-gets-the-setting) have separate wrappers.

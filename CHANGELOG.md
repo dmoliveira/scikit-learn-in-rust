@@ -23,6 +23,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
+- Save fitted `PoissonRegressor`, `GammaRegressor` and `TweedieRegressor`
+  models with Rust `serde` or Python pickle. Restored models retain the
+  fitted link, diagnostics and warm-start coefficients.
 - `PatchExtractor` supports interleaved channels and repeated positions.
   Python `max_patches` samples per image with replacement, even when the
   requested count covers [every possible window](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-a-full-patch-budget-visit-every-window).
@@ -62,6 +65,11 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Generalized linear models keep small exposure contributions and
+  cancelling log-link terms. D² now distinguishes a constant prediction
+  from a [baseline between adjacent responses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-rounding-the-mean-change-the-score).
+  The Python wrappers reject complex readings and combine repeated sparse
+  coordinates before fitting, predicting or scoring.
 - Python kernel maps fit and project one snapshot, including repeated
   sparse coordinates. Failed training projections preserve the last fit.
   Rust and Python retain small [signed hash remainders](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-collision-erase-a-feature),

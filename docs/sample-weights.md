@@ -338,6 +338,40 @@ nonzero scalar. The standalone Python metrics require a vector, as in
 scikit-learn. Unlike Huber regression, changing the common weight
 does not change the balance between the data and the penalty.
 
+### Can rounding the mean change the score?
+
+Predict `1` twice. The first target is `1`; the second is the next
+binary64 number above it. Their midpoint is **not representable**.
+Rounding that midpoint to `1` makes the model and the constant baseline
+look equally good, giving a D² score of zero.
+
+```python
+from math import nextafter
+from sklearn_rust.metrics import d2_tweedie_score
+
+y = [1., nextafter(1., 2.)]
+print(d2_tweedie_score(y, [1., 1.], power=0))  # -1.0
+```
+
+At power zero the loss is squared error. Write the gap as `g`. Our
+predictions cost `g²` in total; the best constant costs two copies of
+`(g/2)²`. The score is `1 − g²/(g²/2) = −1`. The implementation averages
+offsets from the first rate here, then subtracts the offsets directly.
+It never has to represent the midpoint to recover the two residuals.
+With weights `1` and `w`, the exact score is
+[`−w`](../proofs/RateDeviance.lean) for **any** two distinct responses.
+
+An extreme weight can also erase a valid starting rate. Set `t = 2⁻⁶⁰`,
+targets to `[1, t]` and weights to `[t, 1]`. Each row contributes `t`
+to the numerator. An online update that rounds the second row's share
+to one can give `1 + (t − 1) = 0`. A log link then rejects the fit.
+Summing the products first gives a rate close to `2t` in either order.
+The [exposure proof](../proofs/ExposureMean.lean) establishes the exact
+order and centering identities. The [numerical check](../benchmarks/check_glm_units.py)
+uses 96-digit arithmetic for the loss and score, including Poisson and
+Gamma responses. It tests the [machine calculations](../src/metrics/deviance.rs)
+separately from optimizer convergence.
+
 ## Can a positive total hide an unbounded loss?
 
 Give three rows the same feature value, **0**, and labels **7, 7, 42**.
