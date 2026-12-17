@@ -1346,8 +1346,23 @@ squares for increasing fits in exact arithmetic. With unit weights and
 binary targets, comparing integer cross-products gives the same plateau
 boundaries, including at tied scores. The [implementation checks](../tests/isotonic.rs)
 also cover decreasing fits and the transition to general weights.
-Nonunit weights, interpolation and averaging several maps still involve
-floating-point arithmetic.
+
+Ties can also occur **between** plateaus. For example, let `M` be the
+largest finite binary64 number, with probability zero at `−M` and one at
+`M`. At `M × 2⁻⁵³` the exact probability is `½ + 2⁻⁵⁴`, halfway between
+`0.5` and the next larger value. Rounding to even gives `0.5`, so the
+first label wins. Rounding a coordinate difference too early used to
+select the other label.
+
+The [compact table](../proofs/PlateauRead.lean) keeps the two ends of
+each flat run, even when clipping joins several blocks. This preserves
+all exact readings. For an interior query the implementation checks the
+interpolation residual and resolves close calls by comparing exact
+products at adjacent [rounding midpoints](../proofs/SegmentRound.lean).
+The fast check assumes a bound on arithmetic error; the
+[numerical controls](../benchmarks/check_plateau_knots.py) test the
+implementation across all finite exponent fields. Weighted fits and
+averages of several maps can still accumulate rounding error.
 
 ## What if every calibration curve returns zero?
 

@@ -40,6 +40,176 @@
   },
   "shared_proofs": [
     {
+      "test": "benchmarks/check_plateau_knots.py",
+      "paths": [
+        "calibration.CalibratedClassifierCV", "isotonic.IsotonicRegression",
+        "preprocessing.QuantileTransformer"
+      ],
+      "theorems": [
+        {
+          "name": "formulas",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "Between two distinct ordered knots, the difference, slope and endpoint-weight formulas give the same rational reading. Each estimator handles repeated locations separately."
+        },
+        {
+          "name": "constant",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "When both ordinates agree, returning the common value directly gives the exact linear reading at every interior query."
+        },
+        {
+          "name": "line_bounds",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "Any interval containing both ordinates contains the exact interpolated value for a bracketed query, regardless of slope direction."
+        },
+        {
+          "name": "grouped",
+          "path": "proofs/SegmentRound.lean",
+          "scope": "Four signed terms give the original knot separation as their mass and the sum of the two distance-weighted ordinates as their exact dot product."
+        },
+        {
+          "name": "interior",
+          "path": "proofs/SegmentRound.lean",
+          "scope": "Inside a strict bracket the two grouped weights and total mass are positive, and the signed-term quotient equals the exact linear reading."
+        },
+        {
+          "name": "signed_top",
+          "path": "proofs/ProductDigits.lean",
+          "scope": "With carried lower digits in range, the sign of the top digit determines negativity and the full sum is zero exactly when every digit vanishes."
+        },
+        {
+          "name": "cross",
+          "path": "proofs/SegmentRound.lean",
+          "scope": "Summing the three signed products per input term gives twice the numerator minus the sum of two candidate readings times the mass."
+        },
+        {
+          "name": "midpoint",
+          "path": "proofs/SegmentRound.lean",
+          "scope": "With positive total mass, the sign of the exact product sum compares the quotient with the midpoint of two readings, including exact ties."
+        },
+        {
+          "name": "improvement",
+          "path": "proofs/SegmentRound.lean",
+          "scope": "The exact neighbor test changes the candidate precisely for a strictly closer neighbor or an equal-distance alternative when the current significand is odd."
+        },
+        {
+          "name": "stopped",
+          "path": "proofs/SegmentRound.lean",
+          "scope": "Declining a neighbor rules out every more distant candidate on its side. A distance tie must be with that neighbor and the retained significand must be even."
+        },
+        {
+          "name": "monotone",
+          "path": "proofs/SegmentRound.lean",
+          "scope": "For two strictly ordered exact results, if each reported value is at least as close as the other choice, the reported order cannot reverse."
+        },
+        {
+          "name": "residual",
+          "path": "proofs/SegmentRound.lean",
+          "scope": "For any intermediate distances, products, sum and quotient, the exact low terms add to the original interpolation error times the true interval width."
+        },
+        {
+          "name": "certified",
+          "path": "proofs/SegmentRound.lean",
+          "scope": "Given a bound on the remaining scaled residual error and a lower bound on candidate spacing, strict room inside the rounding interval implies a unique closer result. The machine error allowance is tested separately."
+        }
+      ]
+    },
+    {
+      "test": "benchmarks/check_plateau_knots.py",
+      "paths": ["calibration.CalibratedClassifierCV", "isotonic.IsotonicRegression"],
+      "theorems": [
+        {
+          "name": "positions",
+          "path": "proofs/PlateauKnots.lean",
+          "scope": "The saved knot list is an ordered subsequence of the incoming endpoint pairs; it cannot introduce an interpolated location or height."
+        },
+        {
+          "name": "duplicate",
+          "path": "proofs/PlateauKnots.lean",
+          "scope": "Collapsing two copies of a singleton endpoint preserves the outside knots and the entire rational response curve."
+        },
+        {
+          "name": "interior",
+          "path": "proofs/PlateauKnots.lean",
+          "scope": "Replacing the last endpoint by a further one at the same height when the preceding knot also has that height preserves every exact reading."
+        },
+        {
+          "name": "equivalent",
+          "path": "proofs/PlateauKnots.lean",
+          "scope": "For ordered locations with identical heights on ties, the streaming compression preserves both outside knots and every query under a linear scan."
+        },
+        {
+          "name": "lookup",
+          "path": "proofs/PlateauKnots.lean",
+          "scope": "An indexed lookup on the saved curve agrees with indexed lookup on all ordered endpoints when equal locations agree."
+        },
+        {
+          "name": "no_duplicate",
+          "path": "proofs/PlateauKnots.lean",
+          "scope": "A compact stack cannot end with two identical locations, even if the incoming block occupied only one location."
+        },
+        {
+          "name": "no_interior",
+          "path": "proofs/PlateauKnots.lean",
+          "scope": "A compact stack cannot end in three equal heights. The middle point of such a triple would be redundant."
+        },
+        {
+          "name": "compact",
+          "path": "proofs/PlateauKnots.lean",
+          "scope": "On ordered endpoints with consistent duplicates, each saved knot extends the preceding saved prefix without requiring another deletion."
+        },
+        {
+          "name": "idempotent",
+          "path": "proofs/PlateauKnots.lean",
+          "scope": "Replaying the compacted list through the same endpoint compression preserves the entire layout."
+        },
+        {
+          "name": "strict",
+          "path": "proofs/PlateauKnots.lean",
+          "scope": "For nondecreasing incoming locations agreeing on ties, the saved locations are strictly increasing, so adjacent interpolation denominators are positive."
+        },
+        {
+          "name": "trim",
+          "path": "proofs/PlateauRead.lean",
+          "scope": "Given a constant height and ordered locations within one block, retaining both ends omits any number of interior locations without changing the following transition."
+        },
+        {
+          "name": "skip_blocks",
+          "path": "proofs/PlateauRead.lean",
+          "scope": "Emitting just the two ends of each ordered block gives the same exact readings as expanding every block, under a fixed height mapping such as clipping."
+        },
+        {
+          "name": "full_table",
+          "path": "proofs/PlateauRead.lean",
+          "scope": "Emitting block endpoints and then coalescing equal-height runs preserves both outer knots and all linear-scan values, including when clipping joins consecutive blocks."
+        },
+        {
+          "name": "strict_table",
+          "path": "proofs/PlateauRead.lean",
+          "scope": "An expanded ordered fit with consistent tied locations produces a strictly ordered final interpolation table after both storage reductions."
+        },
+        {
+          "name": "storage",
+          "path": "proofs/PlateauRead.lean",
+          "scope": "The final table contains at most two knots per input block, independent of the number of observations represented by each block."
+        },
+        {
+          "name": "score",
+          "path": "proofs/PlateauRead.lean",
+          "scope": "At every rational query the compact indexed curve gives the same reading as a knot at every original location, assuming fixed block heights and consistent ties."
+        },
+        {
+          "name": "policy",
+          "path": "proofs/PlateauRead.lean",
+          "scope": "The compact and expanded curves agree on returned values, missing outputs and rejection for the same domain policy. Isotonic calibration uses endpoint clipping."
+        },
+        {
+          "name": "singleton",
+          "path": "proofs/PlateauRead.lean",
+          "scope": "A model with a single distinct fitted location gives its common height for every finite query, including outside the observed location."
+        }
+      ]
+    },
+    {
       "test": "tests/test_cv_splits.py",
       "paths": [
         "calibration.CalibratedClassifierCV", "ensemble.StackingClassifier",
@@ -1286,6 +1456,16 @@
           "name": "plateau_winner",
           "path": "proofs/IsotonicPool.lean",
           "scope": "For one binary map at a nonempty plateau, the exact complementary probabilities pick the larger label only for a strict majority of positives. A half selects the first label."
+        },
+        {
+          "name": "half_tie",
+          "path": "proofs/PlateauRead.lean",
+          "scope": "Whenever the full rational curve yields one half, the compact complementary binary row gives the first label, including ties between distinct heights."
+        },
+        {
+          "name": "response",
+          "path": "proofs/PlateauRead.lean",
+          "scope": "Per-column compaction preserves any fixed function of the aligned exact readings, including row normalization, zero-mass fallback and class selection."
         },
         {
           "name": "binary_row",
@@ -7558,6 +7738,11 @@
           "name": "merged_level",
           "path": "proofs/IsotonicPool.lean",
           "scope": "Blending two heights by the right share of the joint mass gives the exact weighted mean on the concatenated block, assuming positive masses."
+        },
+        {
+          "name": "blocks",
+          "path": "proofs/SegmentRound.lean",
+          "scope": "The unnormalized two-product quotient and the share-based update agree for two given rational heights with positive masses. Earlier rounded block means are inputs."
         },
         {
           "name": "merge_certificate",
