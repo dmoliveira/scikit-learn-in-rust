@@ -168,3 +168,26 @@ def test_threshold_invalid_callback_score_preserves_previous_fit(bad):
         model.set_params(scoring=lambda y, p: bad).fit(X, Y)
     assert model.estimator_ is before
     assert model.predict(X).tolist() == Y.tolist()
+
+
+@pytest.mark.parametrize("metric", ["accuracy", "balanced_accuracy", "f1"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("truth", [[0] * 6, [1] * 6, [1, 0, 0, 1, 0, 0]])
+def test_threshold_counts_match_independent_predictions(metric, reverse, truth):
+    # The middle response occurs under both labels. At the next float above
+    # it, every tied row must move at once. One-class holdouts are valid.
+    x = np.array([.75, .25, .5, .5, .75, .5])[:, None]
+    model = _Response(reverse_refit=reverse).fit(X, Y)
+    grid = [.5, np.nextafter(.5, 1.), 1., .75, .25, .5, 0., .625]
+    y = KEYS[truth]
+    expected = []
+    for t in grid:
+        pred = model.classes_[(model.predict_proba(x)[:, 1] >= t).astype(int)]
+        opts = {"pos_label": model.classes_[1]} if metric == "f1" else {}
+        expected.append(getattr(rust.metrics, metric + "_score")(y, pred, **opts))
+    search = rust.TunedThresholdClassifierCV(
+        model, cv="prefit", refit=False, scoring=metric, thresholds=grid, store_cv_results=True,
+    ).fit(x, y)
+    assert_array_equal(search.cv_results_["scores"], expected)
+    assert search.best_threshold_ == grid[np.argmax(expected)]
+    assert search.best_score_ == max(expected)

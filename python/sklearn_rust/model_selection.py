@@ -8,7 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from time import perf_counter
 import numpy as np
 
-from . import _native, metrics
+from . import _native
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
                     _integer, _label_array, _label_pair, _not_fitted, _pairwise_input_of,
                     _same_labels, _seed, _tags_of, _valid_label_numbers)
@@ -631,6 +631,24 @@ def _score_cutoffs(score, grid, actual, response, fitted, pos):
     return scores
 
 
+def _cutoff_counts(metric, grid, positive, response):
+    """Score all cutoffs from two sorted response lists, in caller order."""
+    neg, pos = response[~positive], response[positive]
+    neg.sort()
+    pos.sort()
+    # Only scores strictly below the cutoff are predicted negative. A
+    # response equal to the cutoff stays positive, including an entire tie.
+    tn = neg.searchsorted(grid, side="left")
+    tp = pos.size - pos.searchsorted(grid, side="left")
+    if metric == "f1":
+        predicted = tp + (neg.size - tn)
+        return 2. * tp / np.maximum(pos.size + predicted, 1)
+    if metric == "balanced_accuracy" and neg.size and pos.size:
+        return (tn / neg.size + tp / pos.size) / 2.
+    # With just one supported class its recall is also the accuracy.
+    return (tn + tp) / response.size
+
+
 class TunedThresholdClassifierCV(_ThresholdClassifier):
     """Tune a probability or margin cutoff by averaging validation fold scores.
 
@@ -651,21 +669,13 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
         self.refit = refit
         self.store_cv_results = store_cv_results
 
-    def _score_fn(self, positive):
-        if callable(self.scoring):
-            return self.scoring
-        if self.scoring == "accuracy":
-            return metrics.accuracy_score
-        if self.scoring == "balanced_accuracy":
-            return metrics.balanced_accuracy_score
-        if self.scoring == "f1":
-            return lambda yt, yp: metrics.f1_score(yt, yp, pos_label=positive)
-        raise ValueError(f"Unsupported scoring: {self.scoring}")
-
     def fit(self, X, y, *, groups=None):
         y_arr = _label_array(y)
-        classes, _ = self._labels(y_arr)
+        classes, codes = self._labels(y_arr)
         base, cv, refit, store = self.estimator, self.cv, self.refit, self.store_cv_results
+        scoring = self.scoring
+        if not callable(scoring) and scoring not in ("accuracy", "balanced_accuracy", "f1"):
+            raise ValueError(f"Unsupported scoring: {scoring}")
         if not isinstance(store, (bool, np.bool_)):
             raise ValueError("store_cv_results must be a boolean")
         x = _search_input(X, y_arr)
@@ -678,14 +688,19 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             if not hasattr(base, "classes_"):
                 raise _not_fitted()
             known = _label_array(base.classes_).copy()
+            observed, labels = _label_pair(classes, known)
             if (known.shape != (2,) or known[0] == known[1] or not classes.size
-                    or not np.isin(*_label_pair(classes, known)).all()):
+                    or not np.isin(observed, labels).all()):
                 raise ValueError("Expected holdout labels from the fitted binary classifier")
+            # The holdout may contain only one label or list both in a
+            # different order. The prefit model defines the positive key.
+            positive = (observed == labels[1])[codes]
             classes = known
-        elif len(classes) != 2:
-            raise ValueError("TunedThresholdClassifierCV supports binary classification only")
+        else:
+            if len(classes) != 2:
+                raise ValueError("TunedThresholdClassifierCV supports binary classification only")
+            positive = codes == 1
         method = self._response_method(base)
-        score_fn = self._score_fn(classes[1])
         automatic = isinstance(self.thresholds, numbers.Integral)
         if automatic:
             count = _integer(self.thresholds, "thresholds", 2)
@@ -719,7 +734,10 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 grid = np.linspace(response.min(), response.max(), count)
                 if np.isclose(grid[0], grid[-1]):
                     raise ValueError("Cannot optimize the decision threshold with constant predictions")
-            scores = _score_cutoffs(score_fn, grid, y_arr[test], response, fitted, pos)
+            if callable(scoring):
+                scores = _score_cutoffs(scoring, grid, y_arr[test], response, fitted, pos)
+            else:
+                scores = _cutoff_counts(scoring, grid, positive[test], response)
             if automatic:
                 curves.append((grid, scores))
             else:
