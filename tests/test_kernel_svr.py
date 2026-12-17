@@ -166,6 +166,36 @@ def test_scale_and_duplicates_are_resolved_before_selecting_supports():
     assert_array_equal(SVR().fit(rows, Y, .5).predict(x), SVR().fit(x, Y, [.5]*4).predict(x))
 
 
+@pytest.mark.parametrize("terms", [[2**55 + 1, -(2**55)], [2.**54, 1., -(2.**54)]])
+def test_repeated_support_coordinate_preserves_the_weighted_tube(terms):
+    # Row 3 is one. Its free coefficient fixes the intercept at 3/4.
+    data = np.array([2, -1, *terms])
+    ids = np.array([0, 1] + [3] * len(terms))
+    rows = sparse.coo_array((data.copy(), (ids, np.zeros_like(ids))), shape=X.shape)
+    model = SVR(kernel="linear", epsilon=.25)
+    assert_array_equal(model.fit(X, Y, W).predict(rows), [2.75, -.25, .75, 1.75])
+    model.fit(rows, Y, W)
+    assert_array_equal(model.support_vectors_.toarray(), [[-1.], [0.], [1.]])
+    assert_array_equal(model.intercept_, [.75])
+    assert_array_equal(pickle.loads(pickle.dumps(model)).predict(X), [2.75, -.25, .75, 1.75])
+    assert SVR().fit(rows, Y, W)._gamma == .8
+    assert_array_equal(rows.data, data, strict=True)
+
+
+def test_sparse_search_keeps_the_unit_that_selects_epsilon():
+    # Same split as the pairwise search above. Losing the one in training
+    # row 3 would select epsilon=1 and refit the wrong line.
+    data = [2., -1., 2.**54, 1., -2.**54, -2., 2.]
+    rows = sparse.csr_array((data, [0] * 7, [0, 1, 2, 2, 5, 6, 7]), shape=(6, 1))
+    pipe = Pipeline([("reg", SVR(kernel="linear"))])
+    search = GridSearchCV(pipe, {"reg__epsilon": [1., .25]}, cv=[([0, 1, 2, 3], [4, 5])])
+    search.fit(rows, np.r_[Y, -2., 2.], reg__sample_weight=np.r_[W, 1., 2.])
+    assert_array_equal(search.cv_results_["mean_test_score"], [11/16, 55/64])
+    assert search.best_params_ == {"reg__epsilon": .25}
+    assert_array_equal(search.predict(rows[4:]), [-1.75, 2.25])
+    assert_array_equal(rows.data, data)
+
+
 def test_invalid_fit_or_checkpoint_cannot_replace_the_previous_predictor():
     model = SVR(kernel="linear", epsilon=.25)
     with pytest.raises(NotFittedError):

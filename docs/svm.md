@@ -134,6 +134,12 @@ scores `[0, 11/16, 55/64, 3/4]` at widths `[2, 1, ¼, 0]`. Passing
 `reg__sample_weight` trains the step. The two held-out weights `1, 2`
 only enter the six-row refit, which changes the intercept to ¼.
 
+What if the training value **1** is stored as three sparse entries
+`2**54, 1., -(2**54)`? Rounding away the unit makes the search choose
+**1** instead of **¼**. Pass the original entries to the estimator or
+search: it adds them before rounding the coordinate to `float64`.
+The same rule applies to predictions and to `gamma="scale"`.
+
 **Solver and limits.** Python uses `SVR::fit_with_reference_updates`
 for linear, RBF, polynomial, sigmoid and dense precomputed kernels.
 The signed variables have bounds `[0, C × weight]` and
