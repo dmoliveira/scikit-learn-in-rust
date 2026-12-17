@@ -4341,7 +4341,8 @@
       ],
       "tests": [
         "tests/csr.rs", "tests/text_state.rs", "tests/test_text.py", "tests/test_text_restart.py",
-        "benchmarks/tests/text_restart_reference.rs", "benchmarks/check_document_counts.py"
+        "benchmarks/tests/text_restart_reference.rs", "benchmarks/check_document_counts.py",
+        "tests/preprocess.rs", "benchmarks/check_row_units.py"
       ],
       "theorems": [
         {
@@ -4383,6 +4384,26 @@
           "name": "same_weights",
           "path": "proofs/DocumentCounts.lean",
           "scope": "Given the same tokenized training data and a common weighting function of row count and document frequency, a separate count stage supplies the same ordered weight vector as the combined fit."
+        },
+        {
+          "name": "corrected_mass",
+          "path": "proofs/RowUnits.lean",
+          "scope": "For supplied rescaled term contributions, the high and low parts recover their sum if residuals, low-part updates and final combination are exact. Rounding is tested separately."
+        },
+        {
+          "name": "sparse_mass",
+          "path": "proofs/RowUnits.lean",
+          "scope": "Omitting implicit zeros leaves the two-part mass accumulator unchanged when a zero adds nothing and the supplied contribution maps zero to zero."
+        },
+        {
+          "name": "l1_unit",
+          "path": "proofs/RowUnits.lean",
+          "scope": "For a supplied nonzero weighted row, dividing by a positive common count scale before L1 normalization gives the same unit row in exact arithmetic."
+        },
+        {
+          "name": "l2_unit",
+          "path": "proofs/RowUnits.lean",
+          "scope": "For finite rational weighted counts of nonzero energy, dividing by a positive common scale preserves every squared L2 output and their sum is one. IDF evaluation and square roots are external."
         }
       ]
     },
@@ -4457,6 +4478,21 @@
           "name": "repeated_word",
           "path": "proofs/DocumentCounts.lean",
           "scope": "More copies of a word in a document containing it increase its term count without changing the training document frequency for that word."
+        },
+        {
+          "name": "corrected_mass",
+          "path": "proofs/RowUnits.lean",
+          "scope": "In the shared term normalization scan, exact residuals accumulated and combined exactly restore all supplied contributions despite arbitrary high-part approximations."
+        },
+        {
+          "name": "l1_unit",
+          "path": "proofs/RowUnits.lean",
+          "scope": "Given a document's weighted terms with positive absolute mass, a common positive divisor cancels in exact L1 normalization."
+        },
+        {
+          "name": "l2_unit",
+          "path": "proofs/RowUnits.lean",
+          "scope": "Given a nonzero vector of rational term weights, a common positive divisor leaves all squared L2 outputs unchanged and they sum to one. This assumes supplied weights."
         }
       ]
     },
@@ -12041,6 +12077,49 @@
     },
     {
       "module": "preprocessing",
+      "name": "Binarizer",
+      "source": ["src/preprocessing.rs", "bindings/src/transforms.rs", "python/sklearn_rust/_row_transform.py"],
+      "tests": ["tests/preprocess.rs", "tests/test_reference.py", "tests/test_row_transforms.py", "benchmarks/check_row_decisions.py"],
+      "theorems": [
+        {
+          "name": "integer_cut",
+          "path": "proofs/RowUnits.lean",
+          "scope": "For a reading inside the integer dtype bounds, checking those bounds before comparing with the floored threshold gives the exact strict decision, even when the floor is outside the dtype."
+        },
+        {
+          "name": "grid_cut",
+          "path": "proofs/RowUnits.lean",
+          "scope": "For a stored reading, using the greatest grid value at or below the requested threshold preserves the strict bit. The implementation of directed rounding is tested separately."
+        },
+        {
+          "name": "order_independent",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Grouping repeated readings by sparse coordinate preserves the rational total at each site before thresholding."
+        },
+        {
+          "name": "repeated_cut",
+          "path": "proofs/RowUnits.lean",
+          "scope": "Writing the decision on the exact total once and zeroing the other entries preserves that bit after consolidation and a final strict comparison with zero."
+        },
+        {
+          "name": "implicit_bit",
+          "path": "proofs/RowUnits.lean",
+          "scope": "An implicit zero stays zero under the strict cut exactly for nonnegative thresholds."
+        },
+        {
+          "name": "hit_columns",
+          "path": "proofs/RowUnits.lean",
+          "scope": "With ordered distinct indices and a nonnegative threshold, a column survives the sparse filter iff its dense reading with zero default passes the strict cut."
+        },
+        {
+          "name": "packed_hits",
+          "path": "proofs/RowUnits.lean",
+          "scope": "For a canonical input row and a nonnegative cutoff, the corresponding output offset pair recovers exactly the passing columns in strictly increasing order and inside the original width."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
       "name": "KBinsDiscretizer",
       "source": ["src/preprocessing/bins.rs", "python/sklearn_rust/preprocessing.py"],
       "tests": ["tests/discretization.rs", "tests/test_expansions.py"],
@@ -12648,6 +12727,82 @@
           "name": "bit_run",
           "path": "proofs/IndicatorRows.lean",
           "scope": "For binary contributions to one inverse coordinate, no positive gives zero, one gives one and two or more must fail. Source label multiplicities follow a separate rule."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "Normalizer",
+      "source": ["src/preprocessing.rs", "bindings/src/transforms.rs", "python/sklearn_rust/_row_transform.py"],
+      "tests": [
+        "tests/preprocess.rs", "tests/test_reference.py", "tests/test_row_transforms.py",
+        "benchmarks/check_row_units.py", "benchmarks/check_row_decisions.py"
+      ],
+      "theorems": [
+        {
+          "name": "zero_row",
+          "path": "proofs/RowUnits.lean",
+          "scope": "The initial maximum-magnitude scan returns zero exactly when all readings are zero, including the empty stored row."
+        },
+        {
+          "name": "positive_masses",
+          "path": "proofs/RowUnits.lean",
+          "scope": "Outside the zero-row branch the peak, absolute mass and sum of squares are all strictly positive over rational inputs."
+        },
+        {
+          "name": "max_unit",
+          "path": "proofs/RowUnits.lean",
+          "scope": "Dividing by the nonzero maximum magnitude gives maximum absolute value exactly one in rational arithmetic."
+        },
+        {
+          "name": "l1_units",
+          "path": "proofs/RowUnits.lean",
+          "scope": "Dividing each signed reading by a positive divisor divides the absolute mass by that same divisor in exact arithmetic."
+        },
+        {
+          "name": "square_units",
+          "path": "proofs/RowUnits.lean",
+          "scope": "In rational arithmetic the sum of squared scaled readings equals the original energy divided by the square of a common positive divisor."
+        },
+        {
+          "name": "l1_unit",
+          "path": "proofs/RowUnits.lean",
+          "scope": "Scaling first by any positive divisor and then by the new L1 mass gives the direct unit row when the original absolute mass is positive."
+        },
+        {
+          "name": "l2_unit",
+          "path": "proofs/RowUnits.lean",
+          "scope": "For nonzero row energy the squared normalized components are invariant under positive rescaling and sum to one. This exact statement avoids an assumption of rational square roots."
+        },
+        {
+          "name": "corrected_mass",
+          "path": "proofs/RowUnits.lean",
+          "scope": "Given arbitrary high-part approximations and exact residuals, low-part accumulation and final addition, the compensated scan restores the sum of all supplied contributions."
+        },
+        {
+          "name": "skip_zeros",
+          "path": "proofs/RowUnits.lean",
+          "scope": "A left fold with a neutral zero step agrees on stored readings and the zero-filled row. The step need not be associative."
+        },
+        {
+          "name": "sparse_map",
+          "path": "proofs/RowUnits.lean",
+          "scope": "A zero-preserving rescaling commutes with both stored-only traversal and dense expansion."
+        },
+        {
+          "name": "sparse_peak",
+          "path": "proofs/RowUnits.lean",
+          "scope": "The maximum-magnitude scan starting from zero selects the same scale with or without implicit zeros."
+        },
+        {
+          "name": "sparse_mass",
+          "path": "proofs/RowUnits.lean",
+          "scope": "Zero-preserving contributions and a high-part update unchanged by adding zero yield identical compensated states on the sparse and dense scans."
+        },
+        {
+          "name": "sparse_output",
+          "path": "proofs/RowUnits.lean",
+          "scope": "With neutral zero updates and a zero-preserving final operation, one output with the original storage positions realizes both the dense and stored-only two-stage normalization, including the zero-row bypass."
         }
       ]
     },
