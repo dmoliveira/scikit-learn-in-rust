@@ -28,6 +28,29 @@ def test_frozen_fit_transform_uses_original_mapping(wrap, freeze):
     np.testing.assert_array_equal(model.transform(query), scaler.transform(query))
 
 
+@pytest.mark.parametrize("freeze", [rust.FrozenEstimator, FrozenEstimator])
+@pytest.mark.parametrize("kind", ["union", "columns", "remainder"])
+def test_fitted_branches_keep_their_mapping_across_template_edits(freeze, kind):
+    x = np.arange(6.)[:, None]
+    old, new = (rust.StandardScaler().fit(x + shift) for shift in (0., 100.))
+    step = Pipeline([("fixed", freeze(old))])
+    if kind == "union":
+        model = rust.FeatureUnion([("branch", step)])
+    elif kind == "columns":
+        model = rust.ColumnTransformer([("branch", step, [0])])
+    else:
+        model = rust.ColumnTransformer([], remainder=step)
+    model.fit(x)
+    prefix = "remainder" if kind == "remainder" else "branch"
+    model.set_params(**{prefix + "__fixed__estimator": new})
+    np.testing.assert_array_equal(model.transform(x), old.transform(x))
+    np.testing.assert_array_equal(model.fit_transform(x), new.transform(x))
+    model.set_params(**{prefix + "__fixed__estimator": rust.StandardScaler()})
+    with pytest.raises(NotFittedError):
+        model.fit(x)
+    np.testing.assert_array_equal(model.transform(x), new.transform(x))
+
+
 def test_freeze_hides_combined_training_methods_and_inner_parameters():
     x = np.arange(6.)[:, None]
     centers = rust.KMeans(2, random_state=0).fit(x)

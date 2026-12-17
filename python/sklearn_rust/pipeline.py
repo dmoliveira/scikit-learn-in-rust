@@ -8,10 +8,10 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._base import (_checked_steps, _Estimator, _estimator_type_of, _feature_block, _fit_transform,
-                    _fresh_estimator, _input_names, _not_fitted, _parameter_parts,
+                    _input_names, _not_fitted, _parameter_parts,
                     _stack_blocks, _stack_names, _tags_of, _Transformer, _transform_names,
                     _wrapped_is_fitted)
-from ._members import _member_input
+from ._members import _fresh_member, _member_input
 from .frozen import _frozen
 
 
@@ -291,7 +291,7 @@ class FeatureUnion(_Transformer):
                 if input_width is None:
                     input_width = block.shape[1]
             else:
-                trans = _fresh_estimator(trans)
+                trans = _fresh_member(trans)
                 branch, target = _member_input(X), _member_input(y)
                 if combined:
                     out = _fit_transform(trans, branch, target)

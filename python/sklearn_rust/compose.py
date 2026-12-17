@@ -6,7 +6,7 @@ from numpy.typing import ArrayLike, NDArray
 from ._base import (_checked_steps, _Estimator, _feature_block, _fit_transform, _fresh_estimator,
                     _input_names, _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names,
                     _tags_of, _Transformer, _transform_names)
-from ._members import _member_input
+from ._members import _fresh_member, _member_input
 from .preprocessing import FunctionTransformer
 
 
@@ -112,7 +112,7 @@ class ColumnTransformer(_Transformer):
             if idx and trans != "drop":
                 sub = arr[:, idx]
                 if trans != "passthrough":
-                    trans = _fresh_estimator(trans)
+                    trans = _fresh_member(trans)
                     out = _fit_transform(trans, sub, _member_input(y))
                     sub = _feature_block(out, name, len(arr)).copy()
                 stop = start + sub.shape[1]
