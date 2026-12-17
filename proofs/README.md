@@ -55,6 +55,7 @@ class order, calibration and histogram histories:
 python -m pytest -q tests/test_cv_splits.py tests/test_native_cv.py tests/test_search_results.py tests/test_search_stream.py
 python -m pytest -q tests/test_fitted_templates.py tests/test_workflow_contracts.py tests/test_fitted_state.py
 python -m pytest -q tests/test_threshold_curves.py
+python -m pytest -q tests/test_feature_selection.py tests/test_standard_observed.py
 python -m pytest -q tests/test_covariance.py
 python -m pytest -q tests/test_column_transformer.py tests/test_composed_names.py tests/test_frozen_composition.py tests/test_target_refit.py
 python -m pytest -q tests/test_ridge.py tests/test_multitask.py tests/test_active.py
@@ -187,6 +188,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `first_gap`, `sparse_argmax` | For positive width and sorted distinct in-range columns, the best stored score plus the first omitted zero suffice to find the smallest maximizing column. A full row gets no artificial zero. | [Multiclass decoder](../src/preprocessing/labels.rs) vs. [625 four-column patterns](../tests/encoding.rs), including empty rows, all negatives and stored signed zero. |
 | [Sparse](Sparse.lean) · `column_mask`, `column_remap`, `sparse_columns` | For a strictly increasing selection, checking the last index bounds all indices. A full-width mask is the identity. The constructed lookup table discharges the inverse assumption in `sparse_projection_inverse`: compact indices stay strictly increasing and in range, and restoration recovers exactly the retained entries. | [Column selection](../src/csr/columns.rs) uses an unmapped sentinel, modeled as `none`. [Mask tests](../tests/feature_selection.rs) include invalid full-width order, stored signed zeros and empty rows. [Variance masks](../tests/variance_threshold.rs) also exercise stored NaNs. |
 | `csr_offsets` | Counts computed row by row delimit exactly those rows in the flat copy. The final count equals the output length and is bounded by the input entry count. Values are opaque; the model starts from validated rows. | [Raw CSR comparison](../tests/feature_selection.rs): all 512 storage layouts of a 3×3 matrix crossed with all seven nonempty masks, plus 512 empty-mask rejections. Gathering cells directly checks offsets, column indices and value bits before and after restoration. |
+| [SparseVariance](SparseVariance.lean) · `column_scan`, `observed_energy`, `measured_test`, `exact_test`, `store_zero` | On canonical rows, carrying state through blocks visits each column's stored entries in order. Correcting scatter counts implicit zeros but omits stored NaNs. Storing a zero preserves the exact decision. Measured variance must still beat the cutoff strictly, and a zero cutoff checks the range only on complete columns. | On arm64, [implicit-zero rounding](../docs/scaling.md#can-one-rounding-step-keep-a-sparse-feature) changed 2,512 variances. Against scikit-learn 1.10.0 on 494 CSR and CSC inputs, disagreements fell from 2,726 to zero across **2,598,920 decisions**, including 36 changes to fit acceptance. The [scaler](../tests/test_standard_observed.py) shares this arithmetic. |
+| `quadratic_units`, `range_units`, `retry_value`, `capped_overflow` | Restoring exact units multiplies variance by the squared factor but range by just one factor. When variance exceeds the output limit, a complete column at zero can still use a representable range. | [Overflow retries](../docs/scaling.md#can-the-sum-overflow-when-the-variance-fits) on 19,200 two-value cases with varying frequencies, storage and missingness recovered all 4,468 falsely rejected fits. Maximum relative error on recovered statistics was below `3e-16` against rational controls. The other 5,200 accepted values were unchanged; 9,532 unrepresentable or empty selections still failed. |
+| [FeatureMask](FeatureMask.lean) · `zero_mask`, `measured_mask`, `named_feature`, `varying_column`, `query_blocks` | At zero in exact arithmetic, the selected features are exactly those with distinct observations. For any fixed mask, the number of earlier survivors gives the position for both name and value across ordered query blocks. | Enumerated 55,986 [columns](../tests/variance_threshold.rs) of length 1–6 over absence, stored ±0, NaN, −8 and 4. On both builds, all **1,231,692 decisions** at 11 cutoffs in CSR and CSC matched pairwise squared differences; 524,056 [output names](../tests/test_feature_selection.py) matched original positions. |
+| `mask_remap`, `dense_projection`, `packed_row`, `dense_inverse`, `reselect` | With ordered distinct IDs and canonical sparse rows, adjacent offsets delimit the exact compact cells. Restoring these preserves the selected entries. A dense inverse zero-fills the other cells; selecting again recovers every compact row of the right width. | Changing the query missingness and splitting nine rows into four uneven blocks preserved all 2,395,158 stored payloads, including 598,506 NaNs and 448,764 negative zeros. The [dense paths](../src/feature_selection/projection.rs) matched 14,149,512 selected and 9,068,760 restored cells bit for bit. |
 | [StepUp](StepUp.lean) · `sorted_rank`, `fdr_fallback`, `fdr_search`, `fdr_support`, `observed_boundary` | For nondecreasing cutoffs computed for the original family, any recount budget and the filtered sort give the same largest passing rank as a full sort. Exactly that many columns pass. At a positive rank, the last observed passing value and the computed cutoff pick the same columns. | [Rust](../src/feature_selection/univariate.rs) uses eight passes. [Tests](../tests/feature_selection.rs) compare with an independent full sort on 1,066 staircases, including 700 that require the fallback. This proves the [selection rule](../docs/selection.md), not statistical error control or floating-point accuracy. |
 | `ordered_support`, `strict_cutoffs`, `first_cut_in_step_up` | Undefined tests keep their positions but never qualify. The strict FPR and FWE masks differ exactly on a half-open interval. Every value at or below the first nondecreasing step-up cutoff survives, so the mask contains the strict Bonferroni discoveries at that threshold. | [Boundary checks](../tests/feature_selection.rs) exercise all three rules on 76,832 four-column families: two α values, four ranks, each cutoff and its adjacent floats, signed zero and NaN. |
 | [BitMasks](BitMasks.lean) · `clear_lowest`, `drain_word`, `drain_prefix`, `reverse_prefix`, `ranked_block`, `tie_budget` | For a nonzero word, `x & (x − 1)` removes exactly the bit identified by counting trailing zeros. A budgeted loop takes a prefix of the set positions. Reversing blocks and bits takes the latest ties first. Given the strict and equal masks, the final word visits the union once each. | [Selectors](../src/feature_selection/univariate.rs) use 32-bit words and [histogram leaves](../src/ensemble/histogram/batch.rs) use 64. [Rank checks](../tests/feature_selection.rs) cover all 32 tail sizes, eight offsets and 12,464 tie budgets per selector. Both methods matched stable full rankings at all 439,516 selected positions each, despite [opposite tie policies](../docs/selection.md#which-sensors-win-a-tie). |
@@ -213,10 +218,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 973 across 53 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **187 paths** (previously 55) to **915 distinct declarations**
-(previously 143) through 1544 scoped links. Of the 1371 added links, 148 point
-to existing declarations and 1223 to new ones. A link can describe just one
+to 1004 across 55 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **187 paths** (previously 55) to **946 distinct declarations**
+(previously 143) through 1600 scoped links. Of the 1427 added links, 148 point
+to existing declarations and 1279 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -242,6 +247,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [CrossFit](CrossFit.lean) | 6 | Unique holdouts, member columns, prediction placement, target exclusion and chain order |
 | [DeletedScores](DeletedScores.lean) | 10 | Masked deletion losses, shared and per-target optima, equality cases and Ridge refit lookup |
 | [Elimination](Elimination.lean) | 14 | Original IDs, magnitude ties, removal dates, reachable widths, fold snapshots and first-best refitting |
+| [FeatureMask](FeatureMask.lean) | 13 | Ordered support, names, compact ranks, dense and sparse projection, block reads and inverse selection |
 | [FoldBuffers](FoldBuffers.lean) | 15 | Rolling splits, stratified capacity, column projection, target alignment, first errors and copy counts |
 | [FoldColumns](FoldColumns.lean) | 14 | First active input, external reference columns, candidate-specific projections, nested splits and source separation |
 | [FoldMeans](FoldMeans.lean) | 12 | Exact correction arithmetic, fractional divisors, rescaled totals, mean comparisons, bounds and averaging saved fold winners |
@@ -273,6 +279,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Selection](Selection.lean) | 15 | Strict scans, ordered subsequences, winning indices, cutoffs, bitmap, split and permutation validation, group isolation, time windows, label encoding and sparse decoding |
 | [Sparse](Sparse.lean) | 5 | Ordered sublists, CSR mask validation, index remapping, restoration and two-pass row offsets |
 | [SparseCenter](SparseCenter.lean) | 10 | Row factors, anchor cutoffs, sparse gap traversal, dense centered columns, norms, correlations and residual updates |
+| [SparseVariance](SparseVariance.lean) | 18 | Stored entry order, observed counts and scatter, variation, range caps, measured cutoffs and overflow retry units |
 | [SplitSnapshots](SplitSnapshots.lean) | 19 | Mutable split streams, mask and index conversion, ordered replay, training columns and adaptive refinement |
 | [StepUp](StepUp.lean) | 8 | Sorted ranks, bounded recounts, fallback, discovery masks and strict thresholds |
 | [Stopping](Stopping.lean) | 18 | Histogram stopping windows, patience, validation counts, retained histories and staged prediction |
@@ -286,12 +293,8 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 ## P1: Prove first
 
-The next shared checks, in order:
-
-1. **Sparse feature masks.** Check that a retained [feature column](../tests/variance_threshold.rs)
-   has the same identity across missing values, stored zeros and block boundaries.
-2. **Categorical indicators.** Identify when an unknown category and a dropped
-   baseline give the same [encoded block](../tests/encoding.rs).
+The next shared check is **categorical indicators**: identify when an
+unknown category and a dropped baseline give the same [encoded block](../tests/encoding.rs).
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -315,11 +318,11 @@ per-estimator assumptions.
 | preprocessing | `LabelBinarizer`, `OneHotEncoder`, `OrdinalEncoder` | `sparse_argmax`, `bin_disjoint`, `ordinal_roundtrip` | Characterize exactly when dropping a category makes an unknown indistinguishable from the baseline. [Encoding](../tests/encoding.rs) |
 | preprocessing | `LabelEncoder`, `MultiLabelBinarizer` | `checked_lookup`, `batch_roundtrip`, `decode_roundtrip`, `multilabel_columns` | Connect per-row membership to CSR offsets across consecutive empty rows and deduplicated labels. [Empty and repeated labels](../tests/encoding.rs) |
 | preprocessing | `TargetEncoder` | `opaque_values`, `target_isolation`, `encoding_refit`, `stratified_prior`, `adaptive_weight` | Check per-class bounds and when blending preserves a multiclass row sum of one. Adaptive weights can differ by class. [Held-out means](../tests/target_encoding.rs), [class labels](../tests/test_target_encoding.py) |
-| preprocessing | `StandardScaler` | `corrected_scatter`, `rebase_coordinate`, `same_inverse`, `cached_inverse` | Compose feature rebasing with the intercept correction to preserve a full affine score. [Rebasing](../tests/online_rebase.rs) |
+| preprocessing | `StandardScaler` | `corrected_scatter`, `column_scan`, `observed_energy`, `rebase_coordinate`, `same_inverse`, `cached_inverse` | Compose feature rebasing with the intercept correction to preserve a full affine score. [Rebasing](../tests/online_rebase.rs) |
 | feature_extraction | `DictVectorizer`, `FeatureHasher`, `HashingVectorizer` | `dictionary_known_entries`, `signed_bucket` | Preserve row boundaries and distinguish retained zeros from cancelled collisions under each storage policy. [Dictionaries](../tests/features.rs), [text](../tests/test_text.py) |
 | feature_selection | `GenericUnivariateSelect`, `SelectFdr`, `SelectFpr`, `SelectFwe` | `fdr_search`, `fdr_support`, `strict_cutoffs`, `ordered_support` | Show that raising the significance level cannot shrink the selected set for fixed tests, including ties and undefined values. [P-values](../tests/feature_selection.rs) |
 | feature_selection | `SelectKBest`, `SelectPercentile` | `top_k_prune`, `ranked_block`, `tie_budget` | Derive the tie budget from the selected partition or interpolated cutoff, including negative slice ends after rounding. [Ranks](../tests/feature_selection.rs) |
-| feature_selection | `VarianceThreshold` | `variance_zero_support`, `csr_offsets`, `sparse_columns` | Relate the zero-threshold mask to variation among observed values across sparse blocks, including missing and implicit zero entries. [Variance](../tests/variance_threshold.rs) |
+| feature_selection | `VarianceThreshold` | `measured_mask`, `varying_column`, `retry_value`, `packed_row`, `reselect` | Check when coalescing repeated sparse coordinates preserves the mask, including exact cancellation, missing readings and changes in summation order. [Variance](../tests/test_feature_selection.py) |
 | feature_selection | `RFE`, `RFECV` | `removal_rule`, `removal_rank`, `cv_width`, `cv_snapshot` | Show when a sign change or a change of importance scale preserves an entire path, given the same comparisons at every reached subset. [Selectors](../tests/selectors.rs) |
 | feature_selection | `SelectFromModel`, `SequentialFeatureSelector` | `projection_blocks`, `allocation`, `projected_fold`, `paired_rows` | Check threshold ties under a feature cap and temporary mask restoration after each forward or backward trial. [Model-based selection](../tests/test_feature_selection.py), [candidate order](../tests/selectors.rs) |
 | linear_model | `SGDClassifier`, `SGDRegressor`, `SGDOneClassSVM` | `pending_restart`, `paused_buffers`, `sample_clock_history`, `staged_class_update`, `sparse_average_update`, `sgd_opposite_steps` | Lift the single-coordinate correction to the whole lazy sum across flushes, distinguishing arithmetic and reference L1 updates. [Restarts](../tests/online_classifier_restart.rs), [signed rows](../docs/sample-weights.md#do-opposite-sgd-steps-cancel) |

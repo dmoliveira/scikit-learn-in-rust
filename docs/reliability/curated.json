@@ -3904,7 +3904,38 @@
     {
       "module": "feature_selection",
       "name": "GenericUnivariateSelect",
+      "source": ["src/feature_selection.rs", "python/sklearn_rust/feature_selection.py"],
       "theorems": [
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "After choosing any of the five rules, gathering an ordered support puts the original name and each held-out value at the count of earlier discoveries."
+        },
+        {
+          "name": "mask_remap",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "The fitted support's CSR map is undefined on rejected tests and maps each discovery to the number of earlier survivors."
+        },
+        {
+          "name": "dense_projection",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "Densifying the projection of a valid sparse row with distinct selected IDs agrees with gathering the same columns after filling absent entries with zero."
+        },
+        {
+          "name": "packed_row",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "On canonical rows and nonempty fitted support, native CSR offsets delimit a slice whose restored entries are exactly the retained input pairs."
+        },
+        {
+          "name": "dense_inverse",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "Writing a projected row back to the fitted column IDs preserves each selected value and fills every other position with zero."
+        },
+        {
+          "name": "reselect",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For distinct fitted IDs and a dense row of the selected width, applying the same support after inverse transformation recovers the entire compact row."
+        },
         {
           "name": "drain_prefix",
           "path": "proofs/BitMasks.lean",
@@ -3971,7 +4002,7 @@
           "scope": "Counting retained entries per row gives the exact bounds for each projected row in the flat copy and the exact final allocation count."
         }
       ],
-      "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],
+      "tests": ["tests/feature_selection.rs", "tests/test_feature_selection.py", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],
       "checks": [
         {
           "command": "cargo xtask reference univariate_reference",
@@ -4010,7 +4041,13 @@
       ],
       "module": "feature_selection",
       "name": "RFE",
+      "source": ["src/feature_selection.rs", "python/sklearn_rust/feature_selection.py"],
       "theorems": [
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "Given the final rank-one mask, each retained name occupies the same compact position as the corresponding input value, regardless of removal order."
+        },
         {
           "name": "original_order",
           "path": "proofs/Elimination.lean",
@@ -4121,6 +4158,11 @@
         "benchmarks/tests/selectors_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For the final full-data mask, names and held-out cells refer to the same original column even when a fold chose different columns at that width."
+        },
         {
           "name": "owned_fold",
           "path": "proofs/SplitSnapshots.lean",
@@ -4251,8 +4293,19 @@
     {
       "module": "feature_selection",
       "name": "SelectFdr",
-      "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs"],
+      "source": ["src/feature_selection.rs", "python/sklearn_rust/feature_selection.py"],
+      "tests": ["tests/feature_selection.rs", "tests/test_feature_selection.py", "benchmarks/tests/univariate_reference.rs"],
       "theorems": [
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "Once the discovery mask is fixed, the compact value and name positions count earlier discoveries in input order rather than sorted p-value order."
+        },
+        {
+          "name": "packed_row",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For nonempty support and canonical CSR, reading between adjacent output offsets and restoring IDs yields exactly the discoveries stored in the original row."
+        },
         {
           "name": "fdr_tighten",
           "path": "proofs/Streaming.lean",
@@ -4325,7 +4378,18 @@
     {
       "module": "feature_selection",
       "name": "SelectFpr",
+      "source": ["src/feature_selection.rs", "python/sklearn_rust/feature_selection.py"],
       "theorems": [
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For the fitted strict mask, every surviving value and name share a compact index, including after a run of undefined tests."
+        },
+        {
+          "name": "packed_row",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "With a nonempty strict mask and canonical CSR, projection preserves each selected cell at its survivor rank, including absence in a new row."
+        },
         {
           "name": "ordered_support",
           "path": "proofs/StepUp.lean",
@@ -4352,7 +4416,7 @@
           "scope": "The table constructed from a strictly increasing support satisfies the inverse condition on retained entries and preserves valid CSR order."
         }
       ],
-      "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs"],
+      "tests": ["tests/feature_selection.rs", "tests/test_feature_selection.py", "benchmarks/tests/univariate_reference.rs"],
       "checks": [
         {
           "command": "cargo xtask reference univariate_reference",
@@ -4391,7 +4455,13 @@
       ],
       "module": "feature_selection",
       "name": "SelectFromModel",
+      "source": ["src/feature_selection.rs", "python/sklearn_rust/feature_selection.py"],
       "theorems": [
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "Given a fixed importance mask, each selected name and held-out value occupy the same position in original feature order. The importance threshold is assumed."
+        },
         {
           "name": "projection_blocks",
           "path": "proofs/Streaming.lean",
@@ -4407,7 +4477,18 @@
     {
       "module": "feature_selection",
       "name": "SelectFwe",
+      "source": ["src/feature_selection.rs", "python/sklearn_rust/feature_selection.py"],
       "theorems": [
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "After Bonferroni selection, each retained name and value occupy the position given by the number of earlier discoveries."
+        },
+        {
+          "name": "packed_row",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For a nonempty fitted mask and ordered CSR entries, adjacent offsets delimit precisely the selected pairs after restoration, even for a row with no stored discoveries."
+        },
         {
           "name": "ordered_support",
           "path": "proofs/StepUp.lean",
@@ -4434,7 +4515,7 @@
           "scope": "The table constructed from a strictly increasing support satisfies the inverse condition on retained entries and preserves valid CSR order."
         }
       ],
-      "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs"],
+      "tests": ["tests/feature_selection.rs", "tests/test_feature_selection.py", "benchmarks/tests/univariate_reference.rs"],
       "checks": [
         {
           "command": "cargo xtask reference univariate_reference",
@@ -4451,8 +4532,19 @@
     {
       "module": "feature_selection",
       "name": "SelectKBest",
-      "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],
+      "source": ["src/feature_selection.rs", "python/sklearn_rust/feature_selection.py"],
+      "tests": ["tests/feature_selection.rs", "tests/test_feature_selection.py", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],
       "theorems": [
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "Once the k-best ties are resolved, values and names use original feature order, at the count of earlier winners."
+        },
+        {
+          "name": "packed_row",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For a nonempty k-best mask and canonical CSR, each compact row slice reads the original winners and restores their stored pairs in order."
+        },
         {
           "name": "drain_prefix",
           "path": "proofs/BitMasks.lean",
@@ -4530,7 +4622,18 @@
     {
       "module": "feature_selection",
       "name": "SelectPercentile",
+      "source": ["src/feature_selection.rs", "python/sklearn_rust/feature_selection.py"],
       "theorems": [
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "The actual survivors of the percentile rule give corresponding names and held-out values at the same compact positions, without assuming a rounded output width."
+        },
+        {
+          "name": "packed_row",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For a nonempty percentile mask and canonical CSR, each selected entry is read at its survivor rank between the two offsets of its row."
+        },
         {
           "name": "drain_prefix",
           "path": "proofs/BitMasks.lean",
@@ -4557,7 +4660,7 @@
           "scope": "The table constructed from a strictly increasing support satisfies the inverse condition on retained entries and preserves valid CSR order."
         }
       ],
-      "tests": ["tests/feature_selection.rs", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],
+      "tests": ["tests/feature_selection.rs", "tests/test_feature_selection.py", "benchmarks/tests/univariate_reference.rs", "benchmarks/tests/rank_reference.rs"],
       "checks": [
         {
           "command": "cargo xtask reference univariate_reference",
@@ -4629,10 +4732,16 @@
       "source": ["src/feature_selection.rs", "python/sklearn_rust/feature_selection.py"],
       "tests": [
         "tests/selectors.rs",
+        "tests/test_feature_selection.py",
         "tests/test_native_cv.py",
         "benchmarks/tests/selectors_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For the final forward or backward support, collecting names and values in original column order assigns each survivor the same compact position."
+        },
         {
           "name": "candidate_replay",
           "path": "proofs/SplitSnapshots.lean",
@@ -4713,7 +4822,8 @@
         "src/feature_selection/variance/dense.rs",
         "src/feature_selection/variance/sparse.rs",
         "src/reduction.rs",
-        "bindings/src/features.rs"
+        "bindings/src/features.rs",
+        "python/sklearn_rust/feature_selection.py"
       ],
       "tests": [
         "tests/preprocess.rs",
@@ -4723,6 +4833,161 @@
         "benchmarks/tests/variance_threshold_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "stored_column",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "Filtering the flat CSR stream for one column gives exactly the ordered stored readings from row lookup, assuming strictly increasing indices within every row."
+        },
+        {
+          "name": "column_scan",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "Carrying per-column state through any ordered grouping of canonical rows agrees with a separate scan of each column's stored entries. Updates may round."
+        },
+        {
+          "name": "observed_entries",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "The observations are a permutation of the nonmissing stored readings followed by one zero per unstored cell. This does not justify reordering a floating-point sum."
+        },
+        {
+          "name": "observation_counts",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "Subtracting stored missing readings gives the observed count. Subtracting stored nonmissing readings from that divisor gives precisely the number of implicit zeros."
+        },
+        {
+          "name": "observed_energy",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "The two corrected residual sums with implicit zero contributions yield n² times population variance over the observations, in exact arithmetic with any center."
+        },
+        {
+          "name": "energy_step",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "Adding an observed value increases the exact variance numerator by the sum of its squared differences from the other observations."
+        },
+        {
+          "name": "energy_positive",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "The exact variance numerator is nonnegative and is positive precisely when there are two distinct observations, including the empty and singleton edge cases."
+        },
+        {
+          "name": "extrema_members",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "Adding one zero to the extrema scan iff any cell was unstored represents the same set of values as all observations, regardless of empty row count."
+        },
+        {
+          "name": "range_test",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "Capping a measured variance at the sparse range yields a positive value precisely for positive measurements with two different observed readings."
+        },
+        {
+          "name": "measured_test",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "A nonempty column must beat the cutoff strictly. Only complete columns at zero also need distinct readings. The supplied variance may already have rounded."
+        },
+        {
+          "name": "exact_test",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "For a nonnegative rational cutoff p/q with q positive, the exact sparse decision compares p times the squared observed count with q times the observed variance numerator."
+        },
+        {
+          "name": "zero_test",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "With exact corrected scatter, the sparse zero-cutoff decision keeps exactly those columns with two different observations."
+        },
+        {
+          "name": "store_zero",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "Exchanging one implicit zero and a stored numeric zero leaves every exact cutoff decision unchanged, even with a different center."
+        },
+        {
+          "name": "observed_units",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "Restoring the original units of stored values preserves the divisor and scales exactly the observed list, including its implicit zeros."
+        },
+        {
+          "name": "quadratic_units",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "An exact factor k between retry and original readings multiplies the corrected variance numerator by k², even with unrelated centers."
+        },
+        {
+          "name": "range_units",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "For an exact positive change of units, the sparse range scales once, including when an implicit zero supplies an endpoint."
+        },
+        {
+          "name": "retry_value",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "In exact arithmetic, restoring variance by the squared unit factor before applying the original range cap gives the direct fitted statistic after clearing n²."
+        },
+        {
+          "name": "capped_overflow",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "When exact variance exceeds a limit, the reported score fits that limit iff the zero-cutoff cap applies, the column is complete and its range fits. Assumes at least one observation."
+        },
+        {
+          "name": "retained_indices",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "Scanning fitted decisions gives strictly increasing original feature IDs. Empty support is equivalent to every in-range decision failing."
+        },
+        {
+          "name": "compact_index",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "The count of earlier retained features is the exact position of each selected original ID in the fitted list."
+        },
+        {
+          "name": "mask_remap",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "The CSR table maps each selected column to its earlier-survivor count and has no destination for any other index."
+        },
+        {
+          "name": "named_feature",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "The fitted support places the original name and each new value at the same compact position. Names need not be distinct."
+        },
+        {
+          "name": "measured_mask",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For each in-range column the ordered training mask implements the strict measured test and applies the zero-cutoff range check only if that column observed every row."
+        },
+        {
+          "name": "zero_mask",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "In exact arithmetic, fitting at zero has empty support iff no column has two different observations. Stored NaNs are omitted, absent entries count as zeros."
+        },
+        {
+          "name": "projected_cell",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "At each selected position, sparse lookup after remapping returns the same optional entry as the original column. Absence differs from every stored payload."
+        },
+        {
+          "name": "dense_projection",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For distinct selected columns, filling absent values after projection agrees with gathering the corresponding dense values from the original row."
+        },
+        {
+          "name": "query_blocks",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "For a fixed distinct fitted list, projecting and joining any ordered row blocks gives the same optional readings as looking up each original retained feature."
+        },
+        {
+          "name": "varying_column",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "In exact arithmetic at zero, a training feature varies iff it has a fitted position retrieving its original column on every future block sequence, even if always absent there."
+        },
+        {
+          "name": "packed_row",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "Between consecutive CSR offsets, compact lookup and restoration recover exactly the selected input entries in order, assuming canonical rows and fixed support."
+        },
+        {
+          "name": "dense_inverse",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "Writing the selected values back into a dense zero row restores the original values at retained columns and zeros elsewhere."
+        },
+        {
+          "name": "reselect",
+          "path": "proofs/FeatureMask.lean",
+          "scope": "Selecting again after the dense inverse recovers every compact row of the required width, given distinct IDs and accepted values."
+        },
         {
           "name": "ordered_column_fold",
           "path": "proofs/Streaming.lean",
@@ -11000,6 +11265,8 @@
       "name": "StandardScaler",
       "source": [
         "src/preprocessing/standard.rs",
+        "src/preprocessing/standard/observed.rs",
+        "src/preprocessing.rs",
         "src/preprocessing/standard/moments.rs",
         "src/preprocessing/standard/matrix.rs",
         "bindings/src/standard.rs",
@@ -11010,6 +11277,8 @@
         "tests/online_scaler.rs",
         "tests/scaler_units.rs",
         "tests/online_rebase.rs",
+        "tests/test_standard_observed.py",
+        "tests/test_feature_selection.py",
         "tests/test_target_refit.py",
         "benchmarks/tests/online_scaler_reference.rs",
         "benchmarks/tests/online_rebase_reference.rs",
@@ -11019,6 +11288,31 @@
         "benchmarks/tests/scaler_inverse_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "column_scan",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "For each canonical sparse batch, a state carried through the flat entries visits each feature's stored observations in the original order. This excludes merges of separate batch statistics."
+        },
+        {
+          "name": "observed_entries",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "Omitting stored missing readings and appending the count of implicit zeros preserves the multiset of observations used by the sparse scaler."
+        },
+        {
+          "name": "observation_counts",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "The per-feature batch count includes all implicit zeros and subtracts only stored NaNs. The residual padding count excludes explicitly stored zeros."
+        },
+        {
+          "name": "observed_energy",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "The exact corrected sparse scatter times the observed count equals the variance numerator of the observed column. Rounded moments and later merges are separate."
+        },
+        {
+          "name": "energy_positive",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "Within a nonempty observed batch, the exact variance is positive iff readings differ. This alone does not determine the numerical divisor."
+        },
         {
           "name": "same_inverse",
           "path": "proofs/TargetUnits.lean",
