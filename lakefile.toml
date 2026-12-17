@@ -15,8 +15,13 @@ defaultTargets = [
     "ProductDigits", "ClippedRecovery", "RowUnits", "InverseProbe", "WindowGrid", "KernelBands",
     "SketchBuckets", "ExposureMean", "RateDeviance", "EpochClock", "MonitorSuffix", "ThresholdSweep",
     "RollingOrder", "HeapBoundary", "BranchStorage", "ValidationRecord", "RegressionScatter",
-    "RegressionCheckpoint", "OutputScores", "HeapRepair", "HeapWrites", "DeclaredKeys",
+    "RegressionCheckpoint", "OutputScores", "HeapRepair", "HeapWrites", "DeclaredKeys", "BranchKeys",
 ]
+
+[[lean_lib]]
+name = "BranchKeys"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "DeclaredKeys"
