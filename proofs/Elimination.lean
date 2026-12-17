@@ -13,7 +13,7 @@ def less (key : Nat → Nat) (a b : Nat) := decide (precedes key a b)
 def order (key : Nat → Nat) (ids : List Nat) :=
   ids.mergeSort fun a b => decide (key a < key b ∨ (key a = key b ∧ a ≤ b))
 
-private theorem sorted (key : Nat → Nat) (ids : List Nat) (unique : ids.Nodup) :
+theorem sorted (key : Nat → Nat) (ids : List Nat) (unique : ids.Nodup) :
     (order key ids).Perm ids ∧ (order key ids).Pairwise (precedes key) := by
   have perm : (order key ids).Perm ids := List.mergeSort_perm _ _
   have weak := List.pairwise_mergeSort
