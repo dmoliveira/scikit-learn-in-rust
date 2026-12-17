@@ -48,7 +48,14 @@ const REFERENCES: &[(&str, &[&str])] = &[
     ),
     (
         "preprocessing_reference",
-        &["src/preprocessing.rs", "tests/row_transforms.rs"],
+        &[
+            "src/preprocessing.rs",
+            "src/preprocessing/scaling.rs",
+            "src/preprocessing/scaling/",
+            "benchmarks/examples/robust/input.rs",
+            "tests/robust_scaling.rs",
+            "tests/row_transforms.rs",
+        ],
     ),
 ];
 

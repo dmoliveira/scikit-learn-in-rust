@@ -335,7 +335,7 @@ impl Variance {
     }
 }
 use sklearn_rust::preprocessing::{
-    Binarizer, MaxAbsScaler, MinMaxScaler, Norm, Normalizer, RobustScaler,
+    Binarizer, MaxAbsScaler, MinMaxScaler, Norm, Normalizer, RobustOptions, RobustScaler,
 };
 
 fn normalizer(mode: &str) -> sklearn_rust::Result<Normalizer> {
@@ -396,7 +396,7 @@ enum Kind {
     Robust(RobustScaler),
 }
 
-const DENSE_ONLY: &str = "MinMaxScaler and RobustScaler do not accept sparse input";
+const DENSE_ONLY: &str = "MinMaxScaler does not accept sparse input";
 
 #[pymethods]
 impl Scaler {
@@ -423,10 +423,42 @@ impl Scaler {
                 MinMaxScaler::fit_with_range(x, feature_range).map(Kind::Range)
             }
             ("robust", Storage::Dense(x)) => RobustScaler::fit(x).map(Kind::Robust),
-            ("range" | "robust", Storage::Sparse(_)) => Err(DENSE_ONLY),
+            ("robust", Storage::Sparse(_)) => Err("cannot center sparse matrices"),
+            ("range", Storage::Sparse(_)) => Err(DENSE_ONLY),
             _ => Err("unknown scaler"),
         })
         .map(Self)
+        .map_err(invalid)
+    }
+
+    /// Sparse training data arrives as CSR of the transpose, one feature per row.
+    #[staticmethod]
+    fn robust(
+        py: Python<'_>,
+        x: &MissingInput,
+        with_centering: bool,
+        with_scaling: bool,
+        quantile_range: (f64, f64),
+        unit_variance: bool,
+        itemsize: usize,
+    ) -> PyResult<Self> {
+        let round: fn(f64) -> f64 = match itemsize {
+            2 => |v| half::f16::from_f64(v).to_f64(),
+            4 => |v| f64::from(v as f32),
+            8 => std::convert::identity,
+            _ => return Err(invalid("expected a floating-point input precision")),
+        };
+        let options = RobustOptions {
+            with_centering,
+            with_scaling,
+            quantile_range,
+            unit_variance,
+        };
+        py.detach(|| match &x.0 {
+            Storage::Dense(x) => options.fit_with_rounding(x, round),
+            Storage::Sparse(columns) => options.fit_sparse_columns_with_rounding(columns, round),
+        })
+        .map(|model| Self(Kind::Robust(model)))
         .map_err(invalid)
     }
 
@@ -463,18 +495,17 @@ impl Scaler {
     }
 
     fn undefined<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<bool>> {
-        // Fit and reload enforce paired NaNs and replace constant spans
-        // by one. Check the original statistic, not an exported array.
+        // Check native statistics. A disabled robust operation has an
+        // identity statistic even when the enabled one is undefined.
         match &self.0 {
-            Kind::Range(m) => m.data_min(),
-            Kind::MaxAbs(m) => m.max_abs(),
-            Kind::Robust(m) => m.center(),
+            Kind::Range(m) => m.data_min().mapv(f64::is_nan),
+            Kind::MaxAbs(m) => m.max_abs().mapv(f64::is_nan),
+            Kind::Robust(m) => m.center().mapv(f64::is_nan) | m.scale().mapv(f64::is_nan),
         }
-        .mapv(f64::is_nan)
         .into_pyarray(py)
     }
 
-    #[pyo3(signature = (x, inverse, clip=false, feature_range=(0., 1.)))]
+    #[pyo3(signature = (x, inverse, clip=false, feature_range=(0., 1.), *, columns=false))]
     fn transform<'py>(
         &self,
         py: Python<'py>,
@@ -482,6 +513,7 @@ impl Scaler {
         inverse: bool,
         clip: bool,
         feature_range: (f64, f64),
+        columns: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         match &x.0 {
             Storage::Dense(x) => {
@@ -500,16 +532,14 @@ impl Scaler {
                 Ok(z.into_pyarray(py).into_any())
             }
             Storage::Sparse(x) => {
-                let Kind::MaxAbs(m) = &self.0 else {
-                    return Err(invalid(DENSE_ONLY));
-                };
                 let z = py
-                    .detach(|| {
-                        if inverse {
-                            m.inverse_transform_sparse(x)
-                        } else {
-                            m.transform_sparse_with(x, clip)
-                        }
+                    .detach(|| match (&self.0, inverse) {
+                        (Kind::MaxAbs(m), false) => m.transform_sparse_with(x, clip),
+                        (Kind::MaxAbs(m), true) => m.inverse_transform_sparse(x),
+                        (Kind::Robust(m), _) if columns => m.scale_sparse_columns(x, inverse),
+                        (Kind::Robust(m), false) => m.transform_sparse(x),
+                        (Kind::Robust(m), true) => m.inverse_transform_sparse(x),
+                        (Kind::Range(_), _) => Err(DENSE_ONLY),
                     })
                     .map_err(invalid)?;
                 output(py, z, true)

@@ -14,10 +14,13 @@ pub(crate) mod curves;
 pub(crate) mod dbscan;
 pub(crate) mod extrema;
 mod fingerprint;
+mod frozen;
 pub(crate) mod impute;
 mod loads;
+mod paired;
 mod ratios;
 mod repeat;
+pub(crate) mod robust;
 mod study;
 pub use repeat::Study;
 
@@ -221,6 +224,11 @@ fn worker_hashes(report: &Value) -> Result<[&str; 2]> {
 }
 
 fn summarize(report: &Value) -> Result<String> {
+    if report["study"] == "robust-v1"
+        || report["runs"][0]["result"]["runner_sources_sha256"] == robust::RUNNER
+    {
+        return robust::summarize(report);
+    }
     if report["study"] == "extrema-v1" || report["runs"][0]["result"].get("scaler_sha256").is_some()
     {
         return extrema::summarize(report);

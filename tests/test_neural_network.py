@@ -106,6 +106,54 @@ def test_mlp_continuation_restores_optimizer_only_for_partial_fit(solver, name, 
         assert_array_equal(before, a.predict(q))
 
 
+@pytest.mark.parametrize("name", ["MLPRegressor", "MLPClassifier"])
+@pytest.mark.parametrize("improve", [False, True])
+def test_warm_validation_selects_a_new_record_or_the_last_update(restore, name, improve):
+    # One scalar weight and one bias. The classifier sees one sample per
+    # class on either side of the split. Regression holds out rows 1 and 3.
+    classifier = name == "MLPClassifier"
+    x = np.zeros((4, 1))
+    y = np.array([7, 41] * 2 if classifier else [0., -1., 0., 1.])
+    opts = dict(hidden_layer_sizes=(), solver="sgd", learning_rate_init=.5, momentum=0.,
+                alpha=0., max_iter=2, shuffle=False, random_state=42, tol=.2,
+                warm_start=True, early_stopping=True, validation_fraction=.5)
+    live, expected = (getattr(lib, name)(**opts).fit(x, y) for lib in (rust, ref))
+    saved = restore(live)
+    compare_mlp(saved, expected, x)
+    if classifier:
+        if improve:
+            x = np.array([[-3.], [3.]] * 2)
+    else:
+        y = np.array([4., 1., 4., 3.] if improve else [4., -1., 4., 1.])
+    batch = sparse.csr_matrix(x)
+    for call in range(2):
+        previous = expected.best_validation_score_
+        expected.fit(batch, y)
+        first, last = expected.validation_scores_[-2:]
+        assert (first > previous) == (improve and call == 0)
+        assert first == last if classifier else first > last
+        if improve and not classifier and call == 0:
+            # tol governs stopping, not which parameters to save.
+            assert 0 < first - previous < expected.tol
+        for model in (live, saved):
+            compare_mlp(model.fit(batch, y), expected, x)
+        saved = restore(saved)
+
+
+def test_rejected_warm_fit_cannot_publish_a_validation_update():
+    x = np.zeros((4, 1))
+    y = np.array([4., -1., 4., 1.])
+    opts = dict(hidden_layer_sizes=(), solver="sgd", learning_rate_init=.5, momentum=0.,
+                alpha=0., max_iter=2, shuffle=False, random_state=42, warm_start=True,
+                early_stopping=True, validation_fraction=.5)
+    actual, expected = (lib.MLPRegressor(**opts).fit(x, np.zeros(4)) for lib in (rust, ref))
+    # A valid training step precedes the zero-mass holdout.
+    with pytest.raises(ValueError, match="validation weights"):
+        actual.fit(x, y, sample_weight=[1., 0., 1., 0.])
+    compare_mlp(actual, expected, x)
+    compare_mlp(actual.fit(x, y), expected.fit(x, y), x)
+
+
 def test_mlp_plateau_first_loss_and_rejected_class():
     x = np.zeros((4, 2))
     y = np.array([1., 3., 1., 3.])

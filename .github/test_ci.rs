@@ -114,15 +114,21 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
     }
     for path in [
         "src/preprocessing.rs",
+        "src/preprocessing/scaling.rs",
+        "src/preprocessing/scaling/robust.rs",
+        "benchmarks/examples/robust/input.rs",
         "benchmarks/tests/preprocessing_reference.rs",
+        "benchmarks/tests/preprocessing_reference/robust.rs",
     ] {
         route(&[path], &JOBS, &["preprocessing_reference"]);
     }
-    route(
-        &["tests/row_transforms.rs"],
-        &["native", "benchmarks"],
-        &["preprocessing_reference"],
-    );
+    for path in ["tests/row_transforms.rs", "tests/robust_scaling.rs"] {
+        route(
+            &[path],
+            &["native", "benchmarks"],
+            &["preprocessing_reference"],
+        );
+    }
     route(
         &[
             "Cargo.toml",

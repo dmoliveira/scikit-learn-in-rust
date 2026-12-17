@@ -1,5 +1,6 @@
 {
   "operation_reports": [
+    "docs/reliability/runs/operations-e246193.json",
     "docs/reliability/runs/operations-5d5d67c.json",
     "docs/reliability/runs/operations-07f7910.json",
     "docs/reliability/runs/operations-327ad62.json",
@@ -18,6 +19,7 @@
     "report": "docs/profiles/forest-votes.json",
     "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3",
     "compare_with": [
+      "e2461938dde54b1fafeee365f8c878329c47eb9f",
       "5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310",
       "07f79102cc5d9eb961340d359872ca5912312d66",
       "327ad628f992d953a780c52cdebdb03f9be8b4c3",
@@ -14105,15 +14107,23 @@
       "name": "RobustScaler",
       "source": [
         "src/preprocessing/scaling.rs", "src/preprocessing.rs", "src/preprocessing/scaling/checkpoint.rs",
+        "src/preprocessing/scaling/robust.rs", "python/sklearn_rust/preprocessing.py",
         "bindings/src/transforms.rs", "python/sklearn_rust/__init__.py", "python/sklearn_rust/_column_inverse.py"
       ],
       "tests": [
+        "tests/robust_scaling.rs", "tests/test_robust_scaling.py",
+        "benchmarks/tests/preprocessing_reference.rs", "benchmarks/tests/preprocessing_reference/robust.rs",
         "tests/preprocess.rs", "tests/numeric_state.rs", "tests/test_sparse_scaling.py",
         "tests/test_reference.py", "tests/test_fitted_state.py", "tests/test_estimator_protocol.py",
         "tests/test_column_recovery.py", "benchmarks/tests/continuation_reference/numeric.rs",
         "benchmarks/check_scale_recovery.py", "benchmarks/check_batch_extrema.py", "benchmarks/check_percentile_cuts.py"
       ],
       "theorems": [
+        {
+          "name": "sparse_percentile_rank",
+          "path": "proofs/Streaming.lean",
+          "scope": "Given ordered stored readings split at zero, inserting a run of zeros is equivalent to returning zero inside that run and shifting later ranks. This covers indexing, not floating-point interpolation."
+        },
         {
           "name": "middle_pair",
           "path": "proofs/RankInterpolation.lean",
@@ -14163,6 +14173,28 @@
           "name": "recovered",
           "path": "proofs/ScaleRecovery.lean",
           "scope": "With the fitted median and a nonzero effective divisor, the exact inverse recovers every dense reading, including an input gap. Undefined fitted units instead report loss."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference preprocessing_reference",
+          "date": "2026-12-17",
+          "options": "17 dense features, shuffled, repeated with NaNs, or ordered. After reload check medians exactly, then scales and two independent 4,097-row forward and inverse queries. Exact for default quartiles; tolerance 2e-14 × max(1, |reference|) for 12.5–87.5 percentiles with unit_variance=True.",
+          "report": "docs/reliability/runs/robust-6b57fda.txt",
+          "samples": 65538,
+          "status": "passed",
+          "test": "robust_percentiles_match_independent_readings_and_scores",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference preprocessing_reference",
+          "date": "2026-12-17",
+          "options": "257 CSR features including an empty column, stored zeros, NaNs and empty rows. Fit 0.5–99.5 percentiles without centering. After reload check every divisor, offset, index and stored output exactly on independent 4,097-row forward and inverse queries.",
+          "report": "docs/reliability/runs/robust-6b57fda.txt",
+          "samples": 16387,
+          "status": "passed",
+          "test": "robust_sparse_percentiles_count_implicit_zeros_after_restart",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ]
     },

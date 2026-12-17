@@ -687,7 +687,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const bayes=rev=>text(rev) && !rev.startsWith('327ad62');
             const mlp=rev=>bayes(rev) && !rev.startsWith('07f7910');
             const direct=rev=>mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c'].every(id=>revisions.some(r=>r.startsWith(id))))
+            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193'].every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
             if(cards.children.length!==19 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
@@ -730,8 +730,9 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 filter('scope','tested in a pipeline');
                 if(cards.children.length!==(text(rev)?10:sparse(rev)?8:current?7:5)) throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
-                if(cards.children.length!==(mlp(rev)?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
-                   cards.textContent.includes('MLPRegressor')!==mlp(rev) ||
+                const gap=rev.startsWith('5d5d67c');
+                if(cards.children.length!==(gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                   cards.textContent.includes('MLPRegressor')!==gap ||
                    cards.textContent.includes('ComplementNB')!==bayes(rev) ||
                    cards.textContent.includes('NearestCentroid')!==text(rev))
                     throw Error('wrong known differences at '+rev);
@@ -948,7 +949,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     check_restarts(browser)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes and 17 MLP settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes and 19 MLP settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
     Ok(())
@@ -1015,6 +1016,40 @@ fn check_restarts(browser: &mut Browser) -> Result<()> {
             &validation,
             "Rust 0.78066 → 2.39033, Python 0.78066 → 3.19517.",
         )?;
+        let fixed = browser.eval(
+            r#"
+            const panel=document.querySelector('.restart');
+            if(!panel.textContent.includes('Rust restores the first new epoch'))
+                throw Error('lost historical selection');
+            return panel.querySelector('.compare-refit').href;
+        "#,
+        )?;
+        let fixed = fixed
+            .as_str()
+            .context("missing matched validation replay")?;
+        check_operation_link(
+            browser,
+            fixed,
+            "Rust 0.78066 → 3.19517, Python 0.78066 → 3.19517.",
+        )?;
+        let back = browser.eval(r#"
+            const panel=document.querySelector('.restart');
+            const change=panel.querySelector('.compare-refit');
+            const url=new URL(location.href), prior=new URL(change.href);
+            const sameStep=()=>new URL(change.href).searchParams.get('step');
+            if(!url.searchParams.get('revision').startsWith('e2461938') ||
+               !panel.textContent.includes('Both engines keep the last update') ||
+               panel.querySelector('.outside') || !panel.textContent.includes('-10.2091') ||
+               document.documentElement.scrollWidth>innerWidth)
+                throw Error('incorrect validation replay');
+            const step=panel.querySelector('select');
+            step.value='saved';
+            step.dispatchEvent(new Event('change'));
+            if(sameStep()!=='saved' || !panel.textContent.includes('Prediction: Rust 0.78066, Python 0.78066.'))
+                throw Error('lost the saved state across revisions');
+            return prior.href;
+        "#)?;
+        ensure!(back == validation, "validation link lost the original run");
         for bad in [
             warm.replace("&query=2", ""),
             warm.replace("query=2", "query=02"),

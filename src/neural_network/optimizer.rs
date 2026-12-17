@@ -54,7 +54,7 @@ impl Default for MlpSolver {
 )]
 pub struct MlpTraining {
     pub solver: MlpSolver,
-    /// Monitor a held-out score and restore the best parameters.
+    /// Monitor a held-out score. A refit restores weights only for a new record.
     pub validation_fraction: Option<f64>,
     /// Use one logistic output instead of two softmax columns for binary labels.
     pub binary_logit: bool,

@@ -40,7 +40,7 @@ impl Network {
             previous = next;
         }
         let mut model = Self::new(width, outputs, options, training);
-        model.train(x, y, weights)?;
+        model.train(x, y, weights, f64::NEG_INFINITY)?;
         Ok(model)
     }
 
@@ -54,6 +54,7 @@ impl Network {
         batch::validate(x, self.layers[0].weights.nrows())?;
         y.validate(x.shape().0, weights)?;
         let mut next = self.clone();
+        let mut best = f64::NEG_INFINITY;
         if let Resume::Partial(options) | Resume::Refit(options, _) = mode {
             options.validate()?;
             if options.hidden_layer_sizes != self.options.hidden_layer_sizes {
@@ -70,6 +71,12 @@ impl Network {
                 next.training = training;
                 next.optimizer =
                     Optimizer::new(training.solver, options.learning_rate, &next.layers);
+                if training.validation_fraction.is_some() {
+                    // A Python warm fit competes with every prior validation
+                    // score, even without a patience counter. Native Continue
+                    // instead selects the best epoch on its fresh split.
+                    best = self.validation_scores.iter().copied().fold(best, f64::max);
+                }
             } else {
                 next.training.validation_fraction = None;
                 next.options.max_iter = 1;
@@ -80,12 +87,18 @@ impl Network {
                 next.patience = options.tol.map(Patience::new);
             }
         }
-        next.train(x, y, weights)?;
+        next.train(x, y, weights, best)?;
         *self = next;
         Ok(())
     }
 
-    fn train(&mut self, x: Features<'_>, y: Targets<'_>, weights: Option<&Vector>) -> Result<()> {
+    fn train(
+        &mut self,
+        x: Features<'_>,
+        y: Targets<'_>,
+        weights: Option<&Vector>,
+        mut best: f64,
+    ) -> Result<()> {
         let rows = x.shape().0;
         let held = if let Some(fraction) = self.training.validation_fraction {
             self.order = (0..rows).collect();
@@ -109,7 +122,6 @@ impl Network {
             Vec::new()
         };
         let n = rows - held.len();
-        let mut best = f64::NEG_INFINITY;
         let mut best_layers = Vec::new();
         let size = self.options.batch_size;
         for _ in 0..self.options.max_iter {
@@ -183,7 +195,12 @@ impl Network {
             }
         }
         if !held.is_empty() {
-            self.layers = best_layers;
+            // scikit-learn 1.10.0 updates the previous best arrays in place
+            // until a strict improvement saves a copy. With no new record,
+            // those arrays contain the last update, not the old parameters.
+            if !best_layers.is_empty() {
+                self.layers = best_layers;
+            }
             // Validation always draws a fresh split. Its subset of row IDs
             // is not a resumable shuffle permutation.
             self.order = Vec::new();

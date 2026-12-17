@@ -1,4 +1,3 @@
-use super::quantile;
 use crate::{
     Matrix, Result, Vector, array_all, check_shape,
     csr::{CsrMatrix, Features},
@@ -7,6 +6,8 @@ use ndarray::{ShapeBuilder, Zip};
 
 #[cfg(feature = "serde")]
 mod checkpoint;
+mod robust;
+pub use robust::{RobustOptions, RobustScaler};
 
 fn nonzero(span: f64) -> f64 {
     if span < 10. * f64::EPSILON { 1. } else { span }
@@ -375,55 +376,5 @@ impl MaxAbsScaler {
             }
         }
         Ok(out)
-    }
-}
-
-/// Subtract the median, then divide by the empirical interquartile range.
-/// Omit NaNs per column. An empty column has an undefined center and scale.
-#[derive(Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
-pub struct RobustScaler {
-    #[cfg_attr(feature = "serde", serde(serialize_with = "checkpoint::write"))]
-    center: Vector,
-    #[cfg_attr(feature = "serde", serde(serialize_with = "checkpoint::write"))]
-    scale: Vector,
-}
-
-impl RobustScaler {
-    pub fn fit(x: &Matrix) -> Result<Self> {
-        check(x, x.ncols())?;
-        let mut center = Vector::zeros(x.ncols());
-        let mut scale = center.clone();
-        let mut values = Vec::with_capacity(x.nrows());
-        for (j, col) in x.columns().into_iter().enumerate() {
-            values.clear();
-            values.extend(col.iter().copied().filter(|v| !v.is_nan()));
-            if values.is_empty() {
-                center[j] = f64::NAN;
-                scale[j] = f64::NAN;
-                continue;
-            }
-            values.sort_unstable_by(f64::total_cmp);
-            center[j] = quantile(&values, 0.5);
-            scale[j] = nonzero(quantile(&values, 0.75) - quantile(&values, 0.25));
-            if !scale[j].is_finite() {
-                return Err("interquartile range overflow");
-            }
-        }
-        Ok(Self { center, scale })
-    }
-    pub fn center(&self) -> &Vector {
-        &self.center
-    }
-    pub fn scale(&self) -> &Vector {
-        &self.scale
-    }
-    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, self.center.len())?;
-        Ok((x - &self.center) / &self.scale)
-    }
-    pub fn inverse_transform(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, self.center.len())?;
-        Ok((x * &self.scale) + &self.center)
     }
 }

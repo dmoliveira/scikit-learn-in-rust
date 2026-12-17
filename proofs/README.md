@@ -318,15 +318,15 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1474 across 83 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **207 paths** (previously 55) to **1348 distinct declarations**
-(previously 143) through 2178 scoped links. Of the 2005 added links, 148 point
-to existing declarations and 1857 to new ones. A link can describe just one
+to 1475 across 83 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **207 paths** (previously 55) to **1349 distinct declarations**
+(previously 143) through 2179 scoped links. Of the 2006 added links, 148 point
+to existing declarations and 1858 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
-The [reference results](../docs/reliability/README.md) are independent: 106 paths
-have a recorded pass and 101 have mappings without recorded outcomes.
+The [reference results](../docs/reliability/README.md) are independent: 107 paths
+have a recorded pass and 100 have mappings without recorded outcomes.
 The operation archives distinguish 19 directly
 compared paths, ten exercised in pipelines and six with known differences.
 These counts overlap: passing one comparison does not settle the others.
@@ -410,7 +410,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [StepUp](StepUp.lean) | 8 | Sorted ranks, bounded recounts, fallback, discovery masks and strict thresholds |
 | [Stopping](Stopping.lean) | 18 | Histogram stopping windows, patience, validation counts, retained histories and staged prediction |
 | [Stratified](Stratified.lean) | 15 | First appearance, distinct keys, cyclic allocation, shuffling, per-row ID writes, class survival and exact fold sizes |
-| [Streaming](Streaming.lean) | 146 | Merges, feature masks, imputed means, sparse row maps, clipping, clustering, online state, ranks and metrics |
+| [Streaming](Streaming.lean) | 147 | Merges, feature masks, imputed means, sparse row maps and percentile ranks, clipping, clustering, online state and metrics |
 | [TargetEncoding](TargetEncoding.lean) | 15 | Fold runs, reverse slices, prior and category exclusion, rational refits and adaptive weights |
 | [TargetUnits](TargetUnits.lean) | 7 | Affine inversion, detecting changed or repeated inverses, constant targets and per-output decoding |
 | [ThresholdCurves](ThresholdCurves.lean) | 20 | Binary response orientation, sorted class counts, tied decisions and first winning cutoff |
@@ -549,6 +549,6 @@ does not control eigensolver accuracy or convergence.
 | pipeline | `Pipeline` | `exported_path`, `replaced_subtree`, `path_resolution`, `route_order`, `first_consumer`, `training_axis` | Actual fit/transform dispatch, training-only state and invalid shapes. [Integration](../tests/classifier_pipeline.rs), [weight routing](../tests/test_workflow_contracts.py) |
 | preprocessing | `Binarizer`, `Normalizer` | `integer_cut`, `packed_hits`, `sparse_output`, `max_unit`, `l1_unit`, `l2_unit` | Strict decisions at dtype limits, repeated sparse coordinates, output writeback and extreme magnitudes. [Rows](../tests/test_row_transforms.py), [long tails](../benchmarks/check_row_units.py) |
 | preprocessing | `FunctionTransformer` | `same_schedule`, `detects`, `complete_iff`, `baseline_safe`, `sparse_check` | Check batch-dependent callbacks, private probe storage, sparse duplicates and fitted names across a failed refit. [Callbacks](../tests/test_function_transformer.py) |
-| preprocessing | `MaxAbsScaler`, `MinMaxScaler`, `RobustScaler` | `split_difference`, `indexed_max`, `stored_zero`, `reciprocal_range`, `clipping_loses_distance`, `median_slots`, `zero_iqr`, `positive_divisor` | Check rounding near the fallback threshold, overflow in extrapolation and reload after missing batches. [Extrema and quartiles](../benchmarks/check_batch_extrema.py), [recovery](../benchmarks/check_scale_recovery.py), [clipping and restart](../benchmarks/tests/continuation_reference/numeric.rs) |
+| preprocessing | `MaxAbsScaler`, `MinMaxScaler`, `RobustScaler` | `split_difference`, `indexed_max`, `stored_zero`, `reciprocal_range`, `clipping_loses_distance`, `median_slots`, `zero_iqr`, `positive_divisor`, `sparse_percentile_rank` | Check rounding near the fallback threshold, overflow in extrapolation and reload after missing batches. [Extrema and quartiles](../benchmarks/check_batch_extrema.py), [sparse percentiles](../tests/robust_scaling.rs), [recovery](../benchmarks/check_scale_recovery.py), [clipping and restart](../benchmarks/tests/continuation_reference/numeric.rs) |
 | preprocessing | `PowerTransformer` | `power_score_shift` | Stability near limiting powers and fitted likelihood agreement. [Power](../tests/power.rs) |
 | random_projection | `GaussianRandomProjection`, `SparseRandomProjection` | `projection_energy`, `sparse_sign_energy`, `signed_support` | Measured distortion across seeds and densities; expected energy assumes moments and gives no tail bound. [Projections](../tests/random_projection.rs) |

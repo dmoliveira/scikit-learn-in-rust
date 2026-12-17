@@ -6,7 +6,7 @@ use rayon::prelude::*;
 mod standard;
 pub use standard::{ObservedStandardScaler, StandardScaler};
 mod scaling;
-pub use scaling::{MaxAbsScaler, MinMaxScaler, RobustScaler};
+pub use scaling::{MaxAbsScaler, MinMaxScaler, RobustOptions, RobustScaler};
 pub(crate) mod quantiles;
 pub use quantiles::{QuantileMap, QuantileOutput, QuantileTransformer};
 mod power;

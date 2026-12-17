@@ -246,6 +246,150 @@ class MaxAbsScaler(_Extrema):
         return csr_array(out) if isinstance(x, sparray) else out
 
 
+class RobustScaler(_OneToOne):
+    """Scale observed percentiles. Sparse training requires ``with_centering=False``."""
+    _allow_nan = True
+    # A legacy wrapper has the two fitted vectors but no constructor keys.
+    with_centering = with_scaling = copy = True
+    quantile_range = (25., 75.)
+    unit_variance = False
+
+    def __init__(self, *, with_centering=True, with_scaling=True,
+                 quantile_range=(25., 75.), copy=True, unit_variance=False):
+        self.with_centering = with_centering
+        self.with_scaling = with_scaling
+        self.quantile_range = quantile_range
+        self.copy = copy
+        self.unit_variance = unit_variance
+
+    @property
+    def _sparse_input(self):
+        return not self.with_centering
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if "_model" in state and "_units" not in state:
+            # Original records always used both double-precision statistics.
+            # Configurable records also report which units were fitted and
+            # the precision in which to round the median.
+            center, scale = self._model.stats()
+            if "with_centering" not in state:
+                self._units = np.asarray(center), np.asarray(scale)
+            else:
+                self._units = (None if self.center_ is None else np.asarray(center, dtype=self.center_.dtype),
+                               None if self.scale_ is None else np.asarray(scale))
+
+    def _undefined_scales(self):
+        # Column recovery only needs the operations still enabled at query time.
+        center, scale = self._units
+        if self.with_centering and self.with_scaling:
+            return self._fitted().undefined()
+        if self.with_centering and center is not None:
+            return np.isnan(center)
+        if self.with_scaling and scale is not None:
+            return np.isnan(scale)
+        return np.zeros(self.n_features_in_, dtype=bool)
+
+    def _learn(self, X, *, transform):
+        for key in ("with_centering", "with_scaling", "copy", "unit_variance"):
+            if not isinstance(getattr(self, key), (bool, np.bool_)):
+                raise ValueError(f"{key} must be boolean")
+        bounds = self.quantile_range
+        if (not isinstance(bounds, tuple) or len(bounds) != 2
+                or not all(isinstance(v, numbers.Real) and 0 <= v <= 100 for v in bounds)):
+            raise ValueError("quantile_range must be a pair of percentages in a tuple")
+        x = self._checked_matrix(X)
+        sparse = hasattr(x, "tocsr")
+        if sparse and self.with_centering:
+            raise ValueError("Cannot center sparse matrices: use with_centering=False instead")
+        # CSR of the transpose groups stored observations by feature.
+        batch = _features(numeric_entries(x.T, allow_nan=True) if sparse else x, allow_nan=True)
+        model = _native.Scaler.robust(batch, bool(self.with_centering), bool(self.with_scaling),
+                                      bounds, bool(self.unit_variance), _float_dtype(x).itemsize)
+        center, scale = model.stats()
+        center = np.asarray(center, dtype=_float_dtype(x)) if self.with_centering else None
+        scale = np.asarray(scale) if self.with_scaling else None
+        target = copy(self) if transform else self
+        target._units = center, scale
+        target.center_ = None if center is None else center.copy()
+        target.scale_ = None if scale is None else scale.copy()
+        target._store(model, x)
+        if transform:
+            result = target._apply(x, False)
+            self.__dict__.update(target.__dict__)
+            return result
+        return self
+
+    def fit(self, X, y=None):
+        return self._learn(X, transform=False)
+
+    def fit_transform(self, X, y=None):
+        return self._learn(X, transform=True)
+
+    def _sparse(self, x, inverse):
+        from scipy.sparse import csr_array, sparray
+
+        # Sparse queries never subtract a median, even after a dense fit.
+        columns = x.format == "csc"
+        rows = numeric_entries(x.T if columns else x, allow_nan=True)
+        if self.with_scaling:
+            out = _unpack(self._model.transform(_features(rows, allow_nan=True), inverse, columns=columns))
+            with np.errstate(over="ignore"):
+                out.data = out.data.astype(_float_dtype(x), copy=False)
+        else:
+            out = rows.astype(_float_dtype(x), copy=True).tocsr()
+            out.sum_duplicates()
+        if np.isinf(out.data).any():
+            raise ValueError("robust scaling overflow or infinite input")
+        if (not self.copy and x.format in ("csr", "csc") and x.has_canonical_format
+                and x.dtype == out.dtype and x.data.flags.writeable):
+            x.data[...] = out.data
+            return x
+        if isinstance(x, sparray):
+            out = csr_array(out)
+        return out.T if columns else out
+
+    def _apply(self, X, inverse):
+        model = self._fitted()
+        x = self._checked_matrix(X, self.n_features_in_)
+        center, scale = self._units
+        if self.with_scaling and scale is None:
+            raise ValueError("Refit RobustScaler to enable scaling")
+        if hasattr(x, "tocsr"):
+            return self._sparse(x, inverse)
+        if self.with_centering and center is None:
+            raise ValueError("Refit RobustScaler to enable centering")
+        if (_float_dtype(x) == np.float64 and self.with_scaling == (scale is not None)
+                and self.with_centering == (center is not None)
+                and (center is None or center.dtype == np.float64)):
+            out = model.transform(_features(x, allow_nan=True), inverse)
+        else:
+            # Preserve the fitted median's precision and round after each
+            # operation on a narrow query. A final cast alone is different.
+            out = np.array(x, dtype=_float_dtype(x), order="K", copy=True)
+            if np.isinf(out).any():
+                raise ValueError("X must not contain infinity")
+            if inverse and self.with_scaling:
+                out *= scale
+            if self.with_centering:
+                op = np.add if inverse else np.subtract
+                op(out, center, out=out)
+            if not inverse and self.with_scaling:
+                out /= scale
+        if not self.copy and x.dtype == out.dtype and x.flags.writeable:
+            if np.isinf(out).any():
+                raise ValueError("robust scaling overflow")
+            x[...] = out
+            return x
+        return out
+
+    def transform(self, X):
+        return self._apply(X, False)
+
+    def inverse_transform(self, X):
+        return self._apply(X, True)
+
+
 class _Marginals(_OneToOne):
     def _finish(self, x, model):
         self.__dict__.update(model.attributes())

@@ -1,0 +1,85 @@
+"""Downstream Python 3.12: mypy --follow-imports=silent benchmarks/linear_classifier_types.py"""
+from typing import Any, assert_type
+
+import numpy as np
+from numpy.typing import NDArray
+from scipy.sparse import csc_array, csr_matrix  # type: ignore[import-untyped]
+from sklearn.model_selection import GroupKFold  # type: ignore[import-untyped]
+from sklearn_rust import LogisticRegression, LogisticRegressionCV, RidgeClassifier, RidgeClassifierCV
+
+
+class Margins(RidgeClassifier):
+    pass
+
+
+class Penalties(RidgeClassifierCV):
+    pass
+
+
+class Odds(LogisticRegression):
+    pass
+
+
+class Paths(LogisticRegressionCV):
+    pass
+
+
+def check_classifiers() -> None:
+    rows = np.array([[-2.], [-1.], [1.], [2.]])
+    labels = ["rain", "rain", "rose", "rose"]
+    weights = [1., 2., 2., 1.]
+    groups = [0, 1, 0, 1]
+    train = csr_matrix(rows)
+    query = csc_array([[-1e-18], [0.], [1e-18], [1.]])
+
+    ridge = Margins().set_params(fit_intercept=False).fit(train, labels, weights)
+    assert_type(ridge, Margins)
+    assert_type(ridge.classes_, NDArray[Any])
+    assert_type(ridge.coef_, NDArray[np.float64])
+    assert_type(ridge.intercept_, NDArray[np.float64])
+    assert_type(ridge.n_features_in_, int)
+    assert_type(ridge.predict(query), NDArray[Any])
+    assert_type(ridge.decision_function(rows), NDArray[np.float64])
+    assert_type(ridge.score(query, labels, sample_weight=weights), float)
+
+    selected = Penalties(cv=GroupKFold(2)).fit(rows, labels, weights, groups=groups)
+    assert_type(selected, Penalties)
+    assert_type(selected.alpha_, float)
+    assert_type(selected.best_score_, float)
+    assert_type(selected.scores_, NDArray[np.float64])
+    assert_type(selected.decision_function(query), NDArray[np.float64])
+    deleted = RidgeClassifierCV(store_cv_results=True).fit(train, labels)
+    assert_type(deleted.cv_results_, NDArray[np.float64])
+    assert_type(deleted.predict(rows), NDArray[Any])
+
+    logit = Odds().set_params(fit_intercept=False).fit(rows, labels)
+    assert_type(logit, Odds)
+    assert_type(logit.classes_, NDArray[Any])
+    assert_type(logit.coef_, NDArray[np.float64])
+    assert_type(logit.intercept_, NDArray[np.float64])
+    assert_type(logit.converged_, bool)
+    assert_type(logit.predict(query), NDArray[Any])
+    assert_type(logit.decision_function(query), NDArray[np.float64])
+    assert_type(logit.predict_proba(query), NDArray[np.float64])
+    assert_type(logit.predict_log_proba(rows), NDArray[np.float64])
+    assert_type(logit.score(train, labels), float)
+
+    grid = Paths(alphas=[.25, 1.], cv=GroupKFold(2), scoring="neg_log_loss")
+    path = grid.fit(train, labels, sample_weight=weights, groups=groups)
+    assert_type(path, Paths)
+    assert_type(path.alphas_, NDArray[np.float64])
+    assert_type(path.l1_ratios_, NDArray[np.float64])
+    assert_type(path.alpha_, float)
+    assert_type(path.l1_ratio_, float)
+    assert_type(path.scores_, NDArray[np.float64])
+    assert_type(path.n_iter_, NDArray[np.uintp])
+    assert_type(path.coefs_paths_, NDArray[np.float64] | None)
+    assert_type(path.predict(query), NDArray[Any])
+    assert_type(path.predict_log_proba(query), NDArray[np.float64])
+    assert_type(path.score(train, labels, weights), float)
+    assert_type(grid.set_params(store_paths=False).fit(rows, labels, groups=groups).predict_proba(query),
+                NDArray[np.float64])
+
+
+if __name__ == "__main__":
+    check_classifiers()

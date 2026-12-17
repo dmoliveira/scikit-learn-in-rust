@@ -16,6 +16,52 @@ const ADAM: MlpSolver = MlpSolver::Adam {
 };
 
 #[test]
+fn refit_compares_with_the_entire_validation_history_after_reload() -> Result<()> {
+    let x = array![[0.], [0.], [0.], [0.]];
+    let y = array![0., 0., 0., 0.];
+    let regressor = MLPRegressor {
+        options: MlpOptions {
+            hidden_layer_sizes: vec![],
+            learning_rate: 0.5,
+            alpha: 0.,
+            max_iter: 2,
+            shuffle: false,
+            seed: 42,
+            tol: None, // Selection still applies without a patience counter.
+            ..Default::default()
+        },
+    };
+    let training = MlpTraining {
+        validation_fraction: Some(0.5),
+        ..Default::default()
+    };
+    let mut model = regressor.fit_with_training(&x, &y, None, training)?;
+    assert_eq!(model.validation_scores(), &[0., 0.]);
+    let bias = model.predict(&x)?[0];
+    let mut continued = model.clone();
+    continued.warm_start(&x, &y)?;
+    // Native continuation still takes the first best of its fresh split.
+    assert_eq!(continued.predict(&x)?[0], bias / 2.);
+
+    // Seed 42 holds out rows 1 and 3. Both calls train on [4, 4].
+    // The second call beats the last score, but not the original zero.
+    for (i, center) in [0., 2.].into_iter().enumerate() {
+        let mut saved: MlpRegressorFit = from_slice(&to_vec(&model).unwrap()).unwrap();
+        let batch = array![4., center - 1., 4., center + 1.];
+        saved.refit(&x, &batch, None, &regressor.options, training)?;
+        let scores = saved.validation_scores();
+        let n = scores.len();
+        assert!(scores[n - 2] > scores[n - 1] && scores[n - 2] < 0.);
+        assert_eq!(scores[n - 2] > scores[n - 3], i == 1);
+        // Each step halves the distance to 4. No record means both steps survive.
+        let expected = 4. - (4. - bias) / 4_f64.powi(i as i32 + 1);
+        assert!((saved.predict(&x)?[0] - expected).abs() < 1e-14);
+        model = saved;
+    }
+    Ok(())
+}
+
+#[test]
 fn checkpoint_continues_the_permutation_and_minibatch_clock() -> Result<()> {
     let x = array![[-2., 3.], [0., -1.], [1., 2.], [4., 1.], [2., 0.]];
     let y = array![90, 7, 41, 90, 41];

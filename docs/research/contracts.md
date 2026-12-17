@@ -252,17 +252,57 @@ from the current repository root in a fresh environment:
 uv pip install . -r benchmarks/requirements.txt 'mypy==2.4.1'
 python -I -m mypy --follow-imports=silent \
   benchmarks/bayes_types.py benchmarks/cluster_types.py \
+  benchmarks/linear_classifier_types.py \
   benchmarks/neighbor_types.py benchmarks/pipeline_types.py \
   benchmarks/projection_types.py
 ```
 
 The [Bayes](../../benchmarks/bayes_types.py), [cluster](../../benchmarks/cluster_types.py),
+[linear classifier](../../benchmarks/linear_classifier_types.py),
 [neighbor](../../benchmarks/neighbor_types.py), [pipeline](../../benchmarks/pipeline_types.py)
 and [projection](../../benchmarks/projection_types.py) examples check the types
 visible to callers, including sparse queries and nested settings.
 `--follow-imports=silent` reads package types and reports diagnostics in
 the examples. Array annotations do not check feature counts, fitted
 state or the number of neighbors available at runtime.
+
+## Can equal probabilities give different labels?
+
+Fit without an intercept so the boundary is exactly zero. The queries
+are very close together. Which ones will the classifier label `rose`?
+
+```python
+import numpy as np
+from scipy.sparse import csc_array, csr_matrix
+from sklearn_rust import LogisticRegression, RidgeClassifier
+
+x = csr_matrix([[-2.], [-1.], [1.], [2.]])
+y = ["rain", "rain", "rose", "rose"]
+q = csc_array([[-1e-18], [0.], [1e-18]])
+logit = LogisticRegression(fit_intercept=False).fit(x, y)
+ridge = RidgeClassifier(fit_intercept=False).fit(x, y)
+
+np.testing.assert_array_equal(logit.predict_proba(q), np.full((3, 2), .5))
+for model in (logit, ridge):
+    assert model.classes_.tolist() == ["rain", "rose"]
+    assert np.sign(model.decision_function(q)).tolist() == [-1, 0, 1]
+    assert model.predict(q).tolist() == ["rain", "rain", "rose"]
+```
+
+**Only the last one.** The logistic probability rounds to ½ on both
+sides. The margin still has a sign. `predict` selects the second class
+for a positive margin; zero selects the first. Taking `argmax` of the
+rounded probabilities would label all three `rain`. Ridge makes the
+same decisions here but has no `predict_proba`. Try the same example
+with the imports from `sklearn.linear_model`.
+
+The two classifiers and their `CV` variants accept dense or sparse
+rows. `fit` preserves your subclass. Margins and logistic probabilities
+are `float64` arrays; label arrays keep the fitted class dtype. For
+grouped validation, pass `groups=` to `fit` with a splitter such as
+`GroupKFold`. `RidgeClassifierCV` exposes `cv_results_` only when
+storing leave-one-out errors. `LogisticRegressionCV` sets `coefs_paths_`
+to `None` when `store_paths=False`. Check it before indexing.
 
 ## Can a known word disappear in a projection?
 

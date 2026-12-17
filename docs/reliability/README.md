@@ -166,8 +166,8 @@ succeed before the recorder checks `partial_fit` for `ValueError`.
 **Can the engines disagree even when a restart is exact?**
 [Four zero rows](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPRegressor&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=62e008640f33c295850769d61501b8b325ca3bf04cedf943f1ee959fe7b49d09&step=fit)
 give identical validation scores. Both new scores are below the previous
-best. Rust selects the better new epoch; scikit-learn 1.10.0 returns
-the last one. [Work through the split](../mlp.md#what-if-the-next-validation-split-is-harder).
+best. At `5d5d67ce`, Rust selected the better new epoch; scikit-learn
+1.10.0 returned the last one. [Work through the split and replay the fix](../mlp.md#what-if-the-next-validation-split-is-harder).
 The [recorder](../../benchmarks/mlp_restart.py) repeats every valid next
 call without reloading and checks the results exactly within each engine.
 
@@ -181,7 +181,17 @@ rises from **17 to 19 of 207**, pipeline coverage stays at ten. Both MLPs
 already had archived checks. Each now links the same two new restart
 test files, [Rust](../../tests/mlp_state.rs) and [Python](../../tests/test_mlp_state.py).
 
-From [`5d5d67ce`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310)
+**What changed after the fix?** [Open the same warm fit at `e2461938`](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPRegressor&revision=e2461938dde54b1fafeee365f8c878329c47eb9f&fixture=62e008640f33c295850769d61501b8b325ca3bf04cedf943f1ee959fe7b49d09&step=fit).
+Both engines now return **3.195165**. Use “Same step” to switch revisions
+without changing the inputs. The [thirteenth archive](runs/operations-e246193.json)
+repeats all 66 comparisons. Only the two Rust values for the selected
+bias and its prediction changed. All 1,110 reference values repeated.
+That gives **62 passes and four known differences** covering five paths
+at this revision. Direct and pipeline coverage stay at 19 and ten paths.
+The full history still shows six paths with a difference.
+
+Run at [`5d5d67ce`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310)
+or [`e2461938`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/e2461938dde54b1fafeee365f8c878329c47eb9f)
 with the benchmark pins installed:
 
 ```sh

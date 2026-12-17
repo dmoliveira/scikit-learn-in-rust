@@ -808,6 +808,25 @@ theorem sparse_observation_count (stored : List (Option Int)) (rows : Nat)
   dsimp
   omega
 
+-- After dropping NaNs and ordering the stored readings, split them at
+-- zero. Any requested rank in the expanded column can be read from
+-- the stored list or answered with zero. This also covers both ranks
+-- when interpolation straddles the start or end of the implicit run.
+theorem sparse_percentile_rank (neg rest : List Int) (zeros rank : Nat) :
+    (neg ++ (List.replicate zeros 0 ++ rest))[rank]? =
+      if rank < neg.length then (neg ++ rest)[rank]?
+      else if rank < neg.length + zeros then some 0
+      else (neg ++ rest)[rank - zeros]? := by
+  by_cases left : rank < neg.length
+  · simp [List.getElem?_append, left]
+  by_cases inside : rank < neg.length + zeros
+  · have h : rank - neg.length < zeros := by omega
+    simp [List.getElem?_append, left, inside, h]
+  · have h : ¬ rank - neg.length < zeros := by omega
+    have right : ¬ rank - zeros < neg.length := by omega
+    have shift : rank - neg.length - zeros = rank - zeros - neg.length := by omega
+    simp [List.getElem?_append, left, inside, h, right, shift]
+
 -- Impute a column with an arbitrary fill. Clearing both denominators
 -- shows exactly how its mean moves: each gap contributes the same
 -- residual. Explicit and implicit observed zeros both count toward n.

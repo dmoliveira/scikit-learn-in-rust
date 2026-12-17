@@ -12,9 +12,6 @@ MODELS = ("MLPClassifier", "MLPRegressor")
 MOMENTUM = "fit → reload → compare partial_fit with warm fit on the same rows"
 ADAM = "weighted Adam partial_fit → reload → weighted update → labels and probabilities"
 VALIDATION = "validation fit → reload → warm fit → scores and selected bias"
-SELECTION = ("The two new validation scores are both below the previous best. Rust restores "
-             "the best epoch of this call; scikit-learn 1.10.0 returns its last weights. "
-             "Each engine makes the same selection without reloading.")
 
 
 def cases():
@@ -44,7 +41,7 @@ def cases():
                 options=dict(sgd, max_iter=2, momentum=0, learning_rate_init=.5,
                              early_stopping=True, validation_fraction=.5),
                 update=dict(x=[[0]] * 4, y=[4, -1, 4, 1])
-            ), VALIDATION, SELECTION
+            ), VALIDATION, None
         update = (dict(x=[[0], [2]], y=[7, 99]) if classifier
                   else dict(x=[[0, 0], [2, 0]], y=[1, -1]))
         yield name, "invalid", dict(adam, update=update), None, None
@@ -92,15 +89,16 @@ def snapshot(model, query):
     return result
 
 
-def check_validation(rust, first, refit, tolerance):
+def check_validation(first, refit, tolerance):
     # One unused weight draw precedes the bias. Seed 42 holds out indices
     # 1 and 3 both times. On the second split, R² = -bias² for [-1, 1].
     initial = np.random.RandomState(42).uniform(-np.sqrt(3.), np.sqrt(3.), 2)[1]
     after_one, after_two = 2 + initial / 4, 3 + initial / 8
-    selected = after_one if rust else after_two
+    # Neither epoch beats the previous zero. Both engines must retain
+    # the last update, including after a checkpoint round trip.
     for result, expected in [
         (first, [4, initial/2, initial**2/8, 0., 0., initial/2]),
-        (refit, [8, selected, (4 - after_one)**2 / 2, -after_one**2, -after_two**2, selected]),
+        (refit, [8, after_two, (4 - after_one)**2 / 2, -after_one**2, -after_two**2, after_two]),
     ]:
         fields = ["Samples", "Bias", "Last loss", "Validation 1", "Validation 2", "Prediction"]
         np.testing.assert_allclose([result[k] for k in fields], expected, rtol=0, atol=tolerance)
@@ -124,7 +122,7 @@ def responses(api, data, tolerance):
             live = snapshot(next_call(train(api, data), data, method)(), query)
             np.testing.assert_equal(current, live)
             if data["options"].get("early_stopping"):
-                check_validation(api.rust, first, current, tolerance)
+                check_validation(first, current, tolerance)
             stages[method] = current
     names, values = [], []
     for stage, result in stages.items():

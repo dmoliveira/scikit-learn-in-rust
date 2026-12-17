@@ -317,6 +317,11 @@ function inspectRestart(model, item, fixture, outputs, pin) {
   raw.append(text("summary", "All recorded steps at full precision"),
     outputTable(outputs, item.tolerance, String));
   const share = text("a", "Link to this step");
+  // These two runs differ only in the chosen validation bias and prediction.
+  // Keep the step and fixture fixed when switching between the archives.
+  const refits = ["5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310", "e2461938dde54b1fafeee365f8c878329c47eb9f"];
+  const other = validation && refits.includes(item.revision) && refits.find(id => id !== item.revision);
+  const compare = other && text("a", `Same step at ${other.slice(0, 8)}`, "compare-refit");
   const rows = new Map(outputs.map(([key, ...values]) => [key, values]));
   function draw() {
     const stage = step.value === "saved" ? "Saved" : step.value;
@@ -337,6 +342,10 @@ function inspectRestart(model, item, fixture, outputs, pin) {
     const params = new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256, step:step.value});
     if (classifier) params.set("query", query.value);
     share.href = `?${params}`;
+    if (compare) {
+      params.set("revision", other);
+      compare.href = `?${params}`;
+    }
   }
   step.onchange = query.onchange = draw;
   draw();
@@ -348,10 +357,13 @@ function inspectRestart(model, item, fixture, outputs, pin) {
       : "Start both calls from the same saved weights and repeat the training rows. Only partial_fit keeps the previous velocity."),
     controls, status, result,
     text("p", "Last loss is measured before the last update. " +
-      (validation ? "Only the selected bias and its prediction differ, even without reloading."
+      (validation ? (item.outcome === "known difference"
+        ? "Neither new score beats zero. Rust restores the first new epoch; Python keeps the last."
+        : "Neither new score beats zero. Both engines keep the last update, even though the first epoch scored higher.")
         : classifier ? "A probability above ½ for class 41 selects it; otherwise class 7 wins."
         : "At x = 0 the bias is the prediction. The new gradient is zero, but half the old velocity remains.")),
     raw, share, " · ", link("benchmarks/mlp_restart.py", "Replay code", item.revision));
+  if (compare) panel.append(" · ", compare);
   return panel;
 }
 

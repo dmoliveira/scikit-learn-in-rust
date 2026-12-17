@@ -11,6 +11,25 @@ use sklearn_rust::{
     preprocessing::{Binarizer, Norm, Normalizer, StandardScaler},
 };
 
+// RobustScaler shares training readings and both independent query
+// streams with the native sort-versus-selection study.
+#[path = "preprocessing_reference/robust.rs"]
+mod robust;
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn robust_percentiles_match_independent_readings_and_scores() -> PyResult<()> {
+    Python::initialize();
+    Python::attach(robust::dense)
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn robust_sparse_percentiles_count_implicit_zeros_after_restart() -> PyResult<()> {
+    Python::initialize();
+    Python::attach(robust::sparse)
+}
+
 #[test]
 #[ignore = "requires the pinned scikit-learn reference environment"]
 fn row_maps_match_csr_pointers_indices_and_values() -> PyResult<()> {

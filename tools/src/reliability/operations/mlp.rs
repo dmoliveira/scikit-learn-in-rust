@@ -5,6 +5,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 const STUDY: &str = "5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310";
+const REFIT: &str = "e2461938dde54b1fafeee365f8c878329c47eb9f";
 const SGD: &str = "fit → reload → compare partial_fit with warm fit on the same rows";
 const ADAM: &str =
     "weighted Adam partial_fit → reload → weighted update → labels and probabilities";
@@ -29,7 +30,7 @@ fn record<'a>(
             && row.operation == operation
             && row.representation == if input["csr"] == true { "CSR" } else { "dense" }
             && row.tolerance == if case == "invalid" { 0. } else { 1e-12 }
-            && row.reason.is_some() == (operation == HOLDOUT),
+            && row.reason.is_some() == (operation == HOLDOUT && report.revision == STUDY),
         "unexpected {case} comparison for {name}"
     );
     Ok(row)
@@ -162,14 +163,16 @@ fn adam() -> Expected {
     result
 }
 
-fn validation(row: &Measurement) -> Result<()> {
+fn validation(row: &Measurement, historical: bool) -> Result<()> {
     let [w, b] = initial();
     // Both splits hold out indices 1, 3. The first call scores zero
     // twice and restores its first epoch. Now train on [4, 4] and score
-    // on [-1, 1]: R² = -bias². Only the choice of epoch differs.
+    // on [-1, 1]: R² = -bias². Neither epoch beats zero. Only the
+    // original Rust study restored the first epoch of the second call.
     let first = 2. + b / 4.;
     let last = 3. + b / 8.;
-    for (values, selected) in [(&row.rust, first), (&row.reference, last)] {
+    let rust = if historical { first } else { last };
+    for (values, selected) in [(&row.rust, rust), (&row.reference, last)] {
         let mut result = Expected::default();
         result.state("Saved", 4, [w, b / 2.], b * b / 8.);
         result.0.push(("Saved · Validation 1".into(), 0.));
@@ -185,7 +188,12 @@ fn validation(row: &Measurement) -> Result<()> {
 }
 
 pub(super) fn verify(report: &Report) -> Result<()> {
-    if report.revision != STUDY && !report.records.iter().any(|r| r.operation == SGD) {
+    if !matches!(report.revision.as_str(), STUDY | REFIT)
+        && !report
+            .records
+            .iter()
+            .any(|r| matches!(r.operation.as_str(), SGD | ADAM | HOLDOUT))
+    {
         return Ok(());
     }
     ensure!(report.format == Some(3) && report.reference_version == "1.10.0");
@@ -229,7 +237,8 @@ pub(super) fn verify(report: &Report) -> Result<()> {
                 "estimator":name, "x":[[0],[0],[0],[0]], "y":[0,0,0,0], "query":[[0]],
                 "options":options, "calls":["fit"], "update":{"x":[[0],[0],[0],[0]], "y":[4,-1,4,1]}
             });
-            validation(record(report, input, "difficult", HOLDOUT)?)?;
+            let holdout = record(report, input, "difficult", HOLDOUT)?;
+            validation(holdout, report.revision == STUDY)?;
             batch["update"] = json!({"x":[[0,0],[2,0]], "y":[1,-1]});
             "two features after reloading a one-feature fit"
         };
@@ -293,6 +302,59 @@ mod tests {
         let mut report = archive();
         report.records.retain(|r| r.operation != SGD);
         assert!(verify(&report).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_later_revision_cannot_inherit_the_old_validation_choice() -> Result<()> {
+        let mut report = archive();
+        report.revision = REFIT.into();
+        assert!(verify(&report).is_err());
+        let index = report
+            .records
+            .iter()
+            .position(|r| r.operation == HOLDOUT)
+            .unwrap();
+        report.records[index].reason = None;
+        assert!(verify(&report).is_err());
+        let row = &mut report.records[index];
+        row.rust.clone_from(&row.reference);
+        row.observed = 0.;
+        verify(&report)?;
+        report.revision = STUDY.into();
+        assert!(verify(&report).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_refit_changes_only_the_selected_bias_and_prediction() -> Result<()> {
+        let read = |bytes: &str| serde_json::from_str::<Value>(bytes);
+        let mut before = read(include_str!(
+            "../../../../docs/reliability/runs/operations-5d5d67c.json"
+        ))?;
+        let after = read(include_str!(
+            "../../../../docs/reliability/runs/operations-e246193.json"
+        ))?;
+        assert_eq!(before["revision"], STUDY);
+        assert_eq!(after["revision"], REFIT);
+        let row = before["records"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|r| r["operation"] == HOLDOUT)
+            .unwrap();
+        for key in ["fit · Bias", "fit · Prediction"] {
+            let index = row["outputs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|name| name == key)
+                .unwrap();
+            row["rust"][index] = row["reference"][index].clone();
+        }
+        row["observed"] = json!(0.);
+        row["reason"] = Value::Null;
+        assert_eq!(before["records"], after["records"]);
         Ok(())
     }
 }

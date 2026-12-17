@@ -1,6 +1,6 @@
 //! A unit divisor can be a fallback for a constant column. Keep the
 //! extrema themselves so the next batch can distinguish the two cases.
-use super::{MaxAbsScaler, MinMaxScaler, RobustScaler, Vector, nonzero};
+use super::{MaxAbsScaler, MinMaxScaler, RobustOptions, RobustScaler, Vector};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 // Keep the v1 ndarray envelope and its binary f64 cells. JSON has no NaN:
@@ -79,16 +79,34 @@ impl<'de> Deserialize<'de> for RobustScaler {
             center: Vector,
             #[serde(deserialize_with = "read")]
             scale: Vector,
+            #[serde(default)]
+            options: RobustOptions,
         }
-        let Snapshot { center, scale } = Snapshot::deserialize(d)?;
+        let Snapshot {
+            center,
+            scale,
+            options,
+        } = Snapshot::deserialize(d)?;
+        // The unit-divisor fallback precedes normal adjustment, so the
+        // adjusted divisor can legitimately be below the unadjusted cutoff.
+        let minimum = 10. * f64::EPSILON / options.adjustment().map_err(D::Error::custom)?;
         if center.is_empty()
             || center.len() != scale.len()
             || center.iter().zip(&scale).any(|(&c, &s)| {
-                !(c.is_nan() && s.is_nan() || c.is_finite() && s.is_finite() && nonzero(s) == s)
+                !options.with_centering && c != 0.
+                    || !options.with_scaling && s != 1.
+                    || c.is_infinite()
+                    || s.is_infinite()
+                    || s < minimum
+                    || options.with_centering && options.with_scaling && c.is_nan() != s.is_nan()
             })
         {
             return Err(D::Error::custom("invalid robust scaling statistics"));
         }
-        Ok(Self { center, scale })
+        Ok(Self {
+            center,
+            scale,
+            options,
+        })
     }
 }

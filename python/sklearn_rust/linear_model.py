@@ -1,16 +1,24 @@
 """Linear regression and classification with dense or sparse prediction."""
 import warnings
 from numbers import Number, Real
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import (_array, _class_factors, _Classifier, _Estimator, _features, _integer,
                     _label_array, _parallel_limit, _real_array, _Regressor, _responses, _seed,
                     _weight_vector)
+from ._row_types import _Rows
 from ._sparse import numeric_entries
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
 from .model_selection import _native_cv
+
+_Margin = TypeVar("_Margin", bound="RidgeClassifier")
+_MarginCV = TypeVar("_MarginCV", bound="RidgeClassifierCV")
+_Logit = TypeVar("_Logit", bound="LogisticRegression")
+_LogitCV = TypeVar("_LogitCV", bound="LogisticRegressionCV")
 
 
 class _Linear(_Regressor, _Estimator):
@@ -274,6 +282,13 @@ def _linear_weights(classes, codes, class_weight, sample_weight):
 
 
 class _RidgeLabels(_Classifier, _Estimator):
+    classes_: NDArray[Any]
+    coef_: NDArray[np.float64]
+    intercept_: NDArray[np.float64]
+
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
     def _fit(self, X, y, sample_weight, grid=None):
         if y is None:
             raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
@@ -291,11 +306,11 @@ class _RidgeLabels(_Classifier, _Estimator):
         self.coef_, self.intercept_ = model.weights(), model.intercept()
         return self._store(model, x)
 
-    def decision_function(self, X):
+    def decision_function(self, X: _Rows) -> NDArray[np.float64]:
         scores = self._fitted().decision(_features(self._checked_matrix(X, self.n_features_in_)))
         return scores[:, 0] if scores.shape[1] == 1 else scores
 
-    def predict(self, X):
+    def predict(self, X: _Rows) -> NDArray[Any]:
         codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
         return self.classes_[codes]
 
@@ -308,13 +323,17 @@ class RidgeClassifier(_RidgeLabels):
     def __init__(self, alpha=1., *, fit_intercept=True, class_weight=None):
         self.alpha, self.fit_intercept, self.class_weight = alpha, fit_intercept, class_weight
 
-    def fit(self, X, y, sample_weight=None):
+    def fit(self: _Margin, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _Margin:
         return self._fit(X, y, sample_weight)
 
 
 class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
     """Select by deleted squared margin error or mean validation accuracy."""
     _sparse_input = True
+    alpha_: float
+    best_score_: float
+    scores_: NDArray[np.float64]
+    cv_results_: NDArray[np.float64]  # Only when storing leave-one-out errors.
     _params = ("alphas", "fit_intercept", "cv", "class_weight", "store_cv_results")
 
     def __init__(self, alphas=(.1, 1., 10.), *, fit_intercept=True, cv=None,
@@ -322,7 +341,8 @@ class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
         self.alphas, self.fit_intercept, self.cv = alphas, fit_intercept, cv
         self.class_weight, self.store_cv_results = class_weight, store_cv_results
 
-    def fit(self, X, y, sample_weight=None, *, groups=None):
+    def fit(self: _MarginCV, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None,
+            *, groups: ArrayLike | None = None) -> _MarginCV:
         return self._fit(X, y, sample_weight, self._grid(X, y, groups))
 
 
@@ -842,7 +862,16 @@ class LogisticRegression(_Classifier, _Estimator):
     or the older inverse strength C. Use class weights or 'balanced'.
     """
     _sparse_input = True
+    classes_: NDArray[Any]
+    coef_: NDArray[np.float64]
+    intercept_: NDArray[np.float64]
+    converged_: bool
+    # A single fit uses int32; the CV subclass returns native fold counts.
+    n_iter_: NDArray[np.int32] | NDArray[np.uintp]
     _params: tuple[str, ...] = ("alpha", "C", "fit_intercept", "max_iter", "tol", "class_weight")
+
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
     def __init__(self, *, alpha=1.0, C="deprecated", fit_intercept=True, max_iter=100,
                  tol=1e-4, class_weight=None):
@@ -853,12 +882,13 @@ class LogisticRegression(_Classifier, _Estimator):
         self.tol = tol
         self.class_weight = class_weight
 
-    def fit(self, X, y, sample_weight=None):
+    def fit(self: _Logit, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _Logit:
         if y is None:
             raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
         alpha = self.alpha
         if self.C != "deprecated":
-            if alpha != 1.0 or not isinstance(self.C, Real) or not self.C > 0:
+            # Real only declares < and <=. Keep the original comparison without rounding C.
+            if alpha != 1.0 or not isinstance(self.C, Real) or not cast(float, self.C) > 0:
                 raise ValueError("Specify either alpha or positive C")
             alpha = 1.0 / self.C
         x = _features(self._checked_matrix(X))
@@ -877,18 +907,18 @@ class LogisticRegression(_Classifier, _Estimator):
         self.gradient_norm_, self.loss_ = gradient, loss
         return self._store(model, x)
 
-    def decision_function(self, X):
+    def decision_function(self, X: _Rows) -> NDArray[np.float64]:
         scores = self._fitted().scores(_features(self._checked_matrix(X, self.n_features_in_)), "decision")
         return scores[:, 0] if scores.shape[1] == 1 else scores
 
-    def predict(self, X):
+    def predict(self, X: _Rows) -> NDArray[Any]:
         codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
         return self.classes_[codes]
 
-    def predict_log_proba(self, X):
+    def predict_log_proba(self, X: _Rows) -> NDArray[np.float64]:
         return self._fitted().scores(_features(self._checked_matrix(X, self.n_features_in_)), "log")
 
-    def predict_proba(self, X):
+    def predict_proba(self, X: _Rows) -> NDArray[np.float64]:
         return self._fitted().scores(_features(self._checked_matrix(X, self.n_features_in_)), "probability")
 
 
@@ -901,6 +931,13 @@ class LogisticRegressionCV(LogisticRegression):
     specifying it together with a non-None n_jobs raises ValueError.
     https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
     """
+    alphas_: NDArray[np.float64]
+    l1_ratios_: NDArray[np.float64]
+    alpha_: float
+    l1_ratio_: float
+    scores_: NDArray[np.float64]
+    n_iter_: NDArray[np.uintp]
+    coefs_paths_: NDArray[np.float64] | None
     _params = ("alphas", "l1_ratios", "fit_intercept", "cv", "scoring", "max_iter",
                "tol", "class_weight", "refit", "store_paths", "parallel_folds", "n_jobs")
 
@@ -913,7 +950,8 @@ class LogisticRegressionCV(LogisticRegression):
         self.store_paths, self.parallel_folds = store_paths, parallel_folds
         self.n_jobs = n_jobs
 
-    def fit(self, X, y, sample_weight=None, *, groups=None):
+    def fit(self: _LogitCV, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None,
+            *, groups: ArrayLike | None = None) -> _LogitCV:
         if self.scoring == "warn":
             warnings.warn("The default scoring will change from accuracy to neg_log_loss. "
                           "Set scoring explicitly to select the metric.", FutureWarning, stacklevel=2)
@@ -947,7 +985,7 @@ class LogisticRegressionCV(LogisticRegression):
         self.coef_, self.intercept_ = model.weights(), np.asarray(model.intercept())
         return self._store(model, x)
 
-    def score(self, X, y, sample_weight=None):
+    def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
         model = self._fitted()
         codes = self._known_labels(y, self.classes_)
         w = None if sample_weight is None else _array(sample_weight)

@@ -1288,11 +1288,15 @@ print(MaxAbsScaler().fit(all_rows).scale_)   # [4. 4.]
 batch. When an entire column is missing, the batch statistic is undefined.
 Combining extrema **between** batches propagates that NaN, in either order,
 as in scikit-learn 1.10.0. A fresh fit on the combined rows can therefore
-give a different answer. `RobustScaler` takes the median and quartiles of
-observed readings in a single fit. All three reject infinities, leave
+give a different answer. `RobustScaler` learns its median and
+[percentile span](scaling.md#can-one-missing-zero-change-a-score) in one
+fit. Its default checkpoint still stores just the two fitted vectors.
+Older Python wrappers recover the default settings on load. All three reject infinities, leave
 missing inputs missing and preserve undefined statistics across reload.
-JSON represents them as `null`. A one-sided missing min/max or center/scale
-pair is invalid. Rust returns undefined statistics without NumPy's
+JSON represents them as `null`. A one-sided missing min/max pair is
+invalid. The same holds for center/scale when both are enabled. A disabled
+robust statistic uses `None` in Python and the identity offset or divisor
+in Rust. Rust returns undefined statistics without NumPy's
 all-missing-slice warnings.
 
 An undefined divisor also exposes a difference **at transform time**.

@@ -23,6 +23,11 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
+- Choose `RobustScaler` percentiles, scale sparse columns without
+  centering, or reuse writable arrays with `copy=False`. [Why does one
+  missing zero change a score from 10 to 2?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md#can-one-missing-zero-change-a-score)
+  Packed multi-feature queries now center and scale in one loop,
+  [keeping both roundings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-one-pass-keep-two-roundings).
 - Save `MLPClassifier` or `MLPRegressor` and resume `partial_fit` with
   its optimizer intact. [Can a perfect prediction move after a restart?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#can-a-perfect-prediction-move-after-a-restart)
   Training now rejects a non-finite optimizer update.
@@ -31,6 +36,9 @@ one training transform; `fit_transform` still uses combined training methods.
 - Follow `TruncatedSVD`, `PCA`, `IncrementalPCA` and `KernelPCA` from
   sparse inputs to dense coordinates in a Python type checker.
   [Which word disappears in a two-axis projection?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-known-word-disappear-in-a-projection)
+- Check Python types through `RidgeClassifier`, `LogisticRegression` and
+  their `CV` variants, from sparse rows to labels and margins.
+  [Can equal probabilities give different labels?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-equal-probabilities-give-different-labels)
 - Save fitted `PoissonRegressor`, `GammaRegressor` and `TweedieRegressor`
   models with Rust `serde` or Python pickle. Restored models retain the
   fitted link, diagnostics and warm-start coefficients.
@@ -164,6 +172,9 @@ one training transform; `fit_transform` still uses combined training methods.
 - `Lasso` and `ElasticNet` keep [tiny but influential training rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-tiny-weight-determine-the-slope)
   in dense and CSR fits, including joint responses and validation paths.
   Very large centered sums of squares can still exceed floating-point range.
+- A warm `fit` of `MLPClassifier` or `MLPRegressor` with early stopping
+  now keeps the last update if no validation score beats the earlier
+  record, including after reload. [Which epoch supplies the prediction?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#what-if-the-next-validation-split-is-harder)
 
 ## 0.10.0 — 2026-12-17
 

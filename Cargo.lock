@@ -2710,6 +2710,7 @@ dependencies = [
  "ferrolearn-linear",
  "ferrolearn-neural",
  "ferrolearn-tree",
+ "half",
  "minicbor-serde",
  "numpy",
  "pyo3",

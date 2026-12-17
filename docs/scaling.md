@@ -97,6 +97,70 @@ for these inputs. `StandardScaler` retains its finite, single-count row,
 merge and rebasing operations. The Python binding promotes a complete fit
 on the first sparse or incomplete update, preserving the stored scatter.
 
+### Can one missing zero change a score?
+
+Both sensors reported −8 and 12. Between those readings the first sensor
+reported three zeros. The second reported two zeros and missed a reading.
+Fit `RobustScaler` without centering. How will each sensor score a new 10?
+
+| Observed training readings | 25th percentile | 75th percentile | Divisor | Score |
+|---|---:|---:|---:|---:|
+| −8, 0, 0, 0, 12 | 0 | 0 | 1 | 10 |
+| −8, 0, 0, 12 | −2 | 3 | 5 | 2 |
+
+With five observations, the quartiles land on the second and fourth
+readings. Both are zero. A zero span gets a divisor of **one**. With four
+observations the positions, counting from zero, are `3 × 0.25 = 0.75`
+and `3 × 0.75 = 2.25`. Interpolate three quarters of the way from −8 to
+0, then one quarter of the way from 0 to 12. The divisor is `3 − (−2)`.
+
+```rust
+use sklearn_rust::{array, csr::CsrMatrix, preprocessing::RobustOptions};
+
+let training = CsrMatrix::with_missing(
+    (5, 2), vec![0, 2, 2, 3, 3, 5], vec![0, 1, 1, 0, 1],
+    vec![-8., -8., f64::NAN, 12., 12.],
+)?;
+let fit = RobustOptions { with_centering: false, ..Default::default() }
+    .fit_sparse(&training)?;
+assert_eq!(fit.scale(), &array![1., 5.]);
+assert_eq!(fit.transform(&array![[10., 10.]])?, array![[10., 2.]]);
+```
+
+**Try changing the NaN to a stored zero.** The second score becomes 10.
+The first column's three zeros take no storage, but each still occupies a
+rank. [Rust](../src/preprocessing/scaling/robust.rs) counts the negative
+readings and the size of that zero run. A rank inside the run returns zero;
+one beyond it shifts left by the run length. The [Lean proof](../proofs/Streaming.lean)
+`sparse_percentile_rank` checks this indexing rule, including the two
+neighbors used for interpolation. It assumes the readings are in order.
+
+In Python use `RobustScaler(with_centering=False)` for sparse training.
+Subtracting a nonzero median would fill the empty cells. CSR and CSC
+queries scale stored values only, even after a centered dense fit. With
+`copy=False`, compatible writable floating-point buffers receive the result
+after validation. An incompatible buffer or repeated sparse indices can
+require a copy.
+
+`quantile_range` sets the two percentages. `unit_variance=True` divides
+the fitted span by the same span of a standard normal, about `1.349` for
+quartiles. This adjustment comes **after** replacing a near-zero span with
+one. It does not force an arbitrary sample to have variance one. With
+scaling enabled the normal span must be positive and finite, so use
+distinct interior percentages for this option. `with_scaling=False`
+skips division entirely.
+
+The [reference comparison](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.RobustScaler)
+uses separate forward and inverse probes. The [native benchmark](../BENCHMARKS.md#does-a-median-need-a-full-sort)
+also tests what happens when the readings are already in order. For
+packed rows, [why does the inverse round twice](../BENCHMARKS.md#can-one-pass-keep-two-roundings)
+even though the two operations share one loop?
+
+```sh
+cargo test --locked --features serde --test robust_scaling
+cargo xtask reference preprocessing_reference
+```
+
 ### When can we skip the zeros?
 
 Take the row `[-3, 0, 4, 0]`. Store the first three readings and leave

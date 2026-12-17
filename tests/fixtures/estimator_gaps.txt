@@ -126,7 +126,6 @@ pipeline.FeatureUnion n_jobs verbose
 pipeline.Pipeline memory transform_input verbose
 preprocessing.OneHotEncoder categories max_categories min_frequency
 preprocessing.OrdinalEncoder categories max_categories min_frequency
-preprocessing.RobustScaler copy quantile_range unit_variance with_centering with_scaling
 semi_supervised.LabelPropagation n_jobs
 semi_supervised.LabelSpreading n_jobs
 semi_supervised.SelfTrainingClassifier verbose
