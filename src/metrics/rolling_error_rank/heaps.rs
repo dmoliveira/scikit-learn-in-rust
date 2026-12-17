@@ -27,6 +27,24 @@ impl Heaps {
         errors[self.slots[0] as usize]
     }
 
+    #[cfg(test)]
+    pub(super) fn check_layout(&self, errors: &[f64], rank: usize) {
+        let key = |i: usize| errors[self.slots[i] as usize];
+        for (i, &slot) in self.slots.iter().enumerate() {
+            assert_eq!(self.positions[slot as usize] as usize, i);
+            if i >= errors.len() {
+                assert_eq!(slot as usize, i);
+            } else if i > 0 && i < rank {
+                assert!(!key((i - 1) / 2).total_cmp(&key(i)).is_lt());
+            } else if i == rank {
+                assert!(!key(0).total_cmp(&key(i)).is_gt());
+            } else if i > rank {
+                let parent = rank + (i - rank - 1) / 2;
+                assert!(!key(parent).total_cmp(&key(i)).is_gt());
+            }
+        }
+    }
+
     pub(super) fn update(&mut self, errors: &[f64], rank: usize, slot: usize) {
         let changed = self.positions[slot] as usize;
         // Compare the changed entry with the opposite root. If they cross

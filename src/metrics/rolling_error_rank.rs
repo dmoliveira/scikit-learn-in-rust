@@ -208,6 +208,12 @@ fn both_indexes_match_every_small_window_replacement() -> Result<()> {
     // Force the large-window algorithm on the same tiny streams. The
     // expected order comes from sorting the unindexed chronological suffix.
     let alphabet = [-0., 0., f64::from_bits(1), f64::MAX];
+    let check = |state: &RollingErrorRank| {
+        let Index::Heaps(index) = &state.index else {
+            unreachable!()
+        };
+        index.check_layout(&state.errors.values, state.rank);
+    };
     let (mut checks, mut different_ranks) = (0, 0);
     for window in 1..=6 {
         for mut code in 0..4_usize.pow(window as u32) {
@@ -223,6 +229,7 @@ fn both_indexes_match_every_small_window_replacement() -> Result<()> {
                 for &error in &raw {
                     sorted.partial_fit_one(error)?;
                     heaps.partial_fit_one(error)?;
+                    check(&heaps);
                 }
                 let mut positive = sorted.clone();
                 positive.partial_fit_one(0.)?;
@@ -231,6 +238,7 @@ fn both_indexes_match_every_small_window_replacement() -> Result<()> {
                     let mut b = heaps.clone();
                     a.partial_fit_one(x)?;
                     b.partial_fit_one(x)?;
+                    check(&b);
                     let mut tail = raw[1..].to_vec();
                     tail.push(x);
                     assert!(
