@@ -2673,6 +2673,41 @@
       ],
       "theorems": [
         {
+          "name": "pipeline_ends",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "In a nested Python member the first input consumer controls fold projection while the last predictor determines whether to inspect a frozen vocabulary."
+        },
+        {
+          "name": "frozen_domain",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "For a frozen CV member or final classifier under an exact common order, the selected output vocabulary is precisely the matching nonempty permutation domain: original keys or dense class codes."
+        },
+        {
+          "name": "rejected_domain",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "An empty vocabulary or one matching neither complete set fails the frozen output check. Padding shorter columns of newly trained folds is a separate rule."
+        },
+        {
+          "name": "mixed_codes",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "With valid scalar types, the hard features of a cross-validated stack equal the requested indices exactly when every member's answer names the corresponding class in its own vocabulary."
+        },
+        {
+          "name": "final_label",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "Given a well-typed scalar answer, final decoding returns a target label exactly when the final classifier represents its slot, including a frozen classifier reporting original keys."
+        },
+        {
+          "name": "frozen_columns",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "For equal domain widths, normalizing fitted frozen labels to codes gives a full permutation and the same aligned response row before the binary probability column is dropped."
+        },
+        {
+          "name": "frozen_binary",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "With the selected frozen binary vocabulary, correcting a margin for the local second label by sign reversal recovers the margin for global slot one in exact units."
+        },
+        {
           "name": "replacement_layout",
           "path": "proofs/NestedParams.lean",
           "scope": "When the Python base list changes, a name disjoint from the constructor fields resolves only in the newly supplied classifier slots."
@@ -3264,6 +3299,41 @@
         "tests/test_class_columns.py"
       ],
       "theorems": [
+        {
+          "name": "prediction_only",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "A hard answer alone can determine a class position across both domains for every possible vote exactly when every shared token has the same position."
+        },
+        {
+          "name": "frozen_domain",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "Checking the entire fitted vocabulary of a frozen voter resolves original keys and previously encoded indices even if their sets overlap."
+        },
+        {
+          "name": "member_code",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "Under exact comparison and checked scalar types, a newly trained vote is read in code space; a frozen one is located in the vocabulary identified by its fitted class list."
+        },
+        {
+          "name": "mixed_winner",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "For a nonempty row of correctly represented votes with one weight per member, the signed choice equals a fresh ascending scan through the largest represented code, with the same ordered updates."
+        },
+        {
+          "name": "code_scatter",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "Replacing known class tokens by their sorted positions and scattering against the code range preserves the entire response block, even with arbitrary initial values."
+        },
+        {
+          "name": "frozen_columns",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "A complete frozen soft voter's reported order maps to a permutation of all global columns and gives the same response as scattering directly by class code."
+        },
+        {
+          "name": "mixed_average",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "With checked full vocabularies, matching response widths and weights, each soft average equals independent token lookup in each voter's own domain. Exact rational model, including zero-total rejection."
+        },
         {
           "name": "slot_at",
           "path": "proofs/NestedParams.lean",
@@ -4682,9 +4752,25 @@
         "tests/test_fitted_templates.py",
         "tests/test_fitted_state.py",
         "tests/test_native_cv.py",
-        "tests/test_stacking.py"
+        "tests/test_stacking.py",
+        "tests/test_class_columns.py"
       ],
       "theorems": [
+        {
+          "name": "common_vocabulary",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "If a frozen classifier's fitted classes are a permutation of both sorted domains under the common exact order, the two domains coincide position by position."
+        },
+        {
+          "name": "rejected_domain",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "When a Python voter or cross-validated stack checks a frozen classifier, an empty list or a list matching neither entire vocabulary is rejected."
+        },
+        {
+          "name": "member_code",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "A frozen answer of a supported type encodes to a requested position exactly when its fitted domain contains that token there, independent of the other queries in the batch."
+        },
         {
           "name": "frozen_prefix",
           "path": "proofs/FoldColumns.lean",
@@ -10181,10 +10267,16 @@
         "tests/test_frozen_composition.py",
         "tests/test_native_cv.py",
         "tests/test_workflow_contracts.py",
+        "tests/test_class_columns.py",
         "benchmarks/tests/multi_reference.rs",
         "benchmarks/tests/selection_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "pipeline_ends",
+          "path": "proofs/MemberLabels.lean",
+          "scope": "Tracing nested pipeline steps agrees with flat inspection of the first input consumer and final output owner. A frozen scaler does not make a later trainable classifier's labels frozen."
+        },
         {
           "name": "first_consumer",
           "path": "proofs/FoldColumns.lean",
