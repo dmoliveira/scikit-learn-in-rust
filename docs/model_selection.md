@@ -696,6 +696,22 @@ not to the underlying estimator. [Stacking](bounded-folds.md#sharing-a-fold-acro
 still needs exactly one validation prediction per row and member;
 cross-fitted target encoding also requires complementary training sets.
 
+**When do the training values become fixed?** The eleven CV estimators
+in the table capture the solver inputs and options before reading an
+external plan. A splitter still receives the original Python objects,
+so its writes are visible to the caller and can influence the indices
+it yields. They cannot replace the data used to score those indices
+or refit the winner. Integer plans need no extra copy for a splitter.
+
+For example, train `RidgeCV` on rows 0–2 and validate on 3–5, with
+`x = y = [0, 1, 2, 0, 1, 2, 2]`. Penalties 1 and 2 score `8/9` and
+`3/4`. What if the generator clears `y[6]` as it finishes? Neither
+score can reveal that change. Reading the cleared target at refit
+would move the slope from `34/41` to `22/41`. The [regression test](../tests/test_native_cv.py)
+checks the original slope and intercept `8/41`. [Lean](../proofs/SplitInputs.lean)
+characterizes which physical cells have to be saved, including views
+that share storage with weights or settings.
+
 **When does a fold become fixed?** A splitter can fill the same two work
 arrays on each iteration. We snapshot both sides before requesting the
 next pair. Otherwise two complementary folds could silently become two
