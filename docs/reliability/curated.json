@@ -10964,7 +10964,8 @@
     {
       "module": "preprocessing",
       "name": "KBinsDiscretizer",
-      "tests": ["tests/discretization.rs"],
+      "source": ["src/preprocessing/bins.rs", "python/sklearn_rust/preprocessing.py"],
+      "tests": ["tests/discretization.rs", "tests/test_expansions.py"],
       "theorems": [
         {
           "name": "bin_midpoint",
@@ -10975,6 +10976,41 @@
           "name": "bin_disjoint",
           "path": "proofs/Streaming.lean",
           "scope": "Valid indices in adjacent one-hot bin blocks cannot collide."
+        },
+        {
+          "name": "append_rows",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Appending the next batch of shifted bin numbers preserves the old columns and continues the offsets from the previous total."
+        },
+        {
+          "name": "packed",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Given the bin positions chosen for each row, the shared append loop concatenates them and records their cumulative lengths from zero."
+        },
+        {
+          "name": "endpoints",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "There is one more offset than observations, starting at zero and ending at the number of emitted bin positions."
+        },
+        {
+          "name": "neighbors",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "The boundaries of a binned row count the preceding positions and advance by the number emitted for that row."
+        },
+        {
+          "name": "read_packed",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Reading between adjacent offsets recovers exactly the supplied bin addresses for that observation. This assumes the bin decisions are given."
+        },
+        {
+          "name": "packed_identity",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "The offsets and column indices agree for two one-hot batches iff their sequences of bin positions agree row by row."
+        },
+        {
+          "name": "canonical_rows",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "All packed bin rows have strictly increasing in-range positions iff each input list of shifted positions is a sublist of the output axis."
         }
       ]
     },
@@ -11010,7 +11046,7 @@
       "module": "preprocessing",
       "name": "LabelBinarizer",
       "source": ["src/preprocessing/labels.rs", "bindings/src/encoders.rs", "python/sklearn_rust/preprocessing.py"],
-      "tests": ["tests/encoding.rs", "tests/test_label_sequences.py"],
+      "tests": ["tests/encoding.rs", "tests/test_label_sequences.py", "tests/test_full_coverage.py"],
       "theorems": [
         {
           "name": "fixed_vocabulary",
@@ -11036,6 +11072,41 @@
           "name": "sparse_argmax",
           "path": "proofs/Selection.lean",
           "scope": "For multiclass scores with omitted entries equal to zero, checking just the first gap and stored maximum yields the smallest maximizing column, even in an empty row."
+        },
+        {
+          "name": "append_rows",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Appending another batch of positive positions starts at the previous count and preserves existing entries, even when the new batch has no positives."
+        },
+        {
+          "name": "packed",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Given zero or one positive address per target, the shared append loop stores their concatenation and cumulative row sizes."
+        },
+        {
+          "name": "endpoints",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "The offset list has one more element than targets and runs from zero to the number of stored positive positions."
+        },
+        {
+          "name": "neighbors",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "A target with no positive position repeats its starting offset. One emitted position advances it by one."
+        },
+        {
+          "name": "read_packed",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Reading a packed row returns exactly the supplied positive positions, distinguishing a negative row from the end of the batch."
+        },
+        {
+          "name": "packed_identity",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Offsets and indices distinguish all different sequences of positive positions, including different placements of all-zero rows."
+        },
+        {
+          "name": "canonical_rows",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Every read row has strict in-range columns iff each list of positive positions is a sublist of the fitted output axis. This concerns positions, not the numeric labels."
         }
       ]
     },
@@ -11121,7 +11192,7 @@
       "module": "preprocessing",
       "name": "MultiLabelBinarizer",
       "source": ["src/preprocessing/labels.rs", "bindings/src/encoders.rs", "python/sklearn_rust/preprocessing.py"],
-      "tests": ["tests/encoding.rs", "tests/test_reference.py", "tests/test_one_hot.py"],
+      "tests": ["tests/encoding.rs", "tests/test_reference.py", "tests/test_one_hot.py", "tests/test_label_sequences.py", "tests/test_fitted_state.py", "tests/test_full_coverage.py"],
       "theorems": [
         {
           "name": "stored_keys",
@@ -11137,6 +11208,116 @@
           "name": "multilabel_columns",
           "path": "proofs/Selection.lean",
           "scope": "Given distinct classes, sorting and deduplicating successful lookups produces strictly increasing columns for exactly the known labels in a row."
+        },
+        {
+          "name": "declaration_check",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Given an exact order and a sorted permutation of key-position pairs, strict order of the search keys is equivalent to a duplicate-free declaration."
+        },
+        {
+          "name": "declared_column",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "For such a strict search index, looking up a key and reading its associated original position agrees with searching the declaration directly, including misses."
+        },
+        {
+          "name": "declared_row",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Sorting and deduplicating mapped hits from the strict index returns exactly the columns selected by scanning the declaration for membership in this row."
+        },
+        {
+          "name": "append_rows",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Extending a packed batch of column lists continues the offsets from the previous total, including across runs of empty rows."
+        },
+        {
+          "name": "packed",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "The append loop stores the concatenated active positions and the prefix sums of the individual row lengths, starting at zero."
+        },
+        {
+          "name": "endpoints",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "One more offset than rows is present, from zero through the number of stored positions, even when all rows are empty."
+        },
+        {
+          "name": "neighbors",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Adjacent offsets give the number of preceding positives and that number plus the length of this row."
+        },
+        {
+          "name": "read_packed",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Slicing between neighboring offsets recovers the original column list, including empty rows. An out-of-range row instead has no result."
+        },
+        {
+          "name": "packed_identity",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Two sequences of active position lists produce identical offsets and column indices iff the lists agree row by row."
+        },
+        {
+          "name": "canonical_rows",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Strict in-range ordering in every packed row is equivalent to each emitted column list being a sublist of the fitted axis."
+        },
+        {
+          "name": "row_columns",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "For distinct classes, a packed input row contains exactly the in-range positions of its known labels, in strict column order."
+        },
+        {
+          "name": "repeated_offset",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "With distinct classes, adjacent boundaries agree exactly when the row contains no known label. This includes empty and unknown-only rows."
+        },
+        {
+          "name": "dense_positions",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "For distinct classes, the sparse positions equal the positive indices from testing membership once per fitted column in order."
+        },
+        {
+          "name": "permuted_boundaries",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Reordering distinct classes preserves all row offsets on the same input, although the actual column indices may change."
+        },
+        {
+          "name": "inverse_row",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Decoding a packed row returns the distinct fitted classes filtered by membership in the input row, in fitted order."
+        },
+        {
+          "name": "replay_row",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "With distinct classes, decoding then encoding any strictly increasing in-range list of positive columns recovers every position."
+        },
+        {
+          "name": "same_row",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Two input rows collide iff membership agrees on every fitted class, assuming distinct keys. Unknown labels and extra occurrences are unobservable."
+        },
+        {
+          "name": "same_batch",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "For a fixed distinct vocabulary, the packed batches agree iff they have the same row count and each pair of rows agrees on all known labels."
+        },
+        {
+          "name": "order_independent",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Under exact rational addition, permuting sparse inverse entries preserves each coordinate sum, separately for the real and imaginary components."
+        },
+        {
+          "name": "combine_run",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Replacing a run at one coordinate by its exact sum followed by zeros preserves the sum at every coordinate, including the other rows."
+        },
+        {
+          "name": "accepted_bit",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "The modeled inverse bit check accepts a specified value exactly when the imaginary total is zero and the real total equals that bit."
+        },
+        {
+          "name": "bit_run",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "For binary contributions to one inverse coordinate, no positive gives zero, one gives one and two or more must fail. Source label multiplicities follow a separate rule."
         }
       ]
     },
@@ -11295,6 +11476,61 @@
           "name": "bin_disjoint",
           "path": "proofs/Streaming.lean",
           "scope": "Given the retained width and valid local indices, adjacent encoded feature blocks have disjoint columns."
+        },
+        {
+          "name": "append_rows",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Appending more encoded rows to a packed prefix continues from its last offset and preserves the earlier category positions."
+        },
+        {
+          "name": "packed",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "The shared append loop concatenates the retained category positions and records cumulative row lengths from zero."
+        },
+        {
+          "name": "endpoints",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "There is one more offset than records; the first is zero and the last is the number of emitted category positions."
+        },
+        {
+          "name": "neighbors",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "A row starts after the preceding emitted positions and advances the offset by the count of visible categories, possibly zero."
+        },
+        {
+          "name": "read_packed",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Slicing the packed columns recovers the exact retained addresses for that record, even if all fields produced empty blocks."
+        },
+        {
+          "name": "packed_identity",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Two batches have the same offsets and column indices iff their sequences of emitted position lists agree, independently of why a field was omitted."
+        },
+        {
+          "name": "canonical_rows",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "All packed rows have strict in-range columns iff each emitted list is a sublist of the output axis, the local condition supplied by the sparse block model."
+        },
+        {
+          "name": "order_independent",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Sorting finite inverse entries preserves each real and imaginary coordinate total when those parts are summed exactly as rationals."
+        },
+        {
+          "name": "combine_run",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Consolidating a repeated sparse inverse coordinate into its exact sum and zeros leaves all component totals unchanged."
+        },
+        {
+          "name": "accepted_bit",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Before checking block activity, each combined coordinate must have zero imaginary part and a real total equal to the requested bit."
+        },
+        {
+          "name": "bit_run",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "For a binary run at a single coordinate, the exact indicator check rejects iff more than one entry is positive. Separate columns still need the block check."
         }
       ]
     },

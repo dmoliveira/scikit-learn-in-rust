@@ -18,7 +18,8 @@ From the repository root, with the [pinned Lean toolchain](../lean-toolchain):
 
 ```sh
 cargo xtask proofs                       # Lake build and reliability snapshot
-cargo test --locked --test grid_search --test validation_plans --test encoding
+cargo test --locked --test grid_search --test validation_plans
+cargo test --locked --features serde --test encoding --test discretization
 cargo test --locked --test lars --test pursuit --test ridge
 cargo test --locked --lib -- parallel::tests:: ensemble::tests::bounded_voting
 cargo test --locked --test multitask --test compose --test mixed_pipeline
@@ -63,7 +64,7 @@ python -m pytest -q tests/test_histogram.py tests/test_stacking.py tests/test_en
 python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py
 python -m pytest -q tests/test_class_columns.py tests/test_calibration.py tests/test_voting.py tests/test_estimator_protocol.py
 python -m pytest -q tests/test_label_identity.py tests/test_label_sequences.py tests/test_stochastic.py tests/test_logistic_cv.py
-python -m pytest -q tests/test_one_hot.py tests/test_ordinal.py tests/test_reference.py
+python -m pytest -q tests/test_one_hot.py tests/test_ordinal.py tests/test_reference.py tests/test_expansions.py
 python -m pytest -q tests/test_chains.py tests/test_output_columns.py tests/test_neighbors.py tests/test_neighbor_state.py
 python -m pytest -q tests/test_dummy.py tests/test_marginals.py tests/test_kernel_map_state.py tests/test_robust.py
 ```
@@ -181,6 +182,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `checked_lookup`, `class_count`, `column_hits`, `subset_coding` | [DummyClassifier](../python/sklearn_rust/dummy.py) needs the same exact lookup for a constant and a separate vocabulary for each output. These proofs cover integer counts; sampling, weighted averages and actual label conversion need tests. | On 5,760 fits across all five strategies, 262 false rejections, 3,560 wrong vocabularies and 2,654 incorrect scores fell to zero. After reload, all 60,480 prediction cells matched the same calls on small integer keys. All 1,152 unknown constants were rejected. [Examples](../tests/test_dummy.py) |
 | [Neighbors](Neighbors.lean) · `retained_vote`, `fallback_key`, `fallback_columns`, `fallback_mass`, `frequent_fallback` | An extra [outlier key](../docs/fitted-state.md#does-an-outlier-need-a-probability-column) leaves training indices intact. The empty-neighborhood probability row has unit mass exactly for a known fallback. First-maximum counts select the least key in a frequency tie. | Against direct closed-radius scans on 10,800 fits, wrong nonempty predictions fell from 15,210 to zero of 129,600 and wrong fallback predictions from 3,000 to zero of 18,000, both live and [after reload](../tests/test_neighbor_state.py). All 295,200 probability rows and 7,200 required errors agreed. |
 | `label_roundtrip`, `multilabel_columns` | Given vocabulary lookup, ordinary labels round-trip in order or fail on any unknown. Multilabel rows instead keep exactly the known labels once in class order, assuming distinct classes. | [Encoding tests](../tests/encoding.rs) cover repeats, unknowns and empty rows. The proof models lookup by position, independently of Rust's binary search and label comparison. |
+| [IndicatorRows](IndicatorRows.lean) · `append_rows`, `endpoints`, `neighbors`, `read_packed`, `canonical_rows` | Given the columns emitted for each record, the shared append loop preserves all preceding positions. Adjacent offsets recover each row, including empty ones. Strict in-range ordering is exactly a per-row condition. | Both wheels matched independent offsets, columns and values on 55,416 rows across 418 [label](../tests/test_full_coverage.py), [one-hot](../tests/test_one_hot.py) and [binned](../tests/discretization.rs) fits. All 1,254 split-and-append checks matched whole batches. |
+| `declaration_check`, `declared_column`, `declared_row`, `permuted_boundaries` | Given an exactly sorted permutation of key-position pairs, testing strictness detects duplicate classes. Mapping hits back to their original positions agrees with scanning the declaration. Reordering distinct classes preserves row offsets. | [Declared axes](../docs/fitted-state.md#where-does-an-absent-label-go) succeeded in all 272 formerly unsupported cases. Across all 873 permutations of one through six classes, 609,845 positions matched the permuted dense controls. Only six orders preserved all indices; all 279,818 offsets agreed. Twelve older records reloaded, reserialized byte for byte and refitted. |
+| `row_columns`, `repeated_offset`, `inverse_row`, `replay_row`, `same_batch` | For distinct classes a boundary repeats iff no known label occurs. Inversion gives the fitted vocabulary filtered by row membership. Re-encoding any canonical positive row is exact. Packed batches coincide iff row counts and known memberships agree. | For 80,000 four-row plans with duplicates, empty rows and unknowns, all 800,000 indicator cells matched scikit-learn before and after the change. The [Python adapter](../tests/test_label_sequences.py) also recovered eight empty-vocabulary fits and 264 empty query batches. All 56 invalid declaration retries preserved the previous fit. |
+| `order_independent`, `combine_run`, `accepted_bit`, `bit_run` | Exact rational addition of each component is permutation invariant. Replacing a repeated coordinate by its sum and zeros preserves all totals. A binary run is valid iff at most one entry is positive. This tests one site before checking the whole block. | For 5,070 [duplicate-coordinate inverses](../docs/fitted-state.md#do-two-entries-at-the-same-coordinate-count-twice), 1,912 invalid acceptances, 332 wrong results and 50 false rejections fell to zero. All 448 ordinary controls agreed across seven sparse formats. |
 | [KeyStorage](KeyStorage.lean) · `padded_word`, `padding_collision`, `fixed_word`, `padded_hits` | With room for the whole word, removing trailing zeros adds exactly the mismatched pairs with a common unpadded core to the hit count. Interior zeros survive. | On 232,562 ordered word pairs of length up to four, fixed-width reads hid 448 mismatches. Guarding [label conversion](../docs/fitted-state.md#can-padding-change-a-score) removed 2,560 wrong results and 10,240 rejections across 15,360 accuracy, balanced accuracy and F1 calls on sequence and object inputs. All 1,600 classifier fits matched exact-object controls. |
 | `fixed_vocabulary`, `stored_keys`, `key_roundtrip` | Check the proposed string kind and last code unit of each key or retain exact objects. Independent choices for the vocabulary and query preserve the positional lookup and decoding rule. Numeric promotion and binding conversions need separate tests. | Across 6,048 [encoder fits](../tests/test_label_sequences.py), 380 rejections, 2,252 wrong vocabularies and 1,056 wrong inverse batches fell to zero. All 68,720 encoded cells matched direct lookup; 336 ordinary cases also matched scikit-learn. On 1,008 [Boolean mixtures](../tests/test_reference.py), 1,904 wrong keys or types, 768 wrong names and 1,128 wrong inverse cells fell to zero. |
 | [IndicatorBlocks](IndicatorBlocks.lean) · `visible_bits`, `block_collision`, `baseline_iff`, `row_collision` | With distinct fitted keys, accepted rows give the same indicators iff every field has equal keys or neither key has a visible position. An ignored unknown can match a learned key only at the dropped first level. | Across 188,499 row pairs with two unseen keys available per field, all 19,803 collisions and every unequal result matched this [field-by-field test](../docs/fitted-state.md#what-does-an-empty-indicator-block-mean). The 234 fits varied widths, drop and unknown policies. |
@@ -226,10 +231,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1041 across 58 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **187 paths** (previously 55) to **984 distinct declarations**
-(previously 143) through 1655 scoped links. Of the 1482 added links, 148 point
-to existing declarations and 1334 to new ones. A link can describe just one
+to 1063 across 59 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **187 paths** (previously 55) to **1006 distinct declarations**
+(previously 143) through 1702 scoped links. Of the 1529 added links, 148 point
+to existing declarations and 1381 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -265,6 +270,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Holdout](Holdout.lean) | 16 | Quota rounding bounds, shuffled ties, residual counts, training isolation and single-logit validation |
 | [IndexedTraining](IndexedTraining.lean) | 17 | Tiled gathers, indexed CSR transpose, complete columns, path size, warm starts, ratio resets and gap isolation |
 | [IndicatorBlocks](IndicatorBlocks.lean) | 22 | Dropped levels, unknown collisions, empty layouts, checked inverses and identical name, bit and CSR positions |
+| [IndicatorRows](IndicatorRows.lean) | 22 | Shared CSR row offsets, declared class positions, multilabel collisions, inverse replay and exact duplicate sums |
 | [IsotonicPool](IsotonicPool.lean) | 17 | Increasing weighted least squares, tied observations, residual bounds, ordered plateaus, count comparisons and binary ties |
 | [Kernels](Kernels.lean) | 26 | Centering, pair updates, Gaussian process quadratic forms |
 | [KeyStorage](KeyStorage.lean) | 7 | Fixed-width padding collisions, extra matches, tagged vocabulary guards and independent query storage |
@@ -304,9 +310,9 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 ## P1: Prove first
 
-The next shared check is **multilabel row boundaries**: connect deduplicated
-class positions to [CSR offsets](../tests/encoding.rs) through empty rows
-and rows containing only unknown labels.
+The next shared check is **unambiguous recovery from a composed one-hot
+block**: determine which [empty blocks](../docs/fitted-state.md#what-does-an-empty-indicator-block-mean)
+identify a category and which could also mean an ignored unknown.
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -327,8 +333,8 @@ per-estimator assumptions.
 | multioutput | `ClassifierChain`, `RegressorChain` | `chain_order`, `chain_prefix`, `rebuilt_design`, `history_readout`, `chain_design`, `column_hits`, `rolling_gather`, `scatter_gather` | Check constant-response substitution in a single-class fold, including hard labels, margins and probabilities. [Chains](../tests/chains.rs) |
 | compose | `ColumnTransformer` | `slot_layout`, `signed_positions`, `remainder_columns`, `named_slice`, `sparse_local`, `name_and_value`, `captured_slice` | Characterize the fitted density cutoff with stored zeros, empty branches and full dense blocks. [Density](../tests/test_full_coverage.py) |
 | pipeline | `FeatureUnion` | `same_boundaries`, `unique_owner`, `nested_widths`, `nested_slice`, `name_and_value`, `independent_calls`, `captured_slice` | Relate zero-weight sparse branches to unweighted passthrough positions, including empty blocks and explicitly stored zeros. [Composition](../tests/test_composed_names.py) |
-| preprocessing | `LabelBinarizer`, `OneHotEncoder`, `OrdinalEncoder` | `sparse_argmax`, `baseline_iff`, `row_collision`, `column_identity`, `checked_domain`, `stored_roundtrip` | Check when an inverse inside a composition can certify a category rather than assuming the first level. [Encoding](../tests/encoding.rs) |
-| preprocessing | `LabelEncoder`, `MultiLabelBinarizer` | `checked_lookup`, `key_roundtrip`, `decode_roundtrip`, `multilabel_columns` | Connect per-row membership to CSR offsets across consecutive empty rows and deduplicated labels. [Empty and repeated labels](../tests/encoding.rs) |
+| preprocessing | `LabelBinarizer`, `OneHotEncoder`, `OrdinalEncoder` | `sparse_argmax`, `baseline_iff`, `row_collision`, `column_identity`, `read_packed`, `accepted_bit`, `checked_domain`, `stored_roundtrip` | Check when an inverse inside a composition can certify a category rather than assuming the first level. [Encoding](../tests/encoding.rs) |
+| preprocessing | `LabelEncoder`, `MultiLabelBinarizer` | `checked_lookup`, `key_roundtrip`, `decode_roundtrip`, `multilabel_columns`, `declared_row`, `repeated_offset`, `same_batch` | Characterize when extending a vocabulary preserves the old columns and which previously empty rows acquire entries. [Declared positions](../tests/test_label_sequences.py) |
 | preprocessing | `TargetEncoder` | `opaque_values`, `target_isolation`, `encoding_refit`, `stratified_prior`, `adaptive_weight` | Check per-class bounds and when blending preserves a multiclass row sum of one. Adaptive weights can differ by class. [Held-out means](../tests/target_encoding.rs), [class labels](../tests/test_target_encoding.py) |
 | preprocessing | `StandardScaler` | `corrected_scatter`, `column_scan`, `observed_energy`, `rebase_coordinate`, `same_inverse`, `cached_inverse` | Compose feature rebasing with the intercept correction to preserve a full affine score. [Rebasing](../tests/online_rebase.rs) |
 | feature_extraction | `DictVectorizer`, `FeatureHasher`, `HashingVectorizer` | `dictionary_known_entries`, `signed_bucket` | Preserve row boundaries and distinguish retained zeros from cancelled collisions under each storage policy. [Dictionaries](../tests/features.rs), [text](../tests/test_text.py) |
@@ -388,7 +394,7 @@ leaves stopping tolerances and finite-precision convergence to tests.
 | multiclass | `OneVsOneClassifier`, `OneVsRestClassifier`, `OutputCodeClassifier` | `pairwise_vote_lead`, `first_best` | Prove pair enumeration and class decoding with missing classes, constant bits and duplicate code words. [Reductions](../tests/multiclass.rs) |
 | neighbors | `LocalOutlierFactor`, `NearestCentroid` | `density_ratio`, `centroid_step` | Verify self-exclusion and duplicate handling for density; derive centroid distances from sufficient statistics. [Neighbors](../tests/neighbors.rs) |
 | neural_network | `MLPClassifier`, `MLPRegressor` | `mlp_epoch_weighting`, `mlp_shuffle_resume`, `training_only`, `single_label_restore` | Model the optimizer and shuffle clock across rejected epochs and restarts, including a restored validation checkpoint. [Continuation](../tests/mlp.rs) |
-| preprocessing | `KBinsDiscretizer`, `PolynomialFeatures`, `SplineTransformer` | `bin_midpoint`, `quadratic_column_rank`, `spline_split` | Extend local formulas to all valid feature IDs and boundary knots. [Bins](../tests/discretization.rs), [monomials](../tests/polynomial.rs), [splines](../tests/splines.rs) |
+| preprocessing | `KBinsDiscretizer`, `PolynomialFeatures`, `SplineTransformer` | `bin_midpoint`, `read_packed`, `quadratic_column_rank`, `spline_split` | Extend local formulas to all valid feature IDs and boundary knots. [Bins](../tests/discretization.rs), [monomials](../tests/polynomial.rs), [splines](../tests/splines.rs) |
 | preprocessing | `KernelCenterer`, `QuantileTransformer` | `centered_linear`, `centered_cross_kernel`, `quantile_roundtrip`, `tied_rank_center` | Relate the saved kernel summaries to each worker's centered query block; characterize quantile inverses on plateaus and clipped endpoints. [Centering](../tests/test_kernel_map_state.py), [ties](../docs/fitted-state.md#which-rank-does-a-tie-get) |
 | semi_supervised | `LabelPropagation`, `LabelSpreading`, `SelfTrainingClassifier` | `normalized_vote`, `soft_clamp_delta`, `first_best` | Track which labels are fixed, clamped or newly assigned on each round. [Semi-supervised](../tests/semi_supervised.rs) |
 | svm | `SVC`, `NuSVC`, `SVR`, `NuSVR`, `OneClassSVM` | `smo_feasible`, `smo_change` | Compose feasible pair updates and compare endpoint choice with the actual objective for nonpositive curvature. [Kernel](../tests/svm_kernel.rs), [one-class](../tests/svm_one_class.rs) |
