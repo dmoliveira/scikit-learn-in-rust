@@ -175,26 +175,47 @@ impl<'a> Batch<'a> {
         if tol == 0. {
             return Ok(0.);
         }
-        // Welford on stored values, then merge in the implicit zeros.
-        let (n, p) = self.x.shape();
-        let (mut mean, mut count) = (Vector::zeros(p), Vector::zeros(p));
-        let mut scatter = 0.;
-        for i in 0..n {
-            self.x.visit(i, |j, v| {
-                count[j] += 1.;
-                let d = v - mean[j];
-                mean[j] += d / count[j];
-                scatter += d * (v - mean[j]);
-            });
+        let mut threshold = self.mean_variance(|v| v) * tol;
+        if !threshold.is_finite() {
+            // A sum of squares can overflow before division by the row and
+            // feature counts. Leave headroom for both counts on the retry.
+            // Apply a small tolerance before restoring the squared units.
+            let unit = 2_f64.powi(576);
+            threshold =
+                self.mean_variance(|v| v / unit) * (tol.min(1.) * unit) * unit * tol.max(1.);
         }
-        for (m, c) in mean.iter().zip(count) {
-            scatter += m * m * c * ((n as f64 - c) / n as f64);
-        }
-        let threshold = scatter / n as f64 / p as f64 * tol;
         if !threshold.is_finite() {
             return Err("variance overflow; rescale X");
         }
         Ok(threshold)
+    }
+
+    fn mean_variance(self, scale: impl Fn(f64) -> f64) -> f64 {
+        // Run Welford relative to the first row so a common offset does
+        // not round away small changes in the running mean.
+        let (n, p) = self.x.shape();
+        let mut columns = vec![(0., 0., 0.); p];
+        self.x.visit(0, |j, v| columns[j] = (scale(v), 0., 1.));
+        let mut scatter = 0.;
+        for i in 1..n {
+            self.x.visit(i, |j, v| {
+                let (origin, mean, count) = &mut columns[j];
+                let v = scale(v) - *origin;
+                *count += 1.;
+                let d = v - *mean;
+                *mean += d / *count;
+                scatter += d * (v - *mean);
+            });
+        }
+        // Merge implicit zeros only where they exist. Even a constant
+        // column can have a mean whose square overflows.
+        for (origin, mean, c) in columns {
+            if c < n as f64 {
+                let m = origin + mean;
+                scatter += m * m * c * ((n as f64 - c) / n as f64);
+            }
+        }
+        scatter / n as f64 / p as f64
     }
 
     pub fn initialize(self, init: &CentroidInit, k: usize, rng: &mut Mt19937) -> Result<Matrix> {

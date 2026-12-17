@@ -29,6 +29,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `KMeans` and `MiniBatchKMeans` use [variation around a common offset](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  to decide when to stop. A large constant column no longer causes a
+  variance overflow, and a finite stopping threshold can survive an
+  overflowing sum of squares.
 - `KMeans` can [fill empty clusters](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
   even when one row is so heavy that adding the other weights leaves
   the same floating-point total.

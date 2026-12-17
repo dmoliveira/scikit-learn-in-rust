@@ -375,6 +375,73 @@ fn nearby_centers_do_not_merge_after_a_common_translation() -> Result<()> {
 }
 
 #[test]
+fn lloyd_stops_at_the_same_variance_threshold_after_translation() -> Result<()> {
+    // Variance is 83/4. The first step moves the second center from 2 to 6,
+    // so its squared shift of 16 exceeds 0.75 * (83/4) but not 0.8 * (83/4).
+    for offset in [0., 2_f64.powi(52)] {
+        let x = array![[0.], [2.], [4.], [12.]] + offset;
+        let csr = Features::from(&x).to_csr()?;
+        let init = CentroidInit::Centers(array![[offset], [offset + 2.]]);
+        for rows in [Features::from(&x), Features::from(&csr)] {
+            let fit = |tol| KMeans::new(2).fit_with_options(rows, None, &init, None, tol);
+            let model = fit(0.75)?;
+            assert_eq!(model.iterations, 2);
+            assert_eq!(model.centers - offset, array![[1.], [8.]]);
+            assert_eq!(model.labels, array![0, 0, 0, 1]);
+            assert_eq!(fit(0.8)?.iterations, 1);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tolerance_ignores_constant_features_and_scales_finite_variances() -> Result<()> {
+    // A constant first column contributes nothing. In the second column
+    // the sum of squared deviations is 2^1024, but the variance is 2^1022.
+    let high = 2_f64.powi(512);
+    let centers = array![[f64::MAX, 0.], [f64::MAX, high]];
+    let x = centers.select(Axis(0), &[0, 1, 0, 1]);
+    let csr = Features::from(&x).to_csr()?;
+    let init = CentroidInit::Centers(centers.clone());
+    for rows in [Features::from(&x), Features::from(&csr)] {
+        let model = KMeans::new(2).fit_with_options(rows, None, &init, None, 1e-4)?;
+        assert_eq!(model.centers, centers);
+        assert_eq!(model.inertia, 0.);
+        let online = MiniBatchKMeans {
+            init: init.clone(),
+            tol: 1e-4,
+            reassignment_ratio: 0.,
+            ..MiniBatchKMeans::new(2)
+        };
+        let model = online.fit(rows)?;
+        assert_eq!(model.centers(), &centers);
+        assert_eq!(model.n_steps, 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn tolerance_can_bring_an_overflowing_variance_back_in_range() -> Result<()> {
+    // Half the rows have a first coordinate of 2^516. Its contribution
+    // to the average variance is 2^1029. The other feature moves by 4.
+    let high = 2_f64.powi(516);
+    let centers = array![[0., 0.], [0., 2.], [high, 4.5]];
+    let mut x = centers.select(Axis(0), &[2, 2, 2, 2, 0, 1, 1, 1]);
+    x[[6, 1]] = 4.;
+    x[[7, 1]] = 12.;
+    let csr = Features::from(&x).to_csr()?;
+    let init = CentroidInit::Centers(centers);
+    for rows in [Features::from(&x), Features::from(&csr)] {
+        let fit = |tol| KMeans::new(3).fit_with_options(rows, None, &init, None, tol);
+        // Compare the first squared shift (16) with limits of 8 and 32.
+        assert_eq!(fit(f64::MIN_POSITIVE / 16.)?.iterations, 2);
+        assert_eq!(fit(f64::MIN_POSITIVE / 4.)?.iterations, 1);
+        assert!(fit(1.).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn empty_cluster_repair_counts_donors_before_summing_their_weights() -> Result<()> {
     // The far point's weight rounds away both unit weights in the total.
     // Removing it leaves two positive rows, so the second move is legal too.
