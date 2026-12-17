@@ -542,7 +542,16 @@ class SplineTransformer(_Expansion):
 
 
 def _category_key(value):
+    if isinstance(value, (np.integer, np.floating)):
+        value = value.item()
     return np.nan if isinstance(value, (float, np.floating)) and np.isnan(value) else value
+
+
+def _target_features(X):
+    if hasattr(X, "iloc") and getattr(X, "ndim", 0) == 2:
+        # np.asarray(frame, dtype=object) can first create a float matrix.
+        return X.to_numpy(dtype=object)
+    return np.asarray(X) if hasattr(X, "dtype") else np.asarray(X, dtype=object)
 
 
 def _wide_ids(values):
@@ -550,6 +559,24 @@ def _wide_ids(values):
     # 2**53 just because both round to the same double.
     return (values.dtype.kind in "iu" and values.itemsize >= 8 and values.size > 0
             and (int(values.max()) >= 2**53 or int(values.min()) <= -(2**53)))
+
+
+def _numeric_target_keys(raw, levels):
+    """Can the numeric binding distinguish every hit from an unseen neighbor?"""
+    if raw.dtype.kind not in "biuf":
+        return False
+    if raw.dtype.kind == "f":
+        # A learned float can be the rounded image of an unseen integer.
+        # Ignore NaNs in the extrema: they have their own category.
+        lo = np.fmin.reduce(raw, axis=None, initial=0).item()
+        hi = np.fmax.reduce(raw, axis=None, initial=0).item()
+        if np.isinf(lo) or np.isinf(hi):
+            raise ValueError("Infinite category")
+        if raw.itemsize > 8 or lo <= -(2**53) or hi >= 2**53:
+            return False
+    elif _wide_ids(raw):
+        return False
+    return levels is None or all(c.dtype.kind != "O" and not _wide_ids(c) for c in levels)
 
 
 def _category_codes(x, lookups):
@@ -607,29 +634,23 @@ class TargetEncoder(_Transformer):
         self.cv, self.shuffle, self.random_state = cv, shuffle, random_state
 
     def _fit(self, X, y, training, groups=None):
-        raw = np.asarray(X) if hasattr(X, "dtype") else np.asarray(X, dtype=object)
+        raw = _target_features(X)
+        if raw.ndim != 2:
+            raise ValueError("Expected a two-dimensional array")
+        source = self.categories if isinstance(self.categories, str) else list(self.categories)
+        levels = _declared_levels(source, X, raw)
         vocab = tables = categories = None
         # Send compact codes, not rounded identifiers, through the f64
         # binding. Keep the ordinary numeric path for small integer IDs.
-        explicit = not isinstance(self.categories, str)
-        wide = _wide_ids(raw) or (explicit and raw.dtype.kind in "iu"
-                                  and any(_wide_ids(np.asarray(v)) for v in self.categories))
-        if raw.dtype.kind in "biuf" and not wide:
+        if _numeric_target_keys(raw, levels):
             x = _array(raw)
-            if np.isinf(x).any():
-                raise ValueError("Infinite category")
-            if explicit:
-                categories = [_array(v).tolist() for v in self.categories]
-            elif self.categories != "auto":
-                raise ValueError("Unknown vocabulary option")
+            if levels is not None:
+                categories = [v.tolist() for v in levels]
         else:
             objects = np.asarray(raw, dtype=object)
-            vocab, tables = _vocabulary(objects, self.categories)
-            if wide:
-                if any(np.any(v[:-1] >= v[1:]) for v in vocab):
-                    raise ValueError("Expected a sorted, distinct vocabulary per feature")
-                if not explicit:
-                    vocab = [v.astype(raw.dtype) for v in vocab]
+            vocab, tables = _vocabulary(objects, "auto" if levels is None else levels)
+            if levels is None and raw.dtype.kind in "iuf":
+                vocab = [v.astype(raw.dtype) for v in vocab]
             x = _category_codes(objects, tables)
             categories = [list(range(len(v))) for v in vocab]
         labels = np.asarray(y) if self.target_type == "continuous" else _label_array(y)
@@ -678,7 +699,7 @@ class TargetEncoder(_Transformer):
     def transform(self, X):
         model = self._fitted()
         if self._lookups is not None:
-            return model.transform(_category_codes(np.asarray(X, dtype=object), self._lookups))
+            return model.transform(_category_codes(_target_features(X), self._lookups))
         return model.transform(_array(X))
 
     def get_feature_names_out(self, input_features=None):
@@ -1054,7 +1075,51 @@ def _declared_column(column, dtype, i):
         if all(v == w or (type(v) is float and not np.isinf(w))
                for v, w in zip(values, proposed.tolist())):
             return proposed
+        # An absent integer can force object storage. The other levels
+        # still compare at the training column's floating precision.
+        values[:] = [w if type(v) is float and not np.isinf(w) else v
+                     for v, w in zip(values, proposed.tolist())]
     return values
+
+
+def _declared_levels(categories, X, table):
+    if isinstance(categories, str) and categories == "auto":
+        return None
+    if not isinstance(categories, list):
+        raise ValueError("categories must be 'auto' or a list of vocabularies")
+    if not len(table) or len(categories) != len(table[0]):
+        raise ValueError("Shape mismatch: if categories is an array,"
+                         " it has to be of shape (n_features,).")
+
+    if hasattr(X, "iloc") and getattr(X, "ndim", 0) == 2:
+        dtypes = [np.asarray(X.iloc[:, i]).dtype for i in range(X.shape[1])]
+    else:
+        dtype = X.dtype if isinstance(X, np.ndarray) else _label_array(table).dtype
+        dtypes = [dtype] * len(categories)
+
+    levels = []
+    for i, (column, dtype) in enumerate(zip(categories, dtypes)):
+        values = _declared_column(column, dtype, i)
+        if dtype.kind == "U" and isinstance(values[0], bytes):
+            first = X[0, i] if isinstance(X, np.ndarray) else table[0][i]
+            raise ValueError(f"In column {i}, the predefined categories have type 'bytes'"
+                             f" which is incompatible with values of type '{type(first).__name__}'.")
+        if dtype.kind in "biuf":
+            if values.dtype.kind == "O":
+                numeric = [v for v in values if v is not None]
+                if any(not isinstance(v, (int, float)) for v in numeric):
+                    raise TypeError(f"Expected numeric categories in column {i}")
+                misplaced = any(v != v for v in values[:-1])
+                unsorted = any(a > b for a, b in zip(numeric, numeric[1:]))
+            else:
+                misplaced = values.dtype.kind == "f" and np.isnan(values[:-1]).any()
+                unsorted = np.any(values[1:] < values[:-1])
+            if misplaced:
+                raise ValueError("Nan should be the last element in user provided categories")
+            if unsorted:
+                raise ValueError("Unsorted categories are not supported for numerical categories")
+        levels.append(values)
+    return levels
 
 
 class _Categorical(_Transformer):
@@ -1065,44 +1130,6 @@ class _Categorical(_Transformer):
         tags = super().__sklearn_tags__()
         tags.input_tags.categorical = True
         return tags
-
-    def _declared(self, X, table):
-        if isinstance(self.categories, str) and self.categories == "auto":
-            return None
-        if not isinstance(self.categories, list):
-            raise ValueError("categories must be 'auto' or a list of vocabularies")
-        if not len(table) or len(self.categories) != len(table[0]):
-            raise ValueError("Shape mismatch: if categories is an array,"
-                             " it has to be of shape (n_features,).")
-
-        if hasattr(X, "iloc") and getattr(X, "ndim", 0) == 2:
-            dtypes = [np.asarray(X.iloc[:, i]).dtype for i in range(X.shape[1])]
-        else:
-            dtype = X.dtype if isinstance(X, np.ndarray) else _label_array(table).dtype
-            dtypes = [dtype] * len(self.categories)
-
-        levels = []
-        for i, (column, dtype) in enumerate(zip(self.categories, dtypes)):
-            values = _declared_column(column, dtype, i)
-            if dtype.kind == "U" and isinstance(values[0], bytes):
-                first = X[0, i] if isinstance(X, np.ndarray) else table[0][i]
-                raise ValueError(f"In column {i}, the predefined categories have type 'bytes'"
-                                 f" which is incompatible with values of type '{type(first).__name__}'.")
-            if dtype.kind in "biuf":
-                if values.dtype.kind == "f" and np.isnan(values[:-1]).any():
-                    raise ValueError("Nan should be the last element in user provided categories")
-                if values.dtype.kind == "O":
-                    # The native object path checks NaN placement separately.
-                    numeric = [v for v in values if v is not None]
-                    if any(not isinstance(v, (int, float)) for v in numeric):
-                        raise TypeError(f"Expected numeric categories in column {i}")
-                    unsorted = any(a > b for a, b in zip(numeric, numeric[1:]))
-                else:
-                    unsorted = np.any(values[1:] < values[:-1])
-                if unsorted:
-                    raise ValueError("Unsorted categories are not supported for numerical categories")
-            levels.append(values)
-        return levels
 
     @staticmethod
     def _levels(X, model, declared):
@@ -1181,7 +1208,7 @@ class OrdinalEncoder(_Categorical, _OneToOne):
                 raise ValueError("unknown_value should be None when handle_unknown='error'")
             unk = None
         table = _ordinal_table(X)
-        categories = self._declared(X, table)
+        categories = _declared_levels(self.categories, X, table)
         if (isinstance(table, np.ndarray) and categories is not None
                 and any(c.dtype.kind == "O" for c in categories)):
             # Numeric native models also store the declaration as float64.
@@ -1281,7 +1308,7 @@ class OneHotEncoder(_Categorical):
             raise ValueError("Invalid handle_unknown policy for OneHotEncoder")
         ignore = self.handle_unknown != "error"
         warn = self.handle_unknown == "warn"
-        categories = self._declared(X, table)
+        categories = _declared_levels(self.categories, X, table)
         model = _native.OneHotEnc(table, self.drop, ignore,
                                   None if categories is None else [c.tolist() for c in categories])
         categories = self._levels(X, model, categories)

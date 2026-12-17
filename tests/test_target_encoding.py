@@ -65,6 +65,58 @@ def test_exact_boundary_is_not_the_next_integer_and_continuous_targets_stay_nume
         TargetEncoder(categories=[[key + 1, key]]).fit(x, y)
 
 
+@pytest.mark.parametrize("key", [-(2**63), -(2**53), 2**53, 2**63])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_float_key_does_not_match_an_unseen_neighboring_integer(key, dtype):
+    x = np.array([key, np.nan, key, np.nan], dtype=dtype)[:, None]
+    y = [0., 10., 2., 8.]
+    model = TargetEncoder(target_type="continuous", cv=KFold(2), smooth=0.)
+    assert_array_equal(model.fit_transform(x, y)[:, 0], [2., 8., 0., 10.])
+    assert_array_equal(model.categories_[0], [key, np.nan])
+    model.categories_[0][:] = 0
+    for query in ([[key], [key+1]], np.array([[key], [key+1]], dtype=np.int64 if key < 0 else np.uint64)):
+        assert_array_equal(model.transform(query)[:, 0], [1., 5.])
+    assert_array_equal(model.transform([[np.nan], [float(key)]])[:, 0], [9., 1.])
+
+
+@pytest.mark.parametrize("dtype,bits", [(np.float16, 11), (np.float32, 24), (np.float64, 53)])
+@pytest.mark.parametrize("known", [False, True])
+def test_declared_target_key_uses_the_correct_training_prior(dtype, bits, known):
+    key = 2**bits
+    x = np.array([[key], [1], [key], [1]], dtype=dtype)
+    y = [0., 20., 4., 8.]
+    levels = [1, key, key+1] if known else [1, key+1]
+    model = TargetEncoder(target_type="continuous", cv=KFold(2), smooth=0., categories=[levels])
+    z = model.fit_transform(x, y)
+    assert_array_equal(z[:, 0], [4., 8., 0., 20.] if known else [6., 8., 10., 20.])
+    assert model.categories_[0].tolist() == levels
+    assert_array_equal(model.transform([[key], [key+1], [1]])[:, 0], [2. if known else 8., 8., 14.])
+    with pytest.raises(ValueError, match="sorted"):
+        model.set_params(categories=[[key+1, float(key)]]).fit(x, y)
+    assert_array_equal(model.transform([[key+1], [1]])[:, 0], [8., 14.])
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+def test_target_float_declarations_follow_training_precision(dtype):
+    x = np.array([[.1], [.2]] * 2, dtype=dtype)
+    options = dict(target_type="continuous", cv=KFold(2), smooth=0., categories=[[.1, .2, .3]])
+    model, ref = TargetEncoder(**options), Reference(**options)
+    y = [0., 10., 2., 8.]
+    assert_array_equal(model.fit_transform(x, y), ref.fit_transform(x, y))
+    assert_array_equal(model.categories_[0], ref.categories_[0])
+    assert_array_equal(model.transform(x)[:, 0], [1., 9., 1., 9.])
+
+
+def test_mixed_signed_declaration_cannot_round_an_absent_unsigned_key():
+    key = 2**63
+    x = np.array([[-1], [2], [-1], [2]], dtype=np.int32)
+    levels = [-1, 2, key, np.uint64(key+1)]
+    model = TargetEncoder(categories=[levels], target_type="continuous", cv=KFold(2), smooth=0.)
+    assert_array_equal(model.fit_transform(x, [0., 10., 2., 8.])[:, 0], [2., 8., 0., 10.])
+    assert model.categories_[0].tolist() == [-1, 2, key, key+1]
+    assert_array_equal(model.transform([[-1], [key], [key+1], [2]])[:, 0], [1., 5., 5., 9.])
+
+
 def test_python_integer_labels_crossing_the_signed_limit():
     labels = [1, 2**63, 2**63 + 1]
     x = np.tile(np.arange(3), 2)[:, None]

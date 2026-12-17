@@ -95,6 +95,21 @@ def test_an_unrepresentable_declaration_cannot_approve_its_rounded_neighbor(enco
     assert_array_equal(model.inverse_transform(model.transform(train)), train)
 
 
+@pytest.mark.parametrize("encoder", [*ENCODERS, rust.TargetEncoder])
+@pytest.mark.parametrize("dtype,bits", [(np.float16, 11), (np.float32, 24)])
+def test_exact_integer_fallback_does_not_change_the_precision_of_float_levels(encoder, dtype, bits):
+    absent = 2**bits + 1
+    x = np.array([[.1], [.2]] * 2, dtype=dtype)
+    model = encoder(categories=[[.1, .2, absent]])
+    if encoder is rust.TargetEncoder:
+        model.set_params(target_type="continuous", smooth=0.).fit(x, [0., 10., 2., 8.])
+        assert_array_equal(model.transform(x)[:, 0], [1., 9., 1., 9.])
+    else:
+        z = model.fit_transform(x)
+        assert_array_equal(model.inverse_transform(z), x)
+    assert model.categories_[0].tolist() == [*x[:2, 0].tolist(), absent]
+
+
 def test_declared_missing_is_separate_from_none_and_unknown_on_an_integer_fit():
     model = rust.OrdinalEncoder(categories=[[1, None, np.nan], [2, 3]],
                                 handle_unknown="use_encoded_value", unknown_value=-1,
