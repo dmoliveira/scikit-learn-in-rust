@@ -202,6 +202,20 @@ def test_replace_steps_then_member_then_setting_independent_of_keyword_order():
     assert steps == [("new", "passthrough")]
 
 
+@pytest.mark.parametrize("outer,inner", [("model_", "_line_"), ("_", "_"), ("model", "_line")])
+def test_nested_settings_and_training_weights_use_the_exported_step_prefix(outer, inner):
+    x = np.arange(6.)[:, None]
+    y = [0., 1., 2., 3., 4., -200.]
+    weights = [1., 1., 1., 1., 1., 0.]
+    model = rust.Pipeline([(outer, rust.Pipeline([(inner, rust.Ridge())]))])
+    key = next(k for k in model.get_params() if k.endswith("__alpha"))
+    prefix = f"{outer}__{inner}__"
+    assert key == prefix + "alpha"
+    model.set_params(**{key: .25}).fit(x, y, **{prefix + "sample_weight": weights})
+    control = rust.Ridge(.25).fit(x, y, sample_weight=weights)
+    np.testing.assert_array_equal(model.predict(x), control.predict(x))
+
+
 def test_skipped_prefix_keeps_precomputed_training_columns_in_each_fold():
     get_tags = pytest.importorskip("sklearn.utils").get_tags
     from sklearn.kernel_ridge import KernelRidge

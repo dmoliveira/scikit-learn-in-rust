@@ -7,8 +7,9 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._base import (_checked_steps, _Estimator, _estimator_type_of, _feature_block, _fit_transform,
-                    _fresh_estimator, _input_names, _not_fitted, _pairwise_input_of, _stack_blocks,
-                    _stack_names, _tags_of, _Transformer, _transform_names, _wrapped_is_fitted)
+                    _fresh_estimator, _input_names, _not_fitted, _pairwise_input_of, _parameter_parts,
+                    _stack_blocks, _stack_names, _tags_of, _Transformer, _transform_names,
+                    _wrapped_is_fitted)
 
 
 _PipelineT = TypeVar("_PipelineT", bound="Pipeline")
@@ -128,7 +129,7 @@ class Pipeline(_Estimator):
         steps = dict(_checked_steps(self.steps, self._params))
         routed = {name: {} for name in steps}
         for key, value in fit_params.items():
-            name, _, param = key.partition("__")
+            name, param = _parameter_parts(key, steps)
             if not param:
                 raise ValueError(f"Use step__parameter for fit arguments, got {key!r}")
             if name not in steps or steps[name] in (None, "passthrough"):

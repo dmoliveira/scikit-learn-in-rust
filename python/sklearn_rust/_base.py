@@ -276,6 +276,21 @@ def _checked_steps(steps: Any, reserved: tuple[str, ...]) -> list[tuple[Any, ...
     return plan
 
 
+def _parameter_parts(key: str, members: dict[str, Any],
+                     fields: tuple[str, ...] = ()) -> tuple[str, str | None]:
+    """Split a nested key, accounting for a name ending in one underscore."""
+    head, sep, rest = key.partition("__")
+    if not sep:
+        return head, None
+    # In "a___b" the first split may denote a child named "_b". Prefer
+    # that split when "a" exists, otherwise try the declared name "a_".
+    if rest.startswith("_") and head not in members and head not in fields:
+        longer = head + "_"
+        if longer in members or longer in fields:
+            return longer, rest[1:]
+    return head, rest
+
+
 def _check_width(name: str, size: int, expected: int | None) -> None:
     if expected is not None and size != expected:
         raise ValueError(f"Transformer {name} returned {size} columns, expected {expected} from fit")
@@ -544,10 +559,10 @@ class _Estimator:
         replacements = {}
         nested: dict[str, dict[str, Any]] = {}
         for key, value in params.items():
-            head, sep, rest = key.partition("__")
+            head, rest = _parameter_parts(key, members, self._params)
             if head not in members and head not in self._params:
                 raise ValueError(f"Unknown parameter: {head}")
-            if sep:
+            if rest is not None:
                 nested.setdefault(head, {})[rest] = value
             else:
                 replacements[head] = value
