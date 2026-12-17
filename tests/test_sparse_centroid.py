@@ -64,6 +64,31 @@ def test_repeated_integer_readings_are_widened_before_summing(layout):
     assert_array_equal(x.data, [100, 100, 0, 2, 2])
 
 
+@pytest.mark.parametrize("dtype,terms", [
+    (np.int64, [2**53 + 1, -(2**53)]),
+    (np.float32, [2**60, 1, -(2**60)]),
+    (np.float64, [2**54, 1, -(2**54)]),
+])
+def test_repeated_readings_cancel_before_rounding_the_coordinate(dtype, terms):
+    # The first two rows are both one. A premature conversion or an
+    # ordinary floating sum turns the first into zero, changing its label.
+    data = np.array([*terms, 1], dtype=dtype)
+    n = len(terms)
+    rows = [0] * n + [1]
+    cols = [0] * len(data)
+    labels = [99, 99, 7, 7]
+    control = rust.NearestCentroid().fit([[1.], [1.], [0.], [0.]], labels)
+    for ctor, indices in [
+        (sparse.coo_array, ((rows, cols),)),
+        (sparse.csr_matrix, (cols, [0, n, n + 1, n + 1, n + 1])),
+        (sparse.csc_array, (rows, [0, n + 1])),
+    ]:
+        x = ctor((data, *indices), shape=(4, 1))
+        assert_array_equal(control.predict(x), labels)
+        assert_array_equal(rust.NearestCentroid().fit(x, labels).centroids_, [[0.], [1.]])
+        assert_array_equal(x.data, [*terms, 1])
+
+
 def test_compensation_keeps_the_same_decision_on_both_sides_of_a_storage_change():
     x = [[1e15], [1.], [-1e15], [0.], [0.]]
     y = [99, 99, 99, 7, 7]

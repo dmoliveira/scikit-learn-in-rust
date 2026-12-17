@@ -57,6 +57,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python estimators such as `NearestCentroid` and `SimpleImputer` now keep small differences when
+  [repeated sparse readings cancel](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-is-the-nearest-document-to-an-unseen-word).
+  This can change a neighbor, cluster or imputed value compared with summing
+  in SciPy first. Refit from the original entries to recover those differences.
+  An infinite contribution can no longer become a missing value.
+- `DBSCAN` keeps [64-bit integer coordinates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_cluster.py)
+  in `components_` when another sparse entry repeats. It rejects sums that
+  cannot share an exact storage type. Distances still use `float64`.
 - [Keep tied Ridge classes together across penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-the-penalty-break-a-class-tie).
   With one feature and no intercept, `RidgeClassifier` and
   `RidgeClassifierCV` use a shared denominator when the weighted sums
