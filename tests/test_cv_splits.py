@@ -1,6 +1,7 @@
 import itertools
 import pickle
 import warnings
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -183,6 +184,21 @@ def test_ridge_search_unequal_folds_and_gaps_against_independent_grid(gapped):
         assert_allclose(actual.predict(query), reference.predict(query), atol=1e-12, rtol=0)
 
 
+def _check_search_folds(actual, expected):
+    # Check every split before comparing the reductions. The reference
+    # rounds intermediate sums; the search rounds the final mean once.
+    rows = []
+    for i in range(expected.n_splits_):
+        key = f"split{i}_test_score"
+        assert_array_equal(actual.cv_results_[key], expected.cv_results_[key])
+        rows.append(expected.cv_results_[key])
+    exact = [float(sum(map(Fraction, col)) / len(rows)) for col in zip(*rows)]
+    assert_array_equal(actual.cv_results_["mean_test_score"], exact)
+    np.testing.assert_array_max_ulp(exact, expected.cv_results_["mean_test_score"], maxulp=1)
+    assert_array_equal(actual.cv_results_["rank_test_score"], expected.cv_results_["rank_test_score"])
+    assert actual.best_index_ == expected.best_index_
+
+
 def test_grid_search_scores_match_stratified_folds():
     rng = np.random.RandomState(0)
     x = rng.normal(size=(30, 2))
@@ -192,7 +208,7 @@ def test_grid_search_scores_match_stratified_folds():
     grid = {"n_neighbors": [1, 3, 5, 7]}
     expected = ref.GridSearchCV(KNeighborsClassifier(), grid, cv=4).fit(x, y)
     actual = rust.GridSearchCV(rust.KNeighborsClassifier(), grid, cv=4).fit(x, y)
-    assert_array_equal(actual.cv_results_["mean_test_score"], expected.cv_results_["mean_test_score"])
+    _check_search_folds(actual, expected)
 
 
 class _FirstLabel(ClassifierMixin, BaseEstimator):
@@ -445,6 +461,61 @@ def test_search_ranks_nan_scores_as_tied_for_last_place():
     assert_array_equal(actual.cv_results_["rank_test_score"], [1, 1])
 
 
+@pytest.mark.parametrize("search", [rust.GridSearchCV, rust.RandomizedSearchCV])
+def test_search_ranks_the_rounded_average_of_the_recorded_scores(search):
+    limit = float(np.finfo(float).max)
+    tiny = float.fromhex("0x1p-1074")
+    next_one = np.nextafter(1., 2.)
+
+    class Report(Ridge):
+        def fit(self, X, y):
+            return self
+
+        def score(self, X, y):
+            return self.alpha[int(X[0, 0]) // 2]
+
+    opts = {} if search is rust.GridSearchCV else dict(n_iter=2, random_state=73)
+    x = np.arange(6.)[:, None]
+    for rows, winner in [
+        ([(limit, limit, -limit), (limit/2,) * 3], 1),
+        ([(0.,) * 3, (limit, 1., -limit)], 1),
+        ([(1.,) * 3, (1., next_one, next_one)], 1),
+        ([(.8, .2, .2), (.2, .2, .8)], 0),
+        ([(tiny, -tiny, 0.), (tiny, 0., tiny)], 1),
+    ]:
+        with np.errstate(all="raise"):
+            model = search(Report(), {"alpha": rows}, cv=3, **opts).fit(x, x[:, 0])
+        means = [float(sum(map(Fraction, scores))/3) for scores in rows]
+        report = model.cv_results_
+        assert_array_equal(report["mean_test_score"], means)
+        assert_array_equal(report["rank_test_score"], [1 + int(v < max(means)) for v in means])
+        assert model.best_index_ == winner and model.best_estimator_.alpha == rows[winner]
+        assert np.isfinite(report["std_test_score"]).all()
+        # The second tiny row has nonzero spread but standard deviation
+        # sqrt(2)/3 of a least unit. The first rounds up to one unit.
+        if rows[0][0] == tiny:
+            assert_array_equal(report["std_test_score"], [tiny, 0.])
+        else:
+            assert_array_equal(report["std_test_score"] == 0, [len(set(row)) == 1 for row in rows])
+
+
+@pytest.mark.parametrize("a,b,std", [
+    (1., np.nextafter(1., 2.), 2.**-53),
+    (-np.finfo(float).max, np.finfo(float).max, np.finfo(float).max),
+    (0., 5e-324, 0.),      # half a least unit, even neighbor below
+    (0., 1.5e-323, 1e-323),  # 1.5 units, even neighbor above
+])
+def test_search_deviation_uses_the_unrounded_center(a, b, std):
+    class Reading(Ridge):
+        def score(self, X, y):
+            return X[0, 0]
+
+    x = np.array([[a], [b]])
+    with np.errstate(all="raise"):
+        result = rust.GridSearchCV(Reading(), {}, cv=2, refit=False).fit(x, [0, 0])
+    assert result.cv_results_["std_test_score"][0] == std
+
+
 @pytest.mark.filterwarnings("ignore:One or more of the test scores are non-finite:UserWarning")
 @pytest.mark.filterwarnings("ignore:invalid value encountered in subtract:RuntimeWarning")
 @pytest.mark.parametrize("name,count,options", [
@@ -601,7 +672,7 @@ def test_none_and_split_lists_match_scikit_learn():
     for cv in [None, splits]:
         expected = ref.GridSearchCV(KNeighborsClassifier(), grid, cv=cv).fit(x, y)
         actual = rust.GridSearchCV(rust.KNeighborsClassifier(), grid, cv=cv).fit(x, y)
-        assert_array_equal(actual.cv_results_["mean_test_score"], expected.cv_results_["mean_test_score"])
+        _check_search_folds(actual, expected)
         expected = SequentialFeatureSelector(KNeighborsClassifier(3), n_features_to_select=1, cv=cv).fit(x, y)
         actual = rust.SequentialFeatureSelector(rust.KNeighborsClassifier(3), n_features_to_select=1, cv=cv).fit(x, y)
         assert_array_equal(actual.support_, expected.support_)

@@ -13,7 +13,7 @@ from typing import Any, Generic, Protocol, TypeVar
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from . import _native
+from . import _fold_scores, _native
 from ._base import (_array, _Classifier, _class_target, _csr_rows, _Estimator, _estimator_type_of,
                     _fresh_estimator, _integer, _label_array, _label_pair, _not_fitted,
                     _same_labels, _seed, _tags_of)
@@ -407,12 +407,12 @@ class _BaseSearchCV(_Estimator, Generic[_Model]):
             results[f"std_{key}"] = stds[i]
         for j, values in enumerate(scores.T):
             results[f"split{j}_test_score"] = values
-        average = scores.mean(axis=1)
+        average, deviation = _fold_scores.score_report(scores)
         if not np.isfinite(average).all():
             warnings.warn(f"One or more of the test scores are non-finite: {average}",
                           UserWarning, stacklevel=4)
         results["mean_test_score"] = average
-        results["std_test_score"] = scores.std(axis=1)
+        results["std_test_score"] = deviation
         results["rank_test_score"] = _search_ranks(average)
         return results, len(splits)
 
@@ -845,8 +845,6 @@ def _interpolate_cutoffs(grid, knots, scores):
 
 class _CutoffMean:
     """One running total per cutoff, after any fold interpolation."""
-    # Every finite binary64 score is an integral multiple of 2**-1074.
-    _unit = 1 << 1074
 
     def __init__(self, count, custom):
         self._total = [0] * count if custom else np.zeros(count)
@@ -860,13 +858,12 @@ class _CutoffMean:
             # subnormal contribution through overflow and cancellation,
             # without storing every fold or calling a scorer twice.
             for i, value in enumerate(scores):
-                num, den = value.as_integer_ratio()
-                self._total[i] += num * (self._unit // den)
+                self._total[i] += _fold_scores.units(value)
 
     def mean(self, folds):
         if isinstance(self._total, np.ndarray):
             return self._total / folds
-        divisor = folds * self._unit
+        divisor = folds * _fold_scores.UNIT
         return np.fromiter((v / divisor for v in self._total), float, count=len(self._total))
 
 
