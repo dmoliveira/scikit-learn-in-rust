@@ -12,8 +12,13 @@ defaultTargets = [
     "SparseVariance", "FeatureMask", "KeyStorage", "IndicatorBlocks", "OrdinalStorage",
     "IndicatorRows", "ColumnRecovery", "MissingFlags", "DocumentCounts", "ScaleRecovery",
     "BatchExtrema", "PartitionPaths", "GaussianMass", "RankInterpolation", "NeighborhoodMass",
-    "ProductDigits", "ClippedRecovery", "RowUnits", "InverseProbe",
+    "ProductDigits", "ClippedRecovery", "RowUnits", "InverseProbe", "WindowGrid",
 ]
+
+[[lean_lib]]
+name = "WindowGrid"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "InverseProbe"
