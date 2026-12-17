@@ -10,7 +10,7 @@ trusted implementation on difficult inputs usually buys more confidence.
 |---|---:|---:|---|
 | [P1: Prove first](#p1-prove-first) | 66 | 66 | A shared rule has a precise specification and a mistake can look like a valid result. Examples: group isolation, sparse column maps and online state. |
 | [P2: Prove on change](#p2-prove-on-change) | 81 | 81 | A local identity justifies a shortcut or a solver step. Compare against a simple implementation on small inputs. |
-| [P3: Test first](#p3-test-first) | 60 | 53 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
+| [P3: Test first](#p3-test-first) | 60 | 54 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
 
 ## What is checked
 
@@ -72,6 +72,8 @@ python benchmarks/check_row_decisions.py
 python benchmarks/check_row_units.py
 python -m pytest -q tests/test_function_transformer.py
 python benchmarks/check_inverse_probes.py
+python -m pytest -q tests/test_patch_extractor.py
+python benchmarks/check_patch_layout.py
 python benchmarks/check_batch_extrema.py
 python -m pytest -q tests/test_covariance.py
 python -m pytest -q tests/test_column_transformer.py tests/test_composed_names.py tests/test_frozen_composition.py tests/test_target_refit.py
@@ -224,6 +226,7 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [RowUnits](RowUnits.lean) · `integer_cut`, `grid_cut`, `repeated_cut`, `packed_hits` | A floored threshold checked against storage bounds gives the exact strict integer decision. For a nonnegative cutoff, comparing each logical coordinate once and packing the passing columns agrees with the dense zero-default rule. [Conversion order matters](../docs/fitted-state.md#can-rounding-erase-a-positive-bit). | [Integer and rational controls](../benchmarks/check_row_decisions.py) reduced wrong wide decisions from 242,676 to zero of 489,204. All 65,610 repeated-coordinate cells agreed. A further 386,568 ordinary cells across 144 dense and sparse comparisons matched both direct formulas and scikit-learn within tolerance. |
 | `corrected_mass`, `sparse_output`, `max_unit`, `l1_unit`, `l2_unit` | Zero-preserving updates give the same stored and dense results. Rescaling a nonzero rational row preserves L1 outputs and squared L2 outputs. Exact accumulation of exact residuals restores contributions lost from the high part. | For [long rows](../benchmarks/check_row_units.py) at three scales, discrepancies above four machine epsilons fell from 11,858,748 cells in 444 rows to zero across 17,930,592 cells in 864 rows. `Normalizer` and three TF-IDF settings matched independent `fsum` and `hypot` controls exactly on these inputs. |
 | [InverseProbe](InverseProbe.lean) · `same_schedule`, `complete_iff`, `baseline_safe`, `same_shape`, `sparse_check` | [The two inverse probes](../docs/fitted-state.md#can-one-more-training-row-hide-a-bad-inverse) agree up to 100 rows and at multiples of 100. A live baseline is safe against arbitrary writes exactly when they miss every sampled row. Matching CSR structure aligns flat comparisons with the corresponding rows. | [Injected faults](../benchmarks/check_inverse_probes.py) on 407 Python schedules matched 44,898 reference positions. In 4,058 in-place probes, wrong warnings fell from 2,348 to zero and caller cells changed from 1,174 to zero. Fresh-output controls passed on both builds. Fixed all 407 missed width changes and 407 rereads. [Rust](../tests/polynomial.rs) checked 2,005 fault positions with its own stride. |
+| [WindowGrid](WindowGrid.lean) · `all_origins`, `pixel_order`, `scanline_bounds`, `selected_patch` | Every legal patch appears once in a full scan. Reading only the supplied positions agrees with gathering from the complete output, including repeated draws. Channels stay with their original pixels. | [Exhaustive small grids](../benchmarks/check_patch_layout.py) fixed 441 singleton batch shapes while preserving 15,876 flat cells. Across 4,410 reference batches, including 634 empty ones, all 409,864 cells and subsequent draws matched. The 39,548 patches included 7,244 [repeated positions](../docs/fitted-state.md#does-a-full-patch-budget-visit-every-window). |
 | `dense_second`, `sparse_second`, `independent_units`, `next_scatter` | Mean and scatter availability after a dense update can differ. Sparse replacement depends on the whole old count vector. A [scale-only inverse](../docs/fitted-state.md#can-a-missing-mean-still-give-a-usable-scale) can use a nonzero divisor even if the mean is missing. | All 22 old scaler records reproduced 66 query batches. On changing inputs, [one training read](../tests/test_sparse_scaling.py) removed 396 wrong outputs; all 396 stable controls agreed. All 64 [narrow output failures](../tests/test_standard_observed.py) now preserve state and input. |
 | [BatchExtrema](BatchExtrema.lean) · `history`, `split_difference`, `sparse_max`, `indexed_max` | An entire batch missing a feature changes its cumulative extrema relative to a single fit iff at least one other batch observes it. On ordered CSR rows, the flat maximum and missing counts give the dense logical result. | Both builds matched 421,875 reloaded multipliers or divisors across 140,625 [histories](../benchmarks/check_batch_extrema.py). Each layout changed availability on 1,800 of 15,625 partitions. On 516 valid repeated-coordinate cases, 108 wrong fits and 48 false training rejections fell to zero. All 240 invalid calls were rejected, previously 60. |
 | `rank_neighbors`, `median_slots`, `interpolate_bounds`, `zero_iqr`; [ScaleRecovery](ScaleRecovery.lean) · `positive_divisor` | The exact quartile interpolation slots stay in range, and IQR vanishes precisely when the two outside support values agree. Apply the strict near-zero guard to the measured span. | Of 15,503 ordered samples, 1,579 varied despite zero IQR. Both builds matched 46,512 [median/divisor pairs](../benchmarks/check_batch_extrema.py) on three grids and all 480 scikit-learn controls. |
@@ -284,16 +287,16 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1293 across 72 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **200 paths** (previously 55) to **1231 distinct declarations**
-(previously 143) through 2011 scoped links. Of the 1838 added links, 148 point
-to existing declarations and 1690 to new ones. A link can describe just one
+to 1310 across 73 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **201 paths** (previously 55) to **1248 distinct declarations**
+(previously 143) through 2028 scoped links. Of the 1855 added links, 148 point
+to existing declarations and 1707 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
 The [reference results](../docs/reliability/README.md) are independent: 104 paths
-have a recorded pass (all 104 also have a theorem link), 96 have mappings without
-outcomes, and seven are uncurated. The operation archives distinguish 13 directly
+have a recorded pass (all 104 also have a theorem link), 97 have mappings without
+outcomes, and six are uncurated. The operation archives distinguish 13 directly
 compared paths, ten exercised in pipelines and four with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
@@ -373,6 +376,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [ThresholdCurves](ThresholdCurves.lean) | 20 | Binary response orientation, sorted class counts, tied decisions and first winning cutoff |
 | [TreeRouting](TreeRouting.lean) | 15 | Sorted and random cuts, in-place partitions, depth-first stack, training membership and flat traversal |
 | [Voting](Voting.lean) | 21 | Active weights, averaging, soft lookup, mass, signed hard winners, gap handling and scratch reuse |
+| [WindowGrid](WindowGrid.lean) | 17 | Row-major layout, interleaved pixels, complete window scans, sampling with replacement and storage limits |
 
 ## P1: Prove first
 
@@ -483,7 +487,7 @@ does not control eigensolver accuracy or convergence.
 | discriminant_analysis | `LinearDiscriminantAnalysis`, `QuadraticDiscriminantAnalysis` | `shared_covariance`, `opposite_slopes`, `log_row` | Nearly singular class covariance and probability normalization. [Discriminants](../tests/discriminant.rs) |
 | dummy | `DummyClassifier`, `DummyRegressor` | `majority_errors`, `checked_lookup`, `column_hits`, `mean_excess`, `median_minimizes_pairs`, `split_halves` | Compare dense and sparse prior draws, zero-weight quantile boundaries and stream positions after reload. [Baselines](../tests/test_dummy.py) |
 | ensemble | `IsolationForest` | `least_depth`, `stable_children`, `flat_hit`, `sample_mass`, `contamination`, `tied_cut` | Check sampling policy, log path correction, extreme spans and cutoff rounding. [Anomalies](../tests/anomaly_forest.rs) |
-| feature_extraction | `PatchExtractor` | — | Patch order, legal image boundaries and output shape. [Features](../tests/features.rs) |
+| feature_extraction | `PatchExtractor` | `all_origins`, `block_cell`, `pixel_order`, `selected_patch` | Compare strided images, singleton and color batches, fractional budgets and the next random word. [Patch layouts](../tests/test_patch_extractor.py) |
 | frozen | `FrozenEstimator` | `isolation_iff`, `candidate_value`, `previous_fit`, `fitted_iff`, `frozen_prefix`, `fixed_cell`, `common_vocabulary`, `member_code` | Verify identity of the wrapped model across saved state and third-party clone hooks. [Frozen fit](../tests/compose.rs), [search clones](../tests/test_frozen_composition.py) |
 | gaussian_process | `GaussianProcessClassifier`, `GaussianProcessRegressor` | `laplace_newton_row`, `gp_variance_square` | Duplicate points, ill-conditioning and approximate posterior probabilities. [GP](../tests/test_gaussian_process.py) |
 | impute | `IterativeImputer` | `imputation_bounds`, `shuffled_ids`, `flag_slot`, `same_flags` | Convergence, column order, all-missing features and clipping. [Imputation](../tests/imputation.rs) |
