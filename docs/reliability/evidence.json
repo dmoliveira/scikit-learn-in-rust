@@ -26938,6 +26938,61 @@
           "scope": "An admissible monitor suffix stays admissible with any older history prepended, given the same monotone cutoff."
         },
         {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "strict_record",
+          "scope": "In the order of computed accuracies, an epoch beats the initial record exactly when it beats every previous score. Empty history admits the first epoch."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "replay_best",
+          "scope": "After scanning any number of validation epochs the record is the maximum over prior and newly observed accuracies together."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "restart",
+          "scope": "At a refit boundary, carrying the prior maximum and clearing the saved layer choice agrees with recomputing that maximum from the concatenated history."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "one_comparison",
+          "scope": "For any nonempty sequence of scored layers, a scan that saves strict improvements agrees with comparing its first accuracy maximizer once against the historical record."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "saved_iff",
+          "scope": "A layer copy is saved during a nonempty call iff some new accuracy strictly exceeds every previous score."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "refit_epoch",
+          "scope": "For the validation epochs actually run, a warm fit selects the first best accuracy when it exceeds every prior accuracy, otherwise the last update."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "fresh_epoch",
+          "scope": "Starting with an empty comparison history, as for a fresh fit or native continuation, restores the first best accuracy of the current nonempty call."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "refit_choice",
+          "scope": "The selected epoch is in range and either beats all earlier and matches or beats all later scores, or is the last update with an old score dominating the call."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "old_record",
+          "scope": "Any earlier accuracy at least as high as every current one forces the last update, even if the most recent earlier score was worse."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "changes_winner",
+          "scope": "History changes the selected epoch exactly when some old accuracy dominates the call and the first current maximum precedes its last epoch."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "perfect_tie",
+          "scope": "On equal validation scores, such as a sole declared label, a fresh scan restores epoch zero and a refit with that score already recorded keeps the final update."
+        },
+        {
           "path": "proofs/LabelIdentity.lean",
           "name": "same_declaration",
           "scope": "For strictly ordered keys, equality of the fitted and proposed warm-start arrays is equivalent to equality of the entire label sets."
@@ -28225,6 +28280,56 @@
           "path": "proofs/MonitorSuffix.lean",
           "name": "extends_history",
           "scope": "An admissible monitor suffix stays admissible with any older history prepended, given the same monotone cutoff."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "strict_record",
+          "scope": "In the order of finite computed R² values, a score beats the initial record iff it beats every prior score. Empty history admits the first epoch."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "replay_best",
+          "scope": "The final record is the maximum over the concatenated previous and current R² histories, including negative scores."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "restart",
+          "scope": "Carrying the historical maximum but no saved layer choice into the next refit agrees with using the complete stored validation history."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "one_comparison",
+          "scope": "Saving strict records on the epochs actually run gives the same result as comparing the earliest R² maximum once against the prior record."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "saved_iff",
+          "scope": "A nonempty call saves a copy of the layers iff some current R² strictly exceeds every prior score."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "refit_epoch",
+          "scope": "For a nonempty warm fit the first R² maximum wins if it beats the previous record, otherwise the live layers at the last epoch win."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "fresh_epoch",
+          "scope": "A fresh fit or native continuation comparing only the current nonempty split history restores its first best epoch."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "refit_choice",
+          "scope": "The returned index is in range. It strictly improves on the whole past and all earlier epochs and maximizes the new scores, or it ends a call dominated by an old score."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "old_record",
+          "scope": "Any previous R² at least as high as all new scores forces the last update, including equality with an earlier record followed by worse scores."
+        },
+        {
+          "path": "proofs/ValidationRecord.lean",
+          "name": "changes_winner",
+          "scope": "The prior history changes the epoch iff its best is no worse than every current R² and the first current maximum is not last."
         },
         {
           "path": "proofs/Holdout.lean",

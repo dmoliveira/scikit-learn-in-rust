@@ -175,6 +175,18 @@ new score wins. A tie alone cannot replace a saved copy. `tol` controls
 patience, not this choice. Rust `refit` uses the stored validation scores
 to make the same choice, including after loading a v1 checkpoint.
 
+[Lean](../proofs/ValidationRecord.lean) shows exactly when history changes
+the selected epoch: **the old record is at least as high as the new best,
+and the first new maximum comes before the last epoch**. Both comparisons
+use the scores actually observed, so the result also applies to a run cut
+short by patience. It assumes their order, including ties.
+
+In [4,320 scalar refits](../benchmarks/check_mlp_state.py) the two rules
+chose different epochs 2,858 times. The check derives every bias from
+`target + (initial − target) × (1 − rate)ᵏ`, then scores those predictions
+against a separate pair of targets. All returned predictions agreed within
+`1e-13`, including after a training-only update and a pickle round trip.
+
 Try changing the first targets to `[0., -1., 0., 1.]` and the second to
 `[4., 1., 4., 3.]`. Now the first new score beats the old best and the
 next one is worse. The prediction is **2.195165**. The [classification
