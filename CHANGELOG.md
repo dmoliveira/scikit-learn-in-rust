@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [`FeatureUnion`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_full_coverage.py)
+  widens integer counts before weighting dense and sparse branches. It
+  rejects products that cannot be stored exactly instead of wrapping them.
 - Python [`FeatureUnion`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_composed_names.py)
   now names the passthrough branch in an error when a floating-point
   sibling would round an integer ID, as `ColumnTransformer` already does.

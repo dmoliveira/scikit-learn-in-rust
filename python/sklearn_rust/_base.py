@@ -282,6 +282,24 @@ def _stack_blocks(blocks: list[Any], rows: int, passthrough: list[tuple[str, Any
     return result
 
 
+def _integer_storage(values: NDArray[Any], dtype: Any, what: str) -> NDArray[Any]:
+    """Pack Python integers without rounding one key to accommodate another."""
+    lo, hi = values.min(initial=0), values.max(initial=0)
+    bounds = np.iinfo(dtype)
+    if bounds.min <= lo and hi <= bounds.max:
+        return values.astype(dtype)
+    if lo >= 0 and hi <= np.iinfo(np.uint64).max:
+        return values.astype(np.uint64)
+    # Even outside the integer range a power of two can be exact.
+    try:
+        result = values.astype(np.float64)
+    except OverflowError:
+        raise ValueError(f"{what} would lose integer precision") from None
+    if not np.array_equal(result.astype(object), values):
+        raise ValueError(f"{what} would lose integer precision")
+    return result
+
+
 def _integer_rows(source: Any, rows: Any) -> Any:
     """Keep 64-bit keys exact even when another coordinate needs a sum."""
     # At most all removed entries and one survivor belong to the same cell.
@@ -297,18 +315,7 @@ def _integer_rows(source: Any, rows: Any) -> Any:
     r, c = coo.row[order], coo.col[order]
     starts = np.r_[0, 1 + np.flatnonzero((r[1:] != r[:-1]) | (c[1:] != c[:-1]))]
     sums = np.add.reduceat(coo.data[order], starts, dtype=object)
-    lo, hi = sums.min(), sums.max()
-    if bounds.min <= lo and hi <= bounds.max:
-        rows.data = sums.astype(source.dtype)
-    elif lo >= 0 and hi <= np.iinfo(np.uint64).max:
-        rows.data = sums.astype(np.uint64)
-    else:
-        # A sum outside the integer range can still be an exact power of
-        # two. Never round a neighboring key to accommodate that sum.
-        values = sums.astype(np.float64)
-        if not np.array_equal(values.astype(object), sums):
-            raise ValueError("Sparse coordinate sums would lose integer precision") from None
-        rows.data = values
+    rows.data = _integer_storage(sums, source.dtype, "Sparse coordinate sums")
     return rows
 
 

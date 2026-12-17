@@ -1,13 +1,15 @@
 """Pipeline and FeatureUnion estimators."""
 import copy
+from numbers import Integral
 from typing import Any, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._base import (_Estimator, _estimator_type_of, _feature_block, _fit_transform,
-                    _input_names, _not_fitted, _pairwise_input_of, _sparse_branch, _stack_blocks,
-                    _stack_names, _tags_of, _Transformer, _transform_names, _wrapped_is_fitted)
+                    _input_names, _integer_storage, _not_fitted, _pairwise_input_of, _sparse_branch,
+                    _stack_blocks, _stack_names, _tags_of, _Transformer, _transform_names,
+                    _wrapped_is_fitted)
 
 
 _PipelineT = TypeVar("_PipelineT", bound="Pipeline")
@@ -201,6 +203,32 @@ class Pipeline(_Estimator):
         return self.steps[-1][1].score(self._transform_prefix(X), y, **params)
 
 
+def _weight_block(name, block, weight):
+    if block.dtype.kind not in "biu" or not isinstance(weight, Integral) or isinstance(weight, bool):
+        return block * weight
+
+    # NumPy can multiply in the original narrow dtype, or even promote
+    # mixed signed and unsigned integers to float before multiplying.
+    sparse = hasattr(block, "tocsr")
+    data = block.data if sparse else block
+    factor = int(weight)
+    lo, hi = int(data.min(initial=0)), int(data.max(initial=0))
+    limits = (lo, hi, factor, lo * factor, hi * factor)
+    for dtype in (np.result_type(block.dtype, weight), np.dtype(np.int64), np.dtype(np.uint64)):
+        if dtype.kind in "iu":
+            bounds = np.iinfo(dtype)
+            if bounds.min <= min(limits) and max(limits) <= bounds.max:
+                return block.astype(dtype, copy=False) * factor
+
+    # No one integer dtype holds both operands and their products.
+    products = _integer_storage(data.astype(object) * factor, np.int64, f"Branch {name!r}")
+    if not sparse:
+        return products
+    result = block.copy()
+    result.data = products
+    return result
+
+
 class FeatureUnion(_Transformer):
     """Concatenate weighted branches, using CSR when any branch is sparse."""
     _params = ("transformer_list", "transformer_weights", "verbose_feature_names_out")
@@ -246,7 +274,7 @@ class FeatureUnion(_Transformer):
 
     def _weighted(self, name, arr):
         if self.transformer_weights and name in self.transformer_weights:
-            return arr * self.transformer_weights[name]
+            return _weight_block(name, arr, self.transformer_weights[name])
         return arr
 
     def fit(self, X, y=None):
