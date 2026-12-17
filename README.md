@@ -1221,8 +1221,9 @@ check a supplied inverse against training rows.
 falling trend. It combines tied inputs by weight, skips zero-weight rows
 and retains the endpoints of flat stretches for interpolation. Set
 `increasing: None` to infer direction from rank correlation. For ordered
-data, `isotonic_regression` skips sorting and runs in linear time.
-[Optimality checks →](tests/isotonic.rs)
+data, `isotonic_regression` skips sorting and runs in linear time. With unit
+weights and binary targets it pools counts to preserve [exact half ties](docs/model_selection.md#can-rounding-change-a-calibrated-label).
+[Least-squares proof](proofs/IsotonicPool.lean) · [Optimality checks](tests/isotonic.rs)
 
 ## 🔍 Select features
 

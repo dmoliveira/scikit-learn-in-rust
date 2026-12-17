@@ -767,14 +767,29 @@ of the **log-odds** should therefore leave even an unseen `0.6` at `0.6`.
 Using the training counts, or fitting a regularized classifier on the
 raw probabilities, changes this answer.
 
-`CalibratedClassifierCV` fits one curve per binary fold and uses the
+`CalibratedClassifierCV` uses one curve for a binary problem and the
 complement for the other label. With more classes it fits one curve per
-class and normalizes the row before averaging across folds. Each training
-fold needs every class; the holdout can lack one. The Python wrapper
-prefers `predict_proba`, as in scikit-learn 1.10, and falls back to
-`decision_function`. Margins go straight to the curve. Isotonic calibration
-uses probabilities directly. The wrapper defaults to logistic regression;
-pass the same base classifier on both sides for a paired comparison.
+class and normalizes each row. Choose which responses teach those curves:
+
+| `ensemble` | What gets calibrated | What predicts a new row |
+|---|---|---|
+| `True` (Rust default) | A separate map on each fold's holdout | The mean of the calibrated fold predictions |
+| `False` | One map on all held-out responses, in original row order | One classifier refitted on all rows, paired with that map |
+| `"auto"` (Python default) | Pool for a `FrozenEstimator`; otherwise fit separate maps | A frozen classifier keeps its existing fit |
+
+Both modes check the complete split plan before training. The two sides
+of each fold must be nonempty, disjoint and free of repeats. Each training
+fold needs every class; its holdout can lack one. Only pooling requires
+the holdouts together to contain every row exactly once.
+
+The [Python wrapper](../python/sklearn_rust/calibration.py) defaults to
+logistic regression. It prefers `predict_proba`, as in scikit-learn 1.10,
+and falls back to `decision_function`. Margins go straight to the curve.
+Isotonic calibration uses probabilities directly. A pooled fit needs the
+same response method across folds and on the refit. For a precomputed
+kernel, each fold uses its training columns in training order, including
+at prediction time. With a frozen model, the columns still refer to its
+original training set. Use separate rows to calibrate that model.
 
 For example, if the global classes are `[11, 37]` and the classifier
 reports `[37, 11]`, the first of two probability columns belongs to 37.
@@ -783,9 +798,8 @@ For the curve for 37, use `1 − p` for a probability or `−s` for a margin.
 The [column proof](../proofs/ClassColumns.lean) checks this reversal in
 exact arithmetic and the placement of full response rows. With three
 classes and only two on the holdout, all three response columns still
-go to their respective curves. A missing **training** label rejects
-the split before fitting that base classifier. [Stacking](bounded-folds.md#which-class-owns-a-probability-column)
-can instead fill the absent column with zeros.
+go to their respective curves. [Stacking](bounded-folds.md#which-class-owns-a-probability-column)
+can instead fill an absent training class's column with zeros.
 
 The [wrapper checks](../tests/test_calibration.py) exercise the example,
 probabilities and margins. [Class-order tests](../tests/test_class_columns.py)
@@ -794,6 +808,44 @@ also check permutations, binary reversal and incomplete holdouts. Rust's
 responses. [Lean checks the signed correction](../proofs/Coordinate.lean)
 used to evaluate the smoothed loss. Run `cargo xtask reference calibration_reference`
 for the independent Rust comparison.
+
+### Why put the scores back in row order?
+
+Suppose the targets in rows 0–3 are `[11, 37, 11, 37]`. These holdouts
+arrive out of order, with the scores already oriented toward class 37:
+
+| Training rows | Held-out rows | Scores |
+|---|---|---|
+| `[3, 0]` | `[2, 1]` | `[0.50, 0.25]` |
+| `[1, 2]` | `[3, 0]` | `[0.75, 0.00]` |
+
+Writing each score at its row ID gives `[0, 0.25, 0.5, 0.75]`. The
+isotonic fit pools the middle two targets and returns `[0, 0.5, 0.5, 1]`.
+Concatenating the batches beside the original targets would instead put
+both positives at the lowest scores and fit a constant `0.5`.
+
+The [pooled proof](../proofs/PooledCalibration.lean) traces each point to
+its local row and class, then checks the single full-data refit. With fixed
+folds, features, class order and a pure training procedure, changing one
+target cannot change that row's held-out response. It **can** change the
+curve and the refitted classifier. The [test](../tests/test_calibration.py)
+also switches between one and two binary columns and reuses a response buffer.
+
+### Can rounding change a calibrated label?
+
+Yes. In increasing score order take the positive indicators
+`[1, 1, 0, 1, 0, 0]`. Every proper prefix has more ones than zeros, so
+one isotonic plateau covers all six rows. Blending intermediate averages
+used to give `0.5000000000000001`, making the second label win. Keeping
+the counts until the end gives `3 / 6 = 0.5`: the first label wins the tie.
+
+The [pooling proof](../proofs/IsotonicPool.lean) checks weighted least
+squares for increasing fits in exact arithmetic. With unit weights and
+binary targets, comparing integer cross-products gives the same plateau
+boundaries, including at tied scores. The [implementation checks](../tests/isotonic.rs)
+also cover decreasing fits and the transition to general weights.
+Nonunit weights, interpolation and averaging several maps still involve
+floating-point arithmetic.
 
 ## What if every calibration curve returns zero?
 

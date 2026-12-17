@@ -18,6 +18,10 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
+- Use Python `CalibratedClassifierCV(ensemble=False)` to [pool held-out
+  responses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#why-put-the-scores-back-in-row-order)
+  and refit once. The default `"auto"` pools frozen classifiers and averages
+  calibrated fold predictions otherwise.
 - Use Python `ColumnTransformer.output_indices_` to
   [slice a fitted branch](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-branch-owns-a-column)
   in dense or CSR output.
@@ -31,6 +35,12 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- `IsotonicRegression` and isotonic calibration preserve [exact half ties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-rounding-change-a-calibrated-label)
+  on binary plateaus with unit weights. Interpolation and weighted averages
+  can still round.
+- `CalibratedClassifierCV` checks all folds before training. Python now
+  replays the [training columns of precomputed kernels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-rows-teach-the-probability-curve)
+  for each fold and isolates queries from in-place changes.
 - Python `TunedThresholdClassifierCV` tracks the [same positive label](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-do-two-winning-cutoffs-disagree)
   across different class orders and computes built-in scores from sorted responses.
   Both threshold classifiers now keep the full cutoff precision with `float32` responses.
