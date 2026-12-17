@@ -2544,6 +2544,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [],
@@ -2582,6 +2597,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [],
@@ -2625,6 +2655,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [],
@@ -14050,6 +14095,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [
@@ -16537,6 +16597,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [
@@ -16683,6 +16758,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [],
@@ -16758,6 +16848,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [
@@ -16905,6 +17010,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [],
@@ -18424,9 +18544,20 @@
         "tests/validation_plans.rs",
         "tests/test_native_cv.py",
         "benchmarks/check_regression_scatter.py",
+        "benchmarks/check_output_scores.py",
         "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_folds",
+          "scope": "With fixed per-response scores, uniformly replicating the outputs preserves the exact mean of the validation fold means for each penalty."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_winner",
+          "scope": "At fixed fold and response scores, copying each column equally often preserves the first-best penalty including ties. This concerns fold validation, not deletion losses."
+        },
         {
           "path": "proofs/RegressionScatter.lean",
           "name": "masked_rows",
@@ -18571,6 +18702,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [],
@@ -24241,6 +24387,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [
@@ -24404,6 +24565,21 @@
           "path": "proofs/RegressionScatter.lean",
           "name": "forced_constant",
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        },
+        {
+          "path": "proofs/FoldMeans.lean",
+          "name": "mean_interval",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "copied_mean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "path": "proofs/OutputScores.lean",
+          "name": "output_order",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
         }
       ],
       "checks": [

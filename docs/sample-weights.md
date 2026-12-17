@@ -280,6 +280,35 @@ answers. The [public score check](../benchmarks/check_estimator_scores.py)
 uses the actual predictions of 50 fitted estimators, including four with
 unit weights only. It isolates scoring from solver accuracy.
 
+### What if only the sum of the scores overflows?
+
+Predict `[0, 8e153]` against `[0, 1]`. The target scatter is `1/2` and
+the R² is about `−1.28e308`. Duplicate the column: the mean must stay
+the same, but adding the two scores first gives negative infinity.
+That used to reject a [valid Ridge fold](../tests/validation_plans.rs).
+The [scorer](../src/metrics/regression_stats.rs) now uses the compensated
+fold mean for finite columns. `KernelRidge` passes the whole response
+matrix to it, too.
+
+With `multioutput="variance_weighted"`, a constant column has zero
+weight unless **every** target is constant. In that case use the uniform
+mean of the per-column scores. For finite scores and positive total
+scatter, the exact answer is one minus the sum of losses on varying
+columns divided by the sum of their scatters. For example, with scores
+`[1, 0]` and equal scatters of `2^1023` the answer is `1/2` even though
+the raw weight sum overflows.
+
+Explicit output weights must be finite and nonnegative, with at least
+one positive entry. Scaling by a common power of two usually suffices.
+When a share vanishes, a product leaves the normal range or signs
+oppose, [integer products](../src/reduction/products.rs) preserve the
+original weighted terms through summation. The two totals then round in
+common units before division. [Lean](../proofs/OutputScores.lean)
+checks the exponent bounds, exact ratios and duplicated-column winner.
+The [controls](../benchmarks/check_output_scores.py) compare floating-point
+scores to rational answers, including a small remainder between two
+opposite scores.
+
 ## Does a uniform weight change a Huber fit?
 
 Try three rows: `(0, 1), (0, −1), (1, 8)`. Fit one slope `b` without

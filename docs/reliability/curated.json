@@ -70,6 +70,33 @@
           "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ]
+    },
+    {
+      "test": "benchmarks/check_estimator_scores.py",
+      "paths": [
+        "cross_decomposition.CCA", "cross_decomposition.PLSCanonical", "cross_decomposition.PLSRegression",
+        "kernel_ridge.KernelRidge", "linear_model.RidgeCV",
+        "linear_model.MultiTaskElasticNet", "linear_model.MultiTaskElasticNetCV",
+        "linear_model.MultiTaskLasso", "linear_model.MultiTaskLassoCV",
+        "multioutput.MultiOutputRegressor", "multioutput.RegressorChain"
+      ],
+      "theorems": [
+        {
+          "name": "mean_interval",
+          "path": "proofs/FoldMeans.lean",
+          "scope": "The uniform mean of a nonempty list of finite output scores lies between the lowest and highest column scores in exact arithmetic."
+        },
+        {
+          "name": "copied_mean",
+          "path": "proofs/OutputScores.lean",
+          "scope": "Repeating each fixed response score the same positive number of times preserves the exact uniform aggregate. Refitting on repeated targets may change the predictions."
+        },
+        {
+          "name": "output_order",
+          "path": "proofs/OutputScores.lean",
+          "scope": "Given the same per-output scores, any permutation of response columns preserves their exact uniform aggregate."
+        }
+      ]
     }
   ],
   "estimators": [
@@ -8501,8 +8528,18 @@
       "module": "linear_model",
       "name": "RidgeCV",
       "source": ["src/linear_model/ridge/cv.rs", "python/sklearn_rust/linear_model.py", "src/linear_model/ridge/press.rs"],
-      "tests": ["tests/ridge.rs", "tests/validation_plans.rs", "tests/test_native_cv.py", "benchmarks/check_regression_scatter.py"],
+      "tests": ["tests/ridge.rs", "tests/validation_plans.rs", "tests/test_native_cv.py", "benchmarks/check_regression_scatter.py", "benchmarks/check_output_scores.py"],
       "theorems": [
+        {
+          "name": "copied_folds",
+          "path": "proofs/OutputScores.lean",
+          "scope": "With fixed per-response scores, uniformly replicating the outputs preserves the exact mean of the validation fold means for each penalty."
+        },
+        {
+          "name": "copied_winner",
+          "path": "proofs/OutputScores.lean",
+          "scope": "At fixed fold and response scores, copying each column equally often preserves the first-best penalty including ties. This concerns fold validation, not deletion losses."
+        },
         {
           "name": "masked_rows",
           "path": "proofs/RegressionScatter.lean",
