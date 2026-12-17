@@ -1,5 +1,8 @@
 use std::{cmp::Ordering, ops::Range};
 
+#[cfg(test)]
+mod tests;
+
 // Both maps are zero-based, including at the maximum window size.
 const _: () = assert!(super::RollingErrorRank::MAX_WINDOW - 1 <= u16::MAX as usize);
 
