@@ -16,8 +16,13 @@ defaultTargets = [
     "SketchBuckets", "ExposureMean", "RateDeviance", "EpochClock", "MonitorSuffix", "ThresholdSweep",
     "RollingOrder", "HeapBoundary", "BranchStorage", "ValidationRecord", "RegressionScatter",
     "RegressionCheckpoint", "OutputScores", "HeapRepair", "HeapWrites", "DeclaredKeys", "BranchKeys",
-    "CategoryPool", "CategoryRouting",
+    "CategoryPool", "CategoryRouting", "HeapUpdate",
 ]
+
+[[lean_lib]]
+name = "HeapUpdate"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "CategoryRouting"
