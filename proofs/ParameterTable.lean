@@ -6,7 +6,7 @@ namespace ParameterTable
 -- itself be optional, masked or structured: no equality on values is needed.
 variable {A B S : Type}
 abbrev Row (α : Type) := List (Nat × α)
-abbrev Unique (p : Row A) := (p.map Prod.fst).Nodup
+abbrev Unique {K : Type} (p : List (K × A)) := (p.map Prod.fst).Nodup
 
 def keys (rows : List (Row A)) := (rows.flatMap (·.map Prod.fst)).eraseDups
 
@@ -42,7 +42,8 @@ theorem write_count (rows : List (Row A)) (k : Nat) :
   rw [List.zipIdx_map_fst] at len
   simp [entries, List.length_filterMap_eq_countP, len, Function.comp_def]
 
-private theorem binding {p : Row A} (ok : Unique p) (k : Nat) (v : A) :
+theorem binding {K : Type} [BEq K] [LawfulBEq K] {p : List (K × A)}
+    (ok : Unique p) (k : K) (v : A) :
     p.lookup k = some v ↔ (k, v) ∈ p := by
   constructor
   · intro h

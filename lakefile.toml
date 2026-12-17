@@ -7,8 +7,13 @@ defaultTargets = [
     "Normalization", "LogitTail", "NewtonGain", "MemberOrder", "LabelIdentity", "OutputColumns",
     "Bounded", "NativeColumns", "PathWinners", "FoldMeans", "DeletedScores", "AdaptiveGrid",
     "IndexedTraining", "FoldWeights", "SparseCenter", "BranchLayout", "ParameterTable",
-    "ThresholdCurves", "PooledCalibration", "IsotonicPool",
+    "ThresholdCurves", "PooledCalibration", "IsotonicPool", "NestedParams",
 ]
+
+[[lean_lib]]
+name = "NestedParams"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "IsotonicPool"
