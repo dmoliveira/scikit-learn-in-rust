@@ -406,29 +406,30 @@ theorem run_moments (xs : List Rat) :
     intro vs
     rw [List.foldl_cons, add, ih, List.append_assoc, List.singleton_append]
 
+private theorem scans (y : Nat → Rat) (gs : List Run) (init : List Rat) :
+    ((gs.map (part exactStats y)).foldl (combine exactStats) (moments init) =
+      moments (init ++ (gs.flatMap Run.rows).map y)) ∧
+    ((gs.map (part exactStats y)).foldr (combine exactStats) (moments []) =
+      moments ((gs.flatMap Run.rows).map y)) := by
+  induction gs generalizing init with
+  | nil => simp
+  | cons g gs ih =>
+    have piece : part exactStats y g = moments (g.rows.map y) := by
+      simp [part, exactStats, moments]
+    simp only [List.map_cons, List.foldl_cons, List.foldr_cons, piece, merge_moments,
+      (ih _).1, (ih []).2, List.flatMap_cons, List.map_append, List.append_assoc, and_self]
+
 -- Thus a reverse callback on either the full column or one category
 -- has exactly the moments of that fold's training rows, in exact units.
 theorem complement_refit (fold : Nat → Nat) (i : Nat) (rows : List Nat)
     (ordered : Sorted fold rows) (inside : i ∈ rows) (y : Nat → Rat) :
     callback exactStats (runs fold rows) y (fold i) =
       some (moments ((training fold i rows).map y)) := by
-  have scans (gs : List Run) (init : List Rat) :
-      ((gs.map (part exactStats y)).foldl (combine exactStats) (moments init) =
-        moments (init ++ (gs.flatMap Run.rows).map y)) ∧
-      ((gs.map (part exactStats y)).foldr (combine exactStats) (moments []) =
-        moments ((gs.flatMap Run.rows).map y)) := by
-    induction gs generalizing init with
-    | nil => simp
-    | cons g gs ih =>
-      have piece : part exactStats y g = moments (g.rows.map y) := by
-        simp [part, exactStats, moments]
-      simp only [List.map_cons, List.foldl_cons, List.foldr_cons, piece, merge_moments,
-        (ih _).1, (ih []).2, List.flatMap_cons, List.map_append, List.append_assoc, and_self]
   obtain ⟨left, held, right, split, key, absent, _, rest⟩ :=
     fold_complement fold rows ordered i inside
   rw [← key] at absent
   rw [split, ← key, scratch_slot _ _ _ _ absent,
-    show zero exactStats = moments [] from rfl, (scans left []).1, (scans right []).2,
+    show zero exactStats = moments [] from rfl, (scans y left []).1, (scans y right []).2,
     merge_moments, training, ← rest, List.map_append, List.nil_append]
 
 -- A refit may instead visit the training rows in original order. Only
@@ -442,6 +443,24 @@ private theorem perm_moments {xs ys : List Rat} (p : xs.Perm ys) : moments xs = 
     | swap => simp only [List.sum_cons]; grind
     | trans _ _ ab bc => exact ab.trans bc
   rw [moments, moments, eq p, p.length_eq, eq (p.map _)]
+
+-- `aggregate` returns the final forward accumulator for future queries.
+-- It includes every part, unlike the summaries in the reverse callbacks.
+def forward (fold : Nat → Nat) (order : List Nat) (y : Nat → Rat) :=
+  let parts := (runs fold order).map fun g =>
+    (g.rows.map y).foldl observe (zero exactStats)
+  parts.foldl (combine exactStats) (zero exactStats)
+
+theorem forward_refit {fold : Nat → Nat} {order rows : List Nat}
+    (ordered : Sorted fold order) (perm : order.Perm rows) (y : Nat → Rat) :
+    forward fold order y = moments (rows.map y) := by
+  have partEq : (fun g : Run => (g.rows.map y).foldl observe (zero exactStats)) =
+      part exactStats y := by
+    funext g
+    rw [run_moments]
+    simp [part, exactStats, moments]
+  rw [forward, partEq, show zero exactStats = moments [] from rfl,
+    (scans y _ []).1, List.nil_append, (fold_runs fold order ordered).1, perm_moments (perm.map y)]
 
 theorem encoding_refit (fold key : Nat → Nat) (n i : Nat) (rows : List Nat)
     (ordered : Sorted fold rows) (perm : rows.Perm (List.range n)) (inside : i < n)
