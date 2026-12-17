@@ -601,6 +601,47 @@ past visits from the test cohort. On the same 24 future queries, a
 random split got 21 right, but 22 of the 24 selected neighbors had
 labels unavailable at the fit cutoff.
 
+## Can you retry a one-shot split?
+
+A sensor failed. If you correct its reading, do you need to rebuild the
+folds? Try a generator that can only be read once:
+
+```python
+import numpy as np
+from sklearn.model_selection import KFold
+from sklearn_rust import RidgeCV
+
+x = np.array([[0.], [1.], [2.]] * 2)
+y = x[:, 0].copy()
+bad = x.copy()
+bad[1, 0] = np.nan
+model = RidgeCV(alphas=[2., 8.], cv=KFold(2).split(x))
+try:
+    model.fit(bad, y, sample_weight=4.)
+except ValueError as error:
+    assert "NaN" in str(error)
+else:
+    raise AssertionError("Expected a missing reading to be rejected")
+
+model.fit(x, y, sample_weight=4.)
+np.testing.assert_allclose(model.scores_[:, 0], [.96, .75])
+assert model.alpha_ == 2.
+np.testing.assert_allclose(model.predict([[2.]]), [17 / 9])
+```
+
+**The same generator works here.** `RidgeCV` and `RidgeClassifierCV`
+check the rows, targets, weights and penalty grid before asking for
+external folds. Once splitting starts, a bad index or a fold with zero
+weight can still consume the generator. Make a new one in that case.
+Either rejection keeps the previous fitted model and scores.
+
+Why `.96`? In each half the centered features are `−1, 0, 1`. A scalar
+weight of four gives a weighted sum of squares of eight. The slope is
+`8 / (8 + alpha)`, so the two slopes are `.8` and `.5`. Each test half
+repeats the training values: R² is `1 − (1 − slope)²`. Refitting on all
+six rows doubles the sum of squares to 16. At `x = 2` the prediction
+is `1 + 16 / (16 + 2) = 17/9`. [Try two responses and sparse rows](../tests/test_ridge.py).
+
 ## When a fold leaves rows out
 
 Imagine predicting tomorrow's demand from the last three days. Today's
@@ -647,8 +688,8 @@ the integer count to avoid storing every training index.
 
 In Python, `cv` also accepts `(train, test)` pairs of integer vectors
 or boolean masks, including a generator consumed once per fit. Use a
-fresh generator on refit. A splitter receives `X`, `y` and, if provided,
-`groups` before native label encoding. For example, keep each store in
+fresh generator on refit. A splitter receives the original `X`, `y`
+and, if provided, `groups`. For example, keep each store in
 one fold with `RidgeCV(cv=GroupKFold(4)).fit(X, y, groups=store_ids)`,
 using `GroupKFold` from scikit-learn. `groups` goes to the splitter,
 not to the underlying estimator. [Stacking](bounded-folds.md#sharing-a-fold-across-models)

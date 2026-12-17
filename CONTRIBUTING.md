@@ -173,6 +173,27 @@ restores the original imports before running the cases. It requires
 users. Keep [our own regression cases](tests/test_encoder_inputs.py) for
 boundaries the upstream suite misses, including checkpoint reloads.
 
+For `FeatureHasher`, pass `--feature-hasher` first. This mode runs the
+12 public cases without requiring pandas. It excludes the one test that
+only calls scikit-learn's private Cython seed function.
+
+```sh
+uv run --no-project cargo run --locked -p sklearn-bench --features reference --example encoder_suite -- --feature-hasher --upstream
+uv run --no-project cargo run --locked -p sklearn-bench --features reference --example encoder_suite -- --feature-hasher
+cargo xtask reference hashing_reference
+```
+
+The last command checks the Rust API separately, including the
+[difference between zero input and cancellation](docs/hashing.md).
+
+For `HashingVectorizer`, replace `--feature-hasher` with
+`--hashing-vectorizer` in both runs. Keep the reference file intact.
+The runner selects nine tests that construct the vectorizer directly
+and 19 cases that receive its class or an instance. All 28 must pass.
+If the module fails to import, report that failure separately: no test
+cases ran. The [local checks](tests/test_hashing_vectorizer.py) also
+exercise borrowed streams, subclass analyzers and float32 rounding.
+
 ### How CI chooses checks
 
 [Test](.github/workflows/ci.yml) checks the PR merge tree. The

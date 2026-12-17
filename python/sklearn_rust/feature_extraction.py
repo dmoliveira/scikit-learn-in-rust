@@ -1,4 +1,4 @@
-"""Word unigrams, configurable TF-IDF and sparse feature dictionaries."""
+"""Vocabulary models, configurable TF-IDF and streamed feature hashing."""
 from collections.abc import Iterable, Mapping
 from numbers import Integral, Real
 
@@ -7,7 +7,8 @@ import numpy as np
 from . import _native
 from ._base import _features, _integer, _seed, _Transformer, _unpack
 from ._sparse import numeric_entries
-from .preprocessing import _OneToOne
+from ._text_analysis import WORD_PATTERN, _DocumentAnalysis
+from .preprocessing import Normalizer, _OneToOne
 
 
 def _documents(docs):
@@ -142,10 +143,6 @@ class TfidfTransformer(_Tfidf, _OneToOne):
         return _output(self._fitted(), self._input(X), self.sparse_output)
 
 
-def _records(X):
-    return [{str(k): float(v) for k, v in row.items()} for row in X]
-
-
 def _expanded_record(row, separator):
     """Map categorical values to numeric indicators; repeated tags count."""
     result = {}
@@ -236,33 +233,178 @@ class DictVectorizer(_Transformer):
 
 
 class FeatureHasher(_Transformer):
-    """Implements feature hashing (hashing trick) on mapping inputs."""
-    _params = ("n_features", "sparse_output")
+    """Hash mappings, (name, value) pairs or sequences of names into fixed columns.
 
-    def __init__(self, n_features=2**20, *, sparse_output=True):
+    Text names use UTF-8. Byte names are hashed directly. A string-valued
+    pair contributes one to ``name=value``. Repeated keys are additive.
+    """
+    _requires_fit = False
+    _params = ("n_features", "input_type", "dtype", "alternate_sign", "sparse_output")
+    # Wrappers saved before the three options always used signed dictionaries.
+    input_type = "dict"
+    dtype = np.float64
+    alternate_sign = True
+
+    def __init__(self, n_features=2**20, *, input_type="dict", dtype=np.float64,
+                 alternate_sign=True, sparse_output=True):
         self.n_features = n_features
+        self.input_type = input_type
+        self.dtype = dtype
+        self.alternate_sign = alternate_sign
         self.sparse_output = sparse_output
 
-    def fit(self, X, y=None):
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.two_d_array = False
+        tags.input_tags.string = self.input_type == "string"
+        tags.input_tags.dict = self.input_type == "dict"
+        return tags
+
+    def _settings(self):
+        width = _integer(self.n_features, "n_features", 1)
+        if width > 2**31 - 1:
+            raise ValueError("n_features must fit in a signed 32-bit integer")
+        if not isinstance(self.input_type, str) or self.input_type not in ("dict", "pair", "string"):
+            raise ValueError("input_type must be 'dict', 'pair' or 'string'")
+        if not isinstance(self.alternate_sign, (bool, np.bool_)):
+            raise ValueError("alternate_sign must be a boolean")
+        dtype = np.dtype(self.dtype)
+        if dtype.kind not in "biufc" or (self.sparse_output and dtype == np.float16):
+            raise ValueError("Expected a numeric dtype supported by the output format")
+        return width, dtype
+
+    def fit(self, X=None, y=None):
+        self._settings()
         return self
 
     def transform(self, raw_X):
-        return _unpack(_native.hash_features(_records(raw_X), int(self.n_features), bool(self.sparse_output)))
+        return self._transform(raw_X, binary=False)
+
+    def _transform(self, raw_X, *, binary):
+        width, dtype = self._settings()
+        (data, indices, offsets), shape = _native.hash_features(
+            raw_X, width, self.input_type, bool(self.alternate_sign))
+        # Each occurrence rounds separately. For example 1.9 + 1.9 in an
+        # integer bucket is 1 + 1, not int(3.8).
+        if dtype.kind in "iu" and data.size:
+            limits = np.iinfo(dtype)
+            if np.trunc(data.min()) < int(limits.min) or np.trunc(data.max()) >= int(limits.max) + 1:
+                raise OverflowError("feature value is outside the requested integer dtype")
+        data = data.astype(dtype, copy=False)
+        if self.sparse_output:
+            out = _unpack(((data, indices, offsets), shape))
+            out.sum_duplicates()
+            if binary:
+                out.data.fill(1)
+            return out
+        # Dense output is also available with NumPy alone.
+        out = np.zeros(shape, dtype=dtype)
+        rows = np.repeat(np.arange(shape[0]), np.diff(offsets.view(np.intp)))
+        if binary:
+            # Occupied columns include those whose signed sum would be zero.
+            out[rows, indices] = 1
+        else:
+            np.add.at(out, (rows, indices), data)
+        return out
 
 
-class HashingVectorizer(_Transformer):
-    """Convert a collection of text documents to a matrix of token occurrences."""
-    _params = ("n_features", "sparse_output")
+class HashingVectorizer(_DocumentAnalysis, _Transformer):
+    """Hash word or character windows without learning a vocabulary.
 
-    def __init__(self, *, n_features=2**20, sparse_output=True):
+    Binary mode counts occupied columns *after* collisions. The default
+    tokenizer shares the Rust word vectorizers' Unicode boundaries.
+    """
+    _requires_fit = False
+    alternate_sign = True
+    binary = False
+    norm = "l2"
+    dtype = np.float64
+
+    def __init__(self, *, input="content", encoding="utf-8", decode_error="strict",
+                 strip_accents=None, lowercase=True, preprocessor=None, tokenizer=None,
+                 stop_words=None, token_pattern=WORD_PATTERN, ngram_range=(1, 1),
+                 analyzer="word", n_features=2**20, binary=False, norm="l2",
+                 alternate_sign=True, dtype=np.float64, sparse_output=True):
+        self.input = input
+        self.encoding = encoding
+        self.decode_error = decode_error
+        self.strip_accents = strip_accents
+        self.lowercase = lowercase
+        self.preprocessor = preprocessor
+        self.tokenizer = tokenizer
+        self.stop_words = stop_words
+        self.token_pattern = token_pattern
+        self.ngram_range = ngram_range
+        self.analyzer = analyzer
         self.n_features = n_features
+        self.binary = binary
+        self.norm = norm
+        self.alternate_sign = alternate_sign
+        self.dtype = dtype
         self.sparse_output = sparse_output
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.two_d_array = False
+        tags.input_tags.string = True
+        return tags
+
+    def _settings(self):
+        self._validate_analysis()
+        if self.norm not in ("l1", "l2", None):
+            raise ValueError("Expected norm='l1', 'l2' or None")
+        for key in ("binary", "lowercase"):
+            if not isinstance(getattr(self, key), (bool, np.bool_)):
+                raise ValueError(f"{key} must be boolean")
+        hasher = FeatureHasher(self.n_features, input_type="string", dtype=self.dtype,
+                               alternate_sign=self.alternate_sign, sparse_output=self.sparse_output)
+        width, dtype = hasher._settings()
+        if self.norm is not None and dtype.kind == "c":
+            raise ValueError("Complex data not supported for normalization")
+        return hasher, width, dtype
+
+    @staticmethod
+    def _check_documents(X):
+        if isinstance(X, (str, bytes)):
+            raise ValueError("Iterable over raw text documents expected, string object received.")
+        if hasattr(X, "tocsr"):
+            raise ValueError("Expected an iterable of documents, not a sparse matrix")
+
+    def partial_fit(self, X, y=None):
+        self._settings()
+        return self
+
     def fit(self, X, y=None):
+        self._check_documents(X)
+        self._settings()
+        self._warn_unused()
         return self
 
     def transform(self, X):
-        return _unpack(_native.hash_text(_documents(X), int(self.n_features), bool(self.sparse_output)))
+        self._check_documents(X)
+        hasher, width, dtype = self._settings()
+        if type(self).build_analyzer is _DocumentAnalysis.build_analyzer:
+            prepare, analyze = self._analysis()
+            documents = map(prepare, X)
+        else:
+            analyze = self.build_analyzer()
+            documents = X
+        if dtype == np.float64 and isinstance(analyze, _native.TextWindows):
+            settings = bool(self.alternate_sign), bool(self.binary), self.norm
+            return _unpack(analyze.hash(documents, width, bool(self.sparse_output), settings))
+        # Callables supply their own tokens. Narrow dtypes must round each
+        # occurrence before addition, just as in the feature-pair API.
+        counts = hasher._transform(map(analyze, documents), binary=self.binary)
+        if self.norm is None:
+            return counts
+        if dtype == np.float32 and self.norm == "l2":
+            if self.sparse_output:
+                _native.TextWindows.l2_float32(counts.data, counts.indptr.astype(np.uintp, copy=False))
+            else:
+                offsets = np.arange(counts.shape[0] + 1, dtype=np.uintp) * width
+                _native.TextWindows.l2_float32(counts.ravel(), offsets)
+            return counts
+        return Normalizer(norm=self.norm, copy=False).transform(counts)
 
 
 class PatchExtractor(_Transformer):

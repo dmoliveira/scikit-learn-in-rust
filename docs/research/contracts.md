@@ -252,12 +252,13 @@ from the current repository root in a fresh environment:
 uv pip install . -r benchmarks/requirements.txt 'mypy==2.4.1'
 python -I -m mypy --follow-imports=silent \
   benchmarks/bayes_types.py benchmarks/cluster_types.py \
-  benchmarks/linear_classifier_types.py \
+  benchmarks/imputation_types.py benchmarks/linear_classifier_types.py \
   benchmarks/neighbor_types.py benchmarks/pipeline_types.py \
   benchmarks/projection_types.py benchmarks/search_types.py
 ```
 
 The [Bayes](../../benchmarks/bayes_types.py), [cluster](../../benchmarks/cluster_types.py),
+[imputation](../../benchmarks/imputation_types.py),
 [linear classifier](../../benchmarks/linear_classifier_types.py),
 [neighbor](../../benchmarks/neighbor_types.py), [pipeline](../../benchmarks/pipeline_types.py),
 [projection](../../benchmarks/projection_types.py) and [search](../../benchmarks/search_types.py)
@@ -274,6 +275,41 @@ indices. The checker uses the estimator's own annotations, so an untyped
 method still gives `Any`. It cannot check a dynamically named parameter
 such as `svm__sample_weight`, infer a replacement estimator type from
 `set_params`, or ensure you requested a refit.
+
+## Which call decides whether a fill is sparse?
+
+Fit on sparse `float32` rows, then ask for the same readings twice.
+Which result can you call `toarray()` on?
+
+```python
+import numpy as np
+from scipy.sparse import csr_array
+from sklearn_rust import SimpleImputer
+
+x = np.array([[0, np.nan], [6, 2], [0, 4]], dtype=np.float32)
+s = csr_array(x)
+fill = SimpleImputer(add_indicator=True).fit(s)
+columns = fill.transform(s)
+values = fill.transform(x)
+assert columns.format == "csc" and columns.dtype == np.float32
+assert values.dtype == np.float64
+np.testing.assert_array_equal(columns.toarray(), values)
+assert values[0].tolist() == [0, 3, 1]
+```
+
+**The query decides.** The first zero is observed. Only the second
+column needs a fill, `(2 + 4) / 2 = 3`, and a flag. That flag shares
+the numeric output dtype. To get Boolean flags separately, check that
+`fill.indicator_` is present and call `fill.indicator_.transform(np.isnan(x))`.
+A standalone `MissingIndicator` takes the observations themselves.
+
+The type checker sees a dense NumPy array or the common CSC interface
+of sparse matrices and arrays. Sparse fills can be `float32` or `float64`;
+standalone and attached flags are Boolean. Install SciPy stubs for the
+checker to recognize sparse constructors. An input already typed `Any`
+can hide the choice. `KNNImputer` and `IterativeImputer` accept dense
+inputs only. [Check all four](../../benchmarks/imputation_types.py),
+including the indices and fitted predictor in each iterative step.
 
 ## Can equal probabilities give different labels?
 

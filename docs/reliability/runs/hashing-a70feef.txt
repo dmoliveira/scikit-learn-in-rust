@@ -1,0 +1,8 @@
+Rust 1.100.1 • scikit-learn 1.10.0 • NumPy 2.3.5 • SciPy 1.18.1 • CPython 3.12.16 • macOS arm64 • 2026-12-17
+Source revision: a70feef6a68ebf0390c3ffbd4502709163decba1
+cargo xtask reference hashing_reference
+
+running 1 test
+test streamed_pairs_match_even_when_two_readings_cancel ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.39s

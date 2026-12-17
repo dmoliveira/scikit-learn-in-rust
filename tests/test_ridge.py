@@ -11,6 +11,7 @@ from sklearn.base import clone
 from sklearn.exceptions import DataConversionWarning
 from sklearn.metrics import r2_score
 from sklearn.model_selection import KFold
+from sklearn.utils import get_tags
 
 import sklearn_rust as rust
 
@@ -114,6 +115,71 @@ def test_invalid_ridge_rows_do_not_overwrite_a_fitted_classifier(cls):
     assert_array_equal(model.decision_function(x), margins)
 
 
+@pytest.mark.parametrize("cls", [rust.RidgeCV, rust.RidgeClassifierCV])
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_array, sparse.coo_matrix])
+def test_rejected_ridge_refit_preserves_the_model_and_one_shot_folds(cls, rows):
+    x = np.arange(12.).reshape(6, 2)
+    y = np.array([0, 1, 0, 1, 0, 1])
+    w = np.arange(1., 7.)
+    model = cls(store_cv_results=True).fit(rows(x), y)
+    before = model.predict(x), model.scores_.copy(), model.cv_results_.copy(), model.alpha_
+    model.set_params(cv=KFold(2).split(x), store_cv_results=False)
+    bad = x.copy()
+    bad[1, 0] = np.nan
+    for design, target, weights in [
+        (rows(bad), y, w), (rows(x + 1j), y, w), (rows(x), None, w),
+        (rows(x), y[:-1], w), (rows(x), y + 1j, w), (rows(x), y * np.nan, w),
+        (rows(x), y, w[:-1]), (rows(x), y, -w), (rows(x), y, w * 0),
+        (rows(x), y, w + 1j), (rows(x), y, w * np.inf), (rows(x), y, w[:, None]),
+    ]:
+        with pytest.raises(ValueError):
+            model.fit(design, target, sample_weight=weights)
+    assert_array_equal(model.predict(x), before[0])
+    assert_array_equal(model.scores_, before[1])
+    assert_array_equal(model.cv_results_, before[2])
+    assert model.alpha_ == before[3]
+
+    # The same generator must still yield both splits after the correction.
+    model.fit(rows(x), y, sample_weight=w)
+    expected = cls(cv=list(KFold(2).split(x))).fit(rows(x), y, sample_weight=w)
+    assert not hasattr(model, "cv_results_")
+    assert model.alpha_ == expected.alpha_
+    assert_array_equal(model.scores_, expected.scores_)
+    assert_array_equal(model.predict(x), expected.predict(x))
+
+
+@pytest.mark.parametrize("cls", [rust.RidgeCV, rust.RidgeClassifierCV])
+def test_ridge_checks_settings_before_calling_a_grouped_splitter(cls):
+    x = [[0.], [1.], [2.], [3.], [4.], [5.]]
+    y = [3, 41, 97] * 2
+    keys = ["first"] * 3 + ["last"] * 3
+
+    class Inspect:
+        calls = 0
+
+        def split(self, X, target, *, groups):
+            self.calls += 1
+            assert X is x and target is y and groups is keys
+            return KFold(2).split(X)
+
+    cv = Inspect()
+    invalid = [dict(alphas=a) for a in ([], [[1.]], [-1.], [np.inf], np.array([1j]))]
+    invalid.extend([dict(store_cv_results=True), dict(fit_intercept="yes")])
+    if cls is rust.RidgeCV:
+        invalid.append(dict(alpha_per_target=True))
+    else:
+        invalid.extend([dict(class_weight={3: -1.}), dict(class_weight={k: 0. for k in y}),
+                        dict(class_weight={k: [1.] for k in y})])
+        with pytest.raises(ValueError, match="one class"):
+            cls(cv=cv).fit(x, [3] * len(y), groups=keys)
+    for params in invalid:
+        with pytest.raises(ValueError):
+            cls(cv=cv, **params).fit(x, y, groups=keys)
+    assert cv.calls == 0
+    cls(alphas=[0., 1.], cv=cv).fit(x, y, groups=keys)
+    assert cv.calls == 1
+
+
 def data(n, p):
     rng = np.random.default_rng(473)
     x = rng.normal(size=(n, 2 * p))[:, ::2]
@@ -121,6 +187,45 @@ def data(n, p):
     x[:, 2] = 2.5 * x[:, 1]
     y = np.column_stack((3 + 2 * x[:, 0] + .1 * rng.normal(size=n), rng.normal(size=n)))
     return x, y, rng.uniform(.1, 3., size=n)
+
+
+@pytest.mark.parametrize("cv", [None, 4, KFold(4, shuffle=True, random_state=17)])
+def test_ridge_cv_scalar_weight_scales_the_penalty_for_each_response(cv):
+    x, y, _ = data(48, 6)
+    # Multiplying the loss by four is equivalent to dividing alpha by four.
+    grid = np.array([.5, 8., 128.])
+    expected = ref.RidgeCV(alphas=grid / 4, cv=cv).fit(x, y)
+    for design in (x, sparse.csc_matrix(x)):
+        scalar = rust.RidgeCV(alphas=grid, cv=cv).fit(design, y, sample_weight=4.)
+        vector = rust.RidgeCV(alphas=grid, cv=cv).fit(design, y, sample_weight=np.full(len(y), 4.))
+        assert_array_equal(scalar.scores_, vector.scores_)
+        assert_array_equal(scalar.predict(x), vector.predict(x))
+        assert scalar.alpha_ == 4 * expected.alpha_
+        assert_allclose(scalar.predict(x), expected.predict(x), rtol=0, atol=1e-10)
+
+
+@pytest.mark.parametrize("outputs", [1, 2])
+def test_ridge_cv_checks_queries_for_vector_and_matrix_targets(outputs, restore):
+    x, y, w = data(48, 6)
+    if outputs == 1:
+        y = y[:, 0]
+    model = rust.RidgeCV(cv=3)
+    tags = get_tags(rust.Pipeline([("ridge", model)])).target_tags
+    assert tags.single_output and tags.multi_output
+    expected = ref.RidgeCV(cv=3).fit(x, y, sample_weight=w).predict(x)
+    saved = restore(model.fit(x, y, sample_weight=w))
+    bad = x.copy()
+    bad[0, 1] = np.inf
+    for rows in (np.asarray, sparse.csr_array):
+        with pytest.raises(ValueError, match="5 features, but RidgeCV is expecting 6"):
+            saved.predict(rows(x[:, :-1]))
+        with pytest.raises(ValueError, match="Complex"):
+            saved.predict(rows(x + 1j))
+        with pytest.raises(ValueError, match="NaN|inf|finite"):
+            saved.predict(rows(bad))
+        assert_allclose(saved.predict(rows(x)), expected, rtol=0, atol=1e-10)
+    with pytest.raises(ValueError, match="Reshape"):
+        saved.predict(x[0])
 
 
 @pytest.mark.parametrize("dims", [(301, 9), (15, 60)])

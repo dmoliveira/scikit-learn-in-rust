@@ -48,6 +48,24 @@ pub fn with_extension<T>(
     with_package(extension, None, Some(expected_sha256), run)
 }
 
+/// When the private extension signature changes, the matching wrapper
+/// must come from the same wheel. Keep all other modules shared.
+pub fn with_sibling_module<T>(
+    extension: &Path,
+    expected_sha256: &str,
+    module: &str,
+    run: impl FnOnce(Python<'_>, Bound<'_, PyModule>, String, String) -> Result<T>,
+) -> Result<T> {
+    let wrapper = fs::read(extension.with_file_name(module))?;
+    let wrapper_sha256 = hex(Sha256::new().chain_update(&wrapper));
+    with_package(
+        extension,
+        Some((module, &wrapper)),
+        Some(expected_sha256),
+        |py, lib, shared| run(py, lib, shared, wrapper_sha256),
+    )
+}
+
 fn with_package<T>(
     extension: &Path,
     replacement: Option<(&str, &[u8])>,

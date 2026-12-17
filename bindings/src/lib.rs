@@ -485,7 +485,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<features::Tfidf>()?;
     m.add_class::<features::DictVec>()?;
     m.add_function(wrap_pyfunction!(features::hash_features, m)?)?;
-    m.add_function(wrap_pyfunction!(features::hash_text, m)?)?;
+    m.add_class::<features::TextWindows>()?;
     m.add_function(wrap_pyfunction!(features::extract_patches, m)?)?;
     m.add_class::<random_projection::RandomAxes>()?;
     m.add_function(wrap_pyfunction!(random_projection::jl_dimension, m)?)?;

@@ -1,14 +1,39 @@
 """Rust imputers for numeric inputs where NaN denotes a missing value."""
-from collections import namedtuple
 from copy import copy
+from typing import TYPE_CHECKING, Any, Generic, Literal, NamedTuple, Protocol, TypeVar, overload
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import _features, _integer, _seed, _Transformer, _unpack
+from ._row_types import _Rows, _SparseRows
 from .linear_model import LinearRegression
 from .preprocessing import _names
+
+
+_Input = TypeVar("_Input", bound=_Rows)
+_Dense = TypeVar("_Dense", np.bool_, np.float64)
+_Fitted = TypeVar("_Fitted", bound="_ImputationNames[Any, Any, Any]")
+_Chain = TypeVar("_Chain", bound="IterativeImputer")
+_Scalar = TypeVar("_Scalar", bound=np.generic, covariant=True)
+
+
+class _CSC(_SparseRows, Protocol[_Scalar]):
+    """Common output of CSC matrices and arrays, including without SciPy stubs."""
+    @property
+    def format(self) -> Literal["csc"]: ...
+
+    @property
+    def dtype(self) -> np.dtype[_Scalar]: ...
+
+    @property
+    def data(self) -> NDArray[_Scalar]: ...
+
+    @property
+    def nnz(self) -> int: ...
+
+    def toarray(self) -> NDArray[_Scalar]: ...
 
 
 def _observations(x):
@@ -20,16 +45,28 @@ def _observations(x):
     return _features(x, allow_nan=True)
 
 
-class _ImputationNames(_Transformer):
+class _ImputationNames(_Transformer, Generic[_Input, _Dense, _Scalar]):
     _removes_nan = True
+
+    if TYPE_CHECKING:
+        def _fit(self: _Fitted, x: Any) -> _Fitted: ...
 
     def _input(self, X, width=None):
         return self._checked_dense(X, width)
 
-    def fit(self, X, y=None):
+    def fit(self: _Fitted, X: _Input, y: object = None) -> _Fitted:
         return self._fit(self._input(X))
 
-    def fit_transform(self, X, y=None):
+    # Only the simple fill and flag selector accept sparse rows. The input
+    # to this call determines the result, even if fit used another layout.
+    @overload  # type: ignore[override]
+    def fit_transform(self: "_ImputationNames[_Rows, _Dense, _Scalar]", X: _SparseRows,
+                      y: object = None) -> _CSC[_Scalar]: ...
+
+    @overload
+    def fit_transform(self, X: ArrayLike, y: object = None) -> NDArray[_Dense]: ...
+
+    def fit_transform(self, X: _Rows, y: object = None) -> NDArray[_Dense] | _CSC[_Scalar]:
         # Reuse the owned training matrix, especially for CSC -> CSR conversion.
         x = self._input(X)
         # _fit replaces the fitted attributes. Stage them on a shallow copy:
@@ -42,7 +79,13 @@ class _ImputationNames(_Transformer):
     def _output(self, X, result):
         return _unpack(result).tocsc() if isinstance(result, tuple) else result
 
-    def transform(self, X: ArrayLike) -> NDArray[np.float64]:
+    @overload  # type: ignore[override]
+    def transform(self: "_ImputationNames[_Rows, _Dense, _Scalar]", X: _SparseRows) -> _CSC[_Scalar]: ...
+
+    @overload
+    def transform(self, X: ArrayLike) -> NDArray[_Dense]: ...
+
+    def transform(self, X: _Rows) -> NDArray[_Dense] | _CSC[_Scalar]:
         return self._output(X, self._fitted().transform(self._input(X, self.n_features_in_)))
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
@@ -59,12 +102,13 @@ class _ImputationNames(_Transformer):
         return np.asarray(output, dtype=object)
 
 
-class MissingIndicator(_ImputationNames):
+class MissingIndicator(_ImputationNames[_Rows, np.bool_, np.bool_]):
     """Flag all columns or just those missing values at fit time.
 
     On dense object arrays, test for NaN before any numeric conversion.
     In particular, ``None`` and the string ``"nan"`` are observed values.
     """
+    features_: NDArray[np.intp]
     _sparse_input = True
     _allow_nan = True
     _precomputed = False
@@ -104,7 +148,13 @@ class MissingIndicator(_ImputationNames):
         self._precomputed = precomputed
         return self._store(model, x)
 
-    def transform(self, X):
+    @overload  # type: ignore[override]
+    def transform(self, X: _SparseRows) -> _CSC[np.bool_]: ...
+
+    @overload
+    def transform(self, X: ArrayLike) -> NDArray[np.bool_]: ...
+
+    def transform(self, X: Any) -> NDArray[np.bool_] | _CSC[np.bool_]:
         """Select flags from a Boolean mask when fitted as an imputer's indicator_."""
         if not self._precomputed:
             return super().transform(X)
@@ -124,7 +174,8 @@ class MissingIndicator(_ImputationNames):
         return X[:, columns]
 
 
-class _Imputer(_ImputationNames):
+class _Imputer(_ImputationNames[_Input, np.float64, np.float32 | np.float64]):
+    indicator_: MissingIndicator | None
     _allow_nan = True
 
     def __setstate__(self, state):
@@ -147,13 +198,14 @@ class _Imputer(_ImputationNames):
         return super()._store(model, x)
 
 
-class SimpleImputer(_Imputer):
+class SimpleImputer(_Imputer[_Rows]):
     """Fill numeric NaNs with training means or medians.
 
     Sparse input gives CSC output. Implicit zeros are observations.
     With ``add_indicator=True``, append a flag for each feature that was
     missing in at least one training row, even if the value column was dropped.
     """
+    statistics_: NDArray[np.float64]
     _sparse_input = True
     _params = ("strategy", "add_indicator", "keep_empty_features")
 
@@ -188,7 +240,7 @@ class SimpleImputer(_Imputer):
         return out.tocsc()
 
 
-class KNNImputer(_Imputer):
+class KNNImputer(_Imputer[ArrayLike]):
     """Impute each feature from neighbors with a known value for that feature."""
     _params = ("n_neighbors", "weights", "keep_empty_features", "add_indicator")
 
@@ -205,11 +257,18 @@ class KNNImputer(_Imputer):
         return self._store(model, x)
 
 
-_Step = namedtuple("_Step", "feat_idx neighbor_feat_idx estimator")
+class _Step(NamedTuple):
+    feat_idx: int
+    neighbor_feat_idx: NDArray[np.intp]
+    estimator: LinearRegression
 
 
-class IterativeImputer(_Imputer):
+class IterativeImputer(_Imputer[ArrayLike]):
     """Chained Bayesian ridge means with a reproducible order and predictor sampling."""
+    n_iter_: int
+    converged_: bool
+    n_features_with_missing_: int
+    initial_statistics_: NDArray[np.float64]
     _params = ("max_iter", "tol", "n_nearest_features", "initial_strategy", "imputation_order",
                "skip_complete", "min_value", "max_value", "random_state", "add_indicator",
                "keep_empty_features")
@@ -224,7 +283,7 @@ class IterativeImputer(_Imputer):
         self.random_state = random_state
         self.add_indicator, self.keep_empty_features = add_indicator, keep_empty_features
 
-    def fit_transform(self, X, y=None):
+    def fit_transform(self, X: ArrayLike, y: object = None) -> NDArray[np.float64]:  # type: ignore[override]
         x = self._input(X)
         k = self.n_nearest_features
         if k is not None:
@@ -240,12 +299,12 @@ class IterativeImputer(_Imputer):
         self._store(model, x)
         return z
 
-    def fit(self, X, y=None):
+    def fit(self: _Chain, X: ArrayLike, y: object = None) -> _Chain:
         self.fit_transform(X)
         return self
 
     @property
-    def imputation_sequence_(self):
+    def imputation_sequence_(self) -> list[_Step]:
         """Expose the linear mean predictors without retaining intermediate covariances."""
         if not hasattr(self, "_model"):
             raise AttributeError("Call fit before inspecting the sequence")

@@ -46,15 +46,29 @@ one training transform; `fit_transform` still uses combined training methods.
   [column transform](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/mixed_pipeline.rs)
   or [feature union](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/composition.rs).
   Unions reject a branch that changes width even if another compensates.
+- Stream documents through `HashingVectorizer`. Choose word or character
+  windows, signs, binary presence and normalization. Python also accepts
+  byte streams, files, custom analyzers and output dtypes.
+  [Count a hit even when two signs cancel](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/hashing.md#does-a-cancelled-word-still-count-as-present).
+- Stream mappings, repeated pairs or token lists through `FeatureHasher`.
+  Python adds `input_type`, `alternate_sign` and `dtype`. Rust adds
+  `transform_pairs` and `hash_bytes`. [Try two names in one column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/hashing.md).
 - Pass weights and other fit arguments through Python `GridSearchCV` and
   `RandomizedSearchCV`. Keep named columns and original category keys in
   each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-weight-change-the-winner).
 - [Change the width of a sparse reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c&storage=uint8)
   in the evidence viewer. Trace a higher validation score to a byte
   overflow that reverses all three predictions.
+- Check [whether an imputer returns sparse columns or a dense array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-call-decides-whether-a-fill-is-sparse)
+  in typed Python calls. Follow the fitted subclass, Boolean flags and
+  individual `IterativeImputer` steps.
 
 ### Changed
 
+- `FeatureHasher` keeps a stored zero when nonzero contributions cancel.
+  A zero input still adds no entry. Python hashes bytes directly, treats
+  string values as `name=value`, and requires string or byte names for
+  numeric entries. Convert numeric names with `str` to keep their old keys.
 - `cargo xtask profile-summary` now splits seeded time ratios by which
   build started first. [Read the two columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
   to see whether a speedup holds in both launch orders.
@@ -185,6 +199,10 @@ one training transform; `fit_transform` still uses combined training methods.
 - `Lasso` and `ElasticNet` keep [tiny but influential training rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-tiny-weight-determine-the-slope)
   in dense and CSR fits, including joint responses and validation paths.
   Very large centered sums of squares can still exceed floating-point range.
+- [Retry a rejected Python Ridge CV fit with the same generator](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-you-retry-a-one-shot-split).
+  `RidgeCV` and `RidgeClassifierCV` now check inputs before taking the
+  first fold. `RidgeCV` also accepts scalar sample weights, reports
+  multi-output support and checks query width and complex values.
 
 ## 0.12.0 — 2026-12-17
 

@@ -213,12 +213,38 @@ class Ridge(_Linear):
         return self._linear(self._stats.solve(self.alpha), x)
 
 
+def _cv_features(design, cv, weights, *, targets=None):
+    """Reject bad data before calling a splitter or taking its first pair."""
+    if cv is not None and not isinstance(cv, Integral):
+        # Rust validates integer plans and leave-one-out internally. CSR
+        # construction checks stored values even for external plans.
+        if not hasattr(design, "tocsr"):
+            design = _array(design)
+            if not np.isfinite(design.min()) or not np.isfinite(design.max()):
+                raise ValueError("Expected finite features without NaN or infinity")
+        if targets is not None and (not np.isfinite(targets.min()) or not np.isfinite(targets.max())):
+            raise ValueError("Expected finite targets without NaN or infinity")
+        if weights is not None and (not np.isfinite(weights).all() or
+                                    weights.min() < 0 or not weights.any()):
+            raise ValueError("Expected finite nonnegative weights with positive mass")
+    return _features(design)
+
+
 class _RidgeGrid:
-    def _grid(self, X, y, groups):
-        cv = _native_cv(self.cv, X, y, groups, default=None)
-        alphas = _array(self.alphas)
+    def _grid(self, X, y, groups, *, alpha_per_target=False):
+        alphas = _real_array(self.alphas)
         if alphas.ndim != 1:
             raise ValueError("Expected a vector of penalties")
+        if not alphas.size or not np.isfinite(alphas).all() or alphas.min() < 0:
+            raise ValueError("Expected finite nonnegative penalties")
+        for name, value in (("fit_intercept", self.fit_intercept),
+                            ("store_cv_results", self.store_cv_results),
+                            ("alpha_per_target", alpha_per_target)):
+            if not isinstance(value, (bool, np.bool_)):
+                raise ValueError(f"{name} must be boolean")
+        if self.cv is not None and (self.store_cv_results or alpha_per_target):
+            raise ValueError("Storing deleted errors and per-target selection require leave-one-out")
+        cv = _native_cv(self.cv, X, y, groups, default=None)
         return alphas.tolist(), self.fit_intercept, cv, self.store_cv_results
 
     def _results(self, results, single=False):
@@ -241,14 +267,29 @@ class RidgeCV(_RidgeGrid, _Linear):
         self.alphas, self.fit_intercept, self.cv = alphas, fit_intercept, cv
         self.store_cv_results, self.alpha_per_target = store_cv_results, alpha_per_target
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.target_tags.multi_output = True
+        return tags
+
     def fit(self, X, y, sample_weight=None, *, groups=None):
-        x = _features(X)
-        targets, single = _responses(y)
-        w = None if sample_weight is None else _array(sample_weight)
-        grid = self._grid(X, y, groups)
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
+        design = self._checked_matrix(X)
+        if design.shape[0] < 2:
+            raise ValueError("RidgeCV needs at least two samples, got one sample")
+        targets, single = _responses(_real_array(y))
+        if len(targets) != design.shape[0]:
+            raise ValueError("Expected one target row per sample")
+        w = _linear_sample_weight(sample_weight, len(targets))
+        x = _cv_features(design, self.cv, w, targets=targets)
+        grid = self._grid(X, y, groups, alpha_per_target=self.alpha_per_target)
         model, results = _native.ridge_cv(x, targets, single, grid, self.alpha_per_target, w)
         self._results(results, single)
         return self._linear(model, x)
+
+    def predict(self, X):
+        return self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
 
 
 def _linear_labels(y):
@@ -265,14 +306,22 @@ def _linear_labels(y):
     return _Classifier._labels(labels)
 
 
-def _linear_weights(classes, codes, class_weight, sample_weight):
+def _linear_sample_weight(sample_weight, rows):
     if sample_weight is not None and not isinstance(sample_weight, Real):
         sample_weight = _real_array(sample_weight)
-    w = _weight_vector(sample_weight, len(codes))
-    if w is not None and w.shape != codes.shape:
+    w = _weight_vector(sample_weight, rows)
+    if w is not None and w.shape != (rows,):
         raise ValueError("Expected one sample weight per row")
+    return w
+
+
+def _linear_weights(classes, codes, class_weight, sample_weight):
+    w = _linear_sample_weight(sample_weight, len(codes))
     if isinstance(class_weight, dict):
-        factors = _real_array(_class_factors(classes, class_weight))[codes]
+        factors = _real_array(_class_factors(classes, class_weight))
+        if factors.shape != classes.shape:
+            raise ValueError("Expected one class_weight per class")
+        factors = factors[codes]
         w = factors if w is None else w * factors
     elif class_weight not in (None, "balanced"):
         raise ValueError("Expected None, 'balanced' or a class-weight dictionary")
@@ -287,19 +336,19 @@ class _RidgeLabels(_Classifier, _Estimator):
     if TYPE_CHECKING:
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
-    def _fit(self, X, y, sample_weight, grid=None):
+    def _training(self, X, y, sample_weight):
         if y is None:
             raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
-        X = self._checked_matrix(X)
-        x = _features(X)
+        design = self._checked_matrix(X)
         classes, codes = _linear_labels(y)
+        if len(codes) != design.shape[0]:
+            raise ValueError("Expected one label per row")
+        if len(classes) < 2:
+            raise ValueError("Ridge classification requires at least two classes; got only one class")
         w = _linear_weights(classes, codes, self.class_weight, sample_weight)
-        balanced = self.class_weight == "balanced"
-        if grid is None:
-            model = _native.Margins(x, codes, self.alpha, self.fit_intercept, balanced, w)
-        else:
-            model, results = _native.Margins.select(x, codes, grid, balanced, w)
-            self._results(results)
+        return design, classes, codes, w
+
+    def _store_margins(self, model, x, classes):
         self.classes_ = classes
         self.coef_, self.intercept_ = model.weights(), model.intercept()
         return self._store(model, x)
@@ -322,7 +371,10 @@ class RidgeClassifier(_RidgeLabels):
         self.alpha, self.fit_intercept, self.class_weight = alpha, fit_intercept, class_weight
 
     def fit(self: _Margin, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _Margin:
-        return self._fit(X, y, sample_weight)
+        design, classes, codes, w = self._training(X, y, sample_weight)
+        x = _features(design)
+        model = _native.Margins(x, codes, self.alpha, self.fit_intercept, self.class_weight == "balanced", w)
+        return self._store_margins(model, x, classes)
 
 
 class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
@@ -341,7 +393,12 @@ class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
 
     def fit(self: _MarginCV, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None,
             *, groups: ArrayLike | None = None) -> _MarginCV:
-        return self._fit(X, y, sample_weight, self._grid(X, y, groups))
+        design, classes, codes, w = self._training(X, y, sample_weight)
+        x = _cv_features(design, self.cv, w)
+        grid = self._grid(X, y, groups)
+        model, results = _native.Margins.select(x, codes, grid, self.class_weight == "balanced", w)
+        self._results(results)
+        return self._store_margins(model, x, classes)
 
 
 class _Bayesian(_Regressor, _Estimator):
@@ -966,19 +1023,8 @@ class LogisticRegressionCV(LogisticRegression):
         if len(codes) != design.shape[0]:
             raise ValueError("Expected one label per row")
         weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
-        if self.cv is not None and not isinstance(self.cv, Integral):
-            # Rust checks numeric domains during fitting. For external
-            # splits, catch invalid rows before advancing the iterator.
-            if len(classes) < 2:
-                raise ValueError("Logistic regression requires at least two classes")
-            # CSR construction already checks the stored values.
-            if not hasattr(design, "tocsr"):
-                design = _array(design)
-                if not np.isfinite(design.min()) or not np.isfinite(design.max()):
-                    raise ValueError("Expected finite features")
-            if weights is not None and (not np.isfinite(weights).all() or
-                                        weights.min() < 0 or not weights.any()):
-                raise ValueError("Expected finite nonnegative weights with positive mass")
+        if self.cv is not None and not isinstance(self.cv, Integral) and len(classes) < 2:
+            raise ValueError("Logistic regression requires at least two classes")
         if isinstance(self.alphas, (int, np.integer)):
             alphas = _array(_native.Logit.grid(_integer(self.alphas, "alphas", 1)))
         else:
@@ -986,7 +1032,7 @@ class LogisticRegressionCV(LogisticRegression):
         ratios = _array(self.l1_ratios).copy()
         if alphas.ndim != 1 or ratios.ndim != 1:
             raise ValueError("Expected one-dimensional alphas and l1_ratios")
-        x = _features(design)
+        x = _cv_features(design, self.cv, weights)
         cv = _native_cv(self.cv, X, y, groups)
         count = cv if isinstance(cv, int) else len(cv)
         parallel = (_parallel_limit(self.n_jobs, count) if self.parallel_folds is None

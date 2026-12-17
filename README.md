@@ -940,6 +940,12 @@ feature columns and TF-IDF weights, so reuse the training vectorizer for
 prediction. Even with the same hash width, different terms can populate
 different buckets.
 
+To work without a vocabulary, use `HashingVectorizer`. Try
+`HashingVectorizer(ngram_range=(1, 2)).build_analyzer()("red fox")`
+in Python to see `["red", "fox", "red fox"]` before hashing. In Rust,
+`HashingOptions::analyze` shows the same windows. [Does a cancelled
+word still count as present?](docs/hashing.md#does-a-cancelled-word-still-count-as-present)
+
 ### Discover topics without labels
 
 Fit `CountVectorizer` on the training documents and pass its CSR counts to

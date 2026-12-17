@@ -5,6 +5,10 @@ use std::collections::{BTreeMap, HashSet};
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess as backend;
 
+mod hashing;
+pub use hashing::FeatureHasher;
+mod hashed_text;
+pub use hashed_text::{DocumentHasher, HashAnalyzer, HashingOptions, HashingVectorizer};
 mod text;
 pub use text::{CountVectorizer, TfidfOptions, TfidfTransformer, TfidfVectorizer};
 
@@ -84,116 +88,17 @@ impl DictVectorizer {
     }
 }
 
-pub struct FeatureHasher(pub usize);
-
-fn hashed(key: &str, width: usize) -> (usize, f64) {
-    let h = murmur3::murmur3_32(&mut key.as_bytes(), 0).expect("in-memory byte slice") as i32;
-    (
-        h.unsigned_abs() as usize % width,
-        if h < 0 { -1. } else { 1. },
-    )
-}
-
-impl FeatureHasher {
-    /// Return the column and sign for one unit-valued feature without a dense row.
-    pub fn signed_hash(&self, key: &str) -> Result<(usize, f64)> {
-        if self.0 == 0 {
-            return Err("zero hash width");
-        }
-        Ok(hashed(key, self.0))
-    }
-
-    pub fn transform(&self, rows: &[Record]) -> Result<Matrix> {
-        if self.0 == 0 {
-            return Err("zero hash width");
-        }
-        let mut x = Matrix::zeros((rows.len(), self.0));
-        for (i, row) in rows.iter().enumerate() {
-            for (key, &v) in row {
-                let (j, sign) = hashed(key, self.0);
-                x[[i, j]] += v * sign;
-            }
-        }
-        Ok(x)
-    }
-
-    pub fn transform_sparse(&self, rows: &[Record]) -> Result<CsrMatrix> {
-        if self.0 == 0 {
-            return Err("zero hash width");
-        }
-        let mut offsets = Vec::with_capacity(rows.len() + 1);
-        let mut indices = Vec::new();
-        let mut values = Vec::new();
-        offsets.push(0);
-        let mut acc = BTreeMap::new();
-        for row in rows {
-            acc.clear();
-            for (key, &v) in row {
-                let (j, sign) = hashed(key, self.0);
-                *acc.entry(j).or_insert(0.0) += v * sign;
-            }
-            for (j, v) in acc.iter() {
-                if *v != 0.0 {
-                    indices.push(*j);
-                    values.push(*v);
-                }
-            }
-            offsets.push(indices.len());
-        }
-        CsrMatrix::new((rows.len(), self.0), offsets, indices, values)
-    }
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|word| word.chars().nth(1).is_some())
 }
 
 fn tokenize(doc: &str) -> Record {
     let mut row = Record::new();
-    for word in doc
-        .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric() && c != '_')
-    {
-        if word.chars().nth(1).is_some() {
-            *row.entry(word.into()).or_default() += 1.;
-        }
+    for word in words(&doc.to_lowercase()) {
+        *row.entry(word.into()).or_default() += 1.;
     }
     row
-}
-
-fn normalize(mut x: Matrix) -> Matrix {
-    for mut row in x.rows_mut() {
-        let norm = row.dot(&row).sqrt();
-        if norm > 0. {
-            row /= norm;
-        }
-    }
-    x
-}
-
-pub struct HashingVectorizer(pub usize);
-impl HashingVectorizer {
-    pub fn transform(&self, docs: &[impl AsRef<str>]) -> Result<Matrix> {
-        let rows: Vec<_> = docs.iter().map(|d| tokenize(d.as_ref())).collect();
-        Ok(normalize(FeatureHasher(self.0).transform(&rows)?))
-    }
-
-    pub fn transform_sparse(&self, docs: &[impl AsRef<str>]) -> Result<CsrMatrix> {
-        let rows: Vec<_> = docs.iter().map(|d| tokenize(d.as_ref())).collect();
-        let csr = FeatureHasher(self.0).transform_sparse(&rows)?;
-        let shape = csr.shape();
-        let (offsets, indices, mut values) = csr.into_parts();
-        for i in 0..shape.0 {
-            let range = offsets[i]..offsets[i + 1];
-            let norm = values[range.clone()]
-                .iter()
-                .map(|v| v * v)
-                .sum::<f64>()
-                .sqrt();
-            if norm > 0. {
-                for v in &mut values[range] {
-                    *v /= norm;
-                }
-            }
-        }
-        CsrMatrix::new(shape, offsets, indices, values)
-    }
 }
 
 /// Overlapping patches of the given height and width, flattened in row-major order.

@@ -5,8 +5,8 @@
   "difference_count": 10,
   "imported_count": 207,
   "unknown_count": 0,
-  "untested_count": 99,
-  "passed_count": 108,
+  "untested_count": 97,
+  "passed_count": 110,
   "failed_count": 0,
   "estimators": [
     {
@@ -9522,26 +9522,51 @@
       "name": "FeatureHasher",
       "implementation": "core",
       "python": true,
-      "status": "untested",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "archived check"
       ],
       "imported": true,
       "source": [
-        "src/feature_extraction.rs"
+        "src/feature_extraction.rs",
+        "src/feature_extraction/hashing.rs",
+        "bindings/src/features/hashing.rs",
+        "python/sklearn_rust/feature_extraction.py"
       ],
       "tests": [
-        "tests/test_full_coverage.py"
+        "tests/features.rs",
+        "tests/test_feature_hasher.py",
+        "tests/test_full_coverage.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/tests/hashing_reference.rs"
       ],
       "theorems": [
         {
           "path": "proofs/Coordinate.lean",
           "name": "signed_bucket",
           "scope": "Coalescing signed contributions in one bucket preserves its exact linear score, even under cancellation."
+        },
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "signed_bucket_average",
+          "scope": "For two integer features in one bucket, averaging the dot products for equal and opposite signs recovers the original dot product. A single fixed hash can still lose information."
         }
       ],
-      "checks": [],
+      "checks": [
+        {
+          "test": "streamed_pairs_match_even_when_two_readings_cancel",
+          "scope": "stateless",
+          "revision": "a70feef6a68ebf0390c3ffbd4502709163decba1",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 65539,
+          "options": "Hash byte pairs at widths 1, 257 and 262,147 with and without sign alternation. Check every CSR row pointer, column and value bit, including empty rows, skipped zero inputs and stored cancellations.",
+          "command": "cargo xtask reference hashing_reference",
+          "report": "docs/reliability/runs/hashing-a70feef.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
@@ -9549,20 +9574,24 @@
       "name": "HashingVectorizer",
       "implementation": "core",
       "python": true,
-      "status": "untested",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "archived check"
       ],
       "imported": true,
       "source": [
         "src/feature_extraction.rs",
-        "bindings/src/features.rs",
+        "src/feature_extraction/hashed_text.rs",
+        "bindings/src/features/windows.rs",
         "python/sklearn_rust/feature_extraction.py"
       ],
       "tests": [
         "tests/features.rs",
-        "tests/test_text.py"
+        "tests/test_hashing_vectorizer.py",
+        "tests/test_text.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/tests/hashing_reference.rs"
       ],
       "theorems": [
         {
@@ -9574,9 +9603,27 @@
           "path": "proofs/Coordinate.lean",
           "name": "signed_bucket",
           "scope": "Before normalization, signed unit token collisions can be combined without changing a bucket's linear contribution."
+        },
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "binary_bucket_cancellation",
+          "scope": "For unit signed hits, testing a reduced count for nonzero misses exactly the occupied columns with equal positive and negative counts."
         }
       ],
-      "checks": [],
+      "checks": [
+        {
+          "test": "document_windows_match_before_and_after_signed_reduction",
+          "scope": "stateless",
+          "revision": "b531ef64f0227cf128dade9f6b871f0aa001ccb0",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 65539,
+          "options": "Compare every CSR offset, column and value bit on the same documents across six word, character and padded character configurations. Include stop words, signed cancellation, binary presence, L1 and L2, and widths 1, 257 and 1,048,576. Default Indic word boundaries differ on other inputs.",
+          "command": "cargo xtask reference hashing_reference",
+          "report": "docs/reliability/runs/documents-b531ef6.txt"
+        }
+      ],
       "benchmarks": []
     },
     {

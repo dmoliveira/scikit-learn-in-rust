@@ -47,6 +47,14 @@ const REFERENCES: &[(&str, &[&str])] = &[
         &["src/ensemble/histogram.rs", "src/ensemble/histogram/"],
     ),
     (
+        "hashing_reference",
+        &[
+            "src/feature_extraction.rs",
+            "src/feature_extraction/hashing.rs",
+            "src/feature_extraction/hashed_text.rs",
+        ],
+    ),
+    (
         "ordinal_reference",
         &[
             "src/preprocessing/categorical.rs",

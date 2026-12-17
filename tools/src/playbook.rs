@@ -1457,10 +1457,20 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
     browser.resize(width, 900, 1.)?;
     browser.open(&format!("{url}streams/?viewport={width}"))?;
     let sizes = browser.eval(r#"
-        const until = async (check, label) => {
+        const requests = new Map();
+        const until = async (check, label, required=[]) => {
             const end = performance.now() + 10000;
-            while(!check() && performance.now() < end) await frame();
-            if(!check()) throw Error(label);
+            while(!check() && performance.now() < end) {
+                if(required.some(p=>p.dataset.study==='error')) break;
+                await frame();
+            }
+            if(check()) return;
+            const missing = required.filter(p=>p.dataset.study!=='ready').map(p=>{
+                const status = p.querySelector(':scope > .study-status');
+                return `${p.id} [${p.dataset.study}] ${status?.textContent ?? ''}`;
+            });
+            const failures = Array.from(requests, ([path,state])=>`${path}: ${state}`);
+            throw Error([`${label} at ${innerWidth}px`, ...missing, ...failures].join('; '));
         };
         await until(()=>document.body.dataset.ready==='true','core replay');
         const status = el('status').textContent;
@@ -1478,14 +1488,28 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         if(!el('practice').open || el('practice-scores').rows.length!==3 || fetched().length!==3)
             throw Error('practice should use the three core files');
         el('practice-close').click();
-        const original = window.fetch;
+        // Track only real requests, outside the two simulated failures below.
+        // A rejected fetch has no HTTP status and often omits the path.
+        const fetchPage = window.fetch;
+        const original = async (path,...args) => {
+            requests.set(path, 'pending');
+            try {
+                const response = await fetchPage(path,...args);
+                if(response.ok) requests.delete(path);
+                else requests.set(path, `HTTP ${response.status}`);
+                return response;
+            } catch(error) {
+                requests.set(path, String(error));
+                throw error;
+            }
+        };
         let attempts = 0, resume, recent;
         window.fetch = async (path, ...args) => {
             if(path === 'recent.json') {
                 if(++attempts === 1) return new Response('',{status:503});
                 await new Promise(resolve=>{ resume = resolve; });
                 const response = await original(path, ...args);
-                recent = response.clone().json();
+                if(response.ok) recent = response.clone().json();
                 return response;
             }
             return original(path, ...args);
@@ -1509,7 +1533,7 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         selectFeed('bikes');
         resume();
         const ready = node => node.dataset.study === 'ready';
-        await until(()=>ready(panel),'pending feed change');
+        await until(()=>ready(panel),'pending feed change',[panel]);
         const bikes = (await recent).feeds.bikes;
         if(panel.hidden || +el('recent-index').max !== bikes.forecasts.length ||
            !el('recent-scope').textContent.includes(`${bikes.later.scored} of ${bikes.later.issued}`))
@@ -1536,17 +1560,17 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
             return response;
         };
         pilot.querySelector('[role=status] button').click();
-        await until(()=>ready(pilot),'verified replay retry');
+        await until(()=>ready(pilot),'verified replay retry',[pilot]);
         location.hash = 'match-panel';
-        await until(()=>el('match-panel').open && ready(el('load-pairs')), 'nested link to paired windows');
+        await until(()=>el('match-panel').open && ready(el('load-pairs')), 'nested link to paired windows',[el('load-pairs')]);
         const panels = [...document.querySelectorAll('[data-study]')];
         for(const node of panels.filter(p=>p.tagName==='DETAILS')) node.open=true;
         for(const node of panels.filter(p=>p.tagName!=='DETAILS')) {
             node.scrollIntoView({behavior:'instant'});
-            await until(()=>ready(node),node.id);
+            await until(()=>ready(node),node.id,[node]);
         }
-        await until(()=>panels.every(ready),'load all studies');
-        window.fetch = original;
+        await until(()=>panels.every(ready),'load all studies',panels);
+        window.fetch = fetchPage;
         const once = file=>fetched().filter(r=>r.name.endsWith('/streams/'+file)).length===1;
         if(!['timings.json','holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json',
              'capture/replay-72d8c14.json','pilot-2026-12-16/replay.json','pilot-2026-12-16-long/replay.json'].every(once))
@@ -1593,6 +1617,44 @@ fn stale_stream_test_stops_before_opening_the_browser() -> Result<()> {
         !run.status.success() && message.contains("CARGO_BUILD_BUILD_DIR"),
         "expected a stale test binary diagnostic, got {message}"
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Chrome; injects failures into a shared optional study"]
+fn stream_study_failures() -> Result<()> {
+    let url = site::preview(super::root()?.join("docs"), 0)?;
+    let mut browser = Browser::launch()?;
+    browser.call(
+        "Page.addScriptToEvaluateOnNewDocument",
+        json!({"source":r#"
+            const realFetch = window.fetch;
+            window.fetch = async (path, ...args) => {
+                if(path !== 'holdout.json') return realFetch(path,...args);
+                if(innerWidth === 320) throw TypeError('network offline');
+                return new Response('', {status:504});
+            };
+        "#}),
+    )?;
+    for (width, failure) in [(1280, "HTTP 504"), (320, "TypeError: network offline")] {
+        let error = open_studies(&mut browser, &url, width, "").unwrap_err();
+        let message = format!("{error:#}");
+        ensure!(
+            message.contains(&format!("load all studies at {width}px")),
+            "{message}"
+        );
+        ensure!(
+            message.contains(&format!("holdout.json: {failure}")),
+            "{message}"
+        );
+        for panel in ["split", "change", "warning"] {
+            ensure!(
+                message.contains(&format!("{panel}-panel [error]")),
+                "{message}"
+            );
+        }
+        ensure!(!message.contains("HTTP 503") && !message.contains("different SHA-256"));
+    }
     Ok(())
 }
 

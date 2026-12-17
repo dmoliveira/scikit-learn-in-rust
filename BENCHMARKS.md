@@ -264,6 +264,118 @@ random sample. The earlier three-round reports give point estimates only:
 cargo xtask curve-summary docs/research/linear-curve-aa2865e.jsonl docs/research/images-curve-aa2865e.jsonl
 ```
 
+### Does streaming feature names help?
+
+On a local Apple M5 Pro, streaming numeric mappings won **20 of 20**
+matched transforms against v0.12.0. The new binding reads each row as
+it arrives. The earlier one copied all mappings and then unpacked
+them into ordered Rust maps. Python input construction, imports and
+reference checks are outside the clock.
+
+| Output | Median ms before → after | Paired Δ ms | Before / after [range] | Before first | After first |
+|---|---:|---:|---:|---:|---:|
+| CSR, 1,048,576 columns | 52.8130 → 21.8324 | −30.7916 | 2.4055 [2.3779, 2.4279] | 2.4290 | 2.4019 |
+| Dense, 16 columns | 53.2284 → 21.6887 | −31.2873 | 2.4523 [2.4244, 2.5023] | 2.4536 | 2.4348 |
+
+Both launch splits divide before by after. Brackets are descriptive
+percentiles over all 3,125 resamples of five reversed two-round blocks.
+The memory pass precedes seven timed calls per fresh worker. The three
+RSS columns below are separate medians in MiB.
+
+| Output | Start | Peak | Extra | Paired Δ extra |
+|---|---:|---:|---:|---:|
+| CSR | 85.28 → 85.15 | 148.46 → 98.82 | 63.18 → 13.68 | −49.52 |
+| Dense | 69.75 → 69.67 | 139.50 → 94.45 | 69.74 → 24.75 | −44.98 |
+
+**What was matched?** The [driver](benchmarks/examples/hash_binding.rs)
+replays 65,537 rows with eight names per nonempty row. Every seventeenth
+row is empty. Distinct powers of two make sums exact and prevent
+[cancellation to zero](docs/hashing.md), whose storage changed between
+versions. Each worker checks its last result against scikit-learn 1.10.0:
+493,445 CSR entries including row and column checks, or all 1,048,592
+dense cells. These timings cover the old dictionary API on one host.
+They do not compare speed against scikit-learn or measure the new input modes.
+
+**Replay.** Build default release wheels from `e2d949dc` and `a70feef6`
+with Maturin 1.16.0, CPython 3.12.16 and [isolated Cargo directories](#comparing-two-native-builds).
+Install them in separate directories. Set `BEFORE` and `AFTER` to their
+respective `_native` library paths beside `feature_extraction.py`.
+At driver revision `60a50298`, run from the repository root:
+
+```sh
+cargo xtask reference hashing_reference
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" PYTHONHASHSEED=539 \
+  OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  cargo run --locked --release -p sklearn-bench --features reference --example hash_binding -- \
+  --baseline "$BEFORE" --extension "$AFTER" --threads 1 --rounds 10 --repeats 7 \
+  --order-seed 539 --output target/hash-repeat.json
+cargo xtask profile-summary target/hash-repeat.json
+```
+
+From this checkout, read the [40-worker report](docs/profiles/hash-60a5029.json)
+with `cargo xtask profile-summary docs/profiles/hash-60a5029.json`. It identifies both
+libraries and the shared executable. Only `wrapper_sha256` changes among
+the per-worker evidence fields for a given output. Each library needs
+its matching wrapper because the private call signature changed.
+
+### What if every word repeats?
+
+`HashingVectorizer` used to copy all documents and build an ordered
+map for every row. Hashing one document at a time won **30 of 30**
+matched transforms on a local Apple M5 Pro. The smallest gain came
+when each document repeated a single word. In that case the old map
+already reduced 16 occurrences to one hash lookup.
+
+| Output and input | Median ms before → after | Paired Δ ms | Before / after [range] | Before first | After first |
+|---|---:|---:|---:|---:|---:|
+| Dense, 16 columns, mixed | 86.2836 → 47.7616 | −40.5724 | 1.8594 [1.6959, 1.9792] | 1.9435 | 1.6947 |
+| CSR, 2²⁰ columns, mixed | 86.7629 → 38.8069 | −46.5458 | 2.1731 [2.1731, 2.2757] | 2.1761 | 2.1700 |
+| CSR, 2²⁰ columns, repeated | 42.5422 → 33.9670 | −7.3808 | 1.2374 [1.1824, 1.2817] | 1.2320 | 1.3205 |
+
+Both splits keep the earlier build in the numerator. The dense result
+varied most by launch order. Brackets give descriptive 2.5th and 97.5th
+percentiles across all 3,125 resamples of five reversed two-round blocks.
+For each fresh worker we sampled RSS on a separate pass before seven
+timed calls. Each column below is a separate median in MiB.
+
+| Output and input | Start | Peak | Extra | Paired Δ extra |
+|---|---:|---:|---:|---:|
+| Dense, mixed | 55.42 → 55.47 | 181.38 → 86.15 | 125.65 → 30.74 | −95.21 |
+| CSR, mixed | 71.54 → 71.27 | 202.12 → 99.39 | 130.46 → 28.59 | −101.78 |
+| CSR, repeated | 71.63 → 71.63 | 108.18 → 73.40 | 36.91 → 1.66 | −34.91 |
+
+**What was matched?** The [predeclared comparison](https://github.com/dmoliveira/scikit-learn-in-rust/issues/546#issuecomment-7812667755)
+uses 65,537 in-memory documents, every seventeenth empty. The [driver](benchmarks/examples/hash_binding.rs)
+draws 16 distinct seven-letter ASCII words per nonempty row. The control
+repeats the first word 16 times, keeping document lengths fixed. Input
+generation and the scikit-learn 1.10.0 check run outside the timer.
+All 1,048,592 dense values and all CSR bytes matched, including row
+boundaries and columns for 986,893 mixed and 61,681 repeated entries.
+This measures the default signed, L2-normalized transform on one host.
+File I/O, callbacks, other dtypes and [character windows](docs/hashing.md#inspect-the-windows-before-hashing)
+are separate workloads.
+
+**Replay.** Set `BEFORE` and `AFTER` as in the [dictionary comparison](#does-streaming-feature-names-help).
+The earlier wheel was built at `62b1a205`, identical to `f893931e` for
+the library, bindings, Python sources, manifests and lockfile. Build the
+new wheel and driver at `b531ef64`. Each extension uses its own
+`feature_extraction.py`; all other Python modules come from the driver
+checkout. Start with `PYTHONPATH` unset.
+
+```sh
+PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" PYTHONHASHSEED=546 \
+  PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 BLIS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \
+  OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  cargo run --locked --release -p sklearn-bench --features reference --example hash_binding -- \
+  --documents --baseline "$BEFORE" --extension "$AFTER" --threads 1 --rounds 10 \
+  --repeats 7 --order-seed 546 --output target/document-repeat.json
+cargo xtask profile-summary target/document-repeat.json
+```
+
+Read the [60-worker report](docs/profiles/documents-b531ef6.json) offline
+with `cargo xtask profile-summary docs/profiles/documents-b531ef6.json`.
+For each workload only `wrapper_sha256` differs among the evidence fields.
+
 ### Comparing two native builds
 
 **Build each revision in its own directory.** Selecting a checkout with

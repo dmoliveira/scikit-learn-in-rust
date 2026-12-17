@@ -1,5 +1,5 @@
 //! Least squares, additive ridge statistics and sparse coordinate descent.
-use crate::{Axis, Labels, Matrix, Result, Vector, check, csr::Features};
+use crate::{Axis, Labels, Matrix, Result, Vector, csr::Features};
 use nalgebra::{DMatrix, DVector};
 use ndarray::{ArrayView1, ArrayView2, Zip, linalg::general_mat_mul, s};
 use rayon::prelude::*;
@@ -108,11 +108,9 @@ impl LinearModel {
         if x.shape().1 != self.coef.len() {
             return Err("feature count mismatch");
         }
+        x.validate(|_| true)?;
         match x {
-            Features::Dense(x) => {
-                check(x, self.coef.len())?;
-                Ok(x.dot(&self.coef))
-            }
+            Features::Dense(x) => Ok(x.dot(&self.coef)),
             Features::Sparse(x) => Ok(Vector::from_shape_fn(x.shape().0, |i| {
                 x.row(i).map(|(j, v)| self.coef[j] * v).sum::<f64>()
             })),
