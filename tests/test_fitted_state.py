@@ -41,6 +41,16 @@ def test_saved_aliases_follow_the_copy_even_when_the_native_value_comes_first(re
     assert_array_equal(predictor.parameters()[0], line.coef_)
 
 
+def test_linear_coefficient_export_is_a_writable_snapshot():
+    line = rust.Ridge().fit(X, Y)
+    before = line.predict(QUERY)
+    coef, _ = line._model.parameters()
+    assert isinstance(coef, np.ndarray) and coef.dtype == np.float64
+    coef[:] = np.nan
+    assert_array_equal(line._model.parameters()[0], line.coef_)
+    assert_array_equal(line.predict(QUERY), before)
+
+
 def test_ridge_reload_can_grow_past_the_initial_reservation():
     # 1,025 squared doubles exceed the reader's 8 MiB reservation.
     # Compare all statistics after updating the last column, without

@@ -1,5 +1,5 @@
 //! Copy potentially strided Python inputs once before detaching from the interpreter.
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{
     cluster::DBSCAN,
@@ -228,8 +228,8 @@ impl Linear {
             .map_err(invalid)?
             .into_pyarray(py))
     }
-    fn parameters(&self) -> (Vec<f64>, f64) {
-        (self.0.coef.to_vec(), self.0.intercept)
+    fn parameters<'py>(&self, py: Python<'py>) -> (Bound<'py, PyArray1<f64>>, f64) {
+        (self.0.coef.to_pyarray(py), self.0.intercept)
     }
 }
 
