@@ -247,6 +247,39 @@ correlation and residual update in exact arithmetic. The switching rule,
 rounding and convergence are checked separately, including a
 [joint fit with three different column layouts](../tests/test_multitask.py).
 
+## Can reversing a validation pair change the penalty?
+
+Fit `RidgeCV` without an intercept on `(x, y) = (1, 1), (0, 0)` with
+unit weights. Test on `(0, 0), (1, 1)` with weights `a = 2^800` and
+`b = 2^−300`. Only the light row has an error. Its fraction of the total
+rounds to zero, yet it accounts for **all** the squared error and nearly
+all the target scatter.
+
+| Penalty | Slope `1/(1+alpha)` | Error on the light row | Validation R², rounded |
+|---:|---:|---:|---:|
+| 3 | 1/4 | 3/4 | 7/16 |
+| 1 | 1/2 | 1/2 | 3/4 |
+
+For targets `[0, x]` with `x ≠ 0` and residuals `[0, d*x]`, the target
+scatter is `a*b*x²/(a+b)`. Dividing the loss `b*d²*x²` by that scatter
+cancels `b*x²`, giving **R² = 1 − d²(1 + b/a)**. Centering the residuals
+first gives explained variance `1 − d²`.
+
+Computing `a * (b/(a+b))` used to report a constant target when the heavy
+row came first. Both scores became zero and the first penalty won. Reversing
+the rows picked 1. The [shared scorer](../src/metrics/regression_stats.rs)
+now uses the smaller mass times the larger share for extreme merges.
+That share is at least a half. It rescales tiny coefficients and mean
+differences together, and keeps the mean relative to the heavier side.
+Both orders now pick 1 in the [native example](../tests/validation_plans.rs).
+
+[Lean](../proofs/RegressionScatter.lean) proves the identities in exact
+arithmetic. The [numerical control](../benchmarks/check_regression_scatter.py)
+checks 13,680 ordered pairs and 720 dense and CSR fits against rational
+answers. The [public score check](../benchmarks/check_estimator_scores.py)
+uses the actual predictions of 50 fitted estimators, including four with
+unit weights only. It isolates scoring from solver accuracy.
+
 ## Does a uniform weight change a Huber fit?
 
 Try three rows: `(0, 1), (0, −1), (1, 8)`. Fit one slope `b` without

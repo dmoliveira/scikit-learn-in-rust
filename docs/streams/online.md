@@ -803,6 +803,31 @@ needs at least two rows, and a tiny denominator can still make a ratio
 overflow. Choose units before fitting. Rescaling a stream partway through
 would mix quantities in different units.
 
+### How much of a saved score can be checked?
+
+If a nonempty summary has one row and positive mass, its stored target,
+residual and weight determine every other field. The same is true with
+**any** row count if the mass is `2^−1074`: even two smallest positive
+weights would already be twice that. The [reader](../../src/metrics/regression_stats.rs)
+recomputes the fields from the stored bases using the same rounding as
+the original update. It needs neither a saved prediction nor an attempt
+to undo rounded subtraction.
+
+For several contributors there is a weaker check. Each squared and
+relative loss starts from the same rounded `weight × |error|` as one of
+the directional totals. If both totals are zero, both losses must also
+be zero. **Centered scatter can still be positive.** Take two errors of
+`+0.5` in one shard and two of `−0.5` in another, each with the smallest
+weight. Every directional term rounds to zero, but merging the two
+shards adds one unit of scatter between their means.
+
+[Checkpoint tests](../../tests/checkpoints.rs) cover this case and changes
+of one floating-point step to the second output. The [Lean model](../../proofs/RegressionCheckpoint.lean)
+allows arbitrary merge trees and rounded nonnegative addition with zero
+as identity and at least two units for two positive inputs. It proves the
+single-contributor replay criterion for stored bases, the necessary loss
+check, and rollback on a failed column given a deterministic update.
+
 ### Is there a cheaper way to check each answer?
 
 We kept the checks and tried a [direct update](https://github.com/dmoliveira/scikit-learn-in-rust/commit/4085d10)
@@ -823,6 +848,12 @@ It took many repetitions to see it; the experiment excludes model
 updates, CSV parsing and I/O. Both binaries gave identical final
 metrics. The test also compares serialized bytes with single-row batch
 updates, including weighted history and recovery after rejected inputs.
+
+The [extreme-weight correction](../sample-weights.md#can-reversing-a-validation-pair-change-the-penalty)
+keeps the direct unit update for ordinary masses. On the same 573,440
+updates, a local comparison against `36eecd98` measured 6.79 versus
+6.71 ns/row (paired throughput 1.007× [0.982, 1.031]). All seven scores
+agreed exactly. This measures the ordinary scalar path.
 
 ## 14. Learn a class distribution one answer at a time
 

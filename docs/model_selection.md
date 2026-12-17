@@ -640,6 +640,11 @@ in exact arithmetic. The [numerical tests](../tests/validation_plans.rs)
 include a zero-weight outlier and a nonzero weight too small to survive
 direct division by the largest one.
 
+For `RidgeCV` with validation folds, a tiny weight can matter in **both**
+the squared loss and the R² denominator. In this [two-row example](sample-weights.md#can-reversing-a-validation-pair-change-the-penalty),
+losing just the denominator used to pick 3 instead of 1. The analytic
+leave-one-out path uses a different criterion.
+
 ## Which penalty wins a tie?
 
 Consider this [logistic validation fold](../tests/logistic_cv.rs). Both axes
