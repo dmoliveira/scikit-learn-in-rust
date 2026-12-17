@@ -112,3 +112,59 @@ def test_threshold_requires_one_binary_response_per_row(method):
         rust.TunedThresholdClassifierCV(
             base, thresholds=[.5, .875], cv="prefit", refit=False, response_method=method,
         ).fit(X, Y)
+
+
+def test_callable_gets_each_original_holdout_and_cutoff_even_on_ties():
+    y = Y.copy()
+    base = _Response().fit(X, y)
+    shared = base.predict_proba(X)
+    base.predict_proba = lambda x: shared
+    grid = np.array([.75, .3125, .5, .75, .25])
+    saved = grid.copy()
+    calls = []
+    scratch = np.empty(())
+
+    def score(actual, predicted):
+        calls.append((actual.tolist(), predicted.tolist()))
+        scratch[()] = sum(a == b for a, b in zip(*calls[-1])) / len(actual)
+        actual.fill(0)
+        predicted.fill(0)
+        shared.fill(0)
+        grid.fill(0)
+        return scratch
+
+    model = rust.TunedThresholdClassifierCV(
+        base, scoring=score, cv="prefit", refit=False, thresholds=grid, store_cv_results=True,
+    ).fit(X, y)
+    assert_array_equal(y, Y)
+    assert calls == [(Y.tolist(), KEYS[(X[:, 0] >= t).astype(int)].tolist()) for t in saved]
+    assert_array_equal(model.cv_results_["thresholds"], saved)
+    assert_array_equal(model.cv_results_["scores"], [.75, 1., 1., .75, .75])
+    assert model.best_threshold_ == .3125
+
+
+def test_splitter_cannot_replace_the_threshold_plan_or_refit():
+    grid = np.array([.75, .5])
+
+    def split():
+        grid[:] = 1.
+        model.set_params(estimator=None, scoring="f1", refit=False, store_cv_results=False)
+        yield from FOLDS
+
+    model = rust.TunedThresholdClassifierCV(
+        _Response(), cv=split(), scoring="accuracy", thresholds=grid, store_cv_results=True,
+    )
+    model.fit(X, Y)
+    assert_array_equal(model.cv_results_["thresholds"], [.75, .5])
+    assert_array_equal(model.cv_results_["scores"], [.75, 1.])
+    assert model.predict(X).tolist() == Y.tolist()
+
+
+@pytest.mark.parametrize("bad", [np.nan, -np.inf, np.inf, [1., 0.]])
+def test_threshold_invalid_callback_score_preserves_previous_fit(bad):
+    model = rust.TunedThresholdClassifierCV(_Response(), cv=FOLDS, thresholds=[.5, .875]).fit(X, Y)
+    before = model.estimator_
+    with pytest.raises(ValueError, match="finite.*score"):
+        model.set_params(scoring=lambda y, p: bad).fit(X, Y)
+    assert model.estimator_ is before
+    assert model.predict(X).tolist() == Y.tolist()

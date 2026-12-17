@@ -616,6 +616,21 @@ class FixedThresholdClassifier(_ThresholdClassifier):
         return classes[np.where(scores >= threshold, pos, 1 - pos)]
 
 
+def _score_cutoffs(score, grid, actual, response, fitted, pos):
+    # A scorer can mutate its inputs, call the classifier again (overwriting
+    # its work buffer), or return a view of the same scalar on every call.
+    response = response.copy()
+    scores = np.empty_like(grid)
+    for i, t in enumerate(grid):
+        # Choosing between two scalar labels directly can promote wide IDs.
+        predicted = fitted[np.where(response >= t, pos, 1 - pos)]
+        value = score(actual.copy(), predicted)
+        if np.ndim(value) or not math.isfinite(value):
+            raise ValueError("Expected one finite validation score per threshold")
+        scores[i] = value
+    return scores
+
+
 class TunedThresholdClassifierCV(_ThresholdClassifier):
     """Tune a probability or margin cutoff by averaging validation fold scores.
 
@@ -650,47 +665,52 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
     def fit(self, X, y, *, groups=None):
         y_arr = _label_array(y)
         classes, _ = self._labels(y_arr)
-        if not isinstance(self.store_cv_results, (bool, np.bool_)):
+        base, cv, refit, store = self.estimator, self.cv, self.refit, self.store_cv_results
+        if not isinstance(store, (bool, np.bool_)):
             raise ValueError("store_cv_results must be a boolean")
         x = _search_input(X, y_arr)
-        if isinstance(self.cv, str) and self.cv == "prefit":
-            if self.refit:
+        prefit = isinstance(cv, str) and cv == "prefit"
+        if prefit:
+            if refit:
                 raise ValueError("When cv='prefit', refit cannot be True.")
             if groups is not None:
                 raise ValueError("groups requires a cv splitter with a split method")
-            if not hasattr(self.estimator, "classes_"):
+            if not hasattr(base, "classes_"):
                 raise _not_fitted()
-            known = _label_array(self.estimator.classes_).copy()
+            known = _label_array(base.classes_).copy()
             if (known.shape != (2,) or known[0] == known[1] or not classes.size
                     or not np.isin(*_label_pair(classes, known)).all()):
                 raise ValueError("Expected holdout labels from the fitted binary classifier")
             classes = known
-            splits = [(None, slice(None))]
-        else:
-            if len(classes) != 2:
-                raise ValueError("TunedThresholdClassifierCV supports binary classification only")
-            x, splits = _search_splits(self.cv, x, y_arr, classifier=True, groups=groups)
-            if not self.refit and len(splits) > 1:
-                raise ValueError("When cv has several folds, refit cannot be False.")
-        method = self._response_method(self.estimator)
+        elif len(classes) != 2:
+            raise ValueError("TunedThresholdClassifierCV supports binary classification only")
+        method = self._response_method(base)
         score_fn = self._score_fn(classes[1])
         automatic = isinstance(self.thresholds, numbers.Integral)
         if automatic:
             count = _integer(self.thresholds, "thresholds", 2)
             curves = []
         else:
-            grid = np.asarray(self.thresholds, dtype=np.float64)
+            grid = np.array(self.thresholds, dtype=np.float64, copy=True)
             if grid.ndim != 1 or grid.size < 2 or not np.isfinite(grid).all():
                 raise ValueError("Expected at least two finite thresholds")
             total = np.zeros_like(grid)
 
+        # Capture the whole plan before advancing a user-supplied splitter.
+        if prefit:
+            splits = [(None, slice(None))]
+        else:
+            x, splits = _search_splits(cv, x, y_arr, classifier=True, groups=groups)
+            if not refit and len(splits) > 1:
+                raise ValueError("When cv has several folds, refit cannot be False.")
+
         # Unlike stacking, holdouts may omit rows or reuse them across folds.
         for train, test in splits:
             if train is None:
-                m, held_x = self.estimator, x
+                m, held_x = base, x
             else:
-                fit_idx, score_idx = _fold_indices(self.estimator, x, train, test)
-                m = _fresh_estimator(self.estimator).fit(x[fit_idx], y_arr[train])
+                fit_idx, score_idx = _fold_indices(base, x, train, test)
+                m = _fresh_estimator(base).fit(x[fit_idx], y_arr[train])
                 held_x = x[score_idx]
             fitted = _label_array(m.classes_).copy()
             pos = _threshold_column(fitted, classes)
@@ -699,10 +719,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 grid = np.linspace(response.min(), response.max(), count)
                 if np.isclose(grid[0], grid[-1]):
                     raise ValueError("Cannot optimize the decision threshold with constant predictions")
-            held_out = y_arr[test]
-            # Select indices first: np.where on two scalar labels can infer
-            # float64 again, even when the fitted vocabulary is lossless.
-            scores = [score_fn(held_out, fitted[np.where(response >= t, pos, 1 - pos)]) for t in grid]
+            scores = _score_cutoffs(score_fn, grid, y_arr[test], response, fitted, pos)
             if automatic:
                 curves.append((grid, scores))
             else:
@@ -716,8 +733,8 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
         else:
             mean = total / len(splits)
         best = np.argmax(mean)
-        results = {"thresholds": grid.copy(), "scores": mean} if self.store_cv_results else None
-        model = _fresh_estimator(self.estimator).fit(x, y_arr) if self.refit else m
+        results = {"thresholds": grid, "scores": mean} if store else None
+        model = _fresh_estimator(base).fit(x, y_arr) if refit else m
         _threshold_column(_label_array(model.classes_), classes)
         self.estimator_ = model
         # A learned cutoff is meaningful only on the scale used to tune it.
