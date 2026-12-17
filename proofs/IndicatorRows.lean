@@ -234,7 +234,7 @@ theorem declaration_check (aligned : index.Perm axis.zipIdx)
   exact ⟨fun h => h.imp Nat.ne_of_lt, fun h => (sorted.and h).imp fun p =>
     Nat.lt_of_le_of_ne p.1 p.2⟩
 
-private theorem position {xs : List Nat} (unique : xs.Nodup) (x i : Nat) :
+theorem position {xs : List Nat} (unique : xs.Nodup) (x i : Nat) :
     xs.idxOf? x = some i ↔ xs[i]? = some x := by
   rw [List.idxOf?_eq_some_iff, List.getElem?_eq_some_iff]
   refine ⟨fun ⟨h, eq, _⟩ => ⟨h, eq⟩, ?_⟩
