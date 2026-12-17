@@ -154,6 +154,55 @@ fn multilabel_sparse_roundtrip_preserves_empty_rows_and_set_semantics() -> Resul
 }
 
 #[test]
+fn declared_multilabel_positions_survive_empty_rows_and_missing_classes() -> Result<()> {
+    let model = MultiLabelBinarizer::from_classes(vec![50, 10, 30, 20])?;
+    let rows = [vec![20, 50, 50], vec![], vec![40, 40], vec![10, 20], vec![]];
+    let z = model.transform_sparse(&rows)?;
+    assert_eq!(z.shape(), (5, 4));
+    let expected = [vec![50, 20], vec![], vec![], vec![10, 20], vec![]];
+    assert_eq!(model.inverse_transform(&z)?, expected);
+    assert_eq!(model.inverse_transform(&z.to_dense())?, expected);
+    assert_eq!(
+        z.into_parts(),
+        (vec![0, 2, 2, 2, 4, 4], vec![0, 3, 1, 3], vec![1.; 4])
+    );
+    assert_eq!(model.transform(&[[30]])?, array![[0., 0., 1., 0.]]);
+    assert!(MultiLabelBinarizer::from_classes(vec![50, 10, 50]).is_err());
+    assert!(MultiLabelBinarizer::from_classes(vec![f64::NAN]).is_err());
+    assert!(model.transform_sparse(&rows[..0]).is_err());
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn multilabel_reload_rebuilds_the_search_index_only_from_valid_classes() -> Result<()> {
+    use serde_json::{from_value, json, to_value};
+
+    for keys in [vec![1, 2, 3], vec![3, 1, 2]] {
+        let model = MultiLabelBinarizer::from_classes(keys.clone())?;
+        let saved = to_value(model).unwrap();
+        if keys.is_sorted() {
+            assert_eq!(saved, json!(keys));
+        }
+        let restored: MultiLabelBinarizer<i32> = from_value(saved).unwrap();
+        assert_eq!(restored.classes(), keys);
+        assert_eq!(
+            restored.transform(&[[keys[0], keys[2]]])?,
+            array![[1., 0., 1.]]
+        );
+    }
+    for bad in [
+        json!([[2, 1]]),
+        json!({"classes": []}),
+        json!({"classes": [3, 1, 3]}),
+        json!({"classes": [2, 1], "search": [0, 1]}),
+    ] {
+        assert!(from_value::<MultiLabelBinarizer<i32>>(bad).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn categorical_unknowns_and_dropped_baselines_share_a_fixed_schema() -> Result<()> {
     let train = array![["tea", "M"], ["coffee", "S"], ["tea", "L"]];
     let query = array![["tea", "S"], ["coffee", "XXL"]];

@@ -266,35 +266,108 @@ fn sparse_argmax(scores: &CsrMatrix, i: usize) -> usize {
 }
 
 /// Each row is a set of labels. Duplicates count once and unknown labels
-/// are ignored, so the training vocabulary fixes the output width.
+/// are ignored. Columns follow the sorted training vocabulary or the
+/// exact order supplied to [`Self::from_classes`].
 #[derive(Clone)]
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(
-        transparent,
-        bound(deserialize = "T: serde::Deserialize<'de> + PartialOrd")
-    )
-)]
-pub struct MultiLabelBinarizer<T>(
-    #[cfg_attr(feature = "serde", serde(deserialize_with = "nonempty_labels"))] LabelEncoder<T>,
-);
+pub struct MultiLabelBinarizer<T> {
+    classes: Vec<T>,
+    // Sorted positions in `classes`, omitted for an already sorted axis.
+    search: Vec<usize>,
+}
+
+#[cfg(feature = "serde")]
+impl<T: serde::Serialize> serde::Serialize for MultiLabelBinarizer<T> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        // Preserve the sorted-array record. Only a nonstandard order
+        // needs a declaration, never a separately serialized search index.
+        if self.search.is_empty() {
+            self.classes.serialize(s)
+        } else {
+            s.serialize_newtype_variant("MultiLabelBinarizer", 0, "classes", &self.classes)
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de, T: serde::Deserialize<'de> + PartialOrd> serde::Deserialize<'de>
+    for MultiLabelBinarizer<T>
+{
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(bound(deserialize = "T: serde::Deserialize<'de> + PartialOrd"))]
+        enum State<T> {
+            #[serde(rename = "classes")]
+            Declared(Vec<T>),
+            #[serde(untagged)]
+            Sorted(#[serde(deserialize_with = "nonempty_labels")] LabelEncoder<T>),
+        }
+        match State::deserialize(d)? {
+            State::Sorted(encoder) => Ok(Self::sorted(encoder)),
+            State::Declared(classes) => {
+                Self::from_classes(classes).map_err(serde::de::Error::custom)
+            }
+        }
+    }
+}
+
+impl<T: PartialOrd> MultiLabelBinarizer<T> {
+    fn sorted(encoder: LabelEncoder<T>) -> Self {
+        Self {
+            classes: encoder.classes,
+            search: vec![],
+        }
+    }
+
+    /// Fix the column axis before seeing any rows, including classes
+    /// absent from a particular training split.
+    pub fn from_classes(classes: Vec<T>) -> Result<Self> {
+        if classes.is_empty() || classes.iter().any(|v| v.partial_cmp(v).is_none()) {
+            return Err("expected nonempty, ordered classes");
+        }
+        let mut search = Vec::new();
+        if !classes.is_sorted_by(|a, b| a < b) {
+            search.extend(0..classes.len());
+            search.sort_unstable_by(|&i, &j| {
+                classes[i]
+                    .partial_cmp(&classes[j])
+                    .unwrap_or(Ordering::Equal)
+            });
+            if !search.is_sorted_by(|&i, &j| classes[i] < classes[j]) {
+                return Err("classes contain duplicate or incomparable labels");
+            }
+        }
+        Ok(Self { classes, search })
+    }
+
+    pub fn classes(&self) -> &[T] {
+        &self.classes
+    }
+
+    fn column(&self, value: &T) -> Result<Option<usize>> {
+        if self.search.is_empty() {
+            return lookup(&self.classes, value);
+        }
+        if value.partial_cmp(value).is_none() {
+            return Err("unordered category");
+        }
+        Ok(self
+            .search
+            .binary_search_by(|&j| self.classes[j].partial_cmp(value).unwrap_or(Ordering::Less))
+            .ok()
+            .map(|rank| self.search[rank]))
+    }
+}
 
 impl<T: PartialOrd + Clone> MultiLabelBinarizer<T> {
     pub fn fit(rows: &[impl AsRef<[T]>]) -> Result<Self> {
-        Ok(Self(LabelEncoder::learn(
-            rows.iter().flat_map(|r| r.as_ref()),
-        )?))
-    }
-    pub fn classes(&self) -> &[T] {
-        self.0.classes()
+        LabelEncoder::learn(rows.iter().flat_map(|r| r.as_ref())).map(Self::sorted)
     }
     pub fn transform_sparse(&self, rows: &[impl AsRef<[T]>]) -> Result<CsrMatrix> {
         let mut ids = Vec::new();
         indicators(rows.len(), self.classes().len(), 1., |i, cols| {
             ids.clear();
             for v in rows[i].as_ref() {
-                ids.extend(self.0.lookup(v)?);
+                ids.extend(self.column(v)?);
             }
             ids.sort_unstable();
             ids.dedup();
