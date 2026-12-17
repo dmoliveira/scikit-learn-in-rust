@@ -280,6 +280,26 @@ theorem remainder_columns (n : Nat) (selectors : Blocks Nat) :
   refine ⟨List.pairwise_lt_range.filter _, ?_⟩
   simp [remaining, List.mem_flatten]
 
+-- Resolve an integer position once, after distinguishing integer selectors
+-- from masks. Reject out-of-range negatives rather than wrapping repeatedly.
+def position (n : Nat) (i : Int) : Option Nat :=
+  let j := if i < 0 then i + n else i
+  if 0 ≤ j ∧ j < n then some j.toNat else none
+
+theorem position_alias (n : Nat) (i : Int) (j : Nat) :
+    position n i = some j ↔ j < n ∧ (i = j ∨ i = (j : Int) - n) := by
+  by_cases h : i < 0 <;> simp [position, h] <;> omega
+
+theorem signed_positions (n : Nat) (xs : List Int) :
+    (xs.mapM (position n)).isSome ↔ ∀ i ∈ xs, -(n : Int) ≤ i ∧ i < n := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    have one : (position n x).isSome ↔ -(n : Int) ≤ x ∧ x < n := by
+      by_cases h : x < 0 <;> simp [position, h] <;> omega
+    rw [List.mapM_cons, List.forall_mem_cons, ← one, ← ih]
+    cases position n x <;> cases xs.mapM (position n) <;> simp
+
 -- An explicit selector is an ordered gather, including repeated IDs.
 -- A selected coordinate points to the same input for names and values.
 def select (ids : List Nat) (x : List A) := ids.map (fun j => x[j]?)
