@@ -22,8 +22,13 @@ defaultTargets = [
     "CheckpointRead", "MetricRestore", "TargetFolds", "ClassRuns", "TargetStream", "FoldReplay",
     "BrierRange", "BrierBin", "KnotCurve", "CutoffGrid", "CallbackMean",
     "PlateauKnots", "PlateauRead", "SegmentRound", "TargetCounts", "TargetPairs", "PriorUnits",
-    "ScoreSpread",
+    "ScoreSpread", "DeviationRound",
 ]
+
+[[lean_lib]]
+name = "DeviationRound"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "ScoreSpread"
