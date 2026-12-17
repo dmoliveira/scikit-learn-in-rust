@@ -63,7 +63,7 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `QuantileTransformer` and `PowerTransformer` keep the [fitted mapping](#which-rank-does-a-tie-get)
   in both directions, even after a change to the constructor settings.
 - `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
-  class order. `OrdinalEncoder` remembers which columns saw a missing
+  [class order](#where-does-an-absent-label-go). `OrdinalEncoder` remembers which columns saw a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
 - `DictVectorizer`, `CountVectorizer`, `TfidfVectorizer` and
   `TfidfTransformer` keep [column identities and weights](#what-if-the-columns-trade-places).
@@ -187,6 +187,60 @@ exactly when they differ only in the number of trailing zeros. Interior
 zeros are fine. A separate type check keeps byte keys distinct from text
 and numeric keys in [mixed vocabularies](../tests/test_reference.py).
 Classifiers still need labels with a common sort order.
+
+### Where does an absent label go?
+
+Suppose one training fold has no reports of hail. If you learn a fresh
+vocabulary on that fold, `rain` may move to a different column. Declare
+the labels once to reserve a position for `hail` in every fold:
+
+```python
+from sklearn_rust import MultiLabelBinarizer
+
+rows = iter([["rain", "wind", "rain"], [], ["fog"], ["rain"]])
+model = MultiLabelBinarizer(classes=["wind", "hail", "rain"], sparse_output=True)
+model.fit(rows)  # A declared vocabulary needs no training rows.
+z = model.transform(rows)
+assert z.shape == (4, 3)
+assert z.indptr.tolist() == [0, 2, 2, 2, 3]
+assert z.indices.tolist() == [0, 2, 2]
+assert model.inverse_transform(z) == [("wind", "rain"), (), (), ("rain",)]
+assert model.transform([["hail"]]).indices.tolist() == [1]
+```
+
+The first row has two distinct known labels. The next two rows have
+none: one is empty, the other contains only an unknown. Both get a
+boundary at `2`, so the last `rain` stays in row four. The inverse
+reports labels once each, in column order. It cannot reconstruct
+repetitions, the original order or ignored labels.
+
+Use a sequence of distinct scalar labels. Without `classes`, the encoder
+learns sorted keys from the rows. Python also supports empty batches and
+zero classes: five empty rows produce shape `(5, 0)` and six zero offsets.
+Rust's [`MultiLabelBinarizer::from_classes`](../src/preprocessing/labels.rs)
+requires at least one class, and native CSR requires both dimensions to
+be positive. A nonstandard order is saved explicitly; the sorted search
+index is rebuilt on [reload](../tests/test_fitted_state.py).
+
+[Lean](../proofs/IndicatorRows.lean) checks that sorting the lookup
+positions by key and mapping hits back to the declaration selects the
+right columns, assuming exact comparisons and a permutation of the
+original positions. Changing the declaration order can change the
+column numbers but preserves every row boundary.
+
+### Do two entries at the same coordinate count twice?
+
+Repeated labels in a **source row** count once. A sparse **indicator
+matrix** has a different rule: entries at the same coordinate add.
+Two `1`s sum to `2`, which is not an indicator. Conversely, `2**54 + 1`
+and `-2**54` sum to `1`. Converting each to `float64` first would lose
+the positive label.
+
+For one-hot and multilabel inverses, Python checks duplicate sums that
+can cancel using exact integer or rational arithmetic on the stored
+values. The result must be a real zero or one. Ordinary binary matrices
+take the usual CSR path. [Tests](../tests/test_one_hot.py) check both
+decoders and verify that the original sparse entries survive the call.
 
 ## What if the columns trade places?
 

@@ -18,6 +18,10 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
+- Reserve [multilabel columns across folds](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#where-does-an-absent-label-go)
+  with Python `MultiLabelBinarizer(classes=...)` or Rust
+  `MultiLabelBinarizer::from_classes`. Python also handles empty batches
+  and vocabularies in dense and sparse output.
 - Use Python `CalibratedClassifierCV(ensemble=False)` to [pool held-out
   responses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#why-put-the-scores-back-in-row-order)
   and refit once. The default `"auto"` pools frozen classifiers and averages
@@ -41,8 +45,9 @@ one training transform; `fit_transform` still uses combined training methods.
 - Python `OneHotEncoder` and `OrdinalEncoder` read single-pass training
   rows once in `fit_transform`. A failed conversion preserves the prior
   vocabulary. One-hot decoding now accepts [empty sparse blocks](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-an-empty-indicator-block-mean)
-  after dropping all constants. One-hot and multilabel inverses reject
-  nonzero imaginary parts.
+  after dropping all constants. One-hot and multilabel inverses check
+  [duplicate sparse coordinates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#do-two-entries-at-the-same-coordinate-count-twice)
+  before rounding and reject nonzero imaginary parts.
 - Python `OrdinalEncoder` rejects [codes that would wrap or round](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#will-every-code-fit).
   Editing the unknown policy no longer changes how the fitted inverse
   decodes an unseen category.
