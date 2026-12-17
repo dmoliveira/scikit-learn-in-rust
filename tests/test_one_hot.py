@@ -162,3 +162,29 @@ def test_indicator_inverse_checks_both_parts_of_a_complex_number(cls, sparse):
         damaged = np.array([[1 + 1j, 0]], dtype=object)
     with pytest.raises(ValueError, match="real"):
         model.inverse_transform(damaged)
+
+
+@pytest.mark.parametrize("cls", [OneHotEncoder, MultiLabelBinarizer])
+@pytest.mark.parametrize("layout", ["coo", "csr", "csc"])
+def test_inverse_combines_duplicate_indicators_before_rounding(cls, layout):
+    from scipy import sparse
+
+    model = cls().fit([[1], [2]])
+
+    def repeated(parts):
+        col = np.zeros(len(parts), dtype=np.int32)
+        if layout == "coo":
+            return sparse.coo_matrix((parts, (col, col)), shape=(1, 2))
+        if layout == "csr":
+            return sparse.csr_matrix((parts, col, [0, len(parts)]), shape=(1, 2))
+        return sparse.csc_matrix((parts, col, [0, len(parts), len(parts)]), shape=(1, 2))
+
+    big = 2**54
+    for parts in ([big + 1, -big], [float(big), 1., -float(big)]):
+        x = repeated(parts)
+        assert_array_equal(model.inverse_transform(x), [[1]])
+        assert_array_equal(x.data, parts)
+    for parts in ([big + 2, -big], [big * 1j, 1 + 1j, -big * 1j],
+                  [1., np.nextafter(0., 1.)]):
+        with pytest.raises(ValueError):
+            model.inverse_transform(repeated(parts))
