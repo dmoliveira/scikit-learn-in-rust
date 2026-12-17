@@ -53,6 +53,16 @@
           "scope": "For an unfrozen pairwise fold, a held-out kernel entry uses the same training sample as the corresponding training target, even for reordered indices."
         },
         {
+          "path": "proofs/FoldColumns.lean",
+          "name": "fixed_cell",
+          "scope": "For a frozen Python classifier every held-out distance retains its external reference index, while its target follows the selected calibration row."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "external_scatter",
+          "scope": "With a valid pooled partition and a fixed row-wise response, scattering predictions on all external columns equals one call in calibration row order."
+        },
+        {
           "path": "proofs/PooledCalibration.lean",
           "name": "training_prefix",
           "scope": "Given a strictly ordered global vocabulary containing the training labels, the native distinct-class scan reaches full width on some prefix exactly when training contains every class."
@@ -5770,6 +5780,16 @@
           "scope": "For a precomputed distance member, each validation column selects the training sample at the matching target position, even for reordered training indices."
         },
         {
+          "path": "proofs/FoldColumns.lean",
+          "name": "fixed_cell",
+          "scope": "A Python member using external distances reads the original reference at each column, independently of which validation rows the stack requests."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "external_scatter",
+          "scope": "Given a checked partition and a fixed row-wise response including class alignment, the held-out column of a frozen classifier equals direct evaluation with the original reference columns."
+        },
+        {
           "path": "proofs/Baselines.lean",
           "name": "binary_stack_penalty",
           "scope": "With a free intercept, keeping both complementary binary probabilities permits the same linear score at half the single-column squared penalty in exact units. Python retains the aligned second column."
@@ -6080,6 +6100,16 @@
           "path": "proofs/SplitSnapshots.lean",
           "name": "pairwise_cell",
           "scope": "With a precomputed kernel, training and validation blocks use the same training columns in target order, even when another member takes ordinary feature rows."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "shared_block",
+          "scope": "For a nonempty side a single projection works for all inputs of both frozen and trainable kernel members only if training selects the full column range in order."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "external_scatter",
+          "scope": "On a checked partition, reassembling fixed row-wise regressor predictions on all external columns agrees with a single original-order prediction batch."
         },
         {
           "path": "proofs/ClassColumns.lean",
@@ -8507,9 +8537,26 @@
         "tests/compose.rs",
         "tests/test_frozen_composition.py",
         "tests/test_fitted_templates.py",
-        "tests/test_fitted_state.py"
+        "tests/test_fitted_state.py",
+        "tests/test_native_cv.py",
+        "tests/test_stacking.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "frozen_prefix",
+          "scope": "If the first Python input consumer is frozen, its payload and the remaining steps cannot request a fold-specific column selection."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "fixed_cell",
+          "scope": "Every query row keeps its own target and all its original reference columns, including when the number of queries equals the number of references."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "nested_block",
+          "scope": "When outer and inner splits both select rows only, the resulting submatrix has the composed source rows and unchanged external columns."
+        },
         {
           "path": "proofs/FrozenSlots.lean",
           "name": "isolation_iff",
@@ -9597,14 +9644,32 @@
       ],
       "imported": true,
       "source": [
-        "src/kernel_ridge.rs"
+        "src/kernel_ridge.rs",
+        "python/sklearn_rust/kernel_ridge.py"
       ],
       "tests": [
         "tests/kernels.rs",
+        "tests/test_native_cv.py",
+        "tests/test_stacking.py",
         "benchmarks/tests/cosine_reference.rs",
         "benchmarks/tests/sample_weight_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "training_cell",
+          "scope": "For a trainable precomputed fit in Python cross-validation, both Gram blocks use training columns aligned with the selected response vector."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "excluded_column",
+          "scope": "A change confined to one column outside the training rows leaves both precomputed fold blocks unchanged. The corresponding held-out row can still affect scores."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "shared_block",
+          "scope": "A fixed feature view and a training-column view of a nonempty side agree on every matrix exactly when the training indices enumerate every column in order."
+        },
         {
           "path": "proofs/Kernels.lean",
           "name": "zero_mass_iff",
@@ -16711,6 +16776,41 @@
       ],
       "theorems": [
         {
+          "path": "proofs/SplitSnapshots.lean",
+          "name": "ordered_requests",
+          "scope": "Nested candidate and fold loops agree with a flat candidate-major sequence, including when the callback depends on both indices and fails early."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "candidate_inputs",
+          "scope": "For configured Python candidates with known input consumers and checked rows, per-fold shape checks and projections agree with independent ordered gathers through the first error."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "shared_block",
+          "scope": "Reusing one projection for two candidates on a nonempty side is valid for every input exactly when the policies agree or training selects the identity column sequence."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "source_block",
+          "scope": "Indexing a materialized outer block by valid inner row and column positions agrees with composing both index lists in the original matrix."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "nested_block",
+          "scope": "Given the same pairwise convention at both levels, inner training and scoring blocks preserve external columns or select the composed training columns."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "nested_targets",
+          "scope": "The targets gathered twice by valid inner and outer offsets equal one gather by composed source IDs, including repetitions."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "nested_separation",
+          "scope": "Every disjoint inner split of the outer training list remains disjoint in source identities exactly when that list has no repeats. Explicit search splits need not satisfy this condition."
+        },
+        {
           "path": "proofs/ParameterTable.lean",
           "name": "binding",
           "scope": "For unique dictionary keys with lawful equality, a lookup returns a setting exactly when that key and value form an entry."
@@ -17036,6 +17136,26 @@
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "candidate_inputs",
+          "scope": "For any supplied sample sequence, including repeated draws, the nested fold loop selects inputs by each configured candidate and reaches the same first error as independent gathers."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "input_contract",
+          "scope": "With checked fold rows, the first active step of each drawn Python configuration determines whether a square input and a training-column projection are required."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "nested_block",
+          "scope": "For an outer template and sampled candidate with the same input policy, composing valid split indices gives the same source entries as two successive projections."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "nested_separation",
+          "scope": "An outer training sequence preserves source separation under all disjoint inner splits exactly when each source occurs at most once."
+        },
         {
           "path": "proofs/ParameterKeys.lean",
           "name": "distinct_paths",
@@ -17519,6 +17639,16 @@
           "path": "proofs/SplitSnapshots.lean",
           "name": "pairwise_cell",
           "scope": "A held-out kernel entry used for threshold scoring pairs the test row with the training sample at the corresponding training target position."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "fixed_cell",
+          "scope": "With a frozen response model, distance columns retain their external indices and the selected holdout targets still follow the query rows."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "excluded_column",
+          "scope": "For a trainable precomputed classifier, modifying only a column outside the training indices leaves both matrices supplied to a threshold fold unchanged."
         },
         {
           "path": "proofs/Selection.lean",
@@ -20983,11 +21113,27 @@
         "tests/composition.rs",
         "tests/test_fitted_templates.py",
         "tests/test_frozen_composition.py",
+        "tests/test_native_cv.py",
         "tests/test_workflow_contracts.py",
         "benchmarks/tests/multi_reference.rs",
         "benchmarks/tests/selection_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "first_consumer",
+          "scope": "Following the first active input through nested pipelines agrees with reading the first consumer in a flattened sequence with disabled steps removed."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "training_axis",
+          "scope": "The input requires training columns exactly when a trainable pairwise step heads the active sequence. An entirely skipped prefix does not consume a column."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "frozen_prefix",
+          "scope": "A frozen first consumer, even after nested skipped prefixes, retains all input columns regardless of the original training policy or the downstream steps."
+        },
         {
           "path": "proofs/ParameterKeys.lean",
           "name": "plain_key",
@@ -21170,13 +21316,26 @@
       ],
       "imported": true,
       "source": [
-        "src/preprocessing.rs"
+        "src/preprocessing.rs",
+        "python/sklearn_rust/kernel_approximation.py"
       ],
       "tests": [
         "tests/features.rs",
-        "tests/test_kernel_map_state.py"
+        "tests/test_kernel_map_state.py",
+        "tests/test_native_cv.py",
+        "tests/test_frozen_composition.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "training_cell",
+          "scope": "When centering is fitted inside a fold, the column used for a query refers to the same training observation as the corresponding column of the square training block."
+        },
+        {
+          "path": "proofs/FoldColumns.lean",
+          "name": "fixed_cell",
+          "scope": "A frozen centerer reads each query column at its original reference position, preserving alignment with previously fitted column means."
+        },
         {
           "path": "proofs/Baselines.lean",
           "name": "centered_cross_kernel",
