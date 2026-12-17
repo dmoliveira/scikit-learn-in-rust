@@ -5,8 +5,31 @@ import math
 
 import numpy as np
 from sklearn.model_selection import KFold, PredefinedSplit
+from sklearn.preprocessing import TargetEncoder as Reference
 
 from sklearn_rust import TargetEncoder
+
+
+def check_reference():
+    # At key zero the selected column contains only the prior contribution.
+    # Use a relative check even far below the usual absolute tolerance.
+    errors = {cls: [] for cls in (TargetEncoder, Reference)}
+    for kind, labels, prior in [("binary", [0, 1], F(1, 2)),
+                                ("multiclass", [0, 1, 2], F(1, 3)),
+                                ("continuous", [0., 2.e100], F(1.e100))]:
+        x = np.tile(np.arange(len(labels)), 2)[:, None]
+        y = np.tile(labels, 2)
+        for s in [0., 2.**-600, 2.**-55, 1.e-15, 1.e-8, .25, 1., 2., 100., 2.**500]:
+            for cls, ulps in errors.items():
+                model = cls(target_type=kind, cv=KFold(2), smooth=s)
+                held = model.fit_transform(x, y)[0, -1]
+                full = model.transform(x)[0, -1]
+                for n, value in [(1, held), (2, full)]:
+                    exact = float(prior * F(s) / (n + F(s)))
+                    ulps.append(abs(float(value) - exact) / math.ulp(exact))
+    for cls, ulps in errors.items():
+        print(f"{cls.__module__}: {len(ulps)} prior contributions, max {max(ulps):g} ulps")
+        assert all(e <= 2 for e in ulps)
 
 
 def check_tails():
@@ -50,11 +73,11 @@ def check_tails():
             compare("adaptive", result, F(p) * F(t)**2 / (n * variance + F(t)**2))
     bad = 0
     for kind, ulps in errors.items():
-        outliers = sum(e > 4 for e in ulps)
+        outliers = sum(not math.isfinite(e) or e > 4 for e in ulps)
         print(f"{kind}: {len(ulps)} estimates, {outliers} over four ulps, max {max(ulps):g}")
         bad += outliers
     print(f"{lost} representable nonzeros returned as zero")
-    assert bad == 0
+    assert bad == lost == 0
 
 
 def counts(n, width):
@@ -110,5 +133,6 @@ def check_multiclass():
 
 
 if __name__ == "__main__":
+    check_reference()
     check_multiclass()
     check_tails()
