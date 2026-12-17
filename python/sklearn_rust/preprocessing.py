@@ -1285,8 +1285,10 @@ class OneHotEncoder(_Categorical):
         model = _native.OneHotEnc(table, self.drop, ignore,
                                   None if categories is None else [c.tolist() for c in categories])
         categories = self._levels(X, model, categories)
+        dtypes = tuple(c.dtype for c in categories)
         out = self._transform(model, table, warn) if transform else None
         self.categories_ = categories
+        self._category_dtypes = dtypes
         self._model = model
         self._warn_unknown = warn
         self.n_features_in_ = len(self.categories_)
@@ -1300,20 +1302,34 @@ class OneHotEncoder(_Categorical):
         return self._fit(X, True)
 
     def _output_categories(self):
-        dropped = self.drop_idx_
-        for i, categories in enumerate(self.categories_):
+        # Read keys and drops from the same fitted model. Retain the scalar
+        # types used by naming callbacks without a second copy of the keys.
+        model = self._fitted()
+        dropped = model.drop_indices()
+        dtypes = getattr(self, "_category_dtypes", None)
+        if dtypes is None:  # Older wrappers stored precision only on the report.
+            dtypes = tuple(c.dtype for c in self.categories_)
+        for i, values in enumerate(model.categories()):
+            categories = np.asarray(values, dtype=dtypes[i])
             index = None if dropped is None else dropped[i]
             yield categories if index is None else np.delete(categories, index)
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Return one name per output column, excluding categories dropped at fit."""
-        names = _names(self, input_features)
+        # The callback can edit the supplied names or even refit this wrapper.
+        blocks = list(self._output_categories())
+        names = _input_names(len(blocks), input_features).copy()
         combine = self._name_combiner()
-        if not isinstance(combine("feature", "category"), str):
-            raise TypeError("feature_name_combiner must return a Python string")
-        return np.asarray([combine(name, value)
-                           for name, levels in zip(names, self._output_categories())
-                           for value in levels], dtype=object)
+
+        def checked(name, value):
+            result = combine(name, value)
+            if not isinstance(result, str):
+                raise TypeError("feature_name_combiner must return a Python string")
+            return result
+
+        checked("feature", "category")
+        return np.asarray([checked(name, v) for name, levels in zip(names, blocks) for v in levels],
+                          dtype=object)
 
     def transform(self, X):
         return self._transform(self._fitted(), _to_table_list(X), getattr(self, "_warn_unknown", False))

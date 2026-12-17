@@ -59,6 +59,40 @@ def test_custom_names_receive_fitted_category_types_and_skip_dropped_values():
             cls(feature_name_combiner=lambda f, c: 0).fit(x).get_feature_names_out()
 
 
+@pytest.mark.parametrize("declared", [False, True])
+def test_names_follow_the_encoded_axis_after_report_edits_and_reload(restore, declared):
+    x = np.array([[.2, .5], [.1, .5]], dtype=np.float32)
+    levels = [[.1, .2, .3], [.5]] if declared else "auto"
+    model = OneHotEncoder(categories=levels, drop="first").fit(x)
+    model.categories_[0][:] = 77
+    model.categories_.pop()
+    model.n_features_in_ = 1
+    saved = restore(model.set_params(categories="auto", drop=None))
+    expected = ["x0_0.2", "x0_0.3"] if declared else ["x0_0.2"]
+    assert saved.get_feature_names_out().tolist() == expected
+    encoded = saved.transform(x)
+    assert encoded.shape == (2, len(expected))
+    assert_array_equal(saved.inverse_transform(encoded), x)
+
+
+def test_name_combiner_sees_one_fitted_snapshot_and_must_name_each_retained_level():
+    names = np.array(["color", "count"], dtype=object)
+    model = OneHotEncoder().fit([["red", 1], ["green", 2]])
+
+    def combine(name, value):
+        if name == "feature":
+            names[1] = "changed"
+            model.fit([["replacement"]])
+        return f"{name}:{value}"
+
+    model.set_params(feature_name_combiner=combine)
+    assert model.get_feature_names_out(names).tolist() == [
+        "color:green", "color:red", "count:1", "count:2"]
+    model.set_params(feature_name_combiner=lambda name, key: "probe" if key == "category" else [name])
+    with pytest.raises(TypeError, match="string"):
+        model.get_feature_names_out()
+
+
 @pytest.mark.parametrize("sparse", [False, True])
 @pytest.mark.parametrize("dtype", [np.int32, np.float32, bool])
 @pytest.mark.parametrize("x", [
