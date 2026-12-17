@@ -1,7 +1,9 @@
 use sklearn_rust::{
     Matrix, Result, Vector, array,
     csr::Features,
-    kernel_approximation::{AdditiveChi2Sampler, RBFSampler, SkewedChi2Sampler},
+    kernel_approximation::{
+        AdditiveChi2Sampler, PolynomialCountSketch, RBFSampler, SkewedChi2Sampler,
+    },
 };
 
 #[test]
@@ -88,5 +90,56 @@ fn finite_shifted_logs_and_checked_fourier_projections() -> Result<()> {
     assert!(radial.transform(&(&x * 1e-308)).is_ok());
     radial.offsets = Vector::zeros(1);
     assert!(radial.transform(&x).is_err());
+    Ok(())
+}
+
+#[test]
+fn signed_hash_collisions_retain_small_features_and_the_bias() -> Result<()> {
+    let big = f64::MAX;
+    let x = array![
+        [big, big, 3., -big, -big, 1.],
+        [1e40, 0., 4., -1e40, 0., 0.]
+    ];
+    for degree in 1..=3 {
+        let mut fit = PolynomialCountSketch {
+            gamma: 4.,
+            coef0: 9.,
+            components: 4,
+            degree,
+            seed: 17,
+        }
+        .fit(&x)?;
+        fit.indices.fill(1);
+        fit.signs.fill(1.);
+        fit.signs.column_mut(5).fill(-1.);
+        let mut expected = Matrix::zeros((2, 4));
+        expected[[0, degree]] = 7_f64.powi(degree as i32);
+        expected[[1, degree]] = 11_f64.powi(degree as i32);
+        assert_eq!(fit.transform(&x)?, expected);
+        assert_eq!(fit.transform(&Features::from(&x).to_csr()?)?, expected);
+        fit.indices[[0, 0]] = 4;
+        assert!(fit.transform(&x).is_err());
+        fit.indices[[0, 0]] = 1;
+        fit.signs[[0, 2]] = 0.;
+        assert!(fit.transform(&x).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn polynomial_inverse_normalization_keeps_a_large_finite_bucket() -> Result<()> {
+    let x = array![[1e154]];
+    let fit = PolynomialCountSketch {
+        gamma: 1.,
+        coef0: 0.,
+        components: 8,
+        degree: 2,
+        seed: 19,
+    }
+    .fit(&x)?;
+    let bucket = fit.indices.sum() % 8;
+    let expected = fit.signs.product() * 1e308;
+    let z = fit.transform(&x)?;
+    assert!((z[[0, bucket]] / expected - 1.).abs() < 1e-14);
     Ok(())
 }

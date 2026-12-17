@@ -1,5 +1,5 @@
 //! Keep the sampled coordinates, not a recipe for drawing a new basis.
-use super::{RandomFeatures, TensorSketch, sketch_shape};
+use super::{RandomFeatures, TensorSketch};
 use crate::{Array2, Matrix, Vector, check};
 use serde::{Deserialize, Deserializer, de::Error};
 use std::f64::consts::TAU;
@@ -62,26 +62,16 @@ impl<'de> Deserialize<'de> for TensorSketch {
             scale,
             bias,
         } = State::deserialize(d)?;
-        let dim = sketch_shape(p, indices.nrows(), components, bias).map_err(D::Error::custom)?;
-        if !scale.is_finite()
-            || scale < 0.
-            || !bias.is_finite()
-            || bias < 0.
-            || indices.dim() != dim
-            || signs.dim() != dim
-            || indices.iter().any(|&bucket| bucket >= components)
-            || signs.iter().any(|s| s.abs() != 1.)
-        {
-            return Err(D::Error::custom("invalid polynomial sketch"));
-        }
         // FFT plans and scratch buffers are local to each transform.
-        Ok(Self {
+        let fit = Self {
             indices,
             signs,
             components,
             p,
             scale,
             bias,
-        })
+        };
+        fit.validate().map_err(D::Error::custom)?;
+        Ok(fit)
     }
 }

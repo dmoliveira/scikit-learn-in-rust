@@ -4,7 +4,7 @@ use crate::{
     Array2, Axis, Matrix, Result, Vector, check,
     csr::{CsrMatrix, Features},
     mt19937::Mt19937,
-    reduction::{FoldSum, row_mass},
+    reduction::{FoldSum, Products, roundoff, row_mass},
 };
 use crate::{covariance::symmetric_eigen, metrics::pairwise::Basis};
 use rayon::prelude::*;
@@ -501,20 +501,83 @@ impl TensorSketch {
         self.components
     }
 
+    // Hashes and signs are public and can also be edited after loading.
+    fn validate(&self) -> Result<()> {
+        let shape = sketch_shape(self.p, self.indices.nrows(), self.components, self.bias)?;
+        if !self.scale.is_finite()
+            || self.scale < 0.
+            || !self.bias.is_finite()
+            || self.bias < 0.
+            || self.indices.dim() != shape
+            || self.signs.dim() != shape
+            || self.indices.iter().any(|&bucket| bucket >= self.components)
+            || self.signs.iter().any(|s| s.abs() != 1.)
+        {
+            return Err("invalid polynomial sketch");
+        }
+        Ok(())
+    }
+
+    fn factor(&self, x: Features<'_>, row: usize, d: usize, tmp: &mut [Complex<f64>]) {
+        let idx = self.indices.row(d);
+        let sign = self.signs.row(d);
+        // The imaginary lane is free until the FFT. Accumulate signed
+        // collisions there before applying the common feature scale.
+        tmp.fill(Complex::default());
+        x.visit(row, |j, v| {
+            let cell = &mut tmp[idx[j]];
+            let term = v * sign[j];
+            let next = cell.re + term;
+            cell.im += roundoff(cell.re, term, next);
+            cell.re = next;
+        });
+        let bias = (self.bias != 0.).then(|| (idx[self.p], self.bias * sign[self.p]));
+        for (k, cell) in tmp.iter_mut().enumerate() {
+            let extra = bias.filter(|&(j, _)| j == k).map_or(0., |(_, v)| v);
+            let mut value = cell.re.mul_add(self.scale, extra) + cell.im * self.scale;
+            if !value.is_finite() {
+                // Even the unscaled sum can overflow before cancellation.
+                let mut exact = Products::ZERO;
+                x.visit(row, |j, v| {
+                    if idx[j] == k {
+                        exact.add(v, self.scale * sign[j]);
+                    }
+                });
+                exact.add(extra, 1.);
+                value = exact.rounded();
+            }
+            *cell = Complex::new(value, 0.);
+        }
+    }
+
     pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         let x = x.into();
         x.validate(|_| true)?;
         if x.shape().1 != self.p {
             return Err("feature count mismatch");
         }
+        self.validate()?;
         let m = self.components;
+        let mut output = output_matrix(x.shape().0, m)?;
+        if self.indices.nrows() == 1 {
+            // Already the desired signed bucket vector. An FFT round trip
+            // can erase a small isolated bucket next to a large one.
+            let mut tmp = vec![Complex::default(); m];
+            for (i, mut row) in output.rows_mut().into_iter().enumerate() {
+                self.factor(x, i, 0, &mut tmp);
+                for (v, cell) in row.iter_mut().zip(&tmp) {
+                    *v = cell.re;
+                }
+            }
+            check(&output, m)?;
+            return Ok(output);
+        }
         let mut planner = FftPlanner::new();
         let fft = planner.plan_fft_forward(m);
         let inv = planner.plan_fft_inverse(m);
         let scratch = fft
             .get_inplace_scratch_len()
             .max(inv.get_inplace_scratch_len());
-        let mut output = Matrix::zeros((x.shape().0, m));
         output
             .axis_iter_mut(Axis(0))
             .into_par_iter()
@@ -531,21 +594,24 @@ impl TensorSketch {
                 |(tmp, product, scratch), (i, mut out)| {
                     product.fill(Complex::new(1., 0.));
                     for d in 0..self.indices.nrows() {
-                        tmp.fill(Complex::default());
-                        let idx = self.indices.row(d);
-                        let sign = self.signs.row(d);
-                        x.visit(i, |j, v| tmp[idx[j]].re += v * self.scale * sign[j]);
-                        if self.bias != 0. {
-                            tmp[idx[self.p]].re += self.bias * sign[self.p];
-                        }
+                        self.factor(x, i, d, tmp);
                         fft.process_with_scratch(tmp, scratch);
                         for (p, t) in product.iter_mut().zip(tmp.iter()) {
                             *p *= t;
                         }
                     }
+                    // The inverse transform is unnormalized. Avoid
+                    // overflowing a finite bucket in the last butterfly.
+                    let limit = f64::MAX / m as f64;
+                    let large = product.iter().any(|z| z.re.abs().max(z.im.abs()) > limit);
+                    if large {
+                        for z in product.iter_mut() {
+                            *z /= m as f64;
+                        }
+                    }
                     inv.process_with_scratch(product, scratch);
                     for (v, p) in out.iter_mut().zip(product.iter()) {
-                        *v = p.re / m as f64;
+                        *v = if large { p.re } else { p.re / m as f64 };
                     }
                 },
             );
