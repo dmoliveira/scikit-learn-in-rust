@@ -542,12 +542,27 @@ exchange it with the smallest on the right. Now the two groups contain
 Each reading has a ring slot. An inverse map locates its heap position
 on expiry, so we repair at most one path per heap. No expired entries
 accumulate. Updates take O(log W) worst case and a rank query takes
-O(1). [Lean](../../proofs/HeapBoundary.lean) checks why exchanging just
-those two entries suffices, how each move updates the inverse map, and
-why the left root then matches sorting. The rank result assumes repair
-preserves each group's entries and restores heap order. A [native check](../../src/metrics/rolling_error_rank.rs)
-forces both algorithms on every replacement for windows of one to six
-entries drawn from four values, checking parent order and slot positions.
+O(1). [Lean](../../proofs/HeapBoundary.lean) checks why one exchange
+suffices to separate the two groups. Within each group, hold the changed
+slot aside. Its parent still outranks all its children because that was
+true **through the old value**. This matters: in a max-heap, a hole
+between 3 and 5 leaves no broken edge away from the hole, yet moving
+3 down would put it above 5.
+
+The [two sift loops](../../proofs/HeapRepair.lean) preserve this condition
+as the hole moves. On descent the better child moves first, with the left
+child winning a tie. At most 16 steps in each direction suffice. The
+[write model](../../proofs/HeapWrites.lean) tracks the saved slot, local
+offsets and global positions. Given the separated groups and one hole
+per heap after a crossing, it proves both repairs restore all inverse
+positions and the left root gives the same rank as sorting.
+
+A [native check](../../src/metrics/rolling_error_rank.rs) forces both
+indexes on every replacement for windows of one to six entries drawn
+from four values. A [second check](../../src/metrics/rolling_error_rank/heaps/tests.rs)
+starts from every ordered heap of up to ten entries over `−0`, `+0`
+and the smallest positive error. It checks 221,248 repairs with a stale
+position for the held slot, plus both 16-edge paths at the window limit.
 
 At `W = 65,536`, zero-based slot numbers and heap positions still fit in
 16 bits. With an eight-byte error per slot the three buffers reserve
