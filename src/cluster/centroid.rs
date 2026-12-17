@@ -12,6 +12,7 @@ use crate::{
 use rayon::prelude::*;
 
 mod loss;
+mod ties;
 pub(super) use loss::{Loss, LossSum};
 use loss::{SCALE, Squared, potential};
 
@@ -590,14 +591,6 @@ impl Assignments {
     }
 }
 
-fn closest(distances: impl Iterator<Item = f64>) -> (usize, f64) {
-    distances
-        .enumerate()
-        .fold((0, f64::INFINITY), |best, next| {
-            if next.1 < best.1 { next } else { best }
-        })
-}
-
 // Keep the low part of the squared norm: the CSR row may share almost
 // all the center's energy, leaving just that low part at implicit zeros.
 #[derive(Default, Clone, Copy)]
@@ -631,6 +624,7 @@ pub(super) struct Distances<'a> {
     x: Features<'a>,
     centers: &'a Matrix,
     energy: Vec<CenterEnergy>,
+    norms: ties::Norms,
 }
 
 impl<'a> Distances<'a> {
@@ -640,7 +634,34 @@ impl<'a> Distances<'a> {
             Features::Dense(_) => vec![],
             Features::Sparse(_) => centers.rows().into_iter().map(CenterEnergy::new).collect(),
         };
-        Ok(Self { x, centers, energy })
+        Ok(Self {
+            x,
+            centers,
+            energy,
+            norms: ties::Norms::default(),
+        })
+    }
+
+    fn closest(&self, i: usize, distances: impl Iterator<Item = f64> + Clone) -> (usize, f64) {
+        // Only ties at the final minimum matter. Track its first and last
+        // occurrence without branching into the exact comparison per center.
+        let (first, last, best) = distances.clone().enumerate().fold(
+            (0, 0, f64::INFINITY),
+            |(first, last, best), (j, d)| {
+                let first = if d < best { j } else { first };
+                if d <= best {
+                    (first, j, d)
+                } else {
+                    (first, last, best)
+                }
+            },
+        );
+        // refine() checks a zero minimum in enlarged units.
+        if first != last && best > 0. && best.is_finite() {
+            (self.resolve(i, first, last, best, distances), best)
+        } else {
+            (first, best)
+        }
     }
 
     fn nearest(&self, i: usize) -> (usize, Squared) {
@@ -656,7 +677,7 @@ impl<'a> Distances<'a> {
                 [x] => {
                     // One coordinate needs no sum of squares. Compare
                     // lengths directly, including exact matches.
-                    let (j, d) = closest(centers.iter().map(|a| (x - a).abs()));
+                    let (j, d) = self.closest(i, centers.iter().map(|a| (x - a).abs()));
                     let square = d * d;
                     let loss = if square < f64::MIN_POSITIVE && d != 0. {
                         Squared::enlarged((d * SCALE).powi(2))
@@ -665,28 +686,31 @@ impl<'a> Distances<'a> {
                     };
                     return (j, loss);
                 }
-                [x, y] => closest(
+                [x, y] => self.closest(
+                    i,
                     centers
                         .as_chunks::<2>()
                         .0
                         .iter()
                         .map(|[a, b]| (x - a).powi(2) + (y - b).powi(2)),
                 ),
-                [x, y, z] => closest(
+                [x, y, z] => self.closest(
+                    i,
                     centers
                         .as_chunks::<3>()
                         .0
                         .iter()
                         .map(|[a, b, c]| (x - a).powi(2) + (y - b).powi(2) + (z - c).powi(2)),
                 ),
-                _ => closest(
+                _ => self.closest(
+                    i,
                     centers
                         .chunks_exact(p)
                         .map(|center| row.iter().zip(center).map(|(a, b)| (a - b).powi(2)).sum()),
                 ),
             }
         } else {
-            closest(self.distances(i))
+            self.closest(i, self.distances(i))
         };
         if d < f64::MIN_POSITIVE {
             self.refine(i, j)
@@ -722,13 +746,16 @@ impl<'a> Distances<'a> {
         }
         // Distant centers can overflow in these units, but at least
         // one center is known to be close. Keep the original tie order.
-        let (j, d) = closest((0..self.centers.nrows()).map(|j| {
-            if j == best {
-                first
-            } else {
-                self.enlarged(i, j)
-            }
-        }));
+        let (j, d) = self.closest(
+            i,
+            (0..self.centers.nrows()).map(|j| {
+                if j == best {
+                    first
+                } else {
+                    self.enlarged(i, j)
+                }
+            }),
+        );
         (j, Squared::enlarged(d))
     }
 
@@ -737,15 +764,17 @@ impl<'a> Distances<'a> {
         if !a.min(b).is_finite() {
             return Err("distance overflow; rescale X");
         }
-        let right = if a.max(b) < f64::MIN_POSITIVE {
-            self.enlarged(i, j + 1) < self.enlarged(i, j)
+        let (a, b) = if a.max(b) < f64::MIN_POSITIVE {
+            (self.enlarged(i, j), self.enlarged(i, j + 1))
         } else {
-            b < a
+            (a, b)
         };
-        Ok(usize::from(right))
+        Ok(usize::from(
+            b < a || (b == a && b > 0. && self.closer(i, j + 1, j)),
+        ))
     }
 
-    fn distances(&self, i: usize) -> impl Iterator<Item = f64> + '_ {
+    fn distances(&self, i: usize) -> impl Iterator<Item = f64> + Clone + '_ {
         let k = self.centers.nrows();
         (0..k / 2)
             .flat_map(move |j| self.squared::<2>(i, 2 * j))

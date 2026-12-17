@@ -29,6 +29,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `KMeans`, `MiniBatchKMeans` and `BisectingKMeans` compare the original
+  coordinates when [equal rounded distances](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  hide a nearer center. Exact ties still go to the first center.
 - [K-means++](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
   keeps distinct centers in the draw even when squaring a distance or
   weighting it rounds to zero. Very small weights also retain their

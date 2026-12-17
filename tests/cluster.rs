@@ -992,6 +992,100 @@ fn distinct_centers_can_have_zero_squared_distance() -> Result<()> {
 }
 
 #[test]
+fn a_far_observation_moves_the_closer_center_despite_rounded_distances() -> Result<()> {
+    let h = 2_f64.powi(60);
+    let centers = array![[0.], [1.]];
+    let x = array![[0.], [1.], [h]];
+    let weights = array![h, h, 1.];
+    let init = CentroidInit::Centers(centers);
+    let csr = Features::from(&x).to_csr()?;
+    for rows in [Features::from(&x), Features::from(&csr)] {
+        // h - 1 rounds to h, but h is closer to 1 than to 0. One
+        // update puts the second center at 2h / (h + 1), rounding to 2.
+        let fit = KMeans {
+            max_iter: 1,
+            ..KMeans::new(2)
+        }
+        .fit_with_options(rows, Some(&weights), &init, None, 0.)?;
+        assert_eq!(fit.centers, array![[0.], [2.]]);
+        // The middle row now really is tied.
+        assert_eq!(fit.labels, array![0, 0, 1]);
+        assert_eq!(fit.predict(rows)?, fit.labels);
+        let online = MiniBatchKMeans {
+            init: init.clone(),
+            reassignment_ratio: 0.,
+            ..MiniBatchKMeans::new(2)
+        }
+        .partial_fit_with_sample_weight(rows, &weights)?;
+        assert_eq!(online.centers(), &fit.centers);
+        assert_eq!(online.labels, Some(fit.labels));
+    }
+    Ok(())
+}
+
+#[test]
+fn equal_rounded_lengths_do_not_hide_the_nearer_child() -> Result<()> {
+    for (small, far) in [(1., 2_f64.powi(500)), (f64::from_bits(1), 2_f64.powi(-600))] {
+        // For (q,q), the second squared distance minus the first is
+        // 3s² - 2qs. Both lengths round alike for either distant query.
+        let x = array![[0., small], [2. * small, 0.]];
+        let q = array![[far, far], [-far, -far]];
+        let csr = Features::from(&q).to_csr()?;
+        let split = BisectingKMeans::new(2).fit(&x)?;
+        let fit = KMeans::new(2).fit(&x)?;
+        for rows in [Features::from(&q), Features::from(&csr)] {
+            assert_eq!(fit.predict(rows)?, array![fit.labels[1], fit.labels[0]]);
+            assert_eq!(
+                split.predict(rows)?,
+                array![split.labels[1], split.labels[0]]
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_nearest_center_can_be_inside_a_run_of_rounded_ties() -> Result<()> {
+    let u = f64::from_bits(1);
+    let q = array![[u], [0.], [-u]];
+    let csr = Features::from(&q).to_csr()?;
+    for h in [1., 2_f64.powi(-600)] {
+        // One step past the midpoint selects +h. Its duplicate must not
+        // displace it, even when all the original squares round to zero.
+        let fit = cluster::Clusters {
+            centers: array![[-h], [h], [2. * h], [h]],
+            labels: array![0, 1, 2, 3],
+            inertia: 0.,
+            iterations: 1,
+        };
+        for rows in [Features::from(&q), Features::from(&csr)] {
+            assert_eq!(fit.predict(rows)?, array![1, 0, 0]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tied_shared_axes_cancel_before_comparing_the_last_square() -> Result<()> {
+    let h = 2_f64.powi(500);
+    let u = f64::from_bits(1);
+    let fit = cluster::Clusters {
+        centers: array![[1., 0.], [0., 1.], [u, 0.]].reversed_axes(),
+        labels: array![0, 1],
+        inertia: 0.,
+        iterations: 1,
+    };
+    // The first two squares are a permutation, the last is 0 or 2^-2148.
+    let q = array![[h, h, 0.], [h, h, u], [0., 0., 0.]];
+    let csr = Features::from(&q).to_csr()?;
+    for rows in [Features::from(&q), Features::from(&csr)] {
+        assert_eq!(fit.predict(rows)?, array![1, 0, 1]);
+        assert_eq!(fit.score(rows)?, -4. * h * h);
+    }
+    Ok(())
+}
+
+#[test]
 fn sparse_center_pairs_keep_ties_and_the_last_strided_center() -> Result<()> {
     // Both shared squares overflow. Only the middle column matters,
     // whether its zero is stored explicitly or left out of the row.
