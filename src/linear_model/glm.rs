@@ -8,6 +8,7 @@ use crate::{
     csr::Features,
     lbfgs,
     metrics::deviance::{Targets, relative_slope, weighted_half},
+    reduction::Products,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -121,6 +122,26 @@ macro_rules! log_family {
 log_family!(PoissonRegressor, 1.);
 log_family!(GammaRegressor, 2.);
 
+// Training and prediction must exponentiate the same linear predictor.
+// At 512 one ulp in a partial sum already exceeds 1e-13 in log units.
+// For these rows, allow large products to cancel before rounding, rather
+// than rejecting an intermediate overflow or losing a small log offset.
+fn log_mean(x: Features<'_>, i: usize, bias: f64, coef: impl Fn(usize) -> f64) -> f64 {
+    let mut eta = bias;
+    let mut large = bias.abs() >= 512.;
+    x.visit(i, |j, value| {
+        eta += value * coef(j);
+        large |= eta.abs() >= 512.;
+    });
+    if large {
+        let mut exact = Products::ZERO;
+        exact.add(bias, 1.);
+        x.visit(i, |j, value| exact.add(value, coef(j)));
+        eta = exact.rounded();
+    }
+    eta.exp()
+}
+
 impl TweedieRegressor {
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<GlmFit> {
         self.fit_from(x, y, None, None)
@@ -164,7 +185,11 @@ impl TweedieRegressor {
             Link::Auto => Link::Identity,
             link => link,
         };
-        let mut params = vec![0.; p + usize::from(cfg.fit_intercept)];
+        let err = "too many GLM coefficients";
+        let size = p.checked_add(usize::from(cfg.fit_intercept)).ok_or(err)?;
+        let mut params = Vec::new();
+        params.try_reserve_exact(size).map_err(|_| err)?;
+        params.resize(size, 0.);
         if let Some(initial) = start {
             if initial.coef.len() != p {
                 return Err("warm start feature count mismatch");
@@ -190,6 +215,9 @@ impl TweedieRegressor {
         let l2 = cfg.alpha * (1. - cfg.l1_ratio);
         let exponent = f64::from(link == Link::Log) - self.power;
         let solution = lbfgs::minimize_l1(params, cfg.max_iter, cfg.tol, p, l1, |w, g| {
+            if w.iter().any(|v| !v.is_finite()) {
+                return f64::INFINITY;
+            }
             let mut loss = 0.;
             let mut correction = 0.;
             let bias = w.get(p).copied().unwrap_or(0.);
@@ -198,10 +226,14 @@ impl TweedieRegressor {
                 if weight == 0. {
                     continue;
                 }
-                let mut eta = bias;
-                x.visit(i, |j, value| eta += value * w[j]);
-                let mu = if link == Link::Log { eta.exp() } else { eta };
-                if !mu.is_finite() || (self.power != 0. && mu <= 0.) {
+                let mu = if link == Link::Log {
+                    log_mean(x, i, bias, |j| w[j])
+                } else {
+                    let mut eta = bias;
+                    x.visit(i, |j, value| eta += value * w[j]);
+                    eta
+                };
+                if !mu.is_finite() || ((link == Link::Log || self.power != 0.) && mu <= 0.) {
                     return f64::INFINITY;
                 }
                 // Compensate rounding in the objective used by line search.
@@ -252,10 +284,21 @@ impl TweedieRegressor {
 impl GlmFit {
     /// Response means; `model.predict(x)` returns the linear predictor.
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
-        let mut out = self.model.predict(x)?;
-        if self.link == Link::Log {
-            out.mapv_inplace(f64::exp);
-        }
+        let out = if self.link == Link::Log {
+            let x = x.into();
+            x.validate(|_| true)?;
+            if self.coef.len() != x.shape().1 {
+                return Err("feature count mismatch");
+            }
+            if !self.intercept.is_finite() || self.coef.iter().any(|v| !v.is_finite()) {
+                return Err("expected finite GLM coefficients");
+            }
+            Vector::from_shape_fn(x.shape().0, |i| {
+                log_mean(x, i, self.intercept, |j| self.coef[j])
+            })
+        } else {
+            self.model.predict(x)?
+        };
         if out
             .iter()
             .any(|v| !v.is_finite() || (self.link == Link::Log && *v == 0.))

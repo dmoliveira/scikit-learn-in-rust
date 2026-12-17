@@ -2,7 +2,8 @@ use sklearn_rust::{
     Matrix, Result, Vector, array,
     csr::Features,
     linear_model::{
-        ElasticNet, GammaRegressor, GlmOptions, Link, PoissonRegressor, Ridge, TweedieRegressor,
+        ElasticNet, GammaRegressor, GlmOptions, LinearModel, Link, PoissonRegressor, Ridge,
+        TweedieRegressor,
     },
     metrics::native::{
         d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
@@ -50,6 +51,38 @@ fn weighted_group_rates_and_scale_invariance() -> Result<()> {
         );
         let resumed = model.fit_from(&x, &y, Some(&w), Some(&fit))?;
         assert!(resumed.loss <= fit.loss + 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
+fn log_link_cancels_products_before_exponentiating_the_remaining_offset() -> Result<()> {
+    let x = array![[f64::MAX, 1., -f64::MAX], [1e80, 2., -1e80]];
+    let start = LinearModel {
+        coef: array![2., 0.5, 2.],
+        intercept: -0.25,
+    };
+    let y = array![0.25_f64.exp(), 0.75_f64.exp()];
+    let sparse = Features::from(&x).to_csr()?;
+    for power in [1., 2.] {
+        let cfg = TweedieRegressor {
+            power,
+            options: GlmOptions {
+                alpha: 0.,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut fit = cfg.fit_from(&x, &y, None, Some(&start))?;
+        assert_eq!(fit.n_iter, 0);
+        assert_eq!(fit.loss, 0.);
+        assert_eq!(fit.predict(&sparse)?, y);
+        assert_eq!(fit.score(&x, &y)?, 1.);
+        for term in [-1e5, 1e5] {
+            assert!(fit.predict(&array![[term, 0., 0.]]).is_err());
+        }
+        fit.model.coef[2] = f64::NAN;
+        assert!(fit.predict(&x).is_err());
     }
     Ok(())
 }
