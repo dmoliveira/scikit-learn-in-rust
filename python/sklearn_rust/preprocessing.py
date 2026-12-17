@@ -462,6 +462,25 @@ class LabelBinarizer(_Transformer):
         return np.asarray(out, dtype=self.classes_.dtype)
 
 
+def _indicator_input(X):
+    """Only real 0 and 1 can denote indicators, even in complex storage."""
+    sparse = hasattr(X, "tocsr")
+    x = X if sparse else np.asarray(X)
+    if not sparse and x.dtype.kind == "O" and any(
+            isinstance(v, (complex, np.complexfloating)) for v in x.flat):
+        x = x.astype(np.complex128)
+    if x.dtype.kind == "c":
+        if sparse:
+            x = x.tocsr()
+            if not x.has_canonical_format:
+                x = x.copy()
+                x.sum_duplicates()
+        if np.any((x.data if sparse else x).imag):
+            raise ValueError("Expected real indicators")
+        x = x.real
+    return _features(x)
+
+
 class MultiLabelBinarizer(_Transformer):
     """Transform between iterable of iterables and a multilabel format."""
     _params = ("sparse_output",)
@@ -488,7 +507,7 @@ class MultiLabelBinarizer(_Transformer):
         return self._fit(y, bool(self.sparse_output))
 
     def inverse_transform(self, yt):
-        return [tuple(r) for r in self._fitted().inverse(_features(yt))]
+        return [tuple(r) for r in self._fitted().inverse(_indicator_input(yt))]
 
 
 def _ordinal_table(X, *, numeric=True):
@@ -687,7 +706,7 @@ class OneHotEncoder(_Transformer):
             # Mirror the all-dropped transform. No cells to copy, and the
             # native dense inverse still checks the row count and fitted width.
             X = np.empty(X.shape)
-        return np.asarray(model.inverse(_features(X)), dtype=object)
+        return np.asarray(model.inverse(_indicator_input(X)), dtype=object)
 
 
 class FunctionTransformer(_Transformer):

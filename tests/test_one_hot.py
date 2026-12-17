@@ -6,7 +6,7 @@ from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 from sklearn.preprocessing import OneHotEncoder as Reference
 
-from sklearn_rust import OneHotEncoder, OrdinalEncoder
+from sklearn_rust import MultiLabelBinarizer, OneHotEncoder, OrdinalEncoder
 
 
 @pytest.mark.parametrize("sparse", [True, False])
@@ -142,3 +142,23 @@ def test_failed_indicator_conversion_does_not_publish_the_new_vocabulary():
     assert model.categories_[0].tolist() == [1, 2]
     assert model.get_feature_names_out().tolist() == ["x0_2"]
     assert_array_equal(model.set_params(dtype=bool).transform([[2]]).toarray(), [[True]])
+
+
+@pytest.mark.parametrize("cls", [OneHotEncoder, MultiLabelBinarizer])
+@pytest.mark.parametrize("sparse", [True, False])
+def test_indicator_inverse_checks_both_parts_of_a_complex_number(cls, sparse):
+    rows = [[1], [2]]
+    model = cls(sparse_output=sparse)
+    indicators = model.fit_transform(rows).astype(np.complex64)
+    assert_array_equal(model.inverse_transform(indicators), rows)
+    if sparse:
+        # Duplicate coordinates denote their sum. Do not change the input.
+        from scipy.sparse import csr_matrix
+        z = csr_matrix(([1 + 1j, -1j], [0, 0], [0, 2]), shape=(1, 2))
+        assert_array_equal(model.inverse_transform(z), rows[:1])
+        assert z.nnz == 2
+        damaged = csr_matrix([[1, 1j]])
+    else:
+        damaged = np.array([[1 + 1j, 0]], dtype=object)
+    with pytest.raises(ValueError, match="real"):
+        model.inverse_transform(damaged)
