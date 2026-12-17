@@ -270,11 +270,8 @@ fn both_indexes_match_every_small_window_replacement() -> Result<()> {
 #[cfg(feature = "serde")]
 mod checkpoint {
     use super::{Index, Ring, RollingErrorRank, validate_error};
-    use serde::{
-        Deserialize, Deserializer, Serialize, Serializer,
-        de::{Error, SeqAccess, Visitor},
-    };
-    use std::fmt;
+    use crate::metrics::checkpoint::Series;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
     impl Serialize for Ring {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -282,34 +279,12 @@ mod checkpoint {
         }
     }
 
-    // Bound decoding even when errors precede the parameters or the format
-    // provides no sequence length.
     fn read_errors<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
-        struct Errors;
-        impl<'de> Visitor<'de> for Errors {
-            type Value = Vec<f64>;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, "at most {} errors", RollingErrorRank::MAX_WINDOW)
-            }
-
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                let size = seq.size_hint().unwrap_or(0);
-                if size > RollingErrorRank::MAX_WINDOW {
-                    return Err(A::Error::invalid_length(size, &self));
-                }
-                let mut errors = Vec::with_capacity(size);
-                while let Some(error) = seq.next_element()? {
-                    if errors.len() == RollingErrorRank::MAX_WINDOW {
-                        return Err(A::Error::invalid_length(errors.len() + 1, &self));
-                    }
-                    validate_error(error).map_err(A::Error::custom)?;
-                    errors.push(error);
-                }
-                Ok(errors)
-            }
-        }
-        d.deserialize_seq(Errors)
+        d.deserialize_seq(Series {
+            lengths: 0..=RollingErrorRank::MAX_WINDOW,
+            name: "errors",
+            check: |&x| validate_error(x),
+        })
     }
 
     impl<'de> Deserialize<'de> for RollingErrorRank {

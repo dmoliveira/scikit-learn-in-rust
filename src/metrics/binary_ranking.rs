@@ -177,41 +177,15 @@ impl DiscreteBinaryRanking {
 #[cfg(feature = "serde")]
 mod checkpoint {
     use super::DiscreteBinaryRanking;
-    use serde::{
-        Deserialize, Deserializer,
-        de::{Error, SeqAccess, Visitor},
-    };
-    use std::fmt;
+    use crate::metrics::checkpoint::Series;
+    use serde::{Deserialize, Deserializer, de::Error};
 
-    // Enforce the allocation bound even for formats without a length prefix.
     fn read_levels<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<[usize; 2]>, D::Error> {
-        struct Levels;
-        impl<'de> Visitor<'de> for Levels {
-            type Value = Vec<[usize; 2]>;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, "1 to {} score levels", DiscreteBinaryRanking::MAX_LEVELS)
-            }
-
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                let size = seq.size_hint().unwrap_or(0);
-                if size > DiscreteBinaryRanking::MAX_LEVELS {
-                    return Err(A::Error::invalid_length(size, &self));
-                }
-                let mut levels = Vec::with_capacity(size);
-                while let Some(counts) = seq.next_element()? {
-                    if levels.len() == DiscreteBinaryRanking::MAX_LEVELS {
-                        return Err(A::Error::invalid_length(levels.len() + 1, &self));
-                    }
-                    levels.push(counts);
-                }
-                if levels.is_empty() {
-                    return Err(A::Error::invalid_length(0, &self));
-                }
-                Ok(levels)
-            }
-        }
-        d.deserialize_seq(Levels)
+        d.deserialize_seq(Series {
+            lengths: 1..=DiscreteBinaryRanking::MAX_LEVELS,
+            name: "score levels",
+            check: |_| Ok(()),
+        })
     }
 
     impl<'de> Deserialize<'de> for DiscreteBinaryRanking {

@@ -1,46 +1,15 @@
 //! Check sufficient statistics without normalizing the saved summation state.
 use super::{Bin, BinaryCalibration, Sum, squared_error};
-use crate::Result;
-use serde::{
-    Deserialize, Deserializer,
-    de::{Error, SeqAccess, Visitor},
-};
-use std::fmt;
+use crate::{Result, metrics::checkpoint::Series};
+use serde::{Deserialize, Deserializer, de::Error};
 
-// Enforce the allocation limit while decoding, even for a sequence with no
-// length prefix. The sequence length is the only stored bin configuration.
+// The sequence length is the only stored bin configuration.
 fn read_bins<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<Bin>, D::Error> {
-    struct Bins;
-    impl<'de> Visitor<'de> for Bins {
-        type Value = Vec<Bin>;
-
-        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(
-                f,
-                "at most {} calibration bins",
-                BinaryCalibration::MAX_BINS
-            )
-        }
-
-        fn visit_seq<A: SeqAccess<'de>>(
-            self,
-            mut seq: A,
-        ) -> std::result::Result<Vec<Bin>, A::Error> {
-            let size = seq.size_hint().unwrap_or(0);
-            if size > BinaryCalibration::MAX_BINS {
-                return Err(A::Error::invalid_length(size, &self));
-            }
-            let mut bins = Vec::with_capacity(size);
-            while let Some(bin) = seq.next_element()? {
-                if bins.len() == BinaryCalibration::MAX_BINS {
-                    return Err(A::Error::invalid_length(bins.len() + 1, &self));
-                }
-                bins.push(bin);
-            }
-            Ok(bins)
-        }
-    }
-    d.deserialize_seq(Bins)
+    d.deserialize_seq(Series {
+        lengths: 0..=BinaryCalibration::MAX_BINS,
+        name: "calibration bins",
+        check: |_| Ok(()),
+    })
 }
 
 impl<'de> Deserialize<'de> for BinaryCalibration {

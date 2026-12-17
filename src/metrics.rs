@@ -6,6 +6,8 @@ mod batch_errors;
 mod binary_calibration;
 mod binary_log_loss;
 mod binary_ranking;
+#[cfg(feature = "serde")]
+mod checkpoint;
 mod classification_stats;
 pub(crate) mod deviance;
 pub mod pairwise;
