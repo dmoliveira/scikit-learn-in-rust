@@ -11,7 +11,7 @@ use sklearn_rust::{
     Matrix, Result, Vector,
     preprocessing::{ObservedStandardScaler, StandardScaler},
 };
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::OnceLock};
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
@@ -99,12 +99,28 @@ impl Moments {
 
 #[pyclass(module = "sklearn_rust._native")]
 #[derive(serde::Serialize, serde::Deserialize)]
-pub(super) struct Scale(Moments);
+#[serde(transparent)]
+pub(super) struct Scale {
+    moments: Moments,
+    // Rounding a narrow query should not recompute every variance and
+    // square root. Only the moments belong in the restart record.
+    #[serde(skip)]
+    divisors: OnceLock<Vector>,
+}
+
+impl From<Moments> for Scale {
+    fn from(moments: Moments) -> Self {
+        Self {
+            moments,
+            divisors: OnceLock::new(),
+        }
+    }
+}
 
 #[pymethods]
 impl Scale {
     fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
-        py.detach(|| Self(self.0.clone()))
+        py.detach(|| Self::from(self.moments.clone()))
     }
 
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
@@ -113,11 +129,15 @@ impl Scale {
 
     #[new]
     fn new(py: Python<'_>, x: &MissingInput) -> PyResult<Self> {
-        py.detach(|| Moments::fit(&x.0)).map(Self).map_err(invalid)
+        py.detach(|| Moments::fit(&x.0))
+            .map(Self::from)
+            .map_err(invalid)
     }
 
     fn update(&mut self, py: Python<'_>, x: &MissingInput) -> PyResult<()> {
-        py.detach(|| self.0.update(&x.0)).map_err(invalid)
+        py.detach(|| self.moments.update(&x.0)).map_err(invalid)?;
+        self.divisors.take();
+        Ok(())
     }
 
     fn transform<'py>(
@@ -130,7 +150,7 @@ impl Scale {
     ) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let x = x.as_array().to_owned();
         let out = py
-            .detach(|| self.0.dense(x, with_mean, with_std, inverse))
+            .detach(|| self.moments.dense(x, with_mean, with_std, inverse))
             .map_err(invalid)?;
         Ok(out.into_pyarray(py))
     }
@@ -147,15 +167,15 @@ impl Scale {
         };
         let out = py
             .detach(|| {
-                if x.shape().1 != self.0.mean().len() {
+                if x.shape().1 != self.moments.mean().len() {
                     return Err("feature count mismatch");
                 }
                 if !with_std {
                     Ok(x.clone())
                 } else if inverse {
-                    self.0.observed().inverse_transform_sparse(x)
+                    self.moments.observed().inverse_transform_sparse(x)
                 } else {
-                    self.0.observed().transform_sparse(x)
+                    self.moments.observed().transform_sparse(x)
                 }
             })
             .map_err(invalid)?;
@@ -163,7 +183,7 @@ impl Scale {
     }
 
     fn counts(&self) -> Vec<usize> {
-        match &self.0 {
+        match &self.moments {
             Moments::Complete(fit) => vec![fit.count()],
             Moments::Observed(fit) => fit.counts().to_vec(),
         }
@@ -172,19 +192,20 @@ impl Scale {
     // Lower-precision queries need fresh copies of the fitted units before
     // rounding each operation. Avoid boxing a Python float per feature.
     fn mean<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        self.0.mean().to_pyarray(py)
+        self.moments.mean().to_pyarray(py)
     }
 
     fn scale<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        match &self.0 {
-            Moments::Complete(fit) => fit.scale(),
-            Moments::Observed(fit) => fit.scale(),
-        }
-        .into_pyarray(py)
+        self.divisors
+            .get_or_init(|| match &self.moments {
+                Moments::Complete(fit) => fit.scale(),
+                Moments::Observed(fit) => fit.scale(),
+            })
+            .to_pyarray(py)
     }
 
     fn variance<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        match &self.0 {
+        match &self.moments {
             Moments::Complete(fit) => fit.variance(),
             Moments::Observed(fit) => fit.variance(),
         }
