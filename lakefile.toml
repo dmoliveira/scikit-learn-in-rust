@@ -17,8 +17,13 @@ defaultTargets = [
     "RollingOrder", "HeapBoundary", "BranchStorage", "ValidationRecord", "RegressionScatter",
     "RegressionCheckpoint", "OutputScores", "HeapRepair", "HeapWrites", "DeclaredKeys", "BranchKeys",
     "CategoryPool", "CategoryRouting", "HeapUpdate", "HeapStream", "TargetBlend", "TargetMass",
-    "TargetBlock", "RankBits", "RankGuard", "TargetTable",
+    "TargetBlock", "RankBits", "RankGuard", "TargetTable", "TargetCells",
 ]
+
+[[lean_lib]]
+name = "TargetCells"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "TargetTable"
