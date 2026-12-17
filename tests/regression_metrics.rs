@@ -301,6 +301,11 @@ fn additive_bias_changes_r2_but_not_explained_variance() -> Result<()> {
     assert_eq!(stats.raw_values(R2, false)?[1], f64::NEG_INFINITY);
     assert!(stats.raw_values(ExplainedVariance, false)?[1].is_nan());
     assert_eq!(stats.variance_weighted(R2, true)?, 0.625);
+    assert!(stats.variance_weighted(R2, false)?.is_nan());
+    assert_eq!(
+        stats.average(R2, false, Some(&array![f64::MAX, f64::from_bits(1)]))?,
+        f64::NEG_INFINITY
+    );
     assert_eq!(stats.score(Rmse)?, 2.);
     assert_eq!(stats.score(Mse)?, 5.);
     assert_eq!(stats.average(Rmse, true, Some(&array![1., 3.]))?, 2.5);
@@ -309,6 +314,66 @@ fn additive_bias_changes_r2_but_not_explained_variance() -> Result<()> {
         (1. / f64::EPSILON + 1.) / 2.
     );
     assert!(r2_score(&array![1.], &array![1.])?.is_nan());
+    Ok(())
+}
+
+#[test]
+fn output_scatter_and_weight_sums_can_exceed_the_float_range() -> Result<()> {
+    let y = array![[-7e153, -7e153], [7e153, 7e153]];
+    let mut p = y.clone();
+    p.column_mut(1).fill(0.);
+    let stats = RegressionStats::from_batch(&y, &p)?;
+    for metric in [R2, ExplainedVariance] {
+        assert_eq!(stats.raw_values(metric, true)?, array![1., 0.]);
+        assert_eq!(stats.variance_weighted(metric, true)?, 0.5);
+        assert_eq!(
+            stats.average(metric, true, Some(&array![1e308, 1e308]))?,
+            0.5
+        );
+        for weights in [array![0., 0.], array![1., -1.], array![f64::INFINITY, 1.]] {
+            assert!(stats.average(metric, true, Some(&weights)).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn weight_the_score_before_rounding_the_share() -> Result<()> {
+    let large = 2_f64.powi(500);
+    let small = 2_f64.powi(-50);
+    let y = array![[0., 0.], [large, small]];
+    let p = array![[large / 2., 0.], [large / 2., 2_f64.powi(390)]];
+    let stats = RegressionStats::from_batch(&y, &p)?;
+    // The first response scores exactly zero. The second has scatter
+    // 2^-101 against 2^999, but multiplies that tiny share by -2^881.
+    assert_eq!(stats.raw_values(R2, true)?, array![0., -2_f64.powi(881)]);
+    let expected = -2_f64.powi(-219);
+    assert_eq!(stats.variance_weighted(R2, true)?, expected);
+    let w = array![2_f64.powi(999), 2_f64.powi(-101)];
+    assert_eq!(stats.average(R2, true, Some(&w))?, expected);
+    Ok(())
+}
+
+#[test]
+fn opposite_scores_can_cancel_to_one_tiny_output() -> Result<()> {
+    let y = array![[0., 0., 0.], [1., 1., 1.]];
+    let p = array![[0., 0., 0.], [1., 1., 0.]];
+    let stats = RegressionStats::from_batch(&y, &p)?;
+    assert_eq!(stats.raw_values(R2, true)?, array![1., 1., -1.]);
+    for big in [
+        f64::from_bits(1),
+        f64::from_bits(1 << 44),
+        2_f64.powi(-500),
+        1.,
+        2_f64.powi(500),
+        2_f64.powi(1023),
+    ] {
+        let tiny = (big * 2_f64.powi(-400)).max(f64::from_bits(1));
+        let w = array![big, tiny, big];
+        let ratio = tiny / big;
+        let expected = ratio / (2. + ratio);
+        assert_eq!(stats.average(R2, true, Some(&w))?, expected);
+    }
     Ok(())
 }
 

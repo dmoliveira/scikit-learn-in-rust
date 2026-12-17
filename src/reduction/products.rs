@@ -92,9 +92,9 @@ impl<const N: usize> Digits<N> {
         }
     }
 
-    /// Round once, ties to even, after the entire cancellation. A nonzero
-    /// sum outside the floating-point range can round to zero or infinity.
-    fn round(mut self, unit: usize) -> f64 {
+    // Normalize once. Keep the sign, last occupied digit and highest
+    // set bit so two totals can choose common units before either rounds.
+    fn magnitude(&mut self) -> Option<(f64, usize, usize)> {
         self.carry();
         let negative = self.0[N - 1] < 0;
         if negative {
@@ -104,10 +104,22 @@ impl<const N: usize> Digits<N> {
             self.carry();
         }
         let sign = if negative { -1. } else { 1. };
-        let Some(last) = self.0.iter().rposition(|&d| d != 0) else {
-            return 0.;
-        };
+        let last = self.0.iter().rposition(|&d| d != 0)?;
         let high = last * BITS + self.0[last].ilog2() as usize;
+        Some((sign, last, high))
+    }
+
+    /// Round once, ties to even, after the entire cancellation. A nonzero
+    /// sum outside the floating-point range can round to zero or infinity.
+    fn round(mut self, unit: usize) -> f64 {
+        match self.magnitude() {
+            Some(top) => self.read(top, unit),
+            None => 0.,
+        }
+    }
+
+    fn read(&self, (sign, last, high): (f64, usize, usize), unit: usize) -> f64 {
+        debug_assert!(unit >= UNIT + 53);
         let subnormal = unit - UNIT;
         if high >= unit + 1024 {
             return sign * f64::INFINITY;
@@ -139,6 +151,34 @@ impl<const N: usize> Digits<N> {
         let bits = (((cut - subnormal) as u64) << 52) + mantissa;
         sign * f64::from_bits(bits)
     }
+}
+
+/// Finite scores and nonnegative weights with at least one contributor.
+/// Use original products when normalized weights would vanish, products
+/// overflow, or opposite scores can cancel. Round only after summation.
+#[cold]
+pub(crate) fn weighted_mean(pairs: impl Iterator<Item = (f64, f64)>) -> f64 {
+    // Pad the low end so even a mass of 2^-1074 can be shifted up by
+    // 128 bits and still leave the rounding window and half bit in bounds.
+    const PAD: usize = 256;
+    const WIDE: usize = (2 * UNIT + PAD + 2048 + 64).div_ceil(BITS);
+    let mut dot = Digits::<WIDE>::ZERO;
+    let mut mass = Digits::<WIDE>::ZERO;
+    for (value, weight) in pairs {
+        let (v, i) = parts(value);
+        let (w, j) = parts(weight);
+        dot.insert(v * w, PAD + i + j);
+        mass.insert(w, PAD + UNIT + j);
+    }
+    let Some(x) = dot.magnitude() else {
+        return 0.;
+    };
+    let w = mass.magnitude().expect("positive output mass");
+    // Give the divisor exponent 128, unless that pushes the numerator
+    // above exponent 900. In the latter case the mean fits between the
+    // input scores, so the divisor exponent is still at least -124.
+    let unit = (w.2 - 128).max(x.2.saturating_sub(900));
+    dot.read(x, unit) / mass.read(w, unit)
 }
 
 // A difference of weighted cross moments. For D_j=(x-x_j)(z-z_j),

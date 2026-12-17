@@ -209,6 +209,32 @@ fn ridge_fold_keeps_a_target_whose_weight_share_rounds_to_zero() -> Result<()> {
 }
 
 #[test]
+fn repeating_a_response_cannot_overflow_a_finite_ridge_fold_score() -> Result<()> {
+    let x = array![[1.], [0.], [0.], [1.]];
+    let y = array![1e154, 0., 0., 1.];
+    let split = [Split {
+        train: vec![0, 1],
+        test: vec![2, 3],
+    }];
+    let cfg = RidgeCV {
+        fit_intercept: false,
+        ..RidgeCV::new([0.125, 0.25])
+    };
+    // At penalty 1/4 the validation residual is approximately -8e153,
+    // with target scatter 1/2. Two copies of the score already overflow.
+    let single = cfg.fit_with_splits(&x, &y, &split, None)?;
+    assert_eq!(single.alpha, array![0.25]);
+    assert!((single.best_score[0] / -1.28e308 - 1.).abs() < 1e-14);
+    for width in [2, 5, 19] {
+        let repeated = Matrix::from_shape_fn((4, width), |(i, _)| y[i]);
+        let fit = cfg.solve_with_splits(&x, repeated.view(), &split, None)?;
+        assert_eq!(fit.scores, single.scores);
+        assert_eq!(fit.alpha, single.alpha);
+    }
+    Ok(())
+}
+
+#[test]
 fn perfect_ridge_folds_have_unit_mean_at_every_repetition() -> Result<()> {
     let x = array![[-1.], [1.], [-1.], [1.]];
     let y = array![7, 11, 7, 11];

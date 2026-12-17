@@ -1,6 +1,7 @@
 //! Mergeable weighted errors. Store one summary per output, independent of row count.
 use crate::{
     Axis, Matrix, Result, Vector,
+    reduction::{FoldSum, binary_unit, fold_mean, weighted_mean},
     sample_weight::{self, Rules},
 };
 use ndarray::ArrayView2;
@@ -21,6 +22,54 @@ pub enum RegressionMetric {
 // Use `&` so independent summary checks can run together on the common valid path.
 fn finite_nonnegative(v: f64) -> bool {
     v.is_finite() & (v >= 0.)
+}
+
+fn output_mean(values: &Vector, weights: &Vector) -> Result<f64> {
+    if weights.len() != values.len() || weights.iter().any(|&w| !finite_nonnegative(w)) {
+        return Err("expected one finite nonnegative weight per output");
+    }
+    let peak = weights.iter().copied().fold(0., f64::max);
+    if peak == 0. {
+        return Err("expected positive output weight");
+    }
+    // Preserve IEEE propagation for singleton R² and force_finite=false,
+    // including zero times infinity. Finite columns cannot change that
+    // result, even if their unscaled weighted sum would overflow.
+    if values.iter().any(|v| !v.is_finite()) {
+        return Ok(values
+            .iter()
+            .zip(weights)
+            .filter(|(v, _)| !v.is_finite())
+            .map(|(v, w)| v * w)
+            .sum());
+    }
+    let unit = binary_unit(peak);
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut dot, mut mass) = (FoldSum::ZERO, FoldSum::ZERO);
+    let mut retry = peak < f64::MIN_POSITIVE;
+    for (&v, &w) in values.iter().zip(weights) {
+        if w == 0. {
+            continue;
+        }
+        lo = lo.min(v);
+        hi = hi.max(v);
+        let scaled = w / unit;
+        let term = v * scaled;
+        retry |= !scaled.is_normal() || (v != 0. && !term.is_normal());
+        if !retry {
+            dot.add(term);
+            mass.add(scaled);
+        }
+    }
+    if lo == hi {
+        return Ok(lo);
+    }
+    let mean = if retry || (lo < 0. && hi > 0.) {
+        weighted_mean(values.iter().copied().zip(weights.iter().copied()))
+    } else {
+        dot.divided_by(mass.mean(1))
+    };
+    Ok(mean.clamp(lo, hi))
 }
 
 // All targets and residuals in the row use the same two weights.
@@ -478,14 +527,16 @@ impl RegressionStats {
         output_weights: Option<&Vector>,
     ) -> Result<f64> {
         let values = self.raw_values(metric, force_finite)?;
-        let Some(w) = output_weights else {
-            return Ok(values.mean().unwrap());
-        };
-        let sum = w.sum();
-        if w.len() != values.len() || !sum.is_finite() || sum <= 0. || w.iter().any(|v| *v < 0.) {
-            return Err("expected nonnegative output weights with positive finite mass");
+        if let Some(weights) = output_weights {
+            return output_mean(&values, weights);
         }
-        Ok(values.dot(&(w / sum)))
+        if values.len() == 1 {
+            return Ok(values[0]);
+        }
+        if values.iter().any(|v| !v.is_finite()) {
+            return Ok(values.mean().unwrap());
+        }
+        Ok(fold_mean(values.view()))
     }
 
     pub fn variance_weighted(&self, metric: RegressionMetric, force_finite: bool) -> Result<f64> {
