@@ -16,6 +16,15 @@ mod checkpoint;
 #[cfg(feature = "full")]
 pub use ferrolearn_kernel as backend;
 
+fn output_matrix(rows: usize, width: usize) -> Result<Matrix> {
+    let err = "feature map too large";
+    let count = rows.checked_mul(width).ok_or(err)?;
+    let mut cells = Vec::new();
+    cells.try_reserve_exact(count).map_err(|_| err)?;
+    cells.resize(count, 0.);
+    Matrix::from_shape_vec((rows, width), cells).map_err(|_| err)
+}
+
 /// Sample kernel landmarks without replacement, then whiten their Gram matrix.
 pub struct Nystroem {
     pub kernel: Kernel,
@@ -148,27 +157,68 @@ impl AdditiveChi2Sampler {
 
     fn term(&self, v: f64, band: usize) -> f64 {
         let t = self.interval;
-        if band == 0 || v == 0. {
-            return (v * t).sqrt();
+        if v == 0. {
+            return 0.;
+        }
+        let root = || t.sqrt() * v.sqrt();
+        if band == 0 {
+            let square = v * t;
+            return if square.is_normal() {
+                square.sqrt()
+            } else {
+                root()
+            };
         }
         let freq = t * band.div_ceil(2) as f64;
+        // Beyond here 2 sqrt(freq * MAX) exp(-π freq / 2) rounds
+        // to zero. Even the phase need not fit in a double.
+        if freq >= 1024. {
+            return 0.;
+        }
         let arg = freq * v.ln();
-        (2. * t * v / (PI * freq).cosh()).sqrt() * if band % 2 == 1 { arg.cos() } else { arg.sin() }
+        let z = PI * freq;
+        let amplitude = if z > 700. {
+            // cosh(z) = exp(z) * (1 + exp(-2z)) / 2. The correction
+            // rounds away here. Apply the decay in two stages.
+            let decay = (-0.25 * z).exp();
+            (2. * root() * decay) * decay
+        } else {
+            let denom = z.cosh();
+            let square = 2. * t * v / denom;
+            if square.is_normal() {
+                square.sqrt()
+            } else {
+                root() * (2. / denom).sqrt()
+            }
+        };
+        amplitude * if band % 2 == 1 { arg.cos() } else { arg.sin() }
     }
 
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
         let width = self.validate(x)?;
-        Ok(Matrix::from_shape_fn((x.nrows(), width), |(i, j)| {
-            self.term(x[[i, j % x.ncols()]], j / x.ncols())
-        }))
+        let mut out = output_matrix(x.nrows(), width)?;
+        for (mut row, input) in out.rows_mut().into_iter().zip(x.rows()) {
+            for (band, mut block) in row.axis_chunks_iter_mut(Axis(0), x.ncols()).enumerate() {
+                block.zip_mut_with(&input, |dst, &v| *dst = self.term(v, band));
+            }
+        }
+        Ok(out)
     }
 
     pub fn transform_sparse(&self, x: &CsrMatrix) -> Result<CsrMatrix> {
         let (n, p) = x.shape();
         let width = self.validate(x)?;
+        let bands = width / p;
+        if x.nnz() > isize::MAX as usize / size_of::<f64>() / bands {
+            return Err("too many stored histogram features");
+        }
         let (mut ptr, mut indices, mut data) = (vec![0], Vec::new(), Vec::new());
         for i in 0..n {
-            for band in 0..width / p {
+            if x.row(i).next().is_none() {
+                ptr.push(indices.len());
+                continue;
+            }
+            for band in 0..bands {
                 for (j, v) in x.row(i) {
                     let value = self.term(v, band);
                     if value != 0. {
