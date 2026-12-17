@@ -7,8 +7,13 @@ defaultTargets = [
     "Normalization", "LogitTail", "NewtonGain", "MemberOrder", "LabelIdentity", "OutputColumns",
     "Bounded", "NativeColumns", "PathWinners", "FoldMeans", "DeletedScores", "AdaptiveGrid",
     "IndexedTraining", "FoldWeights", "SparseCenter", "BranchLayout", "ParameterTable",
-    "ThresholdCurves",
+    "ThresholdCurves", "PooledCalibration",
 ]
+
+[[lean_lib]]
+name = "PooledCalibration"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "ThresholdCurves"

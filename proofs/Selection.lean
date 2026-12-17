@@ -99,7 +99,7 @@ def markRows (n : Nat) : List Nat → (Nat → Bool) → Option (Nat → Bool)
       markRows n rows (fun j => if j = i then true else seen j)
     else none
 
-private theorem mark_exact (n : Nat) (rows : List Nat) (seen : Nat → Bool) :
+theorem mark_exact (n : Nat) (rows : List Nat) (seen : Nat → Bool) :
     markRows n rows seen =
       if rows.Nodup ∧ ∀ i ∈ rows, i < n ∧ seen i = false then
         some (fun j => if j ∈ rows then true else seen j)
