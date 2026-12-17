@@ -581,6 +581,13 @@ impl OrdinalEnc {
         }
     }
 
+    fn has_unknown_code(&self) -> bool {
+        match &self.0 {
+            OrdinalModel::Numeric(m) => m.codes().0.is_some(),
+            OrdinalModel::Mixed(m) => m.codes().0.is_some(),
+        }
+    }
+
     fn categories<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
         let outer = PyList::empty(py);
         match &self.0 {

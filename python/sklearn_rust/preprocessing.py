@@ -578,8 +578,11 @@ class OrdinalEncoder(_OneToOne):
         return model.transform(table).astype(self.dtype, copy=False)
 
     def inverse_transform(self, X):
-        out = self._fitted().inverse(_array(X))
-        return np.asarray(out, dtype=object if self.handle_unknown == "use_encoded_value" else self._dtype)
+        model = self._fitted()
+        out = model.inverse(_array(X))
+        # Only the fitted code table knows whether an inverse can return
+        # None for an unknown, including after set_params or a reload.
+        return np.asarray(out, dtype=object if model.has_unknown_code() else self._dtype)
 
 
 class OneHotEncoder(_Transformer):

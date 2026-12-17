@@ -291,6 +291,21 @@ def test_saved_ordinal_uses_the_fitted_lookup_table_not_the_public_copy(restore)
     assert saved.categories_[0][0] == 3.
 
 
+@pytest.mark.parametrize("dtype", [np.int32, np.float32, "U1", "S1"])
+def test_ordinal_inverse_keeps_the_fitted_unknown_policy(restore, dtype):
+    x = np.asarray([[1], [2]], dtype=dtype)
+    model = rust.OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1).fit(x)
+    query = np.asarray([[1], [3]], dtype=dtype)
+    codes = model.transform(query)
+    model.set_params(handle_unknown="error", unknown_value=None)
+    resumed = restore(model)
+    assert resumed.inverse_transform(codes).tolist() == [x[0].tolist(), [None]]
+    resumed.fit(x).set_params(handle_unknown="use_encoded_value", unknown_value=-1)
+    assert_array_equal(resumed.inverse_transform([[0], [1]]), x, strict=True)
+    with pytest.raises(ValueError, match="unknown"):
+        resumed.transform(query)
+
+
 @pytest.mark.parametrize("sparse", [True, False])
 def test_saved_encoder_is_shared_in_the_pipeline_but_isolated_from_refit(restore, sparse):
     train = [["é", 2**64 - 1, None], ["a", 2**64 - 2, None], ["é", 0, np.nan]]
