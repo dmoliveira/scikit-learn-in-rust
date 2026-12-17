@@ -3,9 +3,9 @@
   "direct_count": 13,
   "pipeline_count": 10,
   "difference_count": 4,
-  "imported_count": 201,
-  "unknown_count": 6,
-  "untested_count": 97,
+  "imported_count": 205,
+  "unknown_count": 2,
+  "untested_count": 101,
   "passed_count": 104,
   "failed_count": 0,
   "estimators": [
@@ -11924,17 +11924,55 @@
       "name": "AdditiveChi2Sampler",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/kernel_approximation.rs"
+        "src/kernel_approximation.rs",
+        "bindings/src/kernels.rs",
+        "python/sklearn_rust/kernel_approximation.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/kernel_units.rs",
+        "tests/test_kernel_map_state.py",
+        "tests/test_kernels.py",
+        "benchmarks/check_kernel_units.py"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "band_order",
+          "scope": "For positive steps the Python root and successive cosine/sine pairs are exactly the native parity and ceiling-half labels, in order."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "named_cell",
+          "scope": "The name at band times width plus local column combines the correct input label and harmonic. String rendering is separate."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "canonical",
+          "scope": "Band-wise sparse expansion of a strictly ordered bounded row emits strictly increasing positions within the expanded width."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "sparse_band",
+          "scope": "For a zero-preserving term, a band position is present exactly with its nonzero logical value, treating absent input as zero."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "dense_agreement",
+          "scope": "Every valid output slot of the dense nested scan equals the zero-default lookup of the corresponding expanded sparse row. Harmonic evaluation is supplied."
+        },
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "combine_run",
+          "scope": "Replacing duplicate histogram readings at one site by their exact total and zeros preserves every logical input before the nonlinear map."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },
@@ -11950,17 +11988,27 @@
       ],
       "imported": true,
       "source": [
-        "src/kernel_approximation.rs"
+        "src/kernel_approximation.rs",
+        "bindings/src/kernels.rs",
+        "python/sklearn_rust/kernel_approximation.py"
       ],
       "tests": [
         "tests/kernels.rs",
-        "tests/test_kernels.py"
+        "tests/test_kernels.py",
+        "tests/test_kernel_map_state.py",
+        "tests/test_decomposition_state.py",
+        "benchmarks/check_kernel_units.py"
       ],
       "theorems": [
         {
           "path": "proofs/Sampling.lean",
           "name": "permutation_prefix",
           "scope": "Landmark selection returns min(requested, rows) distinct valid positions, even if some rows are identical. This assumes bounded shuffle draws."
+        },
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "combine_run",
+          "scope": "An exact duplicate-site reduction preserves each logical coordinate of every candidate landmark. Exporting the fitted basis from that same snapshot is tested separately."
         }
       ],
       "checks": [],
@@ -11971,17 +12019,122 @@
       "name": "PolynomialCountSketch",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/kernel_approximation.rs"
+        "src/kernel_approximation.rs",
+        "bindings/src/kernels.rs",
+        "python/sklearn_rust/kernel_approximation.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/kernel_units.rs",
+        "tests/kernel_map_state.rs",
+        "tests/test_kernel_map_state.py",
+        "tests/test_kernels.py",
+        "benchmarks/check_kernel_units.py",
+        "benchmarks/tests/kernel_restart_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "combine_run",
+          "scope": "Before hashing, exact duplicate-site reduction preserves logical input coordinates. This is distinct from collisions between different hashed features."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "block_cell",
+          "scope": "For a factor-major table of supplied draws, the hash or sign at a flat slot belongs to that factor and feature, including a final bias slot if present."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "cons_bin",
+          "scope": "Prepending a signed coordinate changes only its chosen bucket, by exactly its signed value."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "collision_sum",
+          "scope": "Folding signed scatter updates over an arbitrary initial table adds the entire assigned sum to every bucket, including repeats."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "bin_values",
+          "scope": "Filtering the original contributions to one destination and summing their values gives exactly that destination's coefficient."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "corrected_factor",
+          "scope": "For arbitrary high sums with exact residuals and exact remaining arithmetic, scaling the two accumulated lanes and adding the optional signed bias agrees with scaling every original term."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "omitted_zero",
+          "scope": "Omitting zero-valued signed contributions leaves every exact bucket unchanged, including collisions with nonzeros."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "collected_at",
+          "scope": "A collected factor occupies the full output width and stores the exact coefficient at each requested in-range address."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "collected_range",
+          "scope": "All addresses of the materialized bucket vector are in range, including those with zero coefficient."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "collected_eval",
+          "scope": "With bounded input hashes, collecting repeated bins preserves every rational linear test of the signed terms."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "collected_bin",
+          "scope": "Reading a coefficient after collection gives the same bin total as the original list of contributions."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "wrap",
+          "scope": "For positive width consecutive modular address additions stay in range and agree with reducing the three-address sum once."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "cross_valid",
+          "scope": "Every pairwise tensor contribution wraps to an in-range output destination for positive width."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "cross_eval",
+          "scope": "The full pair expansion equals nested linear evaluations with the destination shifted by the first factor's address modulo width."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "circular_convolution",
+          "scope": "Collecting both factors before circular convolution preserves every exact bucket of their full Cartesian expansion."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "tensor_range",
+          "scope": "All modular tensor addresses are in range at any degree, including the constant unit at degree zero."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "tensor_sketch",
+          "scope": "For bounded hash tables, repeatedly collecting and convolving factors equals collecting once after full signed tensor expansion. This is the exact target, not a proof of FFT rounding."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "direct_bucket",
+          "scope": "Each returned slot of the exact sketch contains that index and the sum of every expanded term assigned to it."
+        },
+        {
+          "path": "proofs/SketchBuckets.lean",
+          "name": "degree_one",
+          "scope": "A single factor already contains its final bucket totals. No Fourier transform is needed at degree one."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },
@@ -11990,17 +12143,72 @@
       "name": "RBFSampler",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/kernel_approximation.rs"
+        "src/kernel_approximation.rs",
+        "bindings/src/kernels.rs",
+        "python/sklearn_rust/kernel_approximation.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/kernel_units.rs",
+        "tests/kernel_map_state.rs",
+        "tests/test_kernel_map_state.py",
+        "tests/test_kernels.py",
+        "benchmarks/check_kernel_units.py",
+        "benchmarks/tests/kernel_restart_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "combine_run",
+          "scope": "Consolidating repeated readings by exact total preserves every logical input cell used in the global variance and the projection."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "block_cell",
+          "scope": "In a feature-major table of supplied Gaussian draws, each component occupies the matching local offset in its feature block."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "plain_phase",
+          "scope": "The exact sparse weighted phase plus sampled offset equals the dense one with implicit readings set to zero."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "changed_sum",
+          "scope": "Scaling every training cell and subtracting a common origin transforms the sum by dividing once and subtracting the cell count times the origin."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "changed_mean",
+          "scope": "On a nonempty batch the mean after changing units and shifting equals the same transformation of the mean."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "changed_scatter",
+          "scope": "A common origin disappears from centered scatter and a change of units divides scatter by the square of the unit."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "inferred_gamma",
+          "scope": "For nonzero units, dividing the rescaled count-to-scatter ratio twice by the unit recovers the original inferred gamma formula. Constant fallback is tested separately."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "frequency_units",
+          "scope": "Scaling a reading and reciprocally scaling its frequency leaves the phase contribution of a fixed random draw unchanged."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "missing_squares",
+          "scope": "With origin zero, stored centered squares plus the implicit count times squared mean equal all dense centered squares."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },
@@ -12009,17 +12217,57 @@
       "name": "SkewedChi2Sampler",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/kernel_approximation.rs"
+        "src/kernel_approximation.rs",
+        "bindings/src/kernels.rs",
+        "python/sklearn_rust/kernel_approximation.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/kernel_units.rs",
+        "tests/kernel_map_state.rs",
+        "tests/test_kernel_map_state.py",
+        "tests/test_kernels.py",
+        "benchmarks/check_kernel_units.py",
+        "benchmarks/tests/kernel_restart_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "combine_run",
+          "scope": "Exact duplicate-site summation preserves every logical coordinate before the shifted log and its domain check."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "block_cell",
+          "scope": "The coordinate-major table of transformed draws has the requested output component at the corresponding local offset. The draw distribution is external."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "implicit_baseline",
+          "scope": "Stored deviations from the zero-input feature plus the sum of all weights times that baseline give the exact dense weighted phase, for any supplied feature function."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "skip_baseline",
+          "scope": "Dropping the baseline preserves the phase exactly when the weights sum to zero or the zero-input feature itself vanishes."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "log_domain",
+          "scope": "The positive shifted-log domain is exactly the strict input bound above negative skew."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "half_shift",
+          "scope": "Assuming the logarithm's doubling identity, separately halving a positive shifted sum and restoring log two gives the original log value in exact arithmetic."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },
@@ -24902,7 +25150,9 @@
         "tests/features.rs",
         "tests/test_kernel_map_state.py",
         "tests/test_native_cv.py",
-        "tests/test_frozen_composition.py"
+        "tests/test_frozen_composition.py",
+        "benchmarks/check_kernel_units.py",
+        "benchmarks/tests/kernel_restart_reference.rs"
       ],
       "theorems": [
         {
