@@ -68,15 +68,15 @@ def _single_idf(rows, frequencies, smooth):
     return weights
 
 
-def _single_output(encoded, settings, idf, sparse):
+def _single_output(encoded, model, sparse):
     (values, columns, offsets), shape = encoded
-    norm, use_idf, _, sublinear = settings
+    norm, use_idf, _, sublinear = model.weighting()
     values = values.astype(np.float32)
     if sublinear:
         np.log(values, out=values)
         values += 1
     if use_idf:
-        values *= idf[columns]
+        model.apply_idf_float32(values, columns)
     if norm is not None:
         if not np.isfinite(values).all():
             raise ValueError("cannot normalize infinite term weights")
@@ -192,7 +192,7 @@ class _Text(_DocumentAnalysis, _Transformer):
             if not settings[2] and not single and np.isinf(idf).any():
                 warnings.warn("divide by zero encountered in divide", RuntimeWarning, stacklevel=3)
         if transform:
-            result = (_single_output(encoded, settings, idf, sparse) if single
+            result = (_single_output(encoded, model, sparse) if single
                       else _unpack(encoded).astype(dtype, copy=False))
         self._publish(model, terms is not None, idf)
         return result if transform else self
@@ -226,7 +226,7 @@ class _Text(_DocumentAnalysis, _Transformer):
         single = self._weighted and dtype == np.float32
         encoded = model.transform(self._stream(raw_documents), binary, single or sparse, single)
         if single:
-            return _single_output(encoded, model.weighting(), getattr(self, "idf_", None), sparse)
+            return _single_output(encoded, model, sparse)
         return _unpack(encoded).astype(dtype, copy=False)
 
     def get_feature_names_out(self, input_features=None):

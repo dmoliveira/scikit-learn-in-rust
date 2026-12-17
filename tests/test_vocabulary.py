@@ -121,6 +121,36 @@ def test_float32_fit_transform_keeps_the_requested_layout(compressed):
     assert_array_equal(out.toarray() if compressed else out, np.ones((2, 2), dtype=np.float32))
 
 
+@pytest.mark.parametrize("refit", [True, False])
+def test_float32_stream_uses_the_weights_of_its_own_columns(refit, restore):
+    model = rust.TfidfVectorizer(dtype=np.float32, norm=None).fit(["red blue"])
+    saved = restore(model)
+
+    def query():
+        yield "red red"
+        if refit:
+            saved.fit(["green"])
+        else:
+            saved.idf_[:] = [8, 9]
+        yield "blue"
+
+    assert_array_equal(saved.transform(query()), np.array([[0, 2], [1, 0]], np.float32), strict=True)
+    if refit:
+        assert_array_equal(saved.get_feature_names_out(), ["green"])
+    else:
+        saved.idf_ = [2, 3]
+        assert_array_equal(saved.transform(["blue red"]), [[2, 3]])
+
+
+def test_invalid_term_columns_do_not_partially_weight_float32_counts():
+    model = rust.TfidfVectorizer(dtype=np.float32).fit(["red", "blue"])
+    counts = np.array([1, 2], dtype=np.float32)
+    for columns in [[0], [0, 2]]:
+        with pytest.raises(ValueError, match="term columns"):
+            model._model.apply_idf_float32(counts, np.asarray(columns, dtype=np.uintp))
+        assert_array_equal(counts, [1, 2])
+
+
 def test_finish_each_callback_iterator_before_the_next_document():
     row = []
     calls = []

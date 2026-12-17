@@ -1,6 +1,8 @@
 //! One document at a time, with a hash index rebuilt from checked column names.
-use super::{TextWindows, Tfidf, Weighting, invalid, output, sparse_output, state, weighting};
-use numpy::IntoPyArray;
+use super::{
+    Classes, TextWindows, Tfidf, Weighting, invalid, output, sparse_output, state, weighting,
+};
+use numpy::{IntoPyArray, PyReadwriteArray1};
 use pyo3::{prelude::*, types::PyString};
 use serde::{Deserialize, Serialize};
 use sklearn_rust::{
@@ -296,6 +298,30 @@ impl Vocabulary {
 
     fn idf(&self) -> Option<Vec<f64>> {
         self.weights.as_ref().map(|w| w.idf().to_vec())
+    }
+
+    // Use the same fitted columns as the counter, without copying the
+    // entire vocabulary's weights for a sparse query.
+    fn apply_idf_float32(
+        &self,
+        mut values: PyReadwriteArray1<'_, f32>,
+        columns: Classes<'_>,
+    ) -> PyResult<()> {
+        let idf = self
+            .weights
+            .as_ref()
+            .filter(|w| w.options().use_idf)
+            .ok_or_else(|| invalid("expected fitted IDF weights"))?
+            .idf();
+        let values = values.as_slice_mut()?;
+        let columns = columns.as_slice()?;
+        if values.len() != columns.len() || columns.iter().any(|&j| j >= idf.len()) {
+            return Err(invalid("invalid term columns"));
+        }
+        for (value, &j) in values.iter_mut().zip(columns) {
+            *value = (f64::from(*value) * idf[j]) as f32;
+        }
+        Ok(())
     }
 
     fn tfidf(&self) -> Option<Tfidf> {
