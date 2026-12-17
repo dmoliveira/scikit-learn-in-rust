@@ -11,6 +11,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 - Power-zero Tweedie deviance recovers [finite mean squared losses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-masked-row-still-overflow)
   when individual squares overflow or tiny residuals round away before averaging.
+- Power-zero [Tweedie D²](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-the-score-fit-when-the-squares-do-not)
+  handles extreme target scales and adjacent values whose midpoint rounds to an endpoint.
 
 ## 0.7.0 — 2026-12-17
 

@@ -183,6 +183,93 @@ fn squared_deviance_rounds_after_averaging_tiny_residuals() -> Result<()> {
 }
 
 #[test]
+fn squared_d2_does_not_require_representable_squares() -> Result<()> {
+    for x in [
+        f64::from_bits(1),
+        2_f64.powi(-537),
+        2_f64.powi(513),
+        f64::MAX,
+    ] {
+        let y = array![-x, x];
+        assert_eq!(d2_tweedie_score(&y, &y, 0.)?, 1.);
+        assert_eq!(d2_tweedie_score(&y, &Vector::zeros(2), 0.)?, 0.);
+        assert_eq!(d2_tweedie_score(&y, &(-&y), 0.)?, -3.);
+    }
+    // For two observations [0, x], predicting [0, x/2] leaves a
+    // quarter of the baseline error (up to the tiny weight ratio).
+    for exponent in [513, 530, 537] {
+        let x = 2_f64.powi(exponent);
+        for sign in [-1., 1.] {
+            let w = array![sign * x, sign / x];
+            let score = |y: &Vector, p: &Vector, w: &Vector| {
+                d2_tweedie_score_with_sample_weight(y, p, 0., w)
+            };
+            let y = array![0., x];
+            let p = &y * 0.5;
+            assert_eq!(score(&y, &p, &w)?, 0.75);
+            let flip = |v: Vector| v.slice_move(ndarray::s![..;-1]);
+            assert_eq!(score(&flip(y), &flip(p), &flip(w))?, 0.75);
+        }
+    }
+    // Both squared errors round to zero. The ratio still fits.
+    let tiny = f64::from_bits(1);
+    assert_eq!(
+        d2_tweedie_score_with_sample_weight(
+            &array![0., tiny],
+            &array![0., tiny * 2_f64.powi(511)],
+            0.,
+            &array![1., tiny],
+        )?,
+        -2_f64.powi(1022)
+    );
+    // The tiny weight buys an enormous residual. In common units the
+    // target spread must retain the 2^-40 bit or the ratio overflows.
+    let a = 1. + 2_f64.powi(-40);
+    let x = a * 2_f64.powi(-600);
+    let score = d2_tweedie_score_with_sample_weight(
+        &array![0., x, 0.],
+        &array![0., x, 2_f64.powi(448)],
+        0.,
+        &array![0.5, 0.5, tiny],
+    )?;
+    // Up to subnormal corrections, the two sums are 2^-178 and x²/4.
+    let expected = -2_f64.powi(1022) / (a / 2.).powi(2);
+    assert!((score / expected - 1.).abs() < 1e-15);
+    Ok(())
+}
+
+#[test]
+fn squared_d2_centers_before_rounding_the_mean() -> Result<()> {
+    // The exact midpoint rounds to the first target. Predicting it as
+    // represented costs twice the error of the exact constant baseline.
+    let y = array![1., 1_f64.next_up()];
+    assert_eq!(d2_tweedie_score(&y, &array![1., 1.], 0.)?, -1.);
+    // In an online mean, adding the first unit-weight row to a very
+    // light outlier can lose the entire contribution of that row.
+    let high = 2_f64.powi(100);
+    let w = array![2_f64.powi(-400), 1., 1.];
+    assert_eq!(
+        d2_tweedie_score_with_sample_weight(&array![high, 1., 2.], &array![high, 1., 1.], 0., &w)?,
+        -1.
+    );
+    Ok(())
+}
+
+#[test]
+fn squared_d2_keeps_undefined_scores_and_validates_masked_predictions() -> Result<()> {
+    let tiny = f64::from_bits(1);
+    let y = array![0., 0., -f64::MAX];
+    let w = array![4., 4., tiny];
+    let score = |p: &Vector| d2_tweedie_score_with_sample_weight(&y, p, 0., &w);
+    assert!(score(&array![0., 0., f64::MAX])?.is_nan());
+    assert_eq!(score(&array![0., tiny, f64::MAX])?, f64::NEG_INFINITY);
+    assert!(score(&array![0., 0., f64::INFINITY]).is_err());
+    assert!(score(&array![0., 0.]).is_err());
+    assert!(d2_tweedie_score(&array![0.], &array![1.], 0.)?.is_nan());
+    Ok(())
+}
+
+#[test]
 fn masks_exclude_unrepresentable_residuals_but_not_invalid_inputs() -> Result<()> {
     let mut y = array![-f64::MAX, -f64::MAX, 2., 3.];
     let mut p = array![f64::MAX, f64::MAX, 5., 4.];

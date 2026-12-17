@@ -224,6 +224,22 @@ nonzero scalar. The standalone Python metrics require a vector, as in
 scikit-learn. Unlike Huber regression, changing the common weight
 does not change the balance between the data and the penalty.
 
+### Can the score fit when the squares do not?
+
+Yes. At power zero, take targets `[-x, x]` and predictions `[-x/2, x/2]`.
+The mean squared error is `x²/4` and predicting the mean costs `x²`.
+The D² score is `1 − 1/4 = 0.75`, even for `x = 2^600` or `x = 2^-600`.
+The [score](../src/metrics/deviance/squared.rs) can rescale both sums
+together without first rounding either mean square to infinity or zero.
+
+Rounding the mean can also matter. Take two adjacent numbers, `1` and
+`1 + 2^-52`, and predict `1` twice. The exact midpoint lies halfway
+between them, so the prediction costs twice the optimal constant loss.
+Scikit-learn 1.10.0 rounds the midpoint to `1` and reports `0`. Rust
+centers on an observed target and keeps the offset, giving `−1`.
+The [boundary tests](../tests/glm.rs) also check excluded rows and the
+undefined score for a perfectly predicted constant target.
+
 ## Can a positive total hide an unbounded loss?
 
 Give three rows the same feature value, **0**, and labels **7, 7, 42**.

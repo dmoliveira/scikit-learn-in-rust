@@ -6,6 +6,26 @@ use crate::{
     sample_weight::{self, Rules},
 };
 
+mod squared;
+
+#[derive(Default)]
+struct Sum {
+    value: f64,
+    correction: f64,
+}
+
+impl Sum {
+    fn add(&mut self, term: f64) {
+        let next = self.value + term;
+        self.correction += roundoff(self.value, term, next);
+        self.value = next;
+    }
+
+    fn total(self) -> f64 {
+        self.value + self.correction
+    }
+}
+
 /// Half the unit deviance, including the target-only term so a perfect
 /// prediction has zero loss. `mu` must be positive unless `power == 0`.
 #[inline]
@@ -90,8 +110,11 @@ impl<'a> Targets<'a> {
             power,
         })
     }
+    fn raw_weight(&self, i: usize) -> f64 {
+        self.weights.map_or(1., |w| w[i])
+    }
     pub fn weight(&self, i: usize) -> f64 {
-        self.weights.map_or(1., |w| w[i]) / self.mass
+        self.raw_weight(i) / self.mass
     }
     pub fn mean(&self) -> f64 {
         let mut mean = 0.;
@@ -106,7 +129,7 @@ impl<'a> Targets<'a> {
         }
         mean
     }
-    fn deviance(&self, predicted: &Vector) -> Result<f64> {
+    fn check_predictions(&self, predicted: &Vector) -> Result<()> {
         if predicted.len() != self.y.len()
             || !array_all(predicted.view(), |v| {
                 v.is_finite() & ((self.power == 0.) | (v > 0.))
@@ -114,6 +137,11 @@ impl<'a> Targets<'a> {
         {
             return Err("expected one finite prediction per target, positive for nonzero power");
         }
+        Ok(())
+    }
+
+    fn deviance(&self, predicted: &Vector) -> Result<f64> {
+        self.check_predictions(predicted)?;
         let mut result = 2. * self.half_loss(predicted);
         // Even a normal mean can consist of subnormal weighted half-squares.
         let tiny = result < 2. * f64::MIN_POSITIVE * self.y.len() as f64;
@@ -145,7 +173,7 @@ impl<'a> Targets<'a> {
         // first, then apply the weight before the second multiplication.
         // For tiny losses subtract first so equal large values still cancel.
         let unit = if tiny { 2_f64.powi(-600) } else { 4. };
-        let (mut sum, mut correction) = (0., 0.);
+        let mut sum = Sum::default();
         for ((&y, &mu), &raw) in self.y.iter().zip(predicted).zip(weights) {
             let w = raw / self.mass;
             if w == 0. || y == mu {
@@ -161,11 +189,9 @@ impl<'a> Targets<'a> {
             } else {
                 (w * d) * d
             };
-            let next = sum + term;
-            correction += roundoff(sum, term, next);
-            sum = next;
+            sum.add(term);
         }
-        (sum + correction) * unit * unit
+        sum.total() * unit * unit
     }
 
     #[inline]
@@ -202,18 +228,21 @@ impl<'a> Targets<'a> {
             return loss;
         }
         for i in 0..self.y.len() {
-            let raw = self.weights.map_or(1., |w| w[i]);
-            loss += self.weighted_half(raw, self.y[i], predicted[i], self.power);
+            loss += self.weighted_half(self.raw_weight(i), self.y[i], predicted[i], self.power);
         }
         loss
     }
     pub fn score(&self, predicted: &Vector) -> Result<f64> {
+        if self.power == 0. {
+            self.check_predictions(predicted)?;
+            return Ok(self.squared_score(predicted));
+        }
         let loss = self.deviance(predicted)?;
         if self.y.len() < 2 {
             return Ok(f64::NAN);
         }
         let mean = self.mean();
-        if self.power != 0. && mean <= 0. {
+        if mean <= 0. {
             return Ok(if mean == 0. && self.power > 0. && loss > 0. {
                 f64::NEG_INFINITY
             } else {
