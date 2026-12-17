@@ -35,6 +35,10 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `VotingClassifier` and `StackingClassifier` now distinguish [original
+  labels from class indices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#is-1-a-label-or-an-index)
+  for frozen classifiers, including a stack's final estimator. With labels
+  `[1, 2]`, a frozen vote for `1` could previously count toward `2`.
 - Python cross-validation keeps every [original reference column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-rows-own-the-kernel-columns)
   for a frozen kernel or distance model. A trainable model behind skipped
   pipeline steps receives its fold's training columns in target order.

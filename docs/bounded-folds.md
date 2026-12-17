@@ -442,7 +442,7 @@ query the refitted member has all three columns. During both fitting and
 prediction, the [Python stack](../python/sklearn_rust/ensemble.py) places
 probabilities in `classes_` order. That includes `predict_proba` from a
 final estimator that reports its own classes in a different order.
-Members fitted by the stack and the final estimator use integer codes.
+Newly trained members and the final estimator learn integer codes.
 With `cv="prefit"`, members instead report the original labels. In a binary
 stack, alignment happens **before** [dropping the first probability](model_selection.md#can-a-redundant-probability-change-a-prediction).
 A single margin changes sign if its positive class was reversed.
@@ -474,10 +474,33 @@ instead of a probability. Numeric labels such as 3 and 7 keep their scale
 when the whole vocabulary is exactly representable in `float64`. For
 strings or adjacent IDs such as `2**62` and `2**62 + 1`, the feature is
 the fitted class position. The choice uses the entire vocabulary even
-when a query contains a single class. The final estimator must return one
-integer index per row: `-1` is an error, not the last class. See the
+when a query contains a single class. A newly trained final estimator must
+return one integer index per row: `-1` is an error, not the last class. See the
 [decoding tests](../tests/test_label_identity.py) and
 [checked inverse](../proofs/LabelIdentity.lean).
+
+### Is 1 a label or an index?
+
+Suppose your targets are **1 and 2**. A frozen classifier always predicts
+`1`. To interpret that answer, Python voting and cross-validated stacking
+read the classifier's whole `classes_` at fit time:
+
+| Frozen `classes_` | Meaning of `1` | Hard feature | Decoded label |
+|---|---|---:|---:|
+| `[2, 1]` | Original label | 0 | 1 |
+| `[1, 0]` | Index from an earlier ensemble | 1 | 2 |
+| `[1]` | Incomplete vocabulary | Fit fails | — |
+
+Each frozen classifier must report every original label once or every
+index once. If both checks pass, [the two interpretations agree](../proofs/MemberLabels.lean).
+The [same rule](../python/sklearn_rust/_members.py) locates probability
+columns and orients margins, including for a frozen final estimator.
+In a pipeline, look at the **last** step: freezing only a scaler still
+lets a new classifier learn indices. The **first** active step determines
+[which input columns to supply](model_selection.md#which-rows-own-the-kernel-columns).
+
+Use a separate training set for a frozen predictor. Holding out a row
+during stacking cannot remove it from a model you fitted earlier.
 
 ### Can the next fold see a stale target?
 
