@@ -375,6 +375,27 @@ fn nearby_centers_do_not_merge_after_a_common_translation() -> Result<()> {
 }
 
 #[test]
+fn empty_cluster_repair_counts_donors_before_summing_their_weights() -> Result<()> {
+    // The far point's weight rounds away both unit weights in the total.
+    // Removing it leaves two positive rows, so the second move is legal too.
+    let x = array![[0.], [2.], [10.], [20.]];
+    let csr = Features::from(&x).to_csr()?;
+    let init = CentroidInit::Centers(Matrix::zeros((3, 1)));
+    let weights = array![1., 1., 2_f64.powi(60), 0.];
+    let cfg = KMeans {
+        max_iter: 1,
+        ..KMeans::new(3)
+    };
+    for rows in [Features::from(&x), Features::from(&csr)] {
+        let model = cfg.fit_with_options(rows, Some(&weights), &init, None, 0.)?;
+        assert_eq!(model.centers, array![[0.], [10.], [2.]]);
+        assert_eq!(model.labels, array![0, 2, 1, 1]);
+        assert_eq!(model.inertia, 0.);
+    }
+    Ok(())
+}
+
+#[test]
 fn relocating_a_distant_point_retains_the_donors_small_coordinate() -> Result<()> {
     let x = array![[3.], [2_f64.powi(60)]];
     let init = CentroidInit::Centers(Matrix::zeros((2, 1)));
@@ -387,6 +408,10 @@ fn relocating_a_distant_point_retains_the_donors_small_coordinate() -> Result<()
         assert_eq!(model.centers, x);
         assert_eq!(model.inertia, 0.);
     }
+    // The light row needs its own weight units once the heavy row moves.
+    let w = array![f64::from_bits(1), 2_f64.powi(870)];
+    let model = cfg.fit_with_options(&x, Some(&w), &init, None, 0.)?;
+    assert_eq!(model.centers, x);
     Ok(())
 }
 

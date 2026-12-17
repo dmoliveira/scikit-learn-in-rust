@@ -29,6 +29,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `KMeans` can [fill empty clusters](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  even when one row is so heavy that adding the other weights leaves
+  the same floating-point total.
 - `KMeans` and `MiniBatchKMeans` now keep [nearby centers distinct](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
   when the coordinates share a large offset. Rounding can still affect
   assignments at a boundary between clusters.

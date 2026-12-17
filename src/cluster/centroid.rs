@@ -348,6 +348,39 @@ impl<'a> Batch<'a> {
         Ok((centers, assigned, iterations))
     }
 
+    // A donor must retain a positive-weight row. Its rounded mass cannot
+    // tell us that: the heaviest row may equal the whole sum in f64.
+    fn relocations(self, assignments: &Assignments, k: usize) -> Vec<(usize, usize)> {
+        let mut size = vec![0_usize; k];
+        let mut far = Vec::new();
+        for (i, &(j, d)) in assignments.rows.iter().enumerate() {
+            if self.weight(i) > 0. {
+                size[j] += 1;
+                if d > 0. {
+                    far.push(i);
+                }
+            }
+        }
+        far.sort_unstable_by(|&a, &b| {
+            assignments.rows[b]
+                .1
+                .total_cmp(&assignments.rows[a].1)
+                .then(a.cmp(&b))
+        });
+        let mut far = far.into_iter();
+        let mut moves = Vec::new();
+        for j in 0..k {
+            if size[j] == 0 {
+                let Some(i) = far.find(|&i| size[assignments.rows[i].0] > 1) else {
+                    break;
+                };
+                size[assignments.rows[i].0] -= 1;
+                moves.push((i, j));
+            }
+        }
+        moves
+    }
+
     /// Sum in sample order for reproducibility, including repeated row IDs.
     pub fn update(
         self,
@@ -356,12 +389,32 @@ impl<'a> Batch<'a> {
         previous: Option<&Vector>,
     ) -> Result<(Matrix, Vector)> {
         let k = centers.nrows();
-        let mut mass = Vector::zeros(k);
-        let mut mass_error = Vector::zeros(k);
-        for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-            accumulate(&mut mass[j], &mut mass_error[j], self.weight(i));
+        let totals = |moved: &[bool]| {
+            let mut mass = Vector::zeros(k);
+            let mut error = Vector::zeros(k);
+            for (i, &(j, _)) in assignments.rows.iter().enumerate() {
+                if moved.is_empty() || !moved[i] {
+                    accumulate(&mut mass[j], &mut error[j], self.weight(i));
+                }
+            }
+            (mass, error)
+        };
+        let (mut mass, mut mass_error) = totals(&[]);
+        let mut moves = Vec::new();
+        let mut moved = Vec::new();
+        if previous.is_none() && mass.as_slice().unwrap().contains(&0.) {
+            moves = self.relocations(assignments, k);
+            if !moves.is_empty() {
+                moved.resize(self.len(), false);
+                for &(i, _) in &moves {
+                    moved[i] = true;
+                }
+                // Choose units from the remaining samples. Subtracting the
+                // moved products afterward can erase the entire donor.
+                (mass, mass_error) = totals(&moved);
+            }
         }
-        let mut units: Vec<_> = (0..k)
+        let units: Vec<_> = (0..k)
             .map(|j| center_unit(mass[j] + previous.map_or(0., |v| v[j])))
             .collect();
         let mut sums = Matrix::zeros(centers.dim());
@@ -377,6 +430,9 @@ impl<'a> Batch<'a> {
             }
         }
         for (i, &(j, _)) in assignments.rows.iter().enumerate() {
+            if !moved.is_empty() && moved[i] {
+                continue;
+            }
             let term = contribution(self.weight(i), units[j]);
             let mut row = sums.row_mut(j);
             let mut low = errors.row_mut(j);
@@ -393,39 +449,6 @@ impl<'a> Batch<'a> {
                 }
             }
         }
-        if previous.is_none() && mass.as_slice().unwrap().contains(&0.) {
-            // Lloyd's empty-cluster repair moves the furthest observations.
-            let mut far: Vec<_> = (0..self.len()).collect();
-            far.sort_unstable_by(|&a, &b| {
-                assignments.rows[b]
-                    .1
-                    .total_cmp(&assignments.rows[a].1)
-                    .then(a.cmp(&b))
-            });
-            let mut far = far.into_iter();
-            for j in 0..k {
-                if mass[j] != 0. {
-                    continue;
-                }
-                let Some(i) = far.find(|&i| {
-                    let (from, d) = assignments.rows[i];
-                    d > 0. && self.weight(i) > 0. && mass[from] > self.weight(i)
-                }) else {
-                    break;
-                };
-                let from = assignments.rows[i].0;
-                let w = self.weight(i);
-                let remove = contribution(w, units[from]);
-                self.x.visit(self.row(i), |c, v| {
-                    remove(&mut sums[[from, c]], &mut errors[[from, c]], -v);
-                    sums[[j, c]] = v;
-                });
-                // The relocated sample is already its own mean.
-                units[j] = w;
-                accumulate(&mut mass[from], &mut mass_error[from], -w);
-                mass[j] = w;
-            }
-        }
         for (j, mut sum) in sums.rows_mut().into_iter().enumerate() {
             let added = mass[j];
             if let Some(counts) = previous {
@@ -433,11 +456,7 @@ impl<'a> Batch<'a> {
             }
             if added > 0. {
                 let divisor = mass[j] / units[j];
-                if divisor == 1. {
-                    // A remaining weight of one subnormal unit can leave
-                    // the donor's entire coordinate in the correction.
-                    sum += &errors.row(j);
-                } else {
+                if divisor != 1. {
                     let tail = mass_error[j] / units[j];
                     for (c, s) in sum.iter_mut().enumerate() {
                         let old = centers[[j, c]];
@@ -458,6 +477,10 @@ impl<'a> Batch<'a> {
             } else if previous.is_some() {
                 sum.assign(&centers.row(j));
             }
+        }
+        for (i, j) in moves {
+            self.copy_row(i, &mut sums, j);
+            mass[j] = self.weight(i);
         }
         if previous.is_none() && mass.as_slice().unwrap().contains(&0.) {
             let fallback = sums.row(crate::argmax(mass.view())).to_owned();
