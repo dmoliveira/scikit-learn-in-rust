@@ -1080,13 +1080,49 @@ misses both give **5**, while `1` and `NaN` give **3** and **12**.
 [Independent refits](../benchmarks/check_branch_keys.py) check both answers
 against the original source cells.
 
-The [Rust implementation](../src/preprocessing/target.rs) combines summaries
-before and after the held fold, both for the prior and within each category.
-This avoids subtracting rounded totals. A direct refit can round differently.
+For continuous targets the [Rust implementation](../src/preprocessing/target.rs)
+combines summaries before and after the held fold, both for the prior and
+within each category. This avoids subtracting rounded totals. A direct
+refit can round differently.
 For adaptive smoothing, a positive scatter whose variance rounds to zero
 still supplies a weight. If a required scatter overflows, fitting reports
 `target moments overflow`. The [tests](../tests/target_encoding.rs) exercise
 both limits alongside independent refits.
+
+### Can a class disappear from just one category?
+
+Yes. Train on `(red, 0)` and `(blue, 1)` and hold out `(red, 1)` and
+`(blue, 0)`. Red and class 1 both occur in training, but **never together**.
+The held red row gets `0` for class 1 with `smooth=0` or `"auto"`.
+With `smooth=1` it gets `(0 + 1/2) / (1 + 1) = 1/4`. If red itself
+were missing or outside the vocabulary, all three settings would give
+the training prior, `1/2`.
+
+For complementary splits, check the validation IDs of just the rows with
+that pair. **Two different IDs** suffice to keep it in every training
+set. One ID tells you exactly which fold loses it. Stratification
+balances whole classes. If 11 rows have class 1 and there are four folds,
+the largest validation quota for that class is three. Three red ones can
+all land together; four cannot. [Lean proves both directions](../proofs/TargetPairs.lean)
+for arbitrary permutations of the allocated IDs. It does not assume that
+every permutation occurs for some integer seed.
+
+For classification, the encoder counts hits and rows as integers and
+subtracts each held histogram before division. On `h` hits in `n` rows,
+the mean is `h/n` and the sum of squared deviations is `h(n−h)/n`.
+The [count proof](../proofs/TargetCounts.lean) connects both quantities
+to direct refits. Four ones followed by four zeros now give exactly
+`[0.5, 0.5]` in class order, so a first-maximum rule returns class 0.
+An incremental mean used to put class 1 just above `0.5`.
+
+Even a positive exact estimate can round to zero. Write `u = 2**-1074`,
+the smallest positive binary64 value. In the red example, `smooth=3*u`
+gives `1.5*u / (1 + 3*u)`, just below halfway between `u` and `2*u`.
+The answer is `u`. Rounding the numerator first gives `2*u`.
+The [integer rounding proof](../proofs/PriorUnits.lean) covers absent pairs
+with positive smoothing below twice the smallest normal value. The
+[comparison](../benchmarks/check_target_pairs.py) checks that boundary,
+class ties and the stratified quotas against independent counts.
 
 ## Do target-encoded class columns sum to one?
 

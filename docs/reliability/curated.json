@@ -16187,7 +16187,7 @@
         "benchmarks/check_category_pool.py", "benchmarks/check_target_blend.py",
         "benchmarks/check_target_layout.py", "benchmarks/check_target_splits.py",
         "benchmarks/check_target_folds.py", "benchmarks/check_target_streams.py",
-        "benchmarks/check_fold_routes.py"
+        "benchmarks/check_fold_routes.py", "benchmarks/check_target_pairs.py"
       ],
       "theorems": [
         {
@@ -16879,6 +16879,206 @@
           "name": "held_zero",
           "path": "proofs/TargetCells.lean",
           "scope": "If every occurrence of a label lies in the held fold, its actual class callback returns zero for the held row."
+        },
+        {
+          "name": "bounded",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "Incrementing the slot for each class code never gives more hits than rows, even for a queried code absent from the fitted vocabulary."
+        },
+        {
+          "name": "perm",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "Reordering the input leaves both histogram counts unchanged, with row multiplicity preserved."
+        },
+        {
+          "name": "subtraction",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "If the held and training lists partition the input up to permutation, neither integer subtraction underflows and both give the training counts."
+        },
+        {
+          "name": "recount",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "Subtracting the rows with the query's validation ID gives the same class histogram as counting only the other IDs."
+        },
+        {
+          "name": "counted_run",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "On a fold-sorted slice the run containing the held row supplies exactly the histogram to subtract. A run covering the entire slice can reuse the full histogram."
+        },
+        {
+          "name": "isolated",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "With fixed IDs, changing only the held codes leaves the subtracted counts unchanged, even though the two histograms can both change."
+        },
+        {
+          "name": "indicator",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "For h hits on n rows the count-based mean and scatter h/n and h(n−h)/n equal the rational indicator moments, using zero moments on empty input."
+        },
+        {
+          "name": "train_counts",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "For a held row in an accepted complementary plan, the global histogram difference gives exactly the counts on the yielded training indices."
+        },
+        {
+          "name": "peer_counts",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "Subtracting inside the query category recovers its class counts on the splitter's own training list, including an empty category."
+        },
+        {
+          "name": "direct",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "The rational lookup from category and global counts equals the direct class refit, including prior fallback for an excluded key with observations."
+        },
+        {
+          "name": "held_count",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "Combining both histogram differences on the two valid row orders yields the exact refit on the accepted training side for each held row and class."
+        },
+        {
+          "name": "same_callback",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "The counted held class cell agrees with the ordered moment callback in rational arithmetic under the same accepted plan, keys and class coding."
+        },
+        {
+          "name": "saved_count",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "At a fitted class position the saved table lookup equals the rational estimate from both complete histograms, regardless of fold order."
+        },
+        {
+          "name": "same_counts",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "Two classes with identical local and global hits on the same rows tie under every common deterministic function of the counts, including rounded arithmetic."
+        },
+        {
+          "name": "prior_slot",
+          "path": "proofs/TargetCounts.lean",
+          "scope": "For valid indices the fold-major prior address lies inside the allocated grid and decodes to the same fold and output column."
+        },
+        {
+          "name": "joint_row",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "Filtering a class run by category returns precisely the original in-range rows with both requested codes."
+        },
+        {
+          "name": "two_ids",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "Comparing validation IDs with the first occurrence detects exactly two or more distinct owners, including rejection of empty and singleton lists."
+        },
+        {
+          "name": "every_fold",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "For valid IDs and a positive fold count, two distinct validation owners are necessary and sufficient for some occurrence to lie outside each fold."
+        },
+        {
+          "name": "survives",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "In an accepted plan a class remains at a category on the training side exactly when a matching row has a different validation ID."
+        },
+        {
+          "name": "survival_iff",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "A category and class occur together in every yielded training set exactly when their joint rows span multiple validation folds."
+        },
+        {
+          "name": "only_loss",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "An observed pair can be missing from only one training complement: the validation ID shared by all its rows."
+        },
+        {
+          "name": "isolated_pair",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "For an observed pair, checking one occurrence's own complement suffices to decide whether every fold retains it."
+        },
+        {
+          "name": "column_support",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "For a nonempty category drawn from training and nonnegative smoothing, a class has positive rational encoding exactly on a local hit or a positive fixed loan from a present class."
+        },
+        {
+          "name": "refit_support",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "For nonempty training and valid smoothing, positivity of the exact refit accounts for local hits, unavailable categories and strictly positive fixed prior counts."
+        },
+        {
+          "name": "own_class",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "With zero or adaptive smoothing and a known category retained in training, the held row's own class has positive exact encoding precisely when its pair spans two validation IDs."
+        },
+        {
+          "name": "quota_limit",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "For at least two folds and any allowed class permutation, one validation fold takes at most the ceiling of the class size divided by the fold count."
+        },
+        {
+          "name": "guaranteed",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "A pair occurring more often than the largest class quota must occupy at least two validation IDs, independently of the within-class shuffle."
+        },
+        {
+          "name": "reserve",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "Reserving enough copies of a chosen ID for matching positions and using other IDs first elsewhere produces a permutation placing every match at that ID."
+        },
+        {
+          "name": "can_lose",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "At or below the peak quota an allowed permutation concentrates all matching rows at the starting fold of the cyclic class deal. This need not correspond to a particular seed."
+        },
+        {
+          "name": "robust_iff",
+          "path": "proofs/TargetPairs.lean",
+          "scope": "With at least two folds a pair spans multiple IDs for every within-class permutation exactly when its count strictly exceeds the largest class quota."
+        },
+        {
+          "name": "direct_bits",
+          "path": "proofs/PriorUnits.lean",
+          "scope": "An unsigned binary64 word below 2^53 equals its decoded magnitude in multiples of the least positive subnormal, including the first normal exponent field."
+        },
+        {
+          "name": "width",
+          "path": "proofs/PriorUnits.lean",
+          "scope": "For counts bounded by a 64-bit row count and smoothing below 2^53 least units, both products and the biased numerator fit unsigned 128-bit arithmetic."
+        },
+        {
+          "name": "down",
+          "path": "proofs/PriorUnits.lean",
+          "scope": "Adding floor((b−1)/2) before division by positive b selects the closest integer to the uncorrected quotient with halfway cases rounded down."
+        },
+        {
+          "name": "result_bound",
+          "path": "proofs/PriorUnits.lean",
+          "scope": "For positive local and training sizes and valid prior hits, the chosen integer unit count never exceeds the smoothing units."
+        },
+        {
+          "name": "saved_bits",
+          "path": "proofs/PriorUnits.lean",
+          "scope": "In the tiny smoothing branch, storing the rounded quotient as a binary64 word and decoding its magnitude recovers the same unit count."
+        },
+        {
+          "name": "nonzero",
+          "path": "proofs/PriorUnits.lean",
+          "scope": "The tiny-prior result on an absent pair is positive exactly when twice the product of smoothing units and prior hits strictly exceeds the product of the two row counts."
+        },
+        {
+          "name": "strict",
+          "path": "proofs/PriorUnits.lean",
+          "scope": "A strictly positive denominator correction within the stated integer margin resolves every apparent halfway tie downward without crossing another midpoint."
+        },
+        {
+          "name": "interval",
+          "path": "proofs/PriorUnits.lean",
+          "scope": "For valid positive counts and smoothing below twice the smallest normal, the exact scaled contribution lies strictly within half a unit of the stored integer."
+        },
+        {
+          "name": "nearest",
+          "path": "proofs/PriorUnits.lean",
+          "scope": "For positive smoothing in the first two exponent fields, positive sizes and valid prior hits on fewer than 2^64 rows, every other nonnegative unit count has larger squared error."
+        },
+        {
+          "name": "encoded",
+          "path": "proofs/PriorUnits.lean",
+          "scope": "For a known populated category with no local hits, scaling the rational count-based fixed estimate by 2^1074 gives the corrected quotient from the original counts."
         },
         {
           "name": "fitted_axes",
