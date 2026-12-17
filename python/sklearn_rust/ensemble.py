@@ -365,6 +365,7 @@ class _Stacking(_EnsembleMembers):
             if _estimator_type_of(final) not in (None, self._estimator_type):
                 raise ValueError(f"Expected a {self._estimator_type} as final_estimator")
 
+        classes, codes = self._labels(y) if classifier else (None, None)
         prefit = isinstance(self.cv, str) and self.cv == "prefit"
         if prefit:
             if groups is not None:
@@ -373,16 +374,14 @@ class _Stacking(_EnsembleMembers):
             # An external splitter can modify its arguments before yielding.
             cv = self.cv
             if hasattr(cv, "split"):
-                splits = _cv_splits(cv, _member_input(x), y.copy(), classifier=classifier,
-                                    groups=_member_input(groups))
+                splits = _cv_splits(cv, _member_input(x), y.copy(), groups=_member_input(groups))
             else:
-                splits = _cv_splits(cv, x, y, classifier=classifier, groups=groups)
+                splits = _cv_splits(cv, x, y, class_codes=codes, groups=groups)
             splits = _stack_partition(splits, n)
             rows = x.tocsr() if hasattr(x, "tocsr") else x
 
-        classes = encoded = None
+        encoded = None
         if classifier:
-            classes, codes = self._labels(y)
             y = codes.view(np.intp)
             encoded = np.arange(len(classes))
 

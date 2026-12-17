@@ -12,23 +12,13 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _Classifier, _csr_rows, _Estimator, _estimator_type_of, _fresh_estimator,
-                    _integer, _label_array, _label_pair, _not_fitted, _same_labels, _seed,
-                    _tags_of, _valid_label_numbers)
+from ._base import (_array, _Classifier, _class_target, _csr_rows, _Estimator, _estimator_type_of,
+                    _fresh_estimator, _integer, _label_array, _label_pair, _not_fitted,
+                    _same_labels, _seed, _tags_of)
 from ._row_types import _Rows
 from ._search_params import _row_count, _SearchParams, _take_rows
 from .frozen import _isolate_frozen
 from .pipeline import _pairwise_input_of
-
-
-def _class_target(y):
-    """Whether ``check_cv`` would stratify: a binary or multiclass target."""
-    y = np.asarray(y)
-    if y.ndim == 2 and y.shape[1] == 1:
-        y = y.ravel()
-    if y.ndim != 1:
-        return False
-    return _valid_label_numbers(y, discrete=True)
 
 
 def _stratified_test_folds(y, k, *, rng=None):
@@ -110,12 +100,16 @@ def _split_pairs(cv, x, y, groups, *, native=False):
         yield train, test
 
 
-def _cv_splits(cv, x, y=None, classifier=False, *, groups=None):
+def _cv_splits(cv, x, y=None, classifier=False, *, groups=None, class_codes=None):
     """Reuse external folds across fits without retaining the splitter's buffers."""
     if cv is None:
         cv = 5
     if isinstance(cv, numbers.Integral) and groups is None:
         n = x.shape[0] if hasattr(x, "shape") else len(x)
+        # Class-only wrappers already established a discrete vocabulary.
+        # Searches and selectors must instead infer the route on raw y.
+        if class_codes is not None:
+            return _kfold_splits(n, cv, y=class_codes, stratified=True)
         return _kfold_splits(n, cv, y=y, stratified=classifier)
     return list(_checked_pairs(cv, x, y, groups))
 
@@ -254,9 +248,9 @@ def _search_input(X, y):
     return x
 
 
-def _search_splits(cv, x, y, *, classifier, groups):
+def _search_splits(cv, x, y, *, classifier=False, groups, class_codes=None):
     """Give the splitter the original sparse format, then slice CSR rows across fits."""
-    splits = _cv_splits(cv, x, y, classifier=classifier, groups=groups)
+    splits = _cv_splits(cv, x, y, classifier=classifier, groups=groups, class_codes=class_codes)
     return (_csr_rows(x) if hasattr(x, "tocsr") else x), splits
 
 
@@ -837,7 +831,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
         if prefit:
             splits = [(None, slice(None))]
         else:
-            x, splits = _search_splits(cv, x, y_arr, classifier=True, groups=groups)
+            x, splits = _search_splits(cv, x, y_arr, class_codes=codes, groups=groups)
             if not refit and len(splits) > 1:
                 raise ValueError("When cv has several folds, refit cannot be False.")
 

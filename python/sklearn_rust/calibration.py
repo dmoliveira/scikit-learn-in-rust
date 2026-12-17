@@ -51,7 +51,7 @@ def _calibration_folds(cv, x, y, groups, codes, width, ensemble):
     # curve targets in the same order even in that case.
     if hasattr(cv, "split"):
         x, y = x.copy(), y.copy()
-    splits = _cv_splits(cv, x, y, classifier=True, groups=groups)
+    splits = _cv_splits(cv, x, y, class_codes=codes, groups=groups)
     checked = []
     seen = None if ensemble else np.zeros(len(codes), dtype=bool)
     for a, b in splits:

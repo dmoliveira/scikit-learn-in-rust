@@ -6,9 +6,10 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import model_selection as ref
+from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.ensemble import StackingClassifier, StackingRegressor
 from sklearn.exceptions import NotFittedError
-from sklearn.feature_selection import SequentialFeatureSelector
+from sklearn.feature_selection import RFECV, SequentialFeatureSelector
 from sklearn.linear_model import LogisticRegression, Ridge, RidgeClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import TargetEncoder
@@ -160,6 +161,82 @@ def test_grid_search_scores_match_stratified_folds():
     expected = ref.GridSearchCV(KNeighborsClassifier(), grid, cv=4).fit(x, y)
     actual = rust.GridSearchCV(rust.KNeighborsClassifier(), grid, cv=4).fit(x, y)
     assert_array_equal(actual.cv_results_["mean_test_score"], expected.cv_results_["mean_test_score"])
+
+
+class _FirstLabel(ClassifierMixin, BaseEstimator):
+    """Score agreement with the first training label, or its complement."""
+
+    def __init__(self, reverse=False):
+        self.reverse = reverse
+
+    def fit(self, X, y):
+        self.first_ = y[0]
+        self.classes_ = np.unique(y)
+        self.coef_ = np.arange(X.shape[1], 0, -1)
+        return self
+
+    def predict(self, X):
+        return np.repeat(self.first_, len(X))
+
+    def score(self, X, y):
+        reverse = self.reverse if self.reverse is not None else bool(X[0, -1])
+        return np.mean((self.predict(X) == y) != reverse)
+
+
+@pytest.mark.parametrize("name", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("keys,dtype,plain", [
+    ((0, 1), object, True), ((False, True), object, True), ((0., 1.e32), float, True),
+    ((0, 1), int, False), (("z", "a"), object, False), ((2**63, 2**63 + 1), np.uint64, False),
+])
+def test_search_uses_uncoded_target_to_choose_the_validation_plan(name, keys, dtype, plain):
+    x = np.arange(8.)[:, None]
+    y = np.repeat(np.array(keys, dtype=dtype), 4)
+    grid = {"reverse": [False, True]}
+    opts = dict(n_iter=2, random_state=73) if name == "RandomizedSearchCV" else {}
+    with np.errstate(invalid="ignore"):
+        expected = getattr(ref, name)(_FirstLabel(), grid, cv=2, **opts).fit(x, y)
+    actual = getattr(rust, name)(_FirstLabel(), grid, cv=2, **opts).fit(x, y)
+    scores = actual.cv_results_["mean_test_score"]
+    assert_array_equal(scores, expected.cv_results_["mean_test_score"])
+    assert_array_equal(scores, [0., 1.] if plain else [.5, .5])
+    assert actual.best_params_ == expected.best_params_ == {"reverse": plain}
+    assert_array_equal(actual.classes_, np.unique(y), strict=True)
+
+
+@pytest.mark.parametrize("selector", [RFECV, SequentialFeatureSelector])
+def test_selectors_keep_the_raw_target_split_when_comparing_columns(selector):
+    # Only the second feature asks for disagreement. Ordinary folds
+    # reward that feature; stratification would tie both at 0.5.
+    x = np.tile([0., 1.], (8, 1))
+    y = np.repeat(np.array([0, 1], dtype=object), 4)
+    expected = selector(_FirstLabel(None), cv=2, scoring=_FirstLabel.score).fit(x, y)
+    actual = getattr(rust, selector.__name__)(_FirstLabel(None), cv=2).fit(x, y)
+    assert_array_equal(actual.support_, expected.support_)
+    assert_array_equal(actual.support_, [selector is RFECV, True])
+
+
+@pytest.mark.parametrize("make", [
+    lambda cv: rust.CalibratedClassifierCV(rust.GaussianNB(), cv=cv),
+    lambda cv: rust.TunedThresholdClassifierCV(rust.GaussianNB(), cv=cv, thresholds=[.3, .7]),
+    lambda cv: rust.StackingClassifier([("nb", rust.GaussianNB())], cv=cv),
+], ids=["calibration", "threshold", "stacking"])
+def test_class_only_wrappers_split_on_checked_codes_and_expose_original_keys(make):
+    # These wrappers already know the target is discrete. A contiguous
+    # split would remove a whole class from each training side.
+    x = np.arange(12.)[:, None]
+    keys = np.array([2**100, 2**100 + 1], dtype=object)
+    ids = np.repeat([0, 1], 6)
+    y = keys[ids]
+    actual = make(2).fit(x, y)
+
+    class Explicit:
+        def split(self, X, labels):
+            assert_array_equal(labels, y, strict=True)
+            yield from ref.StratifiedKFold(2).split(X, ids)
+
+    explicit = make(Explicit()).fit(x, y)
+    assert_array_equal(actual.classes_, keys, strict=True)
+    assert_array_equal(actual.predict(x), explicit.predict(x))
 
 
 def _search(name, base, grid, **options):
