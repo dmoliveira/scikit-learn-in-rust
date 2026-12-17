@@ -962,6 +962,15 @@ ties before normalization, so only that row takes the first sorted label.
 Use `predict` for the [four count models](../tests/test_bayes_smoothing.py):
 `predict_log_proba(...).argmax(axis=1)` can lose this distinction.
 
+[Gaussian naive Bayes](../tests/test_gaussian_nb.py) has the same issue.
+With equal priors, equal variance `v` and means `−a` and `+a`, the log
+odds for the second class are `2ax/v`. For `a > 0` the boundary is zero.
+A small positive reading can favor the second class even when both
+probabilities round to `0.5`. Python `GaussianNB` and Rust `GaussianBatch`
+also cancel features with identical distributions across the positive-prior
+classes before comparing. A distant reading on such a feature could
+otherwise hide the difference in `predict_joint_log_proba`.
+
 ## Can repeating every word break a tie?
 
 Train on one occurrence of the second word for class 7 and an empty

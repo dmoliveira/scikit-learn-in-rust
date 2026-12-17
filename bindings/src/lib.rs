@@ -278,6 +278,13 @@ impl BatchBayes {
     fn epsilon(&self) -> f64 {
         self.0.epsilon()
     }
+    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.predict(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
     fn probabilities<'py>(
         &self,
         py: Python<'py>,

@@ -63,6 +63,19 @@ fn reversed_strided_stream_matches_one_row_batches_and_refitted_prefixes() -> Re
 }
 
 #[test]
+fn a_strict_gaussian_winner_can_have_probability_one_half() -> Result<()> {
+    // Equal class counts and variances, means -1/4 and 1/4. The log
+    // odds are x/(2 * variance), so only zero is an actual tie.
+    let x = array![[-2.25], [1.75], [-1.75], [2.25]];
+    let fit = GaussianNB::fit(&x, &array![7, 7, 41, 41])?;
+    let delta = 2_f64.powi(-53);
+    let q = array![[-delta], [0.], [delta]];
+    assert_eq!(fit.predict_proba(&q)?, Matrix::from_elem((3, 2), 0.5));
+    assert_eq!(fit.predict(&q)?, array![7, 7, 41]);
+    Ok(())
+}
+
+#[test]
 fn constant_readings_preserve_priors_until_the_sensor_varies() -> Result<()> {
     for value in [0., 0.1] {
         let mut fit = GaussianNB::fit(&Matrix::from_elem((4, 1), value), &array![73, 5, 73, 73])?;
@@ -208,6 +221,7 @@ fn bad_shapes_values_and_overflow_preserve_state_and_output() -> Result<()> {
         assert!(fit.predict_proba_one_into(&row, &mut out).is_err());
         assert_eq!(out, [91., 92.]);
         assert!(fit.predict_proba(&arr2(&[row])).is_err());
+        assert!(fit.predict(&arr2(&[row])).is_err());
     }
     let signal = GaussianNB::fit(&array![[-1.], [1.], [0.]], &array![5, 5, 73])?;
     assert!(signal.predict_proba(&array![[0.], [1e150]]).is_err());
@@ -319,6 +333,9 @@ fn weighted_batches_keep_local_smoothing_and_reject_corrupt_moments()
     assert_eq!(model.variance(), &array![[0.5], [1.25]]);
     let saved = to_value(&model)?;
     let mut loaded: GaussianBatch = from_value(saved.clone())?;
+    // The declared prior lets class 0 win at its mean even before its
+    // first observation. Class 1 wins at its own weighted mean.
+    assert_eq!(loaded.predict(&array![[0.], [1.5]])?, array![0, 1]);
     loaded.partial_fit(&array![[0.], [6.]], &array![0, 0], 0.25, None)?;
     assert_eq!(loaded.epsilon(), 2.25);
     assert_eq!(loaded.variance(), &array![[11.25], [1.25]]);

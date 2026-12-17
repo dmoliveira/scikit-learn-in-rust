@@ -1,9 +1,16 @@
 //! Declared classes and batch-local smoothing for the scikit-learn API.
 use super::{GaussianNB, normalize_log};
 use crate::{
-    Axis, Labels, Matrix, Result, Vector, check, preprocessing::StandardScaler, sample_weight,
+    Axis, Labels, Matrix, Result, Vector, argmax, check, preprocessing::StandardScaler,
+    sample_weight,
 };
 use rayon::prelude::*;
+
+enum Scores {
+    Joint,
+    Relative,
+    LogPosterior,
+}
 
 /// Weighted Gaussian sufficient statistics for dense class codes `0..classes`.
 /// Unlike the open-ended [`GaussianNB`] stream, this also represents classes
@@ -209,16 +216,24 @@ impl GaussianBatch {
     }
 
     pub fn predict_joint_log_proba(&self, x: &Matrix) -> Result<Matrix> {
-        self.log_scores(x, false)
+        self.log_scores(x, Scores::Joint)
     }
     pub fn predict_log_proba(&self, x: &Matrix) -> Result<Matrix> {
-        self.log_scores(x, true)
+        self.log_scores(x, Scores::LogPosterior)
     }
     pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
         Ok(self.predict_log_proba(x)?.mapv_into(f64::exp))
     }
 
-    fn log_scores(&self, x: &Matrix, normalize: bool) -> Result<Matrix> {
+    /// Choose the first maximum in declared class order. Cancel shared
+    /// likelihoods as for posteriors, but compare before normalization.
+    pub fn predict(&self, x: &Matrix) -> Result<Labels> {
+        Ok(self
+            .log_scores(x, Scores::Relative)?
+            .map_axis(Axis(1), argmax))
+    }
+
+    fn log_scores(&self, x: &Matrix, output: Scores) -> Result<Matrix> {
         check(x, self.mean.ncols())?;
         let priors = self.class_prior();
         // Cancel identical features before subtracting large log scores.
@@ -229,7 +244,7 @@ impl GaussianBatch {
             .ok_or("no positive class prior")?;
         let shared: Vec<_> = (0..x.ncols())
             .map(|j| {
-                normalize
+                !matches!(output, Scores::Joint)
                     && (first + 1..priors.len()).all(|c| {
                         priors[c] == 0.
                             || (self.mean[[c, j]] == self.mean[[first, j]]
@@ -279,7 +294,7 @@ impl GaussianBatch {
                         return Err("likelihood overflow; scale X");
                     }
                 }
-                if normalize {
+                if matches!(output, Scores::LogPosterior) {
                     normalize_log(row)?;
                 }
                 Ok(())

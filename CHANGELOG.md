@@ -50,6 +50,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `BernoulliNB`, `CategoricalNB`, `ComplementNB` and `MultinomialNB` now
   choose the largest class score before normalization. A [fractional word](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-equal-probabilities-hide-a-winner)
   can decide the label even when the reported probabilities round to a tie.
+- `GaussianNB` now compares class scores before probabilities round to a
+  tie near a [decision boundary](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-equal-probabilities-hide-a-winner).
+  Rust `GaussianBatch::predict` returns the winning class codes.
 
 ## 0.9.0 — 2026-12-17
 

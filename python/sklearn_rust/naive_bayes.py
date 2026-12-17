@@ -42,6 +42,11 @@ class _BaseNB(_Classifier):
     def predict_proba(self, X: ArrayLike) -> NDArray[np.float64]:
         return self._fitted().probabilities(self._input(X), False)
 
+    def predict(self, X: ArrayLike) -> NDArray[Any]:
+        """Choose the largest class score before rounding log probabilities."""
+        codes = self._fitted().predict(self._input(X))
+        return self.classes_[codes]
+
 
 class GaussianNB(_BaseNB):
     """Gaussian likelihoods with optional fixed priors and per-batch variance smoothing."""
@@ -101,10 +106,6 @@ class GaussianNB(_BaseNB):
 
     def predict_joint_log_proba(self, X: ArrayLike) -> NDArray[np.float64]:
         return self._fitted().joint_log_proba(_array(X))
-
-    def predict(self, X: ArrayLike) -> NDArray[Any]:
-        codes = self.predict_log_proba(X).argmax(axis=1)
-        return self.classes_[codes]
 
 
 class _IncrementalNB(_BaseNB):
@@ -172,11 +173,6 @@ class _IncrementalNB(_BaseNB):
     @property
     def class_log_prior_(self) -> NDArray[np.float64]:
         return np.asarray(self._fitted().class_log_prior())
-
-    def predict(self, X: ArrayLike) -> NDArray[Any]:
-        """Choose the largest class score before rounding log probabilities."""
-        codes = self._fitted().predict(self._input(X))
-        return self.classes_[codes]
 
 
 class CategoricalNB(_IncrementalNB):

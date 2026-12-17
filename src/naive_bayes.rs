@@ -388,6 +388,10 @@ impl GaussianNB {
     }
 
     pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
+        self.batch_scores::<true>(x)
+    }
+
+    fn batch_scores<const NORMALIZE: bool>(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.all.mean().len())?;
         let (epsilon, has_zero) = self.smoothing();
         let constant = has_zero.then(|| self.constant_columns());
@@ -424,16 +428,19 @@ impl GaussianNB {
                         return Err("likelihood overflow; scale X");
                     }
                 }
-                Self::normalize(scores);
+                if NORMALIZE {
+                    Self::normalize(scores);
+                }
                 Ok(())
             })?;
         Ok(out)
     }
 
+    /// Compare log scores before exponentiation can round a strict lead to a tie.
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
         let labels = self.classes();
         Ok(self
-            .predict_proba(x)?
+            .batch_scores::<false>(x)?
             .map_axis(Axis(1), |row| labels[argmax(row)]))
     }
 }

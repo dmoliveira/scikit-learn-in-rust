@@ -52,6 +52,34 @@ def test_gaussian_priors_weighted_moments_and_batch_smoothing(priors, weights, r
     _compare(model, ref)
 
 
+def test_label_uses_relative_scores_before_log_probabilities_round_to_a_tie(restore):
+    # Means ±1/32 and equal variances put the decision boundary at zero.
+    x = np.array([[-7.], [5.], [-5.], [7.]]) / 32
+    y = ["left", "left", "right", "right"]
+    q = np.array([[-1.], [0.], [1.]]) * 2.**-56
+    expected = ["left", "left", "right"]
+    assert_array_equal(Reference().fit(x, y).predict(q), expected)
+    model = restore(GaussianNB().fit(x, y))
+    joint = model.predict_joint_log_proba(q)
+    assert joint[2, 1] > joint[2, 0]
+    logs = model.predict_log_proba(q)
+    assert_array_equal(logs[:, 0], logs[:, 1])
+    assert_array_equal(model.predict(q), expected)
+
+    # A shared second sensor can hide the difference even in the joint
+    # scores. It cancels from the decision, as do unobserved class slots.
+    rows = np.column_stack([x, [-1., 1., -1., 1.]])
+    probes = np.column_stack([q, np.full(3, 1e12)])
+    batch = GaussianNB(var_smoothing=0.).partial_fit(rows, y, classes=["absent", "right", "left"])
+    saved = restore(batch)
+    joint = saved.predict_joint_log_proba(probes)
+    assert_array_equal(joint[:, 1], joint[:, 2])
+    assert_array_equal(saved.predict(probes), expected)
+    assert saved.score(probes, expected) == 1.
+    with pytest.raises(ValueError, match="overflow"):
+        saved.predict([[0., np.finfo(float).max]])
+
+
 def test_zero_smoothing_keeps_finite_log_probabilities_when_probabilities_underflow():
     x = np.array([[0.], [1.], [20.], [21.]])
     y = [10, 10, 30, 30]
