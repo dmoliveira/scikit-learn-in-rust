@@ -534,6 +534,15 @@ as `../estimators.json`. Each estimator may contain:
 | `benchmarks` | Objects with the exact `case` identifier from a report. Optional `report` selects an archived `docs/reliability/runs/<name>.json`; when omitted it uses `../benchmarks/report.json`. Include `revision` for a matched before/after comparison. The report's estimator name must match the inventory entry. |
 | `checks` | Dated outcomes. Each requires a Rust `test` function, `status` (`passed` or `failed`), ISO date, tool/library `version`, positive `samples` (training rows), `options`, exact `cargo xtask reference SUITE` command and raw test output `report`. The test must exist in a listed suite and its result line must match the log. Use `scope: "pipeline"` for composition or `scope: "stateless"` for a transform without fitting. The latter counts input rows. |
 
+For a step shared by many estimators, a top-level `shared_proofs` entry
+lists explicit `module.name` strings in `paths`, one `test` file naming
+each consumer, and the same scoped `theorems` for all of them. These links
+expand into existing estimator rows before validation. For example, the
+[public R² control](../../benchmarks/check_estimator_scores.py) checks
+scoring given each model's predictions. An estimator's own row is where
+to link additional uses such as choosing a penalty. Only the individual
+rows can carry benchmark references and dated checks.
+
 For new text logs, run the reference check on committed sources and put
 `Source revision: ` followed by the full 40-character commit ID on a line
 of its own, as in the [sparse row comparison](runs/preprocessing-reference-2026-12-17.txt).

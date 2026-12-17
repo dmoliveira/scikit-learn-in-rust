@@ -17,8 +17,44 @@ const DASHBOARD: &str = "docs/reliability/evidence.json";
 #[derive(Clone, Debug, Deserialize)]
 struct CuratedFile {
     estimators: Vec<CuratedEstimator>,
+    #[serde(default)]
+    shared_proofs: Vec<SharedProofs>,
     operation_reports: Vec<String>,
     forest_replay: operations::ForestReplay,
+}
+
+// A common mathematical step can have a single scope and independent
+// control. Only expand those links, never outcomes or benchmark records.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SharedProofs {
+    paths: Vec<String>,
+    test: String,
+    theorems: Vec<TheoremRef>,
+}
+
+impl SharedProofs {
+    fn attach(self, rows: &mut BTreeMap<(String, String), CuratedEstimator>) -> Result<()> {
+        ensure!(
+            !self.paths.is_empty() && !self.theorems.is_empty(),
+            "shared proofs need estimator paths and scoped theorems"
+        );
+        for path in self.paths {
+            let (module, name) = path
+                .split_once('.')
+                .with_context(|| format!("expected module.name in shared proofs: {path}"))?;
+            let row = rows
+                .get_mut(&(module.to_owned(), name.to_owned()))
+                .with_context(|| format!("unknown shared proof path: {path}"))?;
+            if !row.tests.contains(&self.test) {
+                row.tests.push(self.test.clone());
+            }
+            // The ordinary per-estimator checks reject duplicate declarations,
+            // missing scopes and tests that do not name the estimator.
+            row.theorems.extend_from_slice(&self.theorems);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -418,6 +454,10 @@ fn build() -> Result<Dashboard> {
         );
     }
 
+    for group in curated.shared_proofs {
+        group.attach(&mut curated_by_name)?;
+    }
+
     let mut rows = Vec::with_capacity(inventory.len());
     for entry in inventory {
         let key = (entry.module.clone(), entry.name.clone());
@@ -762,6 +802,31 @@ pub fn check(write: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_proofs_require_exact_consumers_and_cannot_record_results() -> Result<()> {
+        let mut group = serde_json::json!({
+            "paths": ["other.Ridge"],
+            "test": "tests/ridge.rs",
+            "theorems": [{"name":"r2_permutation", "path":"proofs/RegressionScatter.lean",
+                          "scope":"Fixed predictions."}]
+        });
+        let ridge = ("linear_model".to_owned(), "Ridge".to_owned());
+        let entry = serde_json::from_value(serde_json::json!({
+            "module": "linear_model", "name": "Ridge", "tests": ["tests/ridge.rs"]
+        }))?;
+        let mut rows = BTreeMap::from([(ridge.clone(), entry)]);
+        let parse = |v| serde_json::from_value::<SharedProofs>(v);
+        assert!(parse(group.clone())?.attach(&mut rows).is_err());
+        group["paths"][0] = "linear_model.Ridge".into();
+        parse(group.clone())?.attach(&mut rows)?;
+        assert_eq!(rows[&ridge].tests.len(), 1);
+        assert_eq!(rows[&ridge].theorems.len(), 1);
+        assert_eq!(status(&rows[&ridge]), "untested");
+        group["checks"] = serde_json::json!([{"status": "passed"}]);
+        assert!(parse(group).is_err());
+        Ok(())
+    }
 
     #[test]
     fn archived_revisions_cannot_be_inferred_from_a_date_or_combined_runs() {
