@@ -144,17 +144,11 @@ theorem partition_scan (n : Nat) (train test : List Nat) :
     split <;> simp_all
   · rfl
 
--- ChainOrder::Explicit uses the same fresh bitmap as a single split.
--- Requiring exactly n entries rules out missing output columns as well.
-theorem chain_order (n : Nat) (order : List Nat) :
-    (order.length = n ∧ (markRows n order (fun _ => false)).isSome) ↔
+-- A chain of output columns and an index of live ring slots both need
+-- surjectivity, even though validation only checks bounds and repeats.
+theorem index_permutation (n : Nat) (order : List Nat) :
+    (order.length = n ∧ order.Nodup ∧ ∀ j ∈ order, j < n) ↔
       order.Perm (List.range n) := by
-  have accepted : (markRows n order (fun _ => false)).isSome ↔
-      order.Nodup ∧ ∀ j ∈ order, j < n := by
-    rw [mark_exact]
-    simp only [and_true]
-    split <;> simp_all
-  rw [accepted]
   constructor
   · rintro ⟨size, unique, inside⟩
     apply (List.perm_ext_iff_of_nodup unique List.nodup_range).mpr
@@ -174,6 +168,14 @@ theorem chain_order (n : Nat) (order : List Nat) :
   · intro perm
     exact ⟨by simpa using perm.length_eq, perm.symm.nodup List.nodup_range,
       fun _ h => List.mem_range.mp (perm.subset h)⟩
+
+-- ChainOrder::Explicit uses the same fresh bitmap as a single split.
+theorem chain_order (n : Nat) (order : List Nat) :
+    (order.length = n ∧ (markRows n order (fun _ => false)).isSome) ↔
+      order.Perm (List.range n) := by
+  rw [← index_permutation, mark_exact]
+  simp only [and_true]
+  split <;> simp_all
 
 -- time_series_split: division leaves the remainder in the first training
 -- window. Every fold has data on both sides, leaves the requested gap,
