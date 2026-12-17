@@ -39,6 +39,10 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python imputers keep the [fitted flag order](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#which-gaps-get-a-flag-tomorrow)
+  when `indicator_.features_` is edited or `fit_transform` fails during
+  output conversion or neighbor search. `MissingIndicator` distinguishes
+  NaN from `"nan"` and `None` in dense object arrays.
 - Python `ColumnTransformer` now checks [one-hot entries](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_column_recovery.py)
   using both parts of the exact sum at each sparse coordinate. One-hot
   and multilabel inverses reject exact numbers that only round to a bit.

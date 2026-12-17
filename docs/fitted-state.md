@@ -911,6 +911,41 @@ columns over five readings, including NaN. The
 uncentered scaler and ridge classifier together in a new process.
 See [what the buffers cost](research/impute-storage.md).
 
+### Which gaps get a flag tomorrow?
+
+Read `indicator_.features_` as original column numbers. For `[1, 2, 3]`
+above, column 3 has **two** earlier flag columns. Its flag is at position
+2 in the Boolean mask and at position `3 + 2 = 5` after the three retained
+values. Editing the public array cannot redirect the fitted mask. Refitting
+the exposed indicator makes it a standalone transformer again.
+
+```python
+from sklearn_rust import MissingIndicator
+
+flags = MissingIndicator(error_on_new=False).fit(train)
+assert flags.transform(tomorrow).toarray().tolist() == [[False, True, False]]
+assert flags.get_feature_names_out().tolist() == [
+    "missingindicator_x1", "missingindicator_x2", "missingindicator_x3",
+]
+```
+
+The new gap in column 0 is invisible here. With `features="all"` its flag
+would occupy position 0. With the defaults the new gap raises, even when
+the training data had **no** missing values. On a dense object array the
+standalone indicator checks for NaN before conversion. The literal string
+`"nan"` and `None` are observed categories. Use `dtype=object` for mixed
+categories: fixed-width strings can turn a real NaN into text.
+
+[Lean](../proofs/MissingFlags.lean) checks that collecting and sorting
+stored gaps gives the same positions as the imputer's observation counts.
+It also shows that two accepted rows have identical flags exactly when
+they agree on missingness in the fitted columns. The
+[layout check](../benchmarks/check_missing_flags.py) compares those masks,
+CSC offsets, row indices and stored values, including signed zeros. The
+[refit tests](../tests/test_imputation.py) cover errors after training:
+an overflowing donor distance or sparse output cast must leave the old
+model and flag order available.
+
 ### Can the choice of storage change a mean?
 
 Try `[1e15, 1, -1e15, NaN]`. The two large readings cancel, leaving
