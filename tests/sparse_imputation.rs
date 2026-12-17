@@ -165,6 +165,50 @@ fn finite_means_survive_overflow_and_cancellation() -> Result<()> {
 }
 
 #[test]
+fn a_mean_keeps_readings_smaller_than_the_rounding_correction() -> Result<()> {
+    // Each pair cancels exactly. The middle reading rounds out of both
+    // the running sum and its correction, even with no overflow in column 0.
+    let (a, b, c) = (2_f64.powi(180), 2_f64.powi(120), 2_f64.powi(60));
+    let max = f64::MAX;
+    let tiny = f64::from_bits(1);
+    let train = array![
+        [b, max, max, a],
+        [c, max, max, b],
+        [1., c, c, c],
+        [-c, 1., 7. * tiny, 1.],
+        [-b, -c, -c, -c],
+        [NA, -max, -max, -b],
+        [NA, -max, -max, -a],
+        [NA, NA, NA, NA],
+    ];
+    let sparse = CsrMatrix::with_missing(
+        train.dim(),
+        (0..=train.len()).step_by(4).collect(),
+        [0, 1, 2, 3].repeat(train.nrows()),
+        train.iter().copied().collect(),
+    )?;
+    let columns = train.t().as_standard_layout().into_owned().reversed_axes();
+    let rule = SimpleImputer::new(Strategy::Mean);
+    let ridge = RidgeClassifier::default().fit(&array![[0.], [0.2]], &array![7, 99])?;
+    for fit in [
+        rule.fit(&train)?,
+        rule.fit(&columns)?,
+        rule.fit_sparse(&sparse)?,
+    ] {
+        #[cfg(feature = "serde")]
+        let fit: sklearn_rust::impute::Imputation =
+            serde_json::from_value(serde_json::to_value(fit).unwrap()).unwrap();
+        let filled = fit.transform(&array![[NA, NA, NA, NA]])?;
+        assert_eq!(filled, array![[1. / 5., 1. / 7., tiny, 1. / 7.]]);
+        assert_eq!(
+            ridge.predict(&filled.reversed_axes())?,
+            array![99, 99, 7, 99]
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn the_mean_fill_stays_on_the_same_side_of_a_ridge_boundary_after_reload() -> Result<()> {
     let rule = SimpleImputer::new(Strategy::Mean);
     // A downstream model learned on ordinary readings separates 0.3125

@@ -121,6 +121,35 @@ fn centroid_counts_omitted_zeros_and_preserves_a_small_residual() -> Result<()> 
 }
 
 #[test]
+fn cancelling_pairs_leave_a_distinct_class_center() -> Result<()> {
+    // The unit rounds out of the sum and its first correction. Losing
+    // it would put both centers at zero and send every query to class 7.
+    let (a, b) = (2_f64.powi(120), 2_f64.powi(60));
+    let x = array![
+        [a, 0.],
+        [0., 0.],
+        [b, 0.],
+        [1., 0.],
+        [-b, 0.],
+        [-a, 0.],
+        [0., 0.]
+    ];
+    let y = array![99, 7, 99, 99, 99, 99, 7];
+    let rows = csr::Features::from(&x).to_csr()?;
+    let columns = x.t().as_standard_layout().into_owned().reversed_axes();
+    for fit in [
+        NearestCentroid::fit(&x, &y)?,
+        NearestCentroid::fit(&columns, &y)?,
+        NearestCentroid::fit_sparse(&rows, &y)?,
+    ] {
+        assert_eq!(fit.centroids(), &array![[0., 0.], [0.2, 0.]]);
+        let q = array![[0.2, 0.], [0.1, 0.], [0., 0.]];
+        assert_eq!(fit.predict(&q)?, array![99, 7, 7]);
+    }
+    Ok(())
+}
+
+#[test]
 fn centroid_mean_survives_both_subtraction_and_sum_overflow() -> Result<()> {
     let m = f64::MAX;
     let x = array![[m, -m, m, m], [m, m, -m, -m]].reversed_axes();

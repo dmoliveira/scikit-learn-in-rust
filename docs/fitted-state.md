@@ -801,8 +801,16 @@ Both dense and CSR fits now keep a running sum and a correction for
 rounding, then divide once. They return `1/3`, as does scikit-learn
 1.10.0 in this example. Increase the large readings to `±1e16` and the
 reference sum loses the unit, returning `0`. Rust still returns `1/3`.
-Compensation reduces rounding error; it cannot make every floating-point
-sum exact. Reloading preserves the stored mean. **Refit** to learn a new one.
+
+Now try `[2**120, 2**60, 1, -2**60, -2**120]`. The unit can disappear
+even from the correction. When rounding in that correction could affect
+the total, `SimpleImputer` and `NearestCentroid` revisit the affected
+columns, keeping remainders at separate scales. CSR fits make at most
+one extra pass over the stored entries in each group. Both layouts give
+**0.2** here. With a second class centered at zero, the query `0.2` now
+has a [unique closest class](../tests/neighbors.rs) instead of a tie.
+Other inputs can still round differently from the reference. Reloading
+preserves the stored mean. **Refit** to learn a new one.
 
 The [Rust test](../tests/sparse_imputation.rs) checks the decision after
 reload. The [Lean identity](../proofs/Streaming.lean) `imputed_mean_gap`

@@ -90,18 +90,32 @@ impl NearestCentroid {
         values.try_reserve_exact(cells).map_err(|_| too_wide)?;
         let mut means = Vec::new();
         means.try_reserve_exact(width).map_err(|_| too_wide)?;
-        means.resize(width, Mean::EMPTY);
         let mut labels = Vec::with_capacity(groups.len());
         for (label, rows) in groups {
             labels.push(label);
-            let count = rows.len();
-            for i in rows {
-                x.visit(i, |j, value| means[j].observe(value, count));
+            // Follow contiguous columns in class row order. An uncertain
+            // column can be revisited immediately while its values are hot.
+            if let Features::Dense(dense) = x
+                && dense.strides()[0].unsigned_abs() == 1
+            {
+                for column in dense.columns() {
+                    let (_, mean) = Mean::column(rows.iter().map(|&i| column[i]));
+                    values.push(mean.unwrap());
+                }
+                continue;
             }
-            for mean in &mut means {
-                values.push(mean.finish(count as f64));
-                *mean = Mean::EMPTY;
+            means.clear();
+            means.resize(width, Mean::EMPTY);
+            for &i in &rows {
+                x.visit(i, |j, value| means[j].observe(value));
             }
+            let statistic = Mean::statistics(&means, rows.len(), |observe| {
+                for i in rows {
+                    x.visit(i, &mut *observe);
+                }
+            })?;
+            // Every class has a row, and features were validated as finite.
+            values.extend((0..width).map(|j| statistic(j).1.unwrap()));
         }
         let centers = Matrix::from_shape_vec((labels.len(), width), values).unwrap();
         check(&centers, width)?;

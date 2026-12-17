@@ -47,64 +47,174 @@ fn validate(x: &Matrix) -> Result<()> {
 #[derive(Clone, Copy)]
 pub(crate) struct Mean {
     sum: f64,
-    tail: f64,
-    divisor: f64,
     gaps: usize,
+    tail: f64,
+    error_mass: f64,
 }
 
 impl Mean {
     pub(crate) const EMPTY: Self = Self {
         sum: 0.,
-        tail: 0.,
-        divisor: 1.,
         gaps: 0,
+        tail: 0.,
+        error_mass: 0.,
     };
 
     // Generic CSR fits can be compiled in the caller's crate. Keep the
     // ordinary addition available there without a call per stored entry.
     #[inline]
-    pub(crate) fn observe(&mut self, value: f64, rows: usize) {
+    pub(crate) fn observe(&mut self, value: f64) {
         if value.is_nan() {
             self.gaps += 1;
         } else if value != 0. {
             let next = self.sum + value;
-            if self.divisor == 1. && next.is_finite() {
-                self.tail += roundoff(self.sum, value, next);
-                self.sum = next;
-            } else {
-                self.add_scaled(value, rows);
+            // TwoSum recovers both rounding pieces without comparing the
+            // magnitudes of each reading and the running sum.
+            let added = next - self.sum;
+            let error = (self.sum - (next - added)) + (value - added);
+            self.sum = next;
+            self.tail += error;
+            self.error_mass += error.abs();
+        }
+    }
+
+    fn needs_retry(self, rows: usize) -> bool {
+        let total = self.sum + self.tail;
+        // The correction is itself a sum. Its rounding error can be of
+        // order n * epsilon * sum(|error|). Revisit the column if that
+        // reaches the scale of rounding the total, or a sum overflowed.
+        !total.is_finite()
+            || (self.error_mass != 0. && total.abs() <= (rows - self.gaps) as f64 * self.error_mass)
+    }
+
+    pub(crate) fn column(
+        values: impl ExactSizeIterator<Item = f64> + Clone,
+    ) -> (usize, Option<f64>) {
+        let mut mean = Self::EMPTY;
+        for value in values.clone() {
+            mean.observe(value);
+        }
+        mean.dense_statistic(values)
+    }
+
+    fn dense_statistic(self, values: impl ExactSizeIterator<Item = f64>) -> (usize, Option<f64>) {
+        let rows = values.len();
+        let retry = self.needs_retry(rows).then(|| {
+            let mut sum = ExpandedMean::new();
+            for value in values {
+                sum.observe(value, rows);
             }
+            sum
+        });
+        self.statistic(rows, retry.as_ref())
+    }
+
+    // Rows may be sparse or grouped by class. Revisit them at most once
+    // for all uncertain columns together, without storing the observations.
+    pub(crate) fn statistics(
+        means: &[Self],
+        rows: usize,
+        replay: impl FnOnce(&mut dyn FnMut(usize, f64)),
+    ) -> Result<impl Fn(usize) -> (usize, Option<f64>) + '_> {
+        let mut retries = Vec::new();
+        for (j, mean) in means.iter().enumerate() {
+            if mean.needs_retry(rows) {
+                if retries.is_empty() {
+                    retries
+                        .try_reserve_exact(means.len())
+                        .map_err(|_| "too many columns for mean corrections")?;
+                    retries.resize_with(means.len(), || None);
+                }
+                retries[j] = Some(Box::new(ExpandedMean::new()));
+            }
+        }
+        if !retries.is_empty() {
+            replay(&mut |j, value| {
+                if let Some(sum) = &mut retries[j] {
+                    sum.observe(value, rows);
+                }
+            });
+        }
+        Ok(move |j: usize| means[j].statistic(rows, retries.get(j).and_then(Option::as_deref)))
+    }
+
+    fn statistic(self, rows: usize, retry: Option<&ExpandedMean>) -> (usize, Option<f64>) {
+        let count = rows - self.gaps;
+        let mean = (count > 0).then(|| match retry {
+            Some(sum) => sum.finish(count as f64),
+            None => (self.sum + self.tail) / count as f64,
+        });
+        (count, mean)
+    }
+}
+
+struct ExpandedMean {
+    sum: f64,
+    divisor: f64,
+    parts: Vec<f64>,
+}
+
+impl ExpandedMean {
+    fn new() -> Self {
+        Self {
+            sum: 0.,
+            divisor: 1.,
+            parts: Vec::new(),
+        }
+    }
+
+    fn correct(&mut self, mut value: f64) {
+        if value == 0. {
+            return;
+        }
+        // Carry each rounded sum up through non-overlapping parts, keeping
+        // its exact remainder below it. Only the f64 exponent range limits
+        // the number of distinct scales, not the number of observations.
+        self.parts.retain_mut(|part| {
+            let next = *part + value;
+            *part = roundoff(*part, value, next);
+            value = next;
+            *part != 0.
+        });
+        if value != 0. {
+            self.parts.push(value);
         }
     }
 
     // A finite mean can have an unrepresentable sum. Scale the high part
     // by a power of two with room for every remaining row. Keep the tail
     // in input units, including any subnormal bits lost while scaling.
-    fn add_scaled(&mut self, value: f64, rows: usize) {
-        if self.divisor == 1. {
+    fn observe(&mut self, value: f64, rows: usize) {
+        if value.is_nan() || value == 0. {
+            return;
+        }
+        if self.divisor == 1. && !(self.sum + value).is_finite() {
             self.divisor = 2. * rows.next_power_of_two() as f64;
             self.sum /= self.divisor;
         }
         let term = value / self.divisor;
         let next = self.sum + term;
-        self.tail += roundoff(self.sum, term, next) * self.divisor + (value - term * self.divisor);
+        self.correct(roundoff(self.sum, term, next) * self.divisor);
+        self.correct(value - term * self.divisor);
         self.sum = next;
     }
 
-    fn statistic(self, rows: usize) -> (usize, Option<f64>) {
-        let count = rows - self.gaps;
-        (count, (count > 0).then(|| self.finish(count as f64)))
-    }
-
-    pub(crate) fn finish(self, n: f64) -> f64 {
-        let total = self.sum * self.divisor + self.tail;
+    fn finish(&self, n: f64) -> f64 {
+        // Cancel opposing high parts before adding smaller readings.
+        let mut total = self.sum * self.divisor;
+        for &part in self.parts.iter().rev() {
+            total += part;
+        }
         if total.is_finite() {
             return total / n;
         }
         // Even the correction alone can push the sum over MAX. Divide
         // first and account for rounding before restoring the input units.
         let mean = self.sum / n;
-        let remainder = (-mean).mul_add(n, self.sum) + self.tail / self.divisor;
+        let mut remainder = (-mean).mul_add(n, self.sum);
+        for &part in self.parts.iter().rev() {
+            remainder += part / self.divisor;
+        }
         (mean + remainder / n) * self.divisor
     }
 }
@@ -125,7 +235,7 @@ impl SimpleImputer {
     /// even when their imputed values are dropped.
     pub fn fit_with_options(&self, x: &Matrix, add_indicator: bool) -> Result<Imputation> {
         validate(x)?;
-        let (rows, width) = x.dim();
+        let width = x.ncols();
         if matches!(self.strategy, Strategy::Mean) {
             // Scan packed rows once instead of revisiting a cache line for
             // each feature. Strided inputs need only one accumulator at a time.
@@ -133,17 +243,15 @@ impl SimpleImputer {
                 let mut means = vec![Mean::EMPTY; width];
                 for row in data.chunks_exact(width) {
                     for (mean, &value) in means.iter_mut().zip(row) {
-                        mean.observe(value, rows);
+                        mean.observe(value);
                     }
                 }
-                return self.fit_columns(x.dim(), add_indicator, |j| means[j].statistic(rows));
+                return self.fit_columns(x.dim(), add_indicator, |j| {
+                    means[j].dense_statistic(x.column(j).iter().copied())
+                });
             }
             return self.fit_columns(x.dim(), add_indicator, |j| {
-                let mut mean = Mean::EMPTY;
-                for &value in x.column(j) {
-                    mean.observe(value, rows);
-                }
-                mean.statistic(rows)
+                Mean::column(x.column(j).iter().copied())
             });
         }
         self.fit_columns(x.dim(), add_indicator, |j| {

@@ -14,6 +14,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   means in both layouts. Near a boundary, labels can differ from the CSR
   reference. [Compare fit memory and prediction time](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid.md).
 
+### Fixed
+
+- Refit `SimpleImputer` or `NearestCentroid` to keep small readings when
+  [several pairs of large values cancel](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-the-choice-of-storage-change-a-mean).
+  Dense and CSR fits can recover a nonzero mean where the reference rounds to zero.
+
 ## 0.8.0 — 2026-12-17
 
 If you work with sparse measurements, try
