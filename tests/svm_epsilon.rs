@@ -35,6 +35,34 @@ fn a_common_target_offset_cannot_close_the_tube_gap() -> Result<()> {
 }
 
 #[test]
+fn widely_separated_targets_can_have_nearly_touching_tube_edges() -> Result<()> {
+    let base = 2_f64.powi(52);
+    let x = array![[0.], [2.]];
+    // The first interval has a gap of 1/2. In the second, even subtracting
+    // the midpoint can round away the 1/4 that makes the gap 3/4, not 1.
+    for (y, epsilon, slope, at_ten) in [
+        (
+            array![base, 1.5 * base],
+            base / 4. - 0.25,
+            0.25,
+            1.25 * base + 2.,
+        ),
+        (array![0.25, base + 1.], base / 2., 0.375, base / 2. + 4.),
+    ] {
+        let mut solver = SVR::default().with_kernel(Kernel::Linear);
+        solver.epsilon = epsilon;
+        for fit in [
+            solver.fit(&x, &y)?,
+            solver.fit_with_reference_updates(&x, &y, None, false)?,
+        ] {
+            assert_eq!(fit.model.dual_coef, array![-slope / 2., slope / 2.]);
+            assert_eq!(fit.predict(&array![[10.]])?, array![at_ten]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn two_tube_sides_share_a_kernel_row_but_keep_separate_bounds() -> Result<()> {
     // At the first update the negative side of -1 hits its cap. At the
     // second, 0 hits its cap too. The remaining free support is at x=1.

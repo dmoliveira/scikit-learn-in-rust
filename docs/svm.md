@@ -164,9 +164,10 @@ edges are `B + 0.75` and `B + 1.25`, so the slope is `0.5 / 2 = 0.25`.
 At `B = 2**52`, both edges round to `B + 1` in `float64`. Fitting the
 rounded edges gives a constant, as in scikit-learn 1.10.0.
 
-When a common offset takes up at least half the available precision,
-the Rust solver subtracts the midpoint of the active target range before
-forming the edges. Rows with zero penalty do not set that range.
+The Rust solver subtracts the midpoint of the active target range when
+an offset costs at least half the available precision in the range or
+in the gap between the edges. Even distant targets can have nearly
+touching edges. Rows with zero penalty do not set the range.
 `intercept_` rounds to `B + 1`, but prediction keeps the missing quarter:
 at `x = 10` the result rounds from `B + 3.25` to `B + 3`, not `B + 4`.
 [Saved fits](../tests/svm_epsilon.rs) preserve that remainder. Refit older

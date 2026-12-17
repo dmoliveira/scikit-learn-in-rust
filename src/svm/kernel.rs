@@ -570,18 +570,20 @@ pub(super) enum Regression {
     Nu(f64),
 }
 
-// A common translation changes only the unpenalized intercept. When the
-// offset consumes at least half the significand, form both tube edges
-// around the active midrange instead. These subtractions are exact; a
-// zero-weight outlier must not influence the choice of origin.
-fn target_origin(y: &Vector, ids: &[usize]) -> f64 {
+// A common translation changes only the unpenalized intercept. Shift
+// when either the active range or the gap between the inner tube edges
+// loses at least half the significand to the offset. Use the rounded gap
+// only to choose the origin, never to decide that the tubes overlap.
+fn target_origin(y: &Vector, ids: &[usize], epsilon: f64) -> f64 {
     let (mut lo, mut hi) = (y[ids[0]], y[ids[0]]);
     for &i in &ids[1..] {
         lo = lo.min(y[i]);
         hi = hi.max(y[i]);
     }
-    if hi - lo <= lo.abs().min(hi.abs()) * f64::EPSILON.sqrt() {
-        lo.midpoint(hi)
+    let middle = lo.midpoint(hi);
+    let gap = (hi - epsilon) - (lo + epsilon);
+    if (hi - lo).min(gap.abs()) <= middle.abs() * f64::EPSILON.sqrt() {
+        middle
     } else {
         0.
     }
@@ -640,10 +642,17 @@ impl SVR {
         }
         let costs = regression(x, y, self.c, w, self.epsilon)?;
         let ids: Vec<_> = (0..y.len()).filter(|&i| costs[i] > 0.).collect();
-        let origin = target_origin(y, &ids);
+        let origin = target_origin(y, &ids, self.epsilon);
         let mut vars = Vec::with_capacity(2 * ids.len());
         let variable = |row, i, sign| {
-            Variable::new(row, (y[i] - origin) - sign * self.epsilon, sign, costs[i])
+            let centered = y[i] - origin;
+            let mut edge = centered - sign * self.epsilon;
+            if origin != 0. {
+                // For widely spaced targets the first subtraction can
+                // round. Recover that part after epsilon cancels the offset.
+                edge += roundoff(y[i], -origin, centered);
+            }
+            Variable::new(row, edge, sign, costs[i])
         };
         let kernel;
         let solution = if let Regression::Reference { shrinking } = problem {
