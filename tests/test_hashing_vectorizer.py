@@ -52,7 +52,62 @@ def test_cancelled_and_empty_are_different_even_when_dense_counts_match(dtype, b
 def test_float32_counts_square_before_the_double_precision_sum():
     # 4097² = 16,785,409, between two representable float32 values.
     compare(["cat " * 4097 + "dog " * n for n in (1, 2, 3, 4, 7, 23)] + [""],
-            n_features=10, dtype=np.float32, norm="l2")
+             n_features=10, dtype=np.float32, norm="l2")
+
+
+@pytest.mark.parametrize("sparse", [True, False])
+def test_custom_analyzer_cannot_switch_normalization_or_storage_mid_batch(sparse):
+    def analyze(doc):
+        model.set_params(sparse_output=not sparse, norm=None)
+        return doc.split()
+
+    docs = ["cat dog dog", "", "cat cat"]
+    model = HashingVectorizer(analyzer=analyze, n_features=10, dtype=np.float32,
+                              sparse_output=sparse)
+    expected = Reference(n_features=10, dtype=np.float32).transform(docs)
+    actual = model.transform(iter(docs))
+    assert_array_equal(actual.toarray() if sparse else actual, expected.toarray(), strict=True)
+    later = model.transform(docs)
+    assert_array_equal(later if sparse else later.toarray(),
+                       Reference(n_features=10, norm=None).transform(docs).toarray())
+
+
+@pytest.mark.parametrize("analyzer", ["word", str.split])
+def test_generator_cannot_change_decoding_between_rows(analyzer):
+    model = HashingVectorizer(n_features=17, analyzer=analyzer)
+
+    def docs():
+        yield b"caf\xc3\xa9"
+        model.set_params(encoding="ascii")
+        yield b"caf\xc3\xa9"
+
+    counts = model.transform(docs())
+    assert_array_equal(counts.indptr, [0, 1, 2])
+    assert counts.indices[0] == counts.indices[1]
+    with pytest.raises(UnicodeDecodeError):
+        model.transform([b"caf\xc3\xa9"])
+
+
+def test_stop_word_callback_cannot_change_window_and_count_options():
+    def prepare(text):
+        model.set_params(binary=True, ngram_range=(2, 2), alternate_sign=False)
+        return text
+
+    model = HashingVectorizer(n_features=1, norm=None, preprocessor=prepare, stop_words=["and"])
+    actual = model.transform(["cat and dog", "dog and dog"])
+    assert_array_equal(actual.indptr, [0, 1, 2])
+    assert_array_equal(actual.data, [0., -2.])
+    assert_array_equal(model.transform(["cat and dog", "dog and dog"]).data, [1., 1.])
+
+
+def test_overridden_decoder_still_receives_each_original_document():
+    class ByKey(HashingVectorizer):
+        def decode(self, row):
+            return row["text"]
+
+    actual = ByKey(n_features=1, norm=None).transform([{"text": "dog dog"}, {"text": ""}])
+    assert_array_equal(actual.indptr, [0, 1, 1])
+    assert_array_equal(actual.data, [-2.])
 
 
 def test_overridden_analyzer_receives_the_original_document():

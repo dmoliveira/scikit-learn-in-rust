@@ -282,6 +282,7 @@ class FeatureHasher(_Transformer):
 
     def _transform(self, raw_X, *, binary):
         width, dtype = self._settings()
+        sparse = bool(self.sparse_output)
         (data, indices, offsets), shape = _native.hash_features(
             raw_X, width, self.input_type, bool(self.alternate_sign))
         # Each occurrence rounds separately. For example 1.9 + 1.9 in an
@@ -291,7 +292,7 @@ class FeatureHasher(_Transformer):
             if np.trunc(data.min()) < int(limits.min) or np.trunc(data.max()) >= int(limits.max) + 1:
                 raise OverflowError("feature value is outside the requested integer dtype")
         data = data.astype(dtype, copy=False)
-        if self.sparse_output:
+        if sparse:
             out = _unpack(((data, indices, offsets), shape))
             out.sum_duplicates()
             if binary:
@@ -383,6 +384,9 @@ class HashingVectorizer(_DocumentAnalysis, _Transformer):
     def transform(self, X):
         self._check_documents(X)
         hasher, width, dtype = self._settings()
+        # Stop-word checks, the source and analyzers can all run user code.
+        # Both normalization paths must use the layout selected above.
+        sparse, binary, norm = bool(hasher.sparse_output), bool(self.binary), self.norm
         if type(self).build_analyzer is _DocumentAnalysis.build_analyzer:
             prepare, analyze = self._analysis()
             documents = map(prepare, X)
@@ -390,21 +394,21 @@ class HashingVectorizer(_DocumentAnalysis, _Transformer):
             analyze = self.build_analyzer()
             documents = X
         if dtype == np.float64 and isinstance(analyze, _native.TextWindows):
-            settings = bool(self.alternate_sign), bool(self.binary), self.norm
-            return _unpack(analyze.hash(documents, width, bool(self.sparse_output), settings))
+            settings = bool(hasher.alternate_sign), binary, norm
+            return _unpack(analyze.hash(documents, width, sparse, settings))
         # Callables supply their own tokens. Narrow dtypes must round each
         # occurrence before addition, just as in the feature-pair API.
-        counts = hasher._transform(map(analyze, documents), binary=self.binary)
-        if self.norm is None:
+        counts = hasher._transform(map(analyze, documents), binary=binary)
+        if norm is None:
             return counts
-        if dtype == np.float32 and self.norm == "l2":
-            if self.sparse_output:
+        if dtype == np.float32 and norm == "l2":
+            if sparse:
                 _native.TextWindows.l2_float32(counts.data, counts.indptr.astype(np.uintp, copy=False))
             else:
                 offsets = np.arange(counts.shape[0] + 1, dtype=np.uintp) * width
                 _native.TextWindows.l2_float32(counts.ravel(), offsets)
             return counts
-        return Normalizer(norm=self.norm, copy=False).transform(counts)
+        return Normalizer(norm=norm, copy=False).transform(counts)
 
 
 class PatchExtractor(_Transformer):

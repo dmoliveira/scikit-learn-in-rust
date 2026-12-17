@@ -93,6 +93,20 @@ def test_mapping_protocol_cancellation_and_old_pickle_defaults():
     assert_array_equal(x.data, [0.])
 
 
+def test_generator_cannot_discard_stored_cancellation_by_changing_output():
+    model = FeatureHasher(1)
+
+    def rows():
+        yield {"cat": 1., "dog": 1.}
+        model.set_params(sparse_output=False)
+        yield {"cat": -0.}
+
+    counts = model.transform(rows())
+    assert_array_equal(counts.indptr, [0, 1, 1])
+    assert_array_equal(counts.data, [0.])
+    assert isinstance(model.transform([{}]), np.ndarray)
+
+
 @pytest.mark.parametrize("opts", [
     {"n_features": True}, {"n_features": 0}, {"n_features": 2**31},
     {"input_type": "pairs"}, {"alternate_sign": 1}, {"dtype": object},

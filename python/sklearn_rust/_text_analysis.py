@@ -13,6 +13,19 @@ from ._base import _integer
 WORD_PATTERN = r"(?u)\b\w\w+\b"
 
 
+def _decode(source, encoding, errors, doc):
+    if source == "filename":
+        with open(doc, "rb") as f:
+            doc = f.read()
+    elif source == "file":
+        doc = doc.read()
+    if isinstance(doc, bytes):
+        return doc.decode(encoding, errors)
+    if doc is np.nan:
+        raise ValueError("np.nan is an invalid document, expected byte or unicode string.")
+    return doc
+
+
 def _prepare(lowercase, accents, text):
     if lowercase:
         text = text.lower()
@@ -51,16 +64,7 @@ class _DocumentAnalysis:
     analyzer = "word"
 
     def decode(self, doc):
-        if self.input == "filename":
-            with open(doc, "rb") as f:
-                doc = f.read()
-        elif self.input == "file":
-            doc = doc.read()
-        if isinstance(doc, bytes):
-            return doc.decode(self.encoding, self.decode_error)
-        if doc is np.nan:
-            raise ValueError("np.nan is an invalid document, expected byte or unicode string.")
-        return doc
+        return _decode(self.input, self.encoding, self.decode_error, doc)
 
     def get_stop_words(self):
         if self.stop_words is None:
@@ -108,23 +112,28 @@ class _DocumentAnalysis:
 
     def _analysis(self):
         """Keep native windows visible so hashing can bypass Python token lists."""
-        if callable(self.analyzer):
-            return self.decode, self.analyzer
+        # Bind the built-in decoder once. A source can change the estimator
+        # before yielding a later document. Keep custom decoders callable.
+        decode = self.decode
+        if getattr(decode, "__func__", None) is _DocumentAnalysis.decode:
+            decode = partial(_decode, self.input, self.encoding, self.decode_error)
+        analyzer, bounds = self.analyzer, self.ngram_range
+        if callable(analyzer):
+            return decode, analyzer
+        native = (self.preprocessor is None and self.strip_accents is None and
+                  type(self).build_preprocessor is _DocumentAnalysis.build_preprocessor)
+        lowercase = native and bool(self.lowercase)
         prepare = self.build_preprocessor()
         stop = None
-        if self.analyzer == "word":
+        if analyzer == "word":
             stop = self.get_stop_words()
             tokenize = self.build_tokenizer()
             if stop:
                 self._check_stop_words_consistency(stop, prepare, tokenize)
             if not isinstance(tokenize, _native.TextWindows):
-                return (partial(_compose, self.decode, prepare),
-                        partial(_custom_words, tokenize, stop, self.ngram_range))
-        native = (self.preprocessor is None and self.strip_accents is None and
-                  type(self).build_preprocessor is _DocumentAnalysis.build_preprocessor)
-        windows = _native.TextWindows(self.analyzer, native and bool(self.lowercase),
-                                      self.ngram_range, stop or set())
-        return (self.decode if native else partial(_compose, self.decode, prepare)), windows
+                return partial(_compose, decode, prepare), partial(_custom_words, tokenize, stop, bounds)
+        windows = _native.TextWindows(analyzer, lowercase, bounds, stop or set())
+        return (decode if native else partial(_compose, decode, prepare)), windows
 
     def build_analyzer(self):
         return partial(_compose, *self._analysis())
