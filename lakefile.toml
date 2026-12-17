@@ -13,8 +13,13 @@ defaultTargets = [
     "IndicatorRows", "ColumnRecovery", "MissingFlags", "DocumentCounts", "ScaleRecovery",
     "BatchExtrema", "PartitionPaths", "GaussianMass", "RankInterpolation", "NeighborhoodMass",
     "ProductDigits", "ClippedRecovery", "RowUnits", "InverseProbe", "WindowGrid", "KernelBands",
-    "SketchBuckets", "ExposureMean",
+    "SketchBuckets", "ExposureMean", "RateDeviance",
 ]
+
+[[lean_lib]]
+name = "RateDeviance"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "ExposureMean"
