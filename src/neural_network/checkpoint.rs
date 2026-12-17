@@ -43,7 +43,9 @@ impl Network {
         let history = if held {
             &self.validation_scores
         } else {
-            &self.loss_curve
+            // Switching from validation resets patience. At most the
+            // non-validation epoch count can belong to this loss suffix.
+            &self.loss_curve[self.validation_scores.len()..]
         };
         match (&self.patience, self.options.tol) {
             (None, None) => {}

@@ -128,13 +128,26 @@ impl Optimizer {
         if self.solver != network.training.solver
             || self.steps == 0
             || self.steps > network.samples
-            || (network.loss_curve.len() == 1
-                && self.steps != network.samples.div_ceil(network.options.batch_size))
             || !self.initial.is_finite()
             || self.initial <= 0.
             || !self.rate.is_finite()
         {
             return false;
+        }
+        // A single epoch accounts for every sample. Later, only a saved
+        // shuffle tells us the final epoch's size. It contributes exactly
+        // ceil(rows / batch_size) steps; earlier rows add at most one each.
+        let rows = if network.loss_curve.len() == 1 {
+            network.samples
+        } else {
+            network.order.len()
+        };
+        if rows != 0 {
+            let last = rows.div_ceil(network.options.batch_size);
+            let earlier = network.samples - rows; // validated permutation length
+            if !(last..=earlier + last).contains(&self.steps) {
+                return false;
+            }
         }
         let slots = |state: &[Layer]| {
             state.len() == network.layers.len()

@@ -40,7 +40,13 @@ impl Patience {
             && self.stale < history.len()
             && self.best.is_finite()
             && history.iter().any(|&v| objective(v) == self.best)
-            && history.last().is_some_and(|&v| objective(v) >= self.best)
+            // The current run contains the stale suffix and at least
+            // one preceding observation. Earlier bests cannot be lower
+            // than the final best, even across adaptive counter resets.
+            && history.iter().rev().take(self.stale + 1).enumerate().all(|(i, &v)| {
+                let loss = objective(v);
+                loss >= self.best && (i == self.stale || loss > self.best - tol)
+            })
     }
 }
 

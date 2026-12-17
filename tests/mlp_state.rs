@@ -173,8 +173,85 @@ fn switching_from_validation_to_a_stream_keeps_the_right_monitor() -> Result<()>
     let mut saved: MlpRegressorFit = from_value(to_value(&model).unwrap()).unwrap();
     assert_eq!(saved.validation_scores().len(), 4);
     assert_eq!(saved.loss_curve().len(), 5);
+    // Exactly one epoch has monitored training loss. Validation losses
+    // cannot be used to explain a stale training epoch.
+    let mut bad = to_value(&saved).unwrap();
+    bad["network"]["patience"]["stale"] = json!(1);
+    assert!(from_value::<MlpRegressorFit>(bad).is_err());
     model.partial_fit(&x, &y, None, &regressor.options)?;
     saved.partial_fit(&x, &y, None, &regressor.options)?;
     assert_eq!(to_value(model).unwrap(), to_value(saved).unwrap());
+    Ok(())
+}
+
+#[test]
+fn last_permutation_bounds_both_ends_of_the_optimizer_clock() -> Result<()> {
+    let x = array![[0.], [1.], [2.], [3.], [4.]];
+    let y = array![0, 1, 1, 0, 1];
+    let mut options = MlpOptions {
+        hidden_layer_sizes: vec![],
+        batch_size: 1,
+        max_iter: 1,
+        shuffle: true,
+        ..Default::default()
+    };
+    let training = MlpTraining {
+        solver: ADAM,
+        ..Default::default()
+    };
+    let model = MLPClassifier {
+        options: options.clone(),
+    }
+    .fit_with_training(&array![[0.], [1.], [2.]], &array![0, 1, 0], None, training)?;
+    options.batch_size = 2;
+    for refit in [true, false] {
+        let mut fit = model.clone();
+        if refit {
+            fit.refit(&x, &y, None, &options, training)?;
+        } else {
+            fit.partial_fit(&x, &y, None, &options)?;
+        }
+        let mut state = to_value(&fit).unwrap();
+        // The most recent five rows require three updates, even for a
+        // fresh optimizer. The original three rows can add at most three.
+        assert_eq!(fit.samples_seen(), 8);
+        assert_eq!(
+            state["network"]["optimizer"]["steps"],
+            if refit { 3 } else { 6 }
+        );
+        let _: MlpClassifierFit = from_value(state.clone()).unwrap();
+        for impossible in [2, 7] {
+            state["network"]["optimizer"]["steps"] = json!(impossible);
+            assert!(from_value::<MlpClassifierFit>(state.clone()).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn stale_tail_must_follow_the_last_possible_improvement() -> Result<()> {
+    let fit = MLPRegressor {
+        options: MlpOptions {
+            hidden_layer_sizes: vec![],
+            alpha: 0.,
+            learning_rate: 1.,
+            max_iter: 3,
+            tol: Some(0.),
+            ..Default::default()
+        },
+    }
+    .fit(&array![[0.], [0.]], &array![2., 2.])?;
+    let mut state = to_value(fit).unwrap();
+    assert_eq!(state["network"]["loss_curve"][2], 0.);
+    // At tolerance zero an exact tie resets patience.
+    state["network"]["patience"]["stale"] = json!(1);
+    assert!(from_value::<MlpRegressorFit>(state.clone()).is_err());
+    // Even with positive tolerance, the observation just before the
+    // stale tail may not beat the claimed best.
+    state["network"]["loss_curve"] = json!([2., 0., 3.]);
+    state["network"]["patience"]["best"] = json!(2.);
+    state["network"]["patience"]["tol"] = json!(1.);
+    state["network"]["options"]["tol"] = json!(1.);
+    assert!(from_value::<MlpRegressorFit>(state).is_err());
     Ok(())
 }
