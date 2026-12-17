@@ -9,6 +9,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- With `serde`, save and reload a Rust [`CalibrationMap`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/kernel_state.rs)
+  with its fitted sigmoid or isotonic curves and response format.
 - Run `cargo xtask rotations` to [turn the same 800 points](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md).
   Check the diagram, replay the tree paths and see which quality or
   throughput requirement each group of seeds missed.

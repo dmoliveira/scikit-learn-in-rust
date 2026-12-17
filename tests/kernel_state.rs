@@ -5,6 +5,7 @@ use checkpoint::{Test, reject};
 use serde_json::{from_slice, from_value, json, to_value, to_vec};
 use sklearn_rust::{
     Matrix, array,
+    calibration::{CalibrationInput, CalibrationMap, CalibrationMethod},
     covariance::{CovarianceStats, EmpiricalCovariance, FittedCovariance, Shrinkage},
     csr::Features,
     decomposition::{KernelPCA, KernelProjection},
@@ -283,6 +284,70 @@ fn interpolation_requires_ordered_knots_and_monotone_heights() -> Test {
             ("/x", to_value(array![0.])?),
             ("/increasing", json!(false)),
             ("/bounds", json!("Ignore")),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn binary_calibration_reloads_one_clipped_probability_curve() -> Test {
+    let fit = CalibrationMap::fit(
+        CalibrationMethod::Isotonic,
+        CalibrationInput::Probabilities,
+        array![[0.25], [0.75]],
+        &array![4, 9],
+        &[4, 9],
+    )?;
+    let saved = to_value(&fit)?;
+    let restored: CalibrationMap = from_value(saved.clone())?;
+    assert_eq!(
+        restored.predict_proba(array![[1., 0.], [0.5, 0.5], [0., 1.]])?,
+        array![[1., 0.], [0.5, 0.5], [0., 1.]]
+    );
+    // Some valid general-purpose isotonic models cannot calibrate probabilities.
+    let mut decreasing = saved["curves"][0]["Isotonic"].clone();
+    decreasing["increasing"] = json!(false);
+    decreasing["y"]["data"] = json!([1., 0.]);
+    from_value::<IsotonicModel>(decreasing.clone())?;
+    reject::<CalibrationMap>(
+        &saved,
+        &[
+            ("/classes", json!(1)),
+            ("/classes", json!(3)),
+            ("/curves", json!([])),
+            ("/method", json!("Sigmoid")),
+            ("/curves/0/Isotonic", decreasing),
+            ("/curves/0/Isotonic/bounds", json!("Nan")),
+            ("/curves/0/Isotonic/x/data/0", json!(-0.25)),
+            ("/curves/0/Isotonic/y/data/1", json!(1.25)),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn sigmoid_calibration_preserves_margin_units_and_class_count() -> Test {
+    let scores = array![[-60., 2., 3.], [90., 0., 1.], [-30., -1., 2.]];
+    let fit = CalibrationMap::fit(
+        CalibrationMethod::Sigmoid,
+        CalibrationInput::DecisionScores,
+        scores.clone(),
+        &array![8, 4, 9],
+        &[4, 8, 9],
+    )?;
+    let restored: CalibrationMap = from_slice(&to_vec(&fit)?)?;
+    assert_eq!(
+        restored.predict_proba(scores.clone())?,
+        fit.predict_proba(scores)?
+    );
+    reject::<CalibrationMap>(
+        &to_value(&fit)?,
+        &[
+            ("/classes", json!(2)),
+            ("/classes", json!(4)),
+            ("/method", json!("Isotonic")),
+            ("/curves/0/Sigmoid/scale", json!(0.)),
+            ("/curves/2/Sigmoid/scale", json!(-1.)),
         ],
     );
     Ok(())

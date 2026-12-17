@@ -305,6 +305,11 @@ impl IsotonicModel {
         &self.y
     }
 
+    #[cfg(feature = "serde")]
+    pub(crate) fn clips(&self) -> bool {
+        matches!(self.bounds, OutOfBounds::Clip)
+    }
+
     /// Linearly interpolate adjacent thresholds. A single observed location
     /// yields a constant predictor for all finite queries.
     pub fn predict(&self, x: &Vector) -> Result<Vector> {

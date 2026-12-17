@@ -15,6 +15,7 @@ pub use ferrolearn_model_sel as backend;
 
 /// Independent one-vs-rest calibration curves.
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum CalibrationMethod {
     /// Platt scaling with class-count-smoothed targets.
     #[default]
@@ -25,6 +26,7 @@ pub enum CalibrationMethod {
 
 /// Format returned by the response callback at both fit and prediction time.
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum CalibrationInput {
     /// Class probabilities. Sigmoid calibration uses log-odds, clipping at
     /// machine epsilon; isotonic regression uses the probabilities directly.
@@ -61,6 +63,8 @@ pub struct FittedCalibratedClassifier<F, R> {
 
 /// A fitted mapping from classifier responses to calibrated probabilities.
 /// Use this directly when the base estimator supplies its own held-out scores.
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct CalibrationMap {
     curves: Vec<Curve>,
     input: CalibrationInput,
@@ -68,6 +72,12 @@ pub struct CalibrationMap {
     classes: usize,
 }
 
+#[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 enum Curve {
     Sigmoid {
         center: f64,
@@ -78,7 +88,58 @@ enum Curve {
     Isotonic(IsotonicModel),
 }
 
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for CalibrationMap {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(remote = "CalibrationMap", deny_unknown_fields)]
+        struct State {
+            curves: Vec<Curve>,
+            input: CalibrationInput,
+            method: CalibrationMethod,
+            classes: usize,
+        }
+        let map = State::deserialize(d)?;
+        // Only the positive class has a curve for binary responses.
+        let width = if map.classes == 2 { 1 } else { map.classes };
+        let valid = |curve: &Curve| curve.valid_for(map.method, map.input);
+        if map.classes < 2 || map.curves.len() != width || !map.curves.iter().all(valid) {
+            return Err(serde::de::Error::custom("invalid calibration map"));
+        }
+        Ok(map)
+    }
+}
+
 impl Curve {
+    #[cfg(feature = "serde")]
+    fn valid_for(&self, method: CalibrationMethod, input: CalibrationInput) -> bool {
+        match *self {
+            Self::Sigmoid {
+                center,
+                scale,
+                slope,
+                intercept,
+            } => {
+                matches!(method, CalibrationMethod::Sigmoid)
+                    && scale > 0.
+                    && [center, scale, slope, intercept]
+                        .into_iter()
+                        .all(f64::is_finite)
+            }
+            Self::Isotonic(ref model) => {
+                // IsotonicModel already checked knot order and monotonicity.
+                let probabilities =
+                    |values: &Vector| values.iter().all(|p| (0.0..=1.0).contains(p));
+                matches!(method, CalibrationMethod::Isotonic)
+                    && model.increasing
+                    && model.clips()
+                    && probabilities(model.y_thresholds())
+                    && (matches!(input, CalibrationInput::DecisionScores)
+                        || probabilities(model.x_thresholds()))
+            }
+        }
+    }
+
     fn fit(method: CalibrationMethod, scores: &Vector, y: &Labels, label: usize) -> Result<Self> {
         let mut targets = y.mapv(|v| f64::from(v == label));
         if matches!(method, CalibrationMethod::Isotonic) {
