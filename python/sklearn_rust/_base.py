@@ -284,15 +284,17 @@ def _stack_blocks(blocks: list[Any], rows: int, names: list[str],
 
 def _integer_storage(values: NDArray[Any], dtype: Any, what: str) -> NDArray[Any]:
     """Pack Python integers without rounding one key to accommodate another."""
-    lo, hi = values.min(initial=0), values.max(initial=0)
-    bounds = np.iinfo(dtype)
-    if bounds.min <= lo and hi <= bounds.max:
-        return values.astype(dtype)
-    if lo >= 0 and hi <= np.iinfo(np.uint64).max:
-        return values.astype(np.uint64)
+    if np.issubdtype(dtype, np.integer):
+        lo, hi = values.min(initial=0), values.max(initial=0)
+        bounds = np.iinfo(dtype)
+        if bounds.min <= lo and hi <= bounds.max:
+            return values.astype(dtype)
+        if lo >= 0 and hi <= np.iinfo(np.uint64).max:
+            return values.astype(np.uint64)
+        dtype = np.float64
     # Even outside the integer range a power of two can be exact.
     try:
-        result = values.astype(np.float64)
+        result = values.astype(dtype)
     except OverflowError:
         raise ValueError(f"{what} would lose integer precision") from None
     if not np.array_equal(result.astype(object), values):

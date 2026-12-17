@@ -459,6 +459,7 @@ def test_feature_union_weights_logical_sparse_values_before_joining():
 @pytest.mark.parametrize("dtype, value, weight", [
     (np.int8, 100, 2), (np.uint8, 200, -2), (np.int64, 2**62 + 1, 2),
     (np.uint64, 2**63 + 1, np.int64(1)), (np.uint64, 2**63, 2),
+    (np.int16, 8193, np.float32(4097)), (np.uint64, 2**63, 2.),
 ])
 def test_feature_union_scales_integer_counts_without_wrapping(compressed, dtype, value, weight):
     from scipy import sparse
@@ -471,14 +472,17 @@ def test_feature_union_scales_integer_counts_without_wrapping(compressed, dtype,
         if compressed:
             assert isinstance(out, sparse.csr_array)
             out = out.toarray()
+        if isinstance(weight, (float, np.floating)):
+            assert out.dtype.kind == "f"
         assert out.tolist() == [[value * int(weight)], [0]]
     np.testing.assert_array_equal(x.toarray() if compressed else x, data, strict=True)
 
 
-def test_feature_union_rejects_inexact_integer_products():
+@pytest.mark.parametrize("weight", [2, 2., np.float32(2)])
+def test_feature_union_rejects_inexact_integer_products(weight):
     from scipy import sparse
 
-    model = sr.FeatureUnion([("count", "passthrough")], transformer_weights={"count": 2})
+    model = sr.FeatureUnion([("count", "passthrough")], transformer_weights={"count": weight})
     # 2**64 is exact as a float but 2**64 + 2 is not.
     data = np.array([[2**63], [2**63 + 1]], dtype=np.uint64)
     for x in (data, sparse.csr_matrix(data)):

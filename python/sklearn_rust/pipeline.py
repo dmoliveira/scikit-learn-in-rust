@@ -204,24 +204,40 @@ class Pipeline(_Estimator):
 
 
 def _weight_block(name, block, weight):
-    if block.dtype.kind not in "biu" or not isinstance(weight, Integral) or isinstance(weight, bool):
+    if block.dtype.kind not in "biu" or isinstance(weight, bool):
+        return block * weight
+    floating = isinstance(weight, (float, np.floating)) and weight.is_integer()
+    if not floating and not isinstance(weight, Integral):
         return block * weight
 
-    # NumPy can multiply in the original narrow dtype, or even promote
-    # mixed signed and unsigned integers to float before multiplying.
     sparse = hasattr(block, "tocsr")
     data = block.data if sparse else block
     factor = int(weight)
     lo, hi = int(data.min(initial=0)), int(data.max(initial=0))
-    limits = (lo, hi, factor, lo * factor, hi * factor)
-    for dtype in (np.result_type(block.dtype, weight), np.dtype(np.int64), np.dtype(np.uint64)):
-        if dtype.kind in "iu":
+    preferred = np.result_type(block.dtype, weight)
+    if floating:
+        # A weight such as 2.0 requests floating output but the product
+        # is still an integer. Widen when it could lose low bits.
+        if sparse and preferred.itemsize < 4:
+            preferred = np.dtype(np.float32)
+        peak = max(-lo, hi) * abs(factor)
+        if peak <= 2**(np.finfo(preferred).nmant + 1):
+            return block * preferred.type(weight)
+        if peak <= 2**53:
+            return block * np.float64(weight)
+    else:
+        # NumPy can multiply in the original narrow dtype, or even promote
+        # mixed signed and unsigned integers to float before multiplying.
+        limits = (lo, hi, factor, lo * factor, hi * factor)
+        for dtype in (preferred, np.dtype(np.int64), np.dtype(np.uint64)):
+            if dtype.kind not in "iu":
+                continue
             bounds = np.iinfo(dtype)
             if bounds.min <= min(limits) and max(limits) <= bounds.max:
                 return block.astype(dtype, copy=False) * factor
 
-    # No one integer dtype holds both operands and their products.
-    products = _integer_storage(data.astype(object) * factor, np.int64, f"Branch {name!r}")
+    dtype = np.promote_types(preferred, np.float64) if floating else np.dtype(np.int64)
+    products = _integer_storage(data.astype(object) * factor, dtype, f"Branch {name!r}")
     if not sparse:
         return products
     result = block.copy()

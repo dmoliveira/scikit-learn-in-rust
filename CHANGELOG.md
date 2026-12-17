@@ -32,8 +32,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 ### Fixed
 
 - Python [`FeatureUnion`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_full_coverage.py)
-  widens integer counts before weighting dense and sparse branches. It
-  rejects products that cannot be stored exactly instead of wrapping them.
+  widens integer counts when applying whole-number weights such as `2`
+  or `2.0` to dense and sparse branches. It rejects products that cannot
+  be stored exactly instead of wrapping or rounding them.
 - Python [`FeatureUnion` and `ColumnTransformer`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_composed_names.py)
   now identify the branch whose integer IDs would be rounded by a
   floating-point join, including IDs returned by a transformer.
