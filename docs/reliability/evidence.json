@@ -29,7 +29,8 @@
         "tests/test_class_columns.py",
         "tests/test_label_identity.py",
         "tests/test_native_cv.py",
-        "benchmarks/tests/calibration_reference.rs"
+        "benchmarks/tests/calibration_reference.rs",
+        "tests/test_cv_splits.py"
       ],
       "theorems": [
         {
@@ -356,6 +357,51 @@
           "path": "proofs/Coordinate.lean",
           "name": "platt_signed_offset",
           "scope": "A signed correction to binary hard-label loss gives the smoothed Platt target loss after clearing the denominator."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "class_run",
+          "scope": "In the automatic stratified path, stable sorting by exact class rank gives one nonempty run per observed label with all its original row numbers in order."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "grouped_perm",
+          "scope": "Before reordering by first occurrence, the class runs are a permutation of the original first-seen groups, preserving the row lists themselves."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_order",
+          "scope": "Ordering the runs by their first row recovers the exact class encounter order used by the cyclic allocator."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "feasible",
+          "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_writes",
+          "scope": "For at least two folds, sorting residues from a running offset gives the native quota loop's exact sequence of row and fold writes under identical within-class permutations."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_ids",
+          "scope": "The Python class-run allocator and native stratified allocator agree at every row given identical class ranks and shuffles, including the unshuffled case."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_readback",
+          "scope": "Reading fold IDs in one class's original row order recovers that class's allocation from the cumulative offset after its optional shuffle."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_sizes",
+          "scope": "For two through n folds, the automatic stratified test and training sides are nonempty and have the same sizes as ordinary balanced blocks."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_partition",
+          "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
         }
       ],
       "checks": [
@@ -8177,6 +8223,51 @@
           "scope": "With stratification, class encoding and features fixed, changing just a row's label cannot affect its held-out features from pure trainers. Recomputing the split can change them."
         },
         {
+          "path": "proofs/ClassRuns.lean",
+          "name": "class_run",
+          "scope": "In the automatic stratified path, stable sorting by exact class rank gives one nonempty run per observed label with all its original row numbers in order."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "grouped_perm",
+          "scope": "Before reordering by first occurrence, the class runs are a permutation of the original first-seen groups, preserving the row lists themselves."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_order",
+          "scope": "Ordering the runs by their first row recovers the exact class encounter order used by the cyclic allocator."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "feasible",
+          "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_writes",
+          "scope": "For at least two folds, sorting residues from a running offset gives the native quota loop's exact sequence of row and fold writes under identical within-class permutations."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_ids",
+          "scope": "The Python class-run allocator and native stratified allocator agree at every row given identical class ranks and shuffles, including the unshuffled case."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_readback",
+          "scope": "Reading fold IDs in one class's original row order recovers that class's allocation from the cumulative offset after its optional shuffle."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_sizes",
+          "scope": "For two through n folds, the automatic stratified test and training sides are nonempty and have the same sizes as ordinary balanced blocks."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_partition",
+          "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
+        },
+        {
           "path": "proofs/ClassColumns.lean",
           "name": "coverage_iff",
           "scope": "Exactly n writes covering all n row positions are a permutation, even if repeated indices would leave the same bitmap."
@@ -11601,7 +11692,8 @@
         "tests/selectors.rs",
         "tests/test_feature_selection.py",
         "tests/test_native_cv.py",
-        "benchmarks/tests/selectors_reference.rs"
+        "benchmarks/tests/selectors_reference.rs",
+        "tests/test_cv_splits.py"
       ],
       "theorems": [
         {
@@ -11733,6 +11825,51 @@
           "path": "proofs/Baselines.lean",
           "name": "rfecv_skipped_width",
           "scope": "For the notebook's three specified residuals at alpha 1, the extra squared error from skipping width two is the smaller of the two omission penalties."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "class_run",
+          "scope": "In the automatic stratified path, stable sorting by exact class rank gives one nonempty run per observed label with all its original row numbers in order."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "grouped_perm",
+          "scope": "Before reordering by first occurrence, the class runs are a permutation of the original first-seen groups, preserving the row lists themselves."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_order",
+          "scope": "Ordering the runs by their first row recovers the exact class encounter order used by the cyclic allocator."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "feasible",
+          "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_writes",
+          "scope": "For at least two folds, sorting residues from a running offset gives the native quota loop's exact sequence of row and fold writes under identical within-class permutations."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_ids",
+          "scope": "The Python class-run allocator and native stratified allocator agree at every row given identical class ranks and shuffles, including the unshuffled case."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_readback",
+          "scope": "Reading fold IDs in one class's original row order recovers that class's allocation from the cumulative offset after its optional shuffle."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_sizes",
+          "scope": "For two through n folds, the automatic stratified test and training sides are nonempty and have the same sizes as ordinary balanced blocks."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_partition",
+          "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
         },
         {
           "path": "proofs/Elimination.lean",
@@ -12301,7 +12438,8 @@
         "tests/selectors.rs",
         "tests/test_feature_selection.py",
         "tests/test_native_cv.py",
-        "benchmarks/tests/selectors_reference.rs"
+        "benchmarks/tests/selectors_reference.rs",
+        "tests/test_cv_splits.py"
       ],
       "theorems": [
         {
@@ -12378,6 +12516,51 @@
           "path": "proofs/Baselines.lean",
           "name": "stratified_quota",
           "scope": "Adding a class at the previous round-robin offset gives each fold exactly its ordinary KFold capacity."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "class_run",
+          "scope": "In the automatic stratified path, stable sorting by exact class rank gives one nonempty run per observed label with all its original row numbers in order."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "grouped_perm",
+          "scope": "Before reordering by first occurrence, the class runs are a permutation of the original first-seen groups, preserving the row lists themselves."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_order",
+          "scope": "Ordering the runs by their first row recovers the exact class encounter order used by the cyclic allocator."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "feasible",
+          "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_writes",
+          "scope": "For at least two folds, sorting residues from a running offset gives the native quota loop's exact sequence of row and fold writes under identical within-class permutations."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_ids",
+          "scope": "The Python class-run allocator and native stratified allocator agree at every row given identical class ranks and shuffles, including the unshuffled case."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_readback",
+          "scope": "Reading fold IDs in one class's original row order recovers that class's allocation from the cumulative offset after its optional shuffle."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_sizes",
+          "scope": "For two through n folds, the automatic stratified test and training sides are nonempty and have the same sizes as ordinary balanced blocks."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_partition",
+          "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
         }
       ],
       "checks": [
@@ -25555,6 +25738,51 @@
           "path": "proofs/Selection.lean",
           "name": "unique_winner_perm",
           "scope": "With fixed candidate scores and a unique winner, any permutation selects that same candidate, possibly at a different index."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "class_run",
+          "scope": "In the automatic stratified path, stable sorting by exact class rank gives one nonempty run per observed label with all its original row numbers in order."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "grouped_perm",
+          "scope": "Before reordering by first occurrence, the class runs are a permutation of the original first-seen groups, preserving the row lists themselves."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_order",
+          "scope": "Ordering the runs by their first row recovers the exact class encounter order used by the cyclic allocator."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "feasible",
+          "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_writes",
+          "scope": "For at least two folds, sorting residues from a running offset gives the native quota loop's exact sequence of row and fold writes under identical within-class permutations."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_ids",
+          "scope": "The Python class-run allocator and native stratified allocator agree at every row given identical class ranks and shuffles, including the unshuffled case."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_readback",
+          "scope": "Reading fold IDs in one class's original row order recovers that class's allocation from the cumulative offset after its optional shuffle."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_sizes",
+          "scope": "For two through n folds, the automatic stratified test and training sides are nonempty and have the same sizes as ordinary balanced blocks."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_partition",
+          "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
         }
       ],
       "checks": [
@@ -25973,6 +26201,51 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "The delegated grid search checks joint uniqueness and bounds independently within each supplied split."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "class_run",
+          "scope": "In the automatic stratified path, stable sorting by exact class rank gives one nonempty run per observed label with all its original row numbers in order."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "grouped_perm",
+          "scope": "Before reordering by first occurrence, the class runs are a permutation of the original first-seen groups, preserving the row lists themselves."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_order",
+          "scope": "Ordering the runs by their first row recovers the exact class encounter order used by the cyclic allocator."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "feasible",
+          "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_writes",
+          "scope": "For at least two folds, sorting residues from a running offset gives the native quota loop's exact sequence of row and fold writes under identical within-class permutations."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_ids",
+          "scope": "The Python class-run allocator and native stratified allocator agree at every row given identical class ranks and shuffles, including the unshuffled case."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_readback",
+          "scope": "Reading fold IDs in one class's original row order recovers that class's allocation from the cumulative offset after its optional shuffle."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_sizes",
+          "scope": "For two through n folds, the automatic stratified test and training sides are nonempty and have the same sizes as ordinary balanced blocks."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_partition",
+          "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
         }
       ],
       "checks": [
@@ -26197,6 +26470,51 @@
           "path": "proofs/Baselines.lean",
           "name": "fold_order_margin",
           "scope": "Permuting paired fold scores preserves the exact margin between two cutoffs with equal fold weighting."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "class_run",
+          "scope": "In the automatic stratified path, stable sorting by exact class rank gives one nonempty run per observed label with all its original row numbers in order."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "grouped_perm",
+          "scope": "Before reordering by first occurrence, the class runs are a permutation of the original first-seen groups, preserving the row lists themselves."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_order",
+          "scope": "Ordering the runs by their first row recovers the exact class encounter order used by the cyclic allocator."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "feasible",
+          "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_writes",
+          "scope": "For at least two folds, sorting residues from a running offset gives the native quota loop's exact sequence of row and fold writes under identical within-class permutations."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_ids",
+          "scope": "The Python class-run allocator and native stratified allocator agree at every row given identical class ranks and shuffles, including the unshuffled case."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_readback",
+          "scope": "Reading fold IDs in one class's original row order recovers that class's allocation from the cumulative offset after its optional shuffle."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_sizes",
+          "scope": "For two through n folds, the automatic stratified test and training sides are nonempty and have the same sizes as ordinary balanced blocks."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_partition",
+          "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
         }
       ],
       "checks": [
@@ -37780,6 +38098,9 @@
         "benchmarks/check_target_blend.py",
         "benchmarks/check_target_layout.py",
         "benchmarks/check_target_splits.py",
+        "benchmarks/check_target_folds.py",
+        "benchmarks/check_target_streams.py",
+        "tests/test_cv_splits.py",
         "benchmarks/check_branch_keys.py"
       ],
       "theorems": [
@@ -37932,6 +38253,101 @@
           "path": "proofs/TargetRefits.lean",
           "name": "yielded_cell",
           "scope": "Given owned checked sides, accepted IDs and valid field and class axes, the exact cell of a row at the second yield uses the first yield's training rows, even if the generator overwrites both."
+        },
+        {
+          "path": "proofs/TargetSplits.lean",
+          "name": "reconstruct",
+          "scope": "Filtering the original row range by any surjective ID assignment to at least two folds yields an explicit plan that restores those IDs."
+        },
+        {
+          "path": "proofs/TargetSplits.lean",
+          "name": "representable",
+          "scope": "An n-row ID vector represents an accepted k-fold complementary plan exactly when its distinct entries are zero through k minus one and k is at least two."
+        },
+        {
+          "path": "proofs/TargetEncoding.lean",
+          "name": "reduction_order",
+          "scope": "The sort by fold then original row used for target priors visits all rows once in nondecreasing fold order for any assignment."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "lengths",
+          "scope": "For two through n ordinary folds each validation slice has its quota, with a nonempty training complement of exactly the remaining size."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "complementary",
+          "scope": "The prefix and suffix around any validation block of a row permutation give exactly the complementary training set."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "visit_prefix",
+          "scope": "After m blocks the sequence of validation destinations is exactly the row prefix ending at the next block start."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "partition",
+          "scope": "Partitioning any row permutation into balanced ordinary folds satisfies every explicit complementary split requirement."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "bulk_writes",
+          "scope": "For each prefix of completed folds the assignment loop writes to the visited positions with each successive fold number repeated according to its quota."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "repeat_scatter",
+          "scope": "The repeated ID vector has exactly n entries. Pairing it with the shuffled rows gives the nested native loop's complete write sequence."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "last_write",
+          "scope": "After any sequence of validation blocks each cell holds the last matching fold number or its original value when untouched."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "automatic",
+          "scope": "For any permutation, the explicit reader on the ordinary blocks returns the same IDs as scattering the repeated fold numbers."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "filled_iff",
+          "scope": "With n destinations and n as the unassigned sentinel, all scattered IDs pass the native upper bound exactly when the destinations permute the row range."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "native_labels",
+          "scope": "The zero-initialized native loop and sentinel-initialized bulk assignment agree at every original row of a valid permutation."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "position",
+          "scope": "The original row at shuffled position j gets ID f exactly when j lies between the two half-open boundaries of fold f."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "shuffled",
+          "scope": "Any in-range descending swap trace yields a shuffled order whose ordinary automatic IDs match the induced explicit plan. This assumes no particular generator distribution."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "same_assignment",
+          "scope": "Two permutations give identical ID functions exactly when each corresponding validation slice contains the same rows up to order."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "reduction_rows",
+          "scope": "For a held position, filtering the reduction order gives exactly the training prefix and suffix up to permutation, with size n minus the held quota."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "block_isolation",
+          "scope": "With the permutation and feature coding fixed, changing any targets inside the held block preserves the encoded result for deterministic reductions in the native order."
+        },
+        {
+          "path": "proofs/TargetFolds.lean",
+          "name": "permuted_refit",
+          "scope": "In rational arithmetic the automatic cell equals a refit on the shuffled prefix and suffix, using the training prior for an unknown or empty group."
         },
         {
           "path": "proofs/Sampling.lean",
@@ -38382,6 +38798,51 @@
           "path": "proofs/Streaming.lean",
           "name": "target_shrink",
           "scope": "With prior count s, the gap from the global mean scales by n/(n+s) when n+s is positive."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "class_run",
+          "scope": "In the automatic stratified path, stable sorting by exact class rank gives one nonempty run per observed label with all its original row numbers in order."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "grouped_perm",
+          "scope": "Before reordering by first occurrence, the class runs are a permutation of the original first-seen groups, preserving the row lists themselves."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_order",
+          "scope": "Ordering the runs by their first row recovers the exact class encounter order used by the cyclic allocator."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "feasible",
+          "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_writes",
+          "scope": "For at least two folds, sorting residues from a running offset gives the native quota loop's exact sequence of row and fold writes under identical within-class permutations."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_ids",
+          "scope": "The Python class-run allocator and native stratified allocator agree at every row given identical class ranks and shuffles, including the unshuffled case."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_readback",
+          "scope": "Reading fold IDs in one class's original row order recovers that class's allocation from the cumulative offset after its optional shuffle."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_sizes",
+          "scope": "For two through n folds, the automatic stratified test and training sides are nonempty and have the same sizes as ordinary balanced blocks."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "run_partition",
+          "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
         },
         {
           "path": "proofs/ClassColumns.lean",

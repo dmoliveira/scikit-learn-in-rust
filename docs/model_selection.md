@@ -159,6 +159,22 @@ A class can still be absent from a **test** fold. The automatic splits
 in stacking, classifier chains and target encoding allow singletons;
 holding out the only example then removes that class from training.
 
+**Why process classes in first-seen order?** Suppose the first nine
+examples of one class take turns across five folds. The next three
+examples of a second class get turns `4, 0, 1`. Sort those IDs before
+assigning them in row order: `0, 1, 4`. Restarting at zero would assign
+`0, 1, 2`. Sorting the class labels themselves could also change who
+goes first.
+
+The [Python splitter](../python/sklearn_rust/model_selection.py) makes
+one stable sort by label, then visits the resulting runs by their first
+row. It only needs one class's allocation at a time. On 32,768 rows
+with 1,024 classes and 1,024 folds, peak Python-traced allocation fell
+from 17.75 MB to 0.83 MB. The [proof](../proofs/ClassRuns.lean) matches
+the row and ID sequence to the native allocator, including the input
+to each optional shuffle. The [comparison](../benchmarks/check_target_folds.py)
+uses individual swap indices to check the NumPy shuffles separately.
+
 Native Rust scores must be finite. Specify `Direction::Minimize` or `Maximize` explicitly;
 scores are not negated. Means weight folds equally, not by test-set size.
 Exact ties select the first candidate. Search returns all per-fold scores and
@@ -937,6 +953,41 @@ for the current pair. Each side can be a mask or integer indices. The
 actual training rows of each class column in exact arithmetic. [Run the
 comparison](../benchmarks/check_target_splits.py) with a generator that
 overwrites both buffers.
+
+### Which rows does the shuffle move?
+
+With seven rows, three folds and `random_state=73`, an automatic
+continuous-target split uses the following permutation:
+
+| Fold | Positions in the permutation | Held-out row numbers |
+|---|---|---|
+| 0 | 0, 1, 2 | 4, 1, 3 |
+| 1 | 3, 4 | 0, 5 |
+| 2 | 5, 6 | 2, 6 |
+
+Read the IDs in **original row order**: `[1, 0, 2, 0, 0, 1, 2]`.
+For row 4 the prior and category estimates can use only rows
+`0, 5, 2, 6`. Moving row 4 within the first block changes neither
+the IDs nor the order of the reductions. [Lean](../proofs/TargetFolds.lean)
+connects these blocks to the complementary-pair reader for every
+permutation. For a discrete classification response, the rows stay in
+place and the encoder shuffles the allocated IDs within each class.
+Specifying `target_type="binary"` for two fractional values still uses
+ordinary folds: the split decision precedes binary coding.
+
+An integer seed starts from the same state on every call. A shared
+`RandomState` or NumPy's global stream advances by the actual shuffles.
+For example, use `X = (np.arange(22) % 4)[:, None]`, `y = np.arange(22) + .25`,
+five folds and `np.random.RandomState(73)`. Drawing one seed to start a
+second generator used to give `12.112765` for row zero. The direct
+shuffle gives `10.387928` and leaves `2110012978` as the next unsigned
+32-bit draw, matching scikit-learn. Plain `fit` uses no shuffle. With an
+explicit split, only the splitter needs to draw.
+
+The [successive-fit comparison](../benchmarks/check_target_streams.py)
+checks the returned values, the full-data lookup and the complete NumPy
+state after each fit. The [permutation checks](../benchmarks/check_target_folds.py)
+include uneven blocks, one-row holdouts and repeated destinations.
 
 **Why test the fitted map too?** With two consecutive folds, let the first
 two keys be `k = 2**53` and `k + 1` and the last two both be `0`. Give the

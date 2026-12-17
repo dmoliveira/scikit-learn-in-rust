@@ -40,6 +40,62 @@
   },
   "shared_proofs": [
     {
+      "test": "tests/test_cv_splits.py",
+      "paths": [
+        "calibration.CalibratedClassifierCV", "ensemble.StackingClassifier",
+        "feature_selection.RFECV", "feature_selection.SequentialFeatureSelector",
+        "model_selection.GridSearchCV", "model_selection.RandomizedSearchCV",
+        "model_selection.TunedThresholdClassifierCV", "preprocessing.TargetEncoder"
+      ],
+      "theorems": [
+        {
+          "name": "class_run",
+          "path": "proofs/ClassRuns.lean",
+          "scope": "In the automatic stratified path, stable sorting by exact class rank gives one nonempty run per observed label with all its original row numbers in order."
+        },
+        {
+          "name": "grouped_perm",
+          "path": "proofs/ClassRuns.lean",
+          "scope": "Before reordering by first occurrence, the class runs are a permutation of the original first-seen groups, preserving the row lists themselves."
+        },
+        {
+          "name": "visit_order",
+          "path": "proofs/ClassRuns.lean",
+          "scope": "Ordering the runs by their first row recovers the exact class encounter order used by the cyclic allocator."
+        },
+        {
+          "name": "feasible",
+          "path": "proofs/ClassRuns.lean",
+          "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
+        },
+        {
+          "name": "same_writes",
+          "path": "proofs/ClassRuns.lean",
+          "scope": "For at least two folds, sorting residues from a running offset gives the native quota loop's exact sequence of row and fold writes under identical within-class permutations."
+        },
+        {
+          "name": "same_ids",
+          "path": "proofs/ClassRuns.lean",
+          "scope": "The Python class-run allocator and native stratified allocator agree at every row given identical class ranks and shuffles, including the unshuffled case."
+        },
+        {
+          "name": "run_readback",
+          "path": "proofs/ClassRuns.lean",
+          "scope": "Reading fold IDs in one class's original row order recovers that class's allocation from the cumulative offset after its optional shuffle."
+        },
+        {
+          "name": "run_sizes",
+          "path": "proofs/ClassRuns.lean",
+          "scope": "For two through n folds, the automatic stratified test and training sides are nonempty and have the same sizes as ordinary balanced blocks."
+        },
+        {
+          "name": "run_partition",
+          "path": "proofs/ClassRuns.lean",
+          "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
+        }
+      ]
+    },
+    {
       "test": "benchmarks/check_feature_rows.py",
       "paths": [
         "feature_extraction.DictVectorizer", "feature_extraction.FeatureHasher",
@@ -15666,7 +15722,8 @@
         "tests/target_encoding.rs", "tests/test_target_encoding.py", "tests/test_native_cv.py",
         "tests/test_label_identity.py", "tests/test_fitted_templates.py", "tests/test_declared_categories.py",
         "benchmarks/check_category_pool.py", "benchmarks/check_target_blend.py",
-        "benchmarks/check_target_layout.py", "benchmarks/check_target_splits.py"
+        "benchmarks/check_target_layout.py", "benchmarks/check_target_splits.py",
+        "benchmarks/check_target_folds.py", "benchmarks/check_target_streams.py"
       ],
       "theorems": [
         {
@@ -15818,6 +15875,101 @@
           "name": "yielded_cell",
           "path": "proofs/TargetRefits.lean",
           "scope": "Given owned checked sides, accepted IDs and valid field and class axes, the exact cell of a row at the second yield uses the first yield's training rows, even if the generator overwrites both."
+        },
+        {
+          "name": "reconstruct",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "Filtering the original row range by any surjective ID assignment to at least two folds yields an explicit plan that restores those IDs."
+        },
+        {
+          "name": "representable",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "An n-row ID vector represents an accepted k-fold complementary plan exactly when its distinct entries are zero through k minus one and k is at least two."
+        },
+        {
+          "name": "reduction_order",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "The sort by fold then original row used for target priors visits all rows once in nondecreasing fold order for any assignment."
+        },
+        {
+          "name": "lengths",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "For two through n ordinary folds each validation slice has its quota, with a nonempty training complement of exactly the remaining size."
+        },
+        {
+          "name": "complementary",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "The prefix and suffix around any validation block of a row permutation give exactly the complementary training set."
+        },
+        {
+          "name": "visit_prefix",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "After m blocks the sequence of validation destinations is exactly the row prefix ending at the next block start."
+        },
+        {
+          "name": "partition",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "Partitioning any row permutation into balanced ordinary folds satisfies every explicit complementary split requirement."
+        },
+        {
+          "name": "bulk_writes",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "For each prefix of completed folds the assignment loop writes to the visited positions with each successive fold number repeated according to its quota."
+        },
+        {
+          "name": "repeat_scatter",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "The repeated ID vector has exactly n entries. Pairing it with the shuffled rows gives the nested native loop's complete write sequence."
+        },
+        {
+          "name": "last_write",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "After any sequence of validation blocks each cell holds the last matching fold number or its original value when untouched."
+        },
+        {
+          "name": "automatic",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "For any permutation, the explicit reader on the ordinary blocks returns the same IDs as scattering the repeated fold numbers."
+        },
+        {
+          "name": "filled_iff",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "With n destinations and n as the unassigned sentinel, all scattered IDs pass the native upper bound exactly when the destinations permute the row range."
+        },
+        {
+          "name": "native_labels",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "The zero-initialized native loop and sentinel-initialized bulk assignment agree at every original row of a valid permutation."
+        },
+        {
+          "name": "position",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "The original row at shuffled position j gets ID f exactly when j lies between the two half-open boundaries of fold f."
+        },
+        {
+          "name": "shuffled",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "Any in-range descending swap trace yields a shuffled order whose ordinary automatic IDs match the induced explicit plan. This assumes no particular generator distribution."
+        },
+        {
+          "name": "same_assignment",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "Two permutations give identical ID functions exactly when each corresponding validation slice contains the same rows up to order."
+        },
+        {
+          "name": "reduction_rows",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "For a held position, filtering the reduction order gives exactly the training prefix and suffix up to permutation, with size n minus the held quota."
+        },
+        {
+          "name": "block_isolation",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "With the permutation and feature coding fixed, changing any targets inside the held block preserves the encoded result for deterministic reductions in the native order."
+        },
+        {
+          "name": "permuted_refit",
+          "path": "proofs/TargetFolds.lean",
+          "scope": "In rational arithmetic the automatic cell equals a refit on the shuffled prefix and suffix, using the training prior for an unknown or empty group."
         },
         {
           "name": "permutation_order",

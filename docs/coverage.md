@@ -71,6 +71,9 @@ boosting takes [two bounded draws per fit](sample-weights.md#which-draw-belongs-
 directly from the stream, including at full feature width. Neighborhood
 components analysis draws its random start directly from NumPy; an
 identity or warm start checks the seed without drawing anything.
+`TargetEncoder` draws its [automatic fold shuffles](model_selection.md#which-rows-does-the-shuffle-move)
+directly from the shared stream. Plain `fit` and ordered folds use no
+draws, and an explicit splitter controls its own stream.
 
 `FixedThresholdClassifier` uses a probability of 0.5 if the wrapped
 classifier supplies probabilities and a signed margin of zero otherwise.
