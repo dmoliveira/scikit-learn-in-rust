@@ -35,6 +35,10 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python searches now apply [nested settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-step-gets-the-setting)
+  to replacement steps supplied as lists or tuples. A frozen replacement
+  can no longer redirect another candidate or a previously fitted winner.
+  Category pairs no longer appear as editable steps.
 - `IsotonicRegression` and isotonic calibration preserve [exact half ties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-rounding-change-a-calibrated-label)
   on binary plateaus with unit weights. Interpolation and weighted averages
   can still round.

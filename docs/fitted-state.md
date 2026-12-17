@@ -111,7 +111,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.
 - A pipeline or search can be saved when **every** component supports it.
-  A frozen step shared within a search stays shared within the copy.
+  A shared frozen model stays shared within the copy, even when the
+  [search steps](model_selection.md#which-step-gets-the-setting) have separate wrappers.
 
 To compare two possible next batches in memory, use `copy.deepcopy(line)`
 and call `partial_fit` on each branch. The copy gets its own statistics

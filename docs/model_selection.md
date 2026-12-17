@@ -94,7 +94,7 @@ learns **102.5**, but a Python `FrozenEstimator` must keep subtracting
 **2.5**. Call `transform` on the frozen step. The pipeline can still use
 `fit_transform`: it calls the frozen step's no-op `fit` and then
 `transform`. A supervised encoder with its own `fit_transform` still
-returns cross-fitted training values. See the [four composition tests](../tests/test_frozen_composition.py).
+returns cross-fitted training values. See the [composition tests](../tests/test_frozen_composition.py).
 
 Only freeze a mapping learned independently of your validation rows.
 Otherwise its stored statistics can leak information into every fold.
@@ -284,6 +284,48 @@ both values. Homogeneous Python integers use signed or unsigned 64-bit
 storage when all entries fit, and objects otherwise.
 [Lean checks](../proofs/ParameterTable.lean) recovery up to key order;
 the [Python cases](../tests/test_search_results.py) exercise NumPy storage.
+
+### Which step gets the setting?
+
+In a single candidate, `steps`, `line` and `line__alpha` can replace a
+pipeline's entire layout, fill one slot and configure that replacement.
+The old pipeline need not even have a step called `line`:
+
+```python
+from sklearn_rust import GridSearchCV, Pipeline, Ridge
+
+template = Pipeline([("old", Ridge())])
+steps = [["line", "passthrough"]]
+grid = {"line__alpha": [0.25, 10.0], "line": [Ridge()], "steps": [steps]}
+search = GridSearchCV(template, grid, cv=3).fit([[i] for i in range(6)], [0, 2, 4, 6, 8, 10])
+line = search.best_estimator_.named_steps["line"]
+assert line.alpha == search.best_params_["line__alpha"] == 0.25
+assert steps == [["line", "passthrough"]]
+```
+
+The Python wrappers apply constructor fields first, then named replacements
+in declaration order, then nested settings. This repeats inside each
+replacement. Reordering keys **within a candidate** gives the same
+[destinations](../proofs/NestedParams.lean) for independent steps. Reordering
+the candidates can still break a tie differently. Lists and tuples work as
+entries in `steps`, `transformer_list`, `transformers` and `estimators`.
+Replacing a branch in `ColumnTransformer` keeps its selector. Category
+pairs are data and never introduce step names.
+
+Use names without `__`. A [single trailing underscore](../proofs/ParameterKeys.lean)
+works when the shorter name is absent: `line___alpha` sets `alpha` on
+`line_`. If both `line` and `line_` exist, the first split wins and
+`line` receives `_alpha`. Choose distinct prefixes to avoid that overlap.
+
+**What if two steps share a frozen model?** Each fold and refit gets
+its own wrapper for each occurrence. The trained model inside can still
+be shared. Setting `b__estimator` in one candidate cannot redirect step
+`a`, a later candidate using defaults, or an earlier fitted winner.
+Supply a `FrozenEstimator` to reuse a fitted replacement; an ordinary
+estimator in the grid supplies constructor settings. [Lean checks the
+isolation condition](../proofs/FrozenSlots.lean) for fixed model references.
+[Python tests](../tests/test_frozen_composition.py) exercise both wrapper
+implementations and a sampler that reuses a single wrapper.
 
 ## What does a draw buy?
 
