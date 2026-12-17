@@ -4,6 +4,7 @@ import numpy as np
 
 from . import _native, metrics
 from ._base import _array, _features, _unpack
+from ._sparse import numeric_entries as _numeric_entries
 from .calibration import CalibratedClassifierCV
 from .cluster import (
     AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
@@ -181,6 +182,10 @@ class Normalizer(_Stateless):
         return self.norm, 0.0
 
 
+def _scale_data(x):
+    return _features(_numeric_entries(x, allow_nan=True), allow_nan=True)
+
+
 class StandardScaler(_OneToOne):
     """Center and scale observed readings using mergeable population moments.
 
@@ -245,7 +250,7 @@ class StandardScaler(_OneToOne):
         sparse = hasattr(x, "tocsr")
         if transform and not sparse and x.dtype not in (np.float16, np.float32):
             x = _array(x)  # convert object readings only once
-        data = _features(x, allow_nan=True)
+        data = _scale_data(x)
         model = _native.Scale(data)
         result = self
         if transform:
@@ -266,7 +271,7 @@ class StandardScaler(_OneToOne):
         if not hasattr(self, "_model"):
             return self.fit(X)
         x = self._training_data(X, self.n_features_in_)
-        self._model.update(_features(x, allow_nan=True))
+        self._model.update(_scale_data(x))
         return self._stats(x)
 
     def _sparse(self, model, x, data, copy, inverse):
@@ -299,7 +304,7 @@ class StandardScaler(_OneToOne):
             copy = self.copy
         x = self._input(X, self.n_features_in_)
         if hasattr(x, "tocsr"):
-            return self._sparse(model, x, _features(x, allow_nan=True), copy, inverse)
+            return self._sparse(model, x, _scale_data(x), copy, inverse)
         return self._dense(model, x, copy, inverse)
 
     def _dense(self, model, x, copy, inverse):
@@ -339,7 +344,7 @@ class _ScaleFeatures(_OneToOne):
         return self._fitted().undefined()
 
     def _input(self, X):
-        return _features(self._checked_matrix(X), allow_nan=True)
+        return _scale_data(self._checked_matrix(X))
 
     def _fit(self, X, *, transform):
         x = self._input(X)

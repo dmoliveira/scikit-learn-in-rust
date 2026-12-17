@@ -42,6 +42,41 @@ def test_complex_readings_rejected_before_conversion_or_update(step):
     assert step._model.__reduce__()[1] == before
 
 
+@pytest.mark.parametrize("layout", ["coo", "csr", "csc"])
+@pytest.mark.parametrize("step", [rust.MaxAbsScaler(), rust.StandardScaler(with_mean=False, copy=False)])
+def test_scalers_reduce_repeated_readings_before_learning_or_applying_units(step, layout):
+    def repeated(values):
+        n = len(values)
+        if layout == "coo":
+            return sparse.coo_array((values, ([0] * n, [0] * n)), shape=(2, 1))
+        ptr = [0, n] if layout == "csc" else [0, n, n]
+        return getattr(sparse, layout + "_array")((values, [0] * n, ptr), shape=(2, 1))
+
+    big = 2**60
+    for values, total in [([big + 6, -big], 6.), ([float(big), -6., -float(big)], -6.),
+                          ([1e308, 1e308, -1e308, -1e308], 0.), ([3., np.nan, -2.], np.nan)]:
+        x = repeated(values)
+        actual = step.fit_transform(x)
+        reference = type(step)(**step.get_params()).fit([[total], [0.]])
+        assert_array_equal(step.scale_, reference.scale_)
+        assert actual.nnz == 1
+        assert_array_equal(actual.toarray(), reference.transform([[total], [0.]]))
+        step.fit([[0.], [2.]])
+        for op in (step.transform, step.inverse_transform):
+            assert_array_equal(op(x).toarray(), op([[total], [0.]]))
+        step.partial_fit(x)
+        reference.fit([[0.], [2.]]).partial_fit(sparse.csr_matrix([[total], [0.]]))
+        assert_array_equal(step.scale_, reference.scale_)
+        assert_array_equal(x.data, values)
+
+    before = step._model.__reduce__()[1]
+    for bad in ([1e308, 1e308], [1., np.nan, -np.inf]):
+        for op in (step.fit, step.fit_transform, step.partial_fit, step.transform, step.inverse_transform):
+            with pytest.raises(ValueError):
+                op(repeated(bad))
+        assert step._model.__reduce__()[1] == before
+
+
 @pytest.mark.parametrize("container", [sparse.csr_matrix, sparse.csr_array, sparse.csc_array])
 def test_max_abs_matches_dense_fit_with_empty_rows_and_columns(container):
     # The first row stores 5 and -7 at the same coordinate. Its magnitude is

@@ -5,7 +5,7 @@ import numpy as np
 
 from . import _native
 from ._base import _features, _Transformer, _unpack
-from ._sparse import combine_duplicates
+from ._sparse import numeric_entries
 from .preprocessing import _OneToOne
 
 
@@ -97,43 +97,13 @@ class TfidfVectorizer(_Tfidf, _Text):
     _weighted = True
 
 
-def _term_frequency(value):
-    if value < 0:
-        raise ValueError("negative term frequency")
-    try:
-        count = float(value)
-    except OverflowError as exc:
-        raise ValueError("term frequency overflow") from exc
-    if value and not count:
-        raise ValueError("term frequency underflow")
-    return count
-
-
-def _count_entries(x):
-    # Even if every entry belonged to a single cell, every intermediate
-    # sum of these integral contributions would be exact in float64.
-    values = x.data
-    limit = 2**53 // max(1, values.size)
-    if (values.min(initial=0).item() >= -limit and values.max(initial=0).item() <= limit
-            and (values.dtype.kind in "biu" or np.array_equal(values, np.trunc(values)))):
-        return x
-    # Two binary64 values need only one rounded addition. Wider integers
-    # can already lose their difference when converted individually.
-    pair = values.dtype.kind == "f" and values.dtype.itemsize <= 8
-    return combine_duplicates(x, _term_frequency, dtype=np.float64, min_run=3 if pair else 2)
-
-
 class TfidfTransformer(_Tfidf, _OneToOne):
     """Weight nonnegative counts with optional log TF, IDF and L1 or L2 normalization."""
     _sparse_input = True
 
     def _input(self, X):
-        x = self._checked_matrix(X)
-        if not getattr(x, "has_canonical_format", True):
-            # Decide nonnegativity and presence on the logical count. In
-            # particular, rounding each contribution can erase the sole hit.
-            x = _count_entries(x)
-        return _features(x)
+        # Native validation checks nonnegativity on the logical counts.
+        return _features(numeric_entries(self._checked_matrix(X)))
 
     def _fit(self, X, *, transform):
         options, sparse = self._weighting(), self.sparse_output

@@ -146,6 +146,33 @@ def test_scale_only_can_recover_a_column_with_an_undefined_running_mean(restore)
     assert not fitted.inverse_transform(z, partial=True).missing.any()
 
 
+@pytest.mark.parametrize("sparse_output", [False, True])
+@pytest.mark.parametrize("step", [
+    rust.StandardScaler(copy=False), rust.MaxAbsScaler(), rust.MinMaxScaler(), rust.RobustScaler(),
+])
+def test_real_scaled_columns_in_a_complex_indicator_stack(step, sparse_output):
+    sp = pytest.importorskip("scipy.sparse")
+    model = rust.ColumnTransformer([
+        ("scaled", step, [1]),
+        ("key", rust.OneHotEncoder(dtype=complex, sparse_output=sparse_output), [0]),
+    ], sparse_threshold=1.)
+    model.fit([[1., -1.], [2., 3.]])
+    z = model.transform([[1., 3.]])
+    assert np.iscomplexobj(z)
+    assert model.inverse_transform(z).tolist() == [[1., 3.]]
+    if sparse_output:
+        # z[0, 0] is one for all four scalers. Combine the entire
+        # coordinate before checking the imaginary part or unscaling.
+        parts = [2.**60 + 2j, 1., -(2.**60) - 2j, 1.]
+        z = sp.coo_array((parts, ([0] * 4, [0, 0, 0, 1])), shape=z.shape)
+        assert model.inverse_transform(z).tolist() == [[1., 3.]]
+        z.data[0] += 1j
+    else:
+        z[0, 0] += 1j
+    with pytest.raises(ValueError, match="real"):
+        model.inverse_transform(z, partial=True)
+
+
 def test_identity_standardizer_and_known_none_are_recoverable():
     model = rust.ColumnTransformer([
         ("identity", rust.StandardScaler(with_std=False, with_mean=False), [0]),

@@ -5,6 +5,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._base import _not_fitted
+from ._sparse import numeric_entries
 from .preprocessing import OneHotEncoder
 
 
@@ -111,6 +112,8 @@ class _ColumnInverse:
                     reasons.setdefault(col, f"{branch.name!r} has no verified inverse")
                 continue
             block = values[:, branch.output]
+            if kind == "scale":
+                block = numeric_entries(block, allow_nan=True)
             if hasattr(block, "toarray") and (kind != "onehot" or not block.shape[1]):
                 # Native CSR needs positive width. A zero-width branch
                 # still encodes a baseline, but needs no indicator storage.
@@ -122,6 +125,12 @@ class _ColumnInverse:
                 # the same fitted vocabulary, drop and unknown policies.
                 block, ambiguous = self.transformers_[i][1]._inverse_partial(block)
             elif kind == "scale":
+                # A neighboring indicator branch can promote the whole
+                # stack to complex even though the scaled values are real.
+                if np.iscomplexobj(block):
+                    if np.any(block.imag):
+                        raise ValueError("Expected real scaled values")
+                    block = block.real
                 step = self.transformers_[i][1]
                 lost = step._undefined_scales()
                 block = step.inverse_transform(block.copy())  # StandardScaler(copy=False) can mutate a view.
