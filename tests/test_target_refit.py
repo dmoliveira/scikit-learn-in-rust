@@ -108,6 +108,20 @@ def test_in_place_target_scaling_cannot_rewrite_a_feature_view():
     np.testing.assert_array_equal(x, original)
 
 
+def test_in_place_target_function_cannot_hide_a_failed_inverse_probe():
+    def shift(y):
+        y += 1.
+        return y
+
+    x = np.arange(402., dtype=float).reshape(201, 2)
+    before = x.copy()
+    model = rust.TransformedTargetRegressor(rust.Ridge(), func=shift, inverse_func=lambda z: z)
+    with pytest.warns(UserWarning, match="inverse"):
+        model.fit(x, x[:, 0])
+    np.testing.assert_array_equal(x, before)
+    np.testing.assert_allclose(model.predict(x), rust.Ridge().fit(x, x[:, 0] + 1.).predict(x))
+
+
 def test_in_place_inverse_cannot_rescale_a_cached_prediction_twice():
     class Cached:
         def fit(self, X, y):
