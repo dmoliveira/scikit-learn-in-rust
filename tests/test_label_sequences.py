@@ -204,6 +204,32 @@ def test_indicator_encoding_preserves_integer_precision_and_checks_combined_valu
         model.fit(bad)
 
 
+@pytest.mark.parametrize("layout", ["coo", "csr", "csc"])
+def test_indicator_targets_are_checked_before_duplicate_sums_can_round_or_wrap(layout):
+    def repeated(parts):
+        zeros = np.zeros(len(parts), dtype=np.int32)
+        if layout == "coo":
+            return sparse.coo_array((parts, (zeros, zeros)), shape=(1, 2))
+        if layout == "csr":
+            return sparse.csr_matrix((parts, zeros, [0, len(parts)]), shape=(1, 2))
+        return sparse.csc_array((parts, zeros, [0, len(parts), len(parts)]), shape=(1, 2))
+
+    model = rust.LabelBinarizer(sparse_output=True)
+    # The large readings cancel, leaving exactly one label.
+    big = float(2**54)
+    data = repeated([big, 1., -big])
+    assert_array_equal(model.fit_transform(data).toarray(), [[1, 0]])
+    for parts in ([True, True], [1., np.nextafter(0., 1.)],
+                  np.array([2**63, 2**63, 1], dtype=np.uint64)):
+        invalid = repeated(parts)
+        for method in (model.fit, model.transform):
+            with pytest.raises(ValueError, match="zero or one"):
+                method(invalid)
+            assert_array_equal(invalid.data, parts)
+    assert_array_equal(model.transform(data).toarray(), [[1, 0]])
+    assert_array_equal(data.data, [big, 1., -big])
+
+
 def test_custom_indicator_values_are_not_cast_back_to_boolean_or_unsigned():
     # Storing the codes in the input dtype would turn both -2 and 3 into True.
     for dtype in (bool, np.uint64):

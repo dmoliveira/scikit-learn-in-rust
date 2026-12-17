@@ -446,8 +446,11 @@ def _indicator_matrix(y, width=None, *, scores=False):
         raise ValueError("Expected a numeric multilabel indicator matrix with the fitted width")
     dtype = y.dtype
     if sparse:
-        # Widen small integers before consolidation and never edit a caller's CSR.
-        if dtype.kind in "iu" and dtype.itemsize < 8 and not getattr(y, "has_canonical_format", False):
+        if not scores:
+            y = _sparse_indicators(y)
+        # Two true entries count twice. Widen before the CSR reduction
+        # can turn them into one bit or wrap a narrow integer count.
+        if dtype.kind in "biu" and dtype.itemsize < 8 and not getattr(y, "has_canonical_format", False):
             y = y.astype(np.int64).tocsr()
         else:
             y = y.tocsr(copy=True)
@@ -596,6 +599,16 @@ def _combine_indicators(x):
     return x
 
 
+def _sparse_indicators(x):
+    if not hasattr(x, "has_canonical_format"):
+        x = x.tocsr()
+    # Ordinary bits can be counted in a widened dtype. Other values
+    # may cancel, so combine them exactly before converting to CSR.
+    if not x.has_canonical_format and np.any((x.data != 0) & (x.data != 1)):
+        return _combine_indicators(x)
+    return x
+
+
 def _indicator_input(X):
     """Only real 0 and 1 can denote indicators, even in complex storage."""
     sparse = hasattr(X, "tocsr")
@@ -603,12 +616,7 @@ def _indicator_input(X):
     if sparse:
         if x.ndim != 2:
             raise ValueError("Expected a two-dimensional sparse input")
-        if not hasattr(x, "has_canonical_format"):
-            x = x.tocsr()
-        # A sum of ordinary bits can only be 0, 1 or too large. No
-        # cancellation is possible, so use the normal CSR path for those.
-        if not x.has_canonical_format and np.any((x.data != 0) & (x.data != 1)):
-            x = _combine_indicators(x)
+        x = _sparse_indicators(x)
     elif x.dtype.kind == "O" and any(
             isinstance(v, (complex, np.complexfloating)) for v in x.flat):
         x = x.astype(np.complex128)
