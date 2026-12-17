@@ -13,6 +13,8 @@ structure Layout where
   owner : Path → Nat
   live : List Nat
 
+def Separate (l : Layout) := ∀ p ∈ l.paths, l.owner p ∉ l.live
+
 def Private (l : Layout) :=
   ∀ p ∈ l.paths, l.owner p ∉ l.live ∧ ∀ q ∈ l.paths, l.owner p = l.owner q → p = q
 
@@ -23,18 +25,34 @@ def set (l : Layout) (heap : Nat → A) (edit : Path × A) (addr : Nat) :=
 
 def Allowed (l : Layout) (edits : Edits A) := ∀ e ∈ edits, e.1 ∈ l.paths
 
--- This holds even if a callback raises after any prefix of the writes.
-theorem live_wrapper (own : Private l) (ok : Allowed l edits) (heap : Nat → A)
-    {addr : Nat} (saved : addr ∈ l.live) :
-    edits.foldl (set l) heap addr = heap addr := by
+-- A fitted member must survive template edits, even when the same
+-- editable wrapper occurs several times in the template. No requirement
+-- that these template paths behave independently of one another.
+theorem template_bindings (apart : Separate l) (ok : Allowed l edits) (heap : Nat → A) :
+    l.live.map (edits.foldl (set l) heap) = l.live.map heap := by
   induction edits generalizing heap with
   | nil => rfl
   | cons e es ih =>
-    have apart : addr ≠ l.owner e.1 := by
-      intro eq
-      exact (own _ (ok e List.mem_cons_self)).1 (eq ▸ saved)
-    rw [List.foldl_cons, ih (fun a ha => ok a (List.mem_cons_of_mem _ ha)), set,
-      ite_eq_right apart]
+    rw [List.foldl_cons, ih (fun a ha => ok a (List.mem_cons_of_mem _ ha))]
+    exact List.map_congr_left fun addr saved =>
+      ite_eq_right (fun eq : addr = l.owner e.1 => apart _ (ok e List.mem_cons_self) (eq ▸ saved))
+
+-- Separation is also necessary if every allowed replacement must be
+-- safe. A single edit can distinguish a shared wrapper from shared data.
+theorem fitted_iff (l : Layout) :
+    Separate l ↔ ∀ (edits : Edits Bool) (heap : Nat → Bool), Allowed l edits →
+      l.live.map (edits.foldl (set l) heap) = l.live.map heap := by
+  refine ⟨fun apart _ heap ok => template_bindings apart ok heap, ?_⟩
+  intro safe p active hit
+  have same := safe [(p, true)] (fun _ => false) (by simpa [Allowed] using active)
+  have := List.map_inj_left.mp same _ hit
+  simp [set] at this
+
+-- This holds even if a callback raises after any prefix of the writes.
+theorem live_wrapper (own : Private l) (ok : Allowed l edits) (heap : Nat → A)
+    {addr : Nat} (saved : addr ∈ l.live) :
+    edits.foldl (set l) heap addr = heap addr :=
+  List.map_inj_left.mp (template_bindings (fun p hp => (own p hp).1) ok heap) _ saved
 
 -- A trace may write the same path more than once. The final value
 -- depends on its last write or, if absent, on its initial binding.
