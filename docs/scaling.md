@@ -43,8 +43,9 @@ With `copy=False`, a writable floating-point array can receive the result
 even when its rows are strided or reversed. Overlapping windows need a
 copy: in `[[2, 4], [4, 6]]` the same `4` may need two different scores
 because the columns use different scales. Integer and read-only inputs
-also get a new floating-point array. The same rule applies to the values
-in canonical CSR. Other formats and repeated indices may need a new CSR result.
+also get a new floating-point array. In canonical CSR, each stored value
+needs its own space, separate from the column indices and row offsets.
+Other formats and repeated indices may need a new CSR result.
 
 Try **Spot a tiny signal** in the
 [playbook](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook).

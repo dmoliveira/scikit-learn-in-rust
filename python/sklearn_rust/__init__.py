@@ -75,7 +75,7 @@ from .preprocessing import (
     Binarizer, FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
     MaxAbsScaler, MinMaxScaler, Normalizer, OneHotEncoder, OrdinalEncoder, PolynomialFeatures,
     PowerTransformer, QuantileTransformer, RobustScaler, SplineTransformer, TargetEncoder, _OneToOne,
-    _writable_dense,
+    _writable_dense, _writable_values,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
@@ -216,8 +216,7 @@ class StandardScaler(_OneToOne):
                 raise ValueError("standardization overflow") from exc
         # Canonicalization can reorder and combine entries. Only write back
         # when output values correspond one-to-one with the original storage.
-        if (not copy and x.format == "csr" and x.has_canonical_format
-                and x.dtype == out.dtype and x.data.flags.writeable):
+        if not copy and x.format == "csr" and _writable_values(x, out.dtype):
             x.data[...] = out.data
             return x
         return csr_array(out) if isinstance(x, sparray) else out

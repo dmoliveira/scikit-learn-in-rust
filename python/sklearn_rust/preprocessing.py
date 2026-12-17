@@ -42,6 +42,15 @@ def _writable_dense(x):
     return step >= x.itemsize and (c // step >= rows or r // step >= cols)
 
 
+def _writable_values(x, dtype):
+    """Require distinct CSR/CSC values that cannot overwrite their coordinates."""
+    data = x.data
+    return (x.has_canonical_format and data.dtype == dtype and data.flags.writeable
+            and (data.size < 2 or abs(data.strides[0]) >= data.itemsize)
+            and not np.shares_memory(data, x.indices)
+            and not np.shares_memory(data, x.indptr))
+
+
 class _Stateless(_OneToOne):
     _sparse_input = True
     _requires_fit = False
@@ -112,8 +121,7 @@ class _Stateless(_OneToOne):
             out = csr_array(out)
         if transpose:
             out = out.T
-        if (not copy and x.format == out.format and x.has_canonical_format
-                and x.dtype == out.dtype and x.data.flags.writeable):
+        if not copy and x.format == out.format and _writable_values(x, out.dtype):
             if x.nnz == out.nnz:
                 x.data[...] = out.data
                 return x
@@ -342,8 +350,7 @@ class MaxAbsScaler(_Extrema):
             raise ValueError("max-abs scaling overflow")
         # Coalescing duplicates changes both positions and count. Only
         # write back when each value has exactly one original destination.
-        if (not self.copy and x.format in ("csr", "csc") and x.has_canonical_format
-                and x.dtype == out.dtype and x.data.flags.writeable):
+        if not self.copy and x.format in ("csr", "csc") and _writable_values(x, out.dtype):
             x.data[...] = out.asformat(x.format).data
             return x
         return csr_array(out) if isinstance(x, sparray) else out
@@ -405,8 +412,7 @@ class RobustScaler(_OneToOne):
             out.sum_duplicates()
         if np.isinf(out.data).any():
             raise ValueError("robust scaling overflow or infinite input")
-        if (not self.copy and x.format in ("csr", "csc") and x.has_canonical_format
-                and x.dtype == out.dtype and x.data.flags.writeable):
+        if not self.copy and x.format in ("csr", "csc") and _writable_values(x, out.dtype):
             x.data[...] = out.data
             return x
         if isinstance(x, sparray):

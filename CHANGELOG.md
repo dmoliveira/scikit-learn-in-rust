@@ -28,7 +28,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 - Python scalers, row and marginal transforms now return separate results
   for [overlapping windows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_transform_buffers.py)
-  with `copy=False`, so one score cannot overwrite another.
+  with `copy=False`, so one score cannot overwrite another. Sparse
+  transforms also protect indices and offsets that share bytes with values.
 - A warm `fit` of `MLPClassifier` or `MLPRegressor` with early stopping
   now keeps the last update if no validation score beats the earlier
   record, including after reload. [Which epoch supplies the prediction?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#what-if-the-next-validation-split-is-harder)
