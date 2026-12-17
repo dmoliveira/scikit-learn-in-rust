@@ -13,6 +13,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   output format while reading a document stream. Float32 queries use the
   [fitted term weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-a-repeated-word-weigh)
   even if a callback refits the vectorizer.
+- [Notebook charts](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
+  retry one temporary HTTP failure. If playback is still unavailable,
+  the saved figure stays visible. Use **Retry** to load just that chart
+  and return to the linked frame.
 
 ## 0.13.0 — 2026-12-17
 

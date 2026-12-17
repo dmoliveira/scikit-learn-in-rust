@@ -86,6 +86,7 @@ INVALID = {
     "NearestCentroid": ("predict", "one column after fitting two"),
     "OneClassSVM": ("predict", "a missing zero-weight kernel column after reload"),
     "SVR": ("predict", "a missing kernel column after reloading an empty tube"),
+    "NuSVR": ("fit", "zero total weight for both sides of the tube"),
     "TruncatedSVD": ("fit", "four components from three columns"),
     "RandomForestClassifier": ("fit", "five labels for six rows"),
     "RidgeCV": ("fit", "zero penalty in leave-one-out"),
@@ -224,7 +225,7 @@ MODULES = {
     "TruncatedSVD": "decomposition", "RandomForestClassifier": "ensemble",
     "TargetEncoder": "preprocessing", "MiniBatchKMeans": "cluster",
     "Pipeline": "pipeline",
-    "OneClassSVM": "svm", "SVR": "svm",
+    "OneClassSVM": "svm", **dict.fromkeys(epsilon_tube.MODELS, "svm"),
     **dict.fromkeys(bayes_counts.MODELS, "naive_bayes"),
     **dict.fromkeys(linear_margins.MODELS, "svm"),
     **dict.fromkeys(mlp_restart.MODELS, "neural_network"),
@@ -358,9 +359,9 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
         representation = "documents → CSR"
     if data.get("layouts") == ["dense", "CSR"]:
         representation = "dense and CSR"
-    if name in (support_columns.GRID, epsilon_tube.GRID):
+    if name == support_columns.GRID or name in epsilon_tube.GRIDS:
         representation = "CSR linear" if data["kernel"] == "linear" else "dense precomputed"
-    if name in (support_columns.MODEL, epsilon_tube.MODEL) and data["options"]["kernel"] == "precomputed":
+    if name in (support_columns.MODEL, *epsilon_tube.MODELS) and data["options"]["kernel"] == "precomputed":
         representation = "dense precomputed"
     if name in ("tabular", "boundary"):
         representation = "dense → CSR"
@@ -371,7 +372,8 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
               "readings": ["SimpleImputer", "StandardScaler", "RidgeClassifier"],
               "crossfit": ["TargetEncoder", "RidgeClassifier"],
               support_columns.GRID: ["Pipeline", support_columns.MODEL],
-              epsilon_tube.GRID: ["GridSearchCV", "Pipeline", epsilon_tube.MODEL]}.get(name, [name])
+              **{grid: ["GridSearchCV", "Pipeline", model]
+                 for grid, model in epsilon_tube.GRIDS.items()}}.get(name, [name])
     projection = data.get("csr") and name in ("SimpleImputer", "MissingIndicator")
     if projection and case != "invalid":
         representation = "CSR → CSC"
@@ -397,9 +399,9 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
         elif projection or name in (*bayes_counts.MODELS, *mlp_restart.MODELS, *search_weights.MODELS,
                                      "boundary", "crossfit", "readings", "NearestCentroid", "documents",
                                      "RidgeClassifierCV", support_columns.MODEL, support_columns.GRID,
-                                     epsilon_tube.MODEL, epsilon_tube.GRID):
-            if name in (epsilon_tube.MODEL, epsilon_tube.GRID):
-                names, values = epsilon_tube.responses(api, fixture, tolerance)
+                                     *epsilon_tube.MODELS, *epsilon_tube.GRIDS):
+            if name in epsilon_tube.MODELS or name in epsilon_tube.GRIDS:
+                names, values = epsilon_tube.responses(api, fixture, tolerance, epsilon_tube.GRIDS.get(name, name))
             elif name in (support_columns.MODEL, support_columns.GRID):
                 names, values = support_columns.responses(api, fixture)
             elif name in search_weights.MODELS:
@@ -544,8 +546,9 @@ def run(rust, selected=None):
         yield from compare("RidgeClassifierCV", case, data, ridge_slopes.OPERATION, 1e-14)
     for name, case, data, operation, reason in support_columns.cases():
         yield from compare(name, case, data, operation, 0, reason=reason)
-    for name, case, data, operation, tolerance, reason in epsilon_tube.cases():
-        yield from compare(name, case, data, operation, tolerance, reason=reason)
+    for experiments in (epsilon_tube.cases, epsilon_tube.nu_cases):
+        for name, case, data, operation, tolerance, reason in experiments():
+            yield from compare(name, case, data, operation, tolerance, reason=reason)
 
 
 def main():

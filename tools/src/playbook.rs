@@ -4,6 +4,7 @@ use image::imageops::FilterType;
 use serde_json::{Value, json};
 use std::fs;
 
+mod charts;
 mod timings;
 
 fn gallery(browser: &mut Browser) -> Result<Vec<String>> {
@@ -206,11 +207,9 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
         )?;
         ensure!(ridge == true, "ridge residuals failed");
         for (id, _) in BOOKS {
+            charts::ready(browser, id)?;
             let probe=format!("const id={}, firstLayout={};",json!(id), width==1280) + "
                 const card=el('book-'+id), img=card.querySelector('img');
-                card.scrollIntoView({block:'center'});await frame();
-                const end=performance.now()+5000;
-                while(!card.querySelector('.play') && performance.now()<end) await frame();
                 await img.decode();
                 const control=card.querySelector('.play'), input=card.querySelector('input');
                 const {initial,frames}=await (await fetch('notebooks/'+id+'.json')).json();
@@ -229,7 +228,9 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                         throw Error('wrong frame '+id+' '+i);
                     if(link.hash!==`#result-${id}-${i}`) throw Error('stale result link '+id+' '+i);
                 }
-                if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
+                if(control.textContent!=='Replay') throw Error('missing Replay for '+id);
+                if(card.scrollWidth>card.clientWidth)
+                    throw Error(`${id} chart is ${card.scrollWidth}px wide in a ${card.clientWidth}px card`);
                 if (id==='calibration-gap') {
                     if (card.querySelector('[data-lab]')) throw Error('unexpected 3D model');
                     return [id,card.querySelector('a').getAttribute('href')];
@@ -698,11 +699,12 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const slopes=rev=>searches(rev) && !rev.startsWith('a8136a9');
             const supports=rev=>slopes(rev) && !['fc56490','f128103'].some(id=>rev.startsWith(id));
             const tube=rev=>supports(rev) && !rev.startsWith('6da7e9b');
-            const direct=rev=>tube(rev)?26:supports(rev)?25:slopes(rev)?24:searches(rev)?23:svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8','a8136a9','fc56490','f128103','6da7e9b','f5f2ec3']
+            const learned=rev=>tube(rev) && !rev.startsWith('f5f2ec3');
+            const direct=rev=>learned(rev)?27:tube(rev)?26:supports(rev)?25:slopes(rev)?24:searches(rev)?23:svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8','a8136a9','fc56490','f128103','6da7e9b','f5f2ec3','e9d996c']
                 .every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==26 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
+            if(cards.children.length!==27 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -735,7 +737,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                        ['Grid','Randomized'].some(name=>models.has(`model_selection.${name}SearchCV`)!==searches(rev)) ||
                     models.has('linear_model.RidgeClassifierCV')!==slopes(rev) ||
                      models.has('svm.OneClassSVM')!==supports(rev) ||
-                     models.has('svm.SVR')!==tube(rev) ||
+                      models.has('svm.SVR')!==tube(rev) ||
+                      models.has('svm.NuSVR')!==learned(rev) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
                 if(cards.children.length!==direct(rev)+Number(sparse(rev))+Number(supports(rev)) ||
@@ -750,14 +753,15 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 filter('scope','tested in a pipeline');
                 const hasBoth=()=>['svm.OneClassSVM','pipeline.Pipeline'].every(
                     name=>!!cards.querySelector(`[data-model="${name}"]`)===supports(rev));
-                const hasTube=()=>!!cards.querySelector('[data-model="svm.SVR"]')===tube(rev);
-                if(cards.children.length!==(tube(rev)?15:supports(rev)?13:svm(rev)?11:text(rev)?10:sparse(rev)?8:current?7:5) ||
+                const hasTube=()=>!!cards.querySelector('[data-model="svm.SVR"]')===tube(rev) &&
+                    !!cards.querySelector('[data-model="svm.NuSVR"]')===learned(rev);
+                if(cards.children.length!==(learned(rev)?16:tube(rev)?15:supports(rev)?13:svm(rev)?11:text(rev)?10:sparse(rev)?8:current?7:5) ||
                    !hasBoth() || !hasTube() || !!cards.querySelector('[data-model="model_selection.GridSearchCV"]')!==tube(rev) ||
                    cards.textContent.includes('LinearSVC')!==svm(rev) || cards.textContent.includes('LinearSVR'))
                     throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
                 const gap=rev.startsWith('5d5d67c'), splitTie=rev.startsWith('fc56490');
-                if(cards.children.length!==(tube(rev)?12:supports(rev)?11:splitTie?10:searches(rev)?9:svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) ||
+                if(cards.children.length!==(learned(rev)?13:tube(rev)?12:supports(rev)?11:splitTie?10:searches(rev)?9:svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) ||
                    !hasBoth() || !hasTube() || !cards.textContent.includes('RandomForestClassifier') ||
                    cards.textContent.includes('RidgeClassifierCV')!==splitTie ||
                    ['GridSearchCV','RandomizedSearchCV'].some(name=>cards.textContent.includes(name)!==searches(rev)) ||
@@ -982,63 +986,93 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     check_searches(browser)?;
     check_ridge_slopes(browser)?;
     check_support_columns(browser)?;
-    check_epsilon_tube(browser)?;
+    check_tube(browser, false)?;
+    check_tube(browser, true)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP, 14 margin, 8 search, 16 Ridge CV, 28 one-class and 78 SVR settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP, 14 margin, 8 search, 16 Ridge CV, 28 one-class, 78 SVR and 96 NuSVR settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
     Ok(())
 }
 
-fn check_epsilon_tube(browser: &mut Browser) -> Result<()> {
-    let link = browser.eval("return el('tube-example').href")?;
+fn check_tube(browser: &mut Browser, learned: bool) -> Result<()> {
+    let (example, expected) = if learned {
+        ("learned-example", "CSR, ν 1. Half-width: Rust 0, Python 0.")
+    } else {
+        (
+            "tube-example",
+            "Selected ε: Rust 0.25, Python 0.25. Refit at 2: Rust 2.25, Python 3.25.",
+        )
+    };
+    let link = browser.eval(&format!("return el('{example}').href"))?;
     let link = link.as_str().context("missing SVR example")?;
     for width in [1280, 320] {
         browser.resize(width, 900, 1.)?;
-        check_operation_link(
-            browser,
-            link,
-            "Selected ε: Rust 0.25, Python 0.25. Refit at 2: Rust 2.25, Python 3.25.",
-        )?;
+        check_operation_link(browser, link, expected)?;
         let links = browser.eval(r#"
             const revision=el('revision').value, cards=el('cards');
+            const learned=revision.startsWith('e9d996c');
+            const [ordinary,shifted,invalid,csr,kernel]=learned?
+                ['7ff3f97','fda06b7','8cb710f','f76156e','5837068']:
+                ['11a6e57','1859163','1c6d7b7','06d9939','f4deab3'];
             el('search').value='';
             el('search').dispatchEvent(new Event('input'));
             const details=[...cards.querySelectorAll('details[data-fixture]')].filter(
-                d=>/^(11a6e57|1859163|1c6d7b7|06d9939|f4deab3)/.test(d.dataset.fixture));
+                d=>[ordinary,shifted,invalid,csr,kernel].includes(d.dataset.fixture.slice(0,7)));
             for(const d of details) d.open=true;
             const end=performance.now()+5000;
             while(details.some(d=>!d.querySelector('.record table')) && performance.now()<end) await frame();
-            const panels=cards.querySelectorAll('.svr-tube');
+            const panels=cards.querySelectorAll(learned?'.nu-svr-tube':'.svr-tube');
             if(details.length!==9 || panels.length!==8 ||
-               !details.find(d=>d.dataset.fixture.startsWith('1c6d7b7'))?.textContent.includes('Checked call: predict'))
+               !details.find(d=>d.dataset.fixture.startsWith(invalid))?.textContent.includes(
+                   learned?'Checked call: fit':'Checked call: predict'))
                 throw Error('missing SVR evidence');
             const links=new Map(), swaps=[];
             for(const panel of panels) {
                 const {model,fixture}=panel.closest('details[data-fixture]').dataset;
-                const [mode,eps]=panel.querySelectorAll('select'), raw=panel.querySelector('details');
-                const line=fixture.startsWith('11a6e57'), moved=fixture.startsWith('1859163');
-                const grid=!line && !moved, gram=fixture.startsWith('f4deab3');
-                const choices=grid?['2','1','0.25','0']:line?['0.1','3']:[null];
+                const [mode,setting]=panel.querySelectorAll('select'), raw=panel.querySelector('details');
+                const line=fixture.startsWith(ordinary), moved=fixture.startsWith(shifted);
+                const grid=!line && !moved, gram=fixture.startsWith(kernel);
+                const choices=moved?[null]:learned?(grid?['0.125','0.25','0.5','0.75','1']:['0.5','1']):
+                    grid?['2','1','0.25','0']:['0.1','3'];
                 const modes=line?['dense','CSR']:grid?['first','fourth','last']:['first','last'];
+                const n=learned?(grid?147:line?52:26):(grid?78:line?32:20);
                 raw.open=true;
                 if(!mode.labels.length || mode.length!==modes.length ||
-                   (moved?!!eps:!eps?.labels.length || eps.length!==choices.length) ||
-                   raw.querySelectorAll('tbody tr').length!==(grid?78:line?32:20) ||
-                   raw.querySelectorAll('tr.outside').length!==(gram?17:moved?5:0))
+                   (moved?!!setting:!setting?.labels.length || setting.length!==choices.length) ||
+                   raw.querySelectorAll('tbody tr').length!==n ||
+                   raw.querySelectorAll('tr.outside').length!==(gram?(learned?23:17):moved?5:0) ||
+                   learned && !panel.textContent.includes('reference width is derived'))
                     throw Error('missing SVR controls or outputs');
                 for(const value of modes) for(const e of choices) {
                     mode.value=value; mode.dispatchEvent(new Event('change'));
-                    if(eps) {eps.value=e; eps.dispatchEvent(new Event('change'))}
+                    if(setting) {setting.value=e; setting.dispatchEvent(new Event('change'))}
                     const expected=i=>{
-                        if(line) return e==='3'?[0,1,1,1,1,1]:[2,1/30,0,-29/45,3,29/45,-1.9,1/30,59/30,3.9];
                         const first=value==='first', python=i===2;
+                        const wrong=gram && python && first, late=gram && python && value==='fourth';
+                        if(learned) {
+                            const nu=Number(e??.5), mass=7*nu/8, full=nu===1;
+                            if(!grid) {
+                                const id=first && !python?1:0;
+                                if(full) return [3,1,0,mass,1/8,0,-.25,1,-.5,2,.75,-1,3];
+                                return [3,21/32,21/32,mass,0,id,-.25,id+1,-3/16,id+2,7/16,
+                                    ...(first && python?[41/32,1/32]:[-23/32,65/32])];
+                            }
+                            const trial=nu<.5?[2,0,2-2*mass,mass,0,...(wrong?[4*mass,-4*mass]:[-4*mass,4*mass])]:
+                                nu===.5?[3,21/32,21/32,mass,0,...(wrong?[41/32,1/32]:[-23/32,65/32])]:
+                                nu===.75?[3,35/64,35/64,mass,0,...(wrong?[47/64,23/64]:[-81/64,151/64])]:
+                                [3,1,0,mass,1/8,...(wrong?[1,1]:[-1,3])];
+                            const scores=wrong?[-497/1024,-273/256,-3401/4096,-4441/16384,-.25,1,-.25]:
+                                [399/1024,175/256,3255/4096,15015/16384,.75,.75,15015/16384];
+                            const refit=wrong?19/8:57/32, prediction=wrong?1/8:late?3:2;
+                            return trial.concat(scores,[4,0,0,refit,refit-1,-prediction,prediction]);
+                        }
+                        if(line) return e==='3'?[0,1,1,1,1,1]:[2,1/30,0,-29/45,3,29/45,-1.9,1/30,59/30,3.9];
                         if(moved) {
                             const id=first && !python?1:0;
                             return [3,.75,id,-.25,id+1,-.5,id+2,.75,...(first && python?[.75,.75]:[-1.25,2.75])];
                         }
-                        const wrong=gram && python && first, late=gram && python && value==='fourth';
                         const trial=e==='2'?[0,0,0,0]:e==='1'?[2,.5,...(wrong?[1.5,-.5]:[-.5,1.5])]:
                             e==='0.25'?[3,.75,...(wrong?[.75,.75]:[-1.25,2.75])]:[3,1,...(wrong?[1,1]:[-1,3])];
                         return trial.concat(wrong?[0,-21/16,-9/64,-.25,2,0,0,0,0,0]:
@@ -1051,7 +1085,7 @@ fn check_epsilon_tube(browser: &mut Browser) -> Result<()> {
                            document.documentElement.scrollWidth>innerWidth) throw Error(`wrong SVR ${value} ${e}: ${column}`);
                     }
                     const url=fixture=>new URL('?'+new URLSearchParams({model,revision,fixture,
-                        [line?'layout':'zero']:value,...(eps?{epsilon:e}:{})}),location).href;
+                        [line?'layout':'zero']:value,...(setting?{[learned?'nu':'epsilon']:e}:{})}),location).href;
                     const [share,swap]=panel.querySelectorAll('a');
                     if(share.href!==url(fixture)) throw Error('wrong SVR share link');
                     if(grid) {
@@ -1062,26 +1096,43 @@ fn check_epsilon_tube(browser: &mut Browser) -> Result<()> {
                     links.set(share.href,panel.querySelector('[role=status]').textContent);
                 }
             }
-            if(links.size!==78 || swaps.length!==72 || swaps.some(url=>!links.has(url)))
+            if(links.size!==(learned?96:78) || swaps.length!==(learned?90:72) || swaps.some(url=>!links.has(url)))
                 throw Error('unpaired SVR controls');
             return [...links];
         "#)?;
         for (href, status) in serde_json::from_value::<Vec<(String, String)>>(links)? {
             check_operation_link(browser, &href, &status)?;
         }
-        for bad in [
-            link.replace("zero=fourth", "zero=second"),
-            link.replace("&epsilon=0.25", ""),
-            link.replace("epsilon=0.25", "epsilon=0.250"),
-            format!("{link}&zero=first"),
-            format!("{link}&epsilon=1"),
-            format!("{link}&layout=CSR"),
-            format!("{link}&nu=0.5"),
-        ] {
+        let bad_links = if learned {
+            [
+                link.replace("layout=CSR", "layout=COO"),
+                link.replace("&nu=1", ""),
+                link.replace("nu=1", "nu=1.0"),
+                format!("{link}&zero=first"),
+                format!("{link}&nu=0.5"),
+                format!("{link}&layout=dense"),
+                format!("{link}&epsilon=1"),
+            ]
+        } else {
+            [
+                link.replace("zero=fourth", "zero=second"),
+                link.replace("&epsilon=0.25", ""),
+                link.replace("epsilon=0.25", "epsilon=0.250"),
+                format!("{link}&zero=first"),
+                format!("{link}&epsilon=1"),
+                format!("{link}&layout=CSR"),
+                format!("{link}&nu=0.5"),
+            ]
+        };
+        for bad in bad_links {
             check_operation_link(
                 browser,
                 &bad,
-                "requested SVR layout, row position or ε is unavailable",
+                if learned {
+                    "requested NuSVR layout, row position or ν is unavailable"
+                } else {
+                    "requested SVR layout, row position or ε is unavailable"
+                },
             )?;
         }
     }
@@ -3010,9 +3061,6 @@ fn check_calibration_reader(browser: &mut Browser) -> Result<()> {
     browser.resize(320, 850, 1.)?;
     browser.eval(
         "const chart=el('chart');
-         chart.scrollIntoView({block:'center'});
-         const end=performance.now()+5000;
-         while(!chart.querySelector('input') && performance.now()<end) await frame();
          const slider=chart.querySelector('input');
          if (!matchMedia('(prefers-reduced-motion: reduce)').matches ||
              chart.querySelector('.playing') || document.querySelector('.solution').open ||
@@ -3091,6 +3139,7 @@ fn check_books(
     browser.resize(320, 850, 1.)?;
     for (id, _) in BOOKS {
         browser.open(&format!("{url}notebooks/{id}.html"))?;
+        charts::ready(browser, id)?;
         if id == "calibration-gap" {
             check_calibration_reader(browser)?;
         }
@@ -3118,11 +3167,9 @@ fn check_books(
                 throw Error('reading mode should hide only code cells');
             el('showCode').click();
             if (code.some(c=>!c.getClientRects().length)) throw Error('hidden Rust cell');
-            chart.scrollIntoView({block:'center'});
-            const end=performance.now()+5000;
-            while (!chart.querySelector('.play') && performance.now()<end) await frame();
-            if (!chart.querySelector('.play') || document.documentElement.scrollWidth>innerWidth)
-                throw Error('missing or overflowing notebook');
+            const width=document.documentElement.scrollWidth;
+            if (width>innerWidth)
+                throw Error(`${chart.dataset.chart} notebook is ${width}px wide at ${innerWidth}px`);
             await Promise.all([...document.querySelectorAll('.reader img')].map(el=>el.decode()));
             return code.map(el=>el.textContent.trimEnd())
         ",
@@ -3144,9 +3191,9 @@ fn check_books(
     // Load a link from a fresh document, below the chart's lazy-load threshold.
     for (id, frame) in [("variance-layout", 6), ("ridge-cv", 14)] {
         browser.open(&format!("{url}notebooks/{id}.html#result-{id}-{frame}"))?;
+        charts::ready(browser, id)?;
         let target = browser.eval(
-            "const chart=el('chart'), end=performance.now()+5000;
-             while(!chart.querySelector('input') && performance.now()<end) await frame();
+            "const chart=el('chart');
              const slider=chart.querySelector('input');
              if (chart.querySelector('img').alt!==slider.getAttribute('aria-valuetext') ||
                  chart.nextElementSibling.querySelector('a').hash!==location.hash)
@@ -3154,6 +3201,9 @@ fn check_books(
              return slider.valueAsNumber",
         )?;
         ensure!(target == frame, "wrong reopened setting for {id}: {target}");
+    }
+    if generated.is_some() {
+        charts::recovery(browser, url)?;
     }
     browser.open(&format!("{url}notebooks/kmeans-motion.svg"))?;
     ensure!(

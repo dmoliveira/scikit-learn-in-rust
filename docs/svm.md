@@ -116,6 +116,9 @@ At `nu = 1` each side holds `7/8`. The negative side now has `1/8`
 left after filling −1 and 0. It goes to 1, cancelling part of the
 positive coefficient there. The reported signed coefficients have
 absolute sum `3/2`, less than the combined mass `7/4`. The edges meet.
+[Switch between the two recorded fits](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=7ff3f97088800b993d77074a4f7da86ffc79e43934b37b0354663b6bf2f841bc&layout=CSR&nu=1).
+Here the unused row comes last, so the reported support indices agree.
+The reference half-width is [derived from the supports](reliability/README.md#can-both-sides-of-a-learned-tube-share-a-support).
 
 Try the [pipeline search](../tests/test_nu_svr.py) with held-out points
 −2 and 2 and targets −2 and 2. At `nu = ¾` the validation line is
@@ -123,7 +126,8 @@ Try the [pipeline search](../tests/test_nu_svr.py) with held-out points
 wins, and refitting on all six rows gives `y = x` with zero half-width.
 For a precomputed kernel keep a column for the unused row, even after
 reload. In scikit-learn 1.10.0 dropping its index can change the winner
-or just the refit, as in the [fixed-width example](#can-a-regressor-have-no-support-vectors).
+or [just the refit](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=5837068a953dde2f624f41e52d6d5ff764582196aaa7877736250dbebd56b35a&zero=fourth&nu=0.75),
+as in the [fixed-width example](#can-a-regressor-have-no-support-vectors).
 
 Both Python builds use Rust `NuSVR::fit_with_reference_updates` with
 `0 < nu <= 1` and the same kernels, cache budget, iteration warnings
