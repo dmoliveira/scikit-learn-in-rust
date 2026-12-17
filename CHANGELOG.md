@@ -27,6 +27,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   The row-major fit still cost 16–39 µs more by paired median on macOS,
   but none of the four comparisons established a slowdown beyond the controls.
 
+### Fixed
+
+- Clone, refit or resume Python `BernoulliNB`, `CategoricalNB`, `MultinomialNB`
+  and `ComplementNB` models saved before [fixed class priors](https://github.com/dmoliveira/scikit-learn-in-rust/pull/483).
+  Loading now restores the prior settings those models used.
+
 ## 0.8.0 — 2026-12-17
 
 If you work with sparse measurements, try

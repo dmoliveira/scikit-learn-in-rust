@@ -95,6 +95,13 @@ class GaussianNB(_BaseNB):
 
 
 class _IncrementalNB(_BaseNB):
+    def __setstate__(self, state):
+        # Before fixed priors, ComplementNB always used fit_prior=True.
+        # Other count models already saved their choice of prior.
+        self.__dict__.update(state)
+        self.__dict__.setdefault("class_prior", None)
+        self.__dict__.setdefault("fit_prior", True)
+
     def _prior(self):
         if self.class_prior is None:
             return None

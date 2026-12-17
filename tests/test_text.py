@@ -267,6 +267,30 @@ def test_sparse_text_stays_proportional_to_stored_terms():
     assert_allclose(z.data, np.ones(n))
 
 
+@pytest.mark.parametrize("estimator", [
+    rust.BernoulliNB, rust.MultinomialNB, rust.ComplementNB, rust.CategoricalNB,
+])
+def test_count_models_saved_before_fixed_priors_resume_with_the_original_settings(estimator, restore):
+    # ComplementNB always used empirical priors. The others could already
+    # request uniform priors, even with a class absent from the first batch.
+    x = [[0, 1], [1, 0], [1, 1], [0, 0]]
+    y = [41, 7, 7, 12]
+    template = estimator(alpha=.5, fit_prior=estimator is rust.ComplementNB)
+    old = clone(template).partial_fit(x[:3], y[:3], classes=[41, 7, 12])
+    del old.class_prior
+    if estimator is rust.ComplementNB:
+        del old.fit_prior
+
+    resumed = restore(old)
+    assert_array_equal(resumed.predict_proba(x), old.predict_proba(x))
+    assert clone(resumed).get_params() == template.get_params()
+    resumed.partial_fit(x[3:], y[3:])
+    control = template.fit(x, y)
+    assert_array_equal(resumed.class_count_, [2., 1., 1.])
+    assert_array_equal(resumed.class_log_prior_, control.class_log_prior_)
+    assert_array_equal(resumed.predict_proba(x), control.predict_proba(x))
+
+
 @pytest.mark.parametrize("name", ["BernoulliNB", "MultinomialNB", "ComplementNB", "CategoricalNB"])
 def test_fixed_priors_follow_class_order_and_change_only_on_update(name, restore):
     # The middle class is declared but absent. A zero prior is different
