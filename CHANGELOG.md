@@ -66,6 +66,11 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `OneHotEncoder` matches a floating baseline at the training
+  column's precision. Declaring `None` or a Boolean alongside decimals
+  preserves [the floating keys](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#can-a-training-row-change-an-absent-id)
+  in one-hot, ordinal and target encoding. Learned one-hot and ordinal
+  reports retain each data frame column's numeric dtype.
 - Python `ColumnTransformer` selects [mixed input columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-branch-owns-a-column)
   before combining their types. `TargetEncoder` distinguishes wide integer
   IDs from their rounded neighbors in both [held-out rows and future queries](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-targets-can-change-an-encoding).

@@ -131,6 +131,15 @@ or a trailing zero would disappear. Floating declarations still follow the
 training column's floating precision. `dtype=` controls the **output codes**.
 Scikit-learn 1.10.0 casts this catalog to doubles and rejects the duplicate.
 
+This also matters for ordinary decimals. On a `float32` column,
+`categories=[[0.1, 0.2, None]]` keeps `None` as a separate key and compares
+the two decimals at `float32` precision. `OneHotEncoder(drop=[0.2])` uses
+that same precision for the baseline. Without this rule both decimals
+could miss the catalog and route to a shared column. In `TargetEncoder`
+the same mismatch could substitute the training mean for both groups.
+The [checks](../benchmarks/check_category_pool.py) probe held-out rows and
+later queries separately.
+
 The [shared search index](../src/preprocessing/labels.rs) sorts positions,
 leaving the catalog in declaration order. [Lean](../proofs/DeclaredKeys.lean)
 checks both search paths: increasing keys need no extra index, and searching
@@ -189,9 +198,13 @@ fn main() -> sklearn_rust::Result<()> {
 
 **Try it:** swap S and L in the catalog alone. L now shares XL's
 code, S gets code 1, and the baseline stays M. The
-[Lean proof](../proofs/Baselines.lean) `frequency_pool_collision`
-shows exactly when two ordinary positions share a code for **any**
-fitted membership mask. Routing unknowns can add further collisions.
+[selection proof](../proofs/CategoryPool.lean) shows why choosing just
+the boundary gives the same answer as a stable sort. It assumes the
+library puts no larger pair to the left of the pivot and no smaller
+pair to the right. Each pair includes its original position, so even
+equal counts have a definite order. [Two ordinary positions](../proofs/Baselines.lean)
+share a code exactly when both enter the pool. Routing unknowns can add
+further collisions.
 
 In Python, use `OneHotEncoder(categories=[["S", "M", "L", "XL"]],
 min_frequency=1, max_categories=3, drop=["M"],
@@ -240,6 +253,13 @@ Two other choices can discard information even earlier:
 * Use −2 for a blank and **2** for unknowns. The inverse restores −2 to
   index 2, then treats **both** as unknown.
 
+If the field **has a pool**, the inverse reads the saved blank directly.
+The second clash disappears: unknown code 2 can safely match the original
+blank position if it lies outside the compact codes. The tokens themselves
+must still differ. Enabling grouping without putting a level in the pool
+keeps the ungrouped rule. [Lean](../proofs/CategoryRouting.lean)
+`token_boundary` checks both cases.
+
 These are the two exceptions in the [Lean argument](../proofs/Baselines.lean)
 `ordinal_roundtrip`. It models exact integer codes and a distinct NaN
 token. The fitted code table also controls whether Python needs object
@@ -274,8 +294,12 @@ else:
 assert model.fit([[10], [20]]).transform([[30]]).item() == 3
 ```
 
-The check needs the largest **ordinary** vocabulary size, the configured
-unknown code and the missing code if any field observed or declared a blank.
+The check needs the largest **ordinary code count after grouping**, the
+configured unknown code and the missing code if any field observed or
+declared a blank. With a cap, take the smallest of the vocabulary size,
+the cap and one plus the number meeting the minimum. An ordinary level
+absent from training can still be queried. [Every compact position](../proofs/CategoryPool.lean)
+can be reached, so checking only the codes seen in training is insufficient.
 With `float16`, positions `0` through `2048` all fit, so a column can
 have 2,049 ordinary levels. A learned blank coded as `-1` does not use
 another ordinary position. `2049` cannot be a code, but `2050` is exact
@@ -285,8 +309,8 @@ native `float64` conversion: `2**63` does, `2**63 + 1` does not.
 [Lean](../proofs/OrdinalStorage.lean) proves the contiguous limit and
 the spacing above it for binary grids, then combines the native and
 output limits. The domain check is necessary and sufficient for the
-modeled codes to fit. Assuming exact casts on that domain, the two
-collision conditions above are unchanged. The NumPy casts and the
+modeled codes to fit. Exact casts on that domain preserve the field's
+collision conditions above. The NumPy casts and the
 compiled lookup are tested separately. Scikit-learn 1.10.0 can round
 some of these settings or raise only when transforming an unseen value.
 

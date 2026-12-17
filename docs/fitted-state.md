@@ -1170,6 +1170,16 @@ can still recover a real `None` or a literal `"infrequent_sklearn"`:
 the [mask comes from the fitted codes](../tests/test_category_frequency.py)
 before conversion to display labels.
 
+Even a **one-member pool** returns no literal. Suppose `M` sold twice,
+`S` sold once and the minimum was two. With unknowns rejected, the pool
+indicator can only mean `S`, yet partial recovery marks it unavailable.
+With unknowns routed to the pool, the same indicator could also mean
+`XL`. The [recovery proof](../proofs/CategoryRouting.lean)
+`singleton_exception` singles out the first case: it is the only way
+a known level can be withheld with no other explanation for its block.
+The [checks](../benchmarks/check_category_pool.py) enumerate possible
+inputs for dense, CSR, CSC and COO blocks, including empty ones.
+
 An ordinal column also needs its own vocabulary. If a training NaN
 occurred only in the first column, a pair of NaNs in a new row can
 encode as `[-2, -1]`: one learned missing value and one unknown.

@@ -1694,6 +1694,7 @@
         "tests/test_fitted_templates.py",
         "tests/test_frozen_composition.py",
         "benchmarks/tests/selection_reference.rs",
+        "benchmarks/check_category_pool.py",
         "benchmarks/check_branch_keys.py",
         "benchmarks/check_declared_keys.py"
       ],
@@ -2007,6 +2008,41 @@
           "path": "proofs/Streaming.lean",
           "name": "bin_disjoint",
           "scope": "When branch offsets advance by output width, every valid column of a branch precedes all columns of the next branch."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "caption",
+          "scope": "In a fitted one-hot field the caption at every emitted address applies the given label function to the original retained position or to the pool token. Captions need not be unique."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "known_collision",
+          "scope": "Within a field, two different known keys have identical local indicators after any one baseline drop exactly when both belong to the pool."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "miss_collision",
+          "scope": "An admitted unknown matches a known indicator block precisely at pooled positions if routed to the pool, and otherwise at positions with the omitted compact code."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "partial_miss",
+          "scope": "Conservative recovery of an admitted unknown never claims a literal key, whether the field routes to a visible pool, a dropped pool or an ignored blank."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "partial_read",
+          "scope": "A known one-hot position is withheld by partial recovery exactly for pool membership or collision with an admitted unknown. The rule uses the fitted field, not the displayed labels."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "sound_literal",
+          "scope": "For a valid known input or an admitted miss, every literal position returned by conservative local recovery is the actual original position."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "singleton_exception",
+          "scope": "A known key is withheld with no other admissible explanation of its local indicators exactly when it is the only pooled position and no admitted miss shares the block."
         },
         {
           "path": "proofs/BranchKeys.lean",
@@ -10756,6 +10792,11 @@
           "path": "proofs/Streaming.lean",
           "name": "projection_blocks",
           "scope": "For a fitted mask, projecting ordered row blocks preserves the full matrix's row and selected-column order."
+        },
+        {
+          "path": "proofs/Elimination.lean",
+          "name": "sorted",
+          "scope": "For distinct input positions, sorting by a supplied importance order and then position gives a permutation strictly ordered by the pair. The importance computation is separate."
         }
       ],
       "checks": [
@@ -10933,6 +10974,11 @@
           "path": "proofs/Baselines.lean",
           "name": "rfecv_skipped_width",
           "scope": "For the notebook's three specified residuals at alpha 1, the extra squared error from skipping width two is the smaller of the two omission penalties."
+        },
+        {
+          "path": "proofs/Elimination.lean",
+          "name": "sorted",
+          "scope": "For distinct input positions, sorting by a supplied importance order and then position gives a permutation strictly ordered by the pair. The importance computation is separate."
         }
       ],
       "checks": [
@@ -32873,6 +32919,7 @@
         "benchmarks/tests/ordinal_reference/frequency.rs",
         "benchmarks/tests/ordinal_reference.rs",
         "benchmarks/tests/ordinal_reference/declared.rs",
+        "benchmarks/check_category_pool.py",
         "benchmarks/check_branch_keys.py",
         "benchmarks/check_declared_keys.py"
       ],
@@ -33158,6 +33205,211 @@
           "scope": "For a binary run at a single coordinate, the exact indicator check rejects iff more than one entry is positive. Separate columns still need the block check."
         },
         {
+          "path": "proofs/CategoryPool.lean",
+          "name": "histogram",
+          "scope": "With a prepared ordinary vocabulary, incrementing each successful lookup adds the number of occurrences of its exact key to each counter. Undeclared rows add no hit."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "learned_counts",
+          "scope": "For a sorted permutation of the ordinary training keys, grouping adjacent equals gives strictly increasing run keys and a run of the original multiplicity for every observed key."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "earlier_iff",
+          "scope": "The ascending order by count and original position agrees exactly with ordering by the number of strictly earlier pairs on the same field."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "minimum_rule",
+          "scope": "At a resolved integer minimum, the failing positions form the initial segment of count ranks of length vocabulary size minus passing count. Rounding fractional thresholds is tested separately."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "cutoff_rank",
+          "scope": "For any partition of a permutation satisfying the non-strict nth-selection comparisons, the pivot position is in bounds and its strict pair rank is the size of the left partition."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "selector_exists",
+          "scope": "For every positive cap the requested selection has a witness whenever needed: the first-kept index lies inside a sorted permutation. This does not verify the library partition implementation."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "sentinel_cutoff",
+          "scope": "Even an occurrence count at the machine maximum lies below the cap-one sentinel pair, since the original position is strictly below the bounded vocabulary length."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "pool_rule",
+          "scope": "Given a positive cap and the selection contract when active, the pooling decision uses the lowest n minus min(passing count, cap minus one) count-position ranks, including caps of one."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "stable_mask",
+          "scope": "Under the partition contract and an integer threshold, a level is pooled exactly when it belongs to the removed prefix of a full ascending sort with original positions breaking ties."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "pooled_iff",
+          "scope": "A position is pooled exactly when its count is below the minimum or it lies outside the last cap-minus-one pair ranks. The criterion assumes a valid boundary selection."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "tied_boundary",
+          "scope": "Under the selection contract, pooling a position also pools every earlier position with the same count, including equal counts of zero."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "stricter_rule",
+          "scope": "For fixed counts and position order, raising the minimum and lowering the positive cap cannot remove a level from the pool, even if the pivot changes."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "kept_count",
+          "scope": "Under the selector contract the number of individually retained keys equals the smaller of the count passing the minimum and the cap minus one. A cap above the vocabulary size imposes no restriction."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "pool_present",
+          "scope": "The fitted mask contains a pool exactly when some ordinary key fails the minimum or the vocabulary reaches the positive cap, including equality and an empty ordinary axis."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "compact_width",
+          "scope": "Under the selection contract the ordinary width before any baseline drop is the minimum of the original size, the positive cap and one plus the count passing the minimum."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "selected_collision",
+          "scope": "Two different ordinary positions receive the same compact code exactly when both pair ranks are below the pooling budget. Assumes valid selection and precedes unknown routing."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "retained_size",
+          "scope": "Before each position of the mask, the original positions already retained have length equal to the number of nonpooled entries in the processed prefix."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "retained_at",
+          "scope": "Looking up the compact code of any nonpooled position in the reverse vector gives that original position, regardless of how many earlier keys were pooled."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "original_iff",
+          "scope": "A compact position reads a particular original index exactly when the index is retained and its forward code equals the compact position. This also rules out spurious inverse hits."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "member_code",
+          "scope": "An ordinary position has code equal to the total retained count exactly when the position is pooled. In a field without a pool no position has that code."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "code_range",
+          "scope": "The image of the ordinary position map is exactly the zero-based consecutive interval below the compact width, including declared positions absent from training."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "report_member",
+          "scope": "Scanning the forward map for the pooled code reports precisely the marked original positions, including the empty report for an ungrouped field."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "restore_mask",
+          "scope": "Restoring membership from the saved original positions and ordinary width before grouping reconstructs the entire mask without the training histogram."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "canonical_record",
+          "scope": "For one field, restoring and reporting a list of pooled indices returns exactly that list if and only if the indices are strictly increasing and in bounds. Record framing is separate."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "pool_unreadable",
+          "scope": "The reverse vector has no literal entry at the reserved pool position, including when the pool has just one member."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "literal_code",
+          "scope": "Before applying reserved tokens or drop policy, converting a known position to a compact code and reading its literal yields that position for a retained key and no literal for a pooled key."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "manual_drop",
+          "scope": "For a prepared vocabulary aligned with the mask, a named baseline produces a saved code exactly when the reverse entry for that code identifies the requested key in the original vocabulary."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "blank_code",
+          "scope": "For known compact codes the local address is absent precisely at the omitted code, whether chosen automatically or by name."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "shifted_address",
+          "scope": "Removing a possible baseline sends a compact code to an address exactly when shifting that address back across the gap returns the code."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "distinct_addresses",
+          "scope": "Distinct compact codes produce distinct local addresses when a blank is included as an outcome. Dropping one baseline cannot merge two different known codes."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "block_width",
+          "scope": "Deleting a valid optional baseline subtracts exactly one column when present and none otherwise, including a single code reduced to a zero-width field."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "visible_code",
+          "scope": "The visible list at a local column contains a code precisely when it lies in the compact interval and the forward shift emits that column."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "known_read",
+          "scope": "Reading a known compact code after baseline removal uses its reverse entry except when conservative recovery withholds a blank that an ignored unknown could produce."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "standalone_read",
+          "scope": "For known inputs the standalone inverse reads every retained original position, including the baseline, and no literal for any pooled position."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "caption",
+          "scope": "In a fitted one-hot field the caption at every emitted address applies the given label function to the original retained position or to the pool token. Captions need not be unique."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "known_collision",
+          "scope": "Within a field, two different known keys have identical local indicators after any one baseline drop exactly when both belong to the pool."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "miss_collision",
+          "scope": "An admitted unknown matches a known indicator block precisely at pooled positions if routed to the pool, and otherwise at positions with the omitted compact code."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "partial_miss",
+          "scope": "Conservative recovery of an admitted unknown never claims a literal key, whether the field routes to a visible pool, a dropped pool or an ignored blank."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "partial_read",
+          "scope": "A known one-hot position is withheld by partial recovery exactly for pool membership or collision with an admitted unknown. The rule uses the fitted field, not the displayed labels."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "sound_literal",
+          "scope": "For a valid known input or an admitted miss, every literal position returned by conservative local recovery is the actual original position."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "singleton_exception",
+          "scope": "A known key is withheld with no other admissible explanation of its local indicators exactly when it is the only pooled position and no admitted miss shares the block."
+        },
+        {
           "path": "proofs/BranchKeys.lean",
           "name": "safe_interior",
           "scope": "For a monotone integer cast fixing the bounded binary grid, no other integer can be cast onto a fitted integer of magnitude strictly below two to the precision. This does not cover general floating queries."
@@ -33341,6 +33593,7 @@
         "tests/test_fitted_state.py",
         "tests/test_reference.py",
         "tests/test_one_hot.py",
+        "benchmarks/check_category_pool.py",
         "benchmarks/check_branch_keys.py",
         "benchmarks/check_declared_keys.py"
       ],
@@ -33409,6 +33662,151 @@
           "path": "proofs/Baselines.lean",
           "name": "ordinal_roundtrip",
           "scope": "For a learned missing position and reserved exact integer or NaN tokens, ordinary indices survive. Missing and unknown both round-trip exactly when the unknown token differs from the missing token and the restored position."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "histogram",
+          "scope": "With a prepared ordinary vocabulary, incrementing each successful lookup adds the number of occurrences of its exact key to each counter. Undeclared rows add no hit."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "learned_counts",
+          "scope": "For a sorted permutation of the ordinary training keys, grouping adjacent equals gives strictly increasing run keys and a run of the original multiplicity for every observed key."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "earlier_iff",
+          "scope": "The ascending order by count and original position agrees exactly with ordering by the number of strictly earlier pairs on the same field."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "minimum_rule",
+          "scope": "At a resolved integer minimum, the failing positions form the initial segment of count ranks of length vocabulary size minus passing count. Rounding fractional thresholds is tested separately."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "cutoff_rank",
+          "scope": "For any partition of a permutation satisfying the non-strict nth-selection comparisons, the pivot position is in bounds and its strict pair rank is the size of the left partition."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "selector_exists",
+          "scope": "For every positive cap the requested selection has a witness whenever needed: the first-kept index lies inside a sorted permutation. This does not verify the library partition implementation."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "sentinel_cutoff",
+          "scope": "Even an occurrence count at the machine maximum lies below the cap-one sentinel pair, since the original position is strictly below the bounded vocabulary length."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "pool_rule",
+          "scope": "Given a positive cap and the selection contract when active, the pooling decision uses the lowest n minus min(passing count, cap minus one) count-position ranks, including caps of one."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "stable_mask",
+          "scope": "Under the partition contract and an integer threshold, a level is pooled exactly when it belongs to the removed prefix of a full ascending sort with original positions breaking ties."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "pooled_iff",
+          "scope": "A position is pooled exactly when its count is below the minimum or it lies outside the last cap-minus-one pair ranks. The criterion assumes a valid boundary selection."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "tied_boundary",
+          "scope": "Under the selection contract, pooling a position also pools every earlier position with the same count, including equal counts of zero."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "stricter_rule",
+          "scope": "For fixed counts and position order, raising the minimum and lowering the positive cap cannot remove a level from the pool, even if the pivot changes."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "kept_count",
+          "scope": "Under the selector contract the number of individually retained keys equals the smaller of the count passing the minimum and the cap minus one. A cap above the vocabulary size imposes no restriction."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "pool_present",
+          "scope": "The fitted mask contains a pool exactly when some ordinary key fails the minimum or the vocabulary reaches the positive cap, including equality and an empty ordinary axis."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "compact_width",
+          "scope": "Under the selection contract the ordinary width before any baseline drop is the minimum of the original size, the positive cap and one plus the count passing the minimum."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "selected_collision",
+          "scope": "Two different ordinary positions receive the same compact code exactly when both pair ranks are below the pooling budget. Assumes valid selection and precedes unknown routing."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "retained_size",
+          "scope": "Before each position of the mask, the original positions already retained have length equal to the number of nonpooled entries in the processed prefix."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "retained_at",
+          "scope": "Looking up the compact code of any nonpooled position in the reverse vector gives that original position, regardless of how many earlier keys were pooled."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "original_iff",
+          "scope": "A compact position reads a particular original index exactly when the index is retained and its forward code equals the compact position. This also rules out spurious inverse hits."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "member_code",
+          "scope": "An ordinary position has code equal to the total retained count exactly when the position is pooled. In a field without a pool no position has that code."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "code_range",
+          "scope": "The image of the ordinary position map is exactly the zero-based consecutive interval below the compact width, including declared positions absent from training."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "report_member",
+          "scope": "Scanning the forward map for the pooled code reports precisely the marked original positions, including the empty report for an ungrouped field."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "restore_mask",
+          "scope": "Restoring membership from the saved original positions and ordinary width before grouping reconstructs the entire mask without the training histogram."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "canonical_record",
+          "scope": "For one field, restoring and reporting a list of pooled indices returns exactly that list if and only if the indices are strictly increasing and in bounds. Record framing is separate."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "pool_unreadable",
+          "scope": "The reverse vector has no literal entry at the reserved pool position, including when the pool has just one member."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "literal_code",
+          "scope": "Before applying reserved tokens or drop policy, converting a known position to a compact code and reading its literal yields that position for a retained key and no literal for a pooled key."
+        },
+        {
+          "path": "proofs/CategoryPool.lean",
+          "name": "grouped_storage",
+          "scope": "With a valid cutoff and a storage predicate characterized by a consecutive prefix, every ordinary code fits exactly when the width derived from counts and cap is at most the prefix length. Reserved codes are checked separately."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "ordinary_index",
+          "scope": "With both exceptional tokens reserved outside the compact interval, the marker and unknown checks preserve every ordinary compact index, including the pool."
+        },
+        {
+          "path": "proofs/CategoryRouting.lean",
+          "name": "token_boundary",
+          "scope": "On a field with a missing marker and enabled unknown token, both events round-trip exactly when the tokens differ and either there is an actual pool or the unknown token differs from the original missing position."
         },
         {
           "path": "proofs/BranchKeys.lean",
@@ -35338,6 +35736,8 @@
         "tests/test_native_cv.py",
         "tests/test_label_identity.py",
         "tests/test_fitted_templates.py",
+        "tests/test_declared_categories.py",
+        "benchmarks/check_category_pool.py",
         "benchmarks/check_branch_keys.py"
       ],
       "theorems": [
