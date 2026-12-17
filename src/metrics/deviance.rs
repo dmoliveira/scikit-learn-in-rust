@@ -1,13 +1,14 @@
 //! Unit deviances shared by regression scores and generalized linear models.
 use crate::{
     Result, Vector, array_all,
+    reduction::{FoldSum, Products, binary_unit, fold_mean},
     sample_weight::{self, Rules},
 };
 
 /// Half the unit deviance, including the target-only term so a perfect
 /// prediction has zero loss. `mu` must be positive unless `power == 0`.
 #[inline]
-pub(crate) fn half(y: f64, mu: f64, power: f64) -> f64 {
+fn half(y: f64, mu: f64, power: f64) -> f64 {
     if power == 0. {
         let delta = mu - y;
         return 0.5 * delta * delta;
@@ -44,6 +45,8 @@ fn positive_mean_half(y: f64, mu: f64, power: f64) -> f64 {
     let log_ratio = || {
         if r.abs() < 0.5 {
             r.ln_1p()
+        } else if (mu / y).is_normal() {
+            (mu / y).ln()
         } else {
             mu.ln() - y.ln()
         }
@@ -60,6 +63,40 @@ fn positive_mean_half(y: f64, mu: f64, power: f64) -> f64 {
         return y.powf(a) * ((a * t).exp_m1() / a - (b * t).exp_m1() / b);
     }
     y.powf(a) / (a * b) - y * mu.powf(b) / b + mu.powf(a) / a
+}
+
+/// Apply the exposure before an out-of-range relative residual is
+/// rounded. In this branch |delta| / mu exceeds MAX. If weight * delta
+/// is tiny, dividing the weight by mu first instead is safe.
+#[inline]
+pub(crate) fn relative_slope(delta: f64, mu: f64, weight: f64) -> f64 {
+    let ratio = delta / mu;
+    if ratio.is_finite() {
+        return ratio * weight;
+    }
+    let numerator = weight * delta;
+    if numerator.is_normal() {
+        numerator / mu
+    } else {
+        (weight / mu) * delta
+    }
+}
+
+/// The average can be representable even when an individual row's
+/// unweighted loss is not. All callers skip zero normalized weights.
+#[inline]
+pub(crate) fn weighted_half(y: f64, mu: f64, power: f64, weight: f64) -> f64 {
+    let loss = half(y, mu, power);
+    if loss.is_finite() {
+        return weight * loss;
+    }
+    if power == 1. {
+        return weight * (mu - y) - (weight * y) * (mu.ln() - y.ln());
+    }
+    if power == 2. {
+        return weight * (mu.ln() - y.ln()) - relative_slope(mu - y, mu, weight);
+    }
+    weight * loss
 }
 
 /// Raw weights may share either sign. Dividing by the signed total gives
@@ -92,19 +129,29 @@ impl<'a> Targets<'a> {
         self.weights.map_or(1., |w| w[i]) / self.mass
     }
     pub fn mean(&self) -> f64 {
-        let mut mean = 0.;
-        let mut mass = 0.;
+        if self.weights.is_none() {
+            return fold_mean(self.y.view());
+        }
+        // A large final share can round to one and erase the entire
+        // previous mean in an online update. Sum products before rounding,
+        // even if individual contributions are below the smallest double.
+        let mut numerator = Products::ZERO;
+        let mut mass = FoldSum::ZERO;
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for (i, &y) in self.y.iter().enumerate() {
             let w = self.weight(i);
             if w == 0. {
                 continue;
             }
-            mass += w;
-            mean += (y - mean) * (w / mass);
+            numerator.add(w, y);
+            mass.add(w);
+            lo = lo.min(y);
+            hi = hi.max(y);
         }
-        mean
+        // The rounded shares may sum to slightly more than one.
+        (numerator.rounded() / mass.mean(1)).clamp(lo, hi)
     }
-    fn deviance(&self, predicted: &Vector) -> Result<f64> {
+    fn validate(&self, predicted: &Vector) -> Result<()> {
         if predicted.len() != self.y.len()
             || !array_all(predicted.view(), |v| {
                 v.is_finite() & ((self.power == 0.) | (v > 0.))
@@ -112,6 +159,10 @@ impl<'a> Targets<'a> {
         {
             return Err("expected one finite prediction per target, positive for nonzero power");
         }
+        Ok(())
+    }
+    fn deviance(&self, predicted: &Vector) -> Result<f64> {
+        self.validate(predicted)?;
         let result = 2. * self.half_loss(predicted);
         if !result.is_finite() {
             return Err("deviance overflow; rescale targets");
@@ -145,15 +196,41 @@ impl<'a> Targets<'a> {
         for i in 0..self.y.len() {
             let w = self.weight(i);
             if w > 0. {
-                loss += w * half(self.y[i], predicted[i], self.power);
+                loss += weighted_half(self.y[i], predicted[i], self.power, w);
             }
         }
         loss
     }
     pub fn score(&self, predicted: &Vector) -> Result<f64> {
-        let loss = self.deviance(predicted)?;
+        self.validate(predicted)?;
         if self.y.len() < 2 {
             return Ok(f64::NAN);
+        }
+        // Unit changes multiply both Poisson losses by the same factor
+        // and preserve Gamma losses. Bring extreme responses into range
+        // before taking the mean or accumulating either side of D².
+        if self.power == 1. || self.power == 2. {
+            let mut active = (0..self.y.len()).filter(|&i| self.weight(i) > 0.);
+            let peak = active.clone().map(|i| self.y[i]).fold(0., f64::max);
+            // Allow room for a squared one-ulp residual at the low end,
+            // and the largest finite log ratio at the high end.
+            let ordinary = f64::MIN_POSITIVE / f64::EPSILON.powi(2)..=f64::MAX / 2048.;
+            if peak > 0. && !ordinary.contains(&peak) {
+                let unit = binary_unit(peak);
+                let exact = |v: f64| v / unit * unit == v;
+                if active.all(|i| exact(self.y[i]) && exact(predicted[i])) {
+                    let y = self.y / unit;
+                    let scaled = Targets { y: &y, ..*self };
+                    return scaled.ratio(&(predicted / unit));
+                }
+            }
+        }
+        self.ratio(predicted)
+    }
+    fn ratio(&self, predicted: &Vector) -> Result<f64> {
+        let loss = self.half_loss(predicted);
+        if !loss.is_finite() {
+            return Err("deviance overflow; rescale targets");
         }
         let mean = self.mean();
         if self.power != 0. && mean <= 0. {
@@ -167,10 +244,10 @@ impl<'a> Targets<'a> {
         for (i, &y) in self.y.iter().enumerate() {
             let w = self.weight(i);
             if w > 0. {
-                baseline += w * half(y, mean, self.power);
+                baseline += weighted_half(y, mean, self.power, w);
             }
         }
-        Ok(1. - loss / (2. * baseline))
+        Ok(1. - loss / baseline)
     }
 }
 

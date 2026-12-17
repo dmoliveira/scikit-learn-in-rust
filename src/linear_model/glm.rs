@@ -7,7 +7,7 @@ use crate::{
     Result, Vector,
     csr::Features,
     lbfgs,
-    metrics::deviance::{Targets, half},
+    metrics::deviance::{Targets, relative_slope, weighted_half},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -205,18 +205,18 @@ impl TweedieRegressor {
                     return f64::INFINITY;
                 }
                 // Compensate rounding in the objective used by line search.
-                let term = weight * half(y, mu, self.power) - correction;
+                let term = weighted_half(y, mu, self.power, weight) - correction;
                 let next = loss + term;
                 correction = (next - loss) - term;
                 loss = next;
                 // d(half deviance)/dμ = (μ-y) μ^-power. A log link
                 // contributes one more factor of μ via the chain rule.
                 let slope = match exponent {
-                    0. => mu - y,
-                    -1. => (mu - y) / mu,
-                    1. => (mu - y) * mu,
-                    _ => (mu - y) * mu.powf(exponent),
-                } * weight;
+                    0. => (mu - y) * weight,
+                    -1. => relative_slope(mu - y, mu, weight),
+                    1. => (mu - y) * mu * weight,
+                    _ => (mu - y) * mu.powf(exponent) * weight,
+                };
                 x.visit(i, |j, value| g[j] += value * slope);
                 if cfg.fit_intercept {
                     g[p] += slope;

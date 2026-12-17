@@ -55,6 +55,70 @@ fn weighted_group_rates_and_scale_invariance() -> Result<()> {
 }
 
 #[test]
+fn a_small_exposure_keeps_its_share_of_a_positive_mean() -> Result<()> {
+    let x = Matrix::zeros((2, 1));
+    for power in [1., 2.] {
+        let family = TweedieRegressor {
+            power,
+            ..Default::default()
+        };
+        for exponent in [54, 150, 512, 900, 1023] {
+            let tiny = 2_f64.powi(-exponent);
+            for (y, w) in [
+                (array![1., tiny], array![tiny, 1.]),
+                (array![tiny, 1.], array![1., tiny]),
+            ] {
+                let fit = family.fit_with_sample_weight(&x, &y, &w)?;
+                assert!(fit.converged);
+                let means = fit.predict(&x)?;
+                assert!((means[0] / (2. * tiny) - 1.).abs() < 1e-13);
+                assert!(fit.score_with_sample_weight(&x, &y, &(-&w))?.abs() < 1e-12);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn finite_exposure_weighted_deviances_can_exceed_the_unit_loss_range() -> Result<()> {
+    let huge = 2_f64.powi(1023);
+    let y = array![huge, 1.];
+    let w = array![1. / huge, 1.];
+    let loss = |power, mu| mean_tweedie_deviance_with_sample_weight(&y, &array![mu, 1.], power, &w);
+    assert_eq!(loss(1., 1.)?, 2. * (huge.ln() - 1.));
+    assert_eq!(loss(2., 2. / huge)?, huge);
+    assert!(loss(2., 0.25 / huge).is_err());
+    // The first unweighted Gamma residual overflows, yet both the
+    // weighted objective and its gradient fit at the initial mean.
+    let tiny = 1. / huge;
+    let fit = GammaRegressor::default().fit_with_sample_weight(
+        &Matrix::zeros((2, 1)),
+        &array![16., tiny],
+        &array![tiny / 16., 1.],
+    )?;
+    assert_eq!(fit.intercept, (2. * tiny).ln());
+    assert!((fit.loss - 2_f64.ln()).abs() < 1e-13);
+    assert!(fit.converged);
+    Ok(())
+}
+
+#[test]
+fn deviance_ratios_cancel_extreme_common_response_units() -> Result<()> {
+    let y = array![1., 2., 5., 7.];
+    let mu = array![2., 1., 4., 6.];
+    let w = array![1., 3., 0., 2.];
+    for power in [1., 2.] {
+        let expected = d2_tweedie_score_with_sample_weight(&y, &mu, power, &w)?;
+        for unit in [f64::from_bits(1), f64::MIN_POSITIVE, 2_f64.powi(1021)] {
+            let score =
+                d2_tweedie_score_with_sample_weight(&(&y * unit), &(&mu * unit), power, &w)?;
+            assert!((score - expected).abs() < 1e-13);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn deviance_checks_original_weight_signs_before_division() -> Result<()> {
     let y = array![1., 2., 3.];
     let prediction = array![1., 1., 1.];
