@@ -4,6 +4,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.calibration import CalibratedClassifierCV as Reference
+from sklearn.frozen import FrozenEstimator
 from sklearn.linear_model import LogisticRegression, RidgeClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.utils import get_tags
@@ -22,16 +23,18 @@ def test_sigmoid_on_identical_logistic_folds():
     assert_array_equal(model.predict(q), ref.predict(q))
 
 
+@pytest.mark.parametrize("ensemble", [True, False])
 @pytest.mark.parametrize("base", [LogisticRegression(), KNeighborsClassifier(5), RidgeClassifier()])
 @pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
-def test_calibrated_multiclass_columns_and_normalization(base, method):
+def test_calibrated_multiclass_columns_and_normalization(base, method, ensemble):
     rng = np.random.default_rng(220)
     x = rng.normal(size=(153, 3))
     y = np.array(["pear", "apple", "lime"])[(x + rng.normal(size=x.shape)).argmax(axis=1)]
     q = rng.normal(size=(37, 3))
-    model = rust.CalibratedClassifierCV(base, cv=3, method=method).fit(x, y)
-    ref = Reference(base, cv=3, method=method).fit(x, y)
+    model = rust.CalibratedClassifierCV(base, cv=3, method=method, ensemble=ensemble).fit(x, y)
+    ref = Reference(base, cv=3, method=method, ensemble=ensemble).fit(x, y)
     assert not hasattr(base, "classes_")
+    assert len(model.calibrated_classifiers_) == (3 if ensemble else 1)
     assert_array_equal(model.classes_, ref.classes_)
     p = model.predict_proba(q)
     assert_allclose(p.sum(axis=1), 1., rtol=0, atol=1e-14)
@@ -167,18 +170,19 @@ def test_calibration_ensemble_preserves_query_rows_across_in_place_responses():
 
 
 @pytest.mark.parametrize("method", ["isotonic", "sigmoid"])
-def test_calibration_pairwise_ensemble_replays_each_training_column_order(method):
+@pytest.mark.parametrize("ensemble", [True, False])
+def test_calibration_pairwise_replays_each_training_column_order(method, ensemble):
     x = np.random.default_rng(385).normal(size=18)
     y = np.array([4, 20, 20, 4, 4, 20] * 3)
     query = np.array([-.72, .12, .5, 2.])
     rows = np.arange(len(x))
     cv = [(rows[rows % 3 != f][::-1], rows[rows % 3 == f][::-1]) for f in range(3)]
     base = KNeighborsClassifier(3, metric="precomputed")
-    model = rust.CalibratedClassifierCV(base, method=method, cv=cv)
+    model = rust.CalibratedClassifierCV(base, method=method, cv=cv, ensemble=ensemble)
     distances = abs(x[:, None] - x)
     actual = model.fit(distances, y)
     assert get_tags(actual).input_tags.pairwise
-    expected = Reference(KNeighborsClassifier(3), cv=cv, method=method).fit(x[:, None], y)
+    expected = Reference(KNeighborsClassifier(3), cv=cv, method=method, ensemble=ensemble).fit(x[:, None], y)
     q = abs(query[:, None] - x)
     assert_allclose(actual.predict_proba(q), expected.predict_proba(query[:, None]), atol=1e-6)
     before = actual.predict_proba(q)
@@ -196,3 +200,117 @@ def test_calibration_checks_single_responses_before_reversing_them(invalid):
     # 1 - (-1e-30) would round to the valid probability one.
     with pytest.raises(ValueError):
         rust.CalibratedClassifierCV(Reversed(True), cv=2).fit(np.arange(4.)[:, None], [4, 20] * 2)
+
+
+@pytest.mark.parametrize("freeze", [FrozenEstimator, rust.FrozenEstimator])
+def test_auto_pools_frozen_responses_with_the_original_reference_columns(freeze):
+    train = np.arange(-2., 4.)
+    labels = [11] * 3 + [37] * 3
+    x = np.array([-3., -2., -1., .1, .25, .5, .75, 1., 2., 3., 4., 5.])
+    y = np.array([11, 11, 11, 11, 11, 37, 11, 37, 37, 37, 37, 37])
+    distances = abs(x[:, None] - train)
+    base = KNeighborsClassifier(3, metric="precomputed").fit(abs(train[:, None] - train), labels)
+    reference = KNeighborsClassifier(3).fit(train[:, None], labels)
+    for params in [{}, {"ensemble": True}, {"ensemble": False}]:
+        model = rust.CalibratedClassifierCV(freeze(base), cv=3, method="isotonic", **params)
+        ref = Reference(FrozenEstimator(reference), cv=3, method="isotonic", **params)
+        model.fit(distances, y)
+        ref.fit(x[:, None], y)
+        assert not get_tags(model).input_tags.pairwise
+        assert len(model.calibrated_classifiers_) == len(ref.calibrated_classifiers_)
+        assert_array_equal(model.predict_proba(distances), ref.predict_proba(x[:, None]))
+        assert base.n_samples_fit_ == len(train)
+
+
+@pytest.mark.parametrize("probabilities", [True, False])
+def test_pooled_calibration_reorders_responses_then_refits_once(probabilities):
+    calls = []
+    scratch = np.empty((4, 2))
+
+    class Recorder(_Margins):
+        def fit(self, X, y):
+            super().fit(X, y)
+            self.ids = tuple(X[:, 0].astype(int))
+            calls.append(("fit", self.ids, tuple(y)))
+            if self.ids[0] != 1:
+                self.classes_ = self.classes_[::-1]
+            if probabilities:
+                self.predict_proba = self.decision_function
+            return self
+
+        def decision_function(self, X):
+            calls.append(("response", self.ids, tuple(X[:, 0])))
+            p = X[:, 0] / 4.
+            if self.ids[0] == 1:
+                scratch[:len(p), 0] = 1. - p if probabilities else -p
+                scratch[:len(p), 1] = p
+                return scratch[:len(p)]
+            scratch[:len(p), 0] = 1. - p if probabilities else -p
+            return scratch[:len(p), 0]
+
+    x = np.arange(4.)[:, None]
+    y = np.array([2**63, 2**63 + 1] * 2, dtype=np.uint64)
+    folds = [([3, 0], [2, 1]), ([1, 2], [3, 0])]
+    model = rust.CalibratedClassifierCV(Recorder(), cv=folds, method="isotonic", ensemble=False).fit(x, y)
+    assert calls == [
+        ("fit", (3, 0), tuple(y[[3, 0]])), ("response", (3, 0), (2, 1)),
+        ("fit", (1, 2), tuple(y[[1, 2]])), ("response", (1, 2), (3, 0)),
+        ("fit", (0, 1, 2, 3), tuple(y)),
+    ]
+    # The middle observations pool. A fold-ordered concatenation would pair
+    # different scores with the hard targets and give different knots.
+    assert_array_equal(model.predict_proba(x)[:, 1], [0., .5, .5, 1.])
+    assert calls[-1] == ("response", (0, 1, 2, 3), (0, 1, 2, 3))
+    assert_array_equal(model.predict(x), y[[0, 0, 0, 1]])
+
+
+def test_only_pooled_calibration_needs_complete_nonrepeating_holdouts():
+    calls = []
+
+    class Recording(_Margins):
+        def fit(self, X, y):
+            calls.append(len(X))
+            return super().fit(X, y)
+
+    x = np.arange(4.)[:, None]
+    y = [4, 20] * 2
+    model = rust.CalibratedClassifierCV(Recording(), method="isotonic")
+    for last in [([0, 3], [2, 1]), ([1, 2], [3])]:
+        model.set_params(ensemble=True, cv=[([0, 3], [2, 1]), last]).fit(x, y)
+        before = model.predict_proba(x)
+        assert calls == [2, 2]
+        calls.clear()
+        with pytest.raises(ValueError, match="partition"):
+            model.set_params(ensemble=False).fit(x, y)
+        assert calls == []
+        assert_array_equal(model.predict_proba(x), before)
+
+
+@pytest.mark.parametrize("error", ["fold units", "refit units", "refit labels"])
+def test_pooled_inconsistent_fold_or_refit_keeps_the_fitted_model(error):
+    x = np.arange(4.)[:, None]
+    y = [4, 20] * 2
+    cv = [([0, 3], [2, 1]), ([1, 2], [3, 0])]
+    model = rust.CalibratedClassifierCV(_Margins(), cv=cv, ensemble=False).fit(x, y)
+    before = model.predict_proba(x)
+
+    class Inconsistent(_Margins):
+        def fit(self, X, y):
+            super().fit(X, y)
+            if (error == "fold units" and X[0, 0] == 1) or (error == "refit units" and len(X) == 4):
+                self.predict_proba = lambda z: z / 4.
+            if error == "refit labels" and len(X) == 4:
+                self.classes_ = [4, 4]
+            return self
+
+    with pytest.raises(ValueError, match="response|classes"):
+        model.set_params(estimator=Inconsistent()).fit(x, y)
+    assert_array_equal(model.predict_proba(x), before)
+
+
+@pytest.mark.parametrize("ensemble", [None, "false", 1, ["auto"]])
+def test_invalid_calibration_ensemble_is_not_a_truth_value(ensemble):
+    with pytest.raises(ValueError, match="ensemble"):
+        rust.CalibratedClassifierCV(_Margins(), cv=2, ensemble=ensemble).fit(
+            np.arange(4.)[:, None], [4, 20] * 2,
+        )

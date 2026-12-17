@@ -1,11 +1,20 @@
 """Probability calibration with isotonic regression or Platt scaling."""
+import sys
+
 import numpy as np
 
 from . import _native
 from ._base import (_array, _class_positions, _Classifier, _Estimator, _fresh_estimator,
                     _label_array, _not_fitted, _pairwise_input_of)
+from .frozen import FrozenEstimator
 from .linear_model import LogisticRegression
 from .model_selection import _cv_splits, _pairwise_indices, _row_indices
+
+
+def _frozen(estimator):
+    # An upstream wrapper necessarily has its module loaded already.
+    reference = getattr(sys.modules.get("sklearn.frozen"), "FrozenEstimator", ())
+    return isinstance(estimator, (FrozenEstimator, reference))
 
 
 def _response_method(model):
@@ -44,61 +53,112 @@ def _responses(model, x, classes, response):
     return scores
 
 
-def _calibration_folds(cv, x, y, groups, codes, width):
+def _calibration_folds(cv, x, y, groups, codes, width, ensemble):
     # A splitter can modify its arguments. Keep the training rows and encoded
     # curve targets in the same order even in that case.
     if hasattr(cv, "split"):
         x, y = x.copy(), y.copy()
     splits = _cv_splits(cv, x, y, classifier=True, groups=groups)
     checked = []
+    seen = None if ensemble else np.zeros(len(codes), dtype=bool)
     for a, b in splits:
-        train, test = (_row_indices(side, len(x)).view(np.intp) for side in (a, b))
+        train, test = (_row_indices(side, len(codes)).view(np.intp) for side in (a, b))
         # _cv_splits has already checked the bounds and mask lengths.
         if np.bincount(np.concatenate((train, test))).max() > 1:
             raise ValueError("Calibration needs disjoint, unique training and validation rows")
         if not np.bincount(codes[train].view(np.intp), minlength=width).all():
             raise ValueError("Each training fold must contain every class")
+        if seen is not None:
+            if seen[test].any():
+                raise ValueError("Pooled calibration requires a partition: repeated validation row")
+            seen[test] = True
         checked.append((train, test))
+    if seen is not None and not seen.all():
+        raise ValueError("Pooled calibration requires a partition: missing validation row")
     return checked
 
 
+def _pool_rows(pool, test, scores, response):
+    # Capture each batch before the next callback can reuse its storage.
+    # Keep both columns for native probability validation, even when some
+    # binary folds report only the positive class. Only column 1 is fitted.
+    if scores.shape[1] == 1:
+        pool[test, 1] = scores[:, 0]
+        pool[test, 0] = 1. - scores[:, 0] if response == "predict_proba" else -scores[:, 0]
+    else:
+        pool[test] = scores
+
+
 class CalibratedClassifierCV(_Classifier, _Estimator):
-    """Average classifiers calibrated on their own held-out responses.
+    """Calibrate fold classifiers separately or pool their held-out responses.
 
     Sigmoid calibration fits Platt's class-count-smoothed targets. Isotonic
     calibration fits a nondecreasing curve. The default base is logistic
     regression; a supplied classifier must expose probabilities or margins.
-    """
-    _params = ("estimator", "method", "cv")
-    _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
 
-    def __init__(self, estimator=None, *, method="sigmoid", cv=None):
+    ``ensemble=True`` averages the calibrated fold predictions. With
+    ``False``, validation rows must partition the data; one map is fitted
+    and the base is refitted on all rows. ``"auto"`` pools frozen estimators
+    and otherwise averages folds.
+    """
+    _params = ("estimator", "method", "cv", "ensemble")
+
+    def __init__(self, estimator=None, *, method="sigmoid", cv=None, ensemble="auto"):
         self.estimator = estimator
         self.method = method
         self.cv = cv
+        self.ensemble = ensemble
+
+    @property
+    def _pairwise_input(self):
+        # Frozen distances refer to the original model's training samples,
+        # not to rows of the calibration set.
+        return not _frozen(self.estimator) and _pairwise_input_of(self.estimator)
 
     def fit(self, X, y, *, groups=None):
-        method, pairwise = self.method, self._pairwise_input
+        method, ensemble, cv = self.method, self.ensemble, self.cv
+        base = LogisticRegression() if self.estimator is None else self.estimator
         if not isinstance(method, str) or method not in ("sigmoid", "isotonic"):
             raise ValueError("method must be 'sigmoid' or 'isotonic'")
+        if isinstance(ensemble, str) and ensemble == "auto":
+            ensemble = not _frozen(base)
+        elif not isinstance(ensemble, (bool, np.bool_)):
+            raise ValueError("ensemble must be boolean or 'auto'")
+        pairwise = self._pairwise_input
         x = _array(X)
         y_arr = _label_array(y)
         classes, codes = self._labels(y_arr)
         if x.ndim != 2 or len(x) != len(codes) or len(classes) < 2:
             raise ValueError("Expected aligned features and at least two classes")
-        base = LogisticRegression() if self.estimator is None else self.estimator
-        splits = _calibration_folds(self.cv, x, y_arr, groups, codes, len(classes))
+        splits = _calibration_folds(cv, x, y_arr, groups, codes, len(classes), ensemble)
         calibrated, inputs = [], []
         class_ids = list(range(len(classes)))
+        pool = None if ensemble else np.empty((len(x), len(classes)), dtype=np.float64)
+        pooled_response = None
         for train, test in splits:
             fit_idx, score_idx = _pairwise_indices(x, train, test) if pairwise else (train, test)
             model = _fresh_estimator(base).fit(x[fit_idx], y_arr[train])
             response = _response_method(model)
+            if pooled_response is not None and response != pooled_response:
+                raise ValueError("Inconsistent calibration response methods across folds")
             scores = _responses(model, x[score_idx], classes, response)
-            calibration = _native.CalibrationMap(scores, codes[test], class_ids, method,
-                                                 response == "predict_proba")
+            if pool is not None:
+                pooled_response = response
+                _pool_rows(pool, test, scores, response)
+            else:
+                calibration = _native.CalibrationMap(scores, codes[test], class_ids, method,
+                                                     response == "predict_proba")
+                calibrated.append((model, calibration))
+                inputs.append((response, train if pairwise else None))
+        if pool is not None:
+            calibration = _native.CalibrationMap(pool, codes, class_ids, method,
+                                                 pooled_response == "predict_proba")
+            model = _fresh_estimator(base).fit(x.copy(), y_arr.copy())
+            _class_positions(_label_array(model.classes_), classes)
+            if _response_method(model) != pooled_response:
+                raise ValueError("Inconsistent calibration response method on refit")
             calibrated.append((model, calibration))
-            inputs.append((response, train if pairwise else None))
+            inputs.append((pooled_response, None))
         self.classes_, self.calibrated_classifiers_ = classes, calibrated
         self._response_inputs = inputs
         self.n_features_in_ = x.shape[1]

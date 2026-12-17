@@ -1,4 +1,4 @@
-calibration.CalibratedClassifierCV ensemble n_jobs
+calibration.CalibratedClassifierCV n_jobs
 cluster.AffinityPropagation copy verbose
 cluster.AgglomerativeClustering compute_full_tree connectivity memory
 cluster.BisectingKMeans copy_x verbose
