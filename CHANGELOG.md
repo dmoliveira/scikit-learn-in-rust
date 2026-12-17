@@ -65,6 +65,10 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- `NeighborhoodComponentsAnalysis` can [compare neighbors whose squared
+  distances overflow](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-distant-neighbor-still-win).
+  Python uses one training batch for `fit_transform` and resumes from the
+  fitted projection even after edits to `components_`.
 - Python `IsolationForest.fit_predict` and `RandomTreesEmbedding.fit_transform`
   use the same readings for fitting and training output. [Replacement splits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md)
   can separate finite endpoints whose difference overflows.

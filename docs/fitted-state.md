@@ -800,6 +800,52 @@ checks the exact unit changes and mass conservation given weight ratios
 and exact residuals. The [numerical check](../benchmarks/check_density_units.py)
 compares reloaded scores with direct small-coordinate formulas.
 
+### Can a distant neighbor still win?
+
+Consider five labeled points. The center has two matching neighbors
+at squared distance `a² + 1` and two mismatches at `a² + 4`. Each
+outer point is just one unit from a mismatch. At large `a`, only the
+center contributes appreciably to the expected number of correct
+leave-one-out predictions. How much does it contribute?
+
+```python
+import math
+import pickle
+from sklearn_rust import NeighborhoodComponentsAnalysis
+
+a = 1e155
+x = [[0., 0.], [a, 1.], [a, 2.], [-a, 1.], [-a, 2.]]
+y = [1, 1, 0, 1, 0]
+model = NeighborhoodComponentsAnalysis(init="identity", tol=1., warm_start=True)
+z = model.fit_transform(x, y)
+assert model.n_iter_ == 0  # inspect the initial map
+assert math.isclose(model.objective_, 1 / (1 + math.exp(-3)))
+
+model.components_.fill(0.)  # edit the report
+saved = pickle.loads(pickle.dumps(model))
+assert (saved.fit_transform(x, y) == z).all()
+```
+
+The answer is **0.952574**, even though neither square fits in a
+double. Subtract the smallest squared distance before taking the
+exponential: the four weights are `1, exp(-3), 1, exp(-3)`. The
+center cannot vote for itself. Mirroring the groups cancels the
+horizontal gradient, so the vertical separation drives the first step.
+
+The [solver](../src/neighbors/nca.rs) normally uses a matrix product.
+When a large common distance hides the gap, it compares neighbors by
+subtracting products in [integer units](../src/reduction/products.rs).
+For sensitive gradient entries it contrasts matching and mismatching
+neighbors before rounding. This takes extra work but stores at most one
+row of weights. Public coordinates use the original inputs. A warm start
+uses the saved projection and its rank; turn off `warm_start` to fit a
+different rank.
+
+[Lean](../proofs/NeighborhoodMass.lean) checks the algebra for supplied
+weights. The [numerical checks](../benchmarks/check_neighborhood_mass.py)
+use central differences and mirrored groups. Projected coordinates and
+optimizer steps still need to be representable.
+
 ## What does an empty indicator block mean?
 
 Two shops both show one column for **coffee** and one for **tea**.
