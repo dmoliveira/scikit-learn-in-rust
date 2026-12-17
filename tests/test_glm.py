@@ -192,3 +192,31 @@ def test_cancelling_query_features_leave_the_small_log_coordinate(cls):
     q = np.array([[2.**60, 1., -2.**60], [1e300, -1., -1e300]])
     for query in [q, sparse.csr_matrix(q)]:
         assert_array_equal(fit.predict(query), fit.predict([[0., 1., 0.], [0., -1., 0.]]))
+
+
+@pytest.mark.parametrize("cls,opts", [
+    (rust.GammaRegressor, {}), (rust.PoissonRegressor, {"l1_ratio": .25}),
+    (rust.TweedieRegressor, {"power": 1.5}), (rust.TweedieRegressor, {"power": 0.}),
+])
+def test_worker_keeps_fitted_response_and_resumes_from_native_slopes(restore, cls, opts):
+    x, y, w = claims()
+    fit = cls(warm_start=True, tol=1e-7, **opts).fit(x[:380], y[:380], w[:380])
+    query = sparse.csr_matrix(x[380:])
+    before = fit.predict(query)
+    score = fit.score(query, y[380:], w[380:])
+    saved = restore(fit)
+    assert saved._model is not fit._model
+    assert saved._model.diagnostics() == fit._model.diagnostics()
+    saved.coef_.fill(np.nan)
+    saved.intercept_ = np.inf
+    if cls is rust.TweedieRegressor:
+        saved.set_params(power=2., link="identity")
+    assert_array_equal(saved.predict(query), before)
+    assert saved.score(query, y[380:], -w[380:]) == score
+    saved.set_params(**fit.get_params()).fit(sparse.csr_matrix(x[:380]), y[:380], -w[:380])
+    assert saved.n_iter_ == 0
+    assert_array_equal(saved.coef_, fit.coef_)
+    assert_array_equal(saved.predict(query), before)
+    with pytest.raises(ValueError, match="feature count"):
+        saved.fit(x[:, :-1], y, w)
+    assert_array_equal(saved.predict(query), before)
