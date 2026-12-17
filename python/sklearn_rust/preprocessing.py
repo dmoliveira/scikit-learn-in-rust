@@ -653,6 +653,46 @@ def _fold_assignments(splits, n):
     return ids
 
 
+def _target_folds(y, k, kind, shuffle, state):
+    """Use the caller's stream directly, leaving integer-seeded folds to Rust."""
+    n = len(y)
+    if k > n:
+        raise ValueError("Number of folds exceeds the number of samples")
+    if not shuffle and state is not None:
+        raise ValueError("Setting a random_state has no effect since shuffle is False")
+    shared = state is None or isinstance(state, np.random.RandomState)
+    # check_cv sees the response before binary coding. Fractional binary
+    # values use ordinary KFold even with an integer seed or no shuffle.
+    plain_binary = kind == "binary" and not _valid_label_numbers(y, discrete=True)
+    if not plain_binary and not (shuffle and shared):
+        return None
+    if kind not in ("auto", "continuous", "binary", "multiclass"):
+        raise ValueError("unknown target type")
+    if not np.isfinite(y).all():
+        raise ValueError("expected finite targets")
+    if kind == "binary" and ((y != y.min()) & (y != y.max())).any():
+        raise ValueError("expected binary targets")
+
+    rng = np.random if state is None else state
+    if not shared:
+        rng = np.random.RandomState(state)
+    continuous = kind == "continuous" or (kind == "auto" and not _valid_label_numbers(y, discrete=True))
+    if not (continuous or plain_binary):
+        from .model_selection import _stratified_test_folds
+        return _stratified_test_folds(y, k, rng=rng).view(np.uintp)
+
+    sizes = np.full(k, n // k, dtype=np.intp)
+    sizes[:n % k] += 1
+    blocks = np.arange(k, dtype=np.uintp).repeat(sizes)
+    if not shuffle:
+        return blocks
+    # A custom RandomState may return duplicate positions. Leave a gap
+    # visible to the native ID check rather than reading an unwritten cell.
+    ids = np.full(n, n, dtype=np.uintp)
+    ids[rng.permutation(n)] = blocks
+    return ids
+
+
 class TargetEncoder(_Transformer):
     """Use cross-fitted category averages for training, full-data averages for prediction.
 
@@ -688,6 +728,8 @@ class TargetEncoder(_Transformer):
         if _numeric_target_keys(raw, levels):
             x = _array(raw)
             if levels is not None:
+                if any((v[1:] == v[:-1]).any() for v in levels):
+                    raise ValueError("Expected a distinct vocabulary per feature")
                 categories = [v.tolist() for v in levels]
         else:
             objects = np.asarray(raw, dtype=object)
@@ -714,35 +756,49 @@ class TargetEncoder(_Transformer):
         if kind != "continuous" and (labels.dtype.kind not in "biuf" or _wide_ids(labels)):
             classes, labels = np.unique(labels, return_inverse=True)
         shuffle = True if self.shuffle == "deprecated" else self.shuffle
-        seed = None if self.random_state == "deprecated" else self.random_state
+        if not isinstance(shuffle, (bool, np.bool_)):
+            raise ValueError("Expected a boolean shuffle option")
+        state = None if self.random_state == "deprecated" else self.random_state
+        seed = 0 if state is None or isinstance(state, np.random.RandomState) else _seed(state)
         smooth = None if self.smooth == "auto" else float(self.smooth)
+        label_dtype = labels.dtype
+        values = _array(labels)
         folds = None
         cv = 5 if self.cv is None else self.cv
-        if isinstance(cv, numbers.Integral) and groups is None:
+        automatic = isinstance(cv, numbers.Integral) and groups is None
+        custom_rng = isinstance(state, np.random.RandomState) and type(state) is not np.random.RandomState
+        if training and (not automatic or custom_rng):
+            # Splitters, iterators and overridden shuffle methods can
+            # rewrite the caller's arrays. Converted buffers already own
+            # their cells; snapshot only the still-borrowed inputs.
+            if np.may_share_memory(x, raw):
+                x = x.copy(order="K")
+            if np.may_share_memory(values, labels):
+                values = values.copy()
+        if automatic:
             cv = _integer(cv, "cv", 2)
+            if training:
+                if not x.size or len(values) != len(x) or (
+                        smooth is not None and (not np.isfinite(smooth) or smooth < 0)):
+                    raise ValueError("expected one target per row and nonnegative finite smoothing")
+                folds = _target_folds(values, cv, kind, shuffle, state)
         else:
             if training:
                 from ._members import _member_input
                 from .model_selection import _checked_pairs
-                # Even a bare iterator can reuse the caller's buffers when
-                # resumed. Compact codes and converted features are owned.
-                if np.may_share_memory(x, raw):
-                    x = x.copy(order="K")
-                if classes is None:
-                    labels = labels.copy()
                 if hasattr(cv, "split"):
                     raw, y, groups = raw.copy(order="K"), _member_input(y), _member_input(groups)
                 folds = _fold_assignments(_checked_pairs(cv, raw, y, groups), len(x))
             cv = 2
-        settings = (kind, smooth, cv, shuffle, _seed(seed), training)
-        model, z = _native.TargetMeans.fit(x, _array(labels), settings, categories, folds)
+        settings = (kind, smooth, cv, shuffle, seed, training)
+        model, z = _native.TargetMeans.fit(x, values, settings, categories, folds)
         attrs = model.attributes()
         if vocab is not None:
             attrs["categories_"] = vocab
         if classes is not None:
             attrs["classes_"] = classes
         elif attrs["classes_"] is not None:
-            attrs["classes_"] = attrs["classes_"].astype(labels.dtype, copy=False)
+            attrs["classes_"] = attrs["classes_"].astype(label_dtype, copy=False)
         # The native class positions can stand for arbitrary Python labels.
         # Keep that axis with the fit, independently of the public reports.
         axis = attrs["classes_"].copy() if attrs["target_type_"] == "multiclass" else None

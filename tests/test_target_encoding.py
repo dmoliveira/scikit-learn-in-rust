@@ -139,6 +139,103 @@ def test_python_integer_labels_crossing_the_signed_limit():
     assert model.classes_.tolist() == labels
 
 
+@pytest.mark.parametrize("kind", ["continuous", "auto", "binary", "multiclass"])
+@pytest.mark.parametrize("global_stream", [True, False])
+def test_cross_fit_draws_only_the_shuffles_from_the_shared_stream(kind, global_stream):
+    rows = np.arange(23)
+    x = np.column_stack([rows % 4, rows])
+    y = {"continuous": rows ** 2, "auto": rows + .25, "binary": rows % 3 == 0,
+         "multiclass": np.array(["z", "a", "m"])[rows % 3]}[kind]
+    saved = np.random.get_state()
+    try:
+        stream = np.random if global_stream else np.random.RandomState()
+        stream.seed(73)
+        control = np.random.RandomState(73)
+        opts = dict(target_type=kind, cv=5)
+        if not global_stream:
+            opts["random_state"] = stream
+        model = TargetEncoder(**opts)
+        reference = Reference(**dict(opts, random_state=control))
+        for _ in range(2):
+            model.fit(x, y)
+            assert_allclose(model.fit_transform(x, y), reference.fit_transform(x, y), atol=1e-12)
+            assert_allclose(model.transform(x), reference.transform(x), atol=1e-12)
+        assert_array_equal(stream.randint(2**32, size=16), control.randint(2**32, size=16))
+    finally:
+        np.random.set_state(saved)
+
+
+def test_splitter_owns_its_draws_and_unshuffled_folds_need_none():
+    x = np.arange(22)[:, None] % 4
+    y = np.arange(22) + .25
+    stream, control = np.random.RandomState(7), np.random.RandomState(7)
+    cv = KFold(4, shuffle=True, random_state=stream)
+    model = TargetEncoder(cv=cv, random_state=stream)
+    expected = Reference(cv=KFold(4, shuffle=True, random_state=control))
+    assert_allclose(model.fit_transform(x, y), expected.fit_transform(x, y))
+    assert_array_equal(stream.randint(2**32, size=8), control.randint(2**32, size=8))
+    saved = np.random.get_state()
+    try:
+        model.set_params(cv=5, shuffle=False, random_state=None).fit_transform(x, y)
+        assert np.random.get_state()[2] == saved[2]
+        assert_array_equal(np.random.get_state()[1], saved[1])
+    finally:
+        np.random.set_state(saved)
+
+
+@pytest.mark.parametrize("shuffle", [False, True])
+def test_fractional_binary_responses_split_before_class_coding(shuffle):
+    rows = np.arange(22)
+    x = (rows % 4)[:, None]
+    y = (rows % 3 != 0) + .125
+    opts = dict(target_type="binary", smooth=0., shuffle=shuffle, random_state=73 if shuffle else None)
+    assert_allclose(TargetEncoder(**opts).fit_transform(x, y), Reference(**opts).fit_transform(x, y))
+
+
+def test_invalid_automatic_plan_does_not_spend_a_draw_or_replace_the_map():
+    stream = np.random.RandomState(83)
+    x = np.arange(12)[:, None] % 4
+    y = np.arange(12) + .25
+    model = TargetEncoder(cv=3, random_state=stream).fit(x, y)
+    expected = model.transform(x)
+    for params, target in [
+        (dict(shuffle=False), y), (dict(shuffle="x"), y), (dict(cv=13), y), (dict(smooth=-1), y),
+        (dict(categories=[[0, 0]]), y), (dict(target_type="binary"), y),
+        ({}, np.arange(12)), ({}, y[:-1]), ({}, y * np.inf),
+    ]:
+        with pytest.raises(ValueError):
+            clone(model).set_params(random_state=stream, **params).fit_transform(x, target)
+    with pytest.raises(ValueError):
+        model.fit_transform(x, np.arange(12))
+    assert_array_equal(model.transform(x), expected)
+    assert_array_equal(stream.randint(2**32, size=8), np.random.RandomState(83).randint(2**32, size=8))
+
+
+@pytest.mark.parametrize("kind", ["binary", "continuous"])
+def test_shuffle_callback_cannot_replace_training_data(kind):
+    class Overwrite(np.random.RandomState):
+        def shuffle(self, order):
+            x.fill(-1)
+            y.fill(0.)
+            return super().shuffle(order)
+
+        def permutation(self, n):
+            x.fill(-1)
+            y.fill(0.)
+            return super().permutation(n)
+
+    rows = np.arange(22)
+    x = (rows[:, None] % 4).astype(float)
+    y = (rows % 3 == 0).astype(float) if kind == "binary" else rows + .25
+    query = x.copy()
+    expected = TargetEncoder(target_type=kind, random_state=2)
+    held = expected.fit_transform(x, y)
+    model = TargetEncoder(target_type=kind, random_state=Overwrite(2))
+    assert_array_equal(model.fit_transform(x, y), held)
+    assert_array_equal(model.transform(query), expected.transform(query))
+    assert (x == -1).all() and (y == 0).all()
+
+
 @pytest.mark.parametrize("kind", ["continuous", "binary", "multiclass"])
 @pytest.mark.parametrize("smooth", ["auto", 0., 5.2])
 @pytest.mark.parametrize("shuffle", [True, False])
