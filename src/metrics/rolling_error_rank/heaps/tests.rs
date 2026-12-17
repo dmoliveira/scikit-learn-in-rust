@@ -89,3 +89,80 @@ fn last_slot_can_cross_all_sixteen_edges_in_both_directions() {
     assert_eq!(heap.positions[n - 1], u16::MAX);
     heap.check_layout(&errors, n);
 }
+
+// Compare physical maps, including inactive entries and tie decisions,
+// to the executable Lean model. Check both ranks against raw suffixes too:
+// matching a model's private layout alone would not validate the answer.
+#[test]
+#[ignore = "requires cargo xtask proofs and the pinned Lake toolchain"]
+fn lean_heap_streams_match_each_write_and_restart() {
+    use super::super::{Index, RollingErrorRank};
+    use std::process::Command;
+
+    let output = Command::new("lake")
+        .args(["env", "lean", "--run", "benchmarks/check_heap_stream.lean"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let alphabet = [-0., 0., f64::from_bits(1), f64::MAX];
+    let mut seen = std::collections::BTreeSet::new();
+    let (mut checks, mut changed) = (0, 0);
+    type Trace = Vec<Vec<usize>>;
+    type Case = (usize, usize, Vec<usize>, Vec<usize>, Trace, Trace);
+    for line in std::str::from_utf8(&output.stdout).unwrap().lines() {
+        let (w, rank, mut past, more, live, loaded): Case = serde_json::from_str(line).unwrap();
+        let raw = past[past.len() - w..].to_vec();
+        assert!((1..=6).contains(&w) && (1..=w).contains(&rank) && raw.iter().all(|&x| x < 3));
+        assert!(seen.insert((w, rank, raw.clone())));
+        // Exclude the cursor, answer and physical ring from this count.
+        changed += usize::from(live[past.len()][2 + w..] != loaded[0][2 + w..]);
+        let mut check = |rows: &[usize], start: usize, trace: Trace| {
+            let mut state = RollingErrorRank::new(w, rank).unwrap();
+            state.index = Index::Heaps(Heaps::new(w));
+            assert_eq!(trace.len(), rows.len() - start + 1);
+            let mut frames = trace.into_iter();
+            for end in 0..=rows.len() {
+                if end > 0 {
+                    state.partial_fit_one(alphabet[rows[end - 1]]).unwrap();
+                }
+                if end < start {
+                    continue;
+                }
+                let Index::Heaps(heaps) = &state.index else {
+                    unreachable!()
+                };
+                let tail = &rows[end.saturating_sub(w)..end];
+                let mut sorted = tail.to_vec();
+                sorted.sort_unstable();
+                let expected = (end >= w).then(|| sorted[rank - 1]);
+                let bits = |i: usize| alphabet[i].to_bits();
+                assert_eq!(state.value().map(f64::to_bits), expected.map(bits));
+                let actual = state.errors().map(f64::to_bits);
+                assert!(actual.eq(tail.iter().copied().map(bits)));
+                let mut frame = vec![state.errors.oldest, expected.unwrap_or(4)];
+                for x in &state.errors.values {
+                    frame.push((0..4).find(|&i| bits(i) == x.to_bits()).unwrap());
+                }
+                let maps = heaps.slots.iter().chain(heaps.positions.iter());
+                frame.extend(maps.map(|&i| i as usize));
+                let model = frames.next().unwrap();
+                assert_eq!(frame, model, "w={w} rank={rank} rows={rows:?} end={end}");
+                checks += 1;
+            }
+        };
+        past.extend_from_slice(&more);
+        check(&past, 0, live);
+        // Force small-window heaps on the chronological checkpoint too.
+        // This exercises the same prefix inserts as the large-window loader.
+        check(&[raw, more].concat(), w, loaded);
+    }
+    let total = (1..=6).map(|w| w * 3_usize.pow(w as u32)).sum::<usize>();
+    assert_eq!(seen.len(), total);
+    assert!(changed > 0);
+    println!("{checks} heap states; {changed} different layouts on restart among {total} streams");
+}
