@@ -9,7 +9,7 @@ trusted implementation on difficult inputs usually buys more confidence.
 | Priority for the next change | Paths | With a theorem link | When to spend the effort |
 |---|---:|---:|---|
 | [P1: Prove first](#p1-prove-first) | 66 | 66 | A shared rule has a precise specification and a mistake can look like a valid result. Examples: group isolation, sparse column maps and online state. |
-| [P2: Prove on change](#p2-prove-on-change) | 81 | 78 | A local identity justifies a shortcut or a solver step. Compare against a simple implementation on small inputs. |
+| [P2: Prove on change](#p2-prove-on-change) | 81 | 81 | A local identity justifies a shortcut or a solver step. Compare against a simple implementation on small inputs. |
 | [P3: Test first](#p3-test-first) | 60 | 44 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
 
 ## What is checked
@@ -47,6 +47,7 @@ cargo test --locked --lib covariance::graphical::tests::
 cargo test --locked --test random_projection --test ransac --test kernels --test covariance
 cargo test --locked --test svm_linear --test mlp --test nmf --test imputation
 cargo test --locked --features serde --test sparse_imputation --test numeric_state
+cargo test --locked --features serde --test csr --test features --test text_state
 ```
 
 With a Python build of this checkout and the scikit-learn test dependencies,
@@ -64,6 +65,8 @@ python -m pytest -q tests/test_column_recovery.py
 python benchmarks/check_column_recovery.py
 python -m pytest -q tests/test_imputation.py tests/test_sparse_imputation.py
 python benchmarks/check_missing_flags.py
+python -m pytest -q tests/test_text.py tests/test_text_restart.py tests/test_sparse_centroid.py
+python benchmarks/check_document_counts.py
 python -m pytest -q tests/test_ridge.py tests/test_multitask.py tests/test_active.py
 python -m pytest -q tests/test_histogram.py tests/test_stacking.py tests/test_ensemble_members.py tests/test_target_encoding.py
 python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py
@@ -215,6 +218,9 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [MissingFlags](MissingFlags.lean) · `stored_gap`, `observed_count`, `sparse_schema`, `shared_schema`, `dropped_flag` | A stored gap lowers the observation count; an implicit zero does not. Sorting and deduplicating the gaps gives the same fitted axis as the imputer's counts. An entirely missing field can lose its value column but still have a flag. | Across 1,536 [imputer fits](../tests/test_imputation.py), all 73,728 appended flags agreed with the original masks, including 12,288 for dropped values. For 784 object inputs, 300 false rejections, 144 wrong schemas and 288 query discrepancies against scikit-learn fell to zero. |
 | `error_on_new`, `empty_strict`, `split_acceptance`, `same_flags`, `flag_slot` | Every gap in a strict missing-only query must be in a field that had a training gap. Training rank fixes each [flag and name](../docs/fitted-state.md#which-gaps-get-a-flag-tomorrow), even after an empty value prefix. | All 65,536 dense, CSR, CSC and COO decisions matched direct set inclusion (7,596 rejections). Using fitted positions removed 294,912 wrong cells out of 589,824 after edits to the public report. All 6,144 untouched controls agreed. All 384 failed first fits or refits now preserve state, and all 192 successful retries install their new schema. |
 | [IndicatorRows](IndicatorRows.lean) · `collect_columns`, `ordered_hits`; [MissingFlags](MissingFlags.lean) · `sparse_flag`, `full_width`, `joined_row`, `packed_flag` | Ordered query gaps map directly to the positive fitted bits. Offsetting by retained width leaves the joined CSR row canonical. The proofs assume valid input rows and stop before the Python CSC conversion. | The [independent check](../benchmarks/check_missing_flags.py) compared 1,215 layouts and 972 split batches on both builds: all 259,200 cells, 171,720 stored entries and 9,315 CSC offsets agreed. Of 120,528 row pairs, exactly 12,496 had identical flags. |
+| [DocumentCounts](DocumentCounts.lean) · `term_count`, `learned_terms`, `count_slot`, `packed_counts`, `empty_document` | After tokenization, ordered key lookups retain each known term's multiplicity. A single offset pair delimits its document's column IDs and counts. With no hits, the row is empty but still present. | Both builds matched 22,689 stored counts and 17,374 offsets across 511 [training vocabularies](../benchmarks/check_document_counts.py). Reading one snapshot removed all 784 wrong training outputs on changing inputs; 784 stable controls agreed. All 1,568 [output failures](../tests/test_text.py) now leave the prior state intact. |
+| `document_frequency`, `repetition_gap`, `sparse_frequency`, `counted_frequency`, `same_weights`, `blank_training` | Exact counts from distinct keys and from canonical CSR give identical arguments to each IDF calculation. A repeated word and a [blank training document](../docs/fitted-state.md#when-does-adding-nothing-change-a-weight) affect different counts. Token boundaries, logs and row norms are tested separately. | For all 24 weighting settings, both builds matched 13,224 IDFs and 766,992 query cells between 12,264 reloaded pairs. Maximum absolute error against direct formulas was `2.22e-16`; all 384 scikit-learn controls agreed within `1e-14` relative tolerance. |
+| `integral_budget`, `duplicate_frequency`, `unseen_column` | Every partial sum stays within the consecutive binary64 integer range under the fast integral bound. Otherwise, combining an exact rational run preserves the sign and zero decision at each site. An unsmoothed denominator is zero exactly for unseen columns. | Across 3,000 [sparse cases](../tests/test_text.py) with cancellation, overflow and repeated zeros, 336 false acceptances, 216 false rejections and 528 wrong IDF vectors fell to zero. Against dense controls, all 1,188 unsmoothed activation checks agreed. |
 | [StepUp](StepUp.lean) · `sorted_rank`, `fdr_fallback`, `fdr_search`, `fdr_support`, `observed_boundary` | For nondecreasing cutoffs computed for the original family, any recount budget and the filtered sort give the same largest passing rank as a full sort. Exactly that many columns pass. At a positive rank, the last observed passing value and the computed cutoff pick the same columns. | [Rust](../src/feature_selection/univariate.rs) uses eight passes. [Tests](../tests/feature_selection.rs) compare with an independent full sort on 1,066 staircases, including 700 that require the fallback. This proves the [selection rule](../docs/selection.md), not statistical error control or floating-point accuracy. |
 | `ordered_support`, `strict_cutoffs`, `first_cut_in_step_up` | Undefined tests keep their positions but never qualify. The strict FPR and FWE masks differ exactly on a half-open interval. Every value at or below the first nondecreasing step-up cutoff survives, so the mask contains the strict Bonferroni discoveries at that threshold. | [Boundary checks](../tests/feature_selection.rs) exercise all three rules on 76,832 four-column families: two α values, four ranks, each cutoff and its adjacent floats, signed zero and NaN. |
 | [BitMasks](BitMasks.lean) · `clear_lowest`, `drain_word`, `drain_prefix`, `reverse_prefix`, `ranked_block`, `tie_budget` | For a nonzero word, `x & (x − 1)` removes exactly the bit identified by counting trailing zeros. A budgeted loop takes a prefix of the set positions. Reversing blocks and bits takes the latest ties first. Given the strict and equal masks, the final word visits the union once each. | [Selectors](../src/feature_selection/univariate.rs) use 32-bit words and [histogram leaves](../src/ensemble/histogram/batch.rs) use 64. [Rank checks](../tests/feature_selection.rs) cover all 32 tail sizes, eight offsets and 12,464 tie budgets per selector. Both methods matched stable full rankings at all 439,516 selected positions each, despite [opposite tie policies](../docs/selection.md#which-sensors-win-a-tie). |
@@ -241,16 +247,16 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1108 across 61 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **188 paths** (previously 55) to **1045 distinct declarations**
-(previously 143) through 1762 scoped links. Of the 1589 added links, 148 point
-to existing declarations and 1441 to new ones. A link can describe just one
+to 1128 across 62 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **191 paths** (previously 55) to **1066 distinct declarations**
+(previously 143) through 1794 scoped links. Of the 1621 added links, 148 point
+to existing declarations and 1473 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
 The [reference results](../docs/reliability/README.md) are independent: 102 paths
-have a recorded pass (98 also have a theorem link), 90 have mappings without
-outcomes, and 15 are uncurated. The operation archives distinguish 13 directly
+have a recorded pass (100 also have a theorem link), 91 have mappings without
+outcomes, and 14 are uncurated. The operation archives distinguish 13 directly
 compared paths, ten exercised in pipelines and four with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
@@ -270,6 +276,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Coordinate](Coordinate.lean) | 51 | Conditional minima, residuals, regularization, block inversion and signed-weight counterexamples |
 | [CrossFit](CrossFit.lean) | 6 | Unique holdouts, member columns, prediction placement, target exclusion and chain order |
 | [DeletedScores](DeletedScores.lean) | 10 | Masked deletion losses, shared and per-target optima, equality cases and Ridge refit lookup |
+| [DocumentCounts](DocumentCounts.lean) | 20 | Term multiplicities, shared CSR offsets, repeated counts, blank documents and direct versus staged IDF inputs |
 | [Elimination](Elimination.lean) | 14 | Original IDs, magnitude ties, removal dates, reachable widths, fold snapshots and first-best refitting |
 | [FeatureMask](FeatureMask.lean) | 13 | Ordered support, names, compact ranks, dense and sparse projection, block reads and inverse selection |
 | [FoldBuffers](FoldBuffers.lean) | 15 | Rolling splits, stratified capacity, column projection, target alignment, first errors and copy counts |
@@ -349,7 +356,7 @@ per-estimator assumptions.
 | preprocessing | `LabelEncoder`, `MultiLabelBinarizer` | `checked_lookup`, `key_roundtrip`, `decode_roundtrip`, `multilabel_columns`, `declared_row`, `repeated_offset`, `same_batch` | Characterize when extending a vocabulary preserves the old columns and which previously empty rows acquire entries. [Declared positions](../tests/test_label_sequences.py) |
 | preprocessing | `TargetEncoder` | `opaque_values`, `target_isolation`, `encoding_refit`, `stratified_prior`, `adaptive_weight` | Check per-class bounds and when blending preserves a multiclass row sum of one. Adaptive weights can differ by class. [Held-out means](../tests/target_encoding.rs), [class labels](../tests/test_target_encoding.py) |
 | preprocessing | `StandardScaler` | `corrected_scatter`, `column_scan`, `observed_energy`, `rebase_coordinate`, `same_inverse`, `cached_inverse` | Compose feature rebasing with the intercept correction to preserve a full affine score. [Rebasing](../tests/online_rebase.rs) |
-| feature_extraction | `DictVectorizer`, `FeatureHasher`, `HashingVectorizer` | `dictionary_known_entries`, `signed_bucket` | Preserve row boundaries and distinguish retained zeros from cancelled collisions under each storage policy. [Dictionaries](../tests/features.rs), [text](../tests/test_text.py) |
+| feature_extraction | `DictVectorizer`, `FeatureHasher`, `HashingVectorizer` | `dictionary_known_entries`, `signed_bucket`, `term_count` | Preserve row boundaries and distinguish retained zeros from cancelled collisions under each storage policy. [Dictionaries](../tests/features.rs), [text](../tests/test_text.py) |
 | feature_selection | `GenericUnivariateSelect`, `SelectFdr`, `SelectFpr`, `SelectFwe` | `fdr_search`, `fdr_support`, `strict_cutoffs`, `ordered_support` | Show that raising the significance level cannot shrink the selected set for fixed tests, including ties and undefined values. [P-values](../tests/feature_selection.rs) |
 | feature_selection | `SelectKBest`, `SelectPercentile` | `top_k_prune`, `ranked_block`, `tie_budget` | Derive the tie budget from the selected partition or interpolated cutoff, including negative slice ends after rounding. [Ranks](../tests/feature_selection.rs) |
 | feature_selection | `VarianceThreshold` | `measured_mask`, `varying_column`, `retry_value`, `packed_row`, `reselect` | Check when coalescing repeated sparse coordinates preserves the mask, including exact cancellation, missing readings and changes in summation order. [Variance](../tests/test_feature_selection.py) |
@@ -392,7 +399,7 @@ leaves stopping tolerances and finite-precision convergence to tests.
 | ensemble | `RandomTreesEmbedding` | `shared_leaf_count` | Prove one active column per tree with offsets fitted only on training leaves. [Embedding](../tests/anomaly_forest.rs) |
 | ensemble | `GradientBoostingClassifier`, `GradientBoostingRegressor`, `AdaBoostClassifier` | `leaf_update`, `multiclass_curvature`, `samme_gap`, `fit_apply`, `residual_shrinkage` | Match staged scores to prefix sums of weighted learners under each model's normalization. [Boosting](../tests/boosting.rs), [AdaBoost](../src/ensemble/adaboost.rs) |
 | ensemble | `AdaBoostRegressor` | `flat_traversal` | The first cumulative weight at least half the total yields the lower weighted median for positive mass. [Weighted median](../src/ensemble/adaboost.rs) |
-| feature_extraction | `CountVectorizer`, `TfidfTransformer`, `TfidfVectorizer` | — | Count a token once per document for document frequency, even with repeated tokens and empty rows. [Text](../tests/test_text.py) |
+| feature_extraction | `CountVectorizer`, `TfidfTransformer`, `TfidfVectorizer` | `term_count`, `packed_counts`, `document_frequency`, `same_weights`, `duplicate_frequency`, `blank_training` | Test token boundaries and numerical weighting separately from count equivalence. Check saved column identities even if widths agree. [Text](../tests/test_text.py), [restart](../tests/text_state.rs), [enumeration](../benchmarks/check_document_counts.py) |
 | impute | `SimpleImputer`, `KNNImputer` | `mean_excess`, `shared_distance_order`, `counted_schema`, `dropped_flag`, `flag_slot`, `packed_flag` | Donors must observe the target feature; separate no overlap, zero distance and the column fallback. [Missing data](../tests/imputation.rs) |
 | impute | `MissingIndicator` | `stored_gap`, `shared_schema`, `error_on_new`, `same_flags`, `flag_slot`, `packed_flag` | Check when changes to fitted flag positions can be detected from saved output alone. [Indicators](../tests/numeric_state.rs), [layouts](../benchmarks/check_missing_flags.py) |
 | isotonic | `IsotonicRegression` | `tied_loss`, `final_stack`, `least_squares`, `weighted_sum`, `count_stack` | Extend optimality to decreasing fits and box constraints; check interpolation after collapsing clipped plateaus. [Isotonic](../tests/isotonic.rs) |

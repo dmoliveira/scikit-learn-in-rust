@@ -3930,8 +3930,71 @@
     {
       "module": "feature_extraction",
       "name": "CountVectorizer",
-      "source": ["src/feature_extraction/text.rs", "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"],
-      "tests": ["tests/text_state.rs", "tests/test_text.py", "tests/test_text_restart.py", "tests/test_sparse_centroid.py"]
+      "source": [
+        "src/feature_extraction/text.rs", "src/feature_extraction.rs", "src/feature_extraction/text/checkpoint.rs",
+        "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"
+      ],
+      "tests": [
+        "tests/csr.rs", "tests/text_state.rs", "tests/test_text.py", "tests/test_text_restart.py",
+        "tests/test_sparse_centroid.py", "benchmarks/tests/text_restart_reference.rs", "benchmarks/check_document_counts.py"
+      ],
+      "theorems": [
+        {
+          "name": "key_order",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Given token ranks in a common order, the modeled key list contains exactly the distinct tokens, in strictly increasing order. Tokenization is an input to this result."
+        },
+        {
+          "name": "term_count",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Incrementing one counter per token occurrence gives the exact multiplicity of each word in that document, assuming exact integer increments."
+        },
+        {
+          "name": "learned_terms",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Collecting the distinct keys of each training document learns exactly the terms occurring in at least one document. The vocabulary is empty iff all token lists are empty."
+        },
+        {
+          "name": "count_columns",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Searching the ordered fitted vocabulary once per distinct query token emits the same indices as collecting, sorting and deduplicating every known occurrence."
+        },
+        {
+          "name": "ordered_counts",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "On a strictly ordered vocabulary, a tokenized query emits strictly increasing in-range CSR positions with positive counts."
+        },
+        {
+          "name": "count_slot",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "For a word at fitted column j, the query row stores its full multiplicity at j when present and stores no entry there otherwise."
+        },
+        {
+          "name": "dense_counts",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Zero-filling the encoded row gives the exact occurrence counts in fitted vocabulary order. Unknown words do not contribute to any column."
+        },
+        {
+          "name": "packed_counts",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "The row offsets computed from column positions slice the matching payloads out of the separate count buffer. Zipping the slices restores that document's entries."
+        },
+        {
+          "name": "empty_document",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Every input document contributes one more offset, repeated exactly when it contains no known terms. A blank document therefore differs from omitting a row."
+        },
+        {
+          "name": "repeated_word",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Adding occurrences to a document already containing a term increases its count by the new multiplicity without increasing the number of documents containing that term."
+        },
+        {
+          "name": "swapped_word_gap",
+          "path": "proofs/Baselines.lean",
+          "scope": "For a downstream linear score on two integer counts, exchanging the corresponding vocabulary positions is invisible exactly when either the counts or their coefficients coincide."
+        }
+      ]
     },
     {
       "module": "feature_extraction",
@@ -3973,12 +4036,146 @@
     {
       "module": "feature_extraction",
       "name": "HashingVectorizer",
-      "tests": ["tests/features.rs"],
+      "source": ["src/feature_extraction.rs", "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"],
+      "tests": ["tests/features.rs", "tests/test_text.py"],
       "theorems": [
+        {
+          "name": "term_count",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "For the given token stream, each word's exact counter before hashing equals its multiplicity. Hash computation and normalization are separate."
+        },
         {
           "name": "signed_bucket",
           "path": "proofs/Coordinate.lean",
           "scope": "Before normalization, signed unit token collisions can be combined without changing a bucket's linear contribution."
+        }
+      ]
+    },
+    {
+      "module": "feature_extraction",
+      "name": "TfidfTransformer",
+      "source": [
+        "src/feature_extraction/text.rs", "src/feature_extraction/text/checkpoint.rs",
+        "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"
+      ],
+      "tests": [
+        "tests/csr.rs", "tests/text_state.rs", "tests/test_text.py", "tests/test_text_restart.py",
+        "benchmarks/tests/text_restart_reference.rs", "benchmarks/check_document_counts.py"
+      ],
+      "theorems": [
+        {
+          "name": "integral_budget",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "With each integral contribution bounded in magnitude by 2^53 divided by the number of entries, every partial sum in any grouping and order lies within the consecutive binary64 integer range."
+        },
+        {
+          "name": "order_independent",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Before count conversion, sorting finite contributions by sparse coordinate preserves the exact rational total at every document and term."
+        },
+        {
+          "name": "duplicate_frequency",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Replacing a duplicate run by its exact sum and zeros preserves both rejection of negative totals and the zero-versus-present decision at every site. Conversion must preserve sign and zero."
+        },
+        {
+          "name": "column_scan",
+          "path": "proofs/SparseVariance.lean",
+          "scope": "On canonical sparse rows, a flat counter update for each stored entry visits each term's observations in document order, even if the rows are processed in blocks."
+        },
+        {
+          "name": "sparse_frequency",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Scanning canonical entries and incrementing for nonzero counts gives exactly the number of rows with a nonzero logical count. Stored and implicit zeros agree."
+        },
+        {
+          "name": "unseen_column",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "The IDF denominator of an ordered count matrix is zero iff smoothing is disabled and that column is zero in every row. No floating-point division is modeled."
+        },
+        {
+          "name": "counted_frequency",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "At every column of an ordered vocabulary, scanning its encoded count matrix counts each document containing that word exactly once."
+        },
+        {
+          "name": "same_weights",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Given the same tokenized training data and a common weighting function of row count and document frequency, a separate count stage supplies the same ordered weight vector as the combined fit."
+        }
+      ]
+    },
+    {
+      "module": "feature_extraction",
+      "name": "TfidfVectorizer",
+      "source": [
+        "src/feature_extraction/text.rs", "src/feature_extraction.rs", "src/feature_extraction/text/checkpoint.rs",
+        "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"
+      ],
+      "tests": [
+        "tests/features.rs", "tests/csr.rs", "tests/text_state.rs", "tests/test_text.py", "tests/test_text_restart.py",
+        "benchmarks/tests/text_restart_reference.rs", "benchmarks/check_document_counts.py"
+      ],
+      "theorems": [
+        {
+          "name": "term_count",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Before any log transform or weighting, exact per-document token counters retain every repetition."
+        },
+        {
+          "name": "document_frequency",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Updating from distinct per-document keys yields the exact number of training documents containing each token. Repetition within a document cannot inflate this count."
+        },
+        {
+          "name": "learned_terms",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "The ordered vocabulary contains exactly terms of positive training document frequency and is empty exactly when all token streams are empty."
+        },
+        {
+          "name": "repetition_gap",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "The document frequency equals the total token count iff no document contains that token more than once. Otherwise the document frequency is strictly smaller."
+        },
+        {
+          "name": "count_slot",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "With a strictly ordered vocabulary the query entry at each fitted term position, when present, contains exactly that term's count before weighting."
+        },
+        {
+          "name": "packed_counts",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "The packed count buffer and the separately packed column IDs yield the original per-document entries when read with the same offsets."
+        },
+        {
+          "name": "empty_document",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "An empty or entirely unknown document has equal adjacent count offsets and still contributes a row. This describes the matrix before numerical weighting."
+        },
+        {
+          "name": "counted_frequency",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "For each fitted term, scanning the intermediate CSR counts and directly counting documents containing the term give identical frequencies."
+        },
+        {
+          "name": "same_weights",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "The direct vocabulary fit and count-then-transform fit agree in order and in both arguments to every IDF calculation. The shared weighting function is opaque."
+        },
+        {
+          "name": "frequency_bounds",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "The IDF denominator never exceeds the numerator and is positive for each learned term with or without smoothing, before conversion to floating point."
+        },
+        {
+          "name": "blank_training",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "Appending a blank training document preserves the vocabulary and document frequencies but strictly increases the pre-log ratio for every learned term."
+        },
+        {
+          "name": "repeated_word",
+          "path": "proofs/DocumentCounts.lean",
+          "scope": "More copies of a word in a document containing it increase its term count without changing the training document frequency for that word."
         }
       ]
     },
