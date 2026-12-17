@@ -224,10 +224,21 @@ class StandardScaler(_OneToOne):
         dtype = np.float32 if hasattr(x, "tocsr") and x.dtype == np.float32 else np.float64
         counts = np.asarray(self._model.counts(), dtype=dtype if moments else np.int64)
         self.n_samples_seen_ = counts[0] if np.all(counts == counts[0]) else counts
-        self.mean_ = np.asarray(self._model.mean()) if moments else None
-        self.scale_ = np.asarray(self._model.scale()) if self.with_std else None
-        self.var_ = np.asarray(self._model.variance()) if self.with_std else None
+        self._available = (moments, self.with_std)
+        self.mean_ = self._model.mean() if moments else None
+        self.scale_ = self._model.scale() if self.with_std else None
+        self.var_ = self._model.variance() if self.with_std else None
         return self
+
+    def _undefined_scales(self):
+        # After an empty batch, a dense update can supply a valid variance
+        # while the mean remains NaN. Only enabled operations matter.
+        model = self._fitted()
+        lost = ~np.isfinite(model.mean()) if self.with_mean else np.zeros(self.n_features_in_, bool)
+        if self.with_std:
+            scale = model.scale()
+            lost |= ~np.isfinite(scale) | (scale == 0)
+        return lost
 
     def fit(self, X, y=None):
         x = self._training_data(X)
@@ -261,7 +272,10 @@ class StandardScaler(_OneToOne):
 
     def _apply(self, X, copy, inverse):
         model = self._fitted()
-        if (self.with_mean and self.mean_ is None) or (self.with_std and self.scale_ is None):
+        available = getattr(self, "_available", None)
+        if available is None:  # wrappers saved before availability was recorded
+            available = (self.mean_ is not None, self.scale_ is not None)
+        if (self.with_mean and not available[0]) or (self.with_std and not available[1]):
             raise ValueError("Refit StandardScaler to enable a missing statistic")
         if copy is None:
             copy = self.copy
@@ -277,12 +291,12 @@ class StandardScaler(_OneToOne):
             try:
                 with np.errstate(over="raise", invalid="raise", divide="raise"):
                     if inverse and self.with_std:
-                        out *= self.scale_.astype(x.dtype)
+                        out *= model.scale().astype(x.dtype)
                     if self.with_mean:
                         op = np.add if inverse else np.subtract
-                        op(out, self.mean_.astype(x.dtype), out=out)
+                        op(out, model.mean().astype(x.dtype), out=out)
                     if not inverse and self.with_std:
-                        out /= self.scale_.astype(x.dtype)
+                        out /= model.scale().astype(x.dtype)
             except FloatingPointError as exc:
                 raise ValueError("standardization overflow") from exc
         else:
@@ -300,6 +314,9 @@ class StandardScaler(_OneToOne):
 
 
 class _ScaleFeatures(_OneToOne):
+    def _undefined_scales(self):
+        return self._fitted().undefined()
+
     def fit(self, X, y=None):
         x = _features(X, allow_nan=self._allow_nan)
         self._store(_native.Scaler(x, self._kind), x)

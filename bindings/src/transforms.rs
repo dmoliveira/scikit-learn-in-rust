@@ -417,6 +417,18 @@ impl Scaler {
         }
     }
 
+    fn undefined<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<bool>> {
+        // Fit and reload enforce paired NaNs and replace constant spans
+        // by one. Check the original statistic, not an exported array.
+        match &self.0 {
+            Kind::Range(m) => m.data_min(),
+            Kind::MaxAbs(m) => m.max_abs(),
+            Kind::Robust(m) => m.center(),
+        }
+        .mapv(f64::is_nan)
+        .into_pyarray(py)
+    }
+
     fn transform<'py>(
         &self,
         py: Python<'py>,

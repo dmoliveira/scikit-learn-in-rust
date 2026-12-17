@@ -46,18 +46,6 @@ def _inverse_rows(x):
     return csr_matrix((x.data[order], x.col[order], offsets), shape=x.shape)
 
 
-def _undefined_scales(step):
-    """A feature with no observed fit values can send every new value to NaN."""
-    lost = np.zeros(step.n_features_in_, dtype=bool)
-    for name in ("mean_", "center_", "min_", "scale_"):
-        values = getattr(step, name, None)
-        if values is not None:
-            lost |= ~np.isfinite(values)
-            if name == "scale_":
-                lost |= values == 0
-    return lost
-
-
 class _ColumnInverse:
     lineage_: tuple[ColumnLineage, ...]
     transformers_: list[tuple[str, Any, list[int]]]
@@ -135,7 +123,7 @@ class _ColumnInverse:
                 block, ambiguous = self.transformers_[i][1]._inverse_partial(block)
             elif kind == "scale":
                 step = self.transformers_[i][1]
-                lost = _undefined_scales(step)
+                lost = step._undefined_scales()
                 block = step.inverse_transform(block.copy())  # StandardScaler(copy=False) can mutate a view.
             for j, col in enumerate(branch.inputs):
                 if counts[col] != 1:

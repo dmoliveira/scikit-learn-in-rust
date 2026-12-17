@@ -111,6 +111,27 @@ def test_sparse_queries_preserve_missing_and_explicit_zero_without_touching_abse
     assert_array_equal(x.data, [0., 2., np.nan])
 
 
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
+def test_rounded_operations_use_the_fitted_moments_even_after_reports_change(dtype):
+    model = rust.StandardScaler(copy=False).fit([[0., 4.], [2., 8.]])
+    x = np.array([[2., 6.], [5., 10.]], dtype=dtype)
+    z = model.transform(x, copy=True)
+    model.mean_[:] = [-1., 0.]
+    model.scale_[:] = [3., 5.]
+    np.testing.assert_array_equal(model.inverse_transform(z, copy=True), x)
+    np.testing.assert_array_equal(model.transform(x, copy=True), z)
+    model.mean_ = model.scale_ = None
+    assert model.transform(x) is x
+    assert_array_equal(x, z)
+
+    # Conversely, an array assigned after fit cannot enable a statistic.
+    model.set_params(with_std=False).fit(x)
+    model.scale_ = np.ones(2)
+    model.set_params(with_std=True)
+    with pytest.raises(ValueError, match="Refit"):
+        model.transform(x)
+
+
 def test_reject_before_promotion_or_copy_and_do_not_densify(monkeypatch):
     def forbid(*args, **kwargs):
         pytest.fail("unexpected dense materialization")

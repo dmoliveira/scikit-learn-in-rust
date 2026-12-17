@@ -112,6 +112,40 @@ def test_missing_fitted_statistic_is_not_a_recovered_nan(step, restore):
     assert part.values[:, 1].tolist() == [None, None]
 
 
+@pytest.mark.parametrize("step", [
+    rust.StandardScaler(copy=False), rust.MaxAbsScaler(), rust.MinMaxScaler(), rust.RobustScaler(),
+])
+def test_reconstruction_uses_the_same_statistics_as_the_scaler(step, restore):
+    model = rust.ColumnTransformer([("scaled", step, [1, 0])]).fit([[0., np.nan], [4., np.nan]])
+    query = np.array([[np.nan, 3.], [2., 5.]], dtype=np.float32)
+    z = model.transform(query)
+    fitted = model.transformers_[0][1]
+    for report in ("scale_", "mean_", "center_", "min_"):
+        if hasattr(fitted, report):
+            getattr(fitted, report)[:] = [1., np.nan]
+    saved = restore(model)
+    np.testing.assert_array_equal(saved.transform(query), z)
+    part = saved.inverse_transform(z, partial=True)
+    np.testing.assert_array_equal(part.missing, [[False, True]] * 2)
+    np.testing.assert_array_equal(part.values[:, 0].astype(float), query[:, 0])
+    assert part.values[:, 1].tolist() == [None, None]
+    with pytest.raises(ValueError, match="column 1: undefined fitted"):
+        saved.inverse_transform(z)
+
+
+def test_scale_only_can_recover_a_column_with_an_undefined_running_mean(restore):
+    model = rust.ColumnTransformer([("std", rust.StandardScaler(with_mean=False), [0])])
+    model.fit([[np.nan], [np.nan]])
+    step = model.transformers_[0][1].partial_fit([[2.], [8.]])
+    assert np.isnan(step.mean_[0]) and step.scale_[0] == 3.
+    fitted = restore(model)
+    query = [[9.], [np.nan]]
+    z = fitted.transform(query)
+    np.testing.assert_array_equal(z, [[3.], [np.nan]])
+    np.testing.assert_array_equal(fitted.inverse_transform(z).astype(float), query)
+    assert not fitted.inverse_transform(z, partial=True).missing.any()
+
+
 def test_identity_standardizer_and_known_none_are_recoverable():
     model = rust.ColumnTransformer([
         ("identity", rust.StandardScaler(with_std=False, with_mean=False), [0]),

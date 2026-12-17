@@ -5,7 +5,7 @@ use super::{
     features::{MissingInput, Storage, output},
     invalid, state,
 };
-use numpy::{IntoPyArray, PyArray2};
+use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::{
     Matrix, Result, Vector,
@@ -169,21 +169,25 @@ impl Scale {
         }
     }
 
-    fn mean(&self) -> Vec<f64> {
-        self.0.mean().to_vec()
+    // Lower-precision queries need fresh copies of the fitted units before
+    // rounding each operation. Avoid boxing a Python float per feature.
+    fn mean<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        self.0.mean().to_pyarray(py)
     }
 
-    fn scale(&self) -> Vec<f64> {
+    fn scale<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
         match &self.0 {
-            Moments::Complete(fit) => fit.scale().to_vec(),
-            Moments::Observed(fit) => fit.scale().to_vec(),
+            Moments::Complete(fit) => fit.scale(),
+            Moments::Observed(fit) => fit.scale(),
         }
+        .into_pyarray(py)
     }
 
-    fn variance(&self) -> Vec<f64> {
+    fn variance<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
         match &self.0 {
-            Moments::Complete(fit) => fit.variance().to_vec(),
-            Moments::Observed(fit) => fit.variance().to_vec(),
+            Moments::Complete(fit) => fit.variance(),
+            Moments::Observed(fit) => fit.variance(),
         }
+        .into_pyarray(py)
     }
 }
