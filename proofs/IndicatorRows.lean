@@ -214,6 +214,72 @@ theorem same_batch (distinct : keys.Nodup) (a b : List (List A)) :
     rw [List.getElem_map, List.getElem_map, same_row distinct]
     exact eq i _ _
 
+-- A declaration need not be in key order. Rank the *universe* of
+-- labels (including unknowns) in one exact order as in LabelIdentity.
+-- Sorting (key, original position) pairs models sorting the positions by
+-- the keys they address. No stability assumption is needed.
+abbrev Index := List (Nat × Nat)
+
+def column (index : Index) (x : Nat) :=
+  (LabelIdentity.lookup (index.map Prod.fst) x).bind (fun k => (index.map Prod.snd)[k]?)
+
+variable {axis : List Nat} {index : Index}
+
+theorem declaration_check (aligned : index.Perm axis.zipIdx)
+    (sorted : (index.map Prod.fst).Pairwise (· ≤ ·)) :
+    (index.map Prod.fst).Pairwise (· < ·) ↔ axis.Nodup := by
+  have perm := aligned.map Prod.fst
+  rw [List.zipIdx_map_fst] at perm
+  rw [← perm.nodup_iff]
+  exact ⟨fun h => h.imp Nat.ne_of_lt, fun h => (sorted.and h).imp fun p =>
+    Nat.lt_of_le_of_ne p.1 p.2⟩
+
+private theorem position {xs : List Nat} (unique : xs.Nodup) (x i : Nat) :
+    xs.idxOf? x = some i ↔ xs[i]? = some x := by
+  rw [List.idxOf?_eq_some_iff, List.getElem?_eq_some_iff]
+  refine ⟨fun ⟨h, eq, _⟩ => ⟨h, eq⟩, ?_⟩
+  rintro ⟨h, eq⟩
+  exact ⟨h, eq, fun _ lt e => (Nat.ne_of_lt lt) (unique.getElem_inj.mp (e.trans eq.symm))⟩
+
+theorem declared_column (aligned : index.Perm axis.zipIdx)
+    (strict : (index.map Prod.fst).Pairwise (· < ·)) (x : Nat) :
+    column index x = axis.idxOf? x := by
+  have unique := (declaration_check aligned (strict.imp Nat.le_of_lt)).mp strict
+  apply Option.ext
+  intro j
+  rw [column, LabelIdentity.checked_lookup strict, Option.bind_eq_some_iff, position unique,
+    ← List.mem_zipIdx_iff_getElem? (x := (x,j)), ← aligned.mem_iff, List.mem_iff_getElem?]
+  apply exists_congr
+  intro k
+  rw [position (strict.imp Nat.ne_of_lt), List.getElem?_map, List.getElem?_map]
+  cases index[k]? <;> simp [Prod.ext_iff]
+
+theorem declared_row (aligned : index.Perm axis.zipIdx)
+    (strict : (index.map Prod.fst).Pairwise (· < ·)) (row : List Nat) :
+    let ids := row.filterMap (column index)
+    (ids.mergeSort (fun i j => decide (i ≤ j))).eraseDups =
+      (axis.zipIdx.filter (fun p => row.contains p.1)).map Prod.snd := by
+  rw [show column index = axis.idxOf? from funext (declared_column aligned strict)]
+  exact dense_positions ((declaration_check aligned (strict.imp Nat.le_of_lt)).mp strict) row
+
+-- The addresses change when the declaration is permuted, but the CSR
+-- boundaries must be identical, even for a batch missing whole classes.
+theorem permuted_boundaries (distinct : keys.Nodup) {other : List A}
+    (same : keys.Perm other) (rows : List (List A)) :
+    (encode keys rows).ptr = (encode other rows).ptr := by
+  have count (ks r : List A) (h : ks.Nodup) :
+      (active ks r).length = (ks.filter r.contains).length := by
+    rw [dense_positions h, List.length_map]
+    have eq := List.filter_map (l := ks.zipIdx) (f := Prod.fst) (p := r.contains)
+    rw [List.zipIdx_map_fst] at eq
+    rw [eq, List.length_map, Function.comp_def]
+  have widthsEq : widths (rows.map (active keys)) = widths (rows.map (active other)) := by
+    simp only [widths, List.map_map, List.map_eq_map_iff, Function.comp_def]
+    intro r _
+    rw [count keys r distinct, count other r (same.nodup_iff.mp distinct)]
+    exact (same.filter _).length_eq
+  simp [encode, packed, widthsEq]
+
 -- A repeated *input label* contributes one position. A repeated
 -- *coordinate in an inverse input* instead contributes the sum of its
 -- values. Treat the finite real and imaginary parts as exact rationals.
