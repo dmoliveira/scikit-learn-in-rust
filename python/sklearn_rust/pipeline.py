@@ -11,6 +11,7 @@ from ._base import (_checked_steps, _Estimator, _estimator_type_of, _feature_blo
                     _fresh_estimator, _input_names, _not_fitted, _parameter_parts,
                     _stack_blocks, _stack_names, _tags_of, _Transformer, _transform_names,
                     _wrapped_is_fitted)
+from ._members import _member_input
 from .frozen import _frozen
 
 
@@ -262,14 +263,9 @@ class FeatureUnion(_Transformer):
             if trans == "passthrough":
                 out = _input_names(width, input_features)
             else:
-                out = _transform_names(name, trans, self._input(input_features), width)
+                out = _transform_names(name, trans, _member_input(input_features), width)
             blocks.append((name, out))
         return _stack_names(blocks, bool(self.verbose_feature_names_out))
-
-    @staticmethod
-    def _input(X):
-        # In-place scalers must not rewrite a sibling's input or a raw branch.
-        return X.copy() if hasattr(X, "copy") else X
 
     @staticmethod
     def _capture(block, weight):
@@ -296,13 +292,13 @@ class FeatureUnion(_Transformer):
                     input_width = block.shape[1]
             else:
                 trans = _fresh_estimator(trans)
-                branch = self._input(X)
+                branch, target = _member_input(X), _member_input(y)
                 if combined:
-                    out = _fit_transform(trans, branch, y)
+                    out = _fit_transform(trans, branch, target)
                 else:
                     # A supervised fit need not support cross-fitting on
                     # these rows. Measure the fitted transform one at a time.
-                    trans.fit(branch, y)
+                    trans.fit(branch, target)
                     out = trans.transform(branch)
                 block = _feature_block(out, name, rows)
                 if input_width is None:
@@ -328,7 +324,7 @@ class FeatureUnion(_Transformer):
         rows = X.shape[0] if hasattr(X, "shape") else len(X)
         blocks = []
         for name, trans, width, weight in self._active_branches():
-            out = X if trans == "passthrough" else trans.transform(self._input(X))
+            out = X if trans == "passthrough" else trans.transform(_member_input(X))
             blocks.append(self._capture(_feature_block(out, name, rows, width), weight))
         return _stack_blocks(blocks, rows)
 

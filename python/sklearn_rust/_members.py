@@ -1,4 +1,4 @@
-"""Private member inputs and bounded training for voting and stacking."""
+"""Private branch and member inputs, cloning and bounded ensemble training."""
 from copy import deepcopy
 from numbers import Integral
 import os
@@ -9,7 +9,6 @@ import numpy as np
 from ._base import (_class_positions, _fresh_estimator, _input_names, _label_array, _not_fitted,
                     _tags_of, _Transformer)
 from .frozen import _isolate_frozen
-from .pipeline import _frozen_output
 
 
 def _is_drop(est):
@@ -38,6 +37,8 @@ def _fit_member(estimator, x, y, sample_weight=None):
 
 def _original_labels(model, classes):
     """Resolve a frozen output once, before seeing any prediction batch."""
+    from .pipeline import _frozen_output
+
     if classes is None or not _frozen_output(model):
         return False
     # A model frozen outside the ensemble usually returns original labels.

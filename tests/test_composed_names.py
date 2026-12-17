@@ -99,6 +99,33 @@ def test_union_in_place_scaler_cannot_rewrite_a_sibling_or_the_input(csr, method
     assert_array_equal(data.toarray() if csr else data, X)
 
 
+@pytest.mark.parametrize("kind", ["columns", "union"])
+@pytest.mark.parametrize("method", ["fit", "fit_transform"])
+def test_supervised_branches_read_the_same_targets_and_nested_rows(kind, method):
+    class Center:
+        def fit(self, x, y):
+            self.level_ = y.mean()
+            y.fill(0.)
+            return self
+
+        def transform(self, x):
+            values = np.asarray(x)[:, :1] - self.level_
+            if isinstance(x, list):
+                for row in x:
+                    row[0] = -1.
+            return values
+
+    x, y = X.tolist(), np.array([1., 2., 3.])
+    model = _compose(kind, [("first", Center()), ("second", Center())])
+    expected = X[:, [0, 0]] - 2.
+    result = getattr(model, method)(x, y)
+    if method == "fit_transform":
+        assert_array_equal(result, expected)
+    assert_array_equal(model.transform(x), expected)
+    assert_array_equal(y, [1., 2., 3.])
+    assert_array_equal(x, X)
+
+
 def test_union_reuses_fitted_slots_and_weights_after_callbacks_and_failed_refit():
     steps, weights = [], {"last": -2.}
 
