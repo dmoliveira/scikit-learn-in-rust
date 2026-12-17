@@ -79,7 +79,8 @@ impl Default for MlpOptions {
 }
 
 impl MlpOptions {
-    fn validate(&self) -> Result<()> {
+    /// Check the layer widths and training settings independent of the data.
+    pub fn validate(&self) -> Result<()> {
         if self.hidden_layer_sizes.contains(&0)
             || !self.alpha.is_finite()
             || self.alpha < 0.

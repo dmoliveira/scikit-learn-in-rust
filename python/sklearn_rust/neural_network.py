@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from numbers import Number
 from typing import Any, TypeVar
 
 import numpy as np
@@ -9,9 +10,10 @@ from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import (
-    _array, _Classifier, _Estimator, _features, _integer, _Regressor, _seed,
+    _check_real, _Classifier, _Estimator, _features, _integer, _real_array, _Regressor, _seed,
     _same_labels, _Transformer, _weight_vector,
 )
+from ._sparse import numeric_entries
 
 _R = TypeVar("_R", bound="BernoulliRBM")
 _M = TypeVar("_M", bound="_MlpBase")
@@ -57,11 +59,19 @@ class _MlpBase(_Estimator):
         self.epsilon = epsilon
         self.n_iter_no_change = n_iter_no_change
 
+    def _inputs(self, X: Any) -> Any:
+        x = self._checked_matrix(X)
+        return _features(numeric_entries(x) if hasattr(x, "tocsr") else x)
+
     def _train(self: _M, X: Any, y: NDArray[Any], labels: NDArray[Any] | None,
                sample_weight: ArrayLike | None, partial: bool) -> _M:
         if partial and self.early_stopping:
             raise ValueError("partial_fit does not support early_stopping=True")
-        x = _features(X)
+        x = self._inputs(X)
+        if isinstance(sample_weight, Number):
+            _check_real(sample_weight)
+        elif sample_weight is not None:
+            sample_weight = _real_array(sample_weight)
         weights = _weight_vector(sample_weight, x.shape[0])
         sizes = self.hidden_layer_sizes
         if isinstance(sizes, (int, np.integer)):
@@ -74,8 +84,14 @@ class _MlpBase(_Estimator):
             raise ValueError("Invalid momentum or Adam decay rate")
         if not 0 <= self.validation_fraction < 1 or not 0 < self.epsilon < np.inf:
             raise ValueError("Invalid validation_fraction or epsilon")
+        # Let the binding validate the owned batch and native layer widths
+        # before advancing an external stream.
+        state = self.random_state
+        if state is not None and not isinstance(state, np.random.RandomState):
+            state = _seed(state)
         options = (layers, self.activation, self.alpha, self.learning_rate_init, batch,
-                   1 if partial else epochs, self.tol, patience, bool(self.shuffle), _seed(self.random_state))
+                   1 if partial else epochs, self.tol, patience, bool(self.shuffle),
+                   np.random if state is None else state)
         solver = (self.solver, self.learning_rate, self.power_t, self.momentum, bool(self.nesterovs_momentum),
                   self.beta_1, self.beta_2, self.epsilon, self.validation_fraction if self.early_stopping else None)
         classes = None if labels is None else len(labels)
@@ -140,11 +156,11 @@ class MLPClassifier(_Classifier, _MlpBase):
         return self._train(X, codes, known, sample_weight, True)
 
     def predict(self, X: Any) -> NDArray[Any]:
-        codes = self._fitted().predict(_features(X))
+        codes = self._fitted().predict(self._inputs(X))
         return self._fitted_classes[codes]
 
     def predict_proba(self, X: Any) -> NDArray[np.float64]:
-        return self._fitted().predict_proba(_features(X))
+        return self._fitted().predict_proba(self._inputs(X))
 
     def predict_log_proba(self, X: Any) -> NDArray[np.float64]:
         with np.errstate(divide="ignore"):
@@ -155,7 +171,7 @@ class MLPRegressor(_Regressor, _MlpBase):
     """Native single-response feed-forward regressor with squared loss."""
     @staticmethod
     def _response(y: ArrayLike) -> NDArray[np.float64]:
-        values = _array(y)
+        values = _real_array(y)
         if values.ndim == 2 and values.shape[1] == 1:
             return values[:, 0]
         if values.ndim != 1:
@@ -169,7 +185,7 @@ class MLPRegressor(_Regressor, _MlpBase):
         return self._train(X, self._response(y), None, sample_weight, True)
 
     def predict(self, X: Any) -> NDArray[np.float64]:
-        return self._fitted().predict(_features(X))
+        return self._fitted().predict(self._inputs(X))
 
 
 class BernoulliRBM(_Transformer):

@@ -1,6 +1,6 @@
 //! Numeric histogram boosting. Keep omitted weights distinct from unit
 //! weights: the capped mapper uses different draws for the two cases.
-use super::{Classes, X, Y, boosting::Steps, invalid};
+use super::{Classes, RandomState, X, Y, boosting::Steps, invalid};
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArrayDyn};
 use pyo3::prelude::*;
 use sklearn_rust::Matrix;
@@ -9,12 +9,6 @@ use sklearn_rust::ensemble::{
     HistBoostingOptions, HistBoostingSeeds, HistGradientBoostingClassifier,
     HistGradientBoostingRegressor,
 };
-
-#[derive(FromPyObject)]
-enum RandomState<'py> {
-    Integer(u32),
-    Stream(Bound<'py, PyAny>),
-}
 
 type Tree<'py> = (
     usize,

@@ -9,6 +9,12 @@ use sklearn_rust::{
 };
 use standard::Scale;
 
+#[derive(FromPyObject)]
+enum RandomState<'py> {
+    Integer(u32),
+    Stream(Bound<'py, PyAny>),
+}
+
 mod active;
 mod baselines;
 mod bayesian;

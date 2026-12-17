@@ -125,6 +125,68 @@ def test_mlp_plateau_first_loss_and_rejected_class():
     assert c.t_ == 4
 
 
+@pytest.mark.parametrize("cls", [rust.MLPClassifier, rust.MLPRegressor])
+@pytest.mark.parametrize("fmt", ["csr", "csc", "coo"])
+def test_mlp_repeated_entries_are_one_logical_reading(cls, fmt):
+    x = np.array([[-2.], [-1.], [0.], [1.], [2.]])
+    data = np.column_stack((np.full(5, 2.**60), x, np.full(5, -2.**60))).ravel()
+    repeated = sparse.csr_matrix((data, np.zeros(15, int), np.arange(0, 16, 3)), shape=x.shape).asformat(fmt)
+    assert repeated.nnz == 15
+    before = repeated.data.copy()
+    y = [0, 1, 1, 0, 0]
+    kw = dict(hidden_layer_sizes=(), max_iter=4, batch_size=2, random_state=22)
+    expected = cls(**kw).fit(x, y)
+    actual = cls(**kw).fit(repeated, y)
+    compare_mlp(actual, expected, x)
+    assert_array_equal(actual.predict(repeated), expected.predict(x))
+    if cls is rust.MLPClassifier:
+        assert_array_equal(actual.predict_proba(repeated), expected.predict_proba(x))
+    compare_mlp(actual.partial_fit(repeated, y), expected.partial_fit(x, y), x)
+    assert_array_equal(repeated.data, before)
+
+
+@pytest.mark.parametrize("cls", [rust.MLPClassifier, rust.MLPRegressor])
+def test_mlp_validates_before_taking_the_next_seed(cls):
+    x, y = np.arange(6.)[:, None], np.array([0, 1, 1, 0, 1, 0])
+    stream = np.random.RandomState(61)
+    control = np.random.RandomState(61)
+    model = cls(hidden_layer_sizes=(), max_iter=2, random_state=stream, warm_start=True).fit(x, y)
+    control.randint(2**32, dtype=np.int64)
+    for features, target, weights in [
+        (np.tile(x, (1, 2)), y, None), (x, y[:-1], None), (x * np.nan, y, None),
+        (x, y * np.nan, None), (x, y, [1.]), (x, y, np.zeros_like(y)), (x, y, y * np.nan),
+    ]:
+        with pytest.raises(ValueError):
+            model.partial_fit(features, target, sample_weight=weights)
+    for key, bad in [("hidden_layer_sizes", 3), ("solver", "bad"), ("activation", "bad"),
+                     ("alpha", -1.), ("learning_rate_init", np.inf), ("tol", -1.)]:
+        good = getattr(model, key)
+        with pytest.raises(ValueError):
+            model.set_params(**{key: bad}).fit(x, y)
+        model.set_params(**{key: good})
+    assert stream.randint(2**32) == control.randint(2**32)
+
+
+@pytest.mark.parametrize("cls", [rust.MLPClassifier, rust.MLPRegressor])
+def test_mlp_rejects_complex_values_before_the_float_cast(cls):
+    x, y = np.arange(4.)[:, None], np.array([0, 1, 0, 1])
+    model = cls(hidden_layer_sizes=(), max_iter=2, random_state=18).fit(x, y)
+    before = model.predict(x)
+    for bad in [x + 1j, sparse.csr_array(x + 1j), np.full(x.shape, np.complex128(1j), object)]:
+        with pytest.raises(ValueError, match="Complex"):
+            model.partial_fit(bad, y)
+        with pytest.raises(ValueError, match="Complex"):
+            model.predict(bad)
+    for weight in [1. + 0.j, y + 1j, np.full(len(y), np.complex128(1j), object)]:
+        with pytest.raises(ValueError, match="Complex"):
+            model.fit(x, y, sample_weight=weight)
+    with pytest.raises(ValueError, match="Complex"):
+        model.fit(x, y + 1j)
+    with pytest.raises(ValueError, match="Complex"):
+        model.partial_fit(x, y + 0j)
+    assert_array_equal(model.predict(x), before)
+
+
 @pytest.mark.parametrize("storage", [np.asarray, sparse.csr_matrix, sparse.csc_array])
 @pytest.mark.parametrize("initial", ["fit", "partial_fit"])
 def test_rbm_keeps_chain_and_has_independent_scores(initial, storage):

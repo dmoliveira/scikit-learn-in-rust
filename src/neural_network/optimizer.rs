@@ -61,7 +61,8 @@ pub struct MlpTraining {
 }
 
 impl MlpTraining {
-    pub(super) fn validate(self) -> Result<()> {
+    /// Check the solver, schedule and optional validation fraction.
+    pub fn validate(self) -> Result<()> {
         if self
             .validation_fraction
             .is_some_and(|v| !(0. < v && v < 1.))

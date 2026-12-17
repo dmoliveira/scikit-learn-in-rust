@@ -710,8 +710,7 @@ class _Classifier(_Estimator):
         labels = _label_array(y)
         if labels.ndim != 1:
             raise ValueError("Expected one label per row")
-        if labels.dtype.kind == "c":
-            raise ValueError("Complex data not supported")
+        _check_real(labels)
         if not _valid_label_numbers(labels, discrete=True):
             raise ValueError("Expected finite, discrete class labels, not continuous or nonfinite values")
         classes, encoded = np.unique(labels, return_inverse=True)
@@ -720,7 +719,9 @@ class _Classifier(_Estimator):
     @staticmethod
     def _known_labels(y: ArrayLike, classes: NDArray[Any]) -> NDArray[np.uintp]:
         """Encode `y` against `classes`, which must be sorted as `_labels` returns them."""
-        labels, classes = _label_pair(_label_array(y), classes)
+        labels = _label_array(y)
+        _check_real(labels)
+        labels, classes = _label_pair(labels, classes)
         message = "Expected a vector of known labels"
         if labels.ndim != 1:
             raise ValueError(message)
