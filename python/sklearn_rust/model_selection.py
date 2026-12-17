@@ -6,6 +6,7 @@ import operator
 import warnings
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
+from fractions import Fraction
 from time import perf_counter
 from typing import Any, Generic, Protocol, TypeVar
 
@@ -799,6 +800,49 @@ def _cutoff_counts(metric, grid, positive, response):
     return (tn + tp) / response.size
 
 
+def _cutoff_grid(lo, hi, count):
+    if math.isfinite(float(hi) - float(lo)):
+        # Even a finite span can overflow at step * (count - 1). NumPy
+        # replaces this last location with the supplied endpoint.
+        with np.errstate(over="ignore", under="ignore"):
+            if np.isclose(lo, hi):
+                raise ValueError("Cannot optimize the decision threshold with constant predictions")
+            return np.linspace(lo, hi, count)
+    # Opposite finite margins can have an unrepresentable difference.
+    # Round each location only after adding the offset to the start.
+    start = Fraction(float(lo))
+    step = (Fraction(float(hi)) - start) / (count - 1)
+    return np.fromiter((start + i * step for i in range(count)), float, count=count)
+
+
+def _interpolate_cutoffs(grid, knots, scores):
+    """Extend the end scores and interpolate between distinct neighbors."""
+    if np.array_equal(grid, knots) and np.all(knots[1:] > knots[:-1]):
+        return scores
+    # np.interp can silently use a zero slope from overflow in dx or
+    # underflow in dy/dx. Check the intermediate arithmetic as well.
+    try:
+        with np.errstate(all="raise"):
+            np.divide(np.diff(scores), np.diff(knots))
+            values = np.interp(grid, knots, scores)
+        if np.isfinite(values).all():
+            return values
+    except FloatingPointError:
+        pass
+
+    values = np.empty_like(grid)
+    for i, j in enumerate(knots.searchsorted(grid, side="right")):
+        if j == 0:
+            values[i] = scores[0]
+        elif j == len(knots) or grid[i] == knots[j - 1]:
+            values[i] = scores[j - 1]
+        else:
+            a, b = map(Fraction, knots[j - 1:j + 1])
+            x, y = map(Fraction, scores[j - 1:j + 1])
+            values[i] = x + (y - x) * (Fraction(grid[i]) - a) / (b - a)
+    return values
+
+
 class TunedThresholdClassifierCV(_ThresholdClassifier):
     """Tune a probability or margin cutoff by averaging validation fold scores.
 
@@ -881,9 +925,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             pos = _threshold_column(fitted, classes)
             response = self._scores(m, held_x, method, pos)
             if automatic:
-                grid = np.linspace(response.min(), response.max(), count)
-                if np.isclose(grid[0], grid[-1]):
-                    raise ValueError("Cannot optimize the decision threshold with constant predictions")
+                grid = _cutoff_grid(response.min(), response.max(), count)
             if callable(scoring):
                 scores = _score_cutoffs(scoring, grid, y_arr[test], response, fitted, pos)
             else:
@@ -896,8 +938,8 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 total += scores
 
         if automatic:
-            grid = np.linspace(min(g[0] for g, _ in curves), max(g[-1] for g, _ in curves), count)
-            mean = np.mean([np.interp(grid, g, scores) for g, scores in curves], axis=0)
+            grid = _cutoff_grid(min(g[0] for g, _ in curves), max(g[-1] for g, _ in curves), count)
+            mean = np.mean([_interpolate_cutoffs(grid, g, scores) for g, scores in curves], axis=0)
         else:
             mean = total / len(splits)
         best = np.argmax(mean)

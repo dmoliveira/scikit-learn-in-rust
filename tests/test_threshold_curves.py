@@ -191,3 +191,66 @@ def test_threshold_counts_match_independent_predictions(metric, reverse, truth):
     assert_array_equal(search.cv_results_["scores"], expected)
     assert search.best_threshold_ == grid[np.argmax(expected)]
     assert search.best_score_ == max(expected)
+
+
+class _Margins:
+    def fit(self, x, y):
+        self.classes_ = np.unique(y)
+        return self
+
+    def decision_function(self, x):
+        return x[:, 0]
+
+
+LIMIT = float(np.finfo(float).max)
+PAIRS = [([0, 1], [2, 3]), ([2, 3], [0, 1])]
+
+
+@pytest.mark.parametrize("margins,count,expected", [
+    ([-LIMIT, LIMIT, -LIMIT, LIMIT], 3, [.5, 1., 1.]),
+    ([-LIMIT, 0., 0., LIMIT], 5, [.5, .75, .75, 1., 1.]),
+])
+def test_finite_margins_can_span_more_than_the_largest_float(margins, count, expected):
+    x = np.asarray(margins)[:, None]
+    with np.errstate(all="raise"):
+        model = rust.TunedThresholdClassifierCV(
+            _Margins(), cv=PAIRS, thresholds=count, scoring="accuracy", store_cv_results=True,
+        ).fit(x, [0, 1, 0, 1])
+    grid = np.linspace(-1., 1., count) * LIMIT
+    assert_array_equal(model.cv_results_["thresholds"], grid)
+    assert_array_equal(model.cv_results_["scores"], expected)
+    assert model.best_threshold_ == grid[np.argmax(expected)]
+    assert_array_equal(model.predict(grid[:, None]), grid >= model.best_threshold_)
+
+
+@pytest.mark.parametrize("hi", [0., 1.e6])
+def test_automatic_grid_uses_the_upper_endpoint_for_closeness_and_keeps_the_previous_fit(hi):
+    lo = hi - (1e-8 + 1e-5 * abs(hi))
+    near, far = np.nextafter(lo, hi), np.nextafter(lo, -np.inf)
+    assert np.isclose(near, hi) and not np.isclose(far, hi)
+    model = rust.TunedThresholdClassifierCV(
+        _Margins(), cv=PAIRS, thresholds=3, scoring="accuracy", store_cv_results=True,
+    )
+    model.fit(np.array([far, hi] * 2)[:, None], [0, 1] * 2)
+    previous = model.estimator_
+    report = model.cv_results_
+    with pytest.raises(ValueError, match="constant predictions"):
+        model.fit(np.array([near, hi, far, hi])[:, None], [0, 1] * 2)
+    assert model.estimator_ is previous and model.cv_results_ is report
+
+
+@pytest.mark.parametrize("unit,values,expected", [
+    (1., [0., -LIMIT, LIMIT], [0., 0., LIMIT / 2.]),
+    (2.**1021, [0., 0., 2.**-700], [0., 2.**-702, 2.**-701]),
+])
+def test_interpolated_fold_score_survives_an_unrepresentable_slope(unit, values, expected):
+    # First holdout: 0, 1, 2. Second: 1, 2, 3. Only 1.5 needs interpolation.
+    x = np.array([1., 3., 0., 2.])[:, None] * unit
+    scores = iter(values + [0.] * 3)
+    with np.errstate(all="raise"):
+        model = rust.TunedThresholdClassifierCV(
+            _Margins(), cv=PAIRS, thresholds=3, scoring=lambda y, p: next(scores), store_cv_results=True,
+        ).fit(x, [0, 1] * 2)
+    assert_array_equal(model.cv_results_["scores"], expected)
+    assert model.best_threshold_ == 3 * unit
+    assert next(scores, None) is None
