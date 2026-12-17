@@ -1,4 +1,5 @@
 """Feature-wise transforms with Rust fitting and inference."""
+import math
 import numbers
 from collections.abc import Iterable, Mapping, Set
 
@@ -85,22 +86,99 @@ def _dtype(x, dtype=None):
     return dtype
 
 
+def _coordinate_sums(x):
+    """Yield positions and exact sums of repeated COO coordinates."""
+    from fractions import Fraction
+
+    order = np.lexsort((x.col, x.row))
+    rows, cols = x.row[order], x.col[order]
+    different = (rows[1:] != rows[:-1]) | (cols[1:] != cols[:-1])
+    edges = np.flatnonzero(np.r_[True, different, True])
+    for i in np.flatnonzero(np.diff(edges) > 1):
+        group = order[edges[i]:edges[i + 1]]
+        values = x.data[group]
+        if values.dtype.kind in "biu":
+            yield group, sum(map(int, values))
+        else:
+            yield group, sum(Fraction(*v.as_integer_ratio()) for v in values)
+
+
+def _normalization_rows(x):
+    """Round only the final coordinate sums; keep explicitly stored zeros."""
+    points = x.tocoo(copy=True)
+    data = points.data.astype(np.float64)
+    overflow = {}
+    for group, value in _coordinate_sums(points):
+        data[group] = 0.
+        try:
+            data[group[0]] = float(value)
+        except OverflowError:
+            overflow[group[0]] = value
+    if overflow:
+        # A row norm is invariant under positive rescaling. A power of two
+        # larger than the number of terms suffices even for repeated MAX.
+        # Do not scale other rows: their only reading might be subnormal.
+        divisor = 1 << int(points.nnz).bit_length()
+        data[np.isin(points.row, points.row[list(overflow)])] /= divisor
+        for pos, value in overflow.items():
+            data[pos] = float(value / divisor)
+    points.data = data
+    return points.tocsr()
+
+
+def _threshold_rows(x, cutoff, limit):
+    """Compare before narrowing large integers or reducing repeated entries."""
+    points = x.tocoo(copy=True)
+    if x.dtype.kind in "iu":
+        hits = points.data > math.floor(cutoff)
+    else:
+        hits = points.data > np.float64(limit)
+    if not x.has_canonical_format:
+        for group, value in _coordinate_sums(points):
+            hits[group] = False
+            hits[group[0]] = value > cutoff
+    points.data = hits.astype(x.dtype)
+    out = points.tocsr()
+    out.eliminate_zeros()
+    return out
+
+
 def _sparse_row_transform(x, mode, threshold):
     from scipy.sparse import csr_array, sparray  # type: ignore[import-untyped]
 
-    binary = mode == "binary"
-    if binary and x.dtype.kind in "iu" and x.dtype.itemsize == 8:
-        if isinstance(threshold, (int, np.integer)) and threshold >= 2**53:
-            # Adjacent integer counts can tie after conversion to native f64.
-            return (x.copy() > threshold).astype(x.dtype)
-    if binary and x.dtype == np.float32 and 0 < threshold < float(np.finfo(np.float32).max):
-        # NumPy compares a Python scalar in float32, but promotes for np.float64.
-        threshold = np.result_type(x.dtype, threshold).type(threshold)
-
     # Thresholding is elementwise: use a CSC matrix's transpose as CSR.
+    binary = mode == "binary"
     transpose = binary and x.format == "csc"
-    rows = _features(x.T if transpose else x)
-    out = _unpack(_native.sparse_row_transform(rows, mode, threshold))
+    rows = x.T if transpose else x
+    if not rows.has_canonical_format:
+        # All partial sums of small integer counts fit exactly in f64.
+        # For other COO inputs, keep a conversion only if it reduced nothing.
+        if x.dtype.kind in "biu" and int(x.nnz) << (8 * x.dtype.itemsize) <= 2**53:
+            rows = rows.astype(np.float64).tocsr()
+        elif rows.format == "coo":
+            compressed = rows.tocsr()
+            if compressed.nnz == rows.nnz:
+                rows = compressed
+            del compressed
+        if not rows.has_canonical_format and not np.isfinite(rows.data).all():
+            raise ValueError("Expected finite features")
+    if binary:
+        if x.dtype == np.float32 and 0 < threshold < float(np.finfo(np.float32).max):
+            # NumPy compares Python scalars in float32, but promotes for np.float64.
+            threshold = np.result_type(x.dtype, threshold).type(threshold)
+        cutoff = int(threshold) if isinstance(threshold, numbers.Integral) else float(threshold)
+        if cutoff < 0 or (not isinstance(cutoff, int) and not math.isfinite(cutoff)):
+            raise ValueError("sparse input requires a finite nonnegative threshold")
+        # Round large integer cutoffs down for a strict comparison with floats.
+        threshold = float(min(cutoff, float(np.finfo(float).max)))
+        if threshold > cutoff:
+            threshold = math.nextafter(threshold, -math.inf)
+        if not rows.has_canonical_format or (rows.dtype.kind in "iu" and cutoff >= 2**53):
+            out = _threshold_rows(rows, cutoff, threshold)
+            return out.T if transpose else out
+    elif not rows.has_canonical_format:
+        rows = _normalization_rows(rows)
+    out = _unpack(_native.sparse_row_transform(_features(rows), mode, threshold))
     if isinstance(x, sparray):
         out = csr_array(out)
     out = out.astype(x.dtype if binary else _dtype(x), copy=False)

@@ -316,8 +316,50 @@ def test_implicit_zeros_stay_sparse_and_cannot_pass_a_negative_threshold():
 
 def test_sparse_threshold_does_not_round_adjacent_integer_counts():
     x = sparse.csc_array([[2**53, 2**53 + 1]], dtype=np.int64)
-    actual = rust.Binarizer(threshold=2**53).transform(x)
-    assert_array_equal(actual.toarray(), np.array([[0, 1]], dtype=x.dtype), strict=True)
+    for cutoff in (2**53, float(2**53)):
+        actual = rust.Binarizer(threshold=cutoff).transform(x)
+        assert_array_equal(actual.toarray(), np.array([[0, 1]], dtype=x.dtype), strict=True)
+    # Rounding the cutoff up to the second reading would also erase a hit.
+    y = sparse.csr_matrix([[float(2**53 + 2), float(2**53 + 4)]])
+    actual = rust.Binarizer(threshold=2**53 + 3).transform(y)
+    assert_array_equal(actual.toarray(), [[0., 1.]])
+
+
+@pytest.mark.parametrize("layout", ["coo", "csr", "csc"])
+@pytest.mark.parametrize("parts, cutoff, total", [
+    (np.array([2**53 + 1, -(2**53)], np.int64), 0, 1),
+    (np.array([2**63, 2**63], np.uint64), 2**64 - 1, 2**64),
+    (np.array([2.**54, 1., -2.**54]), .5, 1),
+    (np.array([1., np.nextafter(0., 1.)]), 1, 1),
+])
+def test_sparse_row_transforms_compare_exact_sums(layout, parts, cutoff, total):
+    # The last sum is strictly above one, although it rounds to one
+    # before normalization. The second feature supplies a unit of scale.
+    data = np.array([*parts, 1], dtype=parts.dtype)
+    row = np.zeros(len(data), dtype=int)
+    col = np.array([0] * len(parts) + [1])
+    if layout == "coo":
+        x = sparse.coo_array((data, (row, col)), shape=(1, 2))
+    elif layout == "csr":
+        x = sparse.csr_array((data, col, [0, len(data)]), shape=(1, 2))
+    else:
+        x = sparse.csc_array((data, row, [0, len(parts), len(data)]), shape=(1, 2))
+    before = x.data.copy()
+    hits = rust.Binarizer(threshold=cutoff).transform(x)
+    assert hits.format == ("csc" if layout == "csc" else "csr")
+    assert_array_equal(hits.toarray(), np.array([[1, 1 > cutoff]], dtype=x.dtype), strict=True)
+    norm = rust.Normalizer("max").transform(x)
+    assert norm.format == "csr" and norm.nnz == 2
+    assert_array_equal(norm.toarray(), [[1., 1 / total]])
+    assert_array_equal(x.data, before)
+
+
+def test_sparse_row_overflow_is_local_to_the_row():
+    big = np.finfo(float).max
+    tiny = np.nextafter(0., 1.)
+    x = sparse.coo_matrix(([big, big, -big, tiny], ([0, 0, 0, 1], [0, 0, 1, 1])))
+    assert_array_equal(rust.Normalizer("max").transform(x).toarray(), [[1., -.5], [0., 1.]])
+    assert_array_equal(rust.Binarizer(threshold=big).transform(x).toarray(), [[1., 0.], [0., 0.]])
 
 
 def test_sparse_threshold_respects_float32_comparison_precision():

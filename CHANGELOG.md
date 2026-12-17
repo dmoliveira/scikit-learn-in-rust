@@ -15,6 +15,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   Zero values are allowed.
 - Python `Normalizer` and `Binarizer` now [accept sparse input](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
   and return sparse results. Use a nonnegative threshold to keep implicit zeros at zero.
+- Python `Binarizer` compares [repeated sparse readings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_reference.py)
+  before rounding their sum. `Normalizer` rounds the sum once per coordinate.
+  Results can differ from SciPy reductions that wrap integer counts or lose small residuals.
 
 ## 0.5.0 — 2026-12-16
 

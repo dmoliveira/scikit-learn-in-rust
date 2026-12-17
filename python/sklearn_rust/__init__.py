@@ -156,11 +156,9 @@ class _Stateless(_OneToOne):
             raise ValueError("Expected a two-dimensional sparse input")
         if X.dtype.kind == "c":
             raise ValueError("Expected real-valued features")
-        if X.format in ("csr", "csc"):
-            return X
-        # Keep narrow readings apart until _features widens them. The
-        # original dtype still controls the cutoff and the result type.
-        return X.tocoo() if X.dtype.itemsize < 8 else X.tocsr()
+        # Keep repeated readings separate until the row operation knows
+        # whether to compare their exact sum or round it for normalization.
+        return X if X.format in ("csr", "csc") else X.tocoo()
 
     def fit(self, X, y=None):
         self._settings()
