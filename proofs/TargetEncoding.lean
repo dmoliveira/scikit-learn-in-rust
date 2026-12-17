@@ -281,6 +281,13 @@ theorem training_prior (fold key : Nat → Nat) (i : Nat) (rows : List Nat)
 def rowOrder (n : Nat) (fold : Nat → Nat) :=
   (List.range n).mergeSort fun i j => decide (fold i < fold j ∨ (fold i = fold j ∧ i ≤ j))
 
+theorem reduction_order (n : Nat) (fold : Nat → Nat) :
+    (rowOrder n fold).Perm (List.range n) ∧ Sorted fold (rowOrder n fold) := by
+  have order := List.pairwise_mergeSort
+    (le := fun i j : Nat => decide (fold i < fold j ∨ (fold i = fold j ∧ i ≤ j)))
+    (by simp; omega) (by simp; omega) (List.range n)
+  exact ⟨List.mergeSort_perm .., order.imp (by simp; omega)⟩
+
 theorem stratified_prior (s : Stratified.Shuffle) (n k i : Nat) (hk : 2 ≤ k) (fits : k ≤ n)
     (inside : i < n) (label key : Nat → Nat) (y : Nat → Y) (known : Bool)
     (mean : Summary S → V) (estimate : Summary S → Summary S → V)
@@ -292,12 +299,7 @@ theorem stratified_prior (s : Stratified.Shuffle) (n k i : Nat) (hk : 2 ≤ k) (
       prior.n = n - Baselines.foldQuota n k (fold i) ∧ 0 < prior.n ∧
       encode r fold key i rows y known mean estimate = some (mean prior) := by
   intro fold rows
-  have perm : rows.Perm (List.range n) := List.mergeSort_perm _ _
-  have ordered : Sorted fold rows := by
-    have order := List.pairwise_mergeSort
-      (le := fun i j : Nat => decide (fold i < fold j ∨ (fold i = fold j ∧ i ≤ j)))
-      (by simp; omega) (by simp; omega) (List.range n)
-    exact order.imp (by simp; omega)
+  obtain ⟨perm, ordered⟩ := reduction_order n fold
   have mem := perm.mem_iff.mpr (List.mem_range.mpr inside)
   have valid := (Stratified.assigned_ids s n k label hk).1 i inside
   obtain ⟨_, size, _, pos⟩ := Stratified.fold_sizes s n k (fold i) label hk fits valid
