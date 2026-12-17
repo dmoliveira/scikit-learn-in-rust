@@ -420,6 +420,12 @@ prefers `predict_proba`, as in scikit-learn 1.10, and falls back to
 uses probabilities directly. The wrapper defaults to logistic regression;
 pass the same base classifier on both sides for a paired comparison.
 
+If the base classifier accepts sparse features, pass a SciPy sparse
+matrix or array to `fit`, `predict` or `predict_proba`. A custom splitter
+sees the original format. The classifier receives CSR rows, and only
+the responses need a dense table with one or two binary columns or one
+column per class.
+
 The [wrapper checks](../tests/test_calibration.py) exercise the example,
 reversed class columns, probabilities and margins. Rust's
 [`CalibrationMap`](../src/calibration.rs) also accepts precomputed holdout

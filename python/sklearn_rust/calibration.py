@@ -2,9 +2,16 @@
 import numpy as np
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _fresh_estimator, _not_fitted
+from ._base import _array, _Classifier, _Estimator, _fresh_estimator, _not_fitted, _tags_of
 from .linear_model import LogisticRegression
 from .model_selection import _cv_splits, _row_indices
+
+
+def _rows(x):
+    if hasattr(x, "tocsr"):
+        # COO to CSR sums duplicate coordinates. Promote narrow integers first.
+        return x.astype(np.float64, copy=False).tocsr()
+    return _array(x)
 
 
 def _responses(model, x, classes):
@@ -14,7 +21,7 @@ def _responses(model, x, classes):
     scores = _array(model.predict_proba(x) if probabilities else model.decision_function(x))
     if scores.ndim == 1:
         scores = scores[:, None]
-    if scores.ndim != 2 or len(scores) != len(x):
+    if scores.ndim != 2 or len(scores) != x.shape[0]:
         raise ValueError("Expected one row of classifier responses per sample")
     labels = np.asarray(model.classes_)
     if not np.array_equal(labels, classes):
@@ -50,20 +57,29 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
         self.method = method
         self.cv = cv
 
+    def _base_estimator(self):
+        return LogisticRegression() if self.estimator is None else self.estimator
+
+    @property
+    def _sparse_input(self):
+        return _tags_of(self._base_estimator()).input_tags.sparse
+
     def fit(self, X, y, *, groups=None):
-        x = _array(X)
+        x = self._checked_matrix(X)
         y_arr = np.asarray(y)
         classes, codes = self._labels(y_arr)
-        if x.ndim != 2 or len(x) != len(codes) or len(classes) < 2:
+        if x.shape[0] != len(codes) or len(classes) < 2:
             raise ValueError("Expected aligned features and at least two classes")
-        base = LogisticRegression() if self.estimator is None else self.estimator
-        splits = _cv_splits(self.cv, x, y_arr, classifier=True, groups=groups)
-        if not splits:
-            raise ValueError("Expected at least one calibration split")
+        base = self._base_estimator()
+        # Give an external splitter a private view of the original sparse format.
+        inputs = (x.copy(), y_arr.copy()) if hasattr(self.cv, "split") else (x, y_arr)
+        splits = _cv_splits(self.cv, *inputs, classifier=True, groups=groups)
+        del inputs
+        x = _rows(x)
         calibrated = []
         class_ids = list(range(len(classes)))
         for train, test in splits:
-            train, test = _holdout(train, test, len(x))
+            train, test = _holdout(train, test, x.shape[0])
             if not np.bincount(codes[train].view(np.intp), minlength=len(classes)).all():
                 raise ValueError("Each training fold must contain every class")
             model = _fresh_estimator(base).fit(x[train], y_arr[train])
@@ -77,12 +93,10 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
     def predict_proba(self, X):
         if not hasattr(self, "calibrated_classifiers_"):
             raise _not_fitted()
-        x = _array(X)
-        if x.ndim != 2 or x.shape[1] != self.n_features_in_:
-            raise ValueError("Expected the training feature count")
-        probs = np.zeros((len(x), len(self.classes_)), dtype=np.float64)
+        x = _rows(self._checked_matrix(X, self.n_features_in_))
+        probs = np.zeros((x.shape[0], len(self.classes_)), dtype=np.float64)
         for model, calibration in self.calibrated_classifiers_:
-            scores, _ = _responses(model, x, self.classes_)
+            scores, _ = _responses(model, x.copy(), self.classes_)
             probs += calibration.predict_proba(scores)
         probs /= len(self.calibrated_classifiers_)
         return probs

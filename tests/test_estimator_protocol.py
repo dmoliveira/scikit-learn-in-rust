@@ -170,7 +170,7 @@ def test_import_does_not_load_sklearn():
 PORT_GAPS = {
     "sparse": frozenset("""
         AdaBoostClassifier AdaBoostRegressor BaggingClassifier BaggingRegressor Binarizer
-        CalibratedClassifierCV ClassifierChain ColumnTransformer DBSCAN DecisionTreeClassifier
+        ClassifierChain ColumnTransformer DBSCAN DecisionTreeClassifier
         DecisionTreeRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
         KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer LinearSVC
@@ -218,8 +218,10 @@ def test_tags_match_reference(name):
     lambda inner: rust.FrozenEstimator(inner),
     lambda inner: rust.SelfTrainingClassifier(inner),
     lambda inner: rust.FixedThresholdClassifier(inner),
+    rust.CalibratedClassifierCV,
 ], ids=["GridSearchCV", "RandomizedSearchCV", "TunedThresholdClassifierCV",
-        "Pipeline", "FrozenEstimator", "SelfTrainingClassifier", "FixedThresholdClassifier"])
+        "Pipeline", "FrozenEstimator", "SelfTrainingClassifier", "FixedThresholdClassifier",
+        "CalibratedClassifierCV"])
 def test_meta_estimators_report_inner_sparse_support(wrap):
     assert get_tags(wrap(rust.LogisticRegression())).input_tags.sparse
     assert not get_tags(wrap(rust.DecisionTreeClassifier())).input_tags.sparse
