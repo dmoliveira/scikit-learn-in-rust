@@ -3,9 +3,9 @@
   "direct_count": 13,
   "pipeline_count": 10,
   "difference_count": 4,
-  "imported_count": 205,
-  "unknown_count": 2,
-  "untested_count": 101,
+  "imported_count": 207,
+  "unknown_count": 0,
+  "untested_count": 103,
   "passed_count": 104,
   "failed_count": 0,
   "estimators": [
@@ -12649,17 +12649,100 @@
       "name": "GammaRegressor",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/linear_model/glm.rs"
+        "src/linear_model/glm.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/glm.rs",
+        "tests/glm_state.rs",
+        "tests/test_glm.py",
+        "benchmarks/check_glm_units.py",
+        "benchmarks/tests/solver_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "common_sign",
+          "scope": "With nonzero total exposure, all exact shares are nonnegative iff all raw weights are nonnegative or all are nonpositive. Check the signs before rounding."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "unit_mass",
+          "scope": "Dividing by the signed total produces unit mass and the same weighted target mean for the initial log intercept."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "positive_mean",
+          "scope": "With nonnegative rates and shares and positive mass, the mean is positive exactly when some positive target has positive share. Gamma requires all original targets to be positive."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "order_invariant",
+          "scope": "A permutation of target and weight pairs preserves the exact mean. Numerical tests exercise a small first share followed by a share rounding to one."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "centered_residual",
+          "scope": "Subtracting the same origin before computing the average and the target difference preserves the exact Gamma baseline residual."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "stationary_mean",
+          "scope": "With nonzero group mass and factor 1/μ, a constant positive prediction has zero summed log-link slope exactly at the group's weighted mean."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "gamma_slope",
+          "scope": "Weighting the residual or dividing the exposure by the positive mean first gives the same exact relative slope as weighting the quotient."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "gamma_change",
+          "scope": "For a nonzero mean, the excess loss of a constant prediction is total mass times its half deviance from the weighted mean, for any supplied log table."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "best_constant",
+          "scope": "With positive mass and mean, the two strict log bounds at a competing rate imply a strict improvement at the mean. No convergence claim is needed."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "weighted_gamma",
+          "scope": "Exposure can multiply the log difference and the residual separately before dividing by the prediction. Rounding and overflow are tested independently."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "gamma_remainder",
+          "scope": "With r equal to the negative residual divided by the prediction, 1+r is the target-to-prediction ratio. Half loss is r minus the corresponding log difference."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "gamma_units",
+          "scope": "A common nonzero response scale preserves Gamma half loss when the log difference is unchanged."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "score_units",
+          "scope": "With nonzero baseline, rescaling both batches by a common loss factor of one leaves D² unchanged."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "plain_phase",
+          "scope": "Before exponentiation, reading only the stored features gives the same exact linear predictor plus bias as filling every gap with zero."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "carry_value",
+          "scope": "For large cancelling linear terms, a signed digit carry pass with zero incoming carry preserves the accumulated integer value. Decoding and exp are external."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },
@@ -14835,17 +14918,110 @@
       "name": "PoissonRegressor",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/linear_model/glm.rs"
+        "src/linear_model/glm.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/glm.rs",
+        "tests/glm_state.rs",
+        "tests/test_glm.py",
+        "benchmarks/check_glm_units.py",
+        "benchmarks/tests/solver_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "common_sign",
+          "scope": "Nonnegative shares of a nonzero total are equivalent to raw weights having one common sign, allowing zeros."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "zero_share",
+          "scope": "For nonzero total, an exact share vanishes iff the original weight is zero. The additional binary64 underflow mask is a tested numerical convention."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "masked_mean",
+          "scope": "Normalizing exposures and dropping zero shares preserves the weighted mean. The target domain is checked before masking."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "positive_mean",
+          "scope": "Among nonnegative counts with nonnegative shares of positive total, the initial rate admits a log iff at least one positive count has a positive share."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "order_invariant",
+          "scope": "Reordering whole count and exposure pairs cannot change the exact constant rate."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "mean_offset",
+          "scope": "A shared response origin shifts the weighted average by exactly the same amount."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "centered_residual",
+          "scope": "Averaging offsets then subtracting each offset gives exactly the original residual used by the D² baseline."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "group_slope",
+          "scope": "At a common prediction the sum of the weighted Poisson log-link slopes is prediction times total mass minus the weighted target total."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "stationary_mean",
+          "scope": "With nonzero mass and factor one, the weighted mean is the unique zero of the constant-rate log-link slope."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "poisson_change",
+          "scope": "Moving from the weighted mean to another constant rate costs total mass times the Poisson half deviance between these two rates. Zero counts are allowed."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "best_constant",
+          "scope": "Assuming the two strict log bounds at the compared positive rates, the weighted mean strictly improves on the competitor for positive mass."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "weighted_poisson",
+          "scope": "Multiplying the observation by its exposure before the log difference preserves its exact contribution to the objective."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "poisson_remainder",
+          "scope": "For a positive target and relative residual r, 1+r is the prediction-to-target ratio. The exact loss factors into target times r minus its log correction."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "poisson_units",
+          "scope": "Scaling response and prediction multiplies Poisson loss by that scale for zero targets or unchanged log differences."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "score_units",
+          "scope": "The common loss factor cancels from D² for a nonzero denominator, including row-specific model predictions."
+        },
+        {
+          "path": "proofs/KernelBands.lean",
+          "name": "plain_phase",
+          "scope": "Stored entries and the intercept suffice to evaluate the exact linear predictor on a sparse row. Exponentiation is tested separately."
+        },
+        {
+          "path": "proofs/ProductDigits.lean",
+          "name": "sticky_window",
+          "scope": "When large feature products cancel, the low digits below the rounding window affect the chosen integer only through a single nonzero flag."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },
@@ -19458,16 +19634,77 @@
       ],
       "imported": true,
       "source": [
-        "src/linear_model/glm.rs"
+        "src/linear_model/glm.rs",
+        "bindings/src/glm.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
-        "tests/glm.rs"
+        "tests/glm.rs",
+        "tests/glm_state.rs",
+        "tests/test_glm.py",
+        "benchmarks/check_glm_units.py",
+        "benchmarks/tests/solver_reference.rs"
       ],
       "theorems": [
         {
           "path": "proofs/Coordinate.lean",
           "name": "tweedie_square",
           "scope": "At power three halves, half the deviance reduces to a scaled squared difference of square roots."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "rational_gap",
+          "scope": "For supplied exact roots with nonzero sum, dividing the residual by the root sum preserves the root gap and the power-three-halves loss."
+        },
+        {
+          "path": "proofs/Coordinate.lean",
+          "name": "signed_tweedie_unbounded",
+          "scope": "At power three halves a mixed-sign example with positive total exposure has no integer lower bound. Such weights are rejected."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "common_sign",
+          "scope": "The common-sign admission check characterizes nonnegative exact shares for every nonzero total."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "masked_mean",
+          "scope": "Normalizing and removing zero shares does not change the exact target average used for initialization and the constant baseline."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "centered_residual",
+          "scope": "Subtracting a common origin before averaging leaves the constant-model residual unchanged for each response, independently of power."
+        },
+        {
+          "path": "proofs/ExposureMean.lean",
+          "name": "stationary_mean",
+          "scope": "Given the same nonzero power-dependent derivative factor for a group, its summed intercept slope vanishes exactly at the weighted mean."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "affine_change",
+          "scope": "When changing a constant prediction changes loss affinely in the target, the total difference uses only the two weighted totals. The Poisson and Gamma instances discharge the premise."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "mean_units",
+          "scope": "A common target scale multiplies the weighted baseline prediction by the same amount."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "risk_units",
+          "scope": "A shared row-wise loss factor carries through the entire weighted batch, with predictions allowed to vary by row."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "score_units",
+          "scope": "Common nonzero loss factors cancel from the model-to-baseline ratio. Homogeneity for general powers and finite arithmetic need separate checks."
+        },
+        {
+          "path": "proofs/RateDeviance.lean",
+          "name": "two_rates",
+          "scope": "At power zero with two distinct targets of weights one and w, always predicting the first scores exactly −w, even when the correct baseline lies between adjacent floats."
         }
       ],
       "checks": [],
