@@ -108,6 +108,75 @@ theorem visit_order (n : Nat) (label : Nat → Nat) :
   rw [Nat.le_antisymm ab ba, right] at left
   exact left.symm
 
+-- Ranks in a compact vocabulary need not be globally injective: an
+-- unobserved key can have the same insertion point as a known one.
+-- All that matters to this loop is equality on actual row pairs.
+def SameClasses (n : Nat) (x y : Nat → Nat) :=
+  ∀ i < n, ∀ j < n, x i = x j ↔ y i = y j
+
+private theorem encounter_eq (x y : Nat → Nat) (xs : List Nat)
+    (same : ∀ i ∈ xs, ∀ j ∈ xs, x i = x j ↔ y i = y j) :
+    encounter x xs = encounter y xs := by
+  cases xs with
+  | nil => rfl
+  | cons i xs =>
+    have eq (j : Nat) (hj : j ∈ xs) : (x j == x i) = (y j == y i) := by
+      rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq]
+      exact same j (List.mem_cons_of_mem i hj) i List.mem_cons_self
+    have rest : xs.filter (fun j => !(x j == x i)) = xs.filter (fun j => !(y j == y i)) :=
+      List.filter_congr fun j hj => congrArg (!·) (eq j hj)
+    rw [next_class, next_class, rest]
+    have group : HashRows.hits x xs (x i) = HashRows.hits y xs (y i) := List.filter_congr eq
+    rw [group]
+    exact congrArg (List.cons _) (encounter_eq x y _ fun a ha b hb =>
+      same a (List.mem_cons_of_mem _ (List.mem_filter.mp ha).1)
+        b (List.mem_cons_of_mem _ (List.mem_filter.mp hb).1))
+termination_by xs.length
+decreasing_by
+  subst_vars
+  exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+theorem same_run {i j : Nat} (hi : i < n) (hj : j < n) (label : Nat → Nat) :
+    (∃ g ∈ visit n label, i ∈ g ∧ j ∈ g) ↔ label i = label j := by
+  rw [visit_order]
+  constructor
+  · rintro ⟨g, hg, a, b⟩
+    obtain ⟨c, _, rfl⟩ := List.mem_map.mp hg
+    simp [groupRows] at a b
+    exact a.2.trans b.2.symm
+  · intro eq
+    exact ⟨_, (class_partition n label).2 i hi, by simp [groupRows, hi],
+      by simp [groupRows, hj, eq]⟩
+
+theorem visit_iff (n : Nat) (x y : Nat → Nat) :
+    visit n x = visit n y ↔ SameClasses n x y := by
+  constructor
+  · intro same i hi j hj
+    rw [← same_run hi hj, ← same_run hi hj, same]
+  · intro same
+    rw [visit_order, visit_order]
+    exact encounter_eq x y (List.range n) fun i hi j hj =>
+      same i (List.mem_range.mp hi) j (List.mem_range.mp hj)
+
+theorem compact_visit {keys : List Nat} (sorted : keys.Pairwise (· < ·))
+    (known : ∀ i < n, label i ∈ keys) :
+    visit n (ClassColumns.slot keys ∘ label) = visit n label :=
+  (visit_iff ..).mpr fun i hi j hj => LabelIdentity.slot_identity sorted (known i hi) (known j hj)
+
+theorem visit_shape (n : Nat) (label : Nat → Nat) :
+    let gs := visit n label
+    gs.Nodup ∧ (∀ g ∈ gs, g ≠ []) ∧ gs.flatten.Perm (List.range n) := by
+  rw [visit_order]
+  refine ⟨(encounter_order label (List.range n) List.pairwise_lt_range).imp ?_, ?_,
+    (class_partition n label).1⟩
+  · intro a b h eq
+    rw [eq] at h
+    exact Nat.lt_irrefl _ h
+  · rintro g hg
+    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hg
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hc)
+    exact List.ne_nil_of_mem (a := i) (by simp [groupRows, hi])
+
 -- The Python size gate precedes every shuffle. A single large enough
 -- class suffices here; a small class need not cover every validation set.
 theorem feasible (n k : Nat) (label : Nat → Nat) :
