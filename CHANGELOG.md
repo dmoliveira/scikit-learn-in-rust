@@ -7,43 +7,74 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+## 0.11.0 — 2026-12-17
+
+Can the same saved model, rows and loss give **two different labels**?
+[Try a warm `fit`](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPClassifier&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=8496788a7e9be211e7d642b62e627e0f33a219166c57a9c7bc7b82f2e07bb7ad&step=fit&query=1)
+and [switch to `partial_fit`](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPClassifier&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=8496788a7e9be211e7d642b62e627e0f33a219166c57a9c7bc7b82f2e07bb7ad&step=partial_fit&query=1).
+Both report **0.812577** before the update. Only `partial_fit` carries
+the previous velocity forward, changing the prediction from **41 to 7**.
+If you resume training, you can now save that velocity with the model.
+**Python migration:** multilabel indicators now use integers and unknown
+labels trigger a warning.
+
 ### Added
 
-- Fix `MultiLabelBinarizer` column order before reading any rows with
+- Save `MLPClassifier` or `MLPRegressor` and resume `partial_fit` with
+  the SGD or Adam optimizer intact. [Can a perfect prediction move after a restart?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/docs/mlp.md#can-a-perfect-prediction-move-after-a-restart)
+- Set `MultiLabelBinarizer` column order before reading any rows with
   `from_classes` in Rust or `classes=` in Python.
-  [Can a new column recover a missing label?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-new-column-recover-a-missing-label)
+  [Can a new column recover a missing label?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/docs/fitted-state.md#can-a-new-column-recover-a-missing-label)
 - Choose `RobustScaler` percentiles, scale sparse columns without
   centering, or reuse writable arrays with `copy=False`. [Why does one
-  missing zero change a score from 10 to 2?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md#can-one-missing-zero-change-a-score)
-  Packed multi-feature queries now center and scale in one loop,
-  [keeping both roundings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#can-one-pass-keep-two-roundings).
-- Save `MLPClassifier` or `MLPRegressor` and resume `partial_fit` with
-  its optimizer intact. [Can a perfect prediction move after a restart?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#can-a-perfect-prediction-move-after-a-restart)
-  Training now rejects a non-finite optimizer update.
-- [Switch the next MLP training call](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neural_network.MLPClassifier&revision=5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310&fixture=8496788a7e9be211e7d642b62e627e0f33a219166c57a9c7bc7b82f2e07bb7ad&step=partial_fit&query=1)
-  in the evidence viewer. At the same loss, only one call changes the label.
+  missing zero change a score from 10 to 2?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/docs/scaling.md#can-one-missing-zero-change-a-score)
 - Follow `TruncatedSVD`, `PCA`, `IncrementalPCA` and `KernelPCA` from
   sparse inputs to dense coordinates in a Python type checker.
-  [Which word disappears in a two-axis projection?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-known-word-disappear-in-a-projection)
+  [Which word disappears in a two-axis projection?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/docs/research/contracts.md#can-a-known-word-disappear-in-a-projection)
 - Check Python types through `RidgeClassifier`, `LogisticRegression` and
   their `CV` variants, from sparse rows to labels and margins.
-  [Can equal probabilities give different labels?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-equal-probabilities-give-different-labels)
+  [Can equal probabilities give different labels?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/docs/research/contracts.md#can-equal-probabilities-give-different-labels)
 
 ### Changed
 
-- Python `MultiLabelBinarizer` now returns integer indicators and warns
-  once per batch about ignored labels. Use `result.astype(float)` if
-  you need floating-point output. A tuple of scalar labels stays one key.
+- `RobustScaler` can [select percentiles without sorting every reading](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/BENCHMARKS.md#does-a-median-need-a-full-sort).
+  Shuffled fits beat full sorting in all 44 hosted pairs. Ordered fits
+  lost 16 of 22 Linux pairs and extra fit memory rose on both hosts.
+- Packed multi-feature queries now center and scale in one loop,
+  [keeping both roundings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/BENCHMARKS.md#can-one-pass-keep-two-roundings).
+  The loop won 132/132 Linux and 115/132 virtual M1 query pairs. One M1
+  result depended on launch order. Replay with `cargo xtask profile-robust --check`.
 
 ### Fixed
 
 - `LogisticRegressionCV` accepts a single label column and checks rows
   before drawing folds. Scoring and incremental class counts now
   distinguish large signed and unsigned IDs. [Why did 20 correct
-  predictions score only 50%?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-perfect-prediction-score-only-half)
+  predictions score only 50%?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/docs/research/contracts.md#can-a-perfect-prediction-score-only-half)
 - A warm `fit` of `MLPClassifier` or `MLPRegressor` with early stopping
   now keeps the last update if no validation score beats the earlier
-  record, including after reload. [Which epoch supplies the prediction?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/mlp.md#what-if-the-next-validation-split-is-harder)
+  record, including after reload. [Which epoch supplies the prediction?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/docs/mlp.md#what-if-the-next-validation-split-is-harder)
+  Training rejects non-finite optimizer updates.
+- Type checks now cover all 42 installed Python modules as well as
+  [six downstream examples](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/CONTRIBUTING.md#local-checks).
+
+### Upgrading
+
+- Python `MultiLabelBinarizer` returns integer indicators, including
+  after loading a v0.10.0 model. Use `result.astype(float)` for floating
+  output. A tuple of scalars is one label. Unknown labels are still
+  ignored, with one warning per batch. Declare them to keep their columns.
+- Sparse `RobustScaler` training requires `with_centering=False`.
+  For `unit_variance=True` with scaling enabled, choose distinct
+  percentiles strictly between 0 and 100.
+
+Thanks to @wevonosky for the reports
+[#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162),
+[#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166) and
+[#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+This experimental, community-driven release includes AI-assisted work
+and Lean proofs about [label recovery](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/proofs/Baselines.lean)
+and [sparse percentile ranks](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.11.0/proofs/Streaming.lean).
 
 ## 0.10.0 — 2026-12-17
 
