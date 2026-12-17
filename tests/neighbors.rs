@@ -168,6 +168,28 @@ fn inverse_distance_scales_the_target_before_a_tiny_weight_disappears() -> Resul
 }
 
 #[test]
+fn inverse_distance_retains_the_mass_of_distant_neighbors() -> Result<()> {
+    let q = array![[0.]];
+    let rule = KNeighborsRegressor::new().with_weights(Weights::Distance);
+    // Each distant weight is less than half an ulp of the first one,
+    // but eight of them add up to 2^-51.
+    let mut x = Matrix::from_elem((9, 1), 2_f64.powi(54));
+    x[[0, 0]] = 1.;
+    let mut y = Vector::zeros(9);
+    y[0] = 1.;
+    let model = rule.with_n_neighbors(9).fit(&x, &y)?;
+    assert_eq!(model.predict(&q)?[0], 1. / (1. + 2_f64.powi(-51)));
+
+    // Dividing the target by MAX first rounds it to zero. The scaled
+    // contribution is just over 3/4 of the smallest positive value.
+    let x = array![[3.], [f64::MAX]];
+    let y = array![0., 2_f64.powi(-52)];
+    let model = rule.with_n_neighbors(2).fit(&x, &y)?;
+    assert_eq!(model.predict(&q)?[0], f64::from_bits(1));
+    Ok(())
+}
+
+#[test]
 fn top_k_matches_full_sort_across_many_cutoffs() -> Result<()> {
     let train = Matrix::from_shape_fn((1001, 1), |(i, _)| ((1000 - i) % 317) as f64);
     for k in [1, 3, 20, 501, 1001] {

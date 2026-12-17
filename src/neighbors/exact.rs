@@ -264,7 +264,8 @@ pub(crate) fn neighbor_mean(
 ) -> f64 {
     let nearest = edges[0].1;
     let reduce = |scale: f64| {
-        let (mut sum, mut tail, mut residual, mut mass) = (0., 0., 0., 0.);
+        let (mut sum, mut tail, mut residual) = (0., 0., 0.);
+        let (mut mass, mut mass_error) = (0., 0.);
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for &(i, d) in edges {
             let w = weight(weights, nearest, d);
@@ -274,16 +275,20 @@ pub(crate) fn neighbor_mean(
             let y = value(i);
             lo = lo.min(y);
             hi = hi.max(y);
-            mass += w;
+            let next_mass = mass + w;
+            mass_error += roundoff(mass, w, next_mass);
+            mass = next_mass;
             // A tiny relative weight can round to zero even when its
             // product with a large target is significant.
             let term = if w.is_normal() {
                 y * w
             } else {
                 let ratio = y / d;
-                if ratio.is_finite() {
+                if ratio.is_normal() {
                     ratio * nearest
                 } else {
+                    // Avoid losing a subnormal ratio before multiplying
+                    // by a nearest distance greater than one.
                     (y * nearest) / d
                 }
             } * scale;
@@ -297,7 +302,11 @@ pub(crate) fn neighbor_mean(
             sum = next;
         }
         // Divide once, after recovering small terms between opposing values.
-        ((sum + tail + residual) / (mass * scale), lo, hi)
+        (
+            (sum + tail + residual) / ((mass + mass_error) * scale),
+            lo,
+            hi,
+        )
     };
     let (mut mean, lo, hi) = reduce(1.);
     if !mean.is_finite() {
