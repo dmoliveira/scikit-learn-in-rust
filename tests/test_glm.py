@@ -142,3 +142,53 @@ def test_invalid_domain_does_not_replace_previous_fit():
         rust.metrics.mean_poisson_deviance([1., 0.], [1., 0.])
     with pytest.raises(ValueError):
         rust.PoissonRegressor().fit(x, [1., 0., 2.], [1., -1., 1.])
+
+
+@pytest.mark.parametrize("cls", [rust.GammaRegressor, rust.PoissonRegressor, rust.TweedieRegressor])
+@pytest.mark.parametrize("fmt", ["csr", "coo", "csc"])
+def test_repeated_readings_agree_with_their_exact_total(cls, fmt):
+    x = np.array([[-2.], [-1.], [1.], [2.]])
+    y = np.array([1., 2., 3., 4.])
+    data = np.column_stack((np.full(4, 2.**60), x, np.full(4, -2.**60))).ravel()
+    repeated = sparse.csr_matrix((data, np.zeros(12, int), np.arange(0, 13, 3)), shape=x.shape)
+    repeated = repeated.asformat(fmt)
+    assert repeated.nnz == 12
+    before = repeated.data.copy()
+    expected = cls().fit(x, y)
+    step = cls().fit(repeated, y)
+    assert_array_equal(step.coef_, expected.coef_)
+    assert_array_equal(step.predict(repeated), expected.predict(x))
+    assert step.score(repeated, y) == expected.score(x, y)
+    assert_array_equal(repeated.data, before)
+
+
+@pytest.mark.parametrize("bad", [lambda a: a + 1j,
+                                 lambda a: np.full(a.shape, np.complex128(2j), dtype=object)])
+def test_complex_values_cannot_be_projected_to_real_rates(bad):
+    x = np.arange(4.)[:, None]
+    y = np.arange(1., 5.)
+    w = y[::-1]
+    model = rust.PoissonRegressor().fit(x, y)
+    before = model.predict(x)
+    for args in [(bad(x), y, w), (sparse.csr_matrix(x + 1j), y, w),
+                 (x, bad(y), w), (x, y, bad(w))]:
+        for op in (model.fit, model.score):
+            with pytest.raises(ValueError, match="Complex"):
+                op(*args)
+    with pytest.raises(ValueError, match="Complex"):
+        model.predict(bad(x))
+    assert_array_equal(model.predict(x), before)
+    for op in (rust.metrics.mean_gamma_deviance, rust.metrics.d2_tweedie_score):
+        for a, b, c in [(bad(y), before, w), (y, bad(before), w), (y, before, bad(w))]:
+            with pytest.raises(ValueError, match="Complex"):
+                op(a, b, sample_weight=c)
+
+
+@pytest.mark.parametrize("cls", [rust.GammaRegressor, rust.PoissonRegressor])
+def test_cancelling_query_features_leave_the_small_log_coordinate(cls):
+    x = np.vstack([np.zeros(3), np.eye(3), -np.eye(3)])
+    fit = cls(alpha=0., tol=1e-10).fit(x, np.exp(x.sum(axis=1)))
+    assert fit.coef_[0] == fit.coef_[2]
+    q = np.array([[2.**60, 1., -2.**60], [1e300, -1., -1e300]])
+    for query in [q, sparse.csr_matrix(q)]:
+        assert_array_equal(fit.predict(query), fit.predict([[0., 1., 0.], [0., -1., 0.]]))

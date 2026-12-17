@@ -1,12 +1,14 @@
 """Linear regression and classification with dense or sparse prediction."""
 import warnings
-from numbers import Real
+from numbers import Number, Real
 
 import numpy as np
 
 from . import _native
 from ._base import (_array, _class_factors, _Classifier, _Estimator, _features, _integer,
-                    _label_array, _parallel_limit, _Regressor, _responses, _seed, _weight_vector)
+                    _label_array, _parallel_limit, _real_array, _Regressor, _responses, _seed,
+                    _weight_vector)
+from ._sparse import numeric_entries
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
 from .model_selection import _native_cv
 
@@ -401,37 +403,48 @@ class _Generalized(_Linear):
         self.fit_intercept, self.solver = fit_intercept, solver
         self.max_iter, self.tol, self.warm_start = max_iter, tol, warm_start
 
+    def _inputs(self, X):
+        x = self._checked_matrix(X)
+        return _features(numeric_entries(x) if hasattr(x, "tocsr") else x)
+
     @staticmethod
     def _weights(value, rows):
         # A constant cancels in the weighted average, including for D².
-        if isinstance(value, Real):
+        if isinstance(value, Number):
+            if isinstance(value, (complex, np.complexfloating)):
+                raise ValueError("Complex data not supported")
             if not np.isfinite(float(value)) or value == 0:
                 raise ValueError("Expected a finite nonzero sample weight")
             return None
-        return _weight_vector(value, rows)
+        return None if value is None else _weight_vector(_real_array(value), rows)
 
     def fit(self, X, y, sample_weight=None):
         if self.solver not in ("auto", "lbfgs") or (self.solver == "lbfgs" and self.l1_ratio):
             raise ValueError("Use solver='auto' for elastic net or 'lbfgs' for L2 only")
-        x = _features(X)
+        x = self._inputs(X)
         w = self._weights(sample_weight, x.shape[0])
         previous = getattr(self, "_model", None) if self.warm_start else None
         settings = (self.alpha, self.l1_ratio, self.fit_intercept,
                     _integer(self.max_iter, "max_iter", 1), self.tol)
-        model = _native.Glm(x, _array(y), (self.power, self.link), settings, w, previous)
+        model = _native.Glm(x, _real_array(y), (self.power, self.link), settings, w, previous)
         steps, converged, gradient, loss = model.diagnostics()
+        coef, intercept = model.parameters()
+        solver = "owl-qn" if settings[0] * settings[1] else "lbfgs"
         if not converged:
             warnings.warn(f"Stopped after {steps} steps with gradient norm {gradient:.3g}",
                           RuntimeWarning, stacklevel=2)
-        self.solver_ = "owl-qn" if self.alpha * self.l1_ratio else "lbfgs"
-        self.n_iter_, self.converged_ = steps, converged
-        self.gradient_norm_, self.loss_ = gradient, loss
-        return self._linear(model, x)
+        self.__dict__.update(_model=model, n_features_in_=x.shape[1], coef_=np.asarray(coef),
+                             intercept_=intercept, solver_=solver, n_iter_=steps,
+                             converged_=converged, gradient_norm_=gradient, loss_=loss)
+        return self
+
+    def predict(self, X):
+        return self._fitted().predict(self._inputs(X))
 
     def score(self, X, y, sample_weight=None):
         """Weighted fraction of deviance explained (D²)."""
-        x = _features(X)
-        return self._fitted().score(x, _array(y), self._weights(sample_weight, x.shape[0]))
+        x = self._inputs(X)
+        return self._fitted().score(x, _real_array(y), self._weights(sample_weight, x.shape[0]))
 
 
 class PoissonRegressor(_Generalized):

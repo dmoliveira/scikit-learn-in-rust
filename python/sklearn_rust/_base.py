@@ -23,6 +23,19 @@ def _array(x: ArrayLike) -> NDArray[np.float64]:
     return np.asarray(x, dtype=np.float64)
 
 
+def _check_real(x: Any) -> None:
+    if np.iscomplexobj(x) or (isinstance(x, np.ndarray) and x.dtype.kind == "O" and
+                              any(isinstance(v, (complex, np.complexfloating)) for v in x.flat)):
+        raise ValueError("Complex data not supported")
+
+
+def _real_array(x: ArrayLike) -> NDArray[np.float64]:
+    """Check the original values before a float cast can discard an imaginary part."""
+    values = np.asarray(x)
+    _check_real(values)
+    return _array(values)
+
+
 def _responses(y: ArrayLike) -> tuple[NDArray[np.float64], bool]:
     """Return a samples-by-targets matrix and whether the input was a vector."""
     values = _array(y)
@@ -630,9 +643,7 @@ class _Estimator:
     def _checked_matrix(self, X: Any, width: int | None = None) -> Any:
         """Validate shape and dtype before conversion, retaining sparse storage."""
         x = X if hasattr(X, "tocsr") else np.asarray(X)
-        if np.iscomplexobj(x) or (isinstance(x, np.ndarray) and x.dtype.kind == "O" and
-                                  any(isinstance(v, (complex, np.complexfloating)) for v in x.flat)):
-            raise ValueError("Complex data not supported")
+        _check_real(x)
         if x.ndim != 2:
             raise ValueError("Reshape your data into a matrix of samples by features")
         if not x.shape[0]:
