@@ -4,11 +4,12 @@ use crate::{
     Array2, Axis, Matrix, Result, Vector, check,
     csr::{CsrMatrix, Features},
     mt19937::Mt19937,
+    reduction::{FoldSum, row_mass},
 };
 use crate::{covariance::symmetric_eigen, metrics::pairwise::Basis};
 use rayon::prelude::*;
 use rustfft::{FftPlanner, num_complex::Complex};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::{LN_2, PI, SQRT_2, TAU};
 
 #[cfg(feature = "serde")]
 mod checkpoint;
@@ -255,8 +256,20 @@ impl Default for RBFSampler {
 pub struct RandomFeatures {
     pub weights: Matrix,
     pub offsets: Vector,
+    /// Rounded parameter. An inferred gamma can round to zero while
+    /// the sampled frequencies are still representable.
     pub gamma: Option<f64>,
     skew: Option<f64>,
+}
+
+fn shifted_log(value: f64, skew: f64) -> f64 {
+    let sum = value + skew;
+    if sum.is_finite() {
+        sum.ln()
+    } else {
+        // The domain check excludes negative overflow.
+        (0.5 * value + 0.5 * skew).ln() + LN_2
+    }
 }
 
 impl RandomFeatures {
@@ -264,15 +277,15 @@ impl RandomFeatures {
         p: usize,
         m: usize,
         seed: u32,
-        gamma: Option<f64>,
+        radial: Option<(f64, f64)>,
         skew: Option<f64>,
     ) -> Result<Self> {
         if m == 0 || p == 0 || p > isize::MAX as usize / size_of::<f64>() / m {
             return Err("invalid random feature count");
         }
         let mut rng = Mt19937::new(seed);
-        let weights = Matrix::from_shape_fn((p, m), |_| match gamma {
-            Some(g) => (2. * g).sqrt() * rng.normal(),
+        let weights = Matrix::from_shape_fn((p, m), |_| match radial {
+            Some((_, scale)) => scale * rng.normal(),
             None => (rng.uniform() * PI / 2.).tan().ln() / PI,
         });
         let offsets = Vector::from_shape_fn(m, |_| rng.uniform() * TAU);
@@ -280,7 +293,7 @@ impl RandomFeatures {
         Ok(Self {
             weights,
             offsets,
-            gamma,
+            gamma: radial.map(|(g, _)| g),
             skew,
         })
     }
@@ -288,12 +301,12 @@ impl RandomFeatures {
     pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         let x = x.into();
         let (n, p) = x.shape();
-        if p != self.weights.nrows() {
+        let m = self.offsets.len();
+        if m == 0 || self.weights.dim() != (p, m) {
             return Err("feature count mismatch");
         }
         x.validate(|&v| self.skew.is_none_or(|s| v + s > 0.))?;
-        let m = self.offsets.len();
-        let mut out = Matrix::zeros((n, m));
+        let mut out = output_matrix(n, m)?;
         let scale = (2. / m as f64).sqrt();
         // A log feature map also has a nonzero contribution from implicit zeros.
         let baseline = match (self.skew, x) {
@@ -312,7 +325,7 @@ impl RandomFeatures {
                     Features::Dense(a) => {
                         let rows = a.slice(ndarray::s![start..start + block.nrows(), ..]);
                         if let Some(s) = self.skew {
-                            block.assign(&rows.mapv(|v| (v + s).ln()).dot(&self.weights));
+                            block.assign(&rows.mapv(|v| shifted_log(v, s)).dot(&self.weights));
                         } else {
                             ndarray::linalg::general_mat_mul(
                                 1.,
@@ -326,7 +339,7 @@ impl RandomFeatures {
                     Features::Sparse(a) => {
                         for (i, mut row) in block.rows_mut().into_iter().enumerate() {
                             for (j, v) in a.row(start + i) {
-                                let value = self.skew.map_or(v, |s| (v + s).ln() - s.ln());
+                                let value = self.skew.map_or(v, |s| shifted_log(v, s) - s.ln());
                                 row.scaled_add(value, &self.weights.row(j));
                             }
                         }
@@ -335,8 +348,38 @@ impl RandomFeatures {
                 block += &baseline;
                 block.mapv_inplace(|v| scale * v.cos());
             });
+        check(&out, m).map_err(|_| "nonfinite random feature projection")?;
         Ok(out)
     }
+}
+
+// Compute n / Σ(x - mean)² and its frequency scale separately. Squaring
+// in the original units can overflow even when gamma itself is normal.
+fn radial_scale<I: Iterator<Item = f64>>(
+    n: usize,
+    p: usize,
+    implicit: usize,
+    stored: impl Fn() -> I,
+) -> (f64, f64) {
+    let peak = stored().map(f64::abs).fold(0., f64::max);
+    // Clear the fraction for an exact power-of-two change of units.
+    let unit = f64::from_bits(peak.to_bits() & (0x7ff << 52)).max(f64::MIN_POSITIVE);
+    let origin = if implicit == 0 {
+        stored().next().unwrap() / unit
+    } else {
+        0.
+    };
+    let shifted = || stored().map(|v| v / unit - origin);
+    let mut sum = FoldSum::ZERO;
+    shifted().for_each(|v| sum.add(v));
+    let mean = sum.divided_by(n as f64 * p as f64);
+    let zeros = implicit as f64 * mean.powi(2);
+    let squares = row_mass(shifted().map(|v| (v - mean).powi(2)).chain([zeros]));
+    if squares == 0. {
+        return (1., SQRT_2);
+    }
+    let scaled = n as f64 / squares;
+    (scaled / unit / unit, (2. * scaled).sqrt() / unit)
 }
 
 impl RBFSampler {
@@ -344,34 +387,21 @@ impl RBFSampler {
         let x = x.into();
         x.validate(|_| true)?;
         let (n, p) = x.shape();
-        let gamma = self.gamma.unwrap_or_else(|| {
-            // Shift before summation: a constant, non-binary decimal must
-            // still have exactly zero variance, even over many batches.
-            let size = n as f64 * p as f64;
-            let (origin, implicit) = match x {
-                Features::Dense(a) => (a[[0, 0]], 0.),
-                Features::Sparse(a) if size == a.nnz() as f64 => (a.row(0).next().unwrap().1, 0.),
-                Features::Sparse(a) => (0., size - a.nnz() as f64),
-            };
-            let mut sum = 0.;
-            for i in 0..n {
-                x.visit(i, |_, v| sum += v - origin);
-            }
-            let mean = sum / size;
-            let mut squares = implicit * mean.powi(2);
-            for i in 0..n {
-                x.visit(i, |_, v| squares += (v - origin - mean).powi(2));
-            }
-            if squares == 0. {
-                1.
-            } else {
-                n as f64 / squares
-            }
-        });
+        let (gamma, scale) = match self.gamma {
+            Some(g) if g > f64::MAX / 2. => (g, g.sqrt() * SQRT_2),
+            Some(g) => (g, (2. * g).sqrt()),
+            None => match x {
+                Features::Dense(a) => radial_scale(n, p, 0, || a.iter().copied()),
+                Features::Sparse(a) => {
+                    let absent = n.checked_mul(p).ok_or("too many observations")? - a.nnz();
+                    radial_scale(n, p, absent, || a.entries().map(|(_, v)| v))
+                }
+            },
+        };
         if !gamma.is_finite() || gamma < 0. {
             return Err("gamma must be finite and nonnegative");
         }
-        RandomFeatures::sample(p, self.components, self.seed, Some(gamma), None)
+        RandomFeatures::sample(p, self.components, self.seed, Some((gamma, scale)), None)
     }
 }
 

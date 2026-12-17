@@ -1,5 +1,7 @@
 use sklearn_rust::{
-    Matrix, Result, array, csr::Features, kernel_approximation::AdditiveChi2Sampler,
+    Matrix, Result, Vector, array,
+    csr::Features,
+    kernel_approximation::{AdditiveChi2Sampler, RBFSampler, SkewedChi2Sampler},
 };
 
 #[test]
@@ -37,5 +39,54 @@ fn histogram_rejects_unaddressable_expansions() -> Result<()> {
     let x = Matrix::ones((3, 1));
     assert!(map.transform(&x).is_err());
     assert!(map.transform_sparse(&Features::from(&x).to_csr()?).is_err());
+    Ok(())
+}
+
+#[test]
+fn inferred_radial_frequencies_survive_a_change_of_units() -> Result<()> {
+    let base = array![[-1., 0.], [0., 1.]];
+    let cfg = RBFSampler {
+        gamma: None,
+        components: 9,
+        seed: 37,
+    };
+    let reference = cfg.fit(&base)?.transform(&base)?;
+    for scale in [1e-150, 1e154, 1e240, f64::MAX] {
+        let x = &base * scale;
+        let csr = Features::from(&x).to_csr()?;
+        for input in [Features::from(&x), Features::from(&csr)] {
+            let fit = cfg.fit(input)?;
+            assert_eq!(fit.gamma, Some(1. / scale / scale));
+            let diff = fit.transform(input)? - &reference;
+            assert!(diff.iter().all(|d| d.abs() < 1e-14));
+        }
+    }
+    // A nonconstant sample with an unrepresentably large gamma is
+    // distinct from the constant fallback.
+    assert!(cfg.fit(&(&base * 1e-200)).is_err());
+    Ok(())
+}
+
+#[test]
+fn finite_shifted_logs_and_checked_fourier_projections() -> Result<()> {
+    let x = array![[0., f64::MAX]];
+    let fit = SkewedChi2Sampler {
+        skew: f64::MAX,
+        components: 13,
+        seed: 17,
+    }
+    .fit(&x)?;
+    let dense = fit.transform(&x)?;
+    let sparse = fit.transform(&Features::from(&x).to_csr()?)?;
+    assert!((dense - sparse).iter().all(|v| v.abs() < 1e-12));
+    let mut radial = RBFSampler {
+        gamma: Some(f64::MAX),
+        ..Default::default()
+    }
+    .fit(&x)?;
+    assert!(radial.transform(&x).is_err());
+    assert!(radial.transform(&(&x * 1e-308)).is_ok());
+    radial.offsets = Vector::zeros(1);
+    assert!(radial.transform(&x).is_err());
     Ok(())
 }
