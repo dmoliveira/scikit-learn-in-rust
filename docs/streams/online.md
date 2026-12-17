@@ -351,6 +351,33 @@ JSON round trip use `serde_json` with `float_roundtrip`. Preserve the
 future update and merge order. For a complete example with an unanswered
 prediction, see the [CSV exercise](README.md#will-the-next-reading-change).
 
+### How much error can one bin hide?
+
+Take two dry days and one wet day, in that order. The forecasts in a
+single bin add up to 1.5. The average forecast is 0.5 in both examples:
+
+| Forecasts | Sum of squared errors | Mean Brier loss |
+|---|---:|---:|
+| `0.25, 0.25, 1` | 0.125 | 1/24 |
+| `1, 0.5, 0` | 2.25 | 3/4 |
+
+These are the smallest and largest possible errors. To minimize the sum,
+start the dry days at the bottom of the bin and the wet days at the top.
+Here that accounts for 1 of the 1.5. Split the extra 0.5 evenly between
+the dry days. A shortfall would instead be shared by the wet days.
+To maximize the sum, start **all** days at the bottom, then raise dry
+days before wet ones, finishing each day before starting another.
+At most one forecast ends up strictly between the two limits.
+
+[Lean checks both constructions](../../proofs/BrierBin.lean) for exact
+rational forecasts in any closed bin. The [reader](../../src/metrics/binary_calibration/checkpoint.rs)
+uses the next representable value above the preceding edge as the lower
+limit after the first bin. It adds up the bounds across bins and checks the
+saved **sum**, allowing for rounding. The proof explains how an assumed
+error bound on the probability sum widens the interval. [Native tests](../../src/metrics/binary_calibration/checkpoint/tests.rs)
+exercise the actual rounding, including losses too small to represent.
+An accepted interval alone cannot identify the original forecasts.
+
 ### What survives a change of settings?
 
 Imagine a rain gauge that sends one number per day. On the first wet

@@ -49,6 +49,7 @@ cargo test --locked --lib lean_heap_streams -- --ignored --nocapture
 cargo test --locked --lib lean_rank_guards -- --ignored --nocapture
 cargo test --locked --features serde --test online_limits --test online_calibration_restart
 cargo test --locked --features serde --lib lean_metric_ -- --ignored --nocapture
+cargo test --locked --features serde --lib binary_calibration::checkpoint:: -- --include-ignored --nocapture
 cargo xtask reference online_rank_reference
 cargo test --locked --features serde --test online_classifier_restart --test checkpoints
 cargo test --locked --features serde --test online_class_updates --test stochastic
@@ -379,13 +380,15 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [RankGuard](RankGuard.lean) · `rejection`, `run`, `checkpoint_iff`, `restart`, `save_continue` | Filter invalid inputs **before** taking the remaining count budget. For any positive counter width the complete index sees exactly those keys. The stored count, retained words and rank agree on both paths after any attempted prefix and reload. | On 77,824 [attempts per native index](../src/metrics/rolling_error_rank/guard_tests.rs), 30,710 writes, 28,680 invalid errors and 18,434 count overflows matched. Validation took precedence in all 9,949 invalid attempts at the limit. |
 | [CheckpointRead](CheckpointRead.lean) · `work`, `bounded`, `first_failure`, `full_probe`, `no_extra_payload` | An excessive hint rejects immediately. Otherwise the [reader](../src/metrics/checkpoint.rs) decodes at most the limit and needs at most one additional request to detect another entry. Its payload is irrelevant. An accurate hint and no hint produce the same optional output. | All 49,131 [instrumented reads](../src/metrics/checkpoint/tests.rs) matched the [model](../benchmarks/check_metric_restore.lean), including 1,922 malformed excess entries. On three metrics and both field orders, [streaming JSON](../tests/online_limits.rs) needed only the opening quote of an extra 4,096-character string at the 65,536 limit. |
 | [MetricRestore](MetricRestore.lean) · `rank_history`, `saved_errors`, `ranking_history`, `ranking_thresholds`, `calibration_history` | With well-typed fields and an absent or accurate hint, characterize the possible error suffixes, ranking levels and calibration counts. Both indexes continue correctly after loading. Calibration's numerical support and loss checks are additional constraints. | [Native reloads](../src/metrics/checkpoint/tests.rs) agreed on 20,400 rank windows, 24,780 ranking tables and 24,600 calibration cases using interior dyadic forecasts. Across materialized and streaming JSON, 3,234 succeeded and 66,546 were rejected. |
+| [BrierRange](BrierRange.lean) · `gain`, `concentrated`, `minimum`, `maximum`, `shared`, `filled` | For one label, measure each forecast's distance from the better endpoint. At fixed total distance, the minimum requires equal distances. The maximum requires at most one interior distance. The rational constructions include empty classes. | [Exhaustive integer scoring](../src/metrics/binary_calibration/checkpoint/tests.rs) on 1,318,360 assignments to five-point grids matched both equality tests. All 4,760 maxima were reached on the grid. For 2,800 minima the [exact witnesses](../benchmarks/check_brier_bin.lean) require forecasts between grid points. |
+| [BrierBin](BrierBin.lean) · `extreme_sums`, `least_iff`, `greatest_iff`, `literal`, `sharp`, `guarded` | At fixed bin limits, counts and supported probability sum, the two label groups attain their bounds together. Both extrema come from actual rational forecasts. A bounded error in the sum widens the tests safely with exact arithmetic. | On those summaries the [reader's](../src/metrics/binary_calibration/checkpoint.rs) largest absolute bound error was `1.34e-15` or less. All 1,848 JSON decisions agreed. The [edge checks](../src/metrics/binary_calibration/checkpoint/tests.rs) accepted 62,125 small bins, 44,730 doubled shards on 64-bit and 55,260 near-underflow merge controls. They rejected 640 displaced bins and one-step loss edits on all 18,420 singletons. |
 | [RegressionCheckpoint](RegressionCheckpoint.lean) · `sole_contributor`, `replay_iff`, `loss_guard`, `rollback` | With zero-preserving nonnegative addition and a two-unit minimum for two positives, a single row or one mass unit determines a single contributor given positive mass. Replaying the stored bases characterizes those summaries. Deterministic preflight protects all columns. | [Reload checks](../tests/checkpoints.rs) accepted 960 impossible one-step changes before the fix and none after. All 120 valid summaries reloaded, including zero-weight padding. The [underflow example](../docs/streams/online.md#how-much-of-a-saved-score-can-be-checked) explains why zero directional losses need not imply zero residual scatter. |
 
 ### How to read coverage
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 2003 across 114 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+to 2028 across 116 Lean files. The [dashboard data](../docs/reliability/evidence.json)
 now links **207 paths** (previously 55) to **1673 distinct declarations**
 (previously 143) through 2958 scoped links. Of the 2785 added links, 148 point
 to existing declarations and 2637 to new ones. A link can describe just one
@@ -410,6 +413,8 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [BranchKeys](BranchKeys.lean) | 25 | Integer promotion, exact source selection, lookup collisions and preservation of held-out and full-data category groups |
 | [BranchLayout](BranchLayout.lean) | 19 | Signed selectors, remainder, slice ownership, aligned names and values, native union trees and sparse placement |
 | [BranchStorage](BranchStorage.lean) | 17 | Original storage counts, strict density budgets, weighted coordinate sums, zero-weight offsets and integer product ranges |
+| [BrierBin](BrierBin.lean) | 14 | Probability support, label budgets, attainable loss extrema, equality cases and guarded comparisons |
+| [BrierRange](BrierRange.lean) | 11 | Fixed-mass scatter, endpoint concentration, exact remainders, strict gains and witnesses for each label |
 | [CallbackBuffers](CallbackBuffers.lean) | 14 | Safe delayed reads, private batches, immediate capture, indexed schedules and chain feedback |
 | [CategoryPool](CategoryPool.lean) | 28 | Learned and declared counts, stable selection, compact width, forward and reverse codes, storage and membership records |
 | [CategoryRouting](CategoryRouting.lean) | 19 | Manual baselines, shifted addresses, captions, unknown collisions, singleton losses and ordinal markers |
@@ -565,11 +570,11 @@ three tables against the inventory and dashboard, including the totals above.
 | tree | `DecisionTreeClassifier`, `DecisionTreeRegressor`, `ExtraTreeClassifier`, `ExtraTreeRegressor` | `sorted_scan`, `stored_decisions`, `stack_layout`, `fit_apply` | Check the feature-budget stop and strict gain tie rule against the full sequence of eligible proposed cuts, including constant columns. [Trees](../tests/tree.rs) |
 | ensemble | `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` | `two_pass_split`, `bin_cut`, `multiclass_curvature`, `gap_gain`, `growth_prediction`, `first_window`, `final_prediction` | Match the gain heap against an exhaustive scan of pending leaves, including ties and the last split at the leaf budget. [Histogram tests](../tests/histogram_boosting.rs) |
 
-Shared P1 work outside the inventory: extend [calibration counts](MetricRestore.lean)
-to the [per-bin loss bounds](../src/metrics/binary_calibration/checkpoint.rs).
-For a fixed probability sum, characterize which assignments to positive
-and negative labels attain each bound. Test rounding near both bin edges
-separately, including the first representable value above an interior edge.
+Shared P1 work outside the inventory: [calibration counts](MetricRestore.lean)
+and [sharp bin bounds](BrierBin.lean) now cover the exact summaries.
+Next, bound the error of the saved correction through repeated scalar
+updates and shard merges. The [floating-point margins](../src/metrics/binary_calibration/checkpoint.rs)
+remain empirical, especially for counts above `2^53`.
 
 ## P2: Prove on change
 
