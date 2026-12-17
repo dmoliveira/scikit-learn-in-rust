@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [`IncrementalPCA`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_decomposition.py)
+  now sums repeated sparse readings before converting each batch to dense
+  values, so integer overflow no longer shifts the fitted mean and axes.
 - Python [kernel ridge, kernel PCA and Nyström maps](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_kernels.py)
   keep repeated sparse readings on the same scale in fitted bases and
   predictions, even when the sum exceeds the input integer type.

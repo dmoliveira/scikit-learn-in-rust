@@ -594,7 +594,7 @@ class IncrementalPCA(_Projection):
 
     def fit(self, X, y=None):
         compressed = hasattr(X, "tocsr")
-        x = X.tocsr() if compressed else self._batch(X)
+        x = _csr_rows(X) if compressed else self._batch(X)
         if x.ndim != 2 or min(x.shape) == 0:
             raise ValueError("Expected a nonempty matrix")
         n, p = x.shape

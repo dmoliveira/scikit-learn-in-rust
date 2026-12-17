@@ -195,6 +195,21 @@ def test_sparse_svd_uses_a_reproducible_range_for_text():
     assert np.sum(a ** 2) > 0.95 * np.sum(optimum ** 2)
 
 
+@pytest.mark.parametrize("storage", [sparse.coo_matrix, sparse.csr_array])
+def test_incremental_pca_sums_sparse_readings_before_materializing_batches(storage):
+    values = np.array([0, 0, 100, 100, 0, 0, 100, 100], dtype=np.int8)
+    cols = np.zeros(8, dtype=int)
+    if storage is sparse.coo_matrix:
+        x = storage((values, (np.arange(4).repeat(2), cols)), shape=(4, 1))
+    else:
+        x = storage((values, cols, np.arange(0, 9, 2)), shape=(4, 1))
+    # Both batches are [0, 200]. Centering gives four residuals of size 100.
+    model = rust.IncrementalPCA(1, batch_size=2).fit(x)
+    assert_allclose(model.mean_, [100.], rtol=1e-13)
+    assert_allclose(model.singular_values_, [200.], rtol=1e-13)
+    assert_allclose(abs(model.transform(x)), np.full((4, 1), 100.), rtol=1e-13)
+
+
 @pytest.mark.parametrize("whiten", [False, True])
 def test_incremental_pca_shifted_batches_and_tiny_tail(whiten):
     rng = np.random.default_rng(93)
