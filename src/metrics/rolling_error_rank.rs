@@ -1,6 +1,8 @@
 use crate::Result;
 use heaps::Heaps;
 
+#[cfg(test)]
+mod guard_tests;
 mod heaps;
 
 const SORTED_LIMIT: usize = 8_192;
