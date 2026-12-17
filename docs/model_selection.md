@@ -909,6 +909,35 @@ category in the same fold and row order as filtering the global sort.
 The [saved table](fitted-state.md#which-target-table-gets-saved) keeps
 the estimates from the forward scan over all folds.
 
+**Why does the encoder reject a gap?** Give the red and blue rows above
+the indices `0, 1` and `2, 3`. These two pairs assign fold IDs
+`[0, 0, 1, 1]`:
+
+```python
+from sklearn_rust import TargetEncoder
+
+colors = [["red"], ["red"], ["blue"], ["blue"]]
+folds = iter([([3, 2], [0, 1]), ([0, 1], [False, False, True, True])])
+encoder = TargetEncoder(cv=folds, target_type="continuous", smooth=0.)
+held = encoder.fit_transform(colors, [100, 200, 2, 8])
+assert held[:, 0].tolist() == [5, 5, 150, 150]
+assert encoder.transform([["red"]])[0, 0] == 150
+```
+
+Reversing `[3, 2]` has no effect. But if you supply just `[3]`, the
+training mean should be **8**. The same IDs would still bring back both
+blue rows and give **5**. To prevent that, the [reader](../proofs/TargetSplits.lean)
+checks that every pair uses each row exactly once and that the validation
+sides together do too. It rejects an invalid pair before requesting the
+next one. Missing final coverage can only be detected at exhaustion.
+
+This takes one fold ID and one reusable Boolean per row, plus space
+for the current pair. Each side can be a mask or integer indices. The
+[refit proof](../proofs/TargetRefits.lean) connects those indices to the
+actual training rows of each class column in exact arithmetic. [Run the
+comparison](../benchmarks/check_target_splits.py) with a generator that
+overwrites both buffers.
+
 **Why test the fitted map too?** With two consecutive folds, let the first
 two keys be `k = 2**53` and `k + 1` and the last two both be `0`. Give the
 rows targets `[0, 6, 12, 18]`. Use `target_type="continuous"`, `cv=2`,
