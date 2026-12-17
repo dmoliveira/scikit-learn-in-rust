@@ -115,4 +115,151 @@ theorem early_reduction {n d : Nat} (positive : 0 < d)
   rw [exact_cut positive, exact_cut positive, original_counts, original_counts]
   simp [stored, span, charge, sparse]
 
+-- Arithmetic is exact here. The same coordinate can occur repeatedly,
+-- and the value at a coordinate is the sum of all its contributions.
+def place (base : Nat) (w : Rat) (es : List Entry) : List Entry :=
+  es.map fun ((r, c), v) => ((r, base + c), w * v)
+
+def assemble (base : Nat) : List Block → List Entry
+  | [] => []
+  | b :: bs => place base b.weight b.entries ++ assemble (base + b.width) bs
+
+def valid (bs : List Block) :=
+  ∀ b ∈ bs, ∀ e ∈ b.entries, e.1.2 < b.width
+
+private theorem append_value (p : Site) (a b : List Entry) :
+    component p (a ++ b) = component p a + component p b := by
+  simp [component]
+
+private theorem cons_value (p q : Site) (v : Rat) (es : List Entry) :
+    component p ((q, v) :: es) =
+      if q = p then v + component p es else component p es := by
+  by_cases eq : q = p <;> simp [component, eq]
+
+-- This is placement of *stored* entries; even a zero weight retains their
+-- positions. A dense block need not physically store its zeros in CSR.
+theorem stored_sites (base : Nat) (w : Rat) (es : List Entry) :
+    (place base w es).map Prod.fst = es.map (fun e => (e.1.1, base + e.1.2)) := by
+  simp [place, Function.comp_def]
+
+theorem placed_value (base r c : Nat) (w : Rat) (es : List Entry) :
+    component (r, base + c) (place base w es) = w * component (r, c) es := by
+  induction es with
+  | nil => simp [place, component, Rat.mul_zero]
+  | cons e es ih =>
+    obtain ⟨⟨i, j⟩, x⟩ := e
+    change component _ (((i, base+j), w*x) :: place base w es) = _
+    rw [cons_value, cons_value (r, c), ih]
+    simp only [Prod.mk.injEq, Nat.add_left_cancel_iff]
+    split <;> simp [Rat.mul_add]
+
+-- The reduction replaces a run with one entry; stored zero at that
+-- position is not the same as dropping the position from the count.
+theorem combined_run (p : Site) (r c base : Nat) (w x : Rat)
+    (xs : List Rat) (left right : List Entry) :
+    component (r, base+c) (place base w (left ++ (x :: xs).map (p, ·) ++ right)) =
+      component (r, base+c) (place base w (left ++ [(p, (x :: xs).sum)] ++ right)) := by
+  have zeros (n : Nat) : component (r,c) (List.replicate n (p, 0)) = 0 := by
+    induction n with
+    | zero => rfl
+    | succ n ih => rw [List.replicate_succ, cons_value, ih]; simp [Rat.zero_add]
+  rw [placed_value, placed_value, IndicatorRows.combine_run]
+  simp only [append_value, cons_value, zeros]
+  rfl
+
+theorem join_append (base : Nat) (a b : List Block) :
+    assemble base (a ++ b) = assemble base a ++ assemble (base + span a) b := by
+  induction a generalizing base with
+  | nil => simp [assemble, span]
+  | cons x xs ih =>
+    simp [assemble, ih, span, Nat.add_assoc]
+
+theorem inside_span (base : Nat) {bs : List Block} (ok : valid bs)
+    (e : Entry) (live : e ∈ assemble base bs) :
+    base ≤ e.1.2 ∧ e.1.2 < base + span bs := by
+  induction bs generalizing base with
+  | nil => simp [assemble] at live
+  | cons b bs ih =>
+    have total : span (b :: bs) = b.width + span bs := by simp [span]
+    rw [total]
+    rw [assemble, List.mem_append] at live
+    rcases live with first | later
+    · obtain ⟨⟨⟨i,j⟩, v⟩, hit, rfl⟩ := List.mem_map.mp first
+      have bound : j < b.width := ok b List.mem_cons_self _ hit
+      dsimp
+      omega
+    · have := ih (base + b.width) (fun y hy => ok y (List.mem_cons_of_mem _ hy)) later
+      omega
+
+private theorem outside (base r c : Nat) {bs : List Block} (ok : valid bs)
+    (apart : c < base ∨ base + span bs ≤ c) :
+    component (r,c) (assemble base bs) = 0 := by
+  have empty : ((assemble base bs).filter (fun e => e.1 == (r,c))) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro e he eq
+    have := inside_span base ok e he
+    rw [eq_of_beq eq] at this
+    dsimp at this
+    omega
+  simp [component, empty]
+
+-- Prefix and suffix can have arbitrary values and weights. Only local
+-- column bounds are needed to exclude their contributions.
+theorem weighted_cell (left right : List Block) (b : Block) (r c : Nat)
+    (ok : valid (left ++ b :: right)) (inside : c < b.width) :
+    component (r, span left + c) (assemble 0 (left ++ b :: right)) =
+      b.weight * component (r,c) b.entries := by
+  have pre : valid left := fun y hy => ok y (List.mem_append_left _ hy)
+  have post : valid right :=
+    fun y hy => ok y (List.mem_append_right _ (List.mem_cons_of_mem _ hy))
+  rw [join_append, Nat.zero_add, assemble, append_value, append_value,
+    outside _ _ _ pre (by omega), outside _ _ _ post (by omega), placed_value,
+    Rat.zero_add, Rat.add_zero]
+
+theorem fitted_cell {ws : List Nat} {bs : List Block} (ok : valid bs)
+    (widths : bs.map Block.width = ws) {i : Nat} {b : Block} (hit : bs[i]? = some b)
+    (r c : Nat) (inside : c < b.width) :
+    component (r, BranchLayout.start ws i + c) (assemble 0 bs) =
+      b.weight * component (r,c) b.entries := by
+  obtain ⟨index, eq⟩ := List.getElem?_eq_some_iff.mp hit
+  have split := List.take_append_drop i bs
+  rw [List.drop_eq_getElem_cons index, eq] at split
+  have offset : BranchLayout.start ws i = span (bs.take i) := by
+    rw [BranchLayout.start, ← widths, ← List.map_take, span]
+  rw [offset]
+  have read := weighted_cell (bs.take i) (bs.drop (i+1)) b r c (by rw [split]; exact ok) inside
+  rw [split] at read
+  exact read
+
+theorem zero_then_raw (left right : List Block) (zero raw : Block)
+    (off : zero.weight = 0) (unit : raw.weight = 1)
+    (ok : valid (left ++ zero :: raw :: right)) (r : Nat) :
+    let result := assemble 0 (left ++ zero :: raw :: right)
+    (∀ j < zero.width, component (r, span left + j) result = 0) ∧
+    (∀ j < raw.width, component (r, span left + zero.width + j) result =
+      component (r,j) raw.entries) := by
+  constructor
+  · intro j hj
+    rw [weighted_cell _ _ _ _ _ ok hj, off, Rat.zero_mul]
+  · intro j hj
+    have read := weighted_cell (left ++ [zero]) right raw r j (by simpa using ok) hj
+    simpa [span, unit, Rat.one_mul] using read
+
+-- Validate representability from the two endpoints in unbounded integers.
+-- Both weight signs and unsigned inputs with negative weights are allowed.
+theorem product_range (lo hi k first last : Int) (ordered : lo ≤ hi) :
+    (∀ v, lo ≤ v → v ≤ hi → first ≤ k*v ∧ k*v ≤ last) ↔
+      first ≤ k*lo ∧ k*lo ≤ last ∧ first ≤ k*hi ∧ k*hi ≤ last := by
+  constructor
+  · intro all
+    exact ⟨(all lo (by omega) ordered).1, (all lo (by omega) ordered).2, all hi ordered (by omega)⟩
+  · intro ends v lower upper
+    by_cases sign : 0 ≤ k
+    · have := Int.mul_le_mul_of_nonneg_left lower sign
+      have := Int.mul_le_mul_of_nonneg_left upper sign
+      omega
+    · have := Int.mul_le_mul_of_nonpos_left (show k ≤ 0 by omega) lower
+      have := Int.mul_le_mul_of_nonpos_left (show k ≤ 0 by omega) upper
+      omega
+
 end BranchStorage
