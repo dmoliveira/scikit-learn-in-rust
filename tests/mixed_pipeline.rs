@@ -153,6 +153,62 @@ fn rejects_bad_inputs_and_unknown_categories() {
 }
 
 #[test]
+fn consecutive_empty_branches_preserve_offsets_and_repeated_columns() {
+    let train = MixedData {
+        numerical: array![[f64::NAN, 1., 10.], [f64::NAN, 2., 20.]],
+        categorical: array![["only", "b"], ["only", "a"]],
+    };
+    let query = MixedData {
+        numerical: array![[7., 3., 0.], [8., 0., 0.], [9., 5., 40.]],
+        categorical: array![["only", "a"], ["other", "new"], ["only", "b"]],
+    };
+    let empty_num = Column::Numerical {
+        columns: vec![0],
+        impute: Some(Strategy::Mean),
+        scale: true,
+    };
+    let empty_cat = Column::Categorical {
+        columns: vec![0],
+        drop: DropCategory::First,
+        ignore_unknown: true,
+    };
+    let branches = vec![
+        Column::Numerical {
+            columns: vec![2, 1, 2],
+            impute: None,
+            scale: false,
+        },
+        empty_num.clone(),
+        empty_cat.clone(),
+        Column::Categorical {
+            columns: vec![1],
+            drop: DropCategory::None,
+            ignore_unknown: true,
+        },
+        empty_cat,
+        empty_num,
+    ];
+    let expected = array![
+        [0., 3., 0., 1., 0.],
+        [0., 0., 0., 0., 0.],
+        [40., 5., 40., 0., 1.]
+    ];
+    for output in [Output::Dense, Output::Sparse] {
+        let fit = ColumnTransformer::new(branches.clone(), output)
+            .fit(&train)
+            .unwrap();
+        assert_eq!(fit.output_indices(), [0..3, 3..3, 3..3, 3..5, 5..5, 5..5]);
+        let result = fit.transform(&query).unwrap();
+        assert_eq!(result.to_dense(), expected);
+        if let Transformed::Sparse(csr) = result {
+            assert_eq!(csr.row(0).collect::<Vec<_>>(), [(1, 3.), (3, 1.)]);
+            assert_eq!(csr.row(1).count(), 0);
+            assert_eq!(csr.row(2).map(|(j, _)| j).collect::<Vec<_>>(), [0, 1, 2, 4]);
+        }
+    }
+}
+
+#[test]
 fn empty_branch_outputs_and_strict_unknowns() {
     let x = MixedData {
         numerical: array![[f64::NAN, 1.], [f64::NAN, 2.]],

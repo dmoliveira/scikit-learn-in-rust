@@ -156,6 +156,51 @@ impl Transform<Matrix> for BadFitted {
         Ok(Matrix::zeros((1, 1)))
     }
 }
+
+// The split between two custom branches moves with the first query row.
+// Their total width never changes, so checking just the final shape would
+// let a different feature reach an already fitted coefficient.
+#[derive(Clone, Copy)]
+struct Side(bool);
+
+impl FitTransform<Matrix> for Side {
+    type Output = Matrix;
+    type Fitted = Self;
+    fn fit(&self, _: &Matrix) -> Result<Self> {
+        Ok(*self)
+    }
+}
+
+impl Transform<Matrix> for Side {
+    type Output = Matrix;
+    fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        let split = usize::from(x[[0, 0]] > 0.);
+        let cols = if self.0 { 0..split } else { split..2 };
+        Ok(x.select(Axis(1), &cols.rev().collect::<Vec<_>>()))
+    }
+}
+
+#[test]
+fn nested_union_rejects_moving_boundaries_at_fixed_total_width() -> Result<()> {
+    let empty_left = array![[-3., 8.], [4., 5.]];
+    let both = array![[1., 9.]];
+    let pair = || FeatureUnion::new(Side(true), Side(false));
+    let union = FeatureUnion::new(pair(), pair());
+    let fit = union.fit(&empty_left)?;
+    assert_eq!(fit.output_indices(), [0..2, 2..4]);
+    assert_eq!(fit.left.output_indices(), [0..0, 0..2]);
+    assert_eq!(
+        fit.transform(&empty_left)?,
+        array![[8., -3., 8., -3.], [5., 4., 5., 4.]]
+    );
+    assert!(fit.transform(&both).is_err());
+    let other = union.fit(&both)?;
+    assert_eq!(other.right.output_indices(), [0..1, 1..2]);
+    assert_eq!(other.transform(&both)?, array![[1., 9., 1., 9.]]);
+    assert!(other.transform(&empty_left).is_err());
+    Ok(())
+}
+
 struct BadRegressor;
 impl FitEstimator<Matrix, Vector> for BadRegressor {
     type Fitted = BadRegressor;

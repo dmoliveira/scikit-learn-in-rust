@@ -3,6 +3,7 @@ use crate::{
     Matrix, Result,
     compose::{MixedData, Transformed},
 };
+use std::ops::Range;
 
 /// Number of input samples, used to reject branches that alter row count.
 pub trait RowCount {
@@ -39,10 +40,13 @@ impl DenseBlock for Transformed {
     }
 }
 
-/// Fitted branch values, available for inspection.
+/// Fitted branches and their training column boundary. Use [`FeatureUnion::fit`]
+/// or [`Self::new`] with already fitted branches to establish that boundary.
 pub struct FittedFeatureUnion<A, B> {
     pub left: A,
     pub right: B,
+    split: usize,
+    width: usize,
 }
 
 impl<A, B> FeatureUnion<A, B> {
@@ -61,17 +65,43 @@ impl<A, B> FeatureUnion<A, B> {
         if x.row_count() == 0 {
             return Err("expected nonempty rows");
         }
-        let fitted = FittedFeatureUnion {
-            left: self.left.fit(x)?,
-            right: self.right.fit(x)?,
-        };
-        fitted.transform(x)?;
-        Ok(fitted)
+        FittedFeatureUnion::new(self.left.fit(x)?, self.right.fit(x)?, x)
     }
 }
 
 impl<A, B> FittedFeatureUnion<A, B> {
-    pub fn transform<X>(&self, x: &X) -> Result<Matrix>
+    /// Establish the output slices from the training rows without refitting
+    /// the branches or allocating the combined training matrix.
+    pub fn new<X>(left: A, right: B, x: &X) -> Result<Self>
+    where
+        X: RowCount,
+        A: Transform<X>,
+        B: Transform<X>,
+        A::Output: DenseBlock,
+        B::Output: DenseBlock,
+    {
+        let (a, b) = Self::blocks(&left, &right, x)?;
+        let split = a.ncols();
+        let width = split
+            .checked_add(b.ncols())
+            .ok_or("feature count overflow")?;
+        if width == 0 {
+            return Err("transformation produced no features");
+        }
+        Ok(Self {
+            left,
+            right,
+            split,
+            width,
+        })
+    }
+
+    /// Half-open output ranges in left-to-right order. Either may be empty.
+    pub fn output_indices(&self) -> [Range<usize>; 2] {
+        [0..self.split, self.split..self.width]
+    }
+
+    fn blocks<X>(left: &A, right: &B, x: &X) -> Result<(Matrix, Matrix)>
     where
         X: RowCount,
         A: Transform<X>,
@@ -80,24 +110,32 @@ impl<A, B> FittedFeatureUnion<A, B> {
         B::Output: DenseBlock,
     {
         let rows = x.row_count();
-        let left = self.left.transform(x)?.into_dense();
-        let right = self.right.transform(x)?.into_dense();
-        if rows == 0 || left.nrows() != rows || right.nrows() != rows {
+        let a = left.transform(x)?.into_dense();
+        let b = right.transform(x)?.into_dense();
+        if rows == 0 || a.nrows() != rows || b.nrows() != rows {
             return Err("branches must preserve nonempty row count");
         }
-        let width = left
-            .ncols()
-            .checked_add(right.ncols())
-            .ok_or("feature count overflow")?;
-        if width == 0 {
-            return Err("transformation produced no features");
+        Ok((a, b))
+    }
+
+    pub fn transform<X>(&self, x: &X) -> Result<Matrix>
+    where
+        X: RowCount,
+        A: Transform<X>,
+        B: Transform<X>,
+        A::Output: DenseBlock,
+        B::Output: DenseBlock,
+    {
+        let (left, right) = Self::blocks(&self.left, &self.right, x)?;
+        if left.ncols() != self.split || right.ncols() != self.width - self.split {
+            return Err("branch output width differs from training");
         }
-        let mut output = Matrix::zeros((rows, width));
+        let mut output = Matrix::zeros((left.nrows(), self.width));
         output
-            .slice_mut(ndarray::s![.., ..left.ncols()])
+            .slice_mut(ndarray::s![.., ..self.split])
             .assign(&left);
         output
-            .slice_mut(ndarray::s![.., left.ncols()..])
+            .slice_mut(ndarray::s![.., self.split..])
             .assign(&right);
         Ok(output)
     }

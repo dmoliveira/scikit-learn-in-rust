@@ -28,7 +28,8 @@ pub use regression::{FittedRegressorStep, RegressorStep};
 
 /// Two typed transformer branches concatenated in left-to-right order.
 ///
-/// Both branches see the same input and must preserve its nonzero row count.
+/// Both branches see the same input and must preserve its nonzero row count
+/// and their respective training output widths.
 /// Outputs can be dense matrices or `compose::Transformed`; the union emits a
 /// dense matrix, including when a branch is sparse. Nest unions for more than
 /// two branches. There are no names, weights, parallelism, or dropped branches.

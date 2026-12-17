@@ -18,6 +18,7 @@ use crate::{
     impute::{Imputation, SimpleImputer, Strategy},
     preprocessing::{DropCategory, OneHotEncoder, StandardScaler},
 };
+use std::ops::Range;
 
 #[cfg(feature = "full")]
 pub use ferrolearn_model_sel::TransformedTargetRegressor as BackendTransformedTargetRegressor;
@@ -136,6 +137,7 @@ pub struct ColumnTransform<T> {
     numerical_width: usize,
     categorical_width: usize,
     columns: Vec<FittedColumn<T>>,
+    ranges: Vec<Range<usize>>,
     output: Output,
 }
 
@@ -157,8 +159,11 @@ impl ColumnTransformer {
             return Err("expected at least one branch");
         }
         let mut fitted = Vec::with_capacity(self.columns.len());
+        let mut ranges = Vec::with_capacity(self.columns.len());
+        let mut start = 0_usize;
         for branch in &self.columns {
-            fitted.push(match branch {
+            let width;
+            let column = match branch {
                 Column::Numerical {
                     columns,
                     impute,
@@ -174,7 +179,8 @@ impl ColumnTransformer {
                         }
                         None => None,
                     };
-                    let scaler = if values.ncols() == 0 {
+                    width = values.ncols();
+                    let scaler = if width == 0 {
                         None
                     } else if *scale {
                         Some(StandardScaler::fit(&values)?)
@@ -197,23 +203,34 @@ impl ColumnTransformer {
                     check_columns(columns, x.categorical.ncols())?;
                     let values = x.categorical.select(Axis(1), columns);
                     let encoder = OneHotEncoder::fit_with_options(&values, *drop, *ignore_unknown)?;
+                    width = encoder.n_features_out();
                     FittedColumn::Categorical {
                         columns: columns.clone(),
                         encoder,
                     }
                 }
-            });
+            };
+            let end = start.checked_add(width).ok_or("feature count overflow")?;
+            ranges.push(start..end);
+            start = end;
+            fitted.push(column);
         }
         Ok(ColumnTransform {
             numerical_width: x.numerical.ncols(),
             categorical_width: x.categorical.ncols(),
             columns: fitted,
+            ranges,
             output: self.output,
         })
     }
 }
 
 impl<T: PartialOrd + Clone> ColumnTransform<T> {
+    /// Fitted half-open ranges in branch order, including empty outputs.
+    pub fn output_indices(&self) -> &[Range<usize>] {
+        &self.ranges
+    }
+
     pub fn transform(&self, x: &MixedData<T>) -> Result<Transformed> {
         x.validate()?;
         if x.numerical.ncols() != self.numerical_width
@@ -222,7 +239,7 @@ impl<T: PartialOrd + Clone> ColumnTransform<T> {
             return Err("input feature count mismatch");
         }
         let mut blocks = Vec::with_capacity(self.columns.len());
-        for branch in &self.columns {
+        for (branch, range) in self.columns.iter().zip(&self.ranges) {
             let block = match branch {
                 FittedColumn::Numerical {
                     columns,
@@ -251,40 +268,38 @@ impl<T: PartialOrd + Clone> ColumnTransform<T> {
                     }
                 }
             };
+            if block.features().shape().1 != range.len() {
+                return Err("branch output width differs from training");
+            }
             blocks.push(block);
         }
         let rows = x.numerical.nrows();
-        let width: usize = blocks.iter().map(|b| b.features().shape().1).sum();
+        let width = self.ranges.last().map_or(0, |r| r.end);
         if width == 0 {
             return Err("transformation produced no features");
         }
         match self.output {
             Output::Dense => {
                 let mut out = Matrix::zeros((rows, width));
-                let mut start = 0;
-                for block in blocks {
+                for (block, range) in blocks.into_iter().zip(&self.ranges) {
                     let Transformed::Dense(values) = block else {
                         unreachable!("dense branches always produce dense blocks")
                     };
-                    let end = start + values.ncols();
-                    out.slice_mut(ndarray::s![.., start..end]).assign(&values);
-                    start = end;
+                    out.slice_mut(ndarray::s![.., range.clone()])
+                        .assign(&values);
                 }
                 Ok(Transformed::Dense(out))
             }
             Output::Sparse => {
                 let (mut offsets, mut indices, mut values) = (vec![0], Vec::new(), Vec::new());
                 for i in 0..rows {
-                    let mut start = 0;
-                    for block in &blocks {
-                        let features = block.features();
-                        features.visit(i, |j, v| {
+                    for (block, range) in blocks.iter().zip(&self.ranges) {
+                        block.features().visit(i, |j, v| {
                             if v != 0. {
-                                indices.push(start + j);
+                                indices.push(range.start + j);
                                 values.push(v);
                             }
                         });
-                        start += features.shape().1;
                     }
                     offsets.push(values.len());
                 }

@@ -7,8 +7,17 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+**Upgrading:** Rust `FittedFeatureUnion` records both training widths.
+Replace `FittedFeatureUnion { left, right }` literals with
+`FittedFeatureUnion::new(left, right, &training_rows)?`. Construction
+through `FeatureUnion::fit` is unchanged.
+
 ### Added
 
+- Inspect fitted Rust branch ranges with `output_indices()` on a
+  [column transform](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/mixed_pipeline.rs)
+  or [feature union](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/composition.rs).
+  Unions reject a branch that changes width even if another compensates.
 - Route training arguments to a Python `Pipeline` step with
   `ridge__sample_weight` and choose evaluation weights separately with
   `score(..., sample_weight=...)`. Compare [three scores on six rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-rows-count-toward-the-score).
