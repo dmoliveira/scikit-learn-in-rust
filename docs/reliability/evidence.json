@@ -1421,10 +1421,14 @@
       "source": [
         "src/compose.rs",
         "python/sklearn_rust/compose.py",
-        "python/sklearn_rust/_base.py"
+        "python/sklearn_rust/_base.py",
+        "python/sklearn_rust/_column_inverse.py"
       ],
       "tests": [
         "tests/mixed_pipeline.rs",
+        "tests/column_recovery.rs",
+        "tests/test_column_recovery.py",
+        "benchmarks/check_column_recovery.py",
         "tests/test_column_transformer.py",
         "tests/test_composed_names.py",
         "tests/test_fitted_templates.py",
@@ -1561,6 +1565,61 @@
           "path": "proofs/BranchLayout.lean",
           "name": "sparse_local",
           "scope": "At matching widths, a local entry survives at its fitted start plus local index exactly when retained, regardless of preceding zeros."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "unique_source",
+          "scope": "The sum of occurrences across non-dropped selectors is one exactly when the original input has a single source position, counting repetitions within one selector too."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "nested_read",
+          "scope": "At fitted branch widths, reading a successful one-hot row inside a concatenation recovers a field with distinct keys except when unknowns are allowed and the key has no visible column. The model concerns indicator bits."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "recovered_value",
+          "scope": "A returned key for a distinct fitted one-hot field agrees with every accepted row producing the same branch output, even if the key is a null token."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "alternate_row",
+          "scope": "Within one fitted one-hot branch, a different admissible key with the same bits exists exactly when a whole alternative source row can change that key while preserving all branch bits."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "missing_witness",
+          "scope": "Given distinct fitted keys, a successful one-hot branch and two possible unseen keys, the ambiguity mask is set exactly when another accepted row with the same encoding differs there. Other branch capabilities and repeated selectors are separate."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "forced_key",
+          "scope": "With two possible unseen keys and distinct fitted keys, a successful one-hot branch reports a particular key iff all its admissible source rows agree on that key."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "singleton_mask",
+          "scope": "A zero-width one-hot field with one dropped level recovers that level only when unknowns are forbidden."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "ordered_scan",
+          "scope": "In a canonical sparse one-hot block, resuming from the last positive's field gives the same cursor as rescanning all fitted ends for the next positive."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "sparse_key",
+          "scope": "The endpoint scan at an emitted local one-hot column finds its source field and retained key, including after zero-width fields."
+        },
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "accepted_bit",
+          "scope": "For exact rational components at one repeated Python one-hot coordinate, the sum is a valid indicator exactly when it is real and equals zero or one. This criterion precedes per-field activity checks."
+        },
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "bit_run",
+          "scope": "For ordinary binary contributions, a repeated indicator coordinate is legal precisely with at most one positive. Combining Boolean duplicates by disjunction would not implement this check."
         },
         {
           "path": "proofs/Streaming.lean",
@@ -23773,7 +23832,9 @@
         "tests/encoding.rs",
         "tests/test_one_hot.py",
         "tests/test_reference.py",
-        "tests/test_fitted_state.py"
+        "tests/test_fitted_state.py",
+        "tests/test_column_recovery.py",
+        "benchmarks/check_column_recovery.py"
       ],
       "theorems": [
         {
@@ -23900,6 +23961,66 @@
           "path": "proofs/IndicatorBlocks.lean",
           "name": "inverse_slice",
           "scope": "For every successful row, slicing at the fitted boundaries and applying the standalone inverse recovers each known key and gives the fitted baseline or unknown for an unseen key."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "recovery_domain",
+          "scope": "Partial recovery accepts exactly Boolean blocks of fitted width with a single active bit or a permitted blank. A masked answer is different from an invalid block."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "singleton_mask",
+          "scope": "For an empty block obtained by dropping the only level, conservative recovery yields that level under strict lookup and no key under ignored unknowns."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "blank_iff",
+          "scope": "With distinct fitted keys, no bit is active exactly when the key is absent from the retained vocabulary, including a dropped baseline."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "mask_rule",
+          "scope": "For distinct keys and an admitted input, partial inversion returns the input unless unknowns are ignored and the input has no retained column."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "alternative_iff",
+          "scope": "For an admissible key and distinct fitted keys, a second explanation exists exactly when unknowns are allowed and both this key and some other key lack visible columns. This includes finite input domains."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "missing_iff",
+          "scope": "With two unseen keys available and distinct fitted levels, an admitted input is masked exactly when its bit pattern is ambiguous."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "partial_slice",
+          "scope": "For a successful row and a distinct fitted vocabulary, conservative recovery from the fitted slice applies the field's mask rule independently of the other fields."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "recovered_value",
+          "scope": "Every key returned by the partial inverse on a successful row is the source key at that field, assuming distinct levels. No assumption on unseen keys is needed."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "forced_key",
+          "scope": "If the fitted field has distinct keys and at least two keys outside its vocabulary, partial recovery returns exactly the key shared by every row producing that successful encoding, when one exists."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "resume_scan",
+          "scope": "An endpoint cursor no farther than the owner of a positive entry can resume rather than restarting at zero, skipping equally positioned ends."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "ordered_scan",
+          "scope": "Nondecreasing active columns allow the inverse to reuse its previous scan position for each next entry."
+        },
+        {
+          "path": "proofs/ColumnRecovery.lean",
+          "name": "sparse_key",
+          "scope": "Scanning exclusive field ends at an emitted position and subtracting the field start gives the original key in the retained vocabulary."
         },
         {
           "path": "proofs/IndicatorBlocks.lean",
