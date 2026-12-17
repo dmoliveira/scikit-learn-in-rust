@@ -117,7 +117,12 @@ impl LinearOptions {
         let mut order = Vec::new();
         for (i, &cost) in costs.iter().enumerate() {
             let mut norm = bias_norm;
-            x.visit(i, |_, v| norm += v * v);
+            // A zero-cost row has a fixed zero dual. Its finite entries can
+            // overflow when squared, but never contribute to an update.
+            if cost > 0. {
+                order.push(i);
+                x.visit(i, |_, v| norm += v * v);
+            }
             let quadratic = squared && cost > 0.;
             let diagonal = if quadratic { 0.5 / cost } else { 0. };
             if !(norm + diagonal).is_finite() {
@@ -134,9 +139,6 @@ impl LinearOptions {
                 norm,
                 diagonal,
             });
-            if cost > 0. {
-                order.push(i);
-            }
         }
         let mut rng = Mt19937::new(self.seed);
         let mut coef = Vector::zeros(p);

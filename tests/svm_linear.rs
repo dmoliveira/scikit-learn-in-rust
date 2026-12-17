@@ -73,6 +73,42 @@ fn sparse_one_vs_rest_and_honest_budget() {
 }
 
 #[test]
+fn zero_cost_rows_are_validated_but_have_no_curvature() {
+    // Finite input, but its square is too large to use in a coordinate update.
+    let mut x = array![[1.], [-1.], [f64::MAX]];
+    let sparse = Features::from(&x).to_csr().unwrap();
+    let weights = array![1., 1., 0.];
+    let y = array![1., -1., 99.];
+    for squared in [false, true] {
+        let model = LinearSVR {
+            squared,
+            ..Default::default()
+        };
+        let active = model.fit(&array![[1.], [-1.]], &array![1., -1.]).unwrap();
+        for rows in [Features::from(&x), Features::from(&sparse)] {
+            let fit = model.fit_with_sample_weight(rows, &y, &weights).unwrap();
+            assert_eq!(fit.coef, active.coef);
+            assert_eq!(fit.intercept, active.intercept);
+            assert_eq!(fit.dual_coef[2], 0.);
+            assert_eq!(fit.status.n_iter, active.status.n_iter);
+            assert!(model.fit(rows, &y).is_err());
+        }
+    }
+    let classifier = LinearSVC::default();
+    let labels = array![1, 0, 0];
+    let fit = classifier
+        .fit_with_sample_weight(&sparse, &labels, &weights)
+        .unwrap();
+    assert_eq!(fit.dual_coef[[0, 2]], 0.);
+    x[[2, 0]] = f64::INFINITY;
+    assert!(
+        classifier
+            .fit_with_sample_weight(&x, &labels, &weights)
+            .is_err()
+    );
+}
+
+#[test]
 fn svr_tube_box_zero_norm_and_squared_slack() {
     let x = array![[1., 0.], [0., 1.], [0., 0.], [1., 1.]];
     let sparse = Features::from(&x).to_csr().unwrap();

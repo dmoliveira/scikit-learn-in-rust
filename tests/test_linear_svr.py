@@ -17,16 +17,16 @@ from sklearn_rust import LinearSVR
     ("squared_epsilon_insensitive", 2., 1.2),
 ])
 def test_tube_and_weight_limit(loss, penalty, slope):
-    x = [[1., 0.], [0., 1.], [0., 0.], [1., 1.]]
+    x = [[1., 0.], [0., 1.], [0., 0.], [2.**550, 1.]]
     y = [2., -.25, -1., 99.]
     # The second target is already inside the tube. The third row has no
-    # features, and a zero penalty removes the last row from the objective.
+    # features. The last row has zero cost even though squaring it overflows.
     w = [1., 1., .5, 0.]
     opts = dict(C=penalty, epsilon=.5, fit_intercept=False, loss=loss, tol=1e-10)
     for model in (LinearSVR(**opts), Reference(dual=True, random_state=42, **opts)):
         model.fit(sparse.csr_matrix(x), y, sample_weight=w)
         assert_allclose(model.coef_, [slope, 0.], atol=1e-12)
-        assert_allclose(model.predict(x), [slope, 0., 0., slope], atol=1e-12)
+        assert_allclose(model.predict(x), [slope, 0., 0., slope * 2.**550], atol=1e-12)
 
 
 @pytest.mark.parametrize("squared", [False, True])
