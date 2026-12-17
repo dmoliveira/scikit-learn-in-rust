@@ -245,6 +245,20 @@ theorem radius_window (d radius rest : Int) (hr : 0 ≤ radius) (hs : 0 ≤ rest
     have := Int.mul_pos (show 0 < d-radius by omega) (show 0 < d+radius by omega)
     grind
 
+-- In a separated DBSCAN column, every magnitude is at most inner or
+-- at least outer. Neighbors agree on which side of the radius they
+-- occupy, regardless of signs. Thus their first outer column agrees too.
+theorem radius_strict_gap (a b radius inner outer rest : Int)
+    (hr : 0 ≤ radius) (hs : 0 ≤ rest)
+    (inside : (a-b)*(a-b) + rest ≤ radius*radius)
+    (cut : inner ≤ radius ∧ radius < outer)
+    (gap : radius < outer - inner)
+    (ha : a.natAbs ≤ inner ∨ outer ≤ a.natAbs)
+    (hb : b.natAbs ≤ inner ∨ outer ≤ b.natAbs) :
+    radius < a.natAbs ↔ radius < b.natAbs := by
+  have := radius_window (a-b) radius rest hr hs inside
+  omega
+
 -- A KD-tree can prune the entire opposite branch only when the split
 -- plane is strictly farther than the current radius. Equality can be a tie.
 theorem prune_far_branch (query pivot point r rest : Int) (hr : 0 ≤ r) (hs : 0 ≤ rest)

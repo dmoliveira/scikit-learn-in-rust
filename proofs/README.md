@@ -231,10 +231,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1069 across 59 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **187 paths** (previously 55) to **1006 distinct declarations**
-(previously 143) through 1702 scoped links. Of the 1529 added links, 148 point
-to existing declarations and 1381 to new ones. A link can describe just one
+to 1086 across 60 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **187 paths** (previously 55) to **1007 distinct declarations**
+(previously 143) through 1703 scoped links. Of the 1530 added links, 148 point
+to existing declarations and 1382 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -255,6 +255,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [BranchLayout](BranchLayout.lean) | 19 | Signed selectors, remainder, slice ownership, aligned names and values, native union trees and sparse placement |
 | [CallbackBuffers](CallbackBuffers.lean) | 14 | Safe delayed reads, private batches, immediate capture, indexed schedules and chain feedback |
 | [ClassColumns](ClassColumns.lean) | 22 | Stack partitions, class positions, zero padding, calibration coverage, binary reversal and soft voting layouts |
+| [ColumnRecovery](ColumnRecovery.lean) | 16 | Partial inverses, ambiguity witnesses, fitted one-hot slices, source counts and sparse cursor ownership |
 | [Continuation](Continuation.lean) | 7 | Epoch limits, per-class sample counts, PA-I skips, paused averages and staged updates |
 | [Coordinate](Coordinate.lean) | 51 | Conditional minima, residuals, regularization, block inversion and signed-weight counterexamples |
 | [CrossFit](CrossFit.lean) | 6 | Unique holdouts, member columns, prediction placement, target exclusion and chain order |
@@ -280,7 +281,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [MemberOrder](MemberOrder.lean) | 21 | Worker limits, indexed outcomes, first errors, named slots, weight alignment, stacked columns and refit rejection |
 | [NaiveBayes](NaiveBayes.lean) | 9 | Class counts, likelihoods, discriminants and topic mass |
 | [NativeColumns](NativeColumns.lean) | 11 | Fit order, weighted predictions, packed fold paths, stack addresses, class indicators and response domains |
-| [Neighbors](Neighbors.lean) | 23 | Pruning, ordered folds over sparse rows, exact votes, radius fallback labels, probability columns and density |
+| [Neighbors](Neighbors.lean) | 24 | Pruning, strict radius gaps, ordered folds over sparse rows, exact votes, radius fallback labels, probability columns and density |
 | [NestedParams](NestedParams.lean) | 21 | Declared slots, metadata, replacement precedence, routing by prefix, independent branches and winning candidate replay |
 | [NewtonGain](NewtonGain.lean) | 10 | Step differences, optimal leaf costs, regularized gain, shrinkage and baseline sensitivity |
 | [Normalization](Normalization.lean) | 27 | Support, zero-mass policies, fold averages, scaling, binary tails, block rates, missing positives and scaled margins |
@@ -369,7 +370,7 @@ leaves stopping tolerances and finite-precision convergence to tests.
 |---|---|---|---|
 | cluster | `KMeans`, `MiniBatchKMeans`, `BisectingKMeans` | `centroid_step`, `mini_batch_step`, `bisect_sse` | Preserve total mass and coordinate sums through empty-center reassignment. [Clustering](../tests/cluster.rs) |
 | cluster | `Birch`, `AgglomerativeClustering`, `FeatureAgglomeration` | `birch_radius`, `ward_merge` | Merges preserve leaf membership and a cut partitions every leaf exactly once. [Hierarchy](../tests/hierarchy.rs) |
-| cluster | `DBSCAN`, `OPTICS`, `HDBSCAN` | `radius_window`, `reachability_cut`, `mutual_reachability_cut` | Compare pruned neighborhoods with full scans; distinguish closed radius from strict hierarchy cuts. [Density](../tests/cluster.rs), [reachability](../tests/reachability.rs) |
+| cluster | `DBSCAN`, `OPTICS`, `HDBSCAN` | `radius_window`, `radius_strict_gap`, `reachability_cut`, `mutual_reachability_cut` | Compare pruned neighborhoods with full scans; distinguish closed radius from strict hierarchy cuts. [Density](../tests/cluster.rs), [reachability](../tests/reachability.rs) |
 | compose | `TransformedTargetRegressor` | `target_line_units`, `corrected_scatter`, `borrow_iff`, `same_inverse`, `constant_target`, `decoded_column` | Check when averaging squared errors in scaled units can change the chosen penalty across outputs. [Targets](../tests/composition.rs), [refits](../tests/test_target_refit.py) |
 | covariance | `EmpiricalCovariance`, `LedoitWolf`, `OAS`, `ShrunkCovariance` | `centered_merge`, `fourth_moment_shift`, `shrinkage_trace` | Prove two shard-merge orders agree on exact moments before shrinkage. [Covariance](../tests/covariance.rs) |
 | covariance | `GraphicalLasso` | `inverse_diagonal`, `inverse_off_diagonal` | Combine block identities into a full column update given a valid Schur complement. [Graphical models](../tests/covariance.rs) |

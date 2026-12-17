@@ -33,45 +33,6 @@ one training transform; `fit_transform` still uses combined training methods.
   [column transform](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/mixed_pipeline.rs)
   or [feature union](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/composition.rs).
   Unions reject a branch that changes width even if another compensates.
-- Fit `SimpleImputer` and `MissingIndicator` on [sparse numeric readings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-a-blank-sparse-reading-mean).
-  Stored NaNs mark gaps. Implicit zeros count toward means and medians.
-  Pass Boolean masks to the fitted `indicator_` and numeric rows to the
-  standalone transformer. Category encoders require dense input.
-- Check [when three flags cost more than a dense array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md)
-  with `cargo xtask impute-summary`. Replay the output hashes, timing
-  ranges and memory measurements offline.
-- Replay [three encodings of one signed DBSCAN graph](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dbscan.md)
-  with `cargo xtask dbscan-summary`. Check the returned core rows and
-  compare wall time, CPU time and memory across five engines offline.
-- Run `cargo xtask rotations` to [turn the same 800 points](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rotations.md).
-  Check the diagram, replay the tree paths and see which quality or
-  throughput requirement each group of seeds missed.
-- Switch between [a stored zero and a missing reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.SimpleImputer&revision=a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c&fixture=15b540154df454a97183f16008db8e8485c672bce306f9868f4322a427330b84&flags=on&reading=zero).
-  Compare the same three queries with and without missingness flags and
-  see which change flips the ridge prediction after reload.
-- Check [split-conformal intervals against MAPIE](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/intervals.md)
-  with `cargo xtask intervals`. Compare pooled and per-simulation
-  coverage by group, then measure the cost of delayed answers.
-- Run `cargo xtask resume` to [restart a model search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/resume.md)
-  after 17 of 40 fits. Check every score, interrupt a write and compare
-  the work saved with the time spent on checkpoints.
-- Use `cargo xtask weight-repeat` to [run both slots with one executable](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#does-launch-order-change-the-result).
-  `cargo xtask profile-summary` now reports the first-to-second timing
-  ratio alongside the build comparison for balanced, seeded runs.
-
-- Fit `DBSCAN` on [sparse rows with signed weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-missingness-flag-turn-a-border-point-into-noise).
-  Rust `partition` returns core row indices. Python keeps nonempty
-  sparse core rows in CSR and preserves numeric dtypes on dense input too.
-- Replay [four encodings of one DBSCAN graph](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dbscan-9808ff5e/README.md)
-  with `python3 benchmarks/studies/check_dbscan.py --gap`. The strict
-  magnitude cut sped up the boundary case on both hosts, but the
-  single-axis CSR case got slower.
-
-### Changed
-
-- `SimpleImputer` fits sparse means faster on [three tested CSR layouts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md#what-happens-when-csr-stores-more-readings).
-  All fitted statistics and fills matched the corrected baseline. The
-  macOS dense row-major control was slower in 15 of 22 fit pairs.
 
 ### Fixed
 
@@ -129,28 +90,93 @@ one training transform; `fit_transform` still uses combined training methods.
 - `Lasso` and `ElasticNet` keep [tiny but influential training rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-tiny-weight-determine-the-slope)
   in dense and CSR fits, including joint responses and validation paths.
   Very large centered sums of squares can still exceed floating-point range.
+
+## 0.8.0 — 2026-12-17
+
+If you work with sparse measurements, try
+[switching one reading from zero to missing](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.SimpleImputer&revision=a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c&fixture=15b540154df454a97183f16008db8e8485c672bce306f9868f4322a427330b84&flags=on&reading=zero).
+The imputer fills the gap with zero, but the missingness flag changes
+the ridge prediction from 99 to 7. Compare the fit without flags:
+it predicts 7 in both cases.
+
+### Added
+
+- Fit `SimpleImputer` and `MissingIndicator` on
+  [sparse numeric rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/fitted-state.md#what-does-a-blank-sparse-reading-mean).
+  Implicit zeros count toward means and medians. Only stored NaNs mark
+  gaps. A column dropped because every reading was missing can still
+  supply a flag. Pass Boolean masks to the fitted `indicator_` and
+  numeric rows to the standalone transformer.
+- Cluster [sparse rows with signed weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/sample-weights.md#can-a-missingness-flag-turn-a-border-point-into-noise)
+  using `DBSCAN`. Rust `partition` returns core row indices without
+  copying features. Python keeps nonempty sparse core rows in CSR.
+  In the five-row example, adding a flag turns a border point into
+  noise even though its own neighborhood mass stays at one.
+- Run `cargo xtask impute-summary` to check
+  [when three Boolean flags take more space in sparse storage](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/research/impute-storage.md).
+  Run `cargo xtask dbscan-summary` to compare
+  [five engines on the same graph](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/research/dbscan.md).
+  Both commands verify the archived outputs before showing timings and memory.
+- Check [90% intervals against MAPIE](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/research/intervals.md)
+  with `cargo xtask intervals`. Coverage reached 89.57% overall but
+  only 49.63% in the noisier group. Run `cargo xtask rotations` to
+  [turn 800 points](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/research/rotations.md)
+  and see why neither real task justified further work on oblique splits.
+- Run `cargo xtask resume` to [restart a model search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/research/resume.md)
+  after 17 of 40 fits. All 40 scores matched. Including process startup,
+  the restart finished sooner in two of four comparisons.
+- Use `cargo xtask weight-repeat` to [run one executable in both slots](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/sample-weights.md#does-launch-order-change-the-result).
+  `cargo xtask profile-summary` now shows the first-to-second launch
+  ratio alongside the build comparison for balanced, seeded runs.
+  The earlier Linux slowdown with repeating SGD weights did not repeat.
+
+### Changed
+
+- `SimpleImputer` fitted means faster in 130 of 132 paired runs across
+  [three CSR layouts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/research/impute-storage.md#what-happens-when-csr-stores-more-readings).
+  All statistics and fills matched the corrected baseline. The dense
+  row-major control lost 15 of 22 macOS pairs
+  ([#472](https://github.com/dmoliveira/scikit-learn-in-rust/issues/472)).
+- `DBSCAN` skips candidates when a gap between magnitudes strictly
+  exceeds the radius. On the [boundary example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/research/dbscan-9808ff5e/README.md)
+  this cut the candidate count from 912,050 to 4,800. Single-axis CSR
+  fits got slower on both hosts. Replay both with `cargo xtask dbscan-summary --gap`.
+
+### Fixed
+
 - Dense `SimpleImputer` now uses the same compensated mean as CSR.
   For `[1e15, 1, -1e15, NaN]` the fill is `1/3` instead of `0.3125`.
-  [See the comparison and limits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-the-choice-of-storage-change-a-mean).
-  Refit to update a previously saved statistic.
-- [Playbook checks](https://github.com/dmoliveira/scikit-learn-in-rust/issues/453)
-  now retry once with a fresh Chrome profile if the browser stays alive
-  but never opens DevTools. An early exit or failed check still stops the run.
-
-- The [forecast replay](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#does-saving-one-bike-of-error-in-twenty-forecasts-count-as-a-win)
-  now keeps paired errors exact through resampling. A tie at the practical
-  threshold could previously count as a win.
+  [Refit to update a saved mean](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/fitted-state.md#can-the-choice-of-storage-change-a-mean).
 - Histogram boosting now rounds the sampled feature count up and uses
-  [the integer seed's separate feature stream](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#which-four-columns-can-the-stump-see).
+  [the integer seed's separate feature stream](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/sample-weights.md#which-four-columns-can-the-stump-see).
   Refit models using `max_features < 1.0` to use the corrected draws.
   With `None` or a shared `RandomState`, each fit now consumes
-  [two bounded draws](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#which-draw-belongs-to-the-next-fit).
-  This can change a later fit sharing that stream. Rust can replay the
-  pair with `HistBoostingSeeds` and `fit_with_seeds`.
-
+  [two bounded draws](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/sample-weights.md#which-draw-belongs-to-the-next-fit),
+  even at full width. This can change a later fit sharing the stream.
+  Rust can replay the pair with `HistBoostingSeeds` and `fit_with_seeds`.
+- The [forecast replay](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.8.0/docs/streams/replication.md#does-saving-one-bike-of-error-in-twenty-forecasts-count-as-a-win)
+  keeps paired errors exact through resampling. A tie at the practical
+  threshold could previously count as a win.
 - The [evidence viewer](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/)
   now rejects conflicting experiment settings instead of choosing the
   first value. Retry a failed report without losing your filters.
+- [Playbook checks](https://github.com/dmoliveira/scikit-learn-in-rust/issues/453)
+  retry once with a fresh Chrome profile if the browser stays alive but
+  never opens DevTools. An early exit or failed check still stops the run.
+
+### Known limits
+
+Impute NaNs before clustering. Category encoders still require dense
+input. Large cancelling values can give different means from scikit-learn:
+with `±1e16` in the example above, Rust retains the unit and the
+reference loses it. For repeated sparse coordinates, the DBSCAN binding
+sums small integers in float64 to avoid overflow in the original dtype.
+
+Thanks to @wevonosky for the sparse input and parameter reports in
+[#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162) and
+[#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+This experimental, community-driven release includes AI-assisted work,
+independent numerical checks and a Lean proof of the strict gap rule.
 
 ## 0.7.0 — 2026-12-17
 

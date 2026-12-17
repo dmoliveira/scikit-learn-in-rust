@@ -51,7 +51,7 @@ Usage: cargo xtask <command>
   weight-repeat --check PAIRS AA BB Compare both saved controls with their source schedule
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
   impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline
-  dbscan-summary [FILE...]          Replay signed radius graphs, paired fits and memory offline
+  dbscan-summary [--gap] [FILE...]  Replay signed graphs; --gap checks the two-host follow-up
   forest-replay [QUERY]             Check the archived housing forests and trace a test row
   profile-hdbscan [OPTIONS]          Compare HDBSCAN on five blobs and outliers; --scaling for 1–4k rows
   profile-histogram [OPTIONS]        Compare histogram fits and predictions on cached Adult and Bike

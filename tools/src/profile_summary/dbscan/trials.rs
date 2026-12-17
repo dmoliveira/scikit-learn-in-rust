@@ -74,7 +74,7 @@ impl Case {
         orders: &[[String; 5]; 10],
         times: &mut String,
         comparisons: &mut String,
-    ) -> Result<()> {
+    ) -> Result<f64> {
         let mut workers = [[[0.; 5]; 10]; 5];
         let mut positions = [[0; 10]; 5];
         for (round, (trial, order)) in self.trials.iter().zip(orders).enumerate() {
@@ -102,6 +102,7 @@ impl Case {
                 "| {name} | {engine} | {wall:.3} | {cpu:.3} | {start:.3} | {peak:.3} | {growth:.3} |"
             )?;
         }
+        let mut csr_lower = None;
         for (a, b, recorded) in [
             (0, 1, &self.ratios.old_dense_over_new_dense),
             (2, 3, &self.ratios.old_csr_over_new_csr),
@@ -129,6 +130,10 @@ impl Case {
                 "invalid time ratio"
             );
             let (lo, hi) = ratios::interval(&paired);
+            if (numerator, denominator) == ("old_csr", "new_csr") {
+                // The decision uses the recomputed, unrounded endpoint.
+                csr_lower = Some(lo);
+            }
             let middle = median_in_place(&mut paired);
             ensure!(
                 middle == recorded.median.0,
@@ -149,6 +154,6 @@ impl Case {
                 median_in_place(&mut by_launch)
             )?;
         }
-        Ok(())
+        csr_lower.context("missing paired CSR comparison")
     }
 }

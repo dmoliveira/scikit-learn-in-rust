@@ -5,7 +5,7 @@ const PUBLISHED: &str = include_str!("../../../../docs/research/dbscan-c7c81a3d.
 #[test]
 fn the_same_partition_has_opposite_timing_results() -> Result<()> {
     let report = parse_archive(PUBLISHED.as_bytes())?;
-    let text = report.summary(&report)?;
+    let text = report.summary(&report)?.text;
     assert!(text.contains("384 clusters, 576 core rows and 192 noise rows"));
     assert!(text.contains("1482240 → 889344 bytes dense; 38404 → 23044 bytes CSR"));
     assert!(text.contains("one_hot | new_csr | 0.156 | 0.166 | 133.844 | 134.742 | 0.898"));

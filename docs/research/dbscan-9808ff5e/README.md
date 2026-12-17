@@ -11,17 +11,19 @@ The simpler single-axis CSR case got slower on both machines.
 [Decision rule](https://github.com/dmoliveira/scikit-learn-in-rust/pull/467#issuecomment-7797271688) ·
 [Measurement jobs](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49993533471)
 
-Run this offline from the repository root with Python 3.12:
+Replay both hosts offline from the repository root:
 
 ```sh
-python3 benchmarks/studies/check_dbscan.py --gap
+cargo xtask dbscan-summary --gap
 ```
 
-The [checker](../../../benchmarks/studies/check_dbscan.py) uses only the
-standard library. It checks both report digests, rebuilds the signed
-neighborhoods with integers, verifies the labels, core indices and
-component bytes, then recomputes all 64 interval endpoints. Without
-`--gap` it replays the earlier three-layout study.
+The [Rust checker](../../../tools/src/profile_summary/dbscan/gap.rs)
+verifies the reports, compiler records and library inventories, rebuilds
+the signed neighborhoods with integers and checks the labels, core
+indices and component bytes. It then recomputes all 64 interval
+endpoints from 2,000 timed fits. Without `--gap` the command replays
+the earlier three-layout study. The [original checker](../../../benchmarks/studies/check_dbscan.py)
+provides an independent calculation.
 
 ## Try to break the shortcut
 
@@ -30,6 +32,8 @@ In each column let `inner` be the largest absolute value at or below
 on both sides and **`outer − inner > eps`**. For any pair on opposite
 sides, `|b − a| ≥ |b| − |a| ≥ outer − inner`. One coordinate alone
 rules out a Euclidean neighbor, even when the signs differ.
+The [Lean proof](../../../proofs/Neighbors.lean) `radius_strict_gap`
+derives this for integer coordinates from the squared distance bound.
 
 Bucket each row by the first usable column above the radius, or by
 one shared ID if there is none. Neighbors must have the same ID.
@@ -147,8 +151,10 @@ Run **Matched DBSCAN radius graphs** manually or use the
 [two-worktree instructions](../dbscan.md#repeat-the-two-builds) with
 `e3d55e0aea668782f3a76e1b47048d9f916f6948` for `before` and
 `9808ff5e4c8989f3743152e0ace7c6cc726ee723` for `filter`. Keep the
-runner in the second checkout. Pass a fresh report path instead of
-`--gap` to check a new run without substituting it for either archive.
+runner in the second checkout. For the last step run
+`cargo xtask dbscan-summary --gap target/dbscan-repeat.json` from
+this checkout. A fresh report gets its own summary. Only the two
+published hosts supply the decision.
 
 The [runner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/9808ff5e4c8989f3743152e0ace7c6cc726ee723/benchmarks/studies/dbscan.py)
 uses one thread per engine, scikit-learn 1.10.0, NumPy 2.3.5 and

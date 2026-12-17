@@ -5,11 +5,22 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
 
+mod screening;
+pub(super) use screening::Screen;
+
 pub(super) const GROUPS: usize = 192;
 pub(super) const ROWS: usize = 5 * GROUPS;
 pub(super) const WIDTH: usize = GROUPS + 1;
 pub(super) const NAMES: [&str; 3] = ["axis", "one_hot", "boundary"];
 pub(super) static GRAPHS: LazyLock<[Graph; 3]> = LazyLock::new(|| NAMES.map(reconstruct));
+static CHAIN: LazyLock<Graph> = LazyLock::new(|| reconstruct("chain"));
+
+pub(super) fn layouts(gap: bool) -> impl Iterator<Item = (&'static str, &'static Graph)> {
+    NAMES
+        .into_iter()
+        .zip(GRAPHS.iter())
+        .chain(gap.then(|| ("chain", &*CHAIN)))
+}
 
 type Row = [(usize, i32); 3];
 
@@ -37,6 +48,7 @@ pub(super) struct Graph {
     pub clusters: usize,
     pub core: usize,
     pub noise: usize,
+    pub screens: [Screen; 4],
 }
 
 fn rows(layout: &str) -> Vec<Row> {
@@ -46,6 +58,8 @@ fn rows(layout: &str) -> Vec<Row> {
             let value = [0, 0, 1, 2, 5][i % 5];
             let mut row = if layout == "axis" {
                 [(0, 8 * (group + 1) as i32), (1, 0), (GROUPS, value)]
+            } else if layout == "chain" {
+                [(group, 8), ((group + 1) % GROUPS, value), (GROUPS, 0)]
             } else {
                 [
                     (group, 8),
@@ -131,7 +145,7 @@ fn reconstruct(layout: &str) -> Graph {
     let stored = |i: usize| rows[i].map(|(j, value)| (j, f64::from(value)));
     let (input_bytes, mut source) = compressed((0..ROWS).map(stored), false);
     source.update(format!("<f8:({ROWS},):"));
-    for weight in weights {
+    for &weight in &weights {
         source.update(f64::from(weight).to_le_bytes());
     }
     let (output_bytes, csr) = compressed(core.iter().copied().map(stored), false);
@@ -164,5 +178,6 @@ fn reconstruct(layout: &str) -> Graph {
         clusters: clusters as usize,
         core: core.len(),
         noise: labels.iter().filter(|&&label| label == -1).count(),
+        screens: screening::compare(&rows, &graph, &weights),
     }
 }

@@ -484,6 +484,11 @@
           "name": "neighborhood_balance",
           "path": "proofs/Neighbors.lean",
           "scope": "For integer weights summing to zero, the neighborhood meets a threshold exactly when the complement sums to at most its negative. Membership is given."
+        },
+        {
+          "name": "radius_strict_gap",
+          "path": "proofs/Neighbors.lean",
+          "scope": "For integer coordinates, neighbors agree on which side of the radius their magnitudes occupy if the gap between the two sides strictly exceeds the radius."
         }
       ],
       "checks": [

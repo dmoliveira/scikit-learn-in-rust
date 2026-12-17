@@ -109,6 +109,12 @@ filter won 10/10 one-hot CSR fits but only 4/10 on the boundary layout.
 What changed when one stored zero per row became a one?
 Pass matching report paths to replay further runs offline.
 
+Run `cargo xtask dbscan-summary --gap` for the
+[two-host follow-up](docs/research/dbscan-9808ff5e/README.md).
+The strict gap cut won all 20 boundary CSR pairs but slowed the
+axis case on both hosts. Check the fourth layout, `chain`, to see
+why accepting an equal gap can turn a border point into a core point.
+
 For [cosine similarity](docs/cosine.md), measure all 1,179,648 pairs of
 768 queries and 1,536 reference rows. The ordinary dense case and four
 representations of a second, sparse sample use independent seeds for each
