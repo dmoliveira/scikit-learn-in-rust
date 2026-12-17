@@ -10,6 +10,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native, metrics
+from ._sparse_features import correct_sums
 
 if TYPE_CHECKING:
     from sklearn.utils import Tags  # type: ignore[import-untyped]
@@ -244,26 +245,28 @@ def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -
     return np.hstack([block.toarray() if hasattr(block, "tocsr") else block for block in blocks])
 
 
-def _csr_rows(x: Any) -> Any:
-    """Make sparse rows indexable without wrapping repeated readings."""
+def _csr_rows(x: Any, *, canonical: bool = False) -> Any:
+    """Make sparse rows indexable without losing repeated readings."""
     rows = x.tocsr()
-    if not (rows.dtype.kind in "biu" or (rows.dtype.kind == "f" and rows.dtype.itemsize < 8)):
-        return rows
-    # Only retry if conversion actually combined coordinates. In particular,
-    # unsorted but unique integer features keep their exact values and dtype.
     if getattr(x, "format", None) == "coo" and rows.nnz < x.nnz:
-        # Widen the values before the CSR reduction. COO.astype can instead
-        # sort every coordinate and sum duplicates before converting.
-        del rows
-        wide = copy.copy(x)
-        wide.data = x.data.astype(np.float64)
-        return wide.tocsr()
-    if not rows.has_canonical_format:
-        # CSR and CSC can retain repeated entries until a later slice is
-        # materialized. Combine them on a private copy before exposing it.
+        # COO converts and combines at once. Widen the private values first.
+        if rows.dtype != np.float64:
+            del rows
+            wide = copy.copy(x)
+            wide.data = x.data.astype(np.float64)
+            rows = wide.tocsr()
+        correct_sums(x, rows)
+    elif not rows.has_canonical_format:
+        # CSR and CSC can retain duplicates until a later slice is read.
         wide = rows.astype(np.float64)
         wide.sum_duplicates()
         if wide.nnz < rows.nnz:
+            changed = correct_sums(rows, wide)
+            # DBSCAN exposes the original double-precision core rows
+            # when their stored entries already represent the right sum.
+            if changed or rows.dtype != np.float64:
+                return wide
+        if canonical:
             return wide
     return rows
 
@@ -275,10 +278,9 @@ def _features(x: Any, *, allow_nan: bool = False) -> Any:
         return storage(_array(x))
     if x.ndim != 2:
         raise ValueError("Expected a two-dimensional sparse input")
-    csr = x.astype(np.float64, copy=False).tocsr()
-    if not csr.has_canonical_format:
-        csr = csr.copy()
-        csr.sum_duplicates()
+    if np.iscomplexobj(x):
+        raise ValueError("Complex data not supported")
+    csr = _csr_rows(x, canonical=True).astype(np.float64, copy=False)
     return storage.csr(csr.shape, csr.indptr.astype(np.uintp, copy=False),
                        csr.indices.astype(np.uintp, copy=False), csr.data)
 

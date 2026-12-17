@@ -64,6 +64,16 @@ def test_max_abs_rejects_infinite_values_and_wrong_width_before_updating():
             assert_array_equal(model.transform([[1., 2.]]), [[1., 1.]])
 
 
+@pytest.mark.parametrize("terms", [[np.inf, np.nan], [np.inf, -np.inf], [1j, 1., 2.]])
+def test_repeated_invalid_readings_cannot_become_a_gap_or_a_real_feature(terms):
+    model = rust.MaxAbsScaler().fit([[1., 2.]])
+    query = sparse.coo_array((terms, ([0] * len(terms), [1] * len(terms))), shape=(1, 2))
+    for operation in (model.partial_fit, model.transform):
+        with pytest.raises(ValueError, match="finite|Complex"):
+            operation(query)
+    assert_array_equal(model.max_abs_, [1., 2.])
+
+
 @pytest.mark.parametrize("name", ["MaxAbsScaler", "MinMaxScaler", "RobustScaler"])
 @pytest.mark.filterwarnings("ignore:All-NaN slice encountered:RuntimeWarning")
 def test_missing_readings_survive_scaling_and_reload(name, restore):

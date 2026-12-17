@@ -116,11 +116,14 @@ def test_dbscan_duplicate_coordinates_and_failed_sparse_refits(monkeypatch):
 @pytest.mark.parametrize("dtype,readings,total", [
     (np.int8, [100, 100], 200), (bool, [True, True], 2),
     (np.float32, [1e8, 1, -1e8], 1),
+    (np.float32, [2**60, 1, -(2**60)], 1),
+    (np.float64, [2**54, 1, -(2**54)], 1),
+    (np.int64, [2**53 + 1, -(2**53)], 1),
 ])
 def test_dbscan_clusters_and_returns_the_same_duplicate_readings(family, dtype, readings, total):
     values = np.array(readings, dtype=dtype)
     n = len(values)
-    # A narrow reduction would turn 200 into -56, 2 into True, or 1 into 0.
+    # Premature rounding would turn 200 into -56, 2 into True, or 1 into 0.
     # Compare with a reference that has already summed the coordinates exactly.
     ref = DBSCAN(eps=abs(total) / 2, min_samples=1).fit([[total], [0]])
     for name, args in [

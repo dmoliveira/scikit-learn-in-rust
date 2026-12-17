@@ -46,6 +46,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   the wide count batch ran faster in 19 of 20 rounds, but fitting slowed
   on Linux. Small batches and values such as 1/3 still use the direct scan.
 
+### Fixed
+
+- Python estimators such as `NearestCentroid` and `SimpleImputer` now keep small differences when
+  [repeated sparse readings cancel](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-is-the-nearest-document-to-an-unseen-word).
+  This can change a neighbor, cluster or imputed value compared with summing
+  in SciPy first. Refit from the original entries to recover those differences.
+  An infinite contribution can no longer become a missing value.
+
 ## 0.8.0 — 2026-12-17
 
 If you work with sparse measurements, try

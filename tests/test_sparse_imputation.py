@@ -101,6 +101,25 @@ def test_duplicate_coordinates_are_merged_before_missingness_is_decided():
     assert_array_equal(x.data, [0., 5., -7., np.nan, 8., 6., 1.])
 
 
+def test_repeated_readings_can_overflow_before_they_cancel():
+    big = np.finfo(float).max
+    x = sparse.csr_array(([big, 3., big, -3., -big, -big, 1., 5., np.nan, 4.],
+                          [1, 0, 1, 0, 1, 1, 1, 2, 2, 2], [0, 9, 10]), shape=(2, 3))
+    before = x.copy()
+    model = rust.SimpleImputer(add_indicator=True)
+    result = model.fit_transform(x)
+    assert_array_equal(model.statistics_, [0., .5, 4.])
+    assert_array_equal(result.toarray(), [[0., 1., 4., 1.], [0., 0., 4., 0.]])
+    assert result.nnz == 5  # Keep the explicit zero in column 0.
+    for key in ("data", "indices", "indptr"):
+        assert_array_equal(getattr(x, key), getattr(before, key))
+    # A sum that remains out of range is not a missing observation.
+    bad = sparse.coo_matrix(([big, big], ([0, 0], [0, 0])), shape=(1, 3))
+    with pytest.raises(ValueError):
+        model.fit(bad)
+    assert_array_equal(model.statistics_, [0., .5, 4.])
+
+
 @pytest.mark.parametrize("factory", [rust.SimpleImputer, rust.MissingIndicator])
 def test_empty_projection_still_validates_inputs_and_failed_refits_preserve_state(factory):
     model = factory()
