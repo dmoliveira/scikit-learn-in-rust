@@ -151,9 +151,16 @@ class _Stateless(_OneToOne):
     def _input(X):
         if not hasattr(X, "tocsr"):
             return _array(X)
+        if X.ndim != 2:
+            # Converting a 1-D COO array can overwrite its index and data.
+            raise ValueError("Expected a two-dimensional sparse input")
         if X.dtype.kind == "c":
             raise ValueError("Expected real-valued features")
-        return X if X.format in ("csr", "csc") else X.tocsr()
+        if X.format in ("csr", "csc"):
+            return X
+        # Keep narrow readings apart until _features widens them. The
+        # original dtype still controls the cutoff and the result type.
+        return X.tocoo() if X.dtype.itemsize < 8 else X.tocsr()
 
     def fit(self, X, y=None):
         self._settings()

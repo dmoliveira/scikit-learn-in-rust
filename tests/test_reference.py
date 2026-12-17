@@ -268,6 +268,41 @@ def test_sparse_rows_combine_duplicate_columns_on_a_copy():
     assert_array_equal(x.data, [4., 3., -4., 0.])
 
 
+@pytest.mark.parametrize("storage", [sparse.coo_matrix, sparse.coo_array])
+@pytest.mark.parametrize("parts, total, threshold", [
+    (np.array([-100, -100], np.int8), -200., 0),
+    (np.array([200, 200], np.uint8), 400., 200),
+    (np.array([True, True]), 2., 1),
+    (np.array([2**26, 1, -(2**26)], np.float32), 1., .5),
+])
+def test_sparse_row_transforms_combine_readings_before_narrowing(storage, parts, total, threshold):
+    # A direct COO -> CSR conversion can change the sign, merge True bits
+    # or round away a residual. The second feature fixes the relative scale.
+    data = np.array([1, *parts, 0], dtype=parts.dtype)
+    x = storage((data, ([0] * len(data), [1] + [0] * len(parts) + [2])), shape=(2, 3))
+    before = x.copy()
+    out = rust.Binarizer(threshold=threshold).fit_transform(x)
+    assert out.format == "csr" and isinstance(out, sparse.sparray) == isinstance(x, sparse.sparray)
+    expected = np.array([[total, 1, 0], [0, 0, 0]])
+    assert_array_equal(out.toarray(), (expected > threshold).astype(data.dtype), strict=True)
+    scaled = rust.Normalizer("max").transform(x)
+    assert scaled.nnz == 3  # Keep the explicitly stored zero.
+    dtype = np.float32 if data.dtype == np.float32 else np.float64
+    assert_array_equal(scaled.toarray(), (expected / abs(total)).astype(dtype), strict=True)
+    assert_array_equal(x.data, before.data)
+    assert_array_equal(x.col, before.col)
+
+
+def test_rejected_sparse_row_vector_keeps_its_original_coordinates():
+    x = sparse.coo_array(([2, 5, 1], ([1, 1, 0],)), shape=(2,))
+    for model in (rust.Normalizer(), rust.Binarizer()):
+        for method in (model.fit, model.transform):
+            with pytest.raises(ValueError):
+                method(x)
+            assert_array_equal(x.data, [2, 5, 1])
+            assert_array_equal(x.coords[0], [1, 1, 0])
+
+
 def test_implicit_zeros_stay_sparse_and_cannot_pass_a_negative_threshold():
     x = sparse.csr_array((2, 10_000_000), dtype=np.int32)
     for model in (rust.Normalizer(), rust.Binarizer()):
