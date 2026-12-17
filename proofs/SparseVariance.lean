@@ -260,4 +260,82 @@ theorem store_zero (left right : Column) (m m' : Int) (p q : Nat) :
   simp only [exact_test, observed, List.filterMap_append]
   rfl
 
+-- The overflow retry computes in smaller units. Express the original
+-- readings as k times those smaller integers, preserving both kinds of
+-- absence. This assumes the unit conversion itself is exact.
+def original (c : Column) (k : Int) : Column := c.map (Option.map (Option.map (k * ·)))
+
+theorem observed_units (c : Column) (k : Int) :
+    observed (original c k) = (observed c).map (k * ·) ∧ count (original c k) = count c := by
+  have same : observed (original c k) = (observed c).map (k * ·) := by
+    rw [observed, original, List.filterMap_map, observed, List.map_filterMap]
+    congr 1
+    funext slot
+    cases slot <;> simp
+  exact ⟨same, by rw [(observation_counts _).1, same, List.length_map, (observation_counts c).1]⟩
+
+theorem quadratic_units (c : Column) (k m m' : Int) :
+    corrected (original c k) m' = k*k*corrected c m := by
+  rw [observed_energy, observed_energy, (observed_units c k).1]
+  have sums (xs : List Int) :
+      (xs.map (k * ·)).sum = k*xs.sum ∧
+      (xs.map (fun v => k*v*(k*v))).sum = k*k*(xs.map (fun v => v*v)).sum := by
+    induction xs with
+    | nil => simp
+    | cons x xs ih =>
+      simp only [List.map_cons, List.sum_cons, ih.1, ih.2]
+      grind
+  simp only [energy, List.length_map, List.map_map, Function.comp_def,
+    (sums _).1, (sums _).2]
+  grind
+
+theorem range_units (c : Column) (k : Int) (positive : 0 < k) :
+    spread (original c k) = k * spread c := by
+  have members (x : Int) :
+      x ∈ extrema (original c k) ↔ ∃ y ∈ extrema c, k*y = x := by
+    simp only [extrema_members, (observed_units c k).1, List.mem_map]
+  unfold spread
+  by_cases empty : extrema c = []
+  · have none : extrema (original c k) = [] := by
+      apply List.eq_nil_iff_forall_not_mem.mpr
+      simp [members, empty]
+    simp [none, empty]
+  have hi : (extrema (original c k)).max? = some (k * (extrema c).max empty) := by
+    refine List.max?_eq_some_iff.mpr ⟨(members _).mpr ⟨_, List.max_mem empty, rfl⟩, ?_⟩
+    intro x hx
+    obtain ⟨y,hy,rfl⟩ := (members _).mp hx
+    exact (Int.mul_le_mul_left positive).mpr (List.le_max_of_mem hy)
+  have lo : (extrema (original c k)).min? = some (k * (extrema c).min empty) := by
+    refine List.min?_eq_some_iff.mpr ⟨(members _).mpr ⟨_, List.min_mem empty, rfl⟩, ?_⟩
+    intro x hx
+    obtain ⟨y,hy,rfl⟩ := (members _).mp hx
+    exact (Int.mul_le_mul_left positive).mpr (List.min_le_of_mem hy)
+  rw [hi, lo, List.max?_eq_some_max empty, List.min?_eq_some_min empty, Int.mul_sub]
+  rfl
+
+-- Nonempty columns only. Clear n² on both sides of the minimum.
+-- A precomputed range in original units must not be scaled a second time.
+def numerator (c : Column) (cap : Bool) (m : Int) :=
+  if cap ∧ count c = c.length then min (corrected c m) (spread c * count c * count c)
+  else corrected c m
+
+theorem retry_value (c : Column) (k m m' : Int) (positive : 0 < k) (cap : Bool) :
+    numerator (original c k) cap m' =
+      if cap ∧ count c = c.length then min (k*k*corrected c m) (k*spread c * count c * count c)
+      else k*k*corrected c m := by
+  rw [numerator, quadratic_units c k m m', range_units c k positive, (observed_units c k).2]
+  simp [original]
+
+-- Even when the uncapped variance exceeds the output limit, a complete
+-- column at cutoff zero has a usable score iff the range itself fits.
+theorem capped_overflow (c : Column) (m limit : Int) (cap : Bool) (nonempty : 0 < count c)
+    (large : limit * count c * count c < corrected c m) :
+    numerator c cap m ≤ limit * count c * count c ↔
+      cap ∧ count c = c.length ∧ spread c ≤ limit := by
+  have pos : 0 < (count c : Int) := by omega
+  have fits : spread c * count c * count c ≤ limit * count c * count c ↔ spread c ≤ limit := by
+    rw [Int.mul_le_mul_right pos, Int.mul_le_mul_right pos]
+  unfold numerator
+  split <;> grind
+
 end SparseVariance
