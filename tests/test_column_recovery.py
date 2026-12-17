@@ -146,6 +146,74 @@ def test_scale_only_can_recover_a_column_with_an_undefined_running_mean(restore)
     assert not fitted.inverse_transform(z, partial=True).missing.any()
 
 
+@pytest.mark.parametrize("step", [
+    rust.MinMaxScaler((-1., 1.), clip=True, copy=False),
+    rust.MaxAbsScaler(clip=True, copy=False),
+])
+def test_clipping_hides_endpoints_but_keeps_interior_readings_and_gaps(step, restore):
+    model = rust.ColumnTransformer([("scale", step, [2, 0])], remainder="passthrough")
+    saved = restore(model.fit([[-2., 7., -4.], [2., 8., 4.]]))
+    q = np.array([[-2., 1., 1.], [-8., 2., np.nan], [1., 3., 4.], [np.nan, 4., 9.]])
+    z = saved.transform(q)
+    before = z.copy()
+    # Standalone inverse scaling returns the boundary, even for the outliers.
+    back = saved.transformers_[0][1].inverse_transform(z[:, :2].copy())
+    np.testing.assert_array_equal(back, [[1., -2.], [np.nan, -2.], [4., 1.], [4., np.nan]])
+    with pytest.raises(ValueError, match="column 0: .*clipp.*column 2: .*clipp"):
+        saved.inverse_transform(z)
+    part = saved.inverse_transform(z, partial=True)
+    np.testing.assert_array_equal(part.missing, [[True, False, False]] * 2 + [[False, False, True]] * 2)
+    assert part.values[part.missing].tolist() == [None] * 4
+    np.testing.assert_array_equal(part.values[~part.missing].astype(float), q[~part.missing])
+    np.testing.assert_array_equal(z, before)
+    near = np.nextafter([[-2., 1., 4.]], 0.)
+    np.testing.assert_array_equal(saved.inverse_transform(saved.transform(near)).astype(float), near)
+    saved.transformers_[0][1].set_params(clip=False)
+    np.testing.assert_array_equal(saved.inverse_transform(saved.transform(q)).astype(float), q)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
+@pytest.mark.parametrize("sparse_output", [False, True])
+def test_current_clipping_bounds_survive_a_wider_indicator_join(dtype, sparse_output, restore):
+    pytest.importorskip("scipy")
+    model = rust.ColumnTransformer([
+        ("key", rust.OneHotEncoder(sparse_output=sparse_output), [0]),
+        ("scale", rust.MinMaxScaler((-1., 1.), copy=False), [1, 2]),
+    ], sparse_threshold=1.)
+    model.fit([[-1., -2., np.nan], [1., 2., np.nan]])
+    step = model.transformers_[1][1]
+    step.set_params(clip=True, feature_range=(.3, .7))
+    step.min_[:] = np.nan
+    step.scale_[:] = 1.
+    model = restore(model)
+    q = np.array([[-1., -3., 1.], [1., 1., 2.], [-1., 6., 3.], [1., np.nan, 4.]], dtype)
+    z = model.transform(q)
+    assert z.dtype == np.float64
+    assert hasattr(z, "tocsr") == sparse_output
+    part = model.inverse_transform(z, partial=True)
+    assert part.missing[:, 1].tolist() == [True, False, True, False]
+    assert part.values[[0, 2], 1].tolist() == [None, None]
+    np.testing.assert_array_equal(part.values[[1, 3], 1].astype(float), [1., np.nan])
+    assert part.missing[:, 2].all() and "undefined" in part.reasons[2]
+    assert "clipp" in part.reasons[1]
+    np.testing.assert_array_equal(part.values[:, 0], q[:, 0])
+
+
+def test_rounded_clipping_bound_is_only_ambiguous_at_a_possible_precision():
+    model = rust.ColumnTransformer([("scale", rust.MinMaxScaler(clip=True), [0])],
+                                   remainder="passthrough").fit([[0., 0.], [1., 1.]])
+    model.transformers_[0][1].set_params(feature_range=(0., .7))
+    # Passthrough cannot widen this stack. With a wider indicator branch
+    # the second reading rules out a narrower floating-point query.
+    q = np.array([[float(np.float32(.7)), 1.], [np.nextafter(.7, 0.), 0.]])
+    np.testing.assert_array_equal(model.inverse_transform(model.transform(q[:1])).astype(float), q[:1])
+    model.set_params(remainder=rust.OneHotEncoder(sparse_output=False)).fit([[0., 0.], [1., 1.]])
+    model.transformers_[0][1].set_params(feature_range=(0., .7))
+    np.testing.assert_array_equal(model.inverse_transform(model.transform(q)).astype(float), q)
+    with pytest.raises(ValueError, match="infinity|finite"):
+        model.inverse_transform([[np.inf, 1., 0.]], partial=True)
+
+
 @pytest.mark.parametrize("sparse_output", [False, True])
 @pytest.mark.parametrize("step", [
     rust.StandardScaler(copy=False), rust.MaxAbsScaler(), rust.MinMaxScaler(), rust.RobustScaler(),

@@ -6,7 +6,7 @@ from numpy.typing import NDArray
 
 from ._base import _not_fitted
 from ._sparse import numeric_entries
-from .preprocessing import OneHotEncoder
+from .preprocessing import MaxAbsScaler, MinMaxScaler, OneHotEncoder
 
 
 class ColumnLineage(NamedTuple):
@@ -24,7 +24,7 @@ class PartialColumns(NamedTuple):
 
 def _capability(branch):
     # Imported lazily because the public scalers live in the package initializer.
-    from . import MaxAbsScaler, MinMaxScaler, RobustScaler, StandardScaler
+    from . import RobustScaler, StandardScaler
     if isinstance(branch, str):
         return branch
     if type(branch) in (StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler):
@@ -45,6 +45,28 @@ def _inverse_rows(x):
     order = np.argsort(x.row, kind="stable")
     offsets = np.r_[0, np.bincount(x.row, minlength=x.shape[0]).cumsum()]
     return csr_matrix((x.data[order], x.col[order], offsets), shape=x.shape)
+
+
+def _clipping_mask(block, bounds, may_widen):
+    """Both tails include their endpoint, even for an in-range original."""
+    if np.isinf(block).any():
+        raise ValueError("Expected finite scaled values or NaNs")
+    with np.errstate(over="ignore", under="ignore"):
+        lo, hi = np.asarray(bounds, dtype=block.dtype)
+        mask = (block <= lo) | (block >= hi)
+        # A wider neighboring block can hide the query precision. Compare
+        # exact endpoint images, never a tolerance band around the limits.
+        if may_widen:
+            for dtype in (np.float16, np.float32):
+                if np.dtype(dtype).itemsize >= block.dtype.itemsize:
+                    continue
+                a, b = np.asarray(bounds, dtype=dtype)
+                if not (lo < a < hi or lo < b < hi):
+                    continue
+                hit = (block == a) | (block == b)
+                if hit.any() and np.array_equal(block, block.astype(dtype), equal_nan=True):
+                    mask |= hit
+    return mask
 
 
 class _ColumnInverse:
@@ -80,8 +102,10 @@ class _ColumnInverse:
 
         ``partial=True`` returns ``PartialColumns(values, missing, reasons)``.
         The boolean mask distinguishes an unavailable cell from a real None.
-        Inverse scaling uses floating point. Sparse one-hot blocks stay sparse;
-        the reconstructed input fields are dense.
+        A clipped endpoint cannot identify the original reading. Use the
+        same clipping settings as for ``transform``. Inverse scaling uses
+        floating point. Sparse one-hot blocks stay sparse; the reconstructed
+        input fields are dense.
         """
         if not hasattr(self, "lineage_"):
             if hasattr(self, "transformers_"):
@@ -97,8 +121,14 @@ class _ColumnInverse:
         decoded = np.full(shape, None, dtype=object)
         missing = np.ones(shape, dtype=bool)
         counts = np.zeros(shape[1], dtype=int)
-        for branch in self.lineage_:
-            if branch.capability != "drop":
+        # Dense extrema and passthrough branches all preserve the same
+        # floating query dtype. A different branch or CSR conversion need not.
+        may_widen = hasattr(values, "tocsr")
+        for i, branch in enumerate(self.lineage_):
+            if branch.capability != "drop" and branch.inputs:
+                if (branch.capability != "passthrough" and
+                        type(self.transformers_[i][1]) not in (MaxAbsScaler, MinMaxScaler)):
+                    may_widen = True
                 for col in branch.inputs:
                     counts[col] += 1
         reasons = {j: "dropped input" if count == 0 else "repeated selection"
@@ -133,7 +163,14 @@ class _ColumnInverse:
                     block = block.real
                 step = self.transformers_[i][1]
                 lost = step._undefined_scales()
-                block = step.inverse_transform(block.copy())  # StandardScaler(copy=False) can mutate a view.
+                # Check the scaled values before copy=False can overwrite
+                # them. Skip arithmetic on endpoints with no unique inverse.
+                block = block.copy()
+                if type(step) in (MaxAbsScaler, MinMaxScaler) and step.clip:
+                    block = step._input(block, step.n_features_in_)
+                    ambiguous = _clipping_mask(block, step._bounds(), may_widen)
+                    block[ambiguous] = np.nan
+                block = step.inverse_transform(block)
             for j, col in enumerate(branch.inputs):
                 if counts[col] != 1:
                     continue
@@ -143,7 +180,11 @@ class _ColumnInverse:
                 decoded[:, col] = block[:, j]
                 missing[:, col] = False if ambiguous is None else ambiguous[:, j]
                 if missing[:, col].any():
-                    reasons[col] = "unknown or ambiguous all-zero category"
+                    if kind == "scale":
+                        decoded[missing[:, col], col] = None
+                        reasons[col] = "at or beyond clipping bounds"
+                    else:
+                        reasons[col] = "unknown or ambiguous all-zero category"
         if partial:
             return PartialColumns(decoded, missing, reasons)
         if reasons:
