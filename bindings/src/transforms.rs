@@ -1,6 +1,6 @@
 use super::{
     X,
-    features::{MissingInput, Storage, output, sparse_output},
+    features::{Input, MissingInput, Storage, output, sparse_output},
     invalid, state,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
@@ -338,6 +338,15 @@ use sklearn_rust::preprocessing::{
     Binarizer, MaxAbsScaler, MinMaxScaler, Norm, Normalizer, RobustScaler,
 };
 
+fn normalizer(mode: &str) -> sklearn_rust::Result<Normalizer> {
+    match mode {
+        "l1" => Ok(Normalizer(Norm::L1)),
+        "l2" => Ok(Normalizer(Norm::L2)),
+        "max" => Ok(Normalizer(Norm::Max)),
+        _ => Err("invalid norm"),
+    }
+}
+
 #[pyfunction]
 pub fn row_transform<'py>(
     py: Python<'py>,
@@ -348,13 +357,29 @@ pub fn row_transform<'py>(
     let mut x = x.as_array().to_owned();
     py.detach(|| match mode {
         "binary" => Binarizer(threshold).transform_inplace(&mut x),
-        "l1" => Normalizer(Norm::L1).transform_inplace(&mut x),
-        "l2" => Normalizer(Norm::L2).transform_inplace(&mut x),
-        "max" => Normalizer(Norm::Max).transform_inplace(&mut x),
-        _ => Err("invalid norm"),
+        _ => normalizer(mode)?.transform_inplace(&mut x),
     })
     .map_err(invalid)?;
     Ok(x.into_pyarray(py))
+}
+
+#[pyfunction]
+pub fn sparse_row_transform<'py>(
+    py: Python<'py>,
+    x: &Input,
+    mode: &str,
+    threshold: f64,
+) -> PyResult<Bound<'py, PyAny>> {
+    let Storage::Sparse(x) = &x.0 else {
+        return Err(invalid("expected sparse features"));
+    };
+    let z = py
+        .detach(|| match mode {
+            "binary" => Binarizer(threshold).transform_sparse(x),
+            _ => Ok(normalizer(mode)?.transform_sparse(x)),
+        })
+        .map_err(invalid)?;
+    output(py, z, true)
 }
 
 #[pyclass(module = "sklearn_rust._native")]

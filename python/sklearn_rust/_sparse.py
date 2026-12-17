@@ -11,8 +11,8 @@ def _total(values):
     return sum(Fraction(*v.as_integer_ratio()) for v in values)
 
 
-def combine_duplicates(x, convert, *, dtype=None, min_run=2, allow_nan=False):
-    """Reduce runs of at least min_run entries, leaving shorter ones to CSR."""
+def combine_duplicates(x, convert, *, dtype=None, min_run=2, allow_nan=False, singles=None):
+    """Reduce repeated coordinates from the originals, optionally mapping singleton values."""
     x = x.tocoo(copy=True)
     source = x.data
     missing = not np.isfinite(source).all()
@@ -20,7 +20,9 @@ def combine_duplicates(x, convert, *, dtype=None, min_run=2, allow_nan=False):
         # NaN propagates within a reading but must never hide infinity.
         if not allow_nan or np.isinf(source).any() or (np.iscomplexobj(source) and np.isnan(source.imag).any()):
             raise ValueError("Expected finite sparse entries")
-    if dtype is not None:
+    if singles is not None:
+        x.data = singles(source)
+    elif dtype is not None:
         x.data = source.astype(dtype, copy=False)
     order = np.lexsort((x.col, x.row))
     rows, cols = x.row[order], x.col[order]

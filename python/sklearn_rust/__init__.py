@@ -78,6 +78,7 @@ from .preprocessing import (
     SplineTransformer, TargetEncoder, _OneToOne,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
+from ._row_transform import Binarizer, Normalizer
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
 from .svm import LinearSVC, LinearSVR, NuSVC, NuSVR, OneClassSVM, SVC, SVR
 from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
@@ -142,44 +143,6 @@ __all__ = [
     "MultiOutputClassifier", "MultiOutputRegressor", "ClassifierChain", "RegressorChain",
     "RFE", "RFECV", "SelectFromModel", "SequentialFeatureSelector",
 ]
-
-
-class _Stateless(_OneToOne):
-    def fit(self, X, y=None):
-        x = _array(X)
-        if x.ndim != 2 or not x.size or not np.isfinite(x).all():
-            raise ValueError("Expected a nonempty finite feature matrix")
-        return self._store(True, x)
-
-    def transform(self, X):
-        x = _array(X)
-        if x.ndim != 2 or x.shape[1] != getattr(self, "n_features_in_", x.shape[1]):
-            raise ValueError("Expected a matrix with matching feature count")
-        return _native.row_transform(x, *self._settings())
-
-
-class Binarizer(_Stateless):
-    """Return one for values strictly greater than the threshold."""
-    _params = ("threshold",)
-
-    def __init__(self, *, threshold=0.0):
-        self.threshold = threshold
-
-    def _settings(self):
-        return "binary", self.threshold
-
-
-class Normalizer(_Stateless):
-    """Normalize each row independently; leave zero rows unchanged."""
-    _params = ("norm",)
-
-    def __init__(self, norm="l2"):
-        self.norm = norm
-
-    def _settings(self):
-        if self.norm not in ("l1", "l2", "max"):
-            raise ValueError("norm must be 'l1', 'l2' or 'max'")
-        return self.norm, 0.0
 
 
 def _scale_data(x):
