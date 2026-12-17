@@ -694,6 +694,35 @@ fn sparse_center_distance_keeps_small_unshared_coordinates() -> Result<()> {
 }
 
 #[test]
+fn sparse_center_distance_keeps_the_fractional_part_of_an_unshared_square() -> Result<()> {
+    // Both squared norms round to 2^52 + 1_000_000. The query shares
+    // the first coordinate, so only the second should decide its label.
+    let common = 2_f64.powi(26);
+    let far = 1000. + 2_f64.powi(-13);
+    let x = array![[common, far], [common, 1000.]];
+    let init = CentroidInit::Centers(x.clone());
+    let query = Features::from(&array![[common, 0.]]).to_csr()?;
+    let model = KMeans::new(2).fit_with_options(&x, None, &init, None, 0.)?;
+    assert_eq!(model.predict(&query)?, array![1]);
+    assert_eq!(model.transform(&query)?, array![[far, 1000.]]);
+    let single = KMeans::new(1).fit(&array![[common, far]])?;
+    assert_eq!(single.score(&query)?, -(far * far));
+
+    // The first update must average the origin of the second axis with
+    // 1000, leaving the slightly more distant center alone.
+    let rows = Features::from(&array![[common, far], [common, 1000.], [common, 0.]]).to_csr()?;
+    let fit = KMeans {
+        max_iter: 1,
+        ..KMeans::new(2)
+    }
+    .fit_with_options(&rows, None, &init, None, 0.)?;
+    assert_eq!(fit.centers, array![[common, far], [common, 500.]]);
+    assert_eq!(fit.labels, array![0, 0, 1]);
+    assert_eq!(fit.inertia, 500_f64.powi(2) + (far - 1000.).powi(2));
+    Ok(())
+}
+
+#[test]
 fn bisecting_prediction_preserves_the_parent_decision() -> Result<()> {
     // Root centers 2 and 20 split at 11. After splitting the left child,
     // the flat nearest-center boundary between 4 and 20 would be at 12.

@@ -565,12 +565,30 @@ fn closest(distances: impl Iterator<Item = f64>) -> (usize, f64) {
         })
 }
 
-// Cache the energy of each dense center. A CSR distance then needs only
-// the stored input coordinates, without a dense temporary per sample.
+// Keep the low part of the squared norm: the CSR row may share almost
+// all the center's energy, leaving just that low part at implicit zeros.
+#[derive(Default)]
+struct CenterEnergy {
+    sum: f64,
+    error: f64,
+    count: usize,
+}
+
+impl CenterEnergy {
+    fn new(values: impl Iterator<Item = f64>) -> Self {
+        let mut energy = Self::default();
+        for v in values {
+            accumulate(&mut energy.sum, &mut energy.error, v * v);
+            energy.count += usize::from(v != 0.);
+        }
+        energy
+    }
+}
+
 pub(super) struct Distances<'a> {
     x: Features<'a>,
     centers: &'a Matrix,
-    energy: Vec<(f64, usize)>,
+    energy: Vec<CenterEnergy>,
 }
 
 impl<'a> Distances<'a> {
@@ -581,7 +599,7 @@ impl<'a> Distances<'a> {
             Features::Sparse(_) => centers
                 .rows()
                 .into_iter()
-                .map(|row| (row.dot(&row), row.iter().filter(|&&v| v != 0.).count()))
+                .map(|row| CenterEnergy::new(row.iter().copied()))
                 .collect(),
         };
         Ok(Self { x, centers, energy })
@@ -626,21 +644,26 @@ impl<'a> Distances<'a> {
         match self.x {
             Features::Dense(a) => distance2(a.row(i), center),
             Features::Sparse(a) => {
-                let (mut sum, mut included, mut matched) = (0., 0., 0);
+                let total = &self.energy[j];
+                let (mut sum, mut rest, mut low) = (0., total.sum, total.error);
                 for (c, v) in a.row(i) {
-                    sum += (v - center[c]).powi(2);
-                    included += center[c] * center[c];
-                    matched += usize::from(center[c] != 0.);
+                    let z = center[c];
+                    sum += (v - z).powi(2);
+                    // The remaining energy includes this square. Recover
+                    // the part lost when subtracting it (FastTwoSum).
+                    let square = z * z;
+                    let next = rest - square;
+                    low += (rest - next) - square;
+                    rest = next;
                 }
-                let (total, count) = self.energy[j];
-                if matched == count {
-                    return sum;
-                }
-                let d = sum + (total - included);
-                if d > total * 1e-10 {
+                let d = sum + (rest + low);
+                if d > total.sum * 1e-10 || total.count == 0 {
                     d
+                } else if a.row(i).filter(|&(c, _)| center[c] != 0.).count() == total.count {
+                    sum
                 } else {
-                    // Resolve near-cancellation, e.g. [1e12,0] vs [1e12,1].
+                    // Even the corrections can cancel, or a shared
+                    // square can overflow. Subtract the coordinates first.
                     squared_distance(self.x, i, self.centers.into(), j)
                 }
             }

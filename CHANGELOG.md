@@ -29,6 +29,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Sparse K-means queries keep [small differences between centers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  when a large shared coordinate used to round distinct distances to a
+  tie. Rounding can still affect assignments near a boundary.
 - `KMeans`, `BisectingKMeans` and `MiniBatchKMeans` compare [very small center shifts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
   in scaled units. Rounding the move or the stopping threshold could
   end a fit early or disable a positive mini-batch tolerance.
