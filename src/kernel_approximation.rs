@@ -416,6 +416,11 @@ pub struct TensorSketch {
 }
 
 impl TensorSketch {
+    /// Number of output buckets, including those with no assigned features.
+    pub fn components(&self) -> usize {
+        self.components
+    }
+
     pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         let x = x.into();
         x.validate(|_| true)?;

@@ -210,6 +210,12 @@ impl Landmarks {
             "component_indices_",
             self.0.component_indices.clone().into_pyarray(py),
         )?;
+        let basis = match self.0.components() {
+            Features::Dense(a) => a.clone().into_pyarray(py).into_any(),
+            Features::Sparse(a) => output(py, a.clone(), true)?,
+        };
+        attrs.set_item("components_", basis)?;
+        attrs.set_item("_n_features_out", self.0.component_indices.len())?;
         Ok(attrs)
     }
 
@@ -315,6 +321,7 @@ impl FeatureMap {
         let attrs = PyDict::new(py);
         match &self.0 {
             Map::Fourier(m) => {
+                attrs.set_item("_n_features_out", m.offsets.len())?;
                 attrs.set_item("random_weights_", m.weights.clone().into_pyarray(py))?;
                 attrs.set_item("random_offset_", m.offsets.clone().into_pyarray(py))?;
                 if let Some(g) = m.gamma {
@@ -322,11 +329,13 @@ impl FeatureMap {
                 }
             }
             Map::Polynomial(m) => {
+                attrs.set_item("_n_features_out", m.components())?;
                 attrs.set_item("indexHash_", m.indices.clone().into_pyarray(py))?;
                 attrs.set_item("bitHash_", m.signs.mapv(|v| v as i64).into_pyarray(py))?;
             }
             Map::Histogram(_) => (),
             Map::Center(m) => {
+                attrs.set_item("_n_features_out", m.column_mean().len())?;
                 attrs.set_item("K_fit_rows_", m.column_mean().clone().into_pyarray(py))?;
                 attrs.set_item("K_fit_all_", m.column_mean().mean().unwrap())?;
             }

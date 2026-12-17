@@ -1,28 +1,53 @@
 """Reproducible kernel approximations for dense and CSR observations."""
 import warnings
+from numbers import Real
+
 import numpy as np
 from . import _native
 from ._base import _Transformer, _features, _input_names, _integer, _seed, _unpack
+from ._sparse import numeric_entries
 
 
-def _map_input(X, width=None):
-    x = X if hasattr(X, "shape") else np.asarray(X)
-    if x.ndim != 2 or (width is not None and x.shape[1] != width):
-        raise ValueError("Expected a matrix with matching feature count")
-    return _features(x)
+def _parameter(value, name, *, nonnegative=True):
+    if not isinstance(value, Real) or not np.isfinite(float(value)) or (nonnegative and value < 0):
+        raise ValueError(f"Invalid {name}")
+    return float(value)
 
 
-class _Map(_Transformer):
+class _MapInput(_Transformer):
+    def _map_input(self, X, width=None, *, training=False):
+        x = self._checked_matrix(X, width)
+        if hasattr(x, "tocsr"):
+            x = numeric_entries(x)
+        elif training:
+            # Reject invalid readings before drawing the native seed.
+            x = np.asarray(x, dtype=np.float64)
+            if not np.isfinite(x).all():
+                raise ValueError("Expected finite training data")
+        return _features(x)
+
+
+class _Map(_MapInput):
+    def _train(self, X, project):
+        x = self._map_input(X, training=True)
+        model = self._fit_map(x)
+        # Both operations use the same owned input. Publish after all
+        # projections, public copies and warnings have succeeded.
+        result = model.transform(x) if project else self
+        self.__dict__.update(self._attributes(model), _model=model, n_features_in_=x.shape[1])
+        return result
+
+    def _attributes(self, model):
+        return model.attributes()
+
     def fit(self, X, y=None):
-        if not hasattr(X, "shape"):
-            X = np.asarray(X)
-        model = self._fit_map(_features(X))
-        self.__dict__.update(model.attributes())
-        self._n_features_out = getattr(self, "n_components", X.shape[1])
-        return self._store(model, X)
+        return self._train(X, False)
+
+    def fit_transform(self, X, y=None):
+        return self._train(X, True)
 
     def transform(self, X):
-        return self._fitted().transform(_map_input(X, self.n_features_in_))
+        return self._fitted().transform(self._map_input(X, self.n_features_in_))
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
@@ -43,15 +68,13 @@ class Nystroem(_Map):
         self.n_components = n_components
         self.random_state = random_state
 
-    def fit(self, X, y=None):
-        x = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X, dtype=np.float64)
-        super().fit(x)
-        self.component_indices_ = self.component_indices_.view(np.intp)
-        self.components_ = x[self.component_indices_]
-        self._n_features_out = len(self.component_indices_)
-        if self._n_features_out < self.n_components:
-            warnings.warn("n_components exceeds training size; using all rows", stacklevel=2)
-        return self
+    def _attributes(self, model):
+        attrs = model.attributes()
+        attrs["component_indices_"] = attrs["component_indices_"].view(np.intp)
+        attrs["components_"] = _unpack(attrs["components_"])
+        if attrs["_n_features_out"] < self.n_components:
+            warnings.warn("n_components exceeds training size; using all rows", stacklevel=4)
+        return attrs
 
     def _fit_map(self, x):
         m = _integer(self.n_components, "n_components", 1)
@@ -72,9 +95,8 @@ class RBFSampler(_Map):
 
     def _fit_map(self, x):
         m = _integer(self.n_components, "n_components", 1)
-        if self.gamma is None or (isinstance(self.gamma, str) and self.gamma != "scale"):
-            raise ValueError("Expected gamma='scale' or nonnegative gamma")
-        gamma = None if self.gamma == "scale" else self.gamma
+        gamma = (None if isinstance(self.gamma, str) and self.gamma == "scale"
+                 else _parameter(self.gamma, "gamma"))
         return _native.FeatureMap.sample(x, m, _seed(self.random_state), gamma, None)
 
 
@@ -89,9 +111,8 @@ class SkewedChi2Sampler(_Map):
 
     def _fit_map(self, x):
         m = _integer(self.n_components, "n_components", 1)
-        if self.skewedness is None:
-            raise ValueError("Expected a numeric skewedness")
-        return _native.FeatureMap.sample(x, m, _seed(self.random_state), None, self.skewedness)
+        skew = _parameter(self.skewedness, "skewedness", nonnegative=False)
+        return _native.FeatureMap.sample(x, m, _seed(self.random_state), None, skew)
 
 
 class PolynomialCountSketch(_Map):
@@ -109,10 +130,11 @@ class PolynomialCountSketch(_Map):
     def _fit_map(self, x):
         m = _integer(self.n_components, "n_components", 1)
         d = _integer(self.degree, "degree", 1)
-        return _native.FeatureMap.polynomial(x, m, _seed(self.random_state), d, self.gamma, self.coef0)
+        gamma, bias = _parameter(self.gamma, "gamma"), _parameter(self.coef0, "coef0")
+        return _native.FeatureMap.polynomial(x, m, _seed(self.random_state), d, gamma, bias)
 
 
-class AdditiveChi2Sampler(_Transformer):
+class AdditiveChi2Sampler(_MapInput):
     """Map nonnegative coordinates to bands. Fit only records the input width."""
     _requires_fit = False
     _sparse_input = True
@@ -137,12 +159,18 @@ class AdditiveChi2Sampler(_Transformer):
         return _native.FeatureMap.histogram(x, steps, interval)
 
     def fit(self, X, y=None):
-        x = _map_input(X)
+        x = self._map_input(X)
         self._map(x)
         return self._store(True, x)
 
+    def fit_transform(self, X, y=None):
+        x = self._map_input(X)
+        result = _unpack(self._map().transform(x))
+        self._store(True, x)
+        return result
+
     def transform(self, X):
-        x = _map_input(X, getattr(self, "n_features_in_", None))
+        x = self._map_input(X, getattr(self, "n_features_in_", None))
         return _unpack(self._map().transform(x))
 
     def get_feature_names_out(self, input_features=None):
