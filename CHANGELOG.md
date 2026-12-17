@@ -39,6 +39,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `LocalOutlierFactor` now accepts [sparse rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)
+  in `fit_predict`, neighbor graphs and novelty queries, including after reload.
 - Python k-neighbor and radius classifiers and regressors now accept
   [sparse training and query rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162).
   Dense and sparse rows can be mixed, including after a model reload.

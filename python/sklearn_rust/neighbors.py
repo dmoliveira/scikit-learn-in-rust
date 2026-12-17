@@ -277,8 +277,9 @@ class RadiusNeighborsRegressor(_Mean, _RadiusNeighbors):
 
 
 class LocalOutlierFactor(_KQuery):
-    """Detect outliers in training data or score new observations with novelty=True."""
+    """Detect outliers in dense or sparse rows, or score new rows with novelty=True."""
     _estimator_type = "outlier_detector"
+    _sparse_input = True
     _params = ("n_neighbors", "contamination", "novelty")
 
     def __init__(self, n_neighbors=20, *, contamination="auto", novelty=False):
@@ -287,13 +288,13 @@ class LocalOutlierFactor(_KQuery):
         self.novelty = novelty
 
     def fit(self, X, y=None):
-        x = _array(X)
+        x = _search_rows(X, self._sparse_input)
         fraction = None if self.contamination == "auto" else self.contamination
         if self.contamination is None:
             raise ValueError("Expected contamination='auto' or a fraction in (0, .5]")
         k = self._k()
         model = _native.NeighborIndex.outlier(x, k, fraction)
-        if k > len(x):
+        if k > x.shape[0]:
             warnings.warn("n_neighbors exceeds training size; using n_samples - 1", stacklevel=2)
         self.n_neighbors_, self.offset_, self.negative_outlier_factor_ = model.outlier_stats()
         return self._store(model, x)
@@ -307,7 +308,7 @@ class LocalOutlierFactor(_KQuery):
     def score_samples(self, X):
         if not self.novelty:
             raise AttributeError("Set novelty=True to score new observations")
-        return self._fitted().score_samples(_array(X))
+        return self._fitted().score_samples(_search_rows(X, self._sparse_input))
 
     def decision_function(self, X):
         return self.score_samples(X) - self.offset_

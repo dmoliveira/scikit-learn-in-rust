@@ -280,6 +280,52 @@ def test_local_outlier_factor_and_novelty_are_distinct(fraction):
     assert_array_equal(model.predict(query), ref.predict(query))
 
 
+@pytest.mark.parametrize("fraction", ["auto", .2])
+def test_sparse_local_outlier_factor_mixes_training_and_query_formats(restore, fraction):
+    rng = np.random.default_rng(625)
+    x, q = [rng.integers(-1000, 1001, (n, 7)) / 256. for n in (47, 12)]
+    x[:, 2:][np.abs(x[:, 2:]) < 2.] = 0.
+    q[0] = x[3]
+    opts = dict(n_neighbors=5, contamination=fraction)
+    model = rust.LocalOutlierFactor(**opts)
+    ref = neighbors.LocalOutlierFactor(algorithm="brute", **opts)
+    assert_array_equal(model.fit_predict(sparse.coo_array(x)), ref.fit_predict(x))
+    assert_allclose(model.negative_outlier_factor_, ref.negative_outlier_factor_, atol=1e-13)
+    assert_allclose(model.offset_, ref.offset_, atol=1e-13)
+    ref.set_params(novelty=True).fit(x)
+    saved = restore(model.set_params(novelty=True).fit(sparse.csr_matrix(x)))
+    with pytest.raises(ValueError):
+        saved.fit(sparse.csr_array(x[:1]))
+    with pytest.raises(ValueError):
+        saved.score_samples(sparse.coo_array(q[:, :-1]))
+    for fitted, query in [(saved, q), (saved, sparse.csc_array(q)),
+                          (model.fit(x), sparse.csr_matrix(q))]:
+        assert_allclose(fitted.score_samples(query), ref.score_samples(q), atol=1e-13)
+        assert_allclose(fitted.decision_function(query), ref.decision_function(q), atol=1e-13)
+        assert_array_equal(fitted.predict(query), ref.predict(q))
+        for new, expected in [(None, None), (query, q)]:
+            graph = fitted.kneighbors_graph(new, mode="distance")
+            control = ref.kneighbors_graph(expected, mode="distance")
+            assert_array_equal(graph.indices, control.indices)
+            assert_allclose(graph.data, control.data, atol=1e-13)
+
+
+def test_sparse_outlier_rows_keep_duplicates_and_clip_k(restore):
+    width = 2**32 + 1
+    # The first two rows are duplicates after summing coordinates. Only
+    # training excludes the third row from its own neighborhood.
+    x = sparse.csr_array(([2., -2., 1.], [0, 0, width - 1], [0, 2, 2, 3]), shape=(3, width))
+    model = rust.LocalOutlierFactor(n_neighbors=1, novelty=True).fit(x)
+    assert not x.has_canonical_format and x.nnz == 3
+    saved = restore(model)
+    assert_array_equal(saved.negative_outlier_factor_, [-1., -1., -10000000001.])
+    assert_array_equal(saved.score_samples(x), [-1., -1., -1.])
+    with pytest.warns(UserWarning, match="training size"):
+        clipped = rust.LocalOutlierFactor(n_neighbors=4).fit(x)
+    assert clipped.n_neighbors_ == 2
+    assert_array_equal(clipped.negative_outlier_factor_, [-1., -1., -1.])
+
+
 @pytest.mark.parametrize("rank", [2, 3, 4])
 def test_nca_automatic_starting_metric(rank):
     from sklearn.datasets import load_iris

@@ -174,7 +174,7 @@ PORT_GAPS = {
         DecisionTreeRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
         KNeighborsTransformer LinearSVC
-        LinearSVR LocalOutlierFactor MissingIndicator
+        LinearSVR MissingIndicator
         MultiOutputClassifier MultiOutputRegressor NearestCentroid Normalizer NuSVC NuSVR
         OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier
         RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor

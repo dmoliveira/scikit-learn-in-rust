@@ -153,6 +153,7 @@ enum Model {
     SparseSearch(SparseIndex),
     SparseVotes(FittedKNeighborsClassifier<SparseIndex>),
     SparseMean(FittedKNeighborsRegressor<SparseIndex>),
+    SparseOutlier(FittedLocalOutlierFactor<SparseIndex>),
 }
 
 macro_rules! fit_neighbors {
@@ -186,6 +187,7 @@ impl NeighborIndex {
             Model::SparseSearch(index) => return sparse_graph(index),
             Model::SparseVotes(m) => return sparse_graph(m.index()),
             Model::SparseMean(m) => return sparse_graph(m.index()),
+            Model::SparseOutlier(m) => return sparse_graph(m.index()),
             Model::Search(index) => index,
             Model::Votes(m) => m.index(),
             Model::Mean(m) => m.index(),
@@ -300,43 +302,46 @@ impl NeighborIndex {
     #[staticmethod]
     fn outlier(
         py: Python<'_>,
-        x: X<'_>,
+        x: Rows<'_>,
         n_neighbors: usize,
         contamination: Option<f64>,
     ) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
-        py.detach(move || {
-            LocalOutlierFactor {
-                n_neighbors,
-                contamination,
-            }
-            .fit_owned(x)
+        let x = x.prepare()?;
+        let rule = LocalOutlierFactor {
+            n_neighbors,
+            contamination,
+        };
+        py.detach(move || match x {
+            Prepared::Dense(x) => rule.fit_owned(x).map(Model::Outlier),
+            Prepared::Sparse(x) => rule.fit_sparse(x).map(Model::SparseOutlier),
         })
-        .map(|m| Self(Model::Outlier(m)))
+        .map(Self)
         .map_err(invalid)
     }
     fn outlier_stats<'py>(
         &self,
         py: Python<'py>,
     ) -> PyResult<(usize, f64, Bound<'py, PyArray1<f64>>)> {
-        let Model::Outlier(m) = &self.0 else {
-            return Err(invalid("expected LOF"));
+        let (k, offset, scores) = match &self.0 {
+            Model::Outlier(m) => (m.n_neighbors, m.offset, &m.negative_outlier_factor),
+            Model::SparseOutlier(m) => (m.n_neighbors, m.offset, &m.negative_outlier_factor),
+            _ => return Err(invalid("expected LOF")),
         };
-        Ok((
-            m.n_neighbors,
-            m.offset,
-            m.negative_outlier_factor.clone().into_pyarray(py),
-        ))
+        Ok((k, offset, scores.clone().into_pyarray(py)))
     }
-    fn score_samples<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let Model::Outlier(m) = &self.0 else {
-            return Err(invalid("expected LOF"));
-        };
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| m.score_samples(&x))
-            .map_err(invalid)?
-            .into_pyarray(py))
+    fn score_samples<'py>(
+        &self,
+        py: Python<'py>,
+        x: Rows<'_>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let x = x.prepare()?;
+        let q = x.view();
+        let scores = py.detach(|| match &self.0 {
+            Model::Outlier(m) => m.score_samples_features(q),
+            Model::SparseOutlier(m) => m.score_samples_features(q),
+            _ => Err("expected LOF"),
+        });
+        Ok(scores.map_err(invalid)?.into_pyarray(py))
     }
     fn predict<'py>(&self, py: Python<'py>, x: Rows<'_>) -> PyResult<Bound<'py, PyAny>> {
         let x = x.prepare()?;
