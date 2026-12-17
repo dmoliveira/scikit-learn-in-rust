@@ -1,6 +1,8 @@
 //! Rebuild the missing predicate locally. Keep the old vocabulary/code
 //! triple byte-for-byte for every encoder without an actual pool.
 use super::{Array2, CatVal, CategoryOptions, OrdinalEncoder};
+use crate::invalid;
+use pyo3::{exceptions::PyValueError, prelude::*, types::PyList};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use std::{fmt, marker::PhantomData};
 
@@ -27,18 +29,46 @@ impl Key for CatVal {
     }
 }
 
-pub(super) fn fit<T: Key>(
+pub(super) fn fit<T: Key + Send + Sync>(
+    py: Python<'_>,
     table: &Array2<T>,
     missing: f64,
     unknown: Option<f64>,
     options: CategoryOptions<T>,
-) -> sklearn_rust::Result<OrdinalEncoder<T>> {
+    names: Option<&Bound<'_, PyList>>,
+) -> PyResult<OrdinalEncoder<T>> {
     if let Some(columns) = &options.categories
         && columns.iter().flatten().any(|v| !v.valid())
     {
-        return Err("expected finite categories or NaN");
+        return Err(invalid("expected finite categories or NaN"));
     }
-    options.fit_ordinal_with_missing(table, T::missing, missing, unknown)
+    // A nonnegative code can collide with a compact code. Learn once,
+    // then report just the fields in which that collision actually occurs.
+    let initial = if missing >= 0. { f64::NAN } else { missing };
+    let model = py
+        .detach(|| options.fit_ordinal_with_missing(table, T::missing, initial, unknown))
+        .map_err(invalid)?;
+    if missing >= 0. {
+        let mut conflicts = model
+            .missing_features()
+            .filter_map(|(j, width)| (missing < width as f64).then_some(j))
+            .peekable();
+        if conflicts.peek().is_some() {
+            let fields = PyList::empty(py);
+            for j in conflicts {
+                match names {
+                    Some(names) => fields.append(names.get_item(j)?)?,
+                    None => fields.append(j)?,
+                }
+            }
+            return Err(PyValueError::new_err(format!(
+                "encoded_missing_value ({missing}) is already used to encode a known category in features: {fields}"
+            )));
+        }
+    } else {
+        return Ok(model);
+    }
+    model.with_missing_value(missing).map_err(invalid)
 }
 
 #[derive(Serialize, Deserialize)]

@@ -10,11 +10,54 @@ from ridge_crossfit import exact_features, exact_line, fixture, responses
 import bayes_counts
 import linear_margins
 import mlp_restart
+import search_weights
 import sparse_readings
 import empty_documents
 
 
 class OperationControls(unittest.TestCase):
+    def test_repeated_coordinates_reach_both_searches_before_any_reduction(self):
+        for name, case, data, _, tol, _ in search_weights.cases():
+            if case != "difficult":
+                continue
+            for dtype in data["storage"]:
+                matrix = search_weights.fit_call(API(), data, dtype).args[0]
+                self.assertEqual((matrix.format, matrix.dtype.name, matrix.nnz), ("coo", dtype, 12))
+                self.assertEqual(matrix.data[-2:].tolist(), [150, 150])
+            scores, alpha, margins = search_weights.exact(data, wrap=False)
+            self.assertEqual(alpha, 1_000_000)
+            self.assertEqual(margins, [Fraction(v, 2797) for v in (-81, 27, 135)])
+            self.assertEqual(scores[-1], [Fraction(1, 3)] * 2)
+            labels, values = search_weights.responses(API(), data, tol)
+            result = dict(zip(labels, values, strict=True))
+            self.assertEqual(result["uint8 · Selected α"], 10000)
+            self.assertEqual(result["float64 · Selected α"], alpha)
+            # Keep both coordinates but lower the last sum to 255.
+            data["x"][-1][-1] = 105
+            self.assertEqual(search_weights.exact(data, wrap=False),
+                             search_weights.exact(data, wrap=True))
+            _, values = search_weights.responses(API(), data, tol)
+            a, b = np.split(np.asarray(values), 2)
+            np.testing.assert_array_equal(a, b)
+
+    def test_validation_weight_and_candidate_order_are_separate_interventions(self):
+        for name, case, data, _, tol, _ in search_weights.cases():
+            if case == "invalid":
+                self.assertIn("sample_weight.shape", rejection(API(), name, data))
+                self.assertIsNone(rejection(API(), name, dict(data, weights=[1] * 6)))
+            if case != "ordinary":
+                continue
+            labels, values = search_weights.responses(API(), data, tol)
+            scores = dict(zip(labels, values, strict=True))
+            for key, choice, best in [("sample_weight", 1, 5/7), ("guess__sample_weight", 0, 2/3)]:
+                self.assertEqual(scores[f"{key} · Selected constant"], choice)
+                self.assertEqual(scores[f"{key} · Best score"], best)
+                self.assertEqual(scores[f"{key} · Prior 1"], 5/7)
+            if name == "RandomizedSearchCV":
+                data["options"]["random_state"] = 0
+                with self.assertRaisesRegex(ValueError, "draw order"):
+                    search_weights.responses(API(), data, tol)
+
     def test_zero_weight_rejection_disappears_with_positive_mass(self):
         for name, case, data, _ in linear_margins.cases():
             if case == "invalid":

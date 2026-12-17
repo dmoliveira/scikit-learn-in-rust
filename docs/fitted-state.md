@@ -1162,6 +1162,16 @@ The [checkpoint checks](../tests/category_frequency.rs) reject repeated
 or out-of-range group positions and a baseline that points into the pool.
 Ungrouped models with automatic drop rules keep their earlier format.
 
+For [large order IDs](ordinal.md#which-order-did-the-customer-place),
+Python keeps signed and unsigned 64-bit keys in their existing formats.
+Only larger magnitudes outside both ranges need a sign and base-2³²
+digits. Reload rejects a wide record for an ID that fits a compact
+format. The [wheel checks](../tests/test_encoder_inputs.py) also
+round-trip a tuple label with a wide member. A saved encoder remembers
+its fitted column names and explicit output setting. The row index
+comes from the next query. Cloning preserves the output setting but
+learns column names afresh.
+
 If unknowns reach the pool, an empty block can still uniquely identify
 a dropped frequent label. In a field without a pool, an ignored unknown
 can mimic that baseline. In Python, `ColumnTransformer.inverse_transform`

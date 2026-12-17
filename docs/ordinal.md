@@ -148,6 +148,50 @@ of key identity changes the lookup of at least one old key. That key may be
 absent from every training row, so the [checks](../benchmarks/check_declared_keys.py)
 also query the unused keys and their neighbors.
 
+## Which order did the customer place?
+
+Two orders have consecutive IDs, `2**90` and `2**90 + 1`. The second
+order comes back for a refund. If a spreadsheet has already converted
+the IDs to double precision, **both look like the first order**. At
+`2**90` the next larger representable double is `2**38` units away.
+Keep the IDs as Python integers. The encoder only has to return small
+codes, so those can still be doubles.
+
+```python
+import pandas as pd
+from sklearn_rust import OrdinalEncoder
+
+n = 2**90
+assert float(n) == float(n + 1)
+sales = pd.DataFrame({"order": [n, n + 1]}, index=[81, 82], dtype=object)
+refund = pd.DataFrame({"order": [n + 1]}, index=[301], dtype=object)
+enc = OrdinalEncoder().set_output(transform="pandas").fit(sales)
+codes = enc.transform(refund)
+assert codes.loc[301, "order"] == 1
+assert enc.inverse_transform(codes).tolist() == [[n + 1]]
+```
+
+**Try it:** put `float(n + 1)` in the refund. The code changes to **0**.
+The encoder can compare a float and an integer exactly, but cannot undo
+rounding that happened before the call. The [ordering proof](../proofs/Baselines.lean)
+`wide_category_order` shows why the sign alone settles a comparison
+between a wide integer and a signed or unsigned 64-bit ID.
+
+The optional `pandas` extra enables frame output. A fit remembers string
+column names and requires the same order on a named query. The **query**
+supplies the index, even if labels repeat. For one-hot columns use
+`OneHotEncoder(sparse_output=False).set_output(transform="pandas")`.
+Use `set_output(transform="default")` to override a scikit-learn
+`config_context` and return to arrays or sparse indicators. Both encoders
+take dense features. Only the one-hot inverse accepts sparse indicators.
+
+The [installed-wheel checks](../tests/test_encoder_inputs.py) also try
+a 16,385-bit key and a sparse inverse whose dense equivalent would take
+2 GiB. In a [separate comparison](../CONTRIBUTING.md#replay-the-encoder-suite)
+on the same 267 scikit-learn 1.10.0 cases, the grouping build
+(`d316a8c6`) passed 243; `ee8354e4` and scikit-learn passed all 267.
+Those cases don't cover every inverse: try the grouped blank below.
+
 ## Which size wins a tie?
 
 The shop now lists **S, M, L, XL**. It sold one S, two M and one L.

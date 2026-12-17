@@ -1,0 +1,72 @@
+"""Downstream Python 3.12: mypy --follow-imports=silent benchmarks/search_types.py"""
+from typing import Any, assert_type
+
+import numpy as np
+from numpy.typing import NDArray
+from scipy.sparse import csc_array, csr_matrix  # type: ignore[import-untyped]
+from sklearn.model_selection import GroupKFold  # type: ignore[import-untyped]
+from sklearn_rust import (GridSearchCV, KMeans, LinearSVC, LinearSVR, LogisticRegression,
+                          Pipeline, RandomizedSearchCV)
+
+
+class Separator(LinearSVC):
+    pass
+
+
+class BoundaryGrid(GridSearchCV[Separator]):
+    pass
+
+
+class PenaltyDraws(RandomizedSearchCV[LinearSVR]):
+    pass
+
+
+def check_search() -> None:
+    train = csr_matrix([[-2.], [-1.], [1.], [2.]])
+    labels = ["rain", "rain", "rose", "rose"]
+    weights = [1., 2., 2., 1.]
+    query = csc_array([[-1.], [0.], [1.]])
+    space = {"C": [.1, 1.]}
+    grid = BoundaryGrid(Separator(), space, cv=GroupKFold(2))
+    fitted = grid.set_params(estimator__fit_intercept=False).fit(
+        train, labels, sample_weight=weights, groups=[0, 1, 0, 1])
+    assert_type(fitted, BoundaryGrid)
+    assert_type(fitted.estimator, Separator)
+    assert_type(fitted.best_estimator_, Separator)
+    assert_type(fitted.best_estimator_.coef_, NDArray[np.float64])
+    assert_type(fitted.best_score_, float)
+    assert_type(fitted.best_index_, int)
+    assert_type(fitted.best_params_, dict[str, Any])
+    assert_type(fitted.n_splits_, int)
+    assert_type(fitted.refit_time_, float)
+    assert_type(fitted.classes_, NDArray[Any])
+    assert_type(fitted.n_features_in_, int)
+    assert_type(fitted.predict(query), NDArray[Any])
+    assert_type(fitted.decision_function(X=query), NDArray[np.float64])
+    assert_type(fitted.score(train, labels), float)
+
+    draws = PenaltyDraws(LinearSVR(), space, cv=2, n_iter=1, random_state=np.random.RandomState(3))
+    reg = draws.set_params(n_iter=2).fit(train, [-2., -1., 1., 2.], sample_weight=weights)
+    assert_type(reg, PenaltyDraws)
+    assert_type(reg.best_estimator_, LinearSVR)
+    assert_type(reg.predict(X=query), NDArray[np.float64])
+
+    odds = GridSearchCV(LogisticRegression(), {"alpha": [.5, 1.]}, cv=2).fit(train, labels)
+    assert_type(odds, GridSearchCV[LogisticRegression])
+    assert_type(odds.predict_proba(query), NDArray[np.float64])
+    assert_type(odds.predict_log_proba(query), NDArray[np.float64])
+
+    pipe = Pipeline([("svm", Separator())])
+    search = GridSearchCV(pipe, {"svm__C": [.1, 1.]}, cv=2)
+    assert_type(search.fit(train, labels, svm__sample_weight=weights).best_estimator_, Pipeline)
+
+    # Without a target, predictions are row assignments, not classifier labels.
+    clusters = RandomizedSearchCV(KMeans(random_state=4), {"n_clusters": [1, 2]},
+                                  n_iter=2, cv=2, random_state=3).fit(train, sample_weight=weights)
+    assert_type(clusters, RandomizedSearchCV[KMeans])
+    assert_type(clusters.predict(query), NDArray[np.intp])
+    assert_type(clusters.score(train), float)
+
+
+if __name__ == "__main__":
+    check_search()

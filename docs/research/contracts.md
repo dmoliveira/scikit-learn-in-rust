@@ -254,17 +254,26 @@ python -I -m mypy --follow-imports=silent \
   benchmarks/bayes_types.py benchmarks/cluster_types.py \
   benchmarks/linear_classifier_types.py \
   benchmarks/neighbor_types.py benchmarks/pipeline_types.py \
-  benchmarks/projection_types.py
+  benchmarks/projection_types.py benchmarks/search_types.py
 ```
 
 The [Bayes](../../benchmarks/bayes_types.py), [cluster](../../benchmarks/cluster_types.py),
 [linear classifier](../../benchmarks/linear_classifier_types.py),
-[neighbor](../../benchmarks/neighbor_types.py), [pipeline](../../benchmarks/pipeline_types.py)
-and [projection](../../benchmarks/projection_types.py) examples check the types
-visible to callers, including sparse queries and nested settings.
+[neighbor](../../benchmarks/neighbor_types.py), [pipeline](../../benchmarks/pipeline_types.py),
+[projection](../../benchmarks/projection_types.py) and [search](../../benchmarks/search_types.py)
+examples check the types visible to callers, including sparse queries and
+nested settings.
 `--follow-imports=silent` reads package types and reports diagnostics in
 the examples. Array annotations do not check feature counts, fitted
 state or the number of neighbors available at runtime.
+
+For `GridSearchCV` and `RandomizedSearchCV`, follow `best_estimator_`
+to see which model was refitted. With `LinearSVR`, `predict` returns
+`float64` values. With `KMeans`, the same call returns `intp` cluster
+indices. The checker uses the estimator's own annotations, so an untyped
+method still gives `Any`. It cannot check a dynamically named parameter
+such as `svm__sample_weight`, infer a replacement estimator type from
+`set_params`, or ensure you requested a refit.
 
 ## Can equal probabilities give different labels?
 

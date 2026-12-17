@@ -32,7 +32,8 @@ revision; general source links follow the main branch.
 **Share a setting.** Use the link inside the experiment to include the
 weight and query, training mode and penalty, flag and reading, blank row
 or storage layout and query, Bayes batch and query, MLP step (and query
-for a classifier), SVM tolerance and query, or tree replay, counts and query.
+for a classifier), SVM tolerance and query, search weight destination or
+storage type, or tree replay, counts and query.
 A repeated, missing or mixed setting can change
 the answer. For example, query 4 gives class 41 at weight `0.000010`
 but 97 at `0.000011`. A link specifying both weights is rejected. If
@@ -133,6 +134,65 @@ See [which fitted state survives a restart](../fitted-state.md). With all rows
 and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
+
+### When do two readings wrap?
+
+Start with [six repeated coordinates](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c&storage=uint8).
+Each row has two identical entries in its only column. Add them:
+`[60, 60, 180, 60, 60, 300]`. The labels alternate `0, 1` and each
+half has weights `[1, 2, 3]`. Hold out the first three rows, then the
+last three. Which penalty wins if the last entry wraps to 44?
+
+| α | Test first half, 300 | Test second half, 300 | Test first half, 44 | Test second half, 44 |
+|---:|---:|---:|---:|---:|
+| 1 | 1/6 | 1/6 | 2/3 | 2/3 |
+| 10,000 | 1/6 | 1/6 | 5/6 | 2/3 |
+| 1,000,000 | 1/3 | 1/3 | 1/3 | 1/3 |
+
+Each fold has six votes. In the first fold the last reading changes
+**training**. In the second it changes **validation**. With 44, α = 10,000
+wins with `(5/6 + 2/3)/2 = 3/4`. With 300, α = 1,000,000 wins with just
+**1/3**. The viewer's maximum gap of **990,000** is the distance between
+those penalties. Read the refits separately:
+
+| Last sum | Margins at 60, 180, 300 | Labels (positive margin → 1) |
+|---:|---|---|
+| 300 | `[-81, 27, 135] / 2797` | `0, 1, 1` |
+| 44 | `[663, -2397, -5457] / 2866` | `1, 0, 0` |
+
+The **outer search** changes. Both sides use scikit-learn 1.10.0's
+`RidgeClassifier`. Converting the `uint8` coordinates to CSR in the
+reference adds in bytes. The Rust package's Python wrapper widens the
+values before combining repeats. [Start from the same triples in `float64`](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.RandomizedSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=268f02bda212c2a658f7bcc023efef383b391e5f397dc05e4fa198fee179d23d&storage=float64)
+and both recover 300. The grid uses table order. With seed 23 the
+randomized search draws positions 1, 0, 2 from `[1, 10000, 1000000, 10]`.
+The [Python calculation](../../benchmarks/search_weights.py) centers
+the weighted rows using fractions. The [Rust check](../../tools/src/reliability/operations/search.rs)
+solves the two normal equations with integers and checks every saved
+score, rank and label exactly, allowing `1e-12` for margins.
+
+The [other experiment](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=58824a65de02c00df0646c13b97837321b801bcb040c0944b3a630727591c38c&route=sample_weight)
+holds scikit-learn's `DummyClassifier` fixed. [Move the weights to a
+pipeline step](../model_selection.md#can-a-weight-change-the-winner):
+the selected constant changes from one to zero, but the fitted priors
+stay the same. Both wrappers and both references reject two weights for
+six rows at `fit`. The reference reports the three training rows; the
+wrapper checks all six rows before splitting.
+
+To replay the sparse grid from `a8136a907c1358f932828f9160bd1a6297510cea`
+with the [benchmark pins](../../benchmarks/requirements.txt):
+
+```sh
+python benchmarks/operations.py --fixture 7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c
+```
+
+The [fifteenth archive](runs/operations-a8136a9.json) adds 134 pairs after
+the previous 1,227. All previous values repeated; the unknown-category
+error now names the value and column. **79 comparisons, 1,361 pairs,
+72 passes and seven known differences** cover nine affected paths here,
+ten across all fifteen reports. Direct coverage rose from **21 to 23 of
+207**. Both searches already had archived checks. Pipeline coverage
+remained **11**.
 
 ### Same fold scores, same label?
 

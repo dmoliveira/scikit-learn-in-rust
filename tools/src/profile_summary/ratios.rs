@@ -70,24 +70,37 @@ pub(super) fn balanced(order: &[(u64, usize)], rounds: usize) -> bool {
             })
 }
 
-pub(super) fn by_position(before: &[f64], after: &[f64], order: &[(u64, usize)]) -> Option<f64> {
-    if !balanced(order, before.len()) {
+#[derive(Debug, PartialEq)]
+pub(super) struct Launch {
+    pub baseline_first: f64,
+    pub current_first: f64,
+    pub first_over_second: f64,
+}
+
+// The split ratios keep baseline in the numerator. Only the last column
+// swaps numerator with launch position, which can mask a build effect.
+pub(super) fn by_position(before: &[f64], after: &[f64], order: &[(u64, usize)]) -> Option<Launch> {
+    if before.len() != after.len() || !balanced(order, before.len()) {
         return None;
     }
-    let ratios: Vec<_> = before
-        .iter()
-        .zip(after)
-        .enumerate()
-        .map(
-            |(i, (a, b))| {
-                if order[2 * i].1 == 0 { a / b } else { b / a }
-            },
-        )
-        .collect();
-    ratios
-        .iter()
-        .all(|r| r.is_finite() && *r > 0.)
-        .then(|| median(ratios))
+    let mut split = [Vec::new(), Vec::new()];
+    let mut mixed = Vec::with_capacity(before.len());
+    for ((a, b), pair) in before.iter().zip(after).zip(order.as_chunks::<2>().0) {
+        let first = pair[0].1;
+        let ratio = a / b;
+        let position = if first == 0 { ratio } else { b / a };
+        if !ratio.is_finite() || ratio <= 0. || !position.is_finite() || position <= 0. {
+            return None;
+        }
+        split[first].push(ratio);
+        mixed.push(position);
+    }
+    let [a, b] = split;
+    Some(Launch {
+        baseline_first: median(a),
+        current_first: median(b),
+        first_over_second: median(mixed),
+    })
 }
 
 // Leave the block order intact in the input. The statistic may sort its
@@ -136,6 +149,15 @@ mod tests {
     }
 
     #[test]
+    fn a_constant_speedup_does_not_imply_a_launch_penalty() {
+        let order = [(1, 1), (1, 0), (2, 0), (2, 1)];
+        let launch = by_position(&[4., 4.], &[1., 1.], &order).unwrap();
+        assert_eq!(launch.baseline_first, 4.);
+        assert_eq!(launch.current_first, 4.);
+        assert_eq!(launch.first_over_second, 2.125);
+    }
+
+    #[test]
     fn block_resampling_preserves_a_first_worker_penalty() -> Result<()> {
         // The first build costs twice as much. Every complete block gives
         // a 2 and a 1/2, even when the same build starts successive blocks.
@@ -157,7 +179,10 @@ mod tests {
         }
         let (a, b) = (&times[0][..10], &times[1][..10]);
         assert_eq!(describe(a, b, None)?, "1.2500");
-        assert_eq!(by_position(a, b, &order[..20]), Some(2.));
+        let launch = by_position(a, b, &order[..20]).unwrap();
+        assert_eq!(launch.baseline_first, 2.);
+        assert_eq!(launch.current_first, 0.5);
+        assert_eq!(launch.first_over_second, 2.);
         order.swap(2, 3);
         assert_eq!(by_position(a, b, &order[..20]), None);
         assert_eq!(

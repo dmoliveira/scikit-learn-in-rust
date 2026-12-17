@@ -1,5 +1,6 @@
 {
   "operation_reports": [
+    "docs/reliability/runs/operations-a8136a9.json",
     "docs/reliability/runs/operations-4b44bc8.json",
     "docs/reliability/runs/operations-e246193.json",
     "docs/reliability/runs/operations-5d5d67c.json",
@@ -20,6 +21,7 @@
     "report": "docs/profiles/forest-votes.json",
     "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3",
     "compare_with": [
+      "a8136a907c1358f932828f9160bd1a6297510cea",
       "4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a",
       "e2461938dde54b1fafeee365f8c878329c47eb9f",
       "5d5d67cedeb8ee33185d80ad6e010a8d5e8c7310",
@@ -10385,9 +10387,10 @@
       ],
       "module": "model_selection",
       "name": "GridSearchCV",
-      "source": ["src/model_selection.rs", "python/sklearn_rust/model_selection.py"],
+      "source": ["src/model_selection.rs", "python/sklearn_rust/model_selection.py", "python/sklearn_rust/_search_params.py"],
       "tests": [
         "tests/grid_search.rs",
+        "tests/test_search_fit_params.py",
         "tests/test_cv_splits.py",
         "tests/test_fitted_templates.py",
         "tests/test_frozen_composition.py",
@@ -10733,9 +10736,10 @@
       ],
       "module": "model_selection",
       "name": "RandomizedSearchCV",
-      "source": ["src/model_selection/randomized.rs", "python/sklearn_rust/model_selection.py"],
+      "source": ["src/model_selection/randomized.rs", "python/sklearn_rust/model_selection.py", "python/sklearn_rust/_search_params.py"],
       "tests": [
         "src/model_selection/randomized.rs",
+        "tests/test_search_fit_params.py",
         "tests/test_cv_splits.py",
         "tests/test_fitted_templates.py",
         "tests/test_frozen_composition.py",
@@ -14167,6 +14171,7 @@
       ],
       "tests": [
         "tests/encoding.rs", "tests/test_multilabel.py", "tests/test_reference.py", "tests/test_one_hot.py",
+        "tests/test_encoder_inputs.py",
         "tests/test_label_sequences.py", "tests/test_fitted_state.py", "tests/test_full_coverage.py",
         "benchmarks/tests/preprocessing_reference.rs", "benchmarks/tests/preprocessing_reference/multilabel.rs"
       ],
@@ -14445,11 +14450,17 @@
       ],
       "tests": [
         "tests/encoding.rs", "tests/test_one_hot.py", "tests/test_reference.py", "tests/test_fitted_state.py",
+        "tests/test_encoder_inputs.py", "benchmarks/examples/encoder_suite.rs",
         "tests/test_column_recovery.py", "benchmarks/check_column_recovery.py", "tests/test_declared_categories.py",
         "tests/category_frequency.rs", "tests/test_category_frequency.py", "benchmarks/tests/ordinal_reference/frequency.rs",
         "benchmarks/tests/ordinal_reference.rs", "benchmarks/tests/ordinal_reference/declared.rs"
       ],
       "theorems": [
+        {
+          "name": "wide_category_order",
+          "path": "proofs/Baselines.lean",
+          "scope": "The sign of an integer outside both 64-bit ranges determines its order against every signed or unsigned 64-bit label. This covers integer comparisons only."
+        },
         {
           "name": "frequency_pool_collision",
           "path": "proofs/Baselines.lean",
@@ -14774,11 +14785,17 @@
       ],
       "tests": [
         "tests/encoding.rs", "tests/test_ordinal.py", "tests/test_declared_categories.py",
+        "tests/test_encoder_inputs.py", "benchmarks/examples/encoder_suite.rs",
         "tests/category_frequency.rs", "tests/test_category_frequency.py", "benchmarks/tests/ordinal_reference/frequency.rs",
         "benchmarks/tests/ordinal_reference.rs", "benchmarks/tests/ordinal_reference/declared.rs",
         "tests/test_fitted_state.py", "tests/test_reference.py", "tests/test_one_hot.py"
       ],
       "theorems": [
+        {
+          "name": "wide_category_order",
+          "path": "proofs/Baselines.lean",
+          "scope": "The sign of an integer outside both 64-bit ranges determines its order against every signed or unsigned 64-bit label. This covers integer comparisons only."
+        },
         {
           "name": "frequency_pool_collision",
           "path": "proofs/Baselines.lean",

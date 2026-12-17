@@ -83,9 +83,10 @@ cargo xtask proofs
 toolchain and checks the [evidence dashboard](docs/reliability/README.md),
 including the links from estimators to theorem declarations.
 Run `cargo xtask` from inside the checkout you want to check. The launcher
-resolves paths there and compares its compiled source fingerprint with
-`tools/Cargo.toml` and the Rust and HTML files under `tools/src`. It stops
-before writing a report if Cargo reused a different command implementation.
+and tests that open the checkout compare their compiled source fingerprint
+with `tools/Cargo.toml` and the Rust and HTML files under `tools/src`.
+If Cargo reused a different implementation, they stop before opening the
+browser or writing a report. Older executables can lack this check.
 `cargo test --locked -p xtask` exercises both identical and changed sources.
 
 For [paired builds](BENCHMARKS.md#comparing-two-native-builds) and release
@@ -112,11 +113,24 @@ discovery, runs the Python lesson snippets and compares numerical behavior:
 
 ```sh
 uv venv --python 3.12
-uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2'
+uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2' 'pandas==3.1.2'
 uv run --no-project pytest -q tests
 uv run --no-project maturin develop --locked --release --features full
 uv run --no-project pytest -q tests
 ```
+
+On macOS with Homebrew OpenBLAS, use the editable `maturin develop`
+command above for `full` tests. If you need to test a wheel installation
+and Maturin [cannot locate a GCC library](https://github.com/dmoliveira/scikit-learn-in-rust/issues/538)
+such as `@rpath/libgcc_s.1.1.dylib` during repair, build a **local** wheel:
+
+```sh
+uv run --no-project maturin build --locked --release --features full --auditwheel skip --out target/local-full
+```
+
+Install the exact `.whl` path Maturin prints with `uv pip install --reinstall-package scikit-learn-in-rust PATH`.
+This wheel loads OpenBLAS from the build machine’s Homebrew installation.
+Keep it local. The default wheel needs neither OpenBLAS nor this option.
 
 To check type hints in the installed wheel, run these commands after
 installing the default build and before switching to `full`:
@@ -140,6 +154,24 @@ the line if it becomes empty. The protocol test compares the sorted lines
 with both rebuilt packages against the pinned reference. A matching name
 doesn't establish which values work: add a comparison showing the effect
 on fitted output.
+
+### Replay the encoder suite
+
+With the wheel and test dependencies installed above, run the same
+scikit-learn 1.10.0 tests in two fresh processes:
+
+```sh
+uv run --no-project cargo run --locked -p sklearn-bench --features reference --example encoder_suite -- --upstream
+uv run --no-project cargo run --locked -p sklearn-bench --features reference --example encoder_suite
+```
+
+Check the printed import paths and compare the two SHA-256 values
+(test source and ordered case names) across runs. The [Rust runner](benchmarks/examples/encoder_suite.rs)
+selects the two encoder classes before pytest parameterization and
+restores the original imports before running the cases. It requires
+267 passes, including the pandas examples. Pandas is optional for wheel
+users. Keep [our own regression cases](tests/test_encoder_inputs.py) for
+boundaries the upstream suite misses, including checkpoint reloads.
 
 ### How CI chooses checks
 
@@ -296,6 +328,13 @@ On HTTP 502, 503 or 504 it reports the affected file and retries that
 download once after one second. A `Retry-After` header, another HTTP error
 or a digest mismatch stops the check. Run the local recovery exercise with
 `cargo test --locked -p xtask --bin xtask playbook::published_file_recovery -- --ignored --exact`.
+
+The stream audit checks each raw timing log once against `timings.json`.
+It compares the manifest the page actually loaded at each screen width
+with the checkout, then checks every pair, control and download link.
+To count the requests across all three layouts on loopback, run
+`cargo test --locked -p xtask --bin xtask playbook::stream_studies -- --ignored --exact --nocapture`.
+
 Both preview and live checks open every operation in the evidence viewer,
 including the separate tree replays. To check just the viewer in Chrome
 from `docs/` without building the site, run this at the repository root:

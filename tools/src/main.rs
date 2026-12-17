@@ -84,19 +84,30 @@ fn cargo() -> Command {
 // Cargo can reuse the same executable across worktrees. A path captured
 // at compile time may still exist and silently check the wrong revision.
 fn root() -> Result<&'static Path> {
-    static ROOT: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
+    static ROOT: LazyLock<Result<PathBuf>> = LazyLock::new(|| {
         // Honor Cargo's runtime selection, including --manifest-path from
         // another checkout. A directly invoked binary starts at the caller.
         let start = env::var_os("CARGO_MANIFEST_DIR")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute() && p.ends_with("tools"))
-            .or_else(|| env::current_dir().ok())?;
-        start
+            .map(Ok)
+            .unwrap_or_else(env::current_dir)?;
+        let root = start
             .ancestors()
             .find(|p| p.join("Cargo.toml").is_file() && p.join("tools/Cargo.toml").is_file())
-            .and_then(|p| p.canonicalize().ok())
+            .context("run xtask from a project checkout")?
+            .canonicalize()?;
+        // The Rust test harness bypasses main(). Check once here so that a
+        // reused test binary cannot silently inspect another revision's data.
+        ensure!(
+            source::digest(&root.join("tools")).context("reading xtask sources")?
+                == *include_bytes!(concat!(env!("OUT_DIR"), "/source.sha256")),
+            "xtask was built from different sources. Rebuild with a fresh CARGO_TARGET_DIR \
+             and a separate CARGO_BUILD_BUILD_DIR if configured."
+        );
+        Ok(root)
     });
-    ROOT.as_deref().context("run xtask from a project checkout")
+    ROOT.as_deref().map_err(anyhow::Error::msg)
 }
 
 fn run(command: &mut Command) -> Result<()> {
@@ -177,12 +188,6 @@ fn external(source: &str, full: bool, test: bool) -> Result<()> {
 
 fn main() -> Result<()> {
     env::set_current_dir(root()?)?;
-    ensure!(
-        source::digest(Path::new("tools")).context("reading xtask sources")?
-            == *include_bytes!(concat!(env!("OUT_DIR"), "/source.sha256")),
-        "xtask was built from different sources. Rebuild with a fresh CARGO_TARGET_DIR \
-         and a separate CARGO_BUILD_BUILD_DIR if configured."
-    );
     fs::create_dir_all("target")?;
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();

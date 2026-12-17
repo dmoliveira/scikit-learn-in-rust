@@ -105,7 +105,7 @@ async function showReport(panel, load, prefix = "") {
 // is local to one experiment, even when two cards share a fixture.
 const params = new URLSearchParams(location.search);
 const settingKeys = ["weight", "query", "trace", "counts", "training", "alpha", "flags", "reading",
-  "blank", "layout", "batch", "step", "tol"];
+  "blank", "layout", "batch", "step", "tol", "route", "storage"];
 const hasSettings = settingKeys.some(key => params.has(key));
 const uniqueResult = ["model", "revision", "fixture"].every(key => params.getAll(key).length === 1);
 function checkSettings(pin, required, name) {
@@ -287,6 +287,56 @@ function inspectReadings(model, item, fixture, outputs, pin) {
       "so only x0, x1 and x3 remain. A positive ridge margin selects 99; otherwise 7."),
     raw, share, " · ", link("benchmarks/sparse_readings.py", "Exact calculation", item.revision),
     text("pre", "python benchmarks/sparse_readings.py"));
+  return panel;
+}
+
+function inspectSearch(model, item, fixture, outputs, pin) {
+  const sparse = !!fixture.storage;
+  const key = sparse ? "storage" : "route";
+  checkSettings(pin, [key], "search setting");
+  const panel = text("div", "", "votes search-replay");
+  const controls = text("div", "", "vote-controls");
+  const label = text("label", sparse ? "Type of each reading" : "Weight destination");
+  const mode = document.createElement("select");
+  for (const value of fixture.storage ?? fixture.routes) mode.add(new Option(value, value));
+  if (pin) mode.value = pin.get(key);
+  if (!mode.value) throw Error("The requested search setting is unavailable.");
+  label.append(mode);
+  controls.append(label);
+  const status = text("p", ""), result = text("div", "");
+  status.setAttribute("role", "status");
+  const raw = document.createElement("details");
+  raw.append(text("summary", "Both settings, folds and ranks at full precision"),
+    outputTable(outputs, item.tolerance, String));
+  const share = text("a", "Link to this search setting");
+  const rows = new Map(outputs.map(row => [row[0], row.slice(1)]));
+  function draw() {
+    const row = name => [name, ...rows.get(`${mode.value} · ${name}`)];
+    const means = fixture.order.map(value => row(`${sparse ? "α" : "Constant"} ${value} · Mean`));
+    const winner = row(sparse ? "Selected α" : "Selected constant");
+    const best = row("Best score");
+    const refit = sparse ? fixture.query.map(([x]) => row(`Reading ${x} · Label`))
+      : ["Prior 0", "Prior 1", "Later score"].map(row);
+    const why = sparse
+      ? mode.value === "uint8" ? "Last sum: 300 in the Rust binding, 44 in Python." : "Last sum: 300 in both."
+      : mode.value === "sample_weight" ? "The one gets five votes." : "The one gets one vote.";
+    status.textContent = `${why} ${winner[0]}: Rust ${winner[1]}, Python ${winner[2]}.`;
+    result.replaceChildren(outputTable([...means, winner, best, ...refit], item.tolerance));
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256,
+      [key]:mode.value})}`;
+  }
+  mode.onchange = draw;
+  draw();
+  panel.append(text("strong", sparse ? "Is the higher score trustworthy?" : "Can a fit weight change a test vote?"),
+    text("p", sparse
+      ? "Two values of 150 share one sparse position. Predict the winning penalty before changing their type."
+      : "Each test fold contains 0, 0, 1 with weights 1, 1, 5. Which constant wins if only the pipeline step receives weights?"),
+    controls, status, result,
+    text("p", sparse
+      ? "The reference combines duplicate bytes before widening: 300 wraps to 44. Adding in a wider type lowers the best accuracy from 3/4 to 1/3 and reverses all three labels."
+      : "Training uses the weights either way. The step keeps them out of validation. The later score counts each row once."),
+    text("p", `Recorded searches in candidate order. Both use ${fixture.estimator} from scikit-learn.`),
+    raw, share, " · ", link("benchmarks/search_weights.py", "Check the calculation", item.revision));
   return panel;
 }
 
@@ -632,7 +682,9 @@ async function inspectOperation(panel, model, item) {
     (model === "naive_bayes.ComplementNB" && fixture.options?.norm));
   const restart = ["neural_network.MLPClassifier", "neural_network.MLPRegressor"].includes(model) && fixture.calls;
   const margins = record.models.at(-1) === "svm.LinearSVC" && fixture.tolerances;
-  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !restart && !margins && !item.forest_replay)
+  const search = item.case !== "invalid" && model === `model_selection.${fixture.search}` &&
+    (fixture.storage || fixture.routes);
+  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !restart && !margins && !search && !item.forest_replay)
     throw Error("The requested setting is unavailable for this comparison.");
   const outputs = record.rust.map((v, i) => [
     record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
@@ -661,6 +713,7 @@ async function inspectOperation(panel, model, item) {
   const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs, pin)
     : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, pin)
     : fixture.flags ? inspectReadings(model, item, fixture, outputs, pin)
+    : search ? inspectSearch(model, item, fixture, outputs, pin)
     : margins ? inspectMargins(model, item, fixture, outputs, pin)
     : restart ? inspectRestart(model, item, fixture, outputs, pin)
     : bayes ? inspectBayes(model, item, fixture, outputs, pin)

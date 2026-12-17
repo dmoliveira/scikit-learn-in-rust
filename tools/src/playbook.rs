@@ -4,6 +4,8 @@ use image::imageops::FilterType;
 use serde_json::{Value, json};
 use std::fs;
 
+mod timings;
+
 fn gallery(browser: &mut Browser) -> Result<Vec<String>> {
     ensure!(
         browser.eval("return el('modelLab').open && !el('mesh').hidden")? == true,
@@ -691,10 +693,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const bayes=rev=>text(rev) && !rev.startsWith('327ad62');
             const mlp=rev=>bayes(rev) && !rev.startsWith('07f7910');
             const svm=rev=>mlp(rev) && !['5d5d67c','e246193'].some(id=>rev.startsWith(id));
-            const direct=rev=>svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8'].every(id=>revisions.some(r=>r.startsWith(id))))
+            const searches=rev=>svm(rev) && !rev.startsWith('4b44bc8');
+            const direct=rev=>searches(rev)?23:svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8','a8136a9'].every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==21 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
+            if(cards.children.length!==23 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -723,7 +726,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                     ['Bernoulli','Multinomial','Complement','Categorical'].some(name=>
                         models.has(`naive_bayes.${name}NB`)!==bayes(rev)) ||
                      ['Classifier','Regressor'].some(name=>models.has(`neural_network.MLP${name}`)!==mlp(rev)) ||
-                     ['LinearSVC','LinearSVR'].some(name=>models.has(`svm.${name}`)!==svm(rev)) ||
+                      ['LinearSVC','LinearSVR'].some(name=>models.has(`svm.${name}`)!==svm(rev)) ||
+                      ['Grid','Randomized'].some(name=>models.has(`model_selection.${name}SearchCV`)!==searches(rev)) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
                 if(cards.children.length!==direct(rev)+Number(sparse(rev)) || records.some(node=>node.dataset.revision!==rev) ||
@@ -739,7 +743,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                     throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
                 const gap=rev.startsWith('5d5d67c');
-                if(cards.children.length!==(svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                if(cards.children.length!==(searches(rev)?9:svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                   ['GridSearchCV','RandomizedSearchCV'].some(name=>cards.textContent.includes(name)!==searches(rev)) ||
                    ['LinearSVC','OneHotEncoder'].some(name=>cards.textContent.includes(name)!==svm(rev)) ||
                    cards.textContent.includes('MLPRegressor')!==gap ||
                    cards.textContent.includes('ComplementNB')!==bayes(rev) ||
@@ -957,11 +962,83 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     check_bayes(browser)?;
     check_restarts(browser)?;
     check_margins(browser)?;
+    check_searches(browser)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP and 14 margin settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP, 14 margin and 8 search settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_searches(browser: &mut Browser) -> Result<()> {
+    let link = browser.eval("return el('search-example').href")?;
+    let link = link.as_str().context("missing sparse search example")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        check_operation_link(browser, link, "Selected α: Rust 1000000, Python 10000.")?;
+        let links = browser.eval(r#"
+            el('search').value='SearchCV';
+            el('search').dispatchEvent(new Event('input'));
+            const cards=[...el('cards').querySelectorAll('details[data-fixture]')];
+            for(const card of cards) card.open=true;
+            const end=performance.now()+5000;
+            while(el('cards').querySelectorAll('.search-replay').length<4 && performance.now()<end) await frame();
+            if(cards.length!==6) throw Error('wrong search revision scope');
+            const links=[];
+            for(const name of ['GridSearchCV','RandomizedSearchCV']) {
+                for(const [kind,key,choices] of [
+                    ['ordinary','route',['sample_weight','guess__sample_weight']],
+                    ['difficult','storage',['uint8','float64']],
+                ]) {
+                    const card=cards.find(c=>c.dataset.model===`model_selection.${name}` &&
+                        c.querySelector('summary').textContent.includes(kind));
+                    const panel=card.querySelector('.search-replay'), raw=panel.querySelector('details');
+                    const mode=panel.querySelector('select'), sparse=key==='storage';
+                    raw.open=true;
+                    if(!mode.labels.length || mode.length!==2 || raw.querySelectorAll('tbody tr').length!==(sparse?40:26) ||
+                        raw.querySelectorAll('.outside').length!==(sparse?16:0)) throw Error('missing search evidence');
+                    for(const choice of choices) {
+                        mode.value=choice;
+                        mode.dispatchEvent(new Event('change'));
+                        const rows=[...panel.querySelector('tbody').rows], first=rows[0].cells[0].textContent;
+                        const random=name==='RandomizedSearchCV', byte=choice==='uint8', step=choice==='guess__sample_weight';
+                        const href=panel.querySelector('a').href, params=new URL(href).searchParams;
+                        const answers=i=>rows.slice(-3).map(r=>+r.cells[i].textContent).join(',');
+                        if(!mode.value || params.get(key)!==choice || params.get('model')!==card.dataset.model ||
+                            params.get('fixture')!==card.dataset.fixture || params.get('revision')!==card.dataset.revision ||
+                            first!==(sparse?`α ${random?10000:1} · Mean`:`Constant ${random?1:0} · Mean`) ||
+                            rows.length!==(sparse?8:7) || rows.filter(r=>r.classList.contains('outside')).length!==(byte?7:0) ||
+                            document.documentElement.scrollWidth>innerWidth) throw Error(`wrong ${name} ${choice} layout`);
+                        for(const i of [1,2]) {
+                            const wrapped=byte && i===2;
+                            const winner=sparse ? (wrapped ? 10000 : 1000000) : Number(!step);
+                            const score=sparse ? (wrapped ? .75 : .333333) : (step ? .666667 : .714286);
+                            const query=sparse ? (wrapped ? '1,0,0' : '0,1,1') : `0.285714,0.714286,${step ? .666667 : .333333}`;
+                            if(+rows.at(-5).cells[i].textContent!==winner ||
+                                +rows.at(-4).cells[i].textContent!==score || answers(i)!==query)
+                                throw Error(`wrong ${name} ${choice} winner`);
+                        }
+                        links.push([href,panel.querySelector('[role=status]').textContent]);
+                    }
+                }
+            }
+            return links;
+        "#)?;
+        let links: Vec<(String, String)> = serde_json::from_value(links)?;
+        ensure!(links.len() == 8);
+        for (href, status) in links {
+            check_operation_link(browser, &href, &status)?;
+        }
+        for bad in [
+            link.replace("uint8", "uint16"),
+            link.replace("storage=uint8", "route=sample_weight"),
+            format!("{link}&storage=float64"),
+            format!("{link}&route=guess__sample_weight"),
+        ] {
+            check_operation_link(browser, &bad, "requested search setting is unavailable")?;
+        }
+    }
     Ok(())
 }
 
@@ -1376,7 +1453,7 @@ fn check_sparse_readings(browser: &mut Browser) -> Result<()> {
 /// Check the requests made by the lesson before the independent checks below
 /// fetch their own copies. Fail one optional request, then retry with another
 /// feed selected while the response is deliberately held back.
-fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
+fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) -> Result<()> {
     browser.resize(width, 900, 1.)?;
     browser.open(&format!("{url}streams/?viewport={width}"))?;
     let sizes = browser.eval(r#"
@@ -1450,7 +1527,14 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         await until(()=>pilot.dataset.study==='error','mismatched replay digest');
         if(!pilot.querySelector('[role=status]').textContent.includes('different SHA-256'))
             throw Error('unexpected error for a replaced replay');
-        window.fetch = original;
+        // Keep the exact manifest used to render this layout. A second
+        // request could be served a different version during a deployment.
+        let timingBytes;
+        window.fetch = async (path,...args) => {
+            const response = await original(path,...args);
+            if(path==='timings.json') timingBytes = response.clone().arrayBuffer();
+            return response;
+        };
         pilot.querySelector('[role=status] button').click();
         await until(()=>ready(pilot),'verified replay retry');
         location.hash = 'match-panel';
@@ -1462,16 +1546,52 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
             await until(()=>ready(node),node.id);
         }
         await until(()=>panels.every(ready),'load all studies');
+        window.fetch = original;
         const once = file=>fetched().filter(r=>r.name.endsWith('/streams/'+file)).length===1;
-        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json',
+        if(!['timings.json','holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json',
              'capture/replay-72d8c14.json','pilot-2026-12-16/replay.json','pilot-2026-12-16-long/replay.json'].every(once))
             throw Error('repeated shared study fetch');
+        const bytes = await timingBytes;
+        const hash = await crypto.subtle.digest('SHA-256', bytes);
+        window.checkedTimings = JSON.parse(new TextDecoder().decode(bytes));
         window.scrollTo({top:0,behavior:'instant'});
-        return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length];
+        return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length,
+                Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')];
     "#)?;
+    ensure!(
+        sizes[3] == manifest,
+        "timings.json differs at {width}px: SHA-256 {}, expected {manifest}",
+        sizes[3]
+    );
     println!(
         "First replay at {width}px: {} data requests · {} decoded bytes · {} optional studies checked",
         sizes[0], sizes[1], sizes[2]
+    );
+    Ok(())
+}
+
+#[test]
+fn stale_stream_test_stops_before_opening_the_browser() -> Result<()> {
+    // Run the actual test harness against an unrelated checkout. The
+    // launcher is not involved, and no Chrome installation is required.
+    let scratch = tempfile::tempdir()?;
+    let tools = scratch.path().join("tools");
+    fs::create_dir_all(tools.join("src"))?;
+    fs::write(scratch.path().join("Cargo.toml"), "[workspace]\n")?;
+    fs::write(tools.join("Cargo.toml"), "[package]\nname = 'xtask'\n")?;
+    let run = std::process::Command::new(std::env::current_exe()?)
+        .env("CARGO_MANIFEST_DIR", &tools)
+        .args([
+            "--ignored",
+            "--exact",
+            "--nocapture",
+            "playbook::stream_studies",
+        ])
+        .output()?;
+    let message = String::from_utf8_lossy(&run.stderr);
+    ensure!(
+        !run.status.success() && message.contains("CARGO_BUILD_BUILD_DIR"),
+        "expected a stale test binary diagnostic, got {message}"
     );
     Ok(())
 }
@@ -1481,11 +1601,49 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
 fn stream_studies() -> Result<()> {
     let root = super::root()?.join("docs");
     let url = site::preview(root.clone(), 0)?;
+    let mut browser = Browser::launch()?;
+    // Count requests across page navigations, including checks of the
+    // downloadable files after the three layouts have been exercised.
+    browser.call(
+        "Page.addScriptToEvaluateOnNewDocument",
+        json!({"source":r#"
+        const fetchOriginal = window.fetch;
+        window.fetch = (url,...args) => {
+            const file = new URL(url, location.href).pathname.split('/').at(-1);
+            if(/^timing-.*\.txt$/.test(file) || file === 'timings.json') {
+                const requests = JSON.parse(sessionStorage.requests || '[]');
+                requests.push(file);
+                sessionStorage.requests = JSON.stringify(requests);
+            }
+            return fetchOriginal(url,...args);
+        };
+    "#}),
+    )?;
     check_streams(
-        &mut Browser::launch()?,
+        &mut browser,
         &url,
         root.to_str().context("non-UTF-8 docs path")?,
-    )
+    )?;
+    let requests: Vec<String> =
+        serde_json::from_value(browser.eval("return JSON.parse(sessionStorage.requests)")?)?;
+    let mut counts = std::collections::BTreeMap::new();
+    for file in requests {
+        *counts.entry(file).or_insert(0usize) += 1;
+    }
+    let manifests = counts.remove("timings.json").unwrap_or(0);
+    println!(
+        "{} manifest reads and {} raw reads for {} files",
+        manifests,
+        counts.values().sum::<usize>(),
+        counts.len()
+    );
+    // The reader opens one manifest per layout; the last download checks
+    // the separate "All checked pairs" link.
+    ensure!(
+        manifests == 4 && !counts.is_empty() && counts.values().all(|&n| n == 1),
+        "unexpected timing reads: {manifests}, {counts:?}"
+    );
+    Ok(())
 }
 
 fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
@@ -1495,8 +1653,9 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             == format!("{url}streams/"),
         "missing link from offline exercise to replay"
     );
+    let manifest = timings::check(browser, &super::root()?.join(files).join("streams"))?;
     for width in [1280, 390, 320] {
-        open_studies(browser, url, width)?;
+        open_studies(browser, url, width, &manifest)?;
         let ok = browser.eval(r#"
             if(!document.querySelector('a[href="../streaming-lesson.html"]'))
                 throw Error('missing exercise link');
@@ -2145,15 +2304,13 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                     throw Error('CSV scaling panel at '+innerWidth);
               }
             }
-            const timings = await json('timings.json');
+            const timings = window.checkedTimings;
+            delete window.checkedTimings;
             el('timing-panel').open = true;
             await frame();
             let groupIndex = 0;
-            for(const {file, sha256, groups} of timings) {
-                const bytes = await (await fetch(file)).arrayBuffer();
-                const hash = await crypto.subtle.digest('SHA-256', bytes);
-                if([...new Uint8Array(hash)].map(x => x.toString(16).padStart(2,'0')).join('') !== sha256)
-                    throw Error('timing source differs: '+file);
+            for(const {file, groups} of timings) {
+                if(!groups.length) throw Error('no timing experiments in '+file);
                 for(const group of groups) {
                     select('timing-group', groupIndex++);
                     const choice = el('timing-group').selectedOptions[0].text;
@@ -2859,21 +3016,27 @@ pub fn lessons() -> Result<()> {
     Ok(())
 }
 
-fn check_published_file(browser: &mut Browser, filename: &str, local: &str) -> Result<()> {
+fn sha256(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
 
+fn check_published_file(browser: &mut Browser, filename: &str, local: &str) -> Result<()> {
+    let expected =
+        sha256(&fs::read(super::root()?.join(local)).with_context(|| format!("reading {local}"))?);
+    check_published_digest(browser, filename, &expected)
+}
+
+fn check_published_digest(browser: &mut Browser, filename: &str, expected: &str) -> Result<()> {
     #[derive(serde::Deserialize)]
     enum Read {
         Digest(String),
         Http { status: u16, retry_after: bool },
     }
 
-    let expected: String = Sha256::digest(
-        fs::read(super::root()?.join(local)).with_context(|| format!("reading {local}"))?,
-    )
-    .iter()
-    .map(|b| format!("{b:02x}"))
-    .collect();
     let request = format!(
         r#"
         const r=await fetch({},{{cache:'no-store'}});
@@ -2985,25 +3148,6 @@ pub fn live() -> Result<()> {
         "streams/README.md",
         "streams/online.md",
         "streams/SCORES.md",
-        "streams/timing-buffer.txt",
-        "streams/timing-transport.txt",
-        "streams/timing-rank.txt",
-        "streams/timing-ap.txt",
-        "streams/timing-log_loss.txt",
-        "streams/timing-levels.txt",
-        "streams/timing-summary.txt",
-        "streams/timing-repeat.txt",
-        "streams/timing-direct.txt",
-        "streams/timing-direct-repeat.txt",
-        "streams/timing-gaussian.txt",
-        "streams/timing-likelihood.txt",
-        "streams/timing-constant.txt",
-        "streams/timing-varying.txt",
-        "streams/timing-fields.txt",
-        "streams/timing-errors.txt",
-        "streams/timing-indexed.txt",
-        "streams/timing-thresholds.txt",
-        "streams/timing-reproduce.txt",
         "streams/checkpoints/README.md",
         "streams/checkpoints/CLOCKS.md",
         "streams/before.json",

@@ -377,7 +377,7 @@ def _input_names(width: int, supplied: ArrayLike | None) -> NDArray[np.object_]:
         supplied = [f"x{i}" for i in range(width)]
     names = np.asarray(supplied, dtype=object)
     if names.shape != (width,):
-        raise ValueError("Expected one name per input feature")
+        raise ValueError(f"input_features should have length {width}, got shape {names.shape}")
     return names
 
 
@@ -531,7 +531,10 @@ def _fresh_estimator(estimator: Any, on_clone: Callable[[Any], Any] | None = Non
         model = estimator.__sklearn_clone__()
         return model if on_clone is None else on_clone(model)
     if isinstance(estimator, _Estimator):
-        return type(estimator)(**_fresh_estimator(estimator.get_params(deep=False), on_clone))
+        fresh = type(estimator)(**_fresh_estimator(estimator.get_params(deep=False), on_clone))
+        if hasattr(estimator, "_sklearn_output_config"):
+            fresh._sklearn_output_config = copy.deepcopy(estimator._sklearn_output_config)
+        return fresh
     return copy.deepcopy(estimator)
 
 
@@ -566,6 +569,7 @@ def _wrapped_is_fitted(estimator: Any) -> bool:
 
 
 class _Estimator:
+    _sklearn_output_config: dict[str, str]
     _estimator_type: str | None = None
     _requires_y: bool | None = None
     _requires_fit: bool = True
@@ -754,9 +758,15 @@ class _Transformer(_Estimator):
         return self._fitted().transform(_array(X))
 
 
-def _names(model: _Transformer, input_features: ArrayLike | None) -> NDArray[np.object_]:
+def _names(model: _Transformer, input_features: ArrayLike | None, *,
+           width: int | None = None) -> NDArray[np.object_]:
     model._fitted()
-    return _input_names(model.n_features_in_, input_features)
+    fitted = getattr(model, "feature_names_in_", None)
+    if fitted is not None:
+        if input_features is not None and not np.array_equal(input_features, fitted):
+            raise ValueError("input_features does not match feature_names_in_")
+        return fitted.copy()
+    return _input_names(model.n_features_in_ if width is None else width, input_features)
 
 
 class _OneToOne(_Transformer):

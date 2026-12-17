@@ -299,6 +299,16 @@ Per-worker fields ending in `_bytes` appear in a separate table. These
 exact payload sizes must agree across rounds for each build. They exclude
 allocator overhead and are distinct from sampled process memory.
 
+**Does the faster build still win when it starts second?** For seeded
+pairs, read *Baseline first* and *Current first*. Both divide baseline
+time by current time. If baseline always takes 4 ms and current always
+takes 1 ms, both columns read 4. The mixed *First / second* column reads
+2.125, the median of 4 and ¼. That alone says nothing about a launch
+penalty. Compare with the [opposite case](docs/sample-weights.md#does-launch-order-change-the-result)
+where only launch position matters. A missing reversal leaves all three
+columns unverified. A same-build control uses the labels *Slot A first*
+and *Slot B first* and measures repeatability.
+
 Each table gives one vote to each round. **Paired change** is the median
 of `current − baseline` for the same job and round. It can differ from
 subtracting the two medians. Check the lower / equal / higher counts

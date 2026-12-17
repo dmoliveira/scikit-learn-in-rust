@@ -79,6 +79,21 @@ fn missing_codes_are_reserved_after_grouping_and_outside_the_pool() -> Result<()
     assert!(fit(1., 2.).is_err());
     assert!(fit(2., 1.).is_err());
     let model = fit(3., 2.)?;
+    assert_eq!(
+        model.missing_features().collect::<Vec<_>>(),
+        [(0, 2), (1, 0)]
+    );
+    assert!(model.clone().with_missing_value(1.).is_err());
+    assert!(
+        OrdinalEncoder::fit(&array![[1]])?
+            .with_missing_value(-1.)
+            .is_err()
+    );
+    let changed = model.clone().with_missing_value(-7.)?;
+    assert_eq!(
+        changed.transform(&array![[nan, 2.], [4., nan]])?,
+        array![[-7., 2.], [1., -7.]]
+    );
     assert_eq!(model.infrequent_indices(), [vec![0, 1], vec![]]);
     let q = array![[9., 0.], [4., nan], [nan, nan], [0., 0.]];
     assert_eq!(
@@ -114,6 +129,15 @@ fn route_unknowns_per_field_before_dropping_the_baseline() -> Result<()> {
     assert_eq!(unseen, [0, 1]);
     assert_eq!(z.to_dense(), array![[0., 1.], [1., 0.], [1., 0.], [1., 0.]]);
     assert_eq!(model.transform(&q)?, z.to_dense());
+    assert_eq!(model.empty_indicator_rows(&z, 0)?.collect::<Vec<_>>(), [0]);
+    assert_eq!(
+        model
+            .empty_indicator_rows(&z.to_dense(), 1)?
+            .collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+    assert!(model.empty_indicator_rows(&z, 2).is_err());
+    assert!(model.empty_indicator_rows(&array![[0.]], 0).is_err());
     let direct = model.inverse_categories(&z)?;
     let partial = model.recover_categories(&z)?;
     assert_eq!(direct[[1, 1]], Value(&"b"));

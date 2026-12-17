@@ -33,25 +33,16 @@ impl Case {
         let (a, b) = (values(0, 0), values(1, 0));
         let wins = self.pairs.iter().filter(|[a, b]| b[0] < a[0]).count();
         let ratio = ratios::describe(&a, &b, Some(&self.order))?;
-        let position = ratios::by_position(&a, &b, &self.order).context("missing launch ratio")?;
-        let split = |first| {
-            median(
-                self.pairs
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| self.order[2 * i].1 == first)
-                    .map(|(_, [a, b])| a[0] / b[0])
-                    .collect(),
-            )
-        };
+        let launch = ratios::by_position(&a, &b, &self.order).context("missing launch ratio")?;
         writeln!(
             times,
-            "| {key} | {:.4} | {:.4} | {:+.4} | {wins}/{n} | {ratio} | {:.4} | {:.4} | {position:.4} |",
+            "| {key} | {:.4} | {:.4} | {:+.4} | {wins}/{n} | {ratio} | {:.4} | {:.4} | {:.4} |",
             median(a),
             median(b),
             delta(0),
-            split(0),
-            split(1)
+            launch.baseline_first,
+            launch.current_first,
+            launch.first_over_second
         )?;
         write!(memory, "| {key} |")?;
         for k in 1..=3 {

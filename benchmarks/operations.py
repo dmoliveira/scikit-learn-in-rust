@@ -29,6 +29,7 @@ import linear_margins
 import mlp_restart
 import ridge_crossfit
 import ridge_weights
+import search_weights
 import sparse_readings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,6 +89,7 @@ INVALID = {
     "MLPRegressor": ("partial_fit", "two features after reloading a one-feature fit"),
     **dict.fromkeys(bayes_counts.MODELS, ("partial_fit", "all-zero weights after reload")),
     **dict.fromkeys(linear_margins.MODELS, ("fit", "all-zero sample weights")),
+    **dict.fromkeys(search_weights.MODELS, ("fit", "two weights for six search rows")),
 }
 
 
@@ -100,6 +102,8 @@ def invalid_call(api, name, data):
         return mlp_restart.invalid_call(api, data)
     if name in linear_margins.MODELS:
         return linear_margins.fit_call(linear_margins.estimator(api, name, data), data)
+    if name in search_weights.MODELS:
+        return search_weights.fit_call(api, data, "sample_weight")
     if name in WORDS:
         model = api(name, sparse_output=True) if api.rust else api(name)
         return partial(model.fit, data["x"])
@@ -206,6 +210,7 @@ MODULES = {
     **dict.fromkeys(bayes_counts.MODELS, "naive_bayes"),
     **dict.fromkeys(linear_margins.MODELS, "svm"),
     **dict.fromkeys(mlp_restart.MODELS, "neural_network"),
+    **dict.fromkeys(search_weights.MODELS, "model_selection"),
 }
 
 
@@ -348,6 +353,8 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
         representation = "CSR → CSC"
     if name == "readings":
         representation = "CSR → CSC → CSR"
+    if name in search_weights.MODELS and "storage" in data:
+        representation = "uint8 and float64 COO → CSR"
     details = {}
     if case == "invalid":
         stage, condition = INVALID[name]
@@ -363,9 +370,11 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             message = rejection(api, name, fixture)
             details["rejection"]["rust" if api.rust else "reference"] = message
             values = [int(message is not None)]
-        elif projection or name in (*bayes_counts.MODELS, *mlp_restart.MODELS, "boundary", "crossfit",
-                                     "readings", "NearestCentroid", "documents"):
-            if name in bayes_counts.MODELS:
+        elif projection or name in (*bayes_counts.MODELS, *mlp_restart.MODELS, *search_weights.MODELS,
+                                     "boundary", "crossfit", "readings", "NearestCentroid", "documents"):
+            if name in search_weights.MODELS:
+                names, values = search_weights.responses(api, fixture, tolerance)
+            elif name in bayes_counts.MODELS:
                 names, values = bayes_counts.responses(api, fixture, tolerance)
             elif name in mlp_restart.MODELS:
                 names, values = mlp_restart.responses(api, fixture, tolerance)
@@ -497,6 +506,8 @@ def run(rust, selected=None):
     yield from compare("boundary", "pipeline", linear_margins.fixture(), linear_margins.BOUNDARY, 1e-4,
         reason="Both grids select the same penalty. Where the exact margin is zero, the fitted "
                "margins can have opposite signs. A gap of 1 means a changed label.")
+    for name, case, data, operation, tolerance, reason in search_weights.cases():
+        yield from compare(name, case, data, operation, tolerance, reason=reason)
 
 
 def main():
@@ -513,7 +524,7 @@ def main():
              "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
              "benchmarks/sparse_readings.py", "benchmarks/empty_documents.py",
              "benchmarks/bayes_counts.py", "benchmarks/mlp_restart.py", "benchmarks/linear_margins.py",
-             "benchmarks/requirements.txt"]
+             "benchmarks/search_weights.py", "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")

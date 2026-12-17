@@ -6,12 +6,17 @@ import warnings
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from time import perf_counter
+from typing import Any, Generic, Protocol, TypeVar
+
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
+from ._base import (_array, _Classifier, _csr_rows, _Estimator, _estimator_type_of, _fresh_estimator,
                     _integer, _label_array, _label_pair, _not_fitted, _same_labels, _seed,
                     _tags_of, _valid_label_numbers)
+from ._row_types import _Rows
+from ._search_params import _row_count, _SearchParams, _take_rows
 from .frozen import _isolate_frozen
 from .pipeline import _pairwise_input_of
 
@@ -199,11 +204,20 @@ def _search_ranks(scores):
     return ranks
 
 
+def _indexable(value):
+    # One dtype for an entire Python table can round wide IDs or turn
+    # numeric categories into strings before the encoder sees a single row.
+    if isinstance(value, (list, tuple)) or hasattr(value, "iloc"):
+        return value
+    return np.asarray(value)
+
+
 def _search_input(X, y):
-    x = X if hasattr(X, "tocsr") else np.asarray(X)
-    if not x.ndim or (y is not None and not y.ndim):
+    x = X if hasattr(X, "tocsr") else _indexable(X)
+    n, targets = _row_count(x), _row_count(y)
+    if n is None or (y is not None and targets is None):
         raise TypeError("Expected at least one dimension for X and y")
-    if y is not None and y.shape[0] != x.shape[0]:
+    if y is not None and targets != n:
         raise ValueError("X and y have inconsistent numbers of samples")
     return x
 
@@ -211,12 +225,14 @@ def _search_input(X, y):
 def _search_splits(cv, x, y, *, classifier, groups):
     """Give the splitter the original sparse format, then slice CSR rows across fits."""
     splits = _cv_splits(cv, x, y, classifier=classifier, groups=groups)
-    return (x.tocsr() if hasattr(x, "tocsr") else x), splits
+    return (_csr_rows(x) if hasattr(x, "tocsr") else x), splits
 
 
-def _with_target(method, x, y):
+def _with_target(method, x, y, params=None):
     """An unsupervised fit or score may only take X."""
-    return method(x) if y is None else method(x, y)
+    if not params:
+        return method(x) if y is None else method(x, y)
+    return method(x, **params) if y is None else method(x, y, **params)
 
 
 def _fold_indices(est, x, train, test):
@@ -227,24 +243,79 @@ def _fold_indices(est, x, train, test):
 
 def _pairwise_indices(x, train, test):
     """Pairwise columns identify training samples in the same order as the targets."""
-    if x.ndim != 2 or x.shape[0] != x.shape[1]:
+    if isinstance(x, (list, tuple)):
+        square = all(_row_count(row) == len(x) for row in x)
+    else:
+        square = x.ndim == 2 and x.shape[0] == x.shape[1]
+    if not square:
         raise ValueError("Expected a square pairwise matrix")
     return np.ix_(train, train), np.ix_(test, train)
 
 
-def _fit_score(est, x, y, train, test):
+def _fit_score(est, x, y, train, test, routed):
     start = perf_counter()
     fit_idx, score_idx = _fold_indices(est, x, train, test)
-    _with_target(est.fit, x[fit_idx], None if y is None else y[train])
+    _with_target(est.fit, _take_rows(x, fit_idx), _take_rows(y, train), routed.fit(train))
     # Count both row selections in fit time, but gather validation rows
     # after fit so the two feature copies do not have to coexist.
-    x_test, y_test = x[score_idx], None if y is None else y[test]
+    x_test, y_test = _take_rows(x, score_idx), _take_rows(y, test)
+    score_params = routed.score(test)
     fitted = perf_counter()
-    score = float(_with_target(est.score, x_test, y_test))
+    score = float(_with_target(est.score, x_test, y_test, score_params))
     return score, fitted - start, perf_counter() - fitted
 
 
-class _BaseSearchCV(_Estimator):
+_Model = TypeVar("_Model")
+_Grid = TypeVar("_Grid", bound="GridSearchCV[Any]")
+_Random = TypeVar("_Random", bound="RandomizedSearchCV[Any]")
+_Space = Mapping[str, Any] | Iterable[Mapping[str, Any]]
+_Input = TypeVar("_Input", contravariant=True)
+_Output = TypeVar("_Output", covariant=True)
+
+
+# Each delegated method is optional. Infer its input and result separately
+# from the winning estimator, including estimators outside this package.
+class _Winner(Protocol[_Output]):
+    def _refitted(self) -> _Output: ...
+    def _response(self, name: str) -> Any: ...
+
+
+class _Classes(Protocol[_Output]):
+    @property
+    def classes_(self) -> _Output: ...
+
+
+class _Response(Protocol[_Input, _Output]):
+    def __call__(self, X: _Input) -> _Output: ...
+
+
+class _Predict(Protocol[_Input, _Output]):
+    def predict(self, X: _Input, /) -> _Output: ...
+
+
+class _Proba(Protocol[_Input, _Output]):
+    def predict_proba(self, X: _Input, /) -> _Output: ...
+
+
+class _LogProba(Protocol[_Input, _Output]):
+    def predict_log_proba(self, X: _Input, /) -> _Output: ...
+
+
+class _Decision(Protocol[_Input, _Output]):
+    def decision_function(self, X: _Input, /) -> _Output: ...
+
+
+class _BaseSearchCV(_Estimator, Generic[_Model]):
+    estimator: _Model
+    refit: bool
+    best_estimator_: _Model
+    best_params_: dict[str, Any]
+    best_index_: int
+    best_score_: float
+    n_splits_: int
+    refit_time_: float
+    cv_results_: dict[str, Any]
+
     _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
     _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
     _estimator_type = property(lambda self: _estimator_type_of(self.estimator))
@@ -256,7 +327,7 @@ class _BaseSearchCV(_Estimator):
         model = _fresh_estimator(self.estimator, _isolate_frozen)
         return model.set_params(**_fresh_estimator(params, _isolate_frozen))
 
-    def _evaluate(self, x, y, candidates, splits):
+    def _evaluate(self, x, y, candidates, splits, routed):
         scores = np.empty((len(candidates), len(splits)))
         # Only scores need a column per fold. Reuse timing storage per row.
         times = np.empty((2, len(splits)))
@@ -265,7 +336,7 @@ class _BaseSearchCV(_Estimator):
         for i, params in enumerate(candidates):
             for j, (train, test) in enumerate(splits):
                 scores[i, j], times[0, j], times[1, j] = _fit_score(
-                    self._candidate(params), x, y, train, test)
+                    self._candidate(params), x, y, train, test, routed)
             means[:, i] = times.mean(axis=1)
             stds[:, i] = times.std(axis=1)
         results = dict(_parameter_columns(candidates))
@@ -284,15 +355,16 @@ class _BaseSearchCV(_Estimator):
         results["rank_test_score"] = _search_ranks(average)
         return results, len(splits)
 
-    def _run_search(self, X, y, candidates, groups):
+    def _run_search(self, X, y, candidates, groups, fit_params):
         classifier = self._estimator_type == "classifier"
-        y = None if y is None else (_label_array(y) if classifier else np.asarray(y))
+        y = None if y is None else _indexable(y)
         x = _search_input(X, y)
+        routed = _SearchParams(self.estimator, fit_params, _row_count(x))
         params = list(candidates)
         if not params:
             raise ValueError("Expected at least one candidate")
         x, splits = _search_splits(self.cv, x, y, classifier=classifier, groups=groups)
-        results, count = self._evaluate(x, y, params, splits)
+        results, count = self._evaluate(x, y, params, splits, routed)
         del splits  # Release explicit fold snapshots before refitting.
         # Select from the reported ranks, including the all-undefined tie.
         best = int(results["rank_test_score"].argmin())
@@ -300,7 +372,7 @@ class _BaseSearchCV(_Estimator):
         if self.refit:
             model = self._candidate(params[best])
             start = perf_counter()
-            _with_target(model.fit, x, y)
+            _with_target(model.fit, x, y, routed.full)
             self.refit_time_ = perf_counter() - start
             self.best_estimator_ = model
         else:
@@ -313,7 +385,7 @@ class _BaseSearchCV(_Estimator):
         self.best_score_ = results["mean_test_score"][best]
         return self
 
-    def _refitted(self):
+    def _refitted(self) -> _Model:
         if not self.refit:
             raise AttributeError("Prediction and scoring are unavailable with refit=False")
         if not hasattr(self, "best_estimator_"):
@@ -321,12 +393,17 @@ class _BaseSearchCV(_Estimator):
         return self.best_estimator_
 
     @property
-    def classes_(self):
+    def classes_(self: _Winner[_Classes[_Output]]) -> _Output:
         return self._refitted().classes_
 
+    # Like Pipeline, search delegates the input width instead of storing it.
     @property
-    def n_features_in_(self):
-        return self._refitted().n_features_in_
+    def n_features_in_(self) -> int:  # type: ignore[override]
+        return getattr(self._refitted(), "n_features_in_")
+
+    @property
+    def feature_names_in_(self) -> NDArray[np.object_]:
+        return getattr(self._refitted(), "feature_names_in_")
 
     def _response(self, name):
         # Before fit the template determines availability, but calls must
@@ -341,23 +418,23 @@ class _BaseSearchCV(_Estimator):
         return response
 
     @property
-    def predict(self):
+    def predict(self: _Winner[_Predict[_Input, _Output]]) -> _Response[_Input, _Output]:
         return self._response("predict")
 
     @property
-    def predict_proba(self):
+    def predict_proba(self: _Winner[_Proba[_Input, _Output]]) -> _Response[_Input, _Output]:
         return self._response("predict_proba")
 
     @property
-    def predict_log_proba(self):
+    def predict_log_proba(self: _Winner[_LogProba[_Input, _Output]]) -> _Response[_Input, _Output]:
         return self._response("predict_log_proba")
 
     @property
-    def decision_function(self):
+    def decision_function(self: _Winner[_Decision[_Input, _Output]]) -> _Response[_Input, _Output]:
         return self._response("decision_function")
 
-    def score(self, X, y=None):
-        return _with_target(self._refitted().score, X, y)
+    def score(self, X: _Rows, y: ArrayLike | None = None) -> float:
+        return _with_target(getattr(self._refitted(), "score"), X, y)
 
 
 def _parameter_space(space, *, distributions=False):
@@ -388,18 +465,20 @@ def _grid_candidates(space):
             yield dict(zip(keys, values))
 
 
-class GridSearchCV(_BaseSearchCV):
+class GridSearchCV(_BaseSearchCV[_Model]):
     """Exhaustive search over specified parameter values for an estimator."""
     _params = ("estimator", "param_grid", "cv", "refit")
 
-    def __init__(self, estimator, param_grid, *, cv=None, refit=True):
+    def __init__(self, estimator: _Model, param_grid: _Space, *, cv: Any = None, refit: bool = True):
         self.estimator = estimator
         self.param_grid = param_grid
         self.cv = cv
         self.refit = refit
 
-    def fit(self, X, y=None, *, groups=None):
-        return self._run_search(X, y, _grid_candidates(self.param_grid), groups)
+    def fit(self: _Grid, X: _Rows, y: ArrayLike | None = None, *,
+            groups: ArrayLike | None = None, **fit_params: Any) -> _Grid:
+        """Split row-aligned fit arguments with X. Pass groups only to the splitter."""
+        return self._run_search(X, y, _grid_candidates(self.param_grid), groups, fit_params)
 
 
 def _sample_positions(size, count, random_state):
@@ -468,11 +547,13 @@ def _parameter_samples(space, n_iter, random_state):
         yield sample
 
 
-class RandomizedSearchCV(_BaseSearchCV):
+class RandomizedSearchCV(_BaseSearchCV[_Model]):
     """Sample finite grid positions once each, or draw with replacement if any value has ``rvs``."""
     _params = ("estimator", "param_distributions", "n_iter", "cv", "refit", "random_state")
 
-    def __init__(self, estimator, param_distributions, *, n_iter=10, cv=None, refit=True, random_state=None):
+    def __init__(self, estimator: _Model, param_distributions: _Space, *,
+                 n_iter: int | np.integer[Any] = 10, cv: Any = None, refit: bool = True,
+                 random_state: int | np.integer[Any] | np.random.RandomState | None = None):
         self.estimator = estimator
         self.param_distributions = param_distributions
         self.n_iter = n_iter
@@ -480,10 +561,12 @@ class RandomizedSearchCV(_BaseSearchCV):
         self.refit = refit
         self.random_state = random_state
 
-    def fit(self, X, y=None, *, groups=None):
+    def fit(self: _Random, X: _Rows, y: ArrayLike | None = None, *,
+            groups: ArrayLike | None = None, **fit_params: Any) -> _Random:
+        """Split row-aligned fit arguments with X. Pass groups only to the splitter."""
         candidates = _parameter_samples(self.param_distributions, _integer(self.n_iter, "n_iter", 1),
                                         self.random_state)
-        return self._run_search(X, y, candidates, groups)
+        return self._run_search(X, y, candidates, groups, fit_params)
 
 
 def _threshold_column(fitted, classes):
@@ -732,8 +815,8 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 m, held_x = base, x
             else:
                 fit_idx, score_idx = _fold_indices(base, x, train, test)
-                m = _fresh_estimator(base).fit(x[fit_idx], y_arr[train])
-                held_x = x[score_idx]
+                m = _fresh_estimator(base).fit(_take_rows(x, fit_idx), y_arr[train])
+                held_x = _take_rows(x, score_idx)
             fitted = _label_array(m.classes_).copy()
             pos = _threshold_column(fitted, classes)
             response = self._scores(m, held_x, method, pos)

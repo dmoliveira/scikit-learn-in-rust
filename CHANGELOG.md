@@ -23,20 +23,6 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
-- Group rare labels in `OrdinalEncoder` and `OneHotEncoder` with Rust
-  `CategoryOptions` or Python `min_frequency` and `max_categories`. Choose
-  a one-hot baseline per field after grouping. [Which size wins a tie?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#which-size-wins-a-tie)
-- Fit Python L2 one-vs-rest `LinearSVC` with sparse rows and sample
-  weights in the default build. [Check the class weights and margin](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#which-class-wins-a-tie).
-  Zero now selects the first binary label. The native solver can give
-  different results on short fits; L1 and Crammer–Singer still need `full`.
-- Reserve `OrdinalEncoder` codes and `OneHotEncoder` columns for levels
-  absent from training with `from_declared_categories` in Rust or
-  `categories=` in Python. [Why do S and XL both decode as S?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#why-do-s-and-xl-both-decode-as-s)
-- Fit Python `LinearSVR` on dense or sparse rows with sample weights in
-  the default build. [Compare the two losses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-a-zero-weight-row-overflow)
-  and check `converged_` after a short fit. The native solver replaces
-  the dense FerroLearn path, so iteration counts and predictions can differ.
 - Save fitted `PoissonRegressor`, `GammaRegressor` and `TweedieRegressor`
   models with Rust `serde` or Python pickle. Restored models retain the
   fitted link, diagnostics and warm-start coefficients.
@@ -57,15 +43,23 @@ one training transform; `fit_transform` still uses combined training methods.
   [column transform](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/mixed_pipeline.rs)
   or [feature union](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/composition.rs).
   Unions reject a branch that changes width even if another compensates.
+- Pass weights and other fit arguments through Python `GridSearchCV` and
+  `RandomizedSearchCV`. Keep named columns and original category keys in
+  each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-weight-change-the-winner).
+- [Change the width of a sparse reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c&storage=uint8)
+  in the evidence viewer. Trace a higher validation score to a byte
+  overflow that reverses all three predictions.
 
 ### Changed
 
-- Python `OneHotEncoder` warns once per transform about unknown values
-  when using a drop policy with `handle_unknown="ignore"`. Use `"warn"`
-  for a warning even without dropping a column. [Check the affected columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_declared_categories.py).
+- `cargo xtask profile-summary` now splits seeded time ratios by which
+  build started first. [Read the two columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#comparing-two-native-builds)
+  to see whether a speedup holds in both launch orders.
 
 ### Fixed
 
+- `TargetEncoder` keeps [small prior contributions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#do-target-encoded-class-columns-sum-to-one)
+  in held-out and future rows even when the local weight rounds to one.
 - Python `OneHotEncoder` matches a floating baseline at the training
   column's precision. Declaring `None` or a Boolean alongside decimals
   preserves [the floating keys](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#can-a-training-row-change-an-absent-id)
@@ -186,11 +180,83 @@ one training transform; `fit_transform` still uses combined training methods.
 - `Lasso` and `ElasticNet` keep [tiny but influential training rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-tiny-weight-determine-the-slope)
   in dense and CSR fits, including joint responses and validation paths.
   Very large centered sums of squares can still exceed floating-point range.
-- Python `LinearSVC` and `LinearSVR` reject [complex solver settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_svr.py)
+
+## 0.12.0 — 2026-12-17
+
+What happens when a customer orders a color you never saw in training?
+[Trace the sparse row](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.LinearSVC&revision=4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a&fixture=2720b5fe613255b890583ce853858e4cd91a0f4a3bca37d3c6f4b90e9147c1ef&tol=1e-9&query=5)
+from a one-hot encoder to a weighted linear classifier. All 18 fold
+scores match across three penalties and two tolerances. For the unseen
+color, the margins fall on opposite sides of zero: Rust predicts **ash**,
+scikit-learn predicts **sky**. You can now reserve a column for a color
+before it sells, pool rare colors or ignore unseen ones.
+
+**Upgrading Python:** linear SVM fits use new solvers by default.
+Check predictions near zero. If your code treats warnings as errors,
+review how your encoder handles unknown values when dropping a column.
+
+### Added
+
+- Keep [order IDs wider than 64 bits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/docs/ordinal.md#which-order-did-the-customer-place)
+  exact in Python categorical encoders. Use `set_output(transform="pandas")`
+  with the optional `pandas` extra to keep named columns and query
+  indices. For one-hot frames also set `sparse_output=False`.
+- Group rare labels in `OrdinalEncoder` and `OneHotEncoder` with Rust
+  `CategoryOptions` or Python `min_frequency` and `max_categories`. Choose
+  a one-hot baseline per field after grouping. [Which size wins a tie?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/docs/ordinal.md#which-size-wins-a-tie)
+- Reserve `OrdinalEncoder` codes and `OneHotEncoder` columns for levels
+  absent from training with `from_declared_categories` in Rust or
+  `categories=` in Python. [Why do S and XL both decode as S?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/docs/ordinal.md#why-do-s-and-xl-both-decode-as-s)
+- Fit Python L2 one-vs-rest `LinearSVC` with sparse rows and sample
+  weights in the default build. [Check the class weights and margin](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/docs/svm.md#which-class-wins-a-tie).
+- Fit Python `LinearSVR` on dense or sparse rows with sample weights in
+  the default build. [Compare the two losses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/docs/svm.md#can-a-zero-weight-row-overflow)
+  and [save the fitted coefficients](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/docs/fitted-state.md).
+
+### Changed
+
+- A zero binary `LinearSVC` margin now selects the first sorted class.
+  Native L2 one-vs-rest and `LinearSVR` fits can take a different number
+  of iterations from the former FerroLearn solver. Check `converged_`
+  and `violation_` after short fits. L1 and Crammer–Singer training
+  still require `full`, dense inputs and no sample weights.
+- Python `OneHotEncoder` warns once per transform about unknown values
+  when using a drop policy with `handle_unknown="ignore"`. Use `"warn"`
+  for a warning even without dropping a column. [Check the affected columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/tests/test_declared_categories.py).
+
+### Fixed
+
+- Python encoders [identify conflicting missing codes and empty indicator blocks](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/tests/test_encoder_inputs.py)
+  by feature. Sparse one-hot inverses report the affected rows without
+  expanding the matrix.
+- Python `LinearSVC` and `LinearSVR` reject [complex solver settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/tests/test_linear_svr.py)
   instead of warning and fitting with only the real part. Use a boolean for
   `fit_intercept` and a positive `intercept_scaling` even when it is off.
 - `cargo xtask live` [retries a temporary Pages error once](https://github.com/dmoliveira/scikit-learn-in-rust/issues/528)
-  for the affected download. A wrong SHA-256 still fails immediately.
+  for the affected download. [Raw timing logs](https://github.com/dmoliveira/scikit-learn-in-rust/issues/534)
+  now get one check across three screen widths. A wrong SHA-256 still
+  fails immediately.
+- `xtask` tests that read the checkout now [detect stale test binaries](https://github.com/dmoliveira/scikit-learn-in-rust/issues/536)
+  when two worktrees share Cargo build directories.
+
+### Known limits
+
+- The wheel passed [all 267 encoder cases](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/CONTRIBUTING.md#replay-the-encoder-suite)
+  from scikit-learn 1.10.0. A separate grouped ordinal inverse with a
+  missing marker returns NaN here and raises `IndexError` upstream.
+- Both pipelines used scikit-learn’s `GridSearchCV` for the weighted
+  search. Tightening the solver tolerance reduced disagreements on seven
+  [boundary probes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/docs/reliability/README.md#same-fold-scores-same-label)
+  from three to two. These deliberately difficult probes measure
+  behavior near a tie, not population accuracy.
+
+Thanks to @wevonosky for the sparse input, typing and parameter reports
+[#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162),
+[#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166) and
+[#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+This experimental, community-driven release includes AI-assisted work
+and [Lean proofs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.12.0/proofs/Baselines.lean)
+about catalog order, pooled labels and wide integer comparisons.
 
 ## 0.11.0 — 2026-12-17
 

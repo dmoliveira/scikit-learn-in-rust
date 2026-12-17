@@ -116,7 +116,7 @@ jobs:
       - run: cargo clippy --locked --package sklearn-rust-python --all-targets -- -D warnings
       - run: cargo clippy --locked --package sklearn-rust-python --all-targets --features full -- -D warnings
       - run: uv venv --python 3.12
-      - run: uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2'
+      - run: uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2' 'pandas==3.1.2'
       - name: Test the installed default wheel
         run: |
           uv run --no-project python -c 'from sklearn_rust import _native; assert not hasattr(_native, "FerroSvc")'
@@ -135,7 +135,7 @@ jobs:
             benchmarks/bayes_types.py benchmarks/cluster_types.py \
             benchmarks/linear_classifier_types.py \
             benchmarks/neighbor_types.py benchmarks/pipeline_types.py \
-            benchmarks/projection_types.py
+            benchmarks/projection_types.py benchmarks/search_types.py
       - run: uv run --no-project maturin develop --locked --release --features full
       - name: Require full bindings before running parity tests
         run: |

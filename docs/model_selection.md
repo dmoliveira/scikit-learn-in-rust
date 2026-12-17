@@ -284,9 +284,10 @@ means and population deviations. `refit_time_` covers the final full-data
 fit. With `refit=False` the table is available without a prediction
 model or refit time. [Compare the two searches with scikit-learn](../tests/test_search_results.py).
 
-With `refit=True`, the search exposes the winner's `n_features_in_` and,
-for a classifier, `classes_`. You can pass the search to a threshold tuner:
-it uses the winner's probabilities or decision margins in each outer fold.
+With `refit=True`, the search exposes the winner's `n_features_in_`,
+`feature_names_in_` and `classes_` when available. You can pass the search
+to a threshold tuner: it uses the winner's probabilities or decision
+margins in each outer fold.
 
 Both searches accept sparse features when the estimator does. A custom
 splitter sees your original sparse format. The search then uses CSR to
@@ -396,6 +397,76 @@ estimator in the grid supplies constructor settings. [Lean checks the
 isolation condition](../proofs/FrozenSlots.lean) for fixed model references.
 [Python tests](../tests/test_frozen_composition.py) exercise both wrapper
 implementations and a sampler that reuses a single wrapper.
+
+## Can a weight change the winner?
+
+Each test fold contains two zeros and a one. The one has weight five.
+Which constant prediction wins if the weights go to a pipeline step?
+
+```python
+import numpy as np
+from sklearn_rust import DummyClassifier, GridSearchCV, Pipeline
+
+x = np.ones((6, 1))
+y = [0, 0, 1] * 2
+w = [1, 1, 5] * 2
+guess = DummyClassifier(strategy="constant")
+direct = GridSearchCV(guess, {"constant": [0, 1]}, cv=2)
+step = GridSearchCV(Pipeline([("guess", guess)]), {"guess__constant": [0, 1]}, cv=2)
+direct.fit(x, y, sample_weight=w)
+step.fit(x, y, guess__sample_weight=w)
+
+assert direct.best_params_ == {"constant": 1}
+assert step.best_params_ == {"guess__constant": 0}
+assert direct.best_score_ == 5 / 7
+assert step.best_score_ == 2 / 3
+assert direct.score(x, y) == 1 / 3
+```
+
+**Zero wins in the pipeline.** Both refits learn class proportions
+`[2/7, 5/7]`. Only the direct search counts the one five times during
+validation. Calling `score` later gives each row one vote.
+[Move the weights in a recorded randomized search](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.RandomizedSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=3a1bc1a375d0249c690817d6ee9987d51b57c4045f2de111fbecdae1701690d9&route=guess__sample_weight).
+It tries the constants in reverse order. The same two winners emerge.
+
+| Argument to either Python search's `fit` | Training fold | Validation fold | Full refit |
+|---|---|---|---|
+| `sample_weight=w` | `w[train]` | `w[test]` if supported | All weights |
+| `guess__sample_weight=w` | `w[train]` for `guess` | Unweighted | All weights for `guess` |
+| `groups=g` | Splitter only | Splitter only | Omitted |
+
+`GridSearchCV` and `RandomizedSearchCV` use the estimator's own `score`.
+For weighted validation it must declare a `sample_weight` keyword. If
+that name is absent, search warns once and scores without weights.
+Supply a vector with one weight per original row: some estimators accept
+a scalar for training even though their score requires a vector.
+
+Other row-aligned fit arguments follow the training positions, including
+repeats. A square side array keeps **all** its columns, even when `X` is
+a precomputed kernel. Pandas rows use positions, so duplicate index labels
+don't multiply observations. Python lists keep the original category keys:
+rounding `2**63 + 1` to `2**63` before encoding can erase a whole class.
+
+Two safeguards go beyond scikit-learn 1.10.0's default routing. A wrong
+weight-vector length fails before a random draw or a call to the splitter.
+Separate `X_val`, `y_val` and `sample_weight_val` stay intact even with a
+step prefix and the same row count as `X`. Keep those sets independent of
+the rows used to judge candidates. [Compare both searches](../tests/test_search_fit_params.py)
+and [check the winner's type](../benchmarks/search_types.py).
+
+## Would you trust the higher score?
+
+Two sensors each contribute 150 at the same sparse coordinate. A byte
+can hold either reading but cannot hold their sum. If the entries are
+combined as `uint8`, the model sees `300 − 256 = 44`. Widening **after**
+that addition cannot recover the original reading.
+
+[Switch the original entries from bytes to doubles](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c&storage=uint8).
+Both searches fit the same scikit-learn `RidgeClassifier`. With 44, the
+best weighted accuracy is **3/4**. With 300, it falls to **1/3** and all
+three predictions flip. Check the rows reaching the estimator before
+crediting a better score to a better penalty.
+[Work through both folds](reliability/README.md#when-do-two-readings-wrap).
 
 ## What does a draw buy?
 

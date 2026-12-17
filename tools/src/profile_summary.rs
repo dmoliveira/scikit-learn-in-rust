@@ -354,19 +354,28 @@ fn summarize(report: &Value) -> Result<String> {
         text,
         "Starting RSS includes setup; extra RSS is measured from each worker's own start."
     )?;
+    let split = if control {
+        "Slot A first | Slot B first"
+    } else {
+        "Baseline first | Current first"
+    };
     if order_seed.is_some() {
         writeln!(
             text,
-            "\nBrackets give the descriptive 2.5th and 97.5th percentiles across all resamples of five or six two-round blocks. Each block must reverse order. First / second is the median ratio by launch position, regardless of slot."
+            "\nBrackets give the descriptive 2.5th and 97.5th percentiles across all resamples of five or six two-round blocks. Each block must reverse order. \
+             The two launch splits keep the time ratio in the same direction. First / second mixes both orders: even a constant 4× difference gives (4 + ¼)/2 = 2.125."
         )?;
     }
     for (metric, title) in METRICS.iter().enumerate() {
         let (heading, divider) = if metric == 0 && order_seed.is_some() {
-            (" Time ratio | First / second |", "---:|---:|")
+            (
+                format!(" Time ratio | {split} | First / second |"),
+                "---:|---:|---:|---:|",
+            )
         } else if metric == 0 {
-            (" Time ratio |", "---:|")
+            (" Time ratio |".to_owned(), "---:|")
         } else {
-            ("", "")
+            (String::new(), "")
         };
         writeln!(
             text,
@@ -398,10 +407,16 @@ fn summarize(report: &Value) -> Result<String> {
                     let order = order_seed.map(|_| case.order.as_slice());
                     let mut cell = format!(" {} |", ratios::describe(&before, &after, order)?);
                     if let Some(order) = order {
-                        if let Some(value) = ratios::by_position(&before, &after, order) {
-                            write!(cell, " {value:.4} |")?;
+                        if let Some(launch) = ratios::by_position(&before, &after, order) {
+                            write!(
+                                cell,
+                                " {:.4} | {:.4} | {:.4} |",
+                                launch.baseline_first,
+                                launch.current_first,
+                                launch.first_over_second
+                            )?;
                         } else {
-                            cell.push_str(" unverified |");
+                            cell.push_str(" unverified | unverified | unverified |");
                         }
                     }
                     cell
@@ -463,6 +478,21 @@ mod tests {
         assert!(table.contains("5.0000 | 5.0000 | +0.0000 | 0 / 3 / 0"));
         data["runs"][1]["result"]["outcome"]["score"] = json!(0.6);
         assert!(summarize(&data)?.contains("**changed**: outcome"));
+        Ok(())
+    }
+
+    #[test]
+    fn split_columns_keep_build_direction_and_require_reversal() -> Result<()> {
+        let mut data = report();
+        data["order_seed"] = json!(539);
+        data["runs"].as_array_mut().unwrap().truncate(4);
+        let text = summarize(&data)?;
+        assert!(text.contains("Baseline first | Current first | First / second"));
+        // A/B is 10/20 when A starts and 20/30 when B starts. The pooled
+        // launch statistic averages 10/20 and 30/20 instead.
+        assert!(text.contains("| 0.5833 | 0.5000 | 0.6667 | 1.0000 |"));
+        data["runs"].as_array_mut().unwrap().swap(2, 3);
+        assert!(summarize(&data)?.contains("| 0.5833 | unverified | unverified | unverified |"));
         Ok(())
     }
 

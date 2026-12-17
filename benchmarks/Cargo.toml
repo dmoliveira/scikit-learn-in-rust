@@ -26,6 +26,10 @@ name = "ordinal_binding"
 required-features = ["reference"]
 
 [[example]]
+name = "encoder_suite"
+required-features = ["reference"]
+
+[[example]]
 name = "dictionary_binding"
 required-features = ["reference"]
 

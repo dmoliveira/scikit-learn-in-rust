@@ -351,17 +351,17 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1750 across 98 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **207 paths** (previously 55) to **1505 distinct declarations**
-(previously 143) through 2565 scoped links. Of the 2392 added links, 148 point
-to existing declarations and 2244 to new ones. A link can describe just one
+to 1751 across 98 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **207 paths** (previously 55) to **1506 distinct declarations**
+(previously 143) through 2567 scoped links. Of the 2394 added links, 148 point
+to existing declarations and 2246 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
 The [reference results](../docs/reliability/README.md) are independent: 108 paths
 have a recorded pass and 99 have mappings without recorded outcomes.
-The operation archives distinguish 21 directly
-compared paths, eleven exercised in pipelines and eight with known differences.
+The operation archives distinguish 23 directly
+compared paths, eleven exercised in pipelines and ten with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
 Metrics and other shared code can have proofs without a corresponding estimator.
@@ -369,7 +369,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | Source | Public theorems | Examples of scope |
 |---|---:|---|
 | [AdaptiveGrid](AdaptiveGrid.lean) | 18 | Stable refinement, cached likelihoods, repeated penalties, failed scores, adjacent bounds and empirical baseline |
-| [Baselines](Baselines.lean) | 60 | Split gains, bootstrap and feature draws, signed votes, fold coverage, tied ranks, kernel centering, declared vocabularies, pooled category collisions, binary stacking penalties and exact margins |
+| [Baselines](Baselines.lean) | 61 | Split gains, bootstrap and feature draws, signed votes, fold coverage, tied ranks, kernel centering, wide integer ordering, declared vocabularies, pooled category collisions, binary stacking penalties and exact margins |
 | [BatchExtrema](BatchExtrema.lean) | 16 | Missing batches, endpoints, indexed absolute maxima, quartile slots and zero interquartile range |
 | [BitMasks](BitMasks.lean) | 6 | Lowest set bit, bounded traversal, reversal, strict winners and cross-block tie budgets |
 | [Bounded](Bounded.lean) | 8 | Saturating batch ends, indexed completions, arbitrary ordered updates, first errors and exact work counts |

@@ -534,6 +534,14 @@ theorem one_hot_zero_gap {α : Type} (first : α) (rest : List α) :
     oneHotLabel (first :: rest) true none ≠ oneHotLabel rest false none := by
   simp [oneHotLabel]
 
+-- A Python key outside both 64-bit ranges lies on the same side of
+-- every compact integer. Comparing its sign is sufficient in this case.
+theorem wide_category_order (wide compact : Int)
+    (outside : wide < -(2^63) ∨ 2^64 ≤ wide)
+    (inside : -(2^63) ≤ compact ∧ compact < 2^64) :
+    (wide < compact ↔ wide < 0) ∧ (compact < wide ↔ 0 < wide) ∧ wide ≠ compact := by
+  omega
+
 -- Each ordinary ordinal code is a position. Which vocabulary changes
 -- preserve the meaning of every previously valid code, even unused ones?
 theorem declared_code_stability {α : Type} (old new : List α) :

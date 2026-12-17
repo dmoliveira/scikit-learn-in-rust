@@ -12,6 +12,7 @@ license = "MIT"
 
 [project.optional-dependencies]
 sparse = ["scipy>=1.11"]
+pandas = ["pandas>=2.0"]
 
 [project.urls]
 Documentation = "https://dmoliveira.github.io/scikit-learn-in-rust/"

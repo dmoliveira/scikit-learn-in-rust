@@ -3,6 +3,8 @@ use super::{
     features::{Input, output},
     invalid, state,
 };
+use num_bigint::{BigInt, Sign};
+use num_traits::{FromPrimitive, ToPrimitive};
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::{
     exceptions::PyValueError,
@@ -31,6 +33,9 @@ enum CatVal {
     // Values above i64::MAX only. Keep common signed categories compact
     // and avoid rounding adjacent unsigned IDs through an f64.
     Upper(#[serde(deserialize_with = "upper_id")] u64),
+    // Keep the common cell size unchanged. Only out-of-range Python
+    // integers take the arbitrary-precision path.
+    Wide(#[serde(deserialize_with = "wide_id")] Box<BigInt>),
     Float(#[serde(deserialize_with = "ordered_float")] f64),
     Bytes(Vec<u8>),
     Text(String),
@@ -43,6 +48,16 @@ fn upper_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
     if id <= i64::MAX as u64 {
         return Err(serde::de::Error::custom(
             "expected an unsigned-only category",
+        ));
+    }
+    Ok(id)
+}
+
+fn wide_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Box<BigInt>, D::Error> {
+    let id: Box<BigInt> = serde::Deserialize::deserialize(d)?;
+    if id.to_i64().is_some() || id.to_u64().is_some() {
+        return Err(serde::de::Error::custom(
+            "expected a category outside the 64-bit ranges",
         ));
     }
     Ok(id)
@@ -86,6 +101,15 @@ fn cmp_int_float(a: i128, b: f64) -> Option<Ordering> {
     }
 }
 
+fn cmp_wide_float(a: &BigInt, b: f64) -> Option<Ordering> {
+    // Any fractional f64 has magnitude below 2^53. Truncation cannot
+    // change its order relative to an integer outside both 64-bit ranges.
+    if b.is_infinite() {
+        return 0_f64.partial_cmp(&b);
+    }
+    Some(a.cmp(&BigInt::from_f64(b)?))
+}
+
 impl PartialOrd for CatVal {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         match (self, other) {
@@ -97,6 +121,15 @@ impl PartialOrd for CatVal {
             (CatVal::Upper(a), CatVal::Upper(b)) => Some(a.cmp(b)),
             (CatVal::Int(_), CatVal::Upper(_)) => Some(Ordering::Less),
             (CatVal::Upper(_), CatVal::Int(_)) => Some(Ordering::Greater),
+            (CatVal::Wide(a), CatVal::Wide(b)) => Some(a.cmp(b)),
+            (CatVal::Wide(a), CatVal::Int(_) | CatVal::Upper(_)) => {
+                Some(a.sign().cmp(&Sign::NoSign))
+            }
+            (CatVal::Int(_) | CatVal::Upper(_), CatVal::Wide(b)) => {
+                Some(Sign::NoSign.cmp(&b.sign()))
+            }
+            (CatVal::Wide(a), CatVal::Float(b)) => cmp_wide_float(a, *b),
+            (CatVal::Float(a), CatVal::Wide(b)) => cmp_wide_float(b, *a).map(Ordering::reverse),
             (CatVal::Float(a), CatVal::Float(b)) => a.partial_cmp(b),
             (CatVal::Int(a), CatVal::Float(b)) => cmp_int_float((*a).into(), *b),
             (CatVal::Upper(a), CatVal::Float(b)) => cmp_int_float((*a).into(), *b),
@@ -126,6 +159,7 @@ fn cat_to_py<'py>(py: Python<'py>, v: &CatVal) -> PyResult<Bound<'py, PyAny>> {
         CatVal::Bool(b) => Ok(PyBool::new(py, *b).to_owned().into_any()),
         CatVal::Int(i) => Ok(i.into_pyobject(py)?.into_any()),
         CatVal::Upper(i) => Ok(i.into_pyobject(py)?.into_any()),
+        CatVal::Wide(i) => Ok(i.as_ref().into_pyobject(py)?.into_any()),
         CatVal::Float(f) => Ok(f.into_pyobject(py)?.into_any()),
         CatVal::Bytes(b) => Ok(PyBytes::new(py, b).into_any()),
         CatVal::Text(s) => Ok(s.into_pyobject(py)?.into_any()),
@@ -154,6 +188,7 @@ fn extract_cat(obj: &Bound<'_, PyAny>) -> PyResult<CatVal> {
         obj.extract::<i64>()
             .map(CatVal::Int)
             .or_else(|_| obj.extract::<u64>().map(CatVal::Upper))
+            .or_else(|_| obj.extract::<BigInt>().map(|i| CatVal::Wide(Box::new(i))))
     } else if obj.is_instance_of::<PyFloat>() {
         let f = obj.extract::<f64>()?;
         Ok(if f.is_nan() {
@@ -467,6 +502,10 @@ fn numeric_key(value: CatVal) -> f64 {
         CatVal::Nan => f64::NAN,
         CatVal::Int(i) if cmp_int_float(i.into(), i as f64) == Some(Ordering::Equal) => i as f64,
         CatVal::Upper(i) if cmp_int_float(i.into(), i as f64) == Some(Ordering::Equal) => i as f64,
+        CatVal::Wide(i) => i
+            .to_f64()
+            .filter(|&v| cmp_wide_float(&i, v) == Some(Ordering::Equal))
+            .unwrap_or(f64::INFINITY),
         _ => f64::INFINITY,
     }
 }
@@ -482,7 +521,7 @@ impl OrdinalEnc {
     }
 
     #[new]
-    #[pyo3(signature = (x, unknown_value, encoded_missing_value, categories=None, frequency=None))]
+    #[pyo3(signature = (x, unknown_value, encoded_missing_value, categories=None, frequency=None, feature_names=None))]
     fn new(
         py: Python<'_>,
         x: &Bound<'_, PyAny>,
@@ -490,6 +529,7 @@ impl OrdinalEnc {
         encoded_missing_value: f64,
         categories: Option<&Bound<'_, PyList>>,
         frequency: Option<Frequency>,
+        feature_names: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Self> {
         let model = if let Ok(array) = x.extract::<X<'_>>() {
             let table = numbers(array)?;
@@ -497,28 +537,38 @@ impl OrdinalEnc {
                 categories.map(|cols| cols.extract()).transpose()?,
                 frequency,
             )?;
-            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value, opts))
-                .and_then(|m| {
-                    if m.has_custom_order() {
-                        return Err(
-                            "Unsorted categories are not supported for numerical categories",
-                        );
-                    }
-                    Ok(OrdinalModel::Numeric(m))
-                })
+            let m = ordinal::fit(
+                py,
+                &table,
+                encoded_missing_value,
+                unknown_value,
+                opts,
+                feature_names,
+            )?;
+            if m.has_custom_order() {
+                return Err(invalid(
+                    "Unsorted categories are not supported for numerical categories",
+                ));
+            }
+            OrdinalModel::Numeric(m)
         } else {
             let table = extract_table(x)?;
             let opts = options(categories.map(declared_columns).transpose()?, frequency)?;
-            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value, opts))
-                .map(|m| {
-                    if m.has_custom_order() {
-                        OrdinalModel::Declared(m)
-                    } else {
-                        OrdinalModel::Mixed(m)
-                    }
-                })
+            let m = ordinal::fit(
+                py,
+                &table,
+                encoded_missing_value,
+                unknown_value,
+                opts,
+                feature_names,
+            )?;
+            if m.has_custom_order() {
+                OrdinalModel::Declared(m)
+            } else {
+                OrdinalModel::Mixed(m)
+            }
         };
-        model.map(Self).map_err(invalid)
+        Ok(Self(model))
     }
 
     fn has_missing(&self) -> bool {
@@ -539,6 +589,15 @@ impl OrdinalEnc {
         match &self.0 {
             OrdinalModel::Numeric(m) => m.code_domain(),
             OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => m.code_domain(),
+        }
+    }
+
+    fn missing_indices(&self) -> Vec<usize> {
+        match &self.0 {
+            OrdinalModel::Numeric(m) => m.missing_features().map(|(j, _)| j).collect(),
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => {
+                m.missing_features().map(|(j, _)| j).collect()
+            }
         }
     }
 
@@ -686,6 +745,31 @@ fn restore_one_hot<'de, D: serde::Deserializer<'de>>(
     Ok(model)
 }
 
+fn inverse_error(model: &OneHotEncoder<CatVal>, z: &Input, error: sklearn_rust::Error) -> PyErr {
+    // The regular decoder visits each nonzero once. Seek into individual
+    // blocks only for a rejected inverse and bound the diagnostic size.
+    if error == "empty indicator block" && model.options() == (DropCategory::None, false) {
+        for j in 0..model.categories().count() {
+            let Ok(mut rows) = model.empty_indicator_rows(z.view(), j) else {
+                break;
+            };
+            let sample = rows
+                .by_ref()
+                .take(10)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>();
+            if !sample.is_empty() {
+                let more = if rows.next().is_some() { " …" } else { "" };
+                return PyValueError::new_err(format!(
+                    "Samples [{}{more}] can not be inverted when drop=None and handle_unknown='error' because they contain all zeros in feature {j}",
+                    sample.join(" ")
+                ));
+            }
+        }
+    }
+    invalid(error)
+}
+
 #[pymethods]
 impl OneHotEnc {
     fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
@@ -802,9 +886,11 @@ impl OneHotEnc {
     }
 
     fn inverse<'py>(&self, py: Python<'py>, z: &Input) -> PyResult<Bound<'py, PyList>> {
-        let decoded = py
-            .detach(|| self.0.inverse_categories(z.view()))
-            .map_err(invalid)?;
+        let decoded = py.detach(|| {
+            self.0
+                .inverse_categories(z.view())
+                .map_err(|e| inverse_error(&self.0, z, e))
+        })?;
         decoded_to_py(py, &decoded, |v| cat_to_py(py, v))
     }
 

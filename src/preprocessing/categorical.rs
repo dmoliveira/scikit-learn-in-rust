@@ -239,10 +239,10 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
     }
     fn configure(self, unknown: Option<f64>) -> Result<Self> {
         if let Some(rule) = &self.missing
-            && self
-                .columns
-                .iter()
-                .any(|c| c.known < c.values.len() && !valid_code(rule.code, c.width()))
+            && (!valid_code(rule.code, 0)
+                || self
+                    .missing_features()
+                    .any(|(_, width)| (0.0..width as f64).contains(&rule.code)))
         {
             return Err("encoded_missing_value must be NaN or an unused integer");
         }
@@ -268,7 +268,24 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
         (self.unknown, self.missing.as_ref().map(|rule| rule.code))
     }
     pub fn has_missing(&self) -> bool {
-        self.columns.iter().any(|c| c.known != c.values.len())
+        self.missing_features().next().is_some()
+    }
+
+    /// Fields with an observed or declared missing marker, paired with
+    /// their number of ordinary codes **after** frequency grouping.
+    pub fn missing_features(&self) -> impl Iterator<Item = (usize, usize)> {
+        self.columns
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.known < c.values.len())
+            .map(|(j, c)| (j, c.width()))
+    }
+
+    /// Change the code for an existing missing-value rule without
+    /// relearning the vocabularies or changing the unknown code.
+    pub fn with_missing_value(mut self, value: f64) -> Result<Self> {
+        self.missing.as_mut().ok_or("no missing-value rule")?.code = value;
+        self.configure(None)
     }
 
     /// Length of the longest zero-based ordinary code range after grouping,
@@ -605,6 +622,27 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
     pub fn n_features_out(&self) -> usize {
         *self.offsets.last().unwrap()
     }
+
+    /// Find all-zero blocks for one input feature, without expanding CSR.
+    /// These rows may be valid baselines; interpret them with the fitted
+    /// drop and unknown policies.
+    pub fn empty_indicator_rows<'a>(
+        &self,
+        z: impl Into<Features<'a>>,
+        feature: usize,
+    ) -> Result<impl Iterator<Item = usize> + 'a> {
+        let z = z.into();
+        if z.shape().1 != self.n_features_out() || feature >= self.ordinal.columns.len() {
+            return Err("one-hot feature count mismatch");
+        }
+        let span = self.offsets[feature]..self.offsets[feature + 1];
+        Ok((0..z.shape().0).filter(move |&row| {
+            let mut empty = true;
+            z.visit_block(row, span.clone(), |_, v| empty &= v == 0.);
+            empty
+        }))
+    }
+
     fn dropped(&self, j: usize) -> Option<usize> {
         match self.drop {
             DropCategory::None => self.manual.get(j).copied(),

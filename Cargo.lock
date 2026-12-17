@@ -1747,6 +1747,7 @@ checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
 dependencies = [
  "num-integer",
  "num-traits",
+ "serde",
 ]
 
 [[package]]
@@ -2127,6 +2128,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "700d18fa267b73b9b521fd7e13580e2f446916f176cacee1ab63fcc8191f1655"
 dependencies = [
  "libc",
+ "num-bigint 0.4.8",
+ "num-traits",
  "once_cell",
  "portable-atomic",
  "pyo3-build-config",
@@ -2504,7 +2507,7 @@ dependencies = [
 
 [[package]]
 name = "scikit-learn-in-rust"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ferrolearn-bayes",
  "ferrolearn-cluster",
@@ -2658,7 +2661,7 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "sklearn-bench"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2688,7 +2691,7 @@ dependencies = [
 
 [[package]]
 name = "sklearn-cli"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2702,7 +2705,7 @@ dependencies = [
 
 [[package]]
 name = "sklearn-rust-python"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ciborium",
  "ferrolearn-cluster",
@@ -2712,6 +2715,8 @@ dependencies = [
  "ferrolearn-tree",
  "half",
  "minicbor-serde",
+ "num-bigint 0.4.8",
+ "num-traits",
  "numpy",
  "pyo3",
  "scikit-learn-in-rust",
@@ -2720,7 +2725,7 @@ dependencies = [
 
 [[package]]
 name = "sklearn_notebooks"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "scikit-learn-in-rust",
 ]
@@ -3547,7 +3552,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "base64",

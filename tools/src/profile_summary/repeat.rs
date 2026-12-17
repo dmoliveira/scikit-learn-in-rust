@@ -229,6 +229,7 @@ fn a_repeat_must_identify_one_of_the_two_original_workers() -> Result<()> {
     });
     let shown = summarize(&report)?;
     assert!(shown.contains("Repeatability only") && shown.contains("Slot A | Slot B"));
+    assert!(shown.contains("Slot A first | Slot B first | First / second"));
     assert!(!shown.contains("favors the current build"));
     for (path, change) in [
         ("/repeat/build", json!("current")),
