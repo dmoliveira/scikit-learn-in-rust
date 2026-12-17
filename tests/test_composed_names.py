@@ -24,6 +24,16 @@ def _compose(kind, steps):
 
 
 @pytest.mark.parametrize("kind", ["columns", "union"])
+def test_half_precision_branch_can_join_sparse_indicators(kind):
+    model = _compose(kind, [("raw", "passthrough"), ("keys", rust.OneHotEncoder(dtype=np.int8))])
+    x = np.array([[np.finfo(np.float16).smallest_subnormal, -65504.], [1., 2.]], dtype=np.float16)
+    expected = np.hstack([x, np.eye(2), np.eye(2)])
+    for z, rows in ((model.fit_transform(x), expected), (model.transform(x[::-1]), expected[::-1])):
+        assert sparse.issparse(z) and z.dtype == np.float32
+        assert_array_equal(z.toarray(), rows)
+
+
+@pytest.mark.parametrize("kind", ["columns", "union"])
 @pytest.mark.parametrize("csr", [False, True])
 def test_branch_values_and_names_are_captured_before_scratch_reuse(kind, csr):
     scratch = sparse.csr_matrix(np.ones((len(X), 1))) if csr else np.empty((len(X), 1))

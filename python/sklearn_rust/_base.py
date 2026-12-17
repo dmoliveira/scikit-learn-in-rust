@@ -376,7 +376,10 @@ def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -
         sparse = any(hasattr(block, "tocsr") for block in blocks)
     if sparse:
         from scipy.sparse import csr_matrix, hstack
-        return hstack([csr_matrix(block) for block in blocks], format="csr")
+        # SciPy builds each block before promoting the stack and rejects
+        # float16 storage. Its values are all exactly representable in float32.
+        return hstack([csr_matrix(block.astype(np.float32) if block.dtype == np.float16 else block)
+                       for block in blocks], format="csr")
     return np.hstack([block.toarray() if hasattr(block, "tocsr") else block for block in blocks])
 
 
