@@ -79,6 +79,23 @@ fn posteriors_are_normalized_in_the_tails_and_follow_component_order() -> Result
 }
 
 #[test]
+fn eight_separated_components_can_start_with_finite_pairwise_distances() -> Result<()> {
+    // Each squared distance fits, but the sum from seed 0's first center
+    // (5 units) is 128 * (21 + 25) * 2^1012, beyond the range of f64.
+    let unit = 2_f64.powi(506);
+    let x = Matrix::from_shape_fn((128, 1), |(i, _)| (2. * (i % 8) as f64 - 7.) * unit);
+    let cfg = GaussianMixture {
+        reg_covar: (unit / 32.).powi(2),
+        ..GaussianMixture::new(8)
+    };
+    let fit = cfg.fit(&x)?;
+    let labels = fit.predict(&x)?;
+    assert_eq!(fit.means().select(ndarray::Axis(0), &labels.to_vec()), x);
+    assert!(fit.covariances().iter().all(|v| v[[0, 0]] == cfg.reg_covar));
+    Ok(())
+}
+
+#[test]
 fn seeded_soft_updates_are_reproducible_and_report_iteration_limits() -> Result<()> {
     let x = array![[-3.], [-2.], [-1.], [0.], [0.5], [2.], [2.5]];
     let cfg = BayesianGaussianMixture {

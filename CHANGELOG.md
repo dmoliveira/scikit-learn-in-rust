@@ -29,6 +29,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- [K-means++](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  can seed distinct centers when weighting or summing squared distances
+  overflows or rounds the sampling mass to zero. Individual squared
+  distances and the reported inertia still need to fit in `f64`.
 - K-means [keeps tiny losses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
   until after weighting and summation. They can decide a restart, a split
   or a mini-batch stopping step even when the reported inertia rounds to zero.
