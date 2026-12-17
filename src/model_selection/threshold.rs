@@ -1,4 +1,4 @@
-use super::{CandidateResult, Direction, Split, best_candidate, cross_fit};
+use super::{CandidateResult, ClassificationFolds, Direction, Split, best_candidate};
 use crate::{Labels, Matrix, Result, Vector, check, classes};
 
 /// Binary classification with an inclusive cutoff. Defaults to 0.5 and the
@@ -153,12 +153,13 @@ impl TunedThresholdClassifierCV {
         if self.thresholds.is_empty() || self.thresholds.iter().any(|t| !t.is_finite()) {
             return Err("expected a nonempty finite threshold grid");
         }
+        let folds = ClassificationFolds::new(x, y, &self.splits, 2)?;
         let mut candidates: Vec<_> = self
             .thresholds
             .iter()
             .map(|_| CandidateResult::new(self.splits.len()))
             .collect();
-        cross_fit(x, y, &self.splits, 2, &fit, |model, test, actual, _| {
+        folds.cross_fit(&fit, |model, test, actual, _| {
             let scores = response(&model, test)?;
             validate_scores(&scores, test.nrows())?;
             for (&threshold, candidate) in self.thresholds.iter().zip(&mut candidates) {

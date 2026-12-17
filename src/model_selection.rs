@@ -14,7 +14,7 @@ mod classification;
 mod randomized;
 #[path = "model_selection/threshold.rs"]
 mod thresholds;
-pub(crate) use classification::cross_fit;
+pub(crate) use classification::ClassificationFolds;
 pub use randomized::{RandomizedSearchCV, RandomizedSearchResult, sample_parameter_indices};
 pub use thresholds::{
     FittedThresholdClassifier, FixedThresholdClassifier, TunedThresholdClassifierCV,

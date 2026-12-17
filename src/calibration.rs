@@ -6,7 +6,7 @@ use crate::{
     Labels, Matrix, Result, Vector, argmax, check, classes, finite_matrix,
     isotonic::{IsotonicModel, IsotonicRegression, OutOfBounds},
     lbfgs, logit,
-    model_selection::{Split, cross_fit},
+    model_selection::{ClassificationFolds, Split},
     reduction::roundoff,
 };
 
@@ -326,40 +326,31 @@ impl CalibratedClassifierCV {
             CalibrationMap::from_scores(self.method, self.input, scores, actual, &classes)
         };
         let mut models = Vec::new();
-        let width = if classes.len() == 2 { 1 } else { classes.len() };
-        let mut pooled = (!self.ensemble).then(|| Matrix::zeros((y.len(), width)));
-        let mut seen = vec![false; y.len()];
-        cross_fit(
-            x,
-            y,
-            &self.splits,
-            classes.len(),
-            &fit,
-            |model, test, actual, ids| {
-                let scores = self.input.prepare(
-                    self.method,
-                    response(&model, test)?,
-                    test.nrows(),
-                    classes.len(),
-                )?;
-                if let Some(oof) = &mut pooled {
-                    for (&i, row) in ids.iter().zip(scores.rows()) {
-                        if seen[i] {
-                            return Err("repeated out-of-fold row");
-                        }
-                        seen[i] = true;
-                        oof.row_mut(i).assign(&row);
-                    }
-                } else {
-                    models.push((model, calibrate(&scores, actual)?));
+        let folds = ClassificationFolds::new(x, y, &self.splits, classes.len())?;
+        let mut pooled = if self.ensemble {
+            None
+        } else {
+            folds.require_partition()?;
+            let width = if classes.len() == 2 { 1 } else { classes.len() };
+            Some(Matrix::zeros((y.len(), width)))
+        };
+        folds.cross_fit(&fit, |model, test, actual, ids| {
+            let scores = self.input.prepare(
+                self.method,
+                response(&model, test)?,
+                test.nrows(),
+                classes.len(),
+            )?;
+            if let Some(oof) = &mut pooled {
+                for (&i, row) in ids.iter().zip(scores.rows()) {
+                    oof.row_mut(i).assign(&row);
                 }
-                Ok(())
-            },
-        )?;
-        if let Some(scores) = pooled {
-            if seen.contains(&false) {
-                return Err("missing out-of-fold row");
+            } else {
+                models.push((model, calibrate(&scores, actual)?));
             }
+            Ok(())
+        })?;
+        if let Some(scores) = pooled {
             let curves = calibrate(&scores, y)?;
             models.push((fit(x, y)?, curves));
         }
@@ -481,6 +472,37 @@ mod tests {
         assert!(fit(&[7, 8]).is_err());
         assert!(fit(&[42, 7]).is_err());
         assert!(fit(&[42, 42]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_calibration_plans_never_start_a_fit() -> Result<()> {
+        let x = array![[0.], [1.], [2.], [3.]];
+        let y = array![4, 20, 4, 20];
+        let mut config = CalibratedClassifierCV::new(splits());
+        config.input = CalibrationInput::DecisionScores;
+        config.method = CalibrationMethod::Isotonic;
+        let calls = std::cell::Cell::new(0);
+        let fit = |_: &Matrix, _: &Labels| {
+            calls.set(calls.get() + 1);
+            Ok(())
+        };
+        let run = |plan: &CalibratedClassifierCV| plan.fit(&x, &y, fit, |_, q| Ok(q.clone()));
+        config.splits[1].train.pop();
+        assert!(run(&config).is_err());
+        assert_eq!(calls.get(), 0);
+        config.ensemble = false;
+        config.splits = splits();
+        config.splits[1].test.pop();
+        assert!(run(&config).is_err());
+        assert_eq!(calls.get(), 0);
+        config.splits[1] = config.splits[0].clone();
+        assert!(run(&config).is_err());
+        assert_eq!(calls.get(), 0);
+        // Separate per-fold curves have no global coverage requirement.
+        config.ensemble = true;
+        run(&config)?;
+        assert_eq!(calls.get(), 2);
         Ok(())
     }
 
