@@ -69,6 +69,47 @@ fn individually_invisible_terms_can_change_a_whole_row_norm() -> Result<()> {
 }
 
 #[test]
+fn sparse_row_transforms_preserve_gaps_and_threshold_ties() -> Result<()> {
+    let small = f64::from_bits(1);
+    let x = CsrMatrix::new(
+        (6, 7),
+        vec![0, 0, 3, 3, 5, 8, 9],
+        vec![0, 2, 5, 1, 6, 2, 4, 5, 3],
+        vec![
+            -f64::MAX,
+            0.,
+            f64::MAX,
+            small,
+            -small,
+            1.,
+            1_f64.next_up(),
+            1_f64.next_down(),
+            -0.,
+        ],
+    )?;
+    for norm in [Norm::L1, Norm::L2, Norm::Max] {
+        let step = Normalizer(norm);
+        let result = step.transform_sparse(&x);
+        assert_eq!(result.nnz(), x.nnz());
+        assert_eq!(result.to_dense(), step.transform(&x.to_dense())?);
+        assert!(result.row(5).next().unwrap().1.is_sign_negative());
+    }
+    for threshold in [-0., small, 1., f64::MAX] {
+        let step = Binarizer(threshold);
+        let result = step.transform_sparse(&x)?;
+        assert_eq!(result.to_dense(), step.transform(&x.to_dense())?);
+        assert!(result.into_parts().2.iter().all(|&v| v == 1.));
+    }
+    let (offsets, indices, _) = Binarizer(1.).transform_sparse(&x)?.into_parts();
+    assert_eq!(offsets, [0, 0, 1, 1, 1, 2, 2]);
+    assert_eq!(indices, [5, 4]);
+    for threshold in [-small, f64::INFINITY, f64::NAN] {
+        assert!(Binarizer(threshold).transform_sparse(&x).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn extrema_merge_and_round_trip_outside_training_range() -> Result<()> {
     let x = array![[-1., 0.], [1., 0.]];
     let mut range = MinMaxScaler::fit(&x)?;

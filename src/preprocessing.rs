@@ -1,5 +1,6 @@
 //! Feature transformations, categorical encodings and incremental scaling.
-use crate::{Axis, Matrix, Result, Vector, check, reduction::row_mass};
+use crate::{Axis, Matrix, Result, Vector, check, csr::CsrMatrix, reduction::row_mass};
+use ndarray::ArrayViewMut1;
 use rayon::prelude::*;
 
 mod standard;
@@ -104,21 +105,33 @@ impl Normalizer {
         x.axis_iter_mut(Axis(0))
             .into_par_iter()
             .with_min_len(256)
-            .for_each(|mut row| {
-                let largest = row.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
-                if largest == 0. {
-                    return;
-                }
-                // Normalize in two stages so squaring extreme magnitudes stays finite.
-                row /= largest;
-                let norm = match self.0 {
-                    Norm::L1 => row_mass(row.iter().map(|v| v.abs())),
-                    Norm::L2 => row_mass(row.iter().map(|v| v * v)).sqrt(),
-                    Norm::Max => return,
-                };
-                row /= norm;
-            });
+            .for_each(|row| self.normalize(row));
         Ok(())
+    }
+
+    /// Normalize stored entries in row order. Empty rows, stored zeros and
+    /// column indices are preserved; implicit zeros contribute no mass.
+    pub fn transform_sparse(&self, x: &CsrMatrix) -> CsrMatrix {
+        let mut out = x.clone();
+        for i in 0..out.shape().0 {
+            self.normalize(ArrayViewMut1::from(out.row_mut(i).1));
+        }
+        out
+    }
+
+    fn normalize(&self, mut row: ArrayViewMut1<'_, f64>) {
+        let largest = row.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
+        if largest == 0. {
+            return;
+        }
+        // Normalize in two stages so squaring extreme magnitudes stays finite.
+        row /= largest;
+        let norm = match self.0 {
+            Norm::L1 => row_mass(row.iter().map(|v| v.abs())),
+            Norm::L2 => row_mass(row.iter().map(|v| v * v)).sqrt(),
+            Norm::Max => return,
+        };
+        row /= norm;
     }
 }
 
@@ -138,6 +151,23 @@ impl Binarizer {
         }
         x.mapv_inplace(|v| f64::from(v > self.0));
         Ok(())
+    }
+
+    /// Keep exactly the strictly positive decisions. A negative threshold
+    /// would turn every implicit zero into a one.
+    pub fn transform_sparse(&self, x: &CsrMatrix) -> Result<CsrMatrix> {
+        if !self.0.is_finite() || self.0 < 0. {
+            return Err("sparse binarization requires a finite nonnegative threshold");
+        }
+        let mut offsets = Vec::with_capacity(x.shape().0 + 1);
+        let mut indices = Vec::new();
+        offsets.push(0);
+        for i in 0..x.shape().0 {
+            indices.extend(x.row(i).filter_map(|(j, v)| (v > self.0).then_some(j)));
+            offsets.push(indices.len());
+        }
+        let values = vec![1.; indices.len()];
+        CsrMatrix::new(x.shape(), offsets, indices, values)
     }
 }
 
