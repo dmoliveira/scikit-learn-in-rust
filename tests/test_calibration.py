@@ -6,6 +6,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.calibration import CalibratedClassifierCV as Reference
 from sklearn.linear_model import LogisticRegression, RidgeClassifier
 from sklearn.neighbors import KNeighborsClassifier
+from sklearn.utils import get_tags
 
 import sklearn_rust as rust
 
@@ -112,3 +113,86 @@ def test_invalid_calibration_folds_leave_the_previous_model_usable():
             model.set_params(cv=cv).fit(x, y)
         assert_array_equal(model.predict_proba(x), before)
     assert_array_equal(base.predict_proba(x), original)
+
+
+@pytest.mark.parametrize("last", [
+    ([0, 2], [1, 3]), ([2, 1], [0, 1]), ([1, 1, 2], [3, 0]), ([1, 2], [0, 0]),
+])
+def test_calibration_checks_the_last_fold_before_the_first_fit(last):
+    calls = []
+
+    class Recording(_Margins):
+        def fit(self, X, y):
+            calls.append(len(X))
+            return super().fit(X, y)
+
+    plan = [([0, 3], [2, 1]), last]
+    with pytest.raises(ValueError):
+        rust.CalibratedClassifierCV(Recording(), cv=plan).fit(np.arange(4.)[:, None], [4, 20] * 2)
+    assert calls == []
+
+
+def test_calibration_splitter_cannot_change_the_plan_or_training_data():
+    class Splitter:
+        def split(self, X, y):
+            model.set_params(estimator=None, method="sigmoid")
+            X[:] = 0.
+            y[:] = 4
+            yield [0, 3], [2, 1]
+            yield [1, 2], [3, 0]
+
+    x = np.arange(4.)[:, None]
+    y = np.array([4, 20] * 2)
+    model = rust.CalibratedClassifierCV(_Margins(), cv=Splitter(), method="isotonic")
+    model.fit(x, y)
+    assert_array_equal(x[:, 0], np.arange(4.))
+    assert_array_equal(y, [4, 20] * 2)
+    assert_allclose(model.predict_proba(x)[:, 1], [.25, 5/12, 7/12, .75])
+
+
+def test_calibration_ensemble_preserves_query_rows_across_in_place_responses():
+    class InPlace(_Margins):
+        def decision_function(self, X):
+            saved = X.copy()
+            X.fill(0.)
+            return saved
+
+    x = np.arange(6.)[:, None]
+    y = [4, 20] * 3
+    model = rust.CalibratedClassifierCV(InPlace(), cv=3, method="isotonic").fit(x, y)
+    expected = rust.CalibratedClassifierCV(_Margins(), cv=3, method="isotonic").fit(x, y)
+    query = x.copy()
+    assert_array_equal(model.predict_proba(query), expected.predict_proba(x))
+    assert_array_equal(query, x)
+
+
+@pytest.mark.parametrize("method", ["isotonic", "sigmoid"])
+def test_calibration_pairwise_ensemble_replays_each_training_column_order(method):
+    x = np.random.default_rng(385).normal(size=18)
+    y = np.array([4, 20, 20, 4, 4, 20] * 3)
+    query = np.array([-.72, .12, .5, 2.])
+    rows = np.arange(len(x))
+    cv = [(rows[rows % 3 != f][::-1], rows[rows % 3 == f][::-1]) for f in range(3)]
+    base = KNeighborsClassifier(3, metric="precomputed")
+    model = rust.CalibratedClassifierCV(base, method=method, cv=cv)
+    distances = abs(x[:, None] - x)
+    actual = model.fit(distances, y)
+    assert get_tags(actual).input_tags.pairwise
+    expected = Reference(KNeighborsClassifier(3), cv=cv, method=method).fit(x[:, None], y)
+    q = abs(query[:, None] - x)
+    assert_allclose(actual.predict_proba(q), expected.predict_proba(query[:, None]), atol=1e-6)
+    before = actual.predict_proba(q)
+    with pytest.raises(ValueError, match="square"):
+        model.fit(distances[:, :-1], y)
+    assert_array_equal(actual.predict_proba(q), before)
+
+
+@pytest.mark.parametrize("invalid", [np.full(2, -1e-30), np.array([.5+1j, .2+2j])])
+def test_calibration_checks_single_responses_before_reversing_them(invalid):
+    class Reversed(_ReportedProbability):
+        def predict_proba(self, X):
+            return invalid
+
+    # 1 - (-1e-30) would round to the valid probability one.
+    with pytest.raises(ValueError):
+        rust.CalibratedClassifierCV(Reversed(True), cv=2).fit(np.arange(4.)[:, None], [4, 20] * 2)

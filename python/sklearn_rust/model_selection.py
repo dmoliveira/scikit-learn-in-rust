@@ -218,9 +218,13 @@ def _with_target(method, x, y):
 
 
 def _fold_indices(est, x, train, test):
-    """Pairwise columns identify training samples in the same order as the targets."""
     if not _pairwise_input_of(est):
         return train, test
+    return _pairwise_indices(x, train, test)
+
+
+def _pairwise_indices(x, train, test):
+    """Pairwise columns identify training samples in the same order as the targets."""
     if x.ndim != 2 or x.shape[0] != x.shape[1]:
         raise ValueError("Expected a square pairwise matrix")
     return np.ix_(train, train), np.ix_(test, train)
