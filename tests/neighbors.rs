@@ -427,6 +427,50 @@ fn ties_radius_boundary_and_distant_log_density() -> Result<()> {
 }
 
 #[test]
+fn gaussian_exponents_stay_in_bandwidth_units() -> Result<()> {
+    let origin = array![[0.]];
+    let normal = -0.5 * std::f64::consts::TAU.ln();
+    for h in [f64::from_bits(1), 1e-200, 1e-160, 1., 1e200, f64::MAX] {
+        let query = array![[0.], [h], [-h]];
+        let fit = KernelDensity::fit(&array![[-h]], h)?;
+        let scores = fit.score_samples(&query)?;
+        for (&score, penalty) in scores.iter().zip([0.5, 2., 0.]) {
+            assert!((score - (normal - h.ln() - penalty)).abs() < 2e-13);
+        }
+    }
+
+    // Squaring would overflow even after division. Half the square fits.
+    let fit = KernelDensity::fit(&origin, 1.)?;
+    let log = fit.score_samples(&array![[1.6e154], [1.99e154]])?;
+    assert!((log[0] / -1.28e308 - 1.).abs() < 1e-15);
+    assert_eq!(log[1], f64::NEG_INFINITY);
+
+    // A training point beyond representable log range has zero weight,
+    // but still contributes to the denominator.
+    for train in [array![[f64::MAX], [0.]], array![[0.], [f64::MAX]]] {
+        let fit = KernelDensity::fit(&train, 1.)?;
+        assert_eq!(fit.score_samples(&origin)?[0], normal - 2_f64.ln());
+    }
+    Ok(())
+}
+
+#[test]
+fn gaussian_tail_weights_accumulate_on_either_side_of_the_peak() -> Result<()> {
+    let tail = 20000;
+    let expected = (tail as f64 * (-38_f64).exp()).ln_1p()
+        - ((tail + 1) as f64).ln()
+        - 0.5 * std::f64::consts::TAU.ln();
+    for peak in [0, tail / 2, tail] {
+        let mut x = Matrix::from_elem((tail + 1, 1), 76_f64.sqrt());
+        x[[peak, 0]] = 0.;
+        let fit = KernelDensity::fit(&x, 1.)?;
+        let log = fit.score_samples(&array![[0.]])?[0];
+        assert!((log - expected).abs() < 4e-15);
+    }
+    Ok(())
+}
+
+#[test]
 fn nca_separates_neighboring_classes() -> Result<()> {
     let x = array![[-0.3], [-0.2], [0.2], [0.3]];
     let projection = NeighborhoodComponentsAnalysis {

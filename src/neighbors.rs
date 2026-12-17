@@ -4,7 +4,9 @@ use crate::{
     csr::{CsrMatrix, Features},
     distance2,
     impute::Mean,
+    reduction::roundoff,
 };
+use ndarray::ArrayView1;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
@@ -179,6 +181,29 @@ impl<'de> serde::Deserialize<'de> for KernelDensity {
     }
 }
 
+fn gaussian_log_weight(query: ArrayView1<'_, f64>, row: ArrayView1<'_, f64>, h: f64) -> f64 {
+    let squared = distance2(query, row);
+    if squared.is_finite() && (h >= 1. || squared >= 2. * f64::MIN_POSITIVE * query.len() as f64) {
+        return -0.5 * squared / h / h;
+    }
+    // A small bandwidth can magnify underflowed squares. Conversely,
+    // opposite finite readings can overflow even before squaring. Divide
+    // first in those cases, retaining a finite half-square when possible.
+    query
+        .iter()
+        .zip(row)
+        .map(|(&x, &y)| {
+            let delta = x - y;
+            let d = if delta.is_finite() {
+                delta / h
+            } else {
+                x / h - y / h
+            };
+            -0.5 * d * d
+        })
+        .sum()
+}
+
 impl KernelDensity {
     pub fn fit(x: &Matrix, bandwidth: f64) -> Result<Self> {
         Self::fit_owned(x.clone(), bandwidth)
@@ -205,17 +230,29 @@ impl KernelDensity {
             .into_par_iter()
             .map(|query| {
                 let mut max = f64::NEG_INFINITY;
-                let mut sum = 0.;
+                let (mut sum, mut tail) = (0_f64, 0.);
                 for row in self.train.rows() {
-                    let log = -0.5 * distance2(query, row) / self.bandwidth / self.bandwidth;
-                    if log > max {
-                        sum = sum * (max - log).exp() + 1.;
-                        max = log;
-                    } else if log.is_finite() {
-                        sum += (log - max).exp();
+                    let log = gaussian_log_weight(query, row, self.bandwidth);
+                    if log == f64::NEG_INFINITY {
+                        continue;
                     }
+                    let weight = if log > max {
+                        // Move both parts of the accumulated mass into the
+                        // new peak's units before adding its unit weight.
+                        let factor = (max - log).exp();
+                        let scaled = sum * factor;
+                        tail = tail * factor + sum.mul_add(factor, -scaled);
+                        sum = scaled;
+                        max = log;
+                        1.
+                    } else {
+                        (log - max).exp()
+                    };
+                    let next = sum + weight;
+                    tail += roundoff(sum, weight, next);
+                    sum = next;
                 }
-                max + sum.ln() - log_norm
+                max + (sum + tail).ln() - log_norm
             })
             .collect();
         Ok(Vector::from_vec(values))
