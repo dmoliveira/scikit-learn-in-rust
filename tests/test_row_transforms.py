@@ -115,3 +115,60 @@ def test_sparse_norm_uses_logical_extremes_without_allocating_feature_width(norm
     unit = {"l1": .5, "l2": 1 / np.sqrt(2.), "max": 1.}[norm]
     assert_allclose(z.data, [3. / divisor, 4. / divisor, 0., unit, -unit, unit, -unit], rtol=1e-15)
     assert_array_equal(x.data, data)
+
+
+@pytest.mark.parametrize("name", ["Binarizer", "Normalizer"])
+@pytest.mark.parametrize("dtype", [bool, np.int32, np.uint64, np.float16, np.float32, np.float64])
+def test_copy_override_uses_the_checked_query_dtype_and_disjoint_views(name, dtype):
+    step = getattr(rust, name)(copy=False)
+    x = np.array([[0, 3, 4], [3, 0, 0]], dtype)
+    expected = getattr(preprocessing, name)().fit_transform(x)
+    padding = np.ones((2, 6), dtype)
+    view = padding[::-1, ::2]
+    view[:] = x
+    result = step.fit_transform(view)
+    assert (result is view) == (expected.dtype == x.dtype)
+    assert_array_equal(result, expected, strict=True)
+    assert_array_equal(padding[:, 1::2], 1)
+    fresh = step.transform(x, copy=True)
+    assert not np.shares_memory(fresh, x)
+    assert_array_equal(fresh, expected, strict=True)
+    x.flags.writeable = False
+    assert_array_equal(step.transform(x), expected, strict=True)
+    with pytest.raises(ValueError, match="copy"):
+        step.transform(x, copy=42)
+
+
+@pytest.mark.parametrize("name", ["Binarizer", "Normalizer"])
+@pytest.mark.parametrize("factory", [sparse.csr_matrix, sparse.csc_array])
+def test_sparse_writeback_retains_canonical_structure_and_leaves_shared_indices_valid(name, factory):
+    x = factory(np.array([[3., 0., 4.], [0., -2., 0.], [0., 0., 0.]], np.float32))
+    old = x.copy()
+    indices, offsets = x.indices, x.indptr
+    step = getattr(rust, name)()
+    control = getattr(preprocessing, name)().fit_transform(x)
+    z = step.transform(x, copy=False)
+    assert (z is x) == (old.format == control.format)
+    assert z.format == control.format and z.has_canonical_format
+    assert_array_equal(z.toarray(), control.toarray(), strict=True)
+    assert_array_equal(indices, old.indices)
+    assert_array_equal(offsets, old.indptr)
+    assert z.nnz == control.nnz
+    old.data.flags.writeable = False
+    assert step.transform(old, copy=False) is not old
+
+
+def test_incompatible_writeback_does_not_change_input_or_partial_state():
+    x = np.array([3., 4., 0.])
+    rows = np.lib.stride_tricks.sliding_window_view(x, 2, writeable=True)
+    step = rust.Normalizer(copy=False)
+    assert_allclose(step.fit_transform(rows), [[.6, .8], [1., 0.]])
+    assert_array_equal(x, [3., 4., 0.])
+    repeated = sparse.csr_matrix(([3., 2., 2.], [0, 0, 1], [0, 3]), shape=(1, 2))
+    assert step.transform(repeated) is not repeated
+    assert_array_equal(repeated.data, [3., 2., 2.])
+    invalid = np.array([[3., 4., 0.], [2., np.inf, 1.]])
+    with pytest.raises(ValueError, match="finite"):
+        step.fit_transform(invalid)
+    assert step.n_features_in_ == 2
+    assert_array_equal(invalid[0], [3., 4., 0.])

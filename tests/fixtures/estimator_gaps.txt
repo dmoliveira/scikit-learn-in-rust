@@ -125,8 +125,6 @@ neural_network.MLPClassifier max_fun
 neural_network.MLPRegressor loss max_fun
 pipeline.FeatureUnion n_jobs verbose
 pipeline.Pipeline memory transform_input verbose
-preprocessing.Binarizer copy
-preprocessing.Normalizer copy
 preprocessing.OneHotEncoder categories max_categories min_frequency
 preprocessing.OrdinalEncoder categories max_categories min_frequency
 preprocessing.RobustScaler copy quantile_range unit_variance with_centering with_scaling
