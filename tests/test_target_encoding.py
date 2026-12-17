@@ -200,3 +200,60 @@ def test_missing_objects_and_leakage_guards():
         TargetEncoder(cv=Overlap()).fit_transform(x, y)
     with pytest.raises(ValueError):
         TargetEncoder(smooth=-1).fit(x, y)
+
+
+@pytest.mark.parametrize("storage", [np.float64, object])
+@pytest.mark.parametrize("kind", ["continuous", "binary", "multiclass"])
+def test_reloaded_map_keeps_training_priors_and_exact_feature_class_positions(restore, storage, kind):
+    # Every label C occurs in the second fold. Its column must stay put
+    # even where the complementary training rows have only A and B.
+    k = 2**100 + 1
+    second = [k, k + 1, k + 2] if storage is object else [1., 2., 3.]
+    a, b, unused = second
+    other = None if storage is object else -1.
+    x = np.array([[np.nan, a], [other, a], [np.nan, b], [other, b]], dtype=storage)
+    y = {"continuous": [2., 6., 10., 10.], "binary": [k, k, k + 1, k + 1],
+         "multiclass": [k + 1, k, k + 2, k + 2]}[kind]
+    model = TargetEncoder(target_type=kind, cv=KFold(2), smooth=0.,
+                          categories=[[other, np.nan], second])
+    held = model.fit_transform(x, y)
+    query = [[np.nan, a], [other, b], [88, unused], [other, 88]]
+    if kind == "multiclass":
+        assert_array_equal(held[2:, [2, 5]], 0.)
+        labels = [k, k + 1, k + 2]
+        names = [f"{field}_{label}" for field in ("left", "right") for label in labels]
+        left = np.array([[0., .5, .5], [.5, 0., .5], [.25, .25, .5]])
+        right = np.array([[.5, .5, 0.], [0., 0., 1.], [.25, .25, .5]])
+    else:
+        names = ["left", "right"]
+        left = np.array([[6.], [8.], [7.]]) if kind == "continuous" else np.full((3, 1), .5)
+        right = np.array([[4.], [10.], [7.]]) if kind == "continuous" else np.array([[0.], [1.], [.5]])
+    expected = np.hstack((left[[0, 1, 2, 1]], right[[0, 1, 2, 2]]))
+    assert_array_equal(model.transform(query), expected)
+    # Neither the active class axis nor the restored keys come from reports.
+    model.categories_.clear()
+    for table in model.encodings_:
+        table[:] = -1
+    if model.classes_ is not None:
+        model.classes_[:] = 0
+    model.target_type_ = "binary"
+    model.target_mean_ = 0
+    model.n_features_in_ = 9
+    model.set_params(target_type="continuous", categories="auto", smooth=10.)
+    saved = restore(model)
+    assert_array_equal(saved.transform(query), expected)
+    assert_array_equal(saved.get_feature_names_out(["left", "right"]), names)
+    assert saved._model is not model._model
+    saved.fit([[5], [6]], [3., 3.])
+    assert_array_equal(saved.get_feature_names_out(), ["x0"])
+    assert_array_equal(model.transform(query), expected)
+
+
+def test_reloaded_adaptive_tables_are_not_probabilities(restore):
+    x = np.array([[0., np.nan], [0., np.nan], [1., 4.], [1., 4.], [1., 4.]])
+    model = TargetEncoder(target_type="multiclass").fit(x, ["a", "b", "c", "c", "c"])
+    z = model.transform(x)
+    assert z[0, :3].sum() < 1.
+    saved = restore(model)
+    assert_array_equal(saved.transform(x).view(np.uint64), z.view(np.uint64))
+    assert_array_equal(saved.get_feature_names_out(), ["x0_a", "x0_b", "x0_c", "x1_a", "x1_b", "x1_c"])

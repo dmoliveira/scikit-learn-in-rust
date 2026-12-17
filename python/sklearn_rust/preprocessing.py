@@ -660,6 +660,14 @@ class TargetEncoder(_Transformer):
         self.categories, self.target_type, self.smooth = categories, target_type, smooth
         self.cv, self.shuffle, self.random_state = cv, shuffle, random_state
 
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if state.get("_lookups") is not None:
+            # Pickle creates a new float for NaN. Restore the canonical
+            # dictionary key without trusting the editable categories_.
+            self._lookups = [{_category_key(k): i for k, i in table.items()}
+                             for table in state["_lookups"]]
+
     def _fit(self, X, y, training, groups=None):
         raw = _target_features(X)
         if raw.ndim != 2:
@@ -705,15 +713,18 @@ class TargetEncoder(_Transformer):
             cv = 2
         settings = (self.target_type, smooth, cv, shuffle, _seed(seed), training)
         model, z = _native.TargetMeans.fit(x, _array(labels), settings, categories, folds)
-        self.__dict__.update(model.attributes())
-        self._lookups = tables
+        attrs = model.attributes()
         if vocab is not None:
-            self.categories_ = vocab
+            attrs["categories_"] = vocab
         if classes is not None:
-            self.classes_ = classes
-        elif self.classes_ is not None:
-            self.classes_ = self.classes_.astype(labels.dtype, copy=False)
-        self._store(model, x)
+            attrs["classes_"] = classes
+        elif attrs["classes_"] is not None:
+            attrs["classes_"] = attrs["classes_"].astype(labels.dtype, copy=False)
+        # The native class positions can stand for arbitrary Python labels.
+        # Keep that axis with the fit, independently of the public reports.
+        axis = attrs["classes_"].copy() if attrs["target_type_"] == "multiclass" else None
+        self.__dict__.update(attrs, _model=model, _lookups=tables, n_features_in_=x.shape[1],
+                             _target_axis=(x.shape[1], axis))
         return z
 
     def fit(self, X, y):
@@ -736,10 +747,12 @@ class TargetEncoder(_Transformer):
         return model.transform(keys.reshape(raw.shape))
 
     def get_feature_names_out(self, input_features=None):
-        names = _names(self, input_features)
-        if self.target_type_ != "multiclass":
+        self._fitted()
+        width, axis = self._target_axis
+        names = _input_names(width, input_features)
+        if axis is None:
             return names
-        return np.asarray([f"{name}_{c}" for name in names for c in self.classes_], dtype=object)
+        return np.asarray([f"{name}_{c}" for name in names for c in axis], dtype=object)
 
 
 class PolynomialFeatures(_Transformer):

@@ -1,15 +1,24 @@
-use super::{Classes, X, Y, invalid};
+use super::{Classes, X, Y, invalid, state};
 use numpy::{IntoPyArray, PyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::preprocessing::{TargetEncoder, TargetMap, TargetType};
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct TargetMeans(TargetMap);
 
 type Fitted<'py> = (TargetMeans, Option<Bound<'py, PyArray2<f64>>>);
 
 #[pymethods]
 impl TargetMeans {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn fit<'py>(
         py: Python<'py>,
