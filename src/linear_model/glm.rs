@@ -12,6 +12,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Link {
     /// Identity for nonpositive powers, log otherwise.
     #[default]
@@ -67,7 +68,8 @@ pub struct TweedieRegressor {
     pub options: GlmOptions,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct GlmFit {
     /// Linear predictor on the link scale, before exponentiation.
     pub model: LinearModel,
