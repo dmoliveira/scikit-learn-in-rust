@@ -391,15 +391,6 @@ def _estimator_type_of(estimator: Any) -> str | None:
     return estimator.__sklearn_tags__().estimator_type
 
 
-def _pairwise_input_of(estimator: Any) -> bool:
-    """Check how to slice a fold without importing scikit-learn for native fits."""
-    if isinstance(estimator, _Estimator):
-        return estimator._pairwise_input
-    if not hasattr(estimator, "__sklearn_tags__"):
-        return False
-    return estimator.__sklearn_tags__().input_tags.pairwise
-
-
 def _tags_of(estimator: Any) -> Tags:
     from sklearn.utils import get_tags
     return get_tags(estimator)

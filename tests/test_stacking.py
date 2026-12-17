@@ -115,6 +115,22 @@ def test_stacking_selects_training_columns_only_for_the_precomputed_member(stora
     assert_array_equal(actual.predict(storage(query)), before)
 
 
+def test_frozen_and_trainable_kernels_share_rows_but_use_different_reference_columns():
+    x = np.random.default_rng(334).normal(size=(18, 4))
+    gram, y = x @ x.T, x[:, 1] ** 2
+    original = rust.KernelRidge(kernel="precomputed").fit(gram, x[:, 0])
+    cv = [(a[::-1], b[::-1]) for a, b in KFold(3, shuffle=True, random_state=7).split(x)]
+    stack = rust.StackingRegressor(
+        [("fixed", rust.FrozenEstimator(original)), ("local", rust.KernelRidge(kernel="precomputed"))],
+        final_estimator=rust.KernelRidge(), cv=cv,
+    ).fit(sparse.csc_matrix(gram), y)
+    held = np.empty_like(y)
+    for train, test in cv:
+        held[test] = KernelRidge().fit(x[train], y[train]).predict(x[test])
+    assert_allclose(stack.final_estimator_.X_fit_, np.column_stack([original.predict(gram), held]),
+                    rtol=0, atol=1e-12)
+
+
 def test_member_parallelism_is_bounded_and_preserves_template_order():
     x = np.random.default_rng(334).normal(size=(30, 3))
     y = x[:, 0] + x[:, 1] ** 2

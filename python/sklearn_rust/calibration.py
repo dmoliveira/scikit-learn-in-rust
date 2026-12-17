@@ -3,10 +3,11 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _class_positions, _Classifier, _Estimator, _fresh_estimator,
-                    _label_array, _not_fitted, _pairwise_input_of)
+                    _label_array, _not_fitted)
 from .frozen import _frozen
 from .linear_model import LogisticRegression
 from .model_selection import _cv_splits, _pairwise_indices, _row_indices
+from .pipeline import _pairwise_input_of
 
 
 def _response_method(model):
@@ -103,9 +104,7 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
 
     @property
     def _pairwise_input(self):
-        # Frozen distances refer to the original model's training samples,
-        # not to rows of the calibration set.
-        return not _frozen(self.estimator) and _pairwise_input_of(self.estimator)
+        return _pairwise_input_of(self.estimator)
 
     def fit(self, X, y, *, groups=None):
         method, ensemble, cv = self.method, self.ensemble, self.cv

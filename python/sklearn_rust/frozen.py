@@ -2,8 +2,7 @@
 import copy
 import sys
 
-from ._base import (_Estimator, _estimator_type_of, _not_fitted, _pairwise_input_of,
-                    _tags_of, _wrapped_is_fitted)
+from ._base import _Estimator, _estimator_type_of, _not_fitted, _tags_of, _wrapped_is_fitted
 
 
 def _frozen(estimator):
@@ -39,7 +38,6 @@ class FrozenEstimator(_Estimator):
     would overwrite the state shared by all users of the frozen estimator.
     """
     _estimator_type = property(lambda self: _estimator_type_of(self.estimator))
-    _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
     _params = ("estimator",)
 
     def __init__(self, estimator):
@@ -64,7 +62,10 @@ class FrozenEstimator(_Estimator):
         return self
 
     def __sklearn_tags__(self):
-        return copy.deepcopy(_tags_of(self.estimator))
+        tags = copy.deepcopy(_tags_of(self.estimator))
+        # A new split selects query rows, never the original fitted columns.
+        tags.input_tags.pairwise = False
+        return tags
 
     def __sklearn_is_fitted__(self) -> bool:
         return _wrapped_is_fitted(self.estimator)

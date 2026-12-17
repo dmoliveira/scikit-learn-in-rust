@@ -7,10 +7,13 @@ from sklearn import covariance, linear_model as lm, model_selection as ms
 from sklearn.base import clone
 from sklearn.cluster import KMeans
 from sklearn.exceptions import NotFittedError
+from sklearn.frozen import FrozenEstimator
 from sklearn.kernel_ridge import KernelRidge
 from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, TimeSeriesSplit
+from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import KernelCenterer
+from sklearn.utils import get_tags
 
 import sklearn_rust as rust
 
@@ -403,6 +406,45 @@ def test_search_slices_by_candidate_even_when_the_input_is_square(data, estimato
     for i in range(2):
         key = f"split{i}_test_score"
         assert_allclose(actual.cv_results_[key], expected.cv_results_[key], rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("search", [rust.GridSearchCV, rust.RandomizedSearchCV])
+@pytest.mark.parametrize("freeze", [rust.FrozenEstimator, FrozenEstimator])
+def test_only_trainable_candidate_indexes_gram_columns_by_fold(data, search, freeze):
+    x, y, _ = data
+    gram, y = x[:18] @ x[:18].T, y[:18]
+    trainable = rust.KernelRidge(kernel="precomputed")
+    # A different response was learned on all 18 references before this split.
+    external = clone(trainable).fit(gram, x[:18, 0])
+    frozen = freeze(external)
+    model = rust.Pipeline([("skip", Pipeline([("off", "passthrough")])), ("reg", trainable)])
+    assert get_tags(model).input_tags.pairwise
+    train, test = np.arange(18)[::2][::-1], np.arange(18)[1::2]
+    opts = {} if search is rust.GridSearchCV else dict(n_iter=2, random_state=3)
+    fit = search(model, {"reg": [frozen, trainable]}, cv=[(train, test)], **opts).fit(gram, y)
+    local = clone(trainable).fit(gram[train][:, train], y[train])
+    assert_allclose(fit.cv_results_["split0_test_score"],
+                    [external.score(gram[test], y[test]), local.score(gram[test][:, train], y[test])])
+    assert get_tags(external).input_tags.pairwise
+
+
+@pytest.mark.parametrize("freeze", [rust.FrozenEstimator, FrozenEstimator])
+def test_outer_validation_and_thresholds_keep_external_distance_columns(freeze):
+    refs = np.array([-3., -1., 2., 4.])
+    base = KNeighborsClassifier(3, metric="precomputed").fit(
+        abs(refs[:, None] - refs), [7, 7, 31, 31])
+    x = np.arange(-6., 6.)
+    distances, y = abs(x[:, None] - refs), np.where(x > 0, 31, 7)
+    pipe = Pipeline([("locked", freeze(base))])
+    search = rust.GridSearchCV(pipe, {}, cv=2)
+    assert not get_tags(search).input_tags.pairwise
+    assert_array_equal(ms.cross_val_predict(search, distances, y, cv=3), base.predict(distances))
+    cuts = [.5, .25, .75]
+    tuned = rust.TunedThresholdClassifierCV(
+        pipe, thresholds=cuts, cv=3, scoring="accuracy", store_cv_results=True,
+    ).fit(distances, y)
+    p = base.predict_proba(distances)[:, 1]
+    assert_allclose(tuned.cv_results_["scores"], [np.mean(np.where(p >= t, 31, 7) == y) for t in cuts])
 
 
 def test_sklearn_folds_use_the_current_kernel_ridge_setting(data):

@@ -1,18 +1,45 @@
 """Pipeline and FeatureUnion estimators."""
 import copy
 from numbers import Real
+import sys
 from typing import Any, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._base import (_checked_steps, _Estimator, _estimator_type_of, _feature_block, _fit_transform,
-                    _fresh_estimator, _input_names, _not_fitted, _pairwise_input_of, _parameter_parts,
+                    _fresh_estimator, _input_names, _not_fitted, _parameter_parts,
                     _stack_blocks, _stack_names, _tags_of, _Transformer, _transform_names,
                     _wrapped_is_fitted)
+from .frozen import _frozen
 
 
 _PipelineT = TypeVar("_PipelineT", bound="Pipeline")
+
+
+def _first_active(estimator):
+    """Find the input consumer even through a nested passthrough pipeline."""
+    reference = getattr(sys.modules.get("sklearn.pipeline"), "Pipeline", ())
+    if not isinstance(estimator, (Pipeline, reference)):
+        return estimator
+    for _, step in estimator.steps:
+        if step is not None and step != "passthrough":
+            active = _first_active(step)
+            if active is not None:
+                return active
+    return None
+
+
+def _pairwise_input_of(estimator: Any) -> bool:
+    """Do the columns refer to the rows being split for this fit?"""
+    step = _first_active(estimator)
+    if isinstance(step, _Estimator):
+        return step._pairwise_input
+    # An upstream frozen wrapper forwards its payload's original training
+    # tag. Even a square query batch still uses all the external references.
+    if _frozen(step) or not hasattr(step, "__sklearn_tags__"):
+        return False
+    return step.__sklearn_tags__().input_tags.pairwise
 
 
 def _final_method(method):
@@ -51,12 +78,9 @@ class Pipeline(_Estimator):
     def _estimator_type(self):
         return _estimator_type_of(self.steps[-1][1]) if self.steps else None
 
-    def _first_active(self):
-        return next((step for _, step in self.steps if step not in (None, "passthrough")), None)
-
     @property
     def _pairwise_input(self):
-        return _pairwise_input_of(self._first_active())
+        return _pairwise_input_of(self)
 
     @property
     def _removes_nan(self):
@@ -103,11 +127,11 @@ class Pipeline(_Estimator):
     @property
     def n_features_in_(self) -> int:  # type: ignore[override]
         """Input width before the first transformation."""
-        return self._first_active().n_features_in_
+        return _first_active(self).n_features_in_
 
     @property
     def feature_names_in_(self):
-        return self._first_active().feature_names_in_
+        return _first_active(self).feature_names_in_
 
     @property
     def named_steps(self):

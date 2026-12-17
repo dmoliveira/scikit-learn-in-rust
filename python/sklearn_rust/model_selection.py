@@ -10,9 +10,10 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
-                    _integer, _label_array, _label_pair, _not_fitted, _pairwise_input_of,
-                    _same_labels, _seed, _tags_of, _valid_label_numbers)
+                    _integer, _label_array, _label_pair, _not_fitted, _same_labels, _seed,
+                    _tags_of, _valid_label_numbers)
 from .frozen import _isolate_frozen
+from .pipeline import _pairwise_input_of
 
 
 def _class_target(y):

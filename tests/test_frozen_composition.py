@@ -57,6 +57,22 @@ def test_freezing_an_untrained_step_does_not_train_it():
     assert not hasattr(scaler, "mean_")
 
 
+def test_frozen_centerer_uses_external_training_means_in_sklearn_folds():
+    from sklearn.model_selection import cross_val_predict
+    from sklearn.utils import get_tags
+
+    rng = np.random.default_rng(76)
+    refs, x = rng.normal(size=(7, 3)), rng.normal(size=(15, 3))
+    kernel, y = x @ refs.T, x[:, 1]
+    center = rust.KernelCenterer().fit(refs @ refs.T)
+    fixed = rust.FrozenEstimator(center)
+    assert not get_tags(fixed).input_tags.pairwise
+    assert get_tags(center).input_tags.pairwise
+    pipe = Pipeline([("center", fixed), ("reg", rust.Ridge())])
+    expected = cross_val_predict(rust.Ridge(), center.transform(kernel), y, cv=3)
+    np.testing.assert_allclose(cross_val_predict(pipe, kernel, y, cv=3), expected, atol=1e-12)
+
+
 @pytest.mark.parametrize("search", [rust.GridSearchCV, rust.RandomizedSearchCV])
 @pytest.mark.parametrize("freeze", [rust.FrozenEstimator, FrozenEstimator])
 @pytest.mark.parametrize("pipeline", [rust.Pipeline, Pipeline])
