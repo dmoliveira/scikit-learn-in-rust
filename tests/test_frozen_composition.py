@@ -86,6 +86,25 @@ def test_search_keeps_frozen_replacements_local_to_one_candidate(search, freeze,
     np.testing.assert_array_equal(model.predict(x), original.predict(x))
 
 
+@pytest.mark.parametrize("pipeline", [rust.Pipeline, Pipeline])
+def test_two_frozen_slots_can_share_a_source_but_take_different_settings(pipeline):
+    x = np.arange(12.)[:, None]
+    y = x[:, 0]
+    first = rust.StandardScaler().fit(x)
+    second = rust.StandardScaler().fit(-x)
+    shared, other = rust.FrozenEstimator(first), rust.FrozenEstimator(second)
+    template = pipeline([("a", shared), ("b", shared), ("line", rust.Ridge())])
+    grid = {"b__estimator": [other]}
+    fit = rust.GridSearchCV(template, grid, cv=2).fit(x, y)
+    assert fit.best_params_["b__estimator"] is other
+    assert shared.estimator is first
+    expected = second.transform(first.transform(x))
+    control = rust.Ridge().fit(expected, y)
+    shared.set_params(estimator=second)
+    other.set_params(estimator=first)
+    np.testing.assert_array_equal(fit.predict(x), control.predict(expected))
+
+
 def test_sampled_frozen_wrapper_remembers_the_model_at_draw_time():
     x = np.arange(8.)[:, None]
     y = x[:, 0]
