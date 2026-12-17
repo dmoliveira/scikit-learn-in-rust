@@ -11,7 +11,7 @@ import numpy as np
 from . import _native, metrics
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
                     _integer, _label_array, _label_pair, _not_fitted, _pairwise_input_of,
-                    _seed, _tags_of, _valid_label_numbers)
+                    _same_labels, _seed, _tags_of, _valid_label_numbers)
 
 
 def _class_target(y):
@@ -479,6 +479,15 @@ class RandomizedSearchCV(_BaseSearchCV):
         return self._run_search(X, y, candidates, groups)
 
 
+def _threshold_column(fitted, classes):
+    """Find the position of classes[1] and check its opposite, in either order."""
+    if _same_labels(fitted, classes):
+        return 1
+    if _same_labels(fitted, classes[::-1]):
+        return 0
+    raise ValueError("Expected both fitted classes to match the binary target labels")
+
+
 class _ThresholdClassifier(_Classifier):
     _sparse_input = property(lambda self: _tags_of(self.estimator).input_tags.sparse)
     _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
@@ -533,11 +542,21 @@ class _ThresholdClassifier(_Classifier):
         return method
 
     @staticmethod
-    def _scores(model, X, method, pos=1):
+    def _scores(model, X, method, pos):
+        rows = X.shape[0] if hasattr(X, "shape") else len(X)
+        values = np.asarray(getattr(model, method)(X))
+        if values.dtype.kind not in "biuf":
+            raise ValueError("Expected real classifier responses")
         if method == "predict_proba":
-            return model.predict_proba(X)[:, pos]
-        margin = model.decision_function(X)
-        return margin if pos == 1 else -margin
+            if values.shape != (rows, 2):
+                raise ValueError("Expected two probability responses per row")
+            values = values[:, pos]
+        # Compare on the grid's scale in both fit and predict. With float32
+        # responses NumPy can round a Python float cutoff down to a tie.
+        scores = _array(values)
+        if scores.shape != (rows,) or not np.isfinite(scores).all():
+            raise ValueError("Expected one finite positive-class response per row")
+        return -scores if method == "decision_function" and pos == 0 else scores
 
 
 class FixedThresholdClassifier(_ThresholdClassifier):
@@ -556,7 +575,7 @@ class FixedThresholdClassifier(_ThresholdClassifier):
         return getattr(self, "estimator_", self.estimator)
 
     def _positive(self, classes):
-        if len(classes) != 2:
+        if classes.shape != (2,) or classes[0] == classes[1]:
             raise ValueError("FixedThresholdClassifier supports binary classification only")
         if self.pos_label is None:
             return 1
@@ -570,8 +589,8 @@ class FixedThresholdClassifier(_ThresholdClassifier):
         method = self._response_method(model)
         if self.threshold == "auto":
             return method, 0.5 if method == "predict_proba" else 0.
-        if not isinstance(self.threshold, numbers.Real):
-            raise ValueError("Expected a real threshold or 'auto'")
+        if not isinstance(self.threshold, numbers.Real) or not math.isfinite(self.threshold):
+            raise ValueError("Expected a finite real threshold or 'auto'")
         return method, self.threshold
 
     def fit(self, X, y, **fit_params):
@@ -580,6 +599,7 @@ class FixedThresholdClassifier(_ThresholdClassifier):
         model = _fresh_estimator(self.estimator).fit(X, y, **fit_params)
         _, threshold = self._rule(model)
         fitted = _label_array(model.classes_)
+        _threshold_column(fitted, classes)
         positive = self._positive(fitted)
         self.estimator_ = model
         self.pos_label_ = fitted[positive]
@@ -589,7 +609,7 @@ class FixedThresholdClassifier(_ThresholdClassifier):
     def predict(self, X):
         if not hasattr(self, "classes_"):
             raise _not_fitted()
-        classes = self.classes_
+        classes = self.classes_.copy()
         pos = self._positive(classes)
         method, threshold = self._rule(self._delegate)
         scores = self._scores(self._delegate, X, method, pos)
@@ -640,8 +660,8 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 raise ValueError("groups requires a cv splitter with a split method")
             if not hasattr(self.estimator, "classes_"):
                 raise _not_fitted()
-            known = _label_array(self.estimator.classes_)
-            if (known.shape != (2,) or not classes.size
+            known = _label_array(self.estimator.classes_).copy()
+            if (known.shape != (2,) or known[0] == known[1] or not classes.size
                     or not np.isin(*_label_pair(classes, known)).all()):
                 raise ValueError("Expected holdout labels from the fitted binary classifier")
             classes = known
@@ -671,10 +691,10 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             else:
                 fit_idx, score_idx = _fold_indices(self.estimator, x, train, test)
                 m = _fresh_estimator(self.estimator).fit(x[fit_idx], y_arr[train])
-                if len(m.classes_) != 2:
-                    raise ValueError("Each training fold must contain both classes")
                 held_x = x[score_idx]
-            response = self._scores(m, held_x, method)
+            fitted = _label_array(m.classes_).copy()
+            pos = _threshold_column(fitted, classes)
+            response = self._scores(m, held_x, method, pos)
             if automatic:
                 grid = np.linspace(response.min(), response.max(), count)
                 if np.isclose(grid[0], grid[-1]):
@@ -682,8 +702,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             held_out = y_arr[test]
             # Select indices first: np.where on two scalar labels can infer
             # float64 again, even when the fitted vocabulary is lossless.
-            fitted = _label_array(m.classes_)
-            scores = [score_fn(held_out, fitted[(response >= t).astype(np.intp)]) for t in grid]
+            scores = [score_fn(held_out, fitted[np.where(response >= t, pos, 1 - pos)]) for t in grid]
             if automatic:
                 curves.append((grid, scores))
             else:
@@ -698,9 +717,12 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             mean = total / len(splits)
         best = np.argmax(mean)
         results = {"thresholds": grid.copy(), "scores": mean} if self.store_cv_results else None
-        self.estimator_ = _fresh_estimator(self.estimator).fit(x, y_arr) if self.refit else m
+        model = _fresh_estimator(self.estimator).fit(x, y_arr) if self.refit else m
+        _threshold_column(_label_array(model.classes_), classes)
+        self.estimator_ = model
         # A learned cutoff is meaningful only on the scale used to tune it.
         self._fitted_response = method
+        self._fitted_classes = classes
         self.best_threshold_ = float(grid[best])
         self.best_score_ = float(mean[best])
         if results is None:
@@ -710,5 +732,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
         return self
 
     def predict(self, X):
-        pos_score = self._scores(self._delegate, X, self._fitted_response)
-        return self.classes_[(pos_score >= self.best_threshold_).astype(np.intp)]
+        fitted = self.classes_.copy()
+        pos = _threshold_column(fitted, self._fitted_classes)
+        scores = self._scores(self._delegate, X, self._fitted_response, pos)
+        return fitted[np.where(scores >= self.best_threshold_, pos, 1 - pos)]
