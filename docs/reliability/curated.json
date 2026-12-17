@@ -697,9 +697,30 @@
         "tests/test_column_transformer.py",
         "tests/test_composed_names.py",
         "tests/test_fitted_templates.py",
+        "tests/test_frozen_composition.py",
         "benchmarks/tests/selection_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "immediate_read",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "A Python branch receives its selection from the original batch and its own targets. Its saved block reflects the state just after that call, even if later branches overwrite the same work array."
+        },
+        {
+          "name": "captured_slice",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "At the fitted widths, the output slice for an active transformer recovers its saved row, including a branch returning no columns."
+        },
+        {
+          "name": "independent_calls",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "With selectors fixed, private inputs and branch results independent of earlier scratch contents, saving the blocks in order agrees with running each branch separately."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "Edits to disjoint template wrappers preserve the fitted mappings of frozen Python branches, including a transformer on the remaining columns."
+        },
         {
           "name": "slot_layout",
           "path": "proofs/NestedParams.lean",
@@ -865,15 +886,62 @@
       "source": [
         "src/compose.rs",
         "src/compose/target.rs",
-        "src/multioutput.rs"
+        "src/multioutput.rs",
+        "python/sklearn_rust/compose.py"
       ],
       "tests": [
         "tests/composition.rs",
         "tests/multioutput.rs",
+        "tests/test_target_refit.py",
         "benchmarks/tests/composition_reference.rs",
         "benchmarks/tests/multi_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "borrow_iff",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "A feature view survives every possible in-place write to a target view exactly when they have no common storage cells. This address criterion motivates copying targets before scaling."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "A fixed regressor and inverse stored in disjoint fitted wrappers stay paired through edits to either Python template, including edits followed by a failed refit."
+        },
+        {
+          "name": "target_round_trip",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "For a fixed center and nonzero divisor, decoding the encoded target column recovers every original value in exact rational arithmetic."
+        },
+        {
+          "name": "two_scores",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "Agreement at two distinct fixed regressor scores identifies both coefficients of the affine inverse, assuming exact arithmetic."
+        },
+        {
+          "name": "same_inverse",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "Two different affine inverses agree on a nonempty batch exactly when its scores are constant and the inverses agree at that common score."
+        },
+        {
+          "name": "cached_inverse",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "With nonzero divisor and varying rational scores, applying the inverse twice to a shared prediction buffer agrees with one application only for center zero and divisor one."
+        },
+        {
+          "name": "zero_training",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "Centering at the exact mean and dividing by a nonzero fitted divisor gives entirely zero training values exactly for zero scatter. The numerical constant bound is separate."
+        },
+        {
+          "name": "constant_target",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "A nonempty constant target uses divisor one. A regressor returning zeros after an all-zero fit decodes to the same constant on every query in exact arithmetic."
+        },
+        {
+          "name": "decoded_column",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "With one affine target transform per independently fitted output, successful assembly reads each response through its own fitted center and divisor."
+        },
         {
           "name": "target_line_units",
           "path": "proofs/Baselines.lean",
@@ -2666,12 +2734,38 @@
         "tests/test_class_columns.py",
         "tests/test_ensemble_members.py",
         "tests/test_fitted_templates.py",
+        "tests/test_frozen_composition.py",
         "tests/test_label_identity.py",
         "tests/test_native_cv.py",
         "tests/test_stacking.py",
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "scheduled_calls",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "For complete indexed tasks with private inputs, synchronized reads and scratch-independent outcomes, gathering stacked classifiers in submission order matches independent calls through the first error."
+        },
+        {
+          "name": "immediate_read",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "On a full query batch the captured Python member block records the aligned probabilities, margins or codes at response time, before a subsequent call can reuse the same memory."
+        },
+        {
+          "name": "captured_slice",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "For a checked query layout, each fitted range in the prediction prefix contains exactly that classifier's captured row, after any binary column removal."
+        },
+        {
+          "name": "private_stack",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "When the captured responses are independent of incoming scratch, the feature row agrees with separate evaluations and any passthrough tail reads the original query."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "With disjoint editable wrappers, template replacement cannot redirect a cloned frozen classifier or final predictor away from the saved vocabulary. Explicit prefit base members are reused directly."
+        },
         {
           "name": "pipeline_ends",
           "path": "proofs/MemberLabels.lean",
@@ -3038,6 +3132,26 @@
       ],
       "theorems": [
         {
+          "name": "scheduled_calls",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "At fixed scratch-independent member outcomes with private inputs and synchronized capture, indexed collection in any complete schedule gives the serial results or the first error in declaration order."
+        },
+        {
+          "name": "captured_slice",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "A regression block at its fitted width retains the complete response saved before the next regressor can overwrite a shared array."
+        },
+        {
+          "name": "private_stack",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "For scratch-independent predictions on private batches, concatenating saved regression blocks agrees with separate evaluations and appends the unmodified input exactly when passthrough is enabled."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "Edits to disjoint Python templates leave the trained payloads of cloned frozen regressors and the fitted final estimator in place. Prefit base objects are outside this claim."
+        },
+        {
           "name": "replacement_layout",
           "path": "proofs/NestedParams.lean",
           "scope": "A whole-list replacement determines the available nonconstructor names before the Python stack applies individual regressor replacements."
@@ -3294,11 +3408,37 @@
         "benchmarks/tests/ensemble_meta_reference.rs",
         "tests/test_ensemble_members.py",
         "tests/test_fitted_templates.py",
+        "tests/test_frozen_composition.py",
         "tests/test_label_identity.py",
         "tests/test_voting.py",
         "tests/test_class_columns.py"
       ],
       "theorems": [
+        {
+          "name": "scheduled_calls",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "For stable individual fits on private data, indexing each completed result at submission order recovers the independently fitted classifiers or the first failure, assuming synchronized reads."
+        },
+        {
+          "name": "captured_entry",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "A checked hard-vote matrix contains each row's code from that member's own call, even if later predictions reuse its array."
+        },
+        {
+          "name": "captured_slice",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "In the flat soft-vote layout a member's fitted class slice recovers its aligned, immediately saved probability row."
+        },
+        {
+          "name": "saved_prefix",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Appending more calls cannot change the previously captured probability blocks in member-first order, even when scratch content influences later answers."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "If fitted wrapper addresses are disjoint from the templates, retargeting a frozen template preserves the fitted classifiers paired with the saved label interpretation."
+        },
         {
           "name": "prediction_only",
           "path": "proofs/MemberLabels.lean",
@@ -3563,6 +3703,26 @@
         "tests/test_voting.py"
       ],
       "theorems": [
+        {
+          "name": "scheduled_calls",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Private inputs and stable outcomes suffice for a complete indexed worker schedule to recover the serial fit result, including its first error, under synchronized reads."
+        },
+        {
+          "name": "captured_entry",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "For valid single-column predictions the assembled matrix reads each regressor's response before any later use of the work array."
+        },
+        {
+          "name": "independent_calls",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "When each prediction depends only on the supplied batch and fitted regressor, private inputs and immediate capture give exactly the independent columns used by averaging."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "A voter fitted with a frozen regressor keeps the original trained payload through changes to separate template wrappers, even if template paths coincide."
+        },
         {
           "name": "slot_layout",
           "path": "proofs/NestedParams.lean",
@@ -4753,9 +4913,20 @@
         "tests/test_fitted_state.py",
         "tests/test_native_cv.py",
         "tests/test_stacking.py",
+        "tests/test_target_refit.py",
         "tests/test_class_columns.py"
       ],
       "theorems": [
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "Every live payload reference survives any sequence of writes confined to separate editable wrappers. Template paths may themselves refer to the same wrapper."
+        },
+        {
+          "name": "fitted_iff",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "Preserving all published references under every allowed edit between two payloads is equivalent to disjoint fitted and template addresses; distinct addresses within the template are unnecessary."
+        },
         {
           "name": "common_vocabulary",
           "path": "proofs/MemberLabels.lean",
@@ -8813,10 +8984,36 @@
       "tests": [
         "tests/chains.rs",
         "tests/test_chains.py",
+        "tests/test_frozen_composition.py",
         "tests/test_output_columns.py",
         "benchmarks/tests/multi_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "history_bounds",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "A k-step chain writes only the completed prefix of the k−1 feedback columns. The last classifier needs no destination for another feature."
+        },
+        {
+          "name": "rebuilt_design",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Rebuilding a private classifier design from the original batch and written feedback gives the same columns as appending each preceding numeric label feature in order."
+        },
+        {
+          "name": "history_cell",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Every feedback cell used by a later step comes from the earlier target's own design, independently of the workspace's initial contents."
+        },
+        {
+          "name": "history_readout",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "For a permutation, the original label column is written exactly once by the matching classifier on its rebuilt design; the reported label can differ from its numeric feedback."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "A disjoint frozen base template can be retargeted without changing the payloads of already fitted steps or their pairing with saved class vocabularies."
+        },
         {
           "name": "output_shape",
           "path": "proofs/OutputColumns.lean",
@@ -8958,10 +9155,36 @@
       "tests": [
         "tests/classifier_pipeline.rs",
         "tests/multioutput.rs",
+        "tests/test_frozen_composition.py",
         "tests/test_output_columns.py",
         "benchmarks/tests/multi_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "saved_count",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Saving a block immediately preserves the number of probability matrices, including when the output classifiers have different class counts."
+        },
+        {
+          "name": "immediate_read",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Each saved probability matrix is the aligned answer on the original query at the time of that output's call, before any later scratch writes."
+        },
+        {
+          "name": "captured_entry",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Successful label assembly preserves the cell returned by each output classifier before the next callback can reuse its work array."
+        },
+        {
+          "name": "independent_calls",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "With fixed training configuration and responses independent of incoming scratch, private batches give the same label columns as evaluating the fitted classifiers separately."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "After fitting one frozen wrapper per output, replacing a separate template's payload cannot retarget those fitted classifiers."
+        },
         {
           "name": "output_shape",
           "path": "proofs/OutputColumns.lean",
@@ -9058,6 +9281,31 @@
       ],
       "theorems": [
         {
+          "name": "captured_entry",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Every successful prediction cell is the corresponding member's saved answer, even when the next regressor reuses the same array."
+        },
+        {
+          "name": "independent_calls",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "At fixed per-target fits with scratch-independent results, giving each callback a private design and saving its output agrees with separate regression calls."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "Editing a separate frozen regressor template cannot change the trained payloads already assigned to individual outputs."
+        },
+        {
+          "name": "constant_target",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "Under independent standard target scaling and a zero-preserving regressor, a constant target column decodes to that constant regardless of the other targets."
+        },
+        {
+          "name": "decoded_column",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "At fixed design and query, fitting one affine target transform and regressor per output recovers the separately decoded predictions in each original column."
+        },
+        {
           "name": "output_shape",
           "path": "proofs/OutputColumns.lean",
           "scope": "A successful assembly produces one row per query and exactly one response column per fitted regressor."
@@ -9102,6 +9350,36 @@
         "benchmarks/tests/multi_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "extend_history",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Writing the next response to its workspace slot extends the rebuilt regression design by exactly that one column."
+        },
+        {
+          "name": "history_bounds",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Through any prefix of k regressor calls, the feedback writes stay within the first k−1 columns and never overwrite a future slot."
+        },
+        {
+          "name": "rebuilt_design",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "At each active step the rebuilt design equals the original features followed by exactly the preceding training targets or query predictions in chain order."
+        },
+        {
+          "name": "history_cell",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "A saved response used as feedback at a later step equals the earlier regressor's answer on its own recursively extended design, independent of the initial workspace."
+        },
+        {
+          "name": "history_readout",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "For a valid order, the unique response written to each original target index comes from the matching step on its private rebuilt design."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "A disjoint frozen base template can change between fits without redirecting any prior step's fitted model."
+        },
         {
           "name": "output_shape",
           "path": "proofs/OutputColumns.lean",
@@ -10158,6 +10436,26 @@
       ],
       "theorems": [
         {
+          "name": "saved_prefix",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "Later transformers reusing a dense or sparse buffer cannot change a prefix of weighted branch results already captured in declaration order."
+        },
+        {
+          "name": "independent_calls",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "With weights fixed and responses independent of incoming scratch, private Python branch inputs and targets give the same weighted blocks as separate calls."
+        },
+        {
+          "name": "captured_slice",
+          "path": "proofs/CallbackBuffers.lean",
+          "scope": "For a row at fitted widths, slicing the concatenated output recovers the weighted value saved at that branch's return, including a zero-width block."
+        },
+        {
+          "name": "template_bindings",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "Changing a frozen template shared by several branches cannot redirect the fitted mappings when their wrappers are separate from editable slots."
+        },
+        {
           "name": "slot_layout",
           "path": "proofs/NestedParams.lean",
           "scope": "Installing a batch of Python branch replacements preserves the declaration order of the selected transformer list."
@@ -10703,13 +11001,16 @@
       "source": [
         "src/preprocessing/standard.rs",
         "src/preprocessing/standard/moments.rs",
-        "src/preprocessing/standard/matrix.rs"
+        "src/preprocessing/standard/matrix.rs",
+        "bindings/src/standard.rs",
+        "python/sklearn_rust/__init__.py"
       ],
       "tests": [
         "tests/checkpoints.rs",
         "tests/online_scaler.rs",
         "tests/scaler_units.rs",
         "tests/online_rebase.rs",
+        "tests/test_target_refit.py",
         "benchmarks/tests/online_scaler_reference.rs",
         "benchmarks/tests/online_rebase_reference.rs",
         "benchmarks/tests/preprocessing_reference.rs",
@@ -10718,6 +11019,21 @@
         "benchmarks/tests/scaler_inverse_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "same_inverse",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "For fixed rational scores, two distinct affine scaler snapshots can agree on an entire nonempty inverse batch only at a shared constant score."
+        },
+        {
+          "name": "cached_inverse",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "Decoding a varying batch twice in place changes some value for every nonidentity affine inverse with nonzero divisor in exact arithmetic."
+        },
+        {
+          "name": "zero_training",
+          "path": "proofs/TargetUnits.lean",
+          "scope": "For one dense column with exact centering and a nonzero divisor, every transformed training value is zero exactly when the scatter is zero. Rounded means are checked separately."
+        },
         {
           "name": "centered_split",
           "path": "proofs/Streaming.lean",
