@@ -3,6 +3,7 @@ import pytest
 from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 from sklearn.frozen import FrozenEstimator
+from sklearn.pipeline import Pipeline
 
 import sklearn_rust as rust
 
@@ -54,6 +55,55 @@ def test_freezing_an_untrained_step_does_not_train_it():
     with pytest.raises(NotFittedError):
         rust.Pipeline([("scale", frozen)]).fit_transform([[1.], [2.]])
     assert not hasattr(scaler, "mean_")
+
+
+@pytest.mark.parametrize("search", [rust.GridSearchCV, rust.RandomizedSearchCV])
+@pytest.mark.parametrize("freeze", [rust.FrozenEstimator, FrozenEstimator])
+@pytest.mark.parametrize("pipeline", [rust.Pipeline, Pipeline])
+def test_search_keeps_frozen_replacements_local_to_one_candidate(search, freeze, pipeline):
+    train = np.arange(12.)[:, None]
+    x = train + .5
+    y = x[:, 0]
+    original = rust.Ridge(.1).fit(train, train[:, 0])
+    locked = freeze(original)
+    opposite = freeze(rust.Ridge(.1).fit(train, -train[:, 0]))
+    # The second candidate should still see the original frozen payload.
+    space = [{"line__estimator": [opposite]}, {}]
+    opts = {} if search is rust.GridSearchCV else dict(n_iter=2, random_state=0)
+    source = pipeline([("line", locked)])
+    model = search(source, space, cv=3, **opts).fit(x, y)
+    assert model.best_index_ == 1
+    assert locked.estimator is original
+    for i, test in enumerate(np.split(np.arange(len(x)), 3)):
+        np.testing.assert_array_equal(model.cv_results_[f"split{i}_test_score"],
+                                      [m.score(x[test], y[test]) for m in (opposite, original)])
+    assert model.best_estimator_.named_steps["line"].estimator is original
+    # Even a failing next search must not retarget the published winner.
+    space[0] = {"line__estimator": [rust.Ridge()]}
+    with pytest.raises(NotFittedError):
+        model.fit(x, y)
+    assert locked.estimator is original
+    np.testing.assert_array_equal(model.predict(x), original.predict(x))
+
+
+def test_sampled_frozen_wrapper_remembers_the_model_at_draw_time():
+    x = np.arange(8.)[:, None]
+    y = x[:, 0]
+    a, b = (rust.Ridge().fit(x, target) for target in (y, -y))
+    scratch = rust.FrozenEstimator(a)
+
+    class Models:
+        remaining = iter([b, a, b])
+
+        def rvs(self, random_state):
+            return scratch.set_params(estimator=next(self.remaining))
+
+    template = rust.Pipeline([("line", rust.Ridge())])
+    fit = rust.RandomizedSearchCV(template, {"line": Models()}, n_iter=3, cv=2, random_state=1).fit(x, y)
+    scratch.set_params(estimator=a)
+    assert [slot.estimator for slot in fit.cv_results_["param_line"]] == [b, a, b]
+    assert fit.best_index_ == 1
+    np.testing.assert_array_equal(fit.predict(x), a.predict(x))
 
 
 def test_native_freeze_needs_no_sklearn_at_fit_time(monkeypatch):

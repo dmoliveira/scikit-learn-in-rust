@@ -1,20 +1,12 @@
 """Probability calibration with isotonic regression or Platt scaling."""
-import sys
-
 import numpy as np
 
 from . import _native
 from ._base import (_array, _class_positions, _Classifier, _Estimator, _fresh_estimator,
                     _label_array, _not_fitted, _pairwise_input_of)
-from .frozen import FrozenEstimator
+from .frozen import _frozen
 from .linear_model import LogisticRegression
 from .model_selection import _cv_splits, _pairwise_indices, _row_indices
-
-
-def _frozen(estimator):
-    # An upstream wrapper necessarily has its module loaded already.
-    reference = getattr(sys.modules.get("sklearn.frozen"), "FrozenEstimator", ())
-    return isinstance(estimator, (FrozenEstimator, reference))
 
 
 def _response_method(model):

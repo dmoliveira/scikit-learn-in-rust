@@ -12,6 +12,7 @@ from . import _native
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
                     _integer, _label_array, _label_pair, _not_fitted, _pairwise_input_of,
                     _same_labels, _seed, _tags_of, _valid_label_numbers)
+from .frozen import _isolate_frozen
 
 
 def _class_target(y):
@@ -251,7 +252,8 @@ class _BaseSearchCV(_Estimator):
     def _candidate(self, params):
         # A grid may replace a whole pipeline step. Keep the user's original
         # objects in the results, but fit fresh steps in every fold and refit.
-        return _fresh_estimator(self.estimator).set_params(**_fresh_estimator(params))
+        model = _fresh_estimator(self.estimator, _isolate_frozen)
+        return model.set_params(**_fresh_estimator(params, _isolate_frozen))
 
     def _evaluate(self, x, y, candidates, splits):
         scores = np.empty((len(candidates), len(splits)))
@@ -439,7 +441,7 @@ def _parameter_samples(space, n_iter, random_state):
             block = blocks[rng.randint(len(blocks))]
             # The next key may use the same distribution and scratch array.
             # Capture each draw before advancing; finite choices are templates.
-            yield {k: _fresh_estimator(v.rvs(random_state=rng)) if hasattr(v, "rvs")
+            yield {k: _fresh_estimator(v.rvs(random_state=rng), _isolate_frozen) if hasattr(v, "rvs")
                    else v[rng.randint(len(v))] for k, v in block}
         return
 
