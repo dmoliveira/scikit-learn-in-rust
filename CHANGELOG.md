@@ -35,6 +35,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python [voting ensembles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_voting.py)
+  saved before frozen classifiers could vote with original labels now
+  reload with their fitted members and encoded votes.
 - Python `VotingClassifier` and `StackingClassifier` now distinguish [original
   labels from class indices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#is-1-a-label-or-an-index)
   for frozen classifiers, including a stack's final estimator. With labels

@@ -15,6 +15,29 @@ from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from sklearn.utils.validation import check_is_fitted
 
 
+@pytest.mark.parametrize("voting", ["hard", "soft"])
+def test_older_voters_keep_encoded_outputs_until_refit(restore, voting):
+    x, y = np.arange(8.)[:, None], np.array([1, 2] * 4)
+    member = rust.DummyClassifier(strategy="constant", constant=1)
+    model = rust.VotingClassifier([("off", "drop"), ("trained", member)], voting=voting).fit(x, y)
+    # Older fits always asked for codes. A replacement for a future fit
+    # can return the same integer 1 as a label rather than a code.
+    del model._original_labels
+    model.set_params(estimators=[("fixed", rust.FrozenEstimator(member.fit(x, y)))])
+    saved = restore(model)
+    assert_array_equal(saved.predict(x[:1]), [2])
+    assert_array_equal(saved.fit(x, y).predict(x[:1]), [1])
+    assert_array_equal(restore(saved).predict(x[:1]), [1])
+
+
+def test_regression_votes_reload_without_label_metadata(restore):
+    x = np.arange(6.)[:, None]
+    model = rust.VotingRegressor([("mean", DummyRegressor()), ("ridge", rust.Ridge())]).fit(x, x[:, 0])
+    expected = model.predict(x)
+    del model._original_labels
+    assert_array_equal(restore(model).predict(x), expected)
+
+
 @pytest.mark.parametrize("voting,flatten", [("hard", True), ("hard", False),
                                             ("soft", True), ("soft", False)])
 @pytest.mark.parametrize("labels", [["zebra", "lemur", "ant"], [99, -7, 12]])

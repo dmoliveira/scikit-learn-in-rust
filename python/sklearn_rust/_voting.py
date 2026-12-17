@@ -17,6 +17,12 @@ class _Voting(_EnsembleMembers):
         self.n_jobs = n_jobs
         self.verbose = verbose
 
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if "estimators_" in state and "_original_labels" not in state:
+            # Older voters counted codes from each active fitted member.
+            self._original_labels = (False,) * len(self.estimators_)
+
     @property
     def n_features_in_(self):
         return self.estimators_[0].n_features_in_
