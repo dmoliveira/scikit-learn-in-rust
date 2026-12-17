@@ -125,6 +125,97 @@
       ]
     },
     {
+      "test": "benchmarks/check_fold_replay.py",
+      "paths": [
+        "calibration.CalibratedClassifierCV", "ensemble.StackingClassifier",
+        "feature_selection.RFECV", "feature_selection.SequentialFeatureSelector",
+        "model_selection.GridSearchCV", "model_selection.RandomizedSearchCV",
+        "model_selection.TunedThresholdClassifierCV"
+      ],
+      "theorems": [
+        {
+          "name": "smallest",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "For at most 2^64 folds, choose the smallest of one, two, four or eight bytes able to store every validation ID. No additional sentinel is needed."
+        },
+        {
+          "name": "readback",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "Reading fixed-width unsigned IDs and taking the true positions of a mask and its complement yields the original row partition by IDs reduced modulo the word capacity."
+        },
+        {
+          "name": "ordered",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "Both reconstructed sides have strictly increasing original row numbers, even if several IDs were to collide in storage."
+        },
+        {
+          "name": "wide_enough",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "When the number of folds fits the unsigned capacity and all assignments are in range, replay recovers both original ordered sides at every fold."
+        },
+        {
+          "name": "missing_fold",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "For a complementary partition with nonempty sides, narrowing below the required capacity empties an actual validation fold."
+        },
+        {
+          "name": "lossless_iff",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "For an accepted complementary partition, packing its validation IDs preserves every pair exactly if and only if the word has enough values and every input side is strictly increasing. Arbitrary external splits need not meet this condition."
+        },
+        {
+          "name": "automatic",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "For two through 2^64 folds on the automatic stratified route, packing the unshuffled class allocations and regenerating pairs gives the literal native stratified row lists."
+        },
+        {
+          "name": "index_iff",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "An integer lookup selects a valid fold f exactly at f or f minus the fold count; all other indices outside the two traversals fail."
+        },
+        {
+          "name": "request_iff",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "The signed request and packed read together return exactly the ordered native row pair at the normalized fold index, for every valid automatic stratified plan."
+        },
+        {
+          "name": "index_cost",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "The retained payload has one selected-width cell per row. Each materialization produces n index entries across its two sides, including repeated requests. This is not peak process memory."
+        }
+      ]
+    },
+    {
+      "test": "benchmarks/check_fold_replay.py",
+      "paths": [
+        "feature_selection.SequentialFeatureSelector", "model_selection.GridSearchCV",
+        "model_selection.RandomizedSearchCV"
+      ],
+      "theorems": [
+        {
+          "name": "candidates",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "For a fixed candidate list or one round of trial features, recomputing each ordered pair during evaluation gives the same state or first failure as consuming an eager candidate-major list."
+        }
+      ]
+    },
+    {
+      "test": "benchmarks/check_fold_replay.py",
+      "paths": ["calibration.CalibratedClassifierCV", "ensemble.StackingClassifier"],
+      "theorems": [
+        {
+          "name": "partition",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "Given two through n folds in machine range, the automatically replayed stratified pairs are nonempty complements and their validation rows form a permutation of all rows."
+        },
+        {
+          "name": "coverage",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "Replaying the packed automatic stratified plan satisfies both the stacking owner check and pooled calibration's exact-once validation check, even when a class has a single observation."
+        }
+      ]
+    },
+    {
       "test": "benchmarks/check_feature_rows.py",
       "paths": [
         "feature_extraction.DictVectorizer", "feature_extraction.FeatureHasher",
@@ -931,6 +1022,21 @@
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "survives_iff",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "After automatic stratification, a given code occurs in every replayed training set exactly when its global histogram entry is at least two, including a code absent from training altogether."
+        },
+        {
+          "name": "calibration_iff",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "On an admitted automatic plan, requiring at least two rows per class slot in one histogram is equivalent to all per-fold training histograms, joint uniqueness and the optional pooled validation coverage check."
+        },
+        {
+          "name": "query_columns",
+          "path": "proofs/FoldReplay.lean",
+          "scope": "Selecting the columns of a query row directly with a replayed training mask gives the same values in the same order as gathering by the training IDs used at fit."
+        },
         {
           "name": "slot_identity",
           "path": "proofs/LabelIdentity.lean",

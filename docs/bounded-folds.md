@@ -88,7 +88,10 @@ keeps fitted members in declaration order; its `n_jobs` applies to fit,
 not prediction.
 
 For Python stacking, each worker trains one member and handles its folds
-one at a time. The final estimator learns from held-out predictions. With
+one at a time. On automatic stratified splits, workers share
+[one fold ID per row](model_selection.md#can-one-byte-per-row-describe-256-folds).
+Each receives its own ordered training and test indices for the current fold.
+The final estimator learns from held-out predictions. With
 `cv="prefit"` the supplied members instead predict directly on the provided
 rows; use a separate training set for the members. `get_feature_names_out()`
 lists prediction columns in member order, then input names if

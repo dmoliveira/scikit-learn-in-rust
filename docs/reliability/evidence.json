@@ -30,9 +30,25 @@
         "tests/test_label_identity.py",
         "tests/test_native_cv.py",
         "benchmarks/tests/calibration_reference.rs",
-        "tests/test_cv_splits.py"
+        "tests/test_cv_splits.py",
+        "benchmarks/check_fold_replay.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "survives_iff",
+          "scope": "After automatic stratification, a given code occurs in every replayed training set exactly when its global histogram entry is at least two, including a code absent from training altogether."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "calibration_iff",
+          "scope": "On an admitted automatic plan, requiring at least two rows per class slot in one histogram is equivalent to all per-fold training histograms, joint uniqueness and the optional pooled validation coverage check."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "query_columns",
+          "scope": "Selecting the columns of a query row directly with a replayed training mask gives the same values in the same order as gathering by the training IDs used at fit."
+        },
         {
           "path": "proofs/LabelIdentity.lean",
           "name": "slot_identity",
@@ -422,6 +438,66 @@
           "path": "proofs/ClassRuns.lean",
           "name": "compact_visit",
           "scope": "For a strictly increasing vocabulary covering the input, replacing labels by compact slots preserves every visited row list after the stratified route has been selected."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "smallest",
+          "scope": "For at most 2^64 folds, choose the smallest of one, two, four or eight bytes able to store every validation ID. No additional sentinel is needed."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "readback",
+          "scope": "Reading fixed-width unsigned IDs and taking the true positions of a mask and its complement yields the original row partition by IDs reduced modulo the word capacity."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "ordered",
+          "scope": "Both reconstructed sides have strictly increasing original row numbers, even if several IDs were to collide in storage."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "wide_enough",
+          "scope": "When the number of folds fits the unsigned capacity and all assignments are in range, replay recovers both original ordered sides at every fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "missing_fold",
+          "scope": "For a complementary partition with nonempty sides, narrowing below the required capacity empties an actual validation fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "lossless_iff",
+          "scope": "For an accepted complementary partition, packing its validation IDs preserves every pair exactly if and only if the word has enough values and every input side is strictly increasing. Arbitrary external splits need not meet this condition."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "automatic",
+          "scope": "For two through 2^64 folds on the automatic stratified route, packing the unshuffled class allocations and regenerating pairs gives the literal native stratified row lists."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_iff",
+          "scope": "An integer lookup selects a valid fold f exactly at f or f minus the fold count; all other indices outside the two traversals fail."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "request_iff",
+          "scope": "The signed request and packed read together return exactly the ordered native row pair at the normalized fold index, for every valid automatic stratified plan."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_cost",
+          "scope": "The retained payload has one selected-width cell per row. Each materialization produces n index entries across its two sides, including repeated requests. This is not peak process memory."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "partition",
+          "scope": "Given two through n folds in machine range, the automatically replayed stratified pairs are nonempty complements and their validation rows form a permutation of all rows."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "coverage",
+          "scope": "Replaying the packed automatic stratified plan satisfies both the stacking owner check and pooled calibration's exact-once validation check, even when a class has a single observation."
         }
       ],
       "checks": [
@@ -7879,7 +7955,8 @@
         "tests/test_label_identity.py",
         "tests/test_native_cv.py",
         "tests/test_stacking.py",
-        "benchmarks/tests/stacking_reference.rs"
+        "benchmarks/tests/stacking_reference.rs",
+        "benchmarks/check_fold_replay.py"
       ],
       "theorems": [
         {
@@ -8306,6 +8383,66 @@
           "path": "proofs/ClassRuns.lean",
           "name": "compact_visit",
           "scope": "For a strictly increasing vocabulary covering the input, replacing labels by compact slots preserves every visited row list after the stratified route has been selected."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "smallest",
+          "scope": "For at most 2^64 folds, choose the smallest of one, two, four or eight bytes able to store every validation ID. No additional sentinel is needed."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "readback",
+          "scope": "Reading fixed-width unsigned IDs and taking the true positions of a mask and its complement yields the original row partition by IDs reduced modulo the word capacity."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "ordered",
+          "scope": "Both reconstructed sides have strictly increasing original row numbers, even if several IDs were to collide in storage."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "wide_enough",
+          "scope": "When the number of folds fits the unsigned capacity and all assignments are in range, replay recovers both original ordered sides at every fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "missing_fold",
+          "scope": "For a complementary partition with nonempty sides, narrowing below the required capacity empties an actual validation fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "lossless_iff",
+          "scope": "For an accepted complementary partition, packing its validation IDs preserves every pair exactly if and only if the word has enough values and every input side is strictly increasing. Arbitrary external splits need not meet this condition."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "automatic",
+          "scope": "For two through 2^64 folds on the automatic stratified route, packing the unshuffled class allocations and regenerating pairs gives the literal native stratified row lists."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_iff",
+          "scope": "An integer lookup selects a valid fold f exactly at f or f minus the fold count; all other indices outside the two traversals fail."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "request_iff",
+          "scope": "The signed request and packed read together return exactly the ordered native row pair at the normalized fold index, for every valid automatic stratified plan."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_cost",
+          "scope": "The retained payload has one selected-width cell per row. Each materialization produces n index entries across its two sides, including repeated requests. This is not peak process memory."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "partition",
+          "scope": "Given two through n folds in machine range, the automatically replayed stratified pairs are nonempty complements and their validation rows form a permutation of all rows."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "coverage",
+          "scope": "Replaying the packed automatic stratified plan satisfies both the stacking owner check and pooled calibration's exact-once validation check, even when a class has a single observation."
         },
         {
           "path": "proofs/ClassColumns.lean",
@@ -11733,7 +11870,8 @@
         "tests/test_feature_selection.py",
         "tests/test_native_cv.py",
         "benchmarks/tests/selectors_reference.rs",
-        "tests/test_cv_splits.py"
+        "tests/test_cv_splits.py",
+        "benchmarks/check_fold_replay.py"
       ],
       "theorems": [
         {
@@ -11925,6 +12063,56 @@
           "path": "proofs/ClassRuns.lean",
           "name": "run_partition",
           "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "smallest",
+          "scope": "For at most 2^64 folds, choose the smallest of one, two, four or eight bytes able to store every validation ID. No additional sentinel is needed."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "readback",
+          "scope": "Reading fixed-width unsigned IDs and taking the true positions of a mask and its complement yields the original row partition by IDs reduced modulo the word capacity."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "ordered",
+          "scope": "Both reconstructed sides have strictly increasing original row numbers, even if several IDs were to collide in storage."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "wide_enough",
+          "scope": "When the number of folds fits the unsigned capacity and all assignments are in range, replay recovers both original ordered sides at every fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "missing_fold",
+          "scope": "For a complementary partition with nonempty sides, narrowing below the required capacity empties an actual validation fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "lossless_iff",
+          "scope": "For an accepted complementary partition, packing its validation IDs preserves every pair exactly if and only if the word has enough values and every input side is strictly increasing. Arbitrary external splits need not meet this condition."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "automatic",
+          "scope": "For two through 2^64 folds on the automatic stratified route, packing the unshuffled class allocations and regenerating pairs gives the literal native stratified row lists."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_iff",
+          "scope": "An integer lookup selects a valid fold f exactly at f or f minus the fold count; all other indices outside the two traversals fail."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "request_iff",
+          "scope": "The signed request and packed read together return exactly the ordered native row pair at the normalized fold index, for every valid automatic stratified plan."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_cost",
+          "scope": "The retained payload has one selected-width cell per row. Each materialization produces n index entries across its two sides, including repeated requests. This is not peak process memory."
         },
         {
           "path": "proofs/Elimination.lean",
@@ -12494,7 +12682,8 @@
         "tests/test_feature_selection.py",
         "tests/test_native_cv.py",
         "benchmarks/tests/selectors_reference.rs",
-        "tests/test_cv_splits.py"
+        "tests/test_cv_splits.py",
+        "benchmarks/check_fold_replay.py"
       ],
       "theorems": [
         {
@@ -12631,6 +12820,61 @@
           "path": "proofs/ClassRuns.lean",
           "name": "run_partition",
           "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "smallest",
+          "scope": "For at most 2^64 folds, choose the smallest of one, two, four or eight bytes able to store every validation ID. No additional sentinel is needed."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "readback",
+          "scope": "Reading fixed-width unsigned IDs and taking the true positions of a mask and its complement yields the original row partition by IDs reduced modulo the word capacity."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "ordered",
+          "scope": "Both reconstructed sides have strictly increasing original row numbers, even if several IDs were to collide in storage."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "wide_enough",
+          "scope": "When the number of folds fits the unsigned capacity and all assignments are in range, replay recovers both original ordered sides at every fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "missing_fold",
+          "scope": "For a complementary partition with nonempty sides, narrowing below the required capacity empties an actual validation fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "lossless_iff",
+          "scope": "For an accepted complementary partition, packing its validation IDs preserves every pair exactly if and only if the word has enough values and every input side is strictly increasing. Arbitrary external splits need not meet this condition."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "automatic",
+          "scope": "For two through 2^64 folds on the automatic stratified route, packing the unshuffled class allocations and regenerating pairs gives the literal native stratified row lists."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_iff",
+          "scope": "An integer lookup selects a valid fold f exactly at f or f minus the fold count; all other indices outside the two traversals fail."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "request_iff",
+          "scope": "The signed request and packed read together return exactly the ordered native row pair at the normalized fold index, for every valid automatic stratified plan."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_cost",
+          "scope": "The retained payload has one selected-width cell per row. Each materialization produces n index entries across its two sides, including repeated requests. This is not peak process memory."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "candidates",
+          "scope": "For a fixed candidate list or one round of trial features, recomputing each ordered pair during evaluation gives the same state or first failure as consuming an eager candidate-major list."
         }
       ],
       "checks": [
@@ -25487,7 +25731,8 @@
         "tests/test_search_results.py",
         "tests/test_native_cv.py",
         "benchmarks/check_fold_routes.py",
-        "benchmarks/tests/selection_reference.rs"
+        "benchmarks/tests/selection_reference.rs",
+        "benchmarks/check_fold_replay.py"
       ],
       "theorems": [
         {
@@ -25869,6 +26114,61 @@
           "path": "proofs/ClassRuns.lean",
           "name": "run_partition",
           "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "smallest",
+          "scope": "For at most 2^64 folds, choose the smallest of one, two, four or eight bytes able to store every validation ID. No additional sentinel is needed."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "readback",
+          "scope": "Reading fixed-width unsigned IDs and taking the true positions of a mask and its complement yields the original row partition by IDs reduced modulo the word capacity."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "ordered",
+          "scope": "Both reconstructed sides have strictly increasing original row numbers, even if several IDs were to collide in storage."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "wide_enough",
+          "scope": "When the number of folds fits the unsigned capacity and all assignments are in range, replay recovers both original ordered sides at every fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "missing_fold",
+          "scope": "For a complementary partition with nonempty sides, narrowing below the required capacity empties an actual validation fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "lossless_iff",
+          "scope": "For an accepted complementary partition, packing its validation IDs preserves every pair exactly if and only if the word has enough values and every input side is strictly increasing. Arbitrary external splits need not meet this condition."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "automatic",
+          "scope": "For two through 2^64 folds on the automatic stratified route, packing the unshuffled class allocations and regenerating pairs gives the literal native stratified row lists."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_iff",
+          "scope": "An integer lookup selects a valid fold f exactly at f or f minus the fold count; all other indices outside the two traversals fail."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "request_iff",
+          "scope": "The signed request and packed read together return exactly the ordered native row pair at the normalized fold index, for every valid automatic stratified plan."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_cost",
+          "scope": "The retained payload has one selected-width cell per row. Each materialization produces n index entries across its two sides, including repeated requests. This is not peak process memory."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "candidates",
+          "scope": "For a fixed candidate list or one round of trial features, recomputing each ordered pair during evaluation gives the same state or first failure as consuming an eager candidate-major list."
         }
       ],
       "checks": [
@@ -25966,7 +26266,8 @@
         "tests/test_search_stream.py",
         "tests/test_native_cv.py",
         "benchmarks/check_fold_routes.py",
-        "benchmarks/tests/calibration_reference.rs"
+        "benchmarks/tests/calibration_reference.rs",
+        "benchmarks/check_fold_replay.py"
       ],
       "theorems": [
         {
@@ -26348,6 +26649,61 @@
           "path": "proofs/ClassRuns.lean",
           "name": "run_partition",
           "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "smallest",
+          "scope": "For at most 2^64 folds, choose the smallest of one, two, four or eight bytes able to store every validation ID. No additional sentinel is needed."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "readback",
+          "scope": "Reading fixed-width unsigned IDs and taking the true positions of a mask and its complement yields the original row partition by IDs reduced modulo the word capacity."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "ordered",
+          "scope": "Both reconstructed sides have strictly increasing original row numbers, even if several IDs were to collide in storage."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "wide_enough",
+          "scope": "When the number of folds fits the unsigned capacity and all assignments are in range, replay recovers both original ordered sides at every fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "missing_fold",
+          "scope": "For a complementary partition with nonempty sides, narrowing below the required capacity empties an actual validation fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "lossless_iff",
+          "scope": "For an accepted complementary partition, packing its validation IDs preserves every pair exactly if and only if the word has enough values and every input side is strictly increasing. Arbitrary external splits need not meet this condition."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "automatic",
+          "scope": "For two through 2^64 folds on the automatic stratified route, packing the unshuffled class allocations and regenerating pairs gives the literal native stratified row lists."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_iff",
+          "scope": "An integer lookup selects a valid fold f exactly at f or f minus the fold count; all other indices outside the two traversals fail."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "request_iff",
+          "scope": "The signed request and packed read together return exactly the ordered native row pair at the normalized fold index, for every valid automatic stratified plan."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_cost",
+          "scope": "The retained payload has one selected-width cell per row. Each materialization produces n index entries across its two sides, including repeated requests. This is not peak process memory."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "candidates",
+          "scope": "For a fixed candidate list or one round of trial features, recomputing each ordered pair during evaluation gives the same state or first failure as consuming an eager candidate-major list."
         }
       ],
       "checks": [
@@ -26385,7 +26741,8 @@
         "tests/test_label_identity.py",
         "tests/test_native_cv.py",
         "tests/test_threshold_curves.py",
-        "benchmarks/tests/calibration_reference.rs"
+        "benchmarks/tests/calibration_reference.rs",
+        "benchmarks/check_fold_replay.py"
       ],
       "theorems": [
         {
@@ -26637,6 +26994,56 @@
           "path": "proofs/ClassRuns.lean",
           "name": "compact_visit",
           "scope": "For a strictly increasing vocabulary covering the input, replacing labels by compact slots preserves every visited row list after the stratified route has been selected."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "smallest",
+          "scope": "For at most 2^64 folds, choose the smallest of one, two, four or eight bytes able to store every validation ID. No additional sentinel is needed."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "readback",
+          "scope": "Reading fixed-width unsigned IDs and taking the true positions of a mask and its complement yields the original row partition by IDs reduced modulo the word capacity."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "ordered",
+          "scope": "Both reconstructed sides have strictly increasing original row numbers, even if several IDs were to collide in storage."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "wide_enough",
+          "scope": "When the number of folds fits the unsigned capacity and all assignments are in range, replay recovers both original ordered sides at every fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "missing_fold",
+          "scope": "For a complementary partition with nonempty sides, narrowing below the required capacity empties an actual validation fold."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "lossless_iff",
+          "scope": "For an accepted complementary partition, packing its validation IDs preserves every pair exactly if and only if the word has enough values and every input side is strictly increasing. Arbitrary external splits need not meet this condition."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "automatic",
+          "scope": "For two through 2^64 folds on the automatic stratified route, packing the unshuffled class allocations and regenerating pairs gives the literal native stratified row lists."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_iff",
+          "scope": "An integer lookup selects a valid fold f exactly at f or f minus the fold count; all other indices outside the two traversals fail."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "request_iff",
+          "scope": "The signed request and packed read together return exactly the ordered native row pair at the normalized fold index, for every valid automatic stratified plan."
+        },
+        {
+          "path": "proofs/FoldReplay.lean",
+          "name": "index_cost",
+          "scope": "The retained payload has one selected-width cell per row. Each materialization produces n index entries across its two sides, including repeated requests. This is not peak process memory."
         }
       ],
       "checks": [

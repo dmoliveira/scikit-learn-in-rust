@@ -124,6 +124,7 @@ python benchmarks/check_target_splits.py --lean
 python benchmarks/check_target_folds.py --lean
 python benchmarks/check_target_streams.py
 python benchmarks/check_fold_routes.py --lean
+python benchmarks/check_fold_replay.py --lean
 python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py tests/test_mlp_state.py
 python benchmarks/check_mlp_state.py
 python -m pytest -q tests/test_class_columns.py tests/test_calibration.py tests/test_voting.py tests/test_estimator_protocol.py
@@ -192,6 +193,8 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `shuffle_perm`, `class_allocation`, `class_survives`, `relabel` | Descending swaps with in-range draws preserve per-class counts. With the same permutations, injective renaming preserves IDs. A class is present in every training complement iff it has at least two rows. Positive sample weight is a separate condition. | The [stricter splitter](../src/model_selection.rs) accepts 2,412 of the same 13,122 plans per seed. Rust checks both class survival and renaming to sparse labels including `usize::MAX`. The proof assumes the interval draws, not their distribution. |
 | [ClassRuns](ClassRuns.lean) · `class_run`, `visit_order`, `feasible`, `same_writes`, `run_readback`, `run_partition` | Stable grouping followed by ordering the runs by first row restores the class encounter order. Sorting cyclic residues gives the native shuffle inputs and, with matched shuffles, identical IDs. The [splitter](../python/sklearn_rust/model_selection.py) is shared by eight estimator paths. | [Lean and Python](../benchmarks/check_target_folds.py) agreed on 17,568 assignments and 7,266 rejections. Replaying individual swap indices also matched NumPy's final state. On 32,768 rows, 1,024 classes and 1,024 folds, the [run-based allocator](../docs/model_selection.md) reduced peak traced bytes from 17,754,334 to 825,848. |
 | `same_run`, `visit_iff`, `compact_visit`, `visit_shape` | Coding preserves the ordered groups exactly when it preserves equality on the observed rows. It cannot tell a [raw-target search](../docs/model_selection.md#when-do-identical-labels-lead-to-different-folds) whether to stratify. A checked classifier vocabulary supplies that decision separately. | On 3,720 [neighbor searches](../benchmarks/check_fold_routes.py), 700 unexpected rejections, 952 differing score tables, 154 wrong winners and 140 differing predictions after refit fell to zero. All 32,700 fold scores matched direct votes on scikit-learn 1.10.0 splits; 300 plans were rejected by both. |
+| [FoldReplay](FoldReplay.lean) · `smallest`, `missing_fold`, `lossless_iff`, `automatic`, `request_iff`, `index_cost` | On a complementary partition, one validation ID per row preserves all ordered pairs exactly when the IDs fit and both sides are strictly increasing. Retained bytes depend on the word width. Each request produces `n` indices across its two sides. | [Lean](../benchmarks/check_fold_replay.lean) and [Python](../benchmarks/check_fold_replay.py) agreed on 13,122 seven-row plans, 46,230 signed lookups and 93,696 width and orientation combinations. At 32,768 rows and 256 folds the [index payload](../docs/model_selection.md#can-one-byte-per-row-describe-256-folds) fell from 64 MiB to 32 KiB. |
+| `candidates`, `coverage`, `calibration_iff`, `query_columns` | Replay preserves candidate calls through the first error, satisfies the stack and pooled owner checks and restores training columns at prediction. One global histogram with at least two examples per class is equivalent to the remaining automatic calibration checks. | Across both schedules the gate agreed with literal training sets on 4,824 passes and 6,888 rejections. On 48 [explicit versus automatic plans](../benchmarks/check_fold_replay.py) across seven estimators, all 96 search winners, 7,344 elimination entries, 48 cutoffs, 4,992 calibrated probabilities and 3,024 stack cells agreed exactly. |
 | [FoldBuffers](FoldBuffers.lean) · `remaining_size`, `block_limits`, `size_change`, `block_gather`, `advance_gather`, `rolling_gather`, `recycled_exclusion` | For `2 ≤ k ≤ n`, moving the validation gap and rebuilding once if sizes change gives the fresh ordered split at every step. A held-out target cannot linger in the training vector. | [Rust checks](../src/folds/rows/tests.rs) compare 23,808 visits over four layouts, 20,188 exchanges and 1,636 size changes. A cursor taking the ceiling of remaining rows over remaining folds agreed with scikit-learn 1.10.0 at all 144,584 row positions in 496 plans. |
 | `scatter_gather`, `stratified_capacity`, `visit_contiguous`, `visit_stratified`, `copy_prefix`, `target_copies` | Direct stratified writes fill both flat arrays and both vectors exactly. Either loop agrees with fresh gathers for a stateful visitor through the first error. Every contiguous prefix copies at most as many training targets as fresh gathers, and the entire pass costs fewer than `3n` entries. | [Clone counts](../docs/bounded-folds.md#can-the-next-fold-see-a-stale-target) fell from 534,688 fresh to 104,468 rolling on matched inputs. Five failure positions checked the last copy. The 5,856 admitted stratified plans gave 17,259 visits; the independent deal matched scikit-learn on all 120,813 row positions. |
 | `paired_rows`, `projected_fold` | For fixed columns, projection commutes with splitting, pairing every training and scoring row with its own target. It does not require different folds to choose the same columns. | [Native selectors](../tests/selectors.rs) check 22,848 scoring calls for recursive elimination and forward and backward trials. Each feature encodes both source coordinates, even on reversed, strided inputs. |
@@ -382,10 +385,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1987 across 113 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **207 paths** (previously 55) to **1657 distinct declarations**
-(previously 143) through 2878 scoped links. Of the 2705 added links, 148 point
-to existing declarations and 2557 to new ones. A link can describe just one
+to 2003 across 114 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **207 paths** (previously 55) to **1673 distinct declarations**
+(previously 143) through 2958 scoped links. Of the 2785 added links, 148 point
+to existing declarations and 2637 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -429,6 +432,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [FoldBuffers](FoldBuffers.lean) | 15 | Rolling splits, stratified capacity, column projection, target alignment, first errors and copy counts |
 | [FoldColumns](FoldColumns.lean) | 14 | First active input, external reference columns, candidate-specific projections, nested splits and source separation |
 | [FoldMeans](FoldMeans.lean) | 12 | Exact correction arithmetic, fractional divisors, rescaled totals, mean comparisons, bounds and averaging saved fold winners |
+| [FoldReplay](FoldReplay.lean) | 16 | Unsigned ID capacity, ordered pair recovery, signed requests, index costs, candidate replay, stacking coverage and calibration checks |
 | [FoldWeights](FoldWeights.lean) | 12 | Mean-one training weights, active origins, zero rows, sign cancellation, validation mass and weighted joint errors |
 | [FrozenSlots](FrozenSlots.lean) | 8 | Editable and published wrapper separation, shared model references, local writes and previous refit preservation |
 | [GaussianMass](GaussianMass.lean) | 16 | Bandwidth units, shifted kernel sums, residuals, training counts and invariance under reordering and replication |

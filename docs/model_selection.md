@@ -257,13 +257,38 @@ pair. Collect into a `Vec<Split>` when an API needs a borrowed `&[Split]`.
 Python regression searches with `cv=3` can replay this plan for each
 candidate. That saves space between folds but costs another traversal.
 A caller can also keep a pair alive while requesting the next one.
-Stratified classification has a different placement rule. An external
-splitter might reuse its buffers or [leave out tomorrow's rows](#when-a-fold-leaves-rows-out),
-so the search snapshots both sides before advancing it.
 
 Try changing the fold count in the [Ridge experiment](../BENCHMARKS.md#what-does-an-integer-cv-search-keep-in-memory).
 Which grows with the number of folds: bytes held by the plan, bytes
 generated in one traversal, or both?
+
+### Can one byte per row describe 256 folds?
+
+Yes, for automatic stratified classification in Python. Store just the
+number of the test fold for each row. To replay fold `f`, take positions
+with IDs different from `f` for training and the remaining positions for
+testing. Both lists are in original row order. Every row already has a
+destination, so all 256 values of a byte are available. Fold 257 needs
+two bytes per row.
+
+| Rows | Folds | Keeping every pair | Keeping the IDs | Generated per traversal |
+|---:|---:|---:|---:|---:|
+| 8,192 | 5 | 320 KiB | 8 KiB | 320 KiB |
+| 8,192 | 128 | 8 MiB | 8 KiB | 8 MiB |
+| 32,768 | 256 | 64 MiB | 32 KiB | 64 MiB |
+
+These are index payloads on a 64-bit machine. The [comparison](../benchmarks/check_fold_replay.py)
+also checks row order. In the last case peak Python-traced allocation
+during preparation fell from 67,733,368 to 805,872 bytes. Each traversal
+still scans the IDs for each fold and builds fresh pairs.
+
+**Why keep external splits?** Suppose a splitter yields training rows
+`[4, 2, 0]` and test rows `[1, 3]`. A mask would silently change the
+training order to `[0, 2, 4]`. [Lean checks](../proofs/FoldReplay.lean)
+that on a complementary partition, replay preserves every list exactly
+when the IDs fit and both sides of every fold are strictly increasing.
+An external splitter may also [omit rows](#when-a-fold-leaves-rows-out)
+or reuse a buffer, so the search captures each side as supplied.
 
 ## When do identical labels lead to different folds?
 
@@ -1227,6 +1252,13 @@ Both modes check the complete split plan before training. The two sides
 of each fold must be nonempty, disjoint and free of repeats. Each training
 fold needs every class; its holdout can lack one. Only pooling requires
 the holdouts together to contain every row exactly once.
+
+For [automatic stratified plans](#can-one-byte-per-row-describe-256-folds)
+in Python, a single histogram suffices after the split-size check. With
+14 examples of one class and two of another, five folds work: the two
+rare rows go to different holdouts, so each training set keeps at least
+one. A singleton fails the check. The [proof](../proofs/FoldReplay.lean)
+compares this rule with counting every training set individually.
 
 The [Python wrapper](../python/sklearn_rust/calibration.py) defaults to
 logistic regression. It prefers `predict_proba`, as in scikit-learn 1.10,
