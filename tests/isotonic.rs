@@ -1,4 +1,4 @@
-use sklearn_rust::{Result, array, isotonic::*};
+use sklearn_rust::{Result, Vector, array, isotonic::*};
 
 #[test]
 fn hard_label_plateaus_divide_counts_only_after_pooling() -> Result<()> {
@@ -17,6 +17,36 @@ fn hard_label_plateaus_divide_counts_only_after_pooling() -> Result<()> {
     for scores in [x, array![1., 1., 1., 1., 1., 1.]] {
         let fit = IsotonicRegression::default().fit(&scores, &y)?;
         assert_eq!(fit.predict(&scores)?, &unit * 0.5);
+    }
+    Ok(())
+}
+
+#[test]
+fn mixed_binary_and_weighted_blocks_match_the_interval_formula() -> Result<()> {
+    // Test the transition from unit counts to general weighted levels.
+    // For row i, maximize over starts and minimize over ends of intervals
+    // containing i. No stack or choice of plateau boundaries is needed.
+    let w = array![1., 1., 1., 2., 1., 1.];
+    for mut code in 0..3_usize.pow(w.len() as u32) {
+        let y = Vector::from_shape_simple_fn(w.len(), || {
+            let v = [0., 1., -2.][code % 3];
+            code /= 3;
+            v
+        });
+        let z = isotonic_regression(&y, Some(&w), true)?;
+        for i in 0..w.len() {
+            let mut expected = f64::NEG_INFINITY;
+            for start in 0..=i {
+                let mut lowest = f64::INFINITY;
+                for end in i..w.len() {
+                    let mass = (start..=end).map(|j| w[j]).sum::<f64>();
+                    let sum = (start..=end).map(|j| y[j] * w[j]).sum::<f64>();
+                    lowest = lowest.min(sum / mass);
+                }
+                expected = expected.max(lowest);
+            }
+            assert!((z[i] - expected).abs() < 1e-15, "{y:?} at {i}");
+        }
     }
     Ok(())
 }

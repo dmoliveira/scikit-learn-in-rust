@@ -338,7 +338,7 @@ theorem scaled_margin (v center scale slope intercept : Rat) (positive : 0 < sca
 def rate (label : Nat) (block : List Nat) :=
   ((block.filter (· == label)).length : Rat) / block.length
 
-private theorem block_rate (label : Nat) (block : List Nat) (nonempty : block ≠ []) :
+theorem block_rate (label : Nat) (block : List Nat) (nonempty : block ≠ []) :
     0 ≤ rate label block ∧ rate label block ≤ 1 ∧
       (rate label block = 0 ↔ label ∉ block) := by
   have pos := Rat.natCast_pos.mpr (List.length_pos_iff.mpr nonempty)
