@@ -161,6 +161,17 @@ def test_restored_novelty_uses_training_reachability_and_cutoff(restore, observa
     assert_allclose(saved.score_samples(q), reference.LocalOutlierFactor(**opts).fit(x).score_samples(q))
 
 
+def test_large_finite_reachability_survives_reload_and_failed_refit(restore):
+    model = rust.LocalOutlierFactor(n_neighbors=2, novelty=True)
+    saved = restore(model.fit([[0.], [0.], [0.], [1.2e298]]))
+    # Three exact matches have density 1e10. The last row has density 1 / gap.
+    assert_allclose(saved.negative_outlier_factor_, [-1., -1., -1., -1.2e308], rtol=1e-15)
+    with pytest.raises(ValueError, match="overflow"):
+        saved.fit([[0.], [0.], [0.], [2e298]])
+    assert_array_equal(saved.predict([[0.], [1.2e298]]), [1, -1])
+    assert_array_equal(saved.score_samples([[1.2e298]]), model.score_samples([[1.2e298]]))
+
+
 def test_restored_density_uses_the_fitted_bandwidth(restore, observations):
     x, _, q = observations
     model = rust.KernelDensity(bandwidth=.25).fit(x)

@@ -358,6 +358,43 @@ fn kd_tree_matches_full_order_with_self_exclusion_duplicates_and_ties() -> Resul
 }
 
 #[test]
+fn local_outlier_ratios_are_averaged_before_overflow() -> Result<()> {
+    // Both neighbors have density 1e10. Each ratio fits, but their sum does not.
+    let gap = 1.2e298;
+    let rule = LocalOutlierFactor::new().with_n_neighbors(2);
+    let fitted = rule.fit(&array![[0.], [0.], [0.], [gap]])?;
+    let novel = rule.fit(&Matrix::zeros((3, 1)))?;
+    for score in [
+        fitted.negative_outlier_factor[3],
+        novel.score_samples(&array![[gap]])?[0],
+    ] {
+        // Two reciprocals and the final division can round independently.
+        assert!((score / -1.2e308 - 1.).abs() < 4. * f64::EPSILON);
+    }
+    assert!(novel.score_samples(&array![[2e298]]).is_err());
+    assert!(rule.fit(&array![[0.], [0.], [0.], [2e298]]).is_err());
+
+    // At this scale all four distances round to the same value. The first
+    // two neighbors have densities near 1 and 1e10: only the latter ratio
+    // overflows, and the average is representable.
+    let mixed = rule.fit(&array![[1.], [0.], [0.], [0.]])?;
+    let score = mixed.score_samples(&array![[2e298]])?[0];
+    assert!((score / -1.0000000001e308 - 1.).abs() < 4. * f64::EPSILON);
+    Ok(())
+}
+
+#[test]
+fn identical_maximum_reachability_still_gives_unit_density_ratios() -> Result<()> {
+    // Every third-neighbor distance is MAX. Even adding three rounded
+    // copies of MAX/3 can overflow, although their average is exactly MAX.
+    let x = array![[0.], [0.], [0.], [f64::MAX]];
+    let model = LocalOutlierFactor::new().with_n_neighbors(3).fit(&x)?;
+    assert_eq!(model.negative_outlier_factor, array![-1., -1., -1., -1.]);
+    assert_eq!(model.score_samples(&x)?, model.negative_outlier_factor);
+    Ok(())
+}
+
+#[test]
 fn local_density_compares_training_rows_and_novel_observations() -> Result<()> {
     let x = array![[0.], [0.1], [0.2], [0.4], [6.]];
     let cfg = LocalOutlierFactor::new().with_n_neighbors(2);

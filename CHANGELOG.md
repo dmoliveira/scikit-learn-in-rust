@@ -30,6 +30,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `LocalOutlierFactor` keeps [large finite scores](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/neighbors.rs)
+  through fitting, novelty queries and model reloads. A score outside the
+  finite range now raises an error instead of returning infinity.
 - Python `Pipeline` exposes the final step's supported responses by name.
   Scikit-learn scorers can select the right binary probability or margin.
   Cloning also preserves subclass constructor settings
