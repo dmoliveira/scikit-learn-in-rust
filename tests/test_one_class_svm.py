@@ -184,6 +184,28 @@ def test_scaled_gamma_counts_all_rows_and_implicit_and_stored_zeros(restore):
         assert_array_equal(saved.predict(query), dense.predict(x))
 
 
+@pytest.mark.parametrize("dtype,terms", [
+    (np.int64, [2**55 + 2, -(2**55)]),
+    (np.float64, [2.**54, 2., -(2.**54)]),
+])
+def test_repeated_readings_set_the_same_support_boundary_and_query_score(dtype, terms):
+    # Both encodings of the third row sum to 2. Dropping that residual
+    # changes the kernel width, the support expansion and the sign at 2.
+    data = np.array([3, 1, *terms], dtype=dtype)
+    ids = np.array([0, 1] + [2] * len(terms))
+    x = sparse.coo_array((data.copy(), (ids, np.zeros_like(ids))), shape=X.shape)
+    model = OneClassSVM(kernel="linear")
+    assert_array_equal(model.fit(X).predict(x), [1, -1, 1, -1])
+    model.fit(x, sample_weight=WEIGHTS)
+    assert_array_equal(model.support_vectors_.toarray(), [[1.], [2.]])
+    assert_array_equal(model.offset_, [5.])
+    saved = pickle.loads(pickle.dumps(model))
+    assert_array_equal(saved.decision_function(x), [2.5, -2.5, 0., -5.])
+    assert_array_equal(saved.predict(X), [1, -1, -1, -1])
+    assert OneClassSVM().fit(x)._gamma == .8
+    assert_array_equal(x.data, data, strict=True)
+
+
 def test_wide_sparse_support_stays_sparse_on_both_sides_of_reload():
     width = 2**25 + 3
     x = sparse.csr_matrix((X[:3, 0], (np.arange(3), [width - 1] * 3)), shape=(4, width))

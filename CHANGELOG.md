@@ -80,6 +80,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - [Sparse RBF and Laplacian kernels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/kernels.rs)
   now sum in column order. Grouping the last few terms could make a
   symmetric Gram matrix fail its own symmetry check.
+- `OneClassSVM` now uses the same [repeated sparse readings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-moving-an-unused-row-change-a-prediction)
+  for kernel width, support vectors and predictions. Refit from the original
+  entries if rounding before cancellation moved the boundary.
 
 ## 0.12.0 — 2026-12-17
 
