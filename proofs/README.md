@@ -38,6 +38,7 @@ cargo test --locked -p sklearn-cli --bin sklearn-rust --test workflow --test str
 cargo test --locked --lib folds:: -- --nocapture
 cargo test --locked --lib holdout::tests::
 cargo test --locked --lib calibration::
+cargo test --locked --test isotonic --test manifold
 cargo test --locked --test online_classifier --test multiclass --test semi_supervised --test topics
 cargo test --locked --lib model_selection::
 cargo test --locked --lib mt19937::
@@ -133,6 +134,11 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `ordered_slot`, `checked_slot`, `subset_columns`, `complete_columns`, `fold_columns`, `complete_writes` | Under a common strict label order, left insertion followed by an equality check and distinct destinations admits exactly subsets. At full width that gives a permutation. A shorter stack vocabulary must match the distinct training labels. | Of 2,800 candidate label lists over seven possible keys, 64 were valid subsets of four global classes and 24 were complete. The old stack accepted 1,490 invalid lists; the new one accepts exactly the 64. [Calibration](../python/sklearn_rust/calibration.py) accepts only the complete lists. It also rejects 160 float label arrays that previously passed after rounding adjacent large integer keys. |
 | `aligned_column`, `padded_column`, `reported_column`, `identity_columns`, `reordered_columns`, `aligned_mass`, `singleton_link` | Scattering label-value pairs agrees with direct lookup, including gaps and permutations. In exact integer units the total mass is preserved. When both binary outcomes denote a single class, all mass goes to it. | [Checks](../tests/test_class_columns.py) cover string, numeric and mixed signed/unsigned labels. In 7,095 ordered subsets through six classes (4,476 partial), incorrect [probability cells](../docs/bounded-folds.md#which-class-owns-a-probability-column) fell from 33,903 to zero out of 123,039. Reordering final-estimator columns corrected 148 of 152 permutations, including 119 wrong argmax labels. |
 | `training_vocabulary`, `training_classes`, `binary_response` | Positive training counts characterize full coverage even with gaps. On complementary splits, a holdout can omit a class but cannot take all its rows. A reversed binary response needs a complement or a sign change in exact arithmetic. | Swapping label-value pairs in 720 [calibration fits](../docs/model_selection.md#which-rows-teach-the-probability-curve) preserved all 34,560 output entries across four classes, 15 nonempty validation subsets, 24 orders and two methods. Moving the incomplete sets into training rejected 672 refits and preserved the previous predictions. |
+| [PooledCalibration](PooledCalibration.lean) · `training_prefix`, `complete_scan`, `pooled_partition`, `destinations` | The distinct-label scan can stop at the full vocabulary size. Marking all held-out IDs once and checking that every bit is set gives a permutation of the original range. With one response per position, every row is written exactly once. | Across 41,632 [native plans](../src/model_selection/classification.rs) in the two modes, validation before training eliminated 33,312 unnecessary trainer calls on 19,864 invalid plans. Both versions accepted exactly 13,720 valid plans; 1,760 pooled probabilities matched separate maps. |
+| `pooled_row`, `prepare_once`, `excluded_target`, `binary_projection`, `pooled_curve` | With fixed features and folds, known targets and full class permutations, each curve point pairs the original target indicator with its own local held-out score. A pure response excludes that target. A fixed row conversion commutes with placement. | [Rust](../src/calibration.rs) prepares before placement; [Python](../python/sklearn_rust/calibration.py) prepares afterward. On 1,920 native and 1,728 Python plans, reconstructing the original-order table and fitting a separate map matched all 131,904 query probabilities and 43,968 labels. These checks reuse the curve solver. |
+| `refit_result`, `single_refit`, `frozen_rows` | A successful pooled pass with nonempty holdouts has one training call per fold plus one on all rows, retaining only that last model and the pooled map. A fixed, batch-independent frozen predictor reproduces a direct pass. | On 144 [frozen fits](../tests/test_calibration.py) against scikit-learn 1.10.0, pooling corrected 144 model counts and 5,494 out-of-tolerance cells. On those fits, 72 ordinary and 72 explicit pooled fits, all 11,232 probabilities agreed (absolute tolerances `1e-6` sigmoid and `1e-12` isotonic). The count fix below resolved the remaining 28 frozen and six pooled label differences. |
+| [IsotonicPool](IsotonicPool.lean) · `tied_loss`, `merge_certificate`, `final_stack`, `ordered_output`, `least_squares`, `weighted_sum` | With positive weights at ordered locations, the increasing scan preserves the IDs and weighted sum. Before clipping, the exact result minimizes squared error among all nondecreasing assignments. Replacing tied observations by one mean and mass removes a constant loss. | Over 729 [mixed binary and weighted series](../tests/isotonic.rs), 4,374 outputs matched the interval max-min formula to `1e-15`. All 263,918 recorded knots, heights and predictions on 1,800 other controls stayed bit-identical. [Nonmetric scaling](../src/manifold/scaling.rs) uses this projection before rescaling disparities. |
+| `grouped_counts`, `count_order`, `count_bounds`, `count_stack`, `plateau_winner` | With unit weights and binary targets, count comparisons produce exactly the same increasing blocks as rational rates. Below 2⁶⁴ combined rows both products fit in `u128`. A single [binary plateau](../docs/model_selection.md#can-rounding-change-a-calibrated-label) picks the second label only with a strict majority. | Exhausted binary sequences of length 2–10 with several tie widths, both directions and implicit or explicit unit weights. Against rational interval extrema, wrong fitted values fell from 57,736 to zero of 294,784 and wrong knot layouts from 274 to zero of 32,656. Across 8,096 maps, wrong labels fell from 650 to zero of 73,274; all 14,558 exact half ties survived. |
 | [Normalization](Normalization.lean) · `scaled_margin`, `absent_platt`, `isotonic_curve`, `binary_row` | Scaling before centering gives the same exact logit. With no validation positives, Platt's initial odds already yield the smoothed target. Interpolating the observed fractions instead gives zero. | On 240 two-knot [sigmoid fits](../src/calibration.rs) with 2–12 classes, changing units from 64 to 2¹⁰²¹ used to change 453 winners and produce 648 false uniform rows. Both fell to zero over 122,880 queries. The largest probability change was `8.9e-16`; the ordinary-scale fits were within `3.8e-11` of the logits through the two smoothed targets. |
 | `zero_mass`, `positive_row`, `uniform_fallback`, `normalized_winner`, `keep_zero`, `require_mass` | For nonnegative estimates, zero mass means every column vanishes. Positive division preserves support and strict comparisons. On zero mass, calibration uses the training width, multiclass OvR keeps zeros and GP classification rejects the row. | On 167,832 [isotonic rows](../tests/test_calibration.py) of width 3–6 with ordinary, subnormal and large inputs, all 973,944 probability entries matched rounded rational proportions, including 70,302 ties and 12 all-zero inputs. [Training and query zeros](../tests/semi_supervised.rs) have different conventions. |
 | `accumulated_column`, `equal_votes`, `calibrated_ensemble`, `fallback_floor`, `independent_units` | Independent positive rescaling per fold preserves the exact ensemble. A single zero-total fold gives every class at least `1/(folds × classes)`. | On all 225 ordered pairs of nonempty four-class holdout subsets, 562,500 entries matched [normalizing before averaging](../docs/model_selection.md#what-if-every-calibration-curve-returns-zero). Of 140,625 queries, 4,657 used the fallback. Pooling raw rows first would have changed 17,522 winners. |
@@ -190,10 +196,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 852 across 44 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **185 paths** (previously 55) to **794 distinct declarations**
-(previously 143) through 1329 scoped links. Of the 1156 added links, 148 point
-to existing declarations and 1008 to new ones. A link can describe just one
+to 887 across 46 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **185 paths** (previously 55) to **829 distinct declarations**
+(previously 143) through 1377 scoped links. Of the 1204 added links, 148 point
+to existing declarations and 1056 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -224,6 +230,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Histogram](Histogram.lean) | 13 | Byte bins, missingness, cached split decisions, best-first layout, packed prediction and stage order |
 | [Holdout](Holdout.lean) | 16 | Quota rounding bounds, shuffled ties, residual counts, training isolation and single-logit validation |
 | [IndexedTraining](IndexedTraining.lean) | 17 | Tiled gathers, indexed CSR transpose, complete columns, path size, warm starts, ratio resets and gap isolation |
+| [IsotonicPool](IsotonicPool.lean) | 17 | Increasing weighted least squares, tied observations, residual bounds, ordered plateaus, count comparisons and binary ties |
 | [Kernels](Kernels.lean) | 26 | Centering, pair updates, Gaussian process quadratic forms |
 | [LabelIdentity](LabelIdentity.lean) | 25 | Checked binary lookup, repeated targets, declaration stability, signed decoding, metric counts and cutoff winners |
 | [LogitTail](LogitTail.lean) | 21 | Omitted maxima, balanced gradients, log-score gaps, weighted deltas and curvature recovery |
@@ -232,14 +239,15 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [NativeColumns](NativeColumns.lean) | 11 | Fit order, weighted predictions, packed fold paths, stack addresses, class indicators and response domains |
 | [Neighbors](Neighbors.lean) | 23 | Pruning, ordered folds over sparse rows, exact votes, radius fallback labels, probability columns and density |
 | [NewtonGain](NewtonGain.lean) | 10 | Step differences, optimal leaf costs, regularized gain, shrinkage and baseline sensitivity |
-| [Normalization](Normalization.lean) | 26 | Support, zero-mass policies, fold averages, scaling, binary tails, missing positives and scaled margins |
+| [Normalization](Normalization.lean) | 27 | Support, zero-mass policies, fold averages, scaling, binary tails, block rates, missing positives and scaled margins |
 | [OutputColumns](OutputColumns.lean) | 13 | Checked output matrices, independent prediction recovery, chain features and whole-row scores |
 | [ParameterTable](ParameterTable.lean) | 17 | Masked parameter columns, exact integer storage, dictionary recovery, winning settings and mutable distribution draws |
 | [PathWinners](PathWinners.lean) | 13 | Rectangular candidate order, two-index tie rules, saving winning coefficients and common pursuit budgets |
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
+| [PooledCalibration](PooledCalibration.lean) | 16 | Validation coverage, original-row scatter, label alignment, binary projection, target exclusion and single full-data refit |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [SearchRanks](SearchRanks.lean) | 14 | Stable ordering, tie-group scans, scattered ranks, missing scores, selected rows and full-budget enumeration |
-| [Selection](Selection.lean) | 14 | Strict scans, ordered subsequences, winning indices, cutoffs, split and permutation validation, group isolation, time windows, label encoding and sparse decoding |
+| [Selection](Selection.lean) | 15 | Strict scans, ordered subsequences, winning indices, cutoffs, bitmap, split and permutation validation, group isolation, time windows, label encoding and sparse decoding |
 | [Sparse](Sparse.lean) | 5 | Ordered sublists, CSR mask validation, index remapping, restoration and two-pass row offsets |
 | [SparseCenter](SparseCenter.lean) | 10 | Row factors, anchor cutoffs, sparse gap traversal, dense centered columns, norms, correlations and residual updates |
 | [SplitSnapshots](SplitSnapshots.lean) | 18 | Mutable split streams, mask and index conversion, ordered replay, training columns and adaptive refinement |
@@ -256,10 +264,10 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 The next shared checks, in order:
 
-1. **Pooled calibration.** Trace each [curve input](../src/calibration.rs)
-   to its held-out row and class, through the single full-data refit.
-2. **Nested replacements.** Check that [search candidates](../tests/test_fitted_templates.py)
+1. **Nested replacements.** Check that [search candidates](../tests/test_fitted_templates.py)
    configure the replacement estimator even when its nested setting comes first.
+2. **Sparse feature masks.** Check that a retained [feature column](../tests/variance_threshold.rs)
+   has the same identity across missing values, stored zeros and block boundaries.
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -271,7 +279,7 @@ per-estimator assumptions.
 |---|---|---|---|
 | model_selection | `GridSearchCV`, `RandomizedSearchCV` | `rank_table`, `recover_row`, `recovered_winner`, `sampled_field`, `ordered_evaluation` | Check whole-estimator replacements together with nested settings on the same candidate, independent of key insertion order. [Fitted templates](../tests/test_fitted_templates.py) |
 | model_selection | `FixedThresholdClassifier`, `TunedThresholdClassifierCV` | `oriented_labels`, `curve_counts`, `curve_winner`, `same_decisions`, `coalesced_winner` | Check endpoint extension and interpolation on automatic grids, including nearly constant folds and repeated grid points. [Threshold curves](../tests/test_threshold_curves.py) |
-| calibration | `CalibratedClassifierCV` | `training_vocabulary`, `binary_response`, `isotonic_curve`, `calibrated_ensemble`, `fallback_floor` | Connect the pooled out-of-fold matrix to each calibration curve's input column and the one full-data refit, including nonconsecutive labels. [Calibration](../src/calibration.rs) |
+| calibration | `CalibratedClassifierCV` | `pooled_curve`, `excluded_target`, `single_refit`, `count_stack`, `plateau_winner`, `calibrated_ensemble` | Check that removing interior knots on a constant plateau preserves all interpolated probabilities and boundary labels. [Calibration](../tests/test_calibration.py) |
 | covariance | `GraphicalLassoCV` | `refinement_cache`, `cached_means`, `chosen_row`, `next_bracket`, `selected_payload` | Characterize when nearly repeated penalties can change the next bracket. Compare matched grids before comparing adaptive solutions. [Covariance](../tests/test_covariance.py) |
 | linear_model | `ElasticNetCV`, `LassoCV`, `MultiTaskElasticNetCV`, `MultiTaskLassoCV` | `indexed_fold`, `gap_rows`, `warm_start`, `fold_column`, `holdout`, `coordinate_winner` | Connect the automatic upper penalty to a zero first update, distinguishing positive, unconstrained and joint fits. [Paths](../tests/multitask.rs), [windows](../tests/validation_plans.rs) |
 | linear_model | `LarsCV`, `LassoLarsCV`, `OrthogonalMatchingPursuitCV` | `validation_interpolation`, `first_minimum`, `common_steps`, `pursuit_budget` | Relate the merged and subsampled knot grid to its fold paths; check the scored residual vectors after dependent columns drop out. [Knots](../tests/lars.rs), [pursuit](../tests/pursuit.rs) |
@@ -330,7 +338,7 @@ leaves stopping tolerances and finite-precision convergence to tests.
 | feature_extraction | `CountVectorizer`, `TfidfTransformer`, `TfidfVectorizer` | — | Count a token once per document for document frequency, even with repeated tokens and empty rows. [Text](../tests/test_text.py) |
 | impute | `SimpleImputer`, `KNNImputer` | `mean_excess`, `shared_distance_order` | Donors must observe the target feature; separate no overlap, zero distance and the column fallback. [Missing data](../tests/imputation.rs) |
 | impute | `MissingIndicator` | — | Freeze training indicator order when query missingness changes. [Indicators](../tests/imputation.rs) |
-| isotonic | `IsotonicRegression` | `pool_violation` | Lift the two-block result to a monotone final stack preserving weighted sums. [Isotonic](../tests/isotonic.rs) |
+| isotonic | `IsotonicRegression` | `tied_loss`, `final_stack`, `least_squares`, `weighted_sum`, `count_stack` | Extend optimality to decreasing fits and box constraints; check interpolation after collapsing clipped plateaus. [Isotonic](../tests/isotonic.rs) |
 | kernel_ridge | `KernelRidge` | `weighted_dual`, `dot_intersection` | Show that omitting zero-mass rows preserves the positive-mass system under an invertibility assumption. [Kernels](../tests/kernels.rs) |
 | linear_model | `ElasticNet`, `Lasso`, `MultiTaskElasticNet`, `MultiTaskLasso` | `coordinate_minimum`, `negative_curvature_step`, `block_minimum`, `training_weights`, `centered_entry`, `norm_and_correlation`, `residual_update` | Compose stored, deferred and gap updates; prove the cached residual equals recomputation after a full sweep. [Weight signs](../docs/sample-weights.md#what-if-every-weight-changes-sign), [multi-task](../tests/multitask.rs) |
 | linear_model | `LinearRegression`, `Ridge`, `RidgeClassifier` | `lsqr_adjoint`, `ridge_tradeoff`, `first_best` | Extend the single-feature adjoint to the full weighted operator and intercept. [Least squares](../tests/least_squares.rs), [ridge](../tests/ridge.rs) |
@@ -373,7 +381,7 @@ does not control eigensolver accuracy or convergence.
 | linear_model | `ARDRegression`, `BayesianRidge` | `diagonal_gap`, `posterior_variance` | Active-set thresholds and predictive uncertainty in wide or rank-deficient designs. [Bayesian](../tests/bayesian.rs) |
 | linear_model | `GammaRegressor`, `PoissonRegressor` | — | Domain errors and overflow at extreme log links. [GLMs](../tests/glm.rs) |
 | linear_model | `TweedieRegressor`, `TheilSenRegressor` | `tweedie_square`, `median_minimizes_odd` | Deviance near the fitted mean; spatial median with coincident subset estimates. [Deviance](../tests/glm.rs), [robust regression](../tests/test_robust.py) |
-| manifold | `ClassicalMDS`, `Isomap`, `LocallyLinearEmbedding`, `MDS`, `SpectralEmbedding`, `TSNE` | `classical_scaling`, `stress_bound`, `laplacian_edge`, `tsne_pair_balance` | Measure distance, stress and neighborhood behavior across seeds, graph disconnections and repeated eigenvalues. [Geometry](../tests/manifold.rs), [t-SNE](../tests/tsne.rs) |
+| manifold | `ClassicalMDS`, `Isomap`, `LocallyLinearEmbedding`, `MDS`, `SpectralEmbedding`, `TSNE` | `classical_scaling`, `stress_bound`, `least_squares`, `laplacian_edge`, `tsne_pair_balance` | Measure distance, stress and neighborhood behavior across seeds, graph disconnections and repeated eigenvalues. [Geometry](../tests/manifold.rs), [t-SNE](../tests/tsne.rs) |
 | mixture | `BayesianGaussianMixture`, `GaussianMixture` | `first_best` | Component permutations, covariance regularization and convergence; the link covers assignment only. [Mixtures](../tests/mixture.rs) |
 | multioutput | `MultiOutputClassifier`, `MultiOutputRegressor` | `independent_output`, `output_entry`, `label_outputs`, `subset_coding`, `full_score` | Compare per-output R² and the uniform aggregate with separate fits on constant, varying and singleton targets. [Multi-output](../tests/multioutput.rs) |
 | neighbors | `KernelDensity`, `NeighborhoodComponentsAnalysis` | — | Log-density tails, bandwidth and gradient checks. [Neighbors](../tests/neighbors.rs) |

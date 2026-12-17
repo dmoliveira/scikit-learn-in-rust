@@ -65,6 +65,96 @@
           "scope": "Turning a calibration mask into row indices selects just its true positions, in strictly increasing row order."
         },
         {
+          "name": "pairwise_cell",
+          "path": "proofs/SplitSnapshots.lean",
+          "scope": "For an unfrozen pairwise fold, a held-out kernel entry uses the same training sample as the corresponding training target, even for reordered indices."
+        },
+        {
+          "name": "training_prefix",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "Given a strictly ordered global vocabulary containing the training labels, the native distinct-class scan reaches full width on some prefix exactly when training contains every class."
+        },
+        {
+          "name": "mark_exact",
+          "path": "proofs/Selection.lean",
+          "scope": "Scanning a list of validation IDs marks exactly the new positions, failing on an out-of-bounds, repeated or previously marked position."
+        },
+        {
+          "name": "complete_scan",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "A fresh bitmap accepts the concatenated holdouts and ends full exactly for a permutation of the original row range."
+        },
+        {
+          "name": "pooled_partition",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "Complete unique validation coverage plus within-fold separation gives the same held-out ownership condition as stacking. Training may omit other rows."
+        },
+        {
+          "name": "destinations",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "With an accepted partition and a response per local test row, pairing IDs and batches produces exactly one write per original row."
+        },
+        {
+          "name": "held_out_write",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "A supplied local response at a valid test position is the value read at that row ID after the entire shaped scatter, regardless of the initial table."
+        },
+        {
+          "name": "pooled_row",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "For every in-range row, one held-out fold and position supply the entire response row when the partition and batch lengths are valid."
+        },
+        {
+          "name": "prepare_once",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "On a complete shaped partition, applying a fixed row conversion once before placement or once after placement gives the same curve input. This assumes valid responses and does not bound logit error."
+        },
+        {
+          "name": "excluded_target",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "For fixed features and partition, a pure trainer and responder with shaped outputs cannot use the held-out row's own target in its response. The learned map and full refit can depend on it."
+        },
+        {
+          "name": "frozen_rows",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "For a frozen predictor whose response depends only on its row, scattering the validation predictions gives exactly the original-order batch on the calibration set."
+        },
+        {
+          "name": "curve_layout",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "With at least two global keys, the binary map takes only column one. Wider maps take every column, starting at zero."
+        },
+        {
+          "name": "binary_projection",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "After orienting a single binary response in exact units, filling a complementary column and projecting the two-column pool prepares the larger key's response."
+        },
+        {
+          "name": "source_column",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "Given full-width responses and a permutation of distinct ordered keys, each requested curve reads the original value reported under that key, independent of initialization."
+        },
+        {
+          "name": "curve_target",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "Reading a known target's encoded column in the original row order produces exactly the indicator for the requested class paired with its prepared response."
+        },
+        {
+          "name": "pooled_curve",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "For a complete partition, known targets, full fold vocabularies and shaped batches, each curve point has a local held-out source row and column for its own key."
+        },
+        {
+          "name": "refit_result",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "The successful interleaved schedule gives the same training log and single refit-map pair as independent fold predictions followed by ordered scatter and calibration."
+        },
+        {
+          "name": "single_refit",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "With k nonempty holdouts in an accepted partition, the successful pooled log contains k+1 training calls and exactly one on the full row range."
+        },
+        {
           "name": "training_vocabulary",
           "path": "proofs/ClassColumns.lean",
           "scope": "For training labels in a sorted, distinct vocabulary, every encoded count is positive exactly when every label occurs in training. Validation targets need not cover the vocabulary."
@@ -148,6 +238,56 @@
           "name": "isotonic_curve",
           "path": "proofs/Normalization.lean",
           "scope": "Interpolating the fractions of positives in two nonempty holdout blocks stays in [0,1]. A label absent from the holdout receives zero. Block selection is assumed."
+        },
+        {
+          "name": "block_rate",
+          "path": "proofs/Normalization.lean",
+          "scope": "For a nonempty block, the exact positive fraction lies in [0,1] and vanishes precisely when its class is absent."
+        },
+        {
+          "name": "tied_loss",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "For a common prediction at a tied score, replacing the observations by one mean and positive mass subtracts a constant from squared loss."
+        },
+        {
+          "name": "grouped_counts",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Weighting each tied-score group by its size gives the original row count and positive count for a one-vs-rest curve."
+        },
+        {
+          "name": "grouped_rate",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "The exact plateau level over grouped calibration scores is the positive fraction across all their original observations."
+        },
+        {
+          "name": "count_order",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Comparing positive counts times opposite block lengths gives strict rational rate order for nonempty blocks, including equality as a merge case."
+        },
+        {
+          "name": "count_bounds",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Given fewer than 2^64 rows across two blocks, the summed positive count fits in 64 bits and both comparison products fit in 128 bits."
+        },
+        {
+          "name": "count_stack",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "For nonempty tied groups in score order, integer comparisons choose exactly the increasing weighted pool boundaries of the grouped one-vs-rest rates."
+        },
+        {
+          "name": "ordered_output",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Expanding the increasing fit at positive-weight locations recovers the original ordered IDs and nondecreasing exact levels before interpolation."
+        },
+        {
+          "name": "least_squares",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "On ordered distinct score locations with positive masses, the exact increasing fit minimizes squared loss against every nondecreasing assignment, including ones with different boundaries."
+        },
+        {
+          "name": "plateau_winner",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "For one binary map at a nonempty plateau, the exact complementary probabilities pick the larger label only for a strict majority of positives. A half selects the first label."
         },
         {
           "name": "binary_row",
@@ -4606,12 +4746,93 @@
     {
       "module": "isotonic",
       "name": "IsotonicRegression",
-      "tests": ["tests/isotonic.rs"],
+      "source": ["src/isotonic.rs", "python/sklearn_rust/isotonic.py"],
+      "tests": ["tests/isotonic.rs", "tests/kernel_state.rs", "tests/test_kernel_state.py", "tests/test_full_parity.py"],
       "theorems": [
         {
           "name": "pool_violation",
           "path": "proofs/Baselines.lean",
           "scope": "For two violating blocks with balanced residuals at their pooled value, no ordered pair improves the weighted squared loss."
+        },
+        {
+          "name": "ordered_averages",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "For a nondecreasing alternative with positive weights on two nonempty adjacent blocks, the left weighted average cannot exceed the right one."
+        },
+        {
+          "name": "merged_level",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Blending two heights by the right share of the joint mass gives the exact weighted mean on the concatenated block, assuming positive masses."
+        },
+        {
+          "name": "merge_certificate",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Pooling adjacent blocks with equal or falling means preserves the nonpositive inner product of weighted residuals with every nondecreasing competitor."
+        },
+        {
+          "name": "push_rows",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "After all pops for one incoming block, flattening in score order appends exactly that block to the previous sequence of location IDs."
+        },
+        {
+          "name": "push_invariant",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Pushing a certified block onto an increasing certified stack restores strict level order and the residual condition for every remaining block."
+        },
+        {
+          "name": "final_stack",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "On positive weights the full increasing scan preserves the ordered IDs, leaves strictly increasing rational block means and certifies every final plateau."
+        },
+        {
+          "name": "ordered_output",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Expanding each plateau yields exactly the original sequence of locations paired with nondecreasing fitted values before clipping."
+        },
+        {
+          "name": "plateau_fit",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "On a certified plateau, a nondecreasing competitor's excess squared loss is at least its squared distance to the constant fit in the same weights."
+        },
+        {
+          "name": "least_squares",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "For ordered locations with positive weights, the unbounded increasing fit minimizes exact weighted squared loss over all nondecreasing assignments."
+        },
+        {
+          "name": "weighted_sum",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Expanding the exact increasing projection preserves the weighted target sum for positive weights before clipping or interpolation."
+        },
+        {
+          "name": "tied_loss",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "For positive group mass, the loss at any common value equals the loss at the tied mean plus the group mass times the squared gap."
+        },
+        {
+          "name": "grouped_counts",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "For unit-weight binary targets, the summed mass and total of tied group summaries equal the original row and positive counts."
+        },
+        {
+          "name": "grouped_rate",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "A block's exact weighted mean of tied binary fractions is the positive count divided by the full number of observations."
+        },
+        {
+          "name": "count_order",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "For nonempty unit binary blocks the cross-product test agrees with strict ordering of their exact means before division."
+        },
+        {
+          "name": "count_bounds",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Two binary blocks with combined length below 2^64 admit unsigned 64-bit positive count addition and 128-bit ordering products."
+        },
+        {
+          "name": "count_stack",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "For unit-weight binary targets and nonempty tied groups, the count-only scan gives the same final boundaries as exact increasing pooling."
         }
       ]
     },
@@ -7092,12 +7313,28 @@
     {
       "module": "manifold",
       "name": "MDS",
+      "source": ["src/manifold/scaling.rs", "python/sklearn_rust/manifold.py"],
       "tests": ["tests/manifold.rs"],
       "theorems": [
         {
           "name": "stress_bound",
           "path": "proofs/Kernels.lean",
           "scope": "One edge's quadratic majorizer bounds stress when the projected separation is no larger than the new distance."
+        },
+        {
+          "name": "tied_loss",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "In a nonmetric disparity update, replacing distances at one positive dissimilarity by their mean and count removes only a constant from the common-value loss."
+        },
+        {
+          "name": "ordered_output",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "Given ordered positive-dissimilarity groups with positive counts, the projected group levels are nondecreasing in that order before normalization."
+        },
+        {
+          "name": "least_squares",
+          "path": "proofs/IsotonicPool.lean",
+          "scope": "For fixed group means and counts the exact increasing disparity projection minimizes count-weighted squared error. This covers the projection before rescaling, not the embedding iterations."
         }
       ]
     },
@@ -8007,6 +8244,11 @@
           "name": "partition_scan",
           "path": "proofs/Selection.lean",
           "scope": "The shared fold scan checks bounds and joint uniqueness and clears the seen flags between valid splits."
+        },
+        {
+          "name": "training_prefix",
+          "path": "proofs/PooledCalibration.lean",
+          "scope": "For native binary tuning with known labels, stopping the training scan when both classes have appeared accepts exactly the folds with full training coverage."
         },
         {
           "name": "fold_order_margin",
