@@ -333,10 +333,18 @@ impl FittedKNeighborsClassifier {
             return;
         }
         self.with_row(|errors| {
+            // If even a finite distance can make a weight subnormal, shift
+            // all votes together. 128 bits cover the 52 subnormal places
+            // plus a 64-bit row count, and the common factor cancels below.
+            let scale = if nearest < f64::MIN_POSITIVE * f64::MAX {
+                nearest * 2_f64.powi(128)
+            } else {
+                nearest
+            };
             let (mut total, mut low) = (0., 0.);
             for &(i, distance) in edges {
-                let w = nearest / distance;
-                let error = (-w).mul_add(distance, nearest) / distance;
+                let w = scale / distance;
+                let error = (-w).mul_add(distance, scale) / distance;
                 let j = self.encoded[i];
                 let next = row[j] + w;
                 errors[j] += roundoff(row[j], w, next) + error;

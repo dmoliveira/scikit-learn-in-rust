@@ -218,6 +218,25 @@ fn small_distance_votes_can_change_the_winner_without_changing_the_closest_rows(
 }
 
 #[test]
+fn distance_votes_can_have_a_representable_total_even_when_each_rounds_to_zero() -> Result<()> {
+    let far = 2_f64.powi(1000);
+    let mut x = Matrix::from_elem((9, 1), far);
+    x[[0, 0]] = 2_f64.powi(-76);
+    let y = array![0, 1, 1, 1, 1, 1, 1, 1, 1];
+    let model = KNeighborsClassifier::new()
+        .with_n_neighbors(9)
+        .with_weights(Weights::Distance)
+        .fit(&x, &y)?;
+    // Each distant row contributes 2^-1076 of the nearest vote.
+    // Together they have mass 2^-1073, twice the smallest subnormal.
+    assert_eq!(
+        model.predict_proba(&array![[0.]])?,
+        array![[1., f64::from_bits(2)]]
+    );
+    Ok(())
+}
+
+#[test]
 fn wide_votes_match_single_queries_for_small_and_large_class_sets() -> Result<()> {
     let x = Matrix::from_shape_fn((113, 23), |(i, j)| ((i * (j + 11)) as f64).cos());
     let mut q = Matrix::from_shape_fn((19, 23), |(i, j)| ((i * j) as f64).sin());
