@@ -403,6 +403,14 @@ shows why fitting and prediction must use the same drop mask. The
 [callback tests](../../tests/test_ensemble_members.py) check the actual
 thread pool and the fitted attributes retained after a failed refit.
 
+The [buffer proof](../../proofs/CallbackBuffers.lean) lets a callback
+edit its private input and return a view of shared storage. Saving the
+answer immediately preserves it through later writes. Agreement with
+independent calls additionally requires the answer to be insensitive to
+earlier scratch contents. The model assumes a stable read, not a race
+between workers. [Target scaling](../scaling.md#what-if-the-target-is-a-view-of-a-feature)
+shows how even a single regressor can encounter overlapping arrays.
+
 The [class-column proof](../../proofs/ClassColumns.lean) checks the
 explicit Python stack partition and follows each probability to its
 global label. The [three-label example](../bounded-folds.md#which-class-owns-a-probability-column)

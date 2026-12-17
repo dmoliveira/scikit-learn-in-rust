@@ -86,6 +86,12 @@ returned training block directly, including cross-fitted values. An in-place
 scaler receives a separate dense or sparse array so a passthrough branch
 still returns the original features.
 
+Both Python composers give supervised branches private targets. If a
+branch centers `[1, 2, 3]` in place, the next branch still sees a mean
+of **2**. This also holds for a transformer fitted on remaining columns.
+Changing a frozen template affects the next successful fit, including
+when the frozen step is [inside a pipeline](../tests/test_frozen_composition.py).
+
 ### Training and validation
 
 **What does freezing a scaler preserve?** A scaler trained on `0, …, 5`
@@ -1036,6 +1042,20 @@ of complete rows to checking every separate output at the same index.
 A single target row cannot stand in for the full batch. The
 [tests](../tests/test_output_columns.py) also try an extra response
 column, reversed probability columns and a reused prediction buffer.
+
+### Which features reach the next target?
+
+Fit `Ridge(copy_X=False)` on the column `[10, 11, 12]`. The solver can
+center it in place to `[-1, 0, 1]`. A second independent fit still needs
+`[10, 11, 12]`: it will receive **13**, not **2**, at prediction time.
+Python multi-output models give each fit and prediction its own input.
+
+In a chain with order `[1, 2, 0]`, the last step receives the original
+features followed by the feedback for targets **1 and 2**, in that order.
+Training uses their targets; prediction uses earlier answers. The
+[chain buffer](../proofs/CallbackBuffers.lean) stores only those two
+extra columns and rebuilds each design from the written prefix. The
+answer for target **0** goes in output column **0**.
 
 ## Which neighbor gets closer after scaling?
 

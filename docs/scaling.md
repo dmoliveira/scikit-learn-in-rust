@@ -699,6 +699,34 @@ A target vector produces a vector; a
 one-column matrix keeps its column. The regressor can take sparse
 features even though the target scaler works on dense columns.
 
+Replacing a frozen scaler or regressor in the template also waits for
+a successful refit. The wrapper keeps the fitted pair together and
+copies predicted scores before an in-place inverse can change the
+regressor's cache. Otherwise a second call could apply the inverse twice.
+
+### What if the target is a view of a feature?
+
+Here `x[:, 0]` shares every value with `x`. Scaling the target in place
+would change the training feature from `0, …, 6` to `−1.5, …, 1.5`.
+The query would still be in the original units. The Python wrapper
+gives the scaler and regressor private inputs:
+
+```python
+import numpy as np
+from sklearn_rust import Ridge, StandardScaler, TransformedTargetRegressor
+
+x = np.arange(7.)[:, None]
+model = TransformedTargetRegressor(
+    Ridge(), transformer=StandardScaler(copy=False)
+).fit(x, x[:, 0])
+np.testing.assert_array_equal(x[:, 0], np.arange(7.))
+np.testing.assert_allclose(model.predict([[1.], [3.]]), [1 + 2/29, 3.])
+```
+
+The feature's centered sum of squares is **28**. With penalty one the
+decoded slope is `28/29`. The old shared array instead gave predictions
+of **4.75 and 8.25**.
+
 ### Why check the divisor as well as the answer?
 
 Suppose the fitted line in training units is `w x + b`. Decoding with
@@ -707,6 +735,14 @@ Every squared residual and the Ridge slope penalty scale by `s²`.
 [`Baselines.target_line_units`](../proofs/Baselines.lean) proves that
 identity for a one-feature line with an unpenalized intercept in exact
 integer arithmetic. A mistaken divisor can cancel out of the final answer.
+
+To check the inverse alone, hold the regressor's scores fixed. At score
+zero, both `6 + 2z` and `6 + 3z` return **6**. At score one they return
+**8** and **9**. In exact arithmetic, [two distinct scores](../proofs/TargetUnits.lean)
+distinguish any two different affine inverses. A constant training column
+gives all-zero centered targets; a regressor that returns zero on that
+fit recovers the constant. Floating-point comparisons need a separate
+tolerance check.
 
 For the [two adjacent readings](#can-a-rounded-mean-double-the-variance)
 near `1e15`, the old target scaler turned a difference of 0.125 into

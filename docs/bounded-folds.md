@@ -140,6 +140,28 @@ Other workers may already have run; this does not undo callback effects.
 serial collection for fixed outcomes. The [Python tests](../tests/test_ensemble_members.py)
 exercise the executor, callback changes and rejection during a refit.
 
+### Can one member overwrite another's answer?
+
+Suppose `west` writes **1** into a work array and returns it. Then `east`
+writes **0** into the same array. Keeping two references until the end
+would give `[0, 0]`. Python voters and stacks [save each response](../proofs/CallbackBuffers.lean)
+before calling the next predictor. The weighted prediction above stays
+**3/4**. A callback used concurrently by different workers still needs to
+keep its result stable until the worker can read it.
+
+The same issue arises on input. An in-place scaler in `west` must not
+center the data for `east`. Each member gets private training and query
+arrays. Stacks also isolate external splitters and keep the original
+columns for `passthrough=True`. Budget for a copy of the training data
+per active worker, including targets and any sample weights.
+
+To change a frozen voter, set `west__estimator` on the ensemble and fit
+again. Each fitted clone has its [own wrapper](../proofs/FrozenSlots.lean)
+around the same trained model. Replacing the template's model takes
+effect on a successful refit. This applies to the final estimator of a
+stack too. With `cv="prefit"`, the stack uses the supplied base estimators
+directly, so changes to those objects are immediately visible.
+
 ## How many copies does a fold need?
 
 Suppose the training rows are `[4, 0, 2]`. The solver wants a feature

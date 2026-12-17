@@ -35,6 +35,13 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python voting and stacking [save predictions before buffer reuse](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#can-one-member-overwrite-anothers-answer).
+  In-place steps can no longer change another member's input, another
+  branch's targets or a [later chain step's features](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-features-reach-the-next-target).
+- Python `TransformedTargetRegressor` keeps [target scaling off shared features](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md#what-if-the-target-is-a-view-of-a-feature).
+  Editing a frozen template now takes effect on successful refit in target
+  regression, feature unions, column transforms, multi-output models and
+  cloned ensemble members.
 - Python `VotingClassifier` and `StackingClassifier` now distinguish [original
   labels from class indices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#is-1-a-label-or-an-index)
   for frozen classifiers, including a stack's final estimator. With labels
