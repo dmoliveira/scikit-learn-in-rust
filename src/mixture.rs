@@ -133,11 +133,9 @@ struct Parameters {
 enum Residuals {
     Shared(Vec<usize>),
     Varying(Vec<usize>),
-    // The distinguishing axes are independent and share one variance.
     Tied {
         cols: Vec<usize>,
-        scale: f64,
-        variance: f64,
+        metric: relative::Metric,
     },
 }
 
@@ -315,20 +313,12 @@ impl Parameters {
             }
         }
         let cov = &covariances[0];
-        if let Some(&axis) = varying.first()
-            && covariances[1..].iter().all(|other| other == cov)
-            && varying.iter().all(|&i| {
-                cov[[i, i]] == cov[[axis, axis]]
-                    && (0..means.ncols()).all(|c| i == c || cov[[i, c]] == 0.)
-            })
+        if covariances[1..].iter().all(|other| other == cov)
+            && let Some(metric) = relative::Metric::new(cov, &varying)
         {
-            // Scale by an exact power of two near the reciprocal standard
-            // deviation so large or tiny units don't destroy the product.
-            let scale = f64::from_bits(first[(axis, axis)].to_bits() & (0x7ff << 52)).recip();
             Residuals::Tied {
                 cols: varying,
-                scale,
-                variance: cov[[axis, axis]] * scale * scale,
+                metric,
             }
         } else if shared.len() < varying.len() {
             Residuals::Shared(shared)

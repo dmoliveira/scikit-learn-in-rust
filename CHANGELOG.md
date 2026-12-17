@@ -24,6 +24,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Rust Gaussian mixtures compare log scores before rounding probabilities.
   With a common variance on independent features, distant readings no
   longer tie just because subtracting either center gives the same float.
+- Rust Gaussian mixtures also compare pairs of readings directly when
+  components share the same covariance and the pair is independent of
+  other features. A correlation or unequal variances can change which
+  component wins even when both squared distances round to the same value.
 
 ## 0.10.0 — 2026-12-17
 

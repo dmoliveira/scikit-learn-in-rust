@@ -51,7 +51,13 @@ For two equally weighted components centered at −1 and +1 with variance
 `x - 1` and `x + 1` can round to the same number. The native models
 compare the centers directly when the fitted covariances are identical
 and the features that distinguish the components are independent with
-one common variance. Other covariances use the triangular solves above.
+one common variance, or form a pair independent of the other features.
+The pair can have unequal variances and can be correlated. For example,
+with centers `(±32, 0)` and covariance `[[1, 1], [1, 2]]` the log odds
+for the positive center are `64*(2*x - y)` at equal weights. Even though
+both centers have zero on the second sensor, that reading can reverse the
+decision. Larger correlated blocks use the triangular solves above.
+
 `predict` compares log scores before rounding the probabilities: a tiny
 positive `x` can favor +1 even when `predict_proba` returns two halves.
 An exact tie goes to the first component.

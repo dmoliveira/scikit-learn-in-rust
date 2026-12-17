@@ -275,6 +275,118 @@ fn equal_marginals_can_still_depend_on_a_distinguishing_sensor() -> Result<()> {
 }
 
 #[test]
+fn correlated_tails_follow_the_conditional_direction_in_either_order() -> Result<()> {
+    // The two centers are (±32, 0) and the covariance is [[1,1],[1,2]].
+    // The log odds in favor of +32 are 64 * (2*x - y), including when
+    // the sensor with the same mean in both components is observed first.
+    let block = array![[-1., -2.], [-1., 0.], [1., 0.], [1., 2.]];
+    let z = 1e25;
+    let t = 2_f64.powi(-80);
+    let readings = array![
+        [-z, 0.],
+        [z, 0.],
+        [z, 2. * z],
+        [0., t],
+        [0., -t],
+        [0., 1. / 32.]
+    ];
+    for (x, y) in [(0, 1), (1, 0)] {
+        let train = Matrix::from_shape_fn((8, 2), |(i, j)| {
+            if j == x {
+                block[[i % 4, 0]] + if i < 4 { -32. } else { 32. }
+            } else {
+                block[[i % 4, 1]]
+            }
+        });
+        let fit = GaussianMixture {
+            reg_covar: 0.,
+            ..GaussianMixture::new(2)
+        }
+        .fit(&train)?;
+        assert_eq!(fit.covariances()[0], fit.covariances()[1]);
+        let left = usize::from(fit.means()[[0, x]] > 0.);
+        let right = 1 - left;
+        let q = readings.select(ndarray::Axis(1), &[x, y]);
+        assert_eq!(fit.predict(&q)?, array![left, right, 0, left, right, left]);
+        let p = fit.predict_proba(&q)?;
+        for (i, row) in readings.rows().into_iter().enumerate() {
+            let odds = 64. * (2. * row[0] - row[1]);
+            assert!((p[[i, right]] - 1. / (1. + (-odds).exp())).abs() < 1e-14);
+        }
+        // Both squared whitened residuals round to z² on each tail row.
+        for score in fit.score_samples(&q)?.iter().take(3) {
+            assert!((score / (z * z) + 1.).abs() < 1e-14);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn opposing_readings_keep_the_prior_across_changes_of_units() -> Result<()> {
+    // The centers are ±(32, 16), the variances are 1 and 4, and the
+    // positive center has three times the mass. The log odds are
+    // ln(3) + 64*x + 8*y. A determinant in raw units would not fit.
+    let z = 1e25;
+    for unit in [2_f64.powi(-480), 2_f64.powi(480)] {
+        let train = Matrix::from_shape_fn((16, 2), |(i, j)| {
+            let center = if i < 4 { -1. } else { 1. };
+            let noise = if (i >> j) & 1 == 0 { -1. } else { 1. };
+            unit * (center * [32., 16.][j] + noise * [1., 2.][j])
+        });
+        let fit = GaussianMixture {
+            reg_covar: 0.,
+            ..GaussianMixture::new(2)
+        }
+        .fit(&train)?;
+        let right = usize::from(fit.means()[[0, 0]] < 0.);
+        let q = array![[z, -8. * z], [-z, 8. * z], [0., -0.25]] * unit;
+        let p = fit.predict_proba(&q)?;
+        assert_eq!(fit.predict(&q)?, array![right, right, 1 - right]);
+        for i in 0..2 {
+            assert!((p[[i, right]] - 0.75).abs() < 1e-13);
+        }
+        assert!((p[[2, right]] - 3. / (3. + 2_f64.exp())).abs() < 1e-13);
+    }
+    Ok(())
+}
+
+#[test]
+fn equal_variational_components_keep_the_diagonal_bisector() -> Result<()> {
+    let x = Matrix::from_shape_fn((128, 2), |(i, _)| if i < 64 { -1. } else { 1. });
+    let fit = BayesianGaussianMixture {
+        reg_covar: 1. / 1024.,
+        weight_concentration_prior_type: WeightPrior::DirichletDistribution,
+        ..BayesianGaussianMixture::new(2)
+    }
+    .fit(&x)?;
+    let cov = &fit.covariances()[0];
+    assert_eq!(cov, &fit.covariances()[1]);
+    assert_eq!(cov[[0, 0]], cov[[1, 1]]);
+    assert!(cov[[0, 1]] > 0.);
+    let right = usize::from(fit.means()[[0, 0]] < 0.);
+    // [1,1] is an eigenvector. Its variance is the row sum, so a
+    // displacement of this size on either sensor gives log odds of two.
+    let step = (cov[[0, 0]] + cov[[0, 1]]) / fit.means()[[right, 0]];
+    let tiny = 2_f64.powi(-80);
+    let q = array![
+        [tiny, 0.],
+        [0., -tiny],
+        [1e25, -1e25],
+        [step, 0.],
+        [0., step]
+    ];
+    assert_eq!(fit.predict(&q)?, array![right, 1 - right, 0, right, right]);
+    let p = fit.predict_proba(&q)?;
+    for i in 0..3 {
+        assert_eq!(p[[i, right]], 0.5);
+    }
+    for i in 3..5 {
+        assert!((p[[i, right]] - 1. / (1. + (-2_f64).exp())).abs() < 1e-14);
+    }
+    Ok(())
+}
+
+#[test]
 fn seeded_soft_updates_are_reproducible_and_report_iteration_limits() -> Result<()> {
     let x = array![[-3.], [-2.], [-1.], [0.], [0.5], [2.], [2.5]];
     let cfg = BayesianGaussianMixture {
