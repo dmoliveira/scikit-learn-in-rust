@@ -25,6 +25,7 @@ from threadpoolctl import threadpool_limits
 
 import bayes_counts
 import empty_documents
+import epsilon_tube
 import linear_margins
 import mlp_restart
 import ridge_crossfit
@@ -32,6 +33,7 @@ import ridge_slopes
 import ridge_weights
 import search_weights
 import sparse_readings
+import support_columns
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "benchmarks/requirements.txt"
@@ -82,6 +84,8 @@ INVALID = {
     "TfidfVectorizer": ("fit", "empty vocabulary"),
     "CountVectorizer": ("fit", "empty vocabulary"),
     "NearestCentroid": ("predict", "one column after fitting two"),
+    "OneClassSVM": ("predict", "a missing zero-weight kernel column after reload"),
+    "SVR": ("predict", "a missing kernel column after reloading an empty tube"),
     "TruncatedSVD": ("fit", "four components from three columns"),
     "RandomForestClassifier": ("fit", "five labels for six rows"),
     "RidgeCV": ("fit", "zero penalty in leave-one-out"),
@@ -98,6 +102,10 @@ INVALID = {
 def invalid_call(api, name, data):
     """Resolve the operation and complete every prerequisite outside the exception handler."""
     stage, _ = INVALID[name]
+    if name == support_columns.MODEL:
+        return support_columns.invalid_call(api, data)
+    if name == epsilon_tube.MODEL:
+        return epsilon_tube.invalid_call(api, data)
     if name in bayes_counts.MODELS:
         return bayes_counts.update_call(bayes_counts.restored(api, data), data)
     if name in mlp_restart.MODELS:
@@ -216,6 +224,7 @@ MODULES = {
     "TruncatedSVD": "decomposition", "RandomForestClassifier": "ensemble",
     "TargetEncoder": "preprocessing", "MiniBatchKMeans": "cluster",
     "Pipeline": "pipeline",
+    "OneClassSVM": "svm", "SVR": "svm",
     **dict.fromkeys(bayes_counts.MODELS, "naive_bayes"),
     **dict.fromkeys(linear_margins.MODELS, "svm"),
     **dict.fromkeys(mlp_restart.MODELS, "neural_network"),
@@ -347,8 +356,12 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
     representation = "CSR" if data.get("csr") else "dense"
     if name in (*WORDS, "text", "documents"):
         representation = "documents → CSR"
-    if name in ("NearestCentroid", "RidgeClassifierCV") and data.get("layouts") == ["dense", "CSR"]:
+    if data.get("layouts") == ["dense", "CSR"]:
         representation = "dense and CSR"
+    if name in (support_columns.GRID, epsilon_tube.GRID):
+        representation = "CSR linear" if data["kernel"] == "linear" else "dense precomputed"
+    if name in (support_columns.MODEL, epsilon_tube.MODEL) and data["options"]["kernel"] == "precomputed":
+        representation = "dense precomputed"
     if name in ("tabular", "boundary"):
         representation = "dense → CSR"
     models = {"tabular": ["SimpleImputer", "OneHotEncoder", "LogisticRegression"],
@@ -356,7 +369,9 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
               "text": ["TfidfVectorizer", "TruncatedSVD"],
               "documents": ["CountVectorizer", "NearestCentroid"],
               "readings": ["SimpleImputer", "StandardScaler", "RidgeClassifier"],
-              "crossfit": ["TargetEncoder", "RidgeClassifier"]}.get(name, [name])
+              "crossfit": ["TargetEncoder", "RidgeClassifier"],
+              support_columns.GRID: ["Pipeline", support_columns.MODEL],
+              epsilon_tube.GRID: ["GridSearchCV", "Pipeline", epsilon_tube.MODEL]}.get(name, [name])
     projection = data.get("csr") and name in ("SimpleImputer", "MissingIndicator")
     if projection and case != "invalid":
         representation = "CSR → CSC"
@@ -381,8 +396,13 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             values = [int(message is not None)]
         elif projection or name in (*bayes_counts.MODELS, *mlp_restart.MODELS, *search_weights.MODELS,
                                      "boundary", "crossfit", "readings", "NearestCentroid", "documents",
-                                     "RidgeClassifierCV"):
-            if name in search_weights.MODELS:
+                                     "RidgeClassifierCV", support_columns.MODEL, support_columns.GRID,
+                                     epsilon_tube.MODEL, epsilon_tube.GRID):
+            if name in (epsilon_tube.MODEL, epsilon_tube.GRID):
+                names, values = epsilon_tube.responses(api, fixture, tolerance)
+            elif name in (support_columns.MODEL, support_columns.GRID):
+                names, values = support_columns.responses(api, fixture)
+            elif name in search_weights.MODELS:
                 names, values = search_weights.responses(api, fixture, tolerance)
             elif name in bayes_counts.MODELS:
                 names, values = bayes_counts.responses(api, fixture, tolerance)
@@ -522,6 +542,10 @@ def run(rust, selected=None):
         yield from compare(name, case, data, operation, tolerance, reason=reason)
     for case, data in ridge_slopes.cases():
         yield from compare("RidgeClassifierCV", case, data, ridge_slopes.OPERATION, 1e-14)
+    for name, case, data, operation, reason in support_columns.cases():
+        yield from compare(name, case, data, operation, 0, reason=reason)
+    for name, case, data, operation, tolerance, reason in epsilon_tube.cases():
+        yield from compare(name, case, data, operation, tolerance, reason=reason)
 
 
 def main():
@@ -538,7 +562,8 @@ def main():
              "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
              "benchmarks/sparse_readings.py", "benchmarks/empty_documents.py",
              "benchmarks/bayes_counts.py", "benchmarks/mlp_restart.py", "benchmarks/linear_margins.py",
-             "benchmarks/search_weights.py", "benchmarks/ridge_slopes.py", "benchmarks/requirements.txt"]
+             "benchmarks/search_weights.py", "benchmarks/ridge_slopes.py", "benchmarks/support_columns.py",
+             "benchmarks/epsilon_tube.py", "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")

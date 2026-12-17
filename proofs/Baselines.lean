@@ -43,6 +43,20 @@ theorem binary_budget_flip (a b : List Nat) :
   dsimp only
   omega
 
+-- A block of query rows writes exactly where the same rows would land
+-- in one dense matrix. Even a row with no hits advances the row count.
+theorem query_block_offset (before rows row col width : Nat)
+    (hr : row < rows) (hc : col < width) :
+    let start := before * width
+    let target := start + (row * width + col)
+    target = (before + row) * width + col ∧
+      start ≤ target ∧ target < start + rows * width := by
+  have bound := Nat.mul_le_mul_right width (Nat.succ_le_of_lt hr)
+  rw [Nat.succ_mul] at bound
+  dsimp only
+  rw [Nat.add_mul]
+  omega
+
 -- A patch row packs all channels of one pixel before moving to the
 -- next column. Quotients and remainders recover the three coordinates.
 theorem patch_channel_roundtrip (row col channel width channels : Nat)

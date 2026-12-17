@@ -109,6 +109,6 @@ impl NuSVR {
             epsilon: 0.,
             options: self.options,
         }
-        .train(x, y, w, Some(self.nu))
+        .train(x, y, w, super::kernel::Regression::Nu(self.nu))
     }
 }

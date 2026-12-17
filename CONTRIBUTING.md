@@ -205,6 +205,13 @@ the dense default, narrow counters, empty batches and one-shot streams in
 [the local tests](tests/test_vocabulary.py). A suite import failure has
 no pass count.
 
+For [dense query changes](BENCHMARKS.md#how-much-memory-does-a-dense-query-need),
+compare the same fitted columns on mixed and all-absent notes. Sample RSS
+before inspecting the output: reading every zero can change residency.
+Keep each wheel's `_vocabulary.py` beside its extension. Run `cargo xtask
+query-repeat --check` for the archived controls. A new measurement needs
+both same-build replays from its own comparison, in the same launch order.
+
 For `PatchExtractor`, run `--patches --upstream` and `--patches`. The
 six pinned tests use a synthetic 768 × 1024 ramp and seed 561 in place
 of the two upstream fixtures. No image download is needed. The upstream

@@ -52,6 +52,9 @@ Usage: cargo xtask <command>
   impute-repeat PAIRS WORKER OUT    Repeat six imputation layouts with one frozen executable
   impute-repeat --check             Check both archived runners, both schedules and the decision
   impute-repeat --check PAIRS AA BB Compare a fresh schedule against both controls
+  query-repeat PAIRS DRIVER LIB OUT Replay dense queries with one installed extension
+  query-repeat --check              Verify the mixed and all-absent query archives
+  query-repeat --check PAIRS AA BB  Check both extension controls against the original run
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
   impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline
   dbscan-summary [--gap] [FILE...]  Replay signed graphs; --gap checks the two-host follow-up
@@ -242,6 +245,7 @@ fn main() -> Result<()> {
         ["profile-summary", paths @ ..] => profile_summary::show(paths),
         ["weight-repeat", args @ ..] => profile_summary::Study::Weights.run(args),
         ["impute-repeat", args @ ..] => profile_summary::Study::Impute.run(args),
+        ["query-repeat", args @ ..] => profile_summary::Study::Query.run(args),
         ["curve-summary", paths @ ..] => profile_summary::curves::show(paths),
         ["impute-summary", paths @ ..] => profile_summary::impute::show(paths),
         ["dbscan-summary", paths @ ..] => profile_summary::dbscan::show(paths),

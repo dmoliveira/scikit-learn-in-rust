@@ -5,7 +5,7 @@
 | How does Rust compare with scikit-learn? | [Seven workloads](#seven-default-experiments) · [Fit, inference and memory](#what-this-early-run-shows) · [How to read the comparison](#how-the-comparison-works) |
 | What changes on larger inputs? | [Public datasets](#opt-in-public-datasets) · [Sparse rows](#a-million-rows-of-sparse-preprocessing) · [Streaming](#when-rows-outgrow-memory) |
 | Did a code change help? | [Match two builds](#comparing-two-native-builds) · [Scaler layouts](#does-clipping-save-a-pass) · [Cross-validation](#what-does-an-integer-cv-search-keep-in-memory) · [HDBSCAN](#matched-fit-costs) |
-| How much does feature extraction cost? | [Hashed features](#does-streaming-feature-names-help) · [Learning a vocabulary](#which-part-of-learning-a-vocabulary-gets-faster) · [Image patches](#can-we-copy-a-patch-one-row-at-a-time) |
+| How much does feature extraction cost? | [Hashed features](#does-streaming-feature-names-help) · [Learning a vocabulary](#which-part-of-learning-a-vocabulary-gets-faster) · [Dense queries](#how-much-memory-does-a-dense-query-need) · [Image patches](#can-we-copy-a-patch-one-row-at-a-time) |
 | What does restoring a model cost? | [Copy or reload](#does-copying-a-fitted-model-need-a-file-format) · [Ridge](#how-much-does-the-new-ridge-reader-save) · [Neighbor searches](#what-does-one-extra-training-row-cost) |
 
 ## Native Rust vs Python scikit-learn
@@ -480,6 +480,189 @@ offline, run `cargo xtask profile-summary docs/profiles/vocabulary-62131dc.json`
 Only `wrapper_sha256` changes among the per-worker evidence fields within
 each case. The archive records 196,627 training and 46,995 query entries
 for the narrow corpus, 215,847 and 51,399 for the wide one.
+
+### How much memory does a dense query need?
+
+**For 8,193 notes and 512 columns, extra RSS fell from 65.00 to
+32.23 MiB for default integer counts.** A single result needs about
+32 MiB. Median query time fell from 3.79 to 1.98 ms. On this M5 Pro,
+the final version used less extra memory in all 60 mixed pairs and
+had a lower process peak in 57. Two all-zero float64 cases used
+slightly more extra memory.
+
+The [earlier comparison](#which-part-of-learning-a-vocabulary-gets-faster)
+found a small increase in extra RSS for dense queries. The old path
+first built a complete CSR matrix, then a dense float64 array. Asking
+for integer counts required a second dense array. The
+[new binding](bindings/src/features/vocabulary.rs) keeps at most 256
+rows of sorted counts beside the final typed result.
+[Trace the first write after 256 blank rows](docs/vocabulary.md#where-does-the-first-word-after-a-blank-block-go).
+
+**Memory at each width.** Medians in MiB, baseline `3129430f` →
+final `c31f5c02`. Extra RSS is peak minus start **in each worker**.
+The last column pairs the workers before taking the median difference.
+The 8,192-column queries contain no known terms.
+
+| Output | Columns | Start | Peak | Extra | Paired Δ extra |
+|---|---:|---:|---:|---:|---:|
+| Count int64 | 32 | 48.82 → 48.93 | 53.88 → 51.16 | 5.03 → 2.21 | −2.8125 |
+| Count int64 | 512 | 48.96 → 49.02 | 113.98 → 81.24 | 65.00 → 32.23 | −32.7734 |
+| Count int64 | 8,192 | 46.45 → 46.61 | 302.65 → 46.78 | 256.20 → 0.17 | −256.0312 |
+| Count float64 | 32 | 48.73 → 48.87 | 51.71 → 51.11 | 2.98 → 2.22 | −0.7578 |
+| Count float64 | 512 | 48.85 → 48.97 | 81.78 → 81.16 | 32.95 → 32.20 | −0.7500 |
+| Count float64 | 8,192 | 46.51 → 46.79 | 46.66 → 46.95 | 0.14 → 0.16 | +0.0156 |
+| TF-IDF float64 | 32 | 49.02 → 48.91 | 51.96 → 51.17 | 2.94 → 2.24 | −0.6797 |
+| TF-IDF float64 | 512 | 49.08 → 49.20 | 81.95 → 81.44 | 32.94 → 32.23 | −0.7031 |
+| TF-IDF float64 | 8,192 | 46.62 → 46.67 | 46.78 → 46.84 | 0.12 → 0.17 | +0.0391 |
+
+The two increases were **16 KiB** for absent float64 counts and
+**40 KiB** for absent TF-IDF. Extra RSS rose in 7/10 and 9/10 pairs
+respectively. An untouched zero page can cost little RSS until a
+caller reads it. Every worker checked the full 128 MiB after timing.
+
+**Did the extra work per block slow queries down?** The final version
+won 87 of 90 pairs. All nine medians favored it in both launch orders.
+Each ratio is baseline time divided by final time within a round, then
+the median across rounds. Above one favors the final version. A first
+and B first are the same ratio on five pairs each.
+
+| Output | Columns | Median ms, A → B | B faster | A/B [range] | A first | B first |
+|---|---:|---:|---:|---:|---:|---:|
+| Count int64 | 32 | 2.4268 → 1.8108 | 10/10 | 1.3323 [1.3206, 1.3499] | 1.2945 | 1.3875 |
+| Count int64 | 512 | 3.7864 → 1.9820 | 10/10 | 1.8866 [1.7809, 2.0700] | 1.9929 | 1.8733 |
+| Count int64 | 8,192 | 5.4529 → 0.6396 | 10/10 | 8.3679 [8.2049, 8.6221] | 8.4021 | 8.3241 |
+| Count float64 | 32 | 2.3229 → 1.8269 | 9/10 | 1.2787 [1.2660, 1.2852] | 1.2782 | 1.2792 |
+| Count float64 | 512 | 2.6042 → 2.0745 | 10/10 | 1.2589 [1.2247, 1.2669] | 1.2609 | 1.2358 |
+| Count float64 | 8,192 | 0.7723 → 0.6391 | 9/10 | 1.2017 [1.1944, 1.2354] | 1.2068 | 1.1922 |
+| TF-IDF float64 | 32 | 2.4290 → 1.9057 | 10/10 | 1.2917 [1.2471, 1.3302] | 1.3095 | 1.2435 |
+| TF-IDF float64 | 512 | 2.7261 → 2.0418 | 9/10 | 1.3126 [1.2906, 1.3869] | 1.3088 | 1.3163 |
+| TF-IDF float64 | 8,192 | 0.7704 → 0.6536 | 10/10 | 1.2058 [1.1289, 1.2190] | 1.2109 | 1.2006 |
+
+**Why is 10/10 sometimes unclear?** At 32 columns the TF-IDF range
+overlaps the final build's own repeatability range, which reaches
+1.2974. The other eight ranges clear one and both controls before
+rounding. Each range spans the middle 95% of all 3,125 resamples
+of five two-round blocks with replacement. Each block reverses launch
+order. These are descriptive ranges on one host.
+
+<details>
+<summary>Check the two same-build timing ranges for each query</summary>
+
+| Output | Columns | A/A range | B/B range | B vs A |
+|---|---:|---:|---:|---|
+| Count int64 | 32 | 0.9225–1.0069 | 0.9440–1.0683 | Faster |
+| Count int64 | 512 | 1.0117–1.0221 | 1.0182–1.0569 | Faster |
+| Count int64 | 8,192 | 0.9888–1.0057 | 0.9659–1.0423 | Faster |
+| Count float64 | 32 | 1.0029–1.0534 | 0.9804–1.0447 | Faster |
+| Count float64 | 512 | 1.0255–1.0774 | 0.8732–1.0937 | Faster |
+| Count float64 | 8,192 | 0.9975–1.0050 | 0.9870–1.1158 | Faster |
+| TF-IDF float64 | 32 | 0.9574–1.0157 | 0.9909–1.2974 | Unclear |
+| TF-IDF float64 | 512 | 0.9344–0.9971 | 0.9083–1.0291 | Faster |
+| TF-IDF float64 | 8,192 | 0.9901–1.0161 | 0.9778–1.0145 | Faster |
+
+</details>
+
+**What went wrong on the way?** The first
+[allocation experiment](https://github.com/dmoliveira/scikit-learn-in-rust/issues/562#issuecomment-7816379312)
+at `e48780e2` explicitly cleared each block. In two exploratory runs,
+reversing launch order, returning a 128 MiB all-zero float64 result
+made an extra 128.16–128.20 MiB resident. Requesting zeroed storage
+once lets the allocator defer touching pages. The logical size is
+still 128 MiB. Reading the whole result can change its residency.
+
+With that fix alone (`d731c248`), extra RSS fell in all 60 mixed
+pairs. But float64 counts took longer in **18 of 20**. Both timing
+ranges fell below one and both controls: 0.9455 [0.9288, 0.9483] at
+32 columns and 0.9126 [0.8878, 0.9507] at 512. Only the 512-column
+and all-absent integer counts were clearly faster. The other five
+comparisons were inconclusive. The
+[follow-up](https://github.com/dmoliveira/scikit-learn-in-rust/issues/562#issuecomment-7817146449)
+at `c31f5c02` also skips the default Python decoder for plain content
+strings. At the first other object, decoding resumes for the rest of
+the stream. A callback may change the input mode.
+
+<details>
+<summary>Earlier blocks-only experiment, including both float64 count regressions</summary>
+
+These are separate comparisons against the same baseline. The first
+candidate is not the baseline for the second. All-absent TF-IDF extra
+RSS rose by a paired median of 32 KiB on this first run.
+
+| Output | Columns | Median ms, A → B | Extra MiB, A → B | A/B [range] | B vs A |
+|---|---:|---:|---:|---:|---|
+| Count int64 | 32 | 2.5379 → 2.4426 | 5.0078 → 2.2578 | 1.0253 [0.9986, 1.0516] | Unclear |
+| Count int64 | 512 | 3.7229 → 2.7674 | 65.0000 → 32.2188 | 1.3972 [1.3323, 1.4776] | Faster |
+| Count int64 | 8,192 | 5.2634 → 0.7799 | 256.1953 → 0.1562 | 6.7071 [5.7654, 6.9248] | Faster |
+| Count float64 | 32 | 2.2881 → 2.4391 | 2.9688 → 2.2266 | 0.9455 [0.9288, 0.9483] | Slower |
+| Count float64 | 512 | 2.6076 → 2.9185 | 32.9844 → 32.2188 | 0.9126 [0.8878, 0.9507] | Slower |
+| Count float64 | 8,192 | 0.7682 → 0.7859 | 0.1562 → 0.1406 | 0.9709 [0.9037, 1.0038] | Unclear |
+| TF-IDF float64 | 32 | 2.4650 → 2.4949 | 2.9688 → 2.2656 | 0.9719 [0.9454, 1.0264] | Unclear |
+| TF-IDF float64 | 512 | 2.7493 → 2.8310 | 32.9609 → 32.2344 | 0.9548 [0.9381, 1.0113] | Unclear |
+| TF-IDF float64 | 8,192 | 0.7707 → 0.7861 | 0.1328 → 0.1562 | 0.9900 [0.8283, 1.0388] | Unclear |
+
+</details>
+
+**What was measured?** Both comparisons used the same `3129430f`
+baseline, one Apple M5 Pro and the [same executable](benchmarks/examples/dense_query.rs).
+The [registered mixed workload](https://github.com/dmoliveira/scikit-learn-in-rust/issues/562#issuecomment-7816009319)
+uses the [training and query generator](benchmarks/examples/vocabulary_binding/corpus.rs)
+above at widths 32 and 512. The 8,193 queries contain 46,995 and
+51,109 stored entries respectively. The separate all-absent case
+learns one word per document, `word0` through `word8191`, then
+alternates empty strings and `unknown` for 2,048 rows.
+
+Only `transform` on a list is timed. Each fresh worker fits first,
+samples RSS during an untimed call, then times seven calls. RSS is
+sampled every 0.5 ms and at return; short peaks can be missed.
+After timing, the worker compares retained dense bytes with its own
+CSR result and checks names, column IDs, CSR coordinates and values
+against an independent scikit-learn 1.10.0 fit. Counts must be exact.
+IDF and weighted values have an absolute tolerance of `1e-13`. The
+largest error was `2.22e-16` on mixed queries and zero on all-absent
+ones. Both experiments reproduced the same input, vocabulary, dense
+and CSR hashes. Together they cover **1,080 fresh workers and 7,560
+timed calls**, including controls. This does not time callbacks,
+iterators, file access or sparse output.
+
+**Read the original observations.** Run `cargo xtask query-repeat --check`
+offline. Each A/A and B/B control puts one build in both slots of its
+own A/B launch log. The command checks the archived bytes, schedule,
+input and result hashes, worker identities, middle trials and RSS.
+`cargo xtask profile-summary FILE` shows the launch splits and memory
+for an individual report.
+
+| Candidate | Inputs | Build comparison | Same-build controls |
+|---|---|---|---|
+| `c31f5c02` · blocks and borrowed strings | Mixed | [A/B](docs/profiles/query-c31f5c0-mixed-ab.json) | [A/A](docs/profiles/query-c31f5c0-mixed-aa.json) · [B/B](docs/profiles/query-c31f5c0-mixed-bb.json) |
+| `c31f5c02` · blocks and borrowed strings | All absent | [A/B](docs/profiles/query-c31f5c0-absent-ab.json) | [A/A](docs/profiles/query-c31f5c0-absent-aa.json) · [B/B](docs/profiles/query-c31f5c0-absent-bb.json) |
+| `d731c248` · blocks | Mixed | [A/B](docs/profiles/query-d731c24-mixed-ab.json) | [A/A](docs/profiles/query-d731c24-mixed-aa.json) · [B/B](docs/profiles/query-d731c24-mixed-bb.json) |
+| `d731c248` · blocks | All absent | [A/B](docs/profiles/query-d731c24-absent-ab.json) | [A/A](docs/profiles/query-d731c24-absent-aa.json) · [B/B](docs/profiles/query-d731c24-absent-bb.json) |
+
+**Measure again.** Install the default release wheels in separate
+directories as in the [hash comparison](#does-streaming-feature-names-help).
+Set `BEFORE` and `AFTER` to their `_native` files, each beside its
+own `_vocabulary.py`. Run from `c31f5c02` with `PYTHONPATH` unset.
+All other Python modules come from this driver checkout. Use new
+filenames for each comparison and keep the driver frozen through
+both controls.
+
+```sh
+cargo xtask reference text_restart_reference
+export PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" PYTHONHASHSEED=562
+export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 RAYON_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+export VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1 BLIS_NUM_THREADS=1
+cargo build --release --locked -p sklearn-bench --features reference --example dense_query
+DRIVER=target/release/examples/dense_query
+"$DRIVER" --baseline "$BEFORE" --extension "$AFTER" --threads 1 \
+  --repeats 7 --rounds 10 --order-seed 562 --output target/mixed-ab.json
+cargo xtask query-repeat target/mixed-ab.json "$DRIVER" "$BEFORE" target/mixed-aa.json
+cargo xtask query-repeat target/mixed-ab.json "$DRIVER" "$AFTER" target/mixed-bb.json
+cargo xtask query-repeat --check target/mixed-ab.json target/mixed-aa.json target/mixed-bb.json
+```
+
+For the all-absent case add `--all-absent` to the driver call and
+replace `mixed` with `absent` in all three filenames.
 
 ### Can we copy a patch one row at a time?
 

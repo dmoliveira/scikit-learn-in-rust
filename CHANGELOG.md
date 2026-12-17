@@ -27,12 +27,21 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Pass weights and other fit arguments through Python `GridSearchCV` and
   `RandomizedSearchCV`. Keep named columns and original category keys in
   each fold. [See why moving a weight to a pipeline step changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-a-weight-change-the-winner).
+- Fit and reload weighted Python `SVR` on dense or sparse rows in the
+  default build. The previous `full` solver could predict zero on a
+  straight line. [Widen the epsilon tube](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-a-regressor-have-no-support-vectors)
+  to see when a constant is correct and why precomputed predictions
+  can differ from scikit-learn.
 - [Change the width of a sparse reading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=a8136a907c1358f932828f9160bd1a6297510cea&fixture=7ea35a28a65216b376f467f290271c079305e9045e45d0955f8065b8ecc3da2c&storage=uint8)
   in the evidence viewer. Trace a higher validation score to a byte
   overflow that reverses all three predictions.
 - Check [whether an imputer returns sparse columns or a dense array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-call-decides-whether-a-fill-is-sparse)
   in typed Python calls. Follow the fitted subclass, Boolean flags and
   individual `IterativeImputer` steps.
+- Fit and reload weighted Python `OneClassSVM` on dense or sparse rows
+  in the default build. The native solver corrects the boundary when all
+  supports reach their limits. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-moving-an-unused-row-change-a-prediction)
+  to see why precomputed predictions can differ from scikit-learn.
 
 ### Changed
 
@@ -43,6 +52,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - New Python `CountVectorizer` instances return `int64` counts. Pass
   `dtype="float64"` to keep floating-point counts. Older pickles keep
   their floating-point default. Use `sparse_output=True` for SciPy CSR.
+- Dense `CountVectorizer` and `TfidfVectorizer` queries on Python lists
+  and tuples can now write straight into the result in blocks of 256
+  notes. This avoids a second dense array for default integer counts.
+  [Trace the first count after 256 empty rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/vocabulary.md#where-does-the-first-word-after-a-blank-block-go).
 - `FeatureHasher` keeps a stored zero when nonzero contributions cancel.
   A zero input still adds no entry. Python hashes bytes directly, treats
   string values as `name=value`, and requires string or byte names for
@@ -53,10 +66,6 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
-- `CountVectorizer` and `TfidfVectorizer` keep the requested counts and
-  output format while reading a document stream. Float32 queries use the
-  [fitted term weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-a-repeated-word-weigh)
-  even if a callback refits the vectorizer.
 - [Keep tied Ridge classes together across penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-the-penalty-break-a-class-tie).
   With one feature and no intercept, `RidgeClassifier` and
   `RidgeClassifierCV` use a shared denominator when the weighted sums
@@ -69,6 +78,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - The [forecast replay](https://dmoliveira.github.io/scikit-learn-in-rust/streams/)
   retries a temporary HTTP error once for the affected study file and
   shows which chart recovered. Other charts keep their loaded data.
+- `CountVectorizer` and `TfidfVectorizer` keep the requested counts and
+  output format while reading a document stream. Float32 queries use the
+  [fitted term weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-a-repeated-word-weigh)
+  even if a callback refits the vectorizer.
+- [Sparse RBF and Laplacian kernels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/kernels.rs)
+  now sum in column order. Grouping the last few terms could make a
+  symmetric Gram matrix fail its own symmetry check.
 
 ## 0.12.0 — 2026-12-17
 

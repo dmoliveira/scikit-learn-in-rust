@@ -1,6 +1,6 @@
 //! A correct-looking control can still come from a different runner.
 //! Bind the observations to the exact input bytes and actual launch order.
-use super::{Study, digest, impute, side, summarize, worker_hashes};
+use super::{Study, digest, impute, query, side, summarize, worker_hashes};
 use crate::profile_summary::median;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -37,10 +37,23 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
             repeat["source_sha256"] == hash
                 && repeat["builds"] == source["builds"]
                 && repeat["worker_sha256"] == workers[index]
-                && (study != Study::Impute || repeat["source_host"] == source["host"]),
+                && (study == Study::Weights || repeat["source_host"] == source["host"]),
             "expected A/A then B/B from this exact A/B report"
         );
         let replay = control["runs"].as_array().context("missing replay")?;
+        if study == Study::Query {
+            let slot = rows
+                .iter()
+                .find(|r| r["build"] == repeat["build"])
+                .context("missing slot")?;
+            ensure!(
+                source["study"] == control["study"]
+                    && source["runner_sha256"] == control["runner_sha256"]
+                    && source["runner_sources_sha256"] == control["runner_sources_sha256"]
+                    && slot["result"]["wrapper_sha256"] == replay[0]["result"]["wrapper_sha256"],
+                "different query driver or wrapper"
+            );
+        }
         ensure!(
             source["order_seed"] == control["order_seed"] && rows.len() == replay.len(),
             "different schedule"
@@ -60,6 +73,7 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
     let (columns, phases): (_, &[_]) = match study {
         Study::Weights => ("Task | Weights", &["operation"]),
         Study::Impute => ("Layout | Phase", &["fit", "transform"]),
+        Study::Query => ("Output | Columns", &["transform"]),
     };
     let mut cases = BTreeMap::<_, [Vec<f64>; 3]>::new();
     for (slot, report) in [source, &controls[0], &controls[1]].into_iter().enumerate() {
@@ -74,6 +88,15 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
                         job["weights"].as_str().context("missing weights")?,
                     ),
                     Study::Impute => (job["layout"].as_str().context("missing layout")?, phase),
+                    Study::Query => (
+                        job["output"].as_str().context("missing output")?,
+                        match job["width"].as_u64() {
+                            Some(32) => "32",
+                            Some(512) => "512",
+                            Some(8192) => "8192",
+                            _ => anyhow::bail!("unexpected query width"),
+                        },
+                    ),
                 };
                 let time = |i: usize| {
                     pair[i]["result"][phase]["median_ms"]
@@ -86,11 +109,17 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
     }
     let mut out = format!(
         "Seed {} · {} workers per report · matched A/B, A/A and B/B schedules and results\n\
-         Median within-round ratios; only A/B compares builds. Above 1 favors B.\n\n\
-         | {columns} | B faster | A/B | A/A | B/B |\n|---|---|---:|---:|---:|---:|\n",
+         Median within-round ratios; only A/B compares builds. Above 1 favors B.\n",
         source["order_seed"],
         rows.len()
     );
+    let header = if study == Study::Query {
+        out.push_str("Brackets span the middle 95% of all 3,125 block resamples. A clear change must pass 1 and both same-build ranges.\n");
+        " A/B | A/A | B/B | B vs A |\n|---|---|---:|---:|---:|---:|---|"
+    } else {
+        " A/B | A/A | B/B |\n|---|---|---:|---:|---:|---:|"
+    };
+    writeln!(out, "\n| {columns} | B faster |{header}")?;
     let mut assessment = None;
     for ((case, setting), times) in cases {
         if (case, setting) == ("Rows", "fit") {
@@ -98,10 +127,15 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
         }
         let wins = times[0].iter().filter(|&&r| r > 1.).count();
         let rounds = times[0].len();
-        let [ab, aa, bb] = times.map(median);
+        let comparison = if study == Study::Query {
+            query::comparison(times)
+        } else {
+            let [ab, aa, bb] = times.map(median);
+            format!("{ab:.4} | {aa:.4} | {bb:.4}")
+        };
         writeln!(
             out,
-            "| {case} | {setting} | {wins}/{rounds} | {ab:.4} | {aa:.4} | {bb:.4} |"
+            "| {case} | {setting} | {wins}/{rounds} | {comparison} |"
         )?;
     }
     let row_loss = assessment.map(|(loss, explanation)| {

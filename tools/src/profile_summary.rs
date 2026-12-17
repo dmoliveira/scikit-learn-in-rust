@@ -340,7 +340,7 @@ fn summarize(report: &Value) -> Result<String> {
     let columns = if control {
         writeln!(
             text,
-            "\nRepeatability only. A and B are schedule slots for the same executable. Paired change = median(B − A); time ratio = median(A / B)."
+            "\nRepeatability only. A and B are schedule slots for the same build. Paired change = median(B − A); time ratio = median(A / B)."
         )?;
         "Slot A | Slot B"
     } else {

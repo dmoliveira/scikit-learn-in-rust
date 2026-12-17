@@ -20,6 +20,7 @@ pub use kernel::{
 pub use nu::{NuSVC, NuSVR};
 
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SolverStatus {
     /// Completed sweeps for linear models, pair updates for kernel models.
     pub n_iter: usize,

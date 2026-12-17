@@ -1,5 +1,6 @@
-//! LIBSVM-style second-order pair selection for weighted C-SVC and
-//! sigmoid OneClassSVM. Both have one signed variable per training row.
+//! LIBSVM-style second-order pair selection. C-SVC and OneClassSVM use
+//! one variable per row. Epsilon-SVR uses two blocks of signed variables,
+//! but both sides of the tube share the same kernel row.
 use super::{KernelOptions, Result, Rows, Solution, SolverStatus, Variable, Vector, coefficients};
 
 // Match LIBSVM's training precision, including when streaming. Diagonal
@@ -71,19 +72,25 @@ pub(super) fn solve(
     diagonal: Option<&Vector>,
 ) -> Result<Solution> {
     let n = vars.len();
-    let diagonal: Vec<_> = (0..n)
+    let samples = rows.ids.len();
+    let diagonal: Vec<_> = (0..samples)
         .map(|i| diagonal.map_or_else(|| rows.entry(i, i), |d| d[rows.ids[i]]))
         .collect();
+    debug_assert!(vars.iter().enumerate().all(|(i, v)| v.row == i % samples));
     let mut order: Vec<_> = (0..n).collect();
-    let mut scores = if vars[0].target == 0. {
+    let mut scores = if vars[0].u > 0. {
+        // Only OneClassSVM starts with mass. An SVR target can be
+        // exactly epsilon, which also gives a zero linear term.
         initial_scores(rows, vars, &diagonal)
     } else {
-        // LIBSVM groups the two classes before breaking working-set ties.
-        // Keep the kernel rows and the final support IDs in input order.
-        order.sort_by_key(|&i| vars[i].lower < 0.);
+        if samples == n {
+            // LIBSVM groups the two classes before breaking working-set
+            // ties. SVR already has the positive block first.
+            order.sort_by_key(|&i| vars[i].lower < 0.);
+        }
         vars.iter().map(|v| -v.target).collect()
     };
-    let mut row = vec![0f32; n];
+    let mut row = vec![0f32; samples];
     let mut n_iter = 0;
     let mut active = n;
     let mut next_shrink = n.min(1000);
@@ -110,6 +117,9 @@ pub(super) fn solve(
             }
         }
         let violation = (high - low).max(0.);
+        if !violation.is_finite() {
+            return Err("kernel violation overflow");
+        }
         if shrinking && n_iter == next_shrink && n_iter < options.max_iter {
             if !unshrunk && violation <= 10. * options.tol {
                 active = n;
@@ -120,9 +130,10 @@ pub(super) fn solve(
             continue;
         }
         let converged = violation < options.tol;
-        if converged && active < n {
+        if (converged || n_iter == options.max_iter) && active < n {
             // We still update the entire gradient, so restoring the
             // excluded coordinates only requires a fresh selection pass.
+            // The final offset also needs every bound at a hard limit.
             active = n;
             next_shrink = n_iter.saturating_add(1);
             continue;
@@ -135,8 +146,11 @@ pub(super) fn solve(
             } else {
                 high // All available mass is at the upper bounds.
             };
+            if !offset.is_finite() {
+                return Err("nonfinite kernel intercept; rescale inputs");
+            }
             return Ok(Solution {
-                coef: coefficients(vars, n),
+                coef: coefficients(vars, samples),
                 intercept: -offset,
                 half_difference: 0.,
                 status: SolverStatus {
@@ -147,7 +161,8 @@ pub(super) fn solve(
             });
         }
 
-        rows.visit(i, pack, |j, k| row[j] = k);
+        let first = vars[i].row;
+        rows.visit(first, pack, |j, k| row[j] = k);
         let mut best = None;
         let mut gain = -1.;
         for &j in &order[..active] {
@@ -156,7 +171,10 @@ pub(super) fn solve(
             if v.u <= v.lower || gap <= 0. {
                 continue;
             }
-            let curvature = diagonal[i] + diagonal[j] - 2. * f64::from(row[j]);
+            let curvature = diagonal[first] + diagonal[v.row] - 2. * f64::from(row[v.row]);
+            if !curvature.is_finite() {
+                return Err("kernel curvature overflow; rescale inputs");
+            }
             // A small positive denominator ranks indefinite directions.
             // The actual step below uses the exact feasible interval.
             let decrease = gap * gap / if curvature > 0. { curvature } else { 1e-12 };
@@ -188,15 +206,21 @@ pub(super) fn solve(
         if di == 0. && dj == 0. {
             return Err("kernel pair step below floating-point resolution");
         }
-        rows.visit(j, pack, |k, v| {
+        rows.visit(vars[j].row, pack, |k, v| {
             let (left, right) = (f64::from(row[k]), f64::from(v) * dj);
             // The arm64 reference contracts the first multiply into the
             // addition. The x86-64 wheel rounds both products separately.
-            scores[k] += if cfg!(target_arch = "aarch64") {
+            let change = if cfg!(target_arch = "aarch64") {
                 left.mul_add(di, right)
             } else {
                 left * di + right
             };
+            scores[k] += change;
+            if samples != n {
+                // Update both gradients separately. Reconstructing the
+                // second from the first loses the rounding at y ± epsilon.
+                scores[samples + k] += change;
+            }
         });
         n_iter += 1;
     }

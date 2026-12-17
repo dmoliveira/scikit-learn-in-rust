@@ -1,5 +1,7 @@
 {
   "operation_reports": [
+    "docs/reliability/runs/operations-f5f2ec3.json",
+    "docs/reliability/runs/operations-6da7e9b.json",
     "docs/reliability/runs/operations-f128103.json",
     "docs/reliability/runs/operations-fc56490.json",
     "docs/reliability/runs/operations-a8136a9.json",
@@ -23,6 +25,8 @@
     "report": "docs/profiles/forest-votes.json",
     "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3",
     "compare_with": [
+      "f5f2ec356c249b06512407ee8fde691e4dd54a2c",
+      "6da7e9b02f65414248f2321ae12752e364d7f34b",
       "f128103954fcf58061c718e7f035d56b39796881",
       "fc56490e75005066e199e13e0a3a52142ad15312",
       "a8136a907c1358f932828f9160bd1a6297510cea",
@@ -4436,11 +4440,12 @@
       "source": [
         "src/svm/kernel.rs",
         "src/svm/smo/reference.rs",
-        "bindings/src/svm.rs",
+        "bindings/src/one_class.rs",
         "python/sklearn_rust/svm.py"
       ],
       "tests": [
         "tests/svm_one_class.rs",
+        "tests/test_one_class_svm.py",
         "tests/test_full_parity.py",
         "benchmarks/tests/svm_reference.rs"
       ],
@@ -4513,7 +4518,16 @@
       ],
       "module": "svm",
       "name": "SVR",
+      "source": [
+        "src/svm/kernel.rs",
+        "src/svm/smo/reference.rs",
+        "bindings/src/kernel_svr.rs",
+        "python/sklearn_rust/svm.py"
+      ],
       "tests": [
+        "tests/svm_epsilon.rs",
+        "tests/test_kernel_svr.py",
+        "tests/test_full_parity.py",
         "benchmarks/tests/svm_reference.rs"
       ],
       "theorems": [

@@ -127,9 +127,9 @@ svm.LinearSVC random_state verbose
 svm.LinearSVR dual random_state verbose
 svm.NuSVC cache_size random_state shrinking verbose
 svm.NuSVR cache_size shrinking verbose
-svm.OneClassSVM cache_size verbose
+svm.OneClassSVM verbose
 svm.SVC cache_size random_state verbose
-svm.SVR cache_size verbose
+svm.SVR verbose
 tree.DecisionTreeClassifier categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
 tree.DecisionTreeRegressor categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
 tree.ExtraTreeClassifier categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst

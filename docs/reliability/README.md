@@ -33,7 +33,8 @@ revision; general source links follow the main branch.
 weight and query, training mode and penalty, flag and reading, blank row
 or storage layout and query, Bayes batch and query, MLP step (and query
 for a classifier), SVM tolerance and query, search weight destination or
-storage type, Ridge CV layout and penalty, or tree replay, counts and query.
+storage type, Ridge CV layout and penalty, one-class layout or zero-weight
+position (and ν in a grid), or tree replay, counts and query.
 A repeated, missing or mixed setting can change
 the answer. For example, query 4 gives class 41 at weight `0.000010`
 but 97 at `0.000011`. A link specifying both weights is rejected. If
@@ -134,6 +135,124 @@ See [which fitted state survives a restart](../fitted-state.md). With all rows
 and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
+
+### Same SVR scores, same refit?
+
+Start with the [zero-weight row fourth](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac&zero=fourth&epsilon=0.25).
+Both searches pick ε = ¼. Both score **55/64** on the held-out rows.
+After a six-row refit, the prediction at 2 is **2.25 in Rust and 3.25
+in scikit-learn 1.10.0**. Why did the difference appear only then?
+
+Train on `x = [−1, 0, 1, 2]`, `y = 2x`, weights `[¼, ½, 1, 0]`.
+For validation, add two rows `x = [−2, 2]` with targets `[−2, 2]`.
+Each implementation runs its own `GridSearchCV` and `Pipeline`.
+`reg__sample_weight` trains the step. The validation score counts both
+errors equally; weights `1, 2` on the new rows enter only the refit.
+The four-row fit at ε = ¼ predicts `x + ¾`, so R² is
+`1 − (¾² + ¾²) / 8 = 55/64`. Inspecting another ε leaves the winner in place.
+
+| Kernel input and position of unused row | R² at ε = 2, 1, ¼, 0 | Winner | Refit at −2, 2 |
+|---|---|---:|---|
+| [CSR features](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=pipeline.Pipeline&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=06d9939f243339acc433998a0fa0182f80035510f3546013ec5fe631ce7282a3&zero=fourth&epsilon=0.25), all three orders, both engines | 0, 11/16, 55/64, ¾ | ¼ | −1.75, 2.25 |
+| Precomputed, Rust in all three orders or Python [last](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac&zero=last&epsilon=0.25) | 0, 11/16, 55/64, ¾ | ¼ | −1.75, 2.25 |
+| Precomputed, Python fourth | 0, 11/16, 55/64, ¾ | ¼ | −2.75, 3.25 |
+| Precomputed, Python [first](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac&zero=first&epsilon=0.25) | 0, −21/16, −9/64, −¼ | 2 | 0, 0 |
+
+With the unused row fourth, it comes **after** the three training
+supports but **before** the two new supports. At ε = ¼ both refits put
+coefficients `−1/16, −3/16` on these last two. Rust reads columns 4 and 5
+of the precomputed kernel. Python reads 3 and 4, using `2, −2` in place
+of `−2, 2`. The slope increases by `−4/16 + 12/16 = ½`. The intercept
+stays at ¼. Refit predictions are now in-sample.
+
+With the unused row **first**, the [signed sum already changes in the fold](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=1859163d2ea36706c834595fae7a953308dfbca65b4af1b03c0af7c63e5b3da9&zero=first).
+Python selects a constant with zero supports. The largest gap of **5**
+is a difference in support counts. Even an empty fit [requires every
+kernel column at prediction](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=1c6d7b74cb12115e71a9c6c31652068b48705bb5944ecd49e09ec2c1eeb17177).
+In a separate [unweighted fit](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=11a6e57be4e07e9703d75aac938fdca827e6626bae20568f697600849e2f6f97&layout=CSR&epsilon=3),
+widen ε from 0.1 to 3: the [line through the tube](../svm.md#can-a-regressor-have-no-support-vectors)
+becomes the constant 1. Counts use the length of `support_`; the pinned
+sparse reference can report `n_support_ = [1]` for an empty expansion.
+
+The [recorder](../../benchmarks/epsilon_tube.py) checks equality of the
+primal and dual objectives using small fractions, then checks the actual
+column lookup separately. The [offline verifier](../../tools/src/reliability/operations/epsilon.rs)
+reconstructs the lines, scores and refits. With the [benchmark pins](../../benchmarks/requirements.txt)
+at `f5f2ec356c249b06512407ee8fde691e4dd54a2c`:
+
+```sh
+python benchmarks/operations.py --fixture f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac
+python benchmarks/test_operations.py
+```
+
+The [nineteenth archive](runs/operations-f5f2ec3.json) repeats all 87
+previous comparisons and adds 209 pairs: **92 comparisons, 1,798 paired
+values, 81 passes and 11 known differences**. Direct coverage rises from
+**25 to 26 of 207**. This run covers 15 pipeline paths and 12 paths with
+differences. Across all records, 16 paths have pipeline evidence and 14
+have a known difference. `SVR` and `GridSearchCV` already had archived checks.
+
+### Can an unused row change the winning ν?
+
+Fit [`OneClassSVM` to 0, 4, 1, 2](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.OneClassSVM&revision=6da7e9b02f65414248f2321ae12752e364d7f34b&fixture=1e600774c6d10d515c20a534c1a07a24880eaf05999912cb548be34b51c2e8d1&zero=first)
+with weights `0, 1, ½, 1½`. The first row contributes nothing to the
+optimum. Should moving it to the end change the decision at **2**?
+
+At ν = ½, both fits put coefficients `½` and `1` on **1** and **2**.
+The [offset is 5](../svm.md#can-moving-an-unused-row-change-a-prediction).
+For a precomputed linear kernel, multiply the query by every training
+reading. In the original order that gives `[0, 8, 2, 4]`.
+
+| Lookup after reload | Zero-based columns | Decision at 2 | Label |
+|---|---|---:|---:|
+| Original training IDs (Rust) | 2, 3 | `½ × 2 + 4 − 5 = 0` | −1 |
+| IDs after dropping 0 (scikit-learn 1.10.0) | 1, 2 | `½ × 8 + 2 − 5 = 1` | +1 |
+| [Move 0 last](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.OneClassSVM&revision=6da7e9b02f65414248f2321ae12752e364d7f34b&fixture=1e600774c6d10d515c20a534c1a07a24880eaf05999912cb548be34b51c2e8d1&zero=last), both | 1, 2 | `½ × 2 + 4 − 5 = 0` | −1 |
+
+Only a **positive** decision gives +1. The gap of 2 is between labels.
+Even with that zero weight, both reloaded models [reject a missing column
+at prediction](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.OneClassSVM&revision=6da7e9b02f65414248f2321ae12752e364d7f34b&fixture=036e0e902caafc0988d6b13f843231a63f80fe669911f4512c75770a18ce93b8).
+As a separate [unit-weight control](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.OneClassSVM&revision=6da7e9b02f65414248f2321ae12752e364d7f34b&fixture=71c0e25837a9b8644a1260ac4f6d849c009b52e1475e5e02501799afaf9507e2&layout=CSR),
+train on `3, 1, 2, 0`: both supports reach their caps. Both implementations
+use the midpoint of `[1, 2]`, labeling **1.5** an outlier in dense and CSR.
+
+Now [hold out two new rows, 2 and 3](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.OneClassSVM&revision=6da7e9b02f65414248f2321ae12752e364d7f34b&fixture=1070f9623879bac74d2c30ef17e0e69954eac09ea6f67f484f1bdbd0b92838c3&zero=first&nu=0.5),
+with labels `−1, +1`. Both pipelines use **scikit-learn’s** `GridSearchCV`
+with `scoring="accuracy"`. Each test row gets one vote. The training
+weights go to `detector__sample_weight`. Each score below comes from a
+four-row fit; the winner is then refitted on all six rows, with weights
+`1, 2` for the added rows.
+
+| Representation | Accuracies at ν = ¾, ½, ⅛ | Winner | Refit offset | Refit labels at 2, 3 |
+|---|---|---:|---:|---|
+| [CSR features](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=pipeline.Pipeline&revision=6da7e9b02f65414248f2321ae12752e364d7f34b&fixture=39f514f3ba8d1c4cac26713193936042e7a9bfe12e8fa806da5945fd11a45ad6&zero=first&nu=0.5), both orders and engines | ½, 1, ½ | ½ | 13.75 | −1, +1 |
+| Precomputed, Rust in either order or Python with 0 last | ½, 1, ½ | ½ | 13.75 | −1, +1 |
+| Precomputed, Python with 0 first | ½, ½, ½ | ¾ | 30 | −1, −1 |
+
+The first maximum wins the tie. The final offset gap of **16.25** comes
+from fitting different winners. Refit labels are no longer held out.
+The [recorder](../../benchmarks/support_columns.py) checks the two grids
+against separate fits using exact fractions. The [offline verifier](../../tools/src/reliability/operations/one_class.rs)
+reconstructs the coefficients, the two lookup rules and every decision.
+This example compares the pipelines and their detectors; it supplies no
+new evidence about the Rust search implementation.
+
+With the [benchmark pins](../../benchmarks/requirements.txt) at
+`6da7e9b02f65414248f2321ae12752e364d7f34b`:
+
+```sh
+python benchmarks/operations.py --fixture 1070f9623879bac74d2c30ef17e0e69954eac09ea6f67f484f1bdbd0b92838c3
+python benchmarks/test_operations.py
+```
+
+The [eighteenth archive](runs/operations-6da7e9b.json) has **87 comparisons,
+1,589 paired values, 78 passes and nine known differences**. The 1,438
+previous pairs repeated exactly. Two Rust empty-vocabulary diagnostics
+now include the reference explanation. Five new comparisons add 151 pairs.
+Direct coverage rises from **24 to 25 of 207** paths. This run covers 13
+pipeline paths, including `Pipeline` and `OneClassSVM`, and eleven paths
+with differences. Across the 18 reports, thirteen paths have a historical
+difference. Both newly compared paths already had archived checks.
 
 ### Same final labels, same penalty?
 

@@ -2707,6 +2707,7 @@ dependencies = [
 name = "sklearn-rust-python"
 version = "0.12.0"
 dependencies = [
+ "bytemuck",
  "ciborium",
  "ferrolearn-cluster",
  "ferrolearn-core",

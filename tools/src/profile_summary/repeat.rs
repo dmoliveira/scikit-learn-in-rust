@@ -1,4 +1,4 @@
-//! Same-executable controls for frozen comparisons. Replay the observed
+//! Same-build controls for frozen comparisons. Replay the observed
 //! schedule, including case shuffles, instead of regenerating it from a seed.
 use super::{ratios, sha256, side, summarize, worker_hashes};
 use anyhow::{Context, Result, ensure};
@@ -14,11 +14,13 @@ use std::{
 
 mod check;
 mod impute;
+mod query;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Study {
     Weights,
     Impute,
+    Query,
 }
 
 impl Study {
@@ -26,6 +28,7 @@ impl Study {
         match self {
             Self::Weights => weight_schedule(report),
             Self::Impute => impute::schedule(report),
+            Self::Query => query::schedule(report),
         }
     }
 
@@ -33,18 +36,28 @@ impl Study {
         match self {
             Self::Weights => a["results_sha256"] == b["results_sha256"],
             Self::Impute => impute::same_answers(a, b),
+            Self::Query => query::same_answers(a, b),
         }
     }
 
     pub fn run(self, args: &[&str]) -> Result<()> {
         match args {
             ["--check"] if self == Self::Impute => impute::archive(),
+            ["--check"] if self == Self::Query => query::archive(),
             ["--check", pairs, aa, bb] => check::show(self, pairs, aa, bb),
-            [input, worker, output] if *input != "--check" => replay(self, input, worker, output),
+            [input, driver, lib, output] if self == Self::Query => {
+                replay(self, input, driver, Some(lib), output)
+            }
+            [input, worker, output] if *input != "--check" && self != Self::Query => {
+                replay(self, input, worker, None, output)
+            }
             _ => {
                 let (name, check) = match self {
                     Self::Weights => ("weight-repeat", "PAIRS AA BB"),
                     Self::Impute => ("impute-repeat", "[PAIRS AA BB]"),
+                    Self::Query => anyhow::bail!(
+                        "usage: cargo xtask query-repeat PAIRS DRIVER LIB OUT | --check [PAIRS AA BB]"
+                    ),
                 };
                 anyhow::bail!("usage: cargo xtask {name} PAIRS WORKER OUT | --check {check}")
             }
@@ -148,25 +161,41 @@ pub(super) fn identity(report: &Value) -> Result<String> {
         "wrong repeat worker"
     );
     // Older weight archives have no study tag.
-    match repeat.get("study") {
+    let study = match repeat.get("study") {
         None => Study::Weights,
         Some(tag) if tag == "impute_mean" => Study::Impute,
+        Some(tag) if tag == "dense-query-v1" || tag == "dense-query-absent-v1" => Study::Query,
         _ => anyhow::bail!("unknown repeatability study"),
-    }
-    .schedule(report)?;
+    };
+    study.schedule(report)?;
+    let kind = if study == Study::Query {
+        "extension"
+    } else {
+        "executable"
+    };
     Ok(format!(
-        "one executable `{}` in both slots · source report `{}`",
+        "one {kind} `{}` in both slots · source report `{}`",
         &hash[..12],
         &source[..12]
     ))
 }
 
-fn replay(study: Study, input: &str, worker: &str, output: &str) -> Result<()> {
+fn replay(study: Study, input: &str, worker: &str, lib: Option<&str>, output: &str) -> Result<()> {
     ensure!(!Path::new(output).try_exists()?, "choose a new report file");
     let bytes = fs::read(input)?;
     let mut report: Value = serde_json::from_slice(&bytes)?;
     let worker = Path::new(worker).canonicalize()?;
-    let hash = digest(&fs::read(&worker)?);
+    let runner_hash = digest(&fs::read(&worker)?);
+    let extension = lib.map(|path| Path::new(path).canonicalize()).transpose()?;
+    let hash = if let Some(path) = &extension {
+        ensure!(
+            report["runner_sha256"] == runner_hash,
+            "different query driver"
+        );
+        digest(&fs::read(path)?)
+    } else {
+        runner_hash.clone()
+    };
     let index = worker_hashes(&report)?
         .iter()
         .position(|&h| h == hash)
@@ -179,12 +208,30 @@ fn replay(study: Study, input: &str, worker: &str, output: &str) -> Result<()> {
         "builds": builds, "build": build,
         "source_sha256": digest(&bytes), "worker_sha256": hash,
     });
-    if study == Study::Impute {
-        report["repeat"]["study"] = json!("impute_mean");
+    if study != Study::Weights {
+        report["repeat"]["study"] = if study == Study::Impute {
+            json!("impute_mean")
+        } else {
+            report["study"].clone()
+        };
         // A copied schedule is evidence of the original host only.
         let host = report.as_object_mut().unwrap().remove("host").unwrap();
         report["repeat"]["source_host"] = host;
     }
+    let wrapper = if let Some(path) = &extension {
+        let wrapper = digest(&fs::read(path.with_file_name("_vocabulary.py"))?);
+        ensure!(
+            report["runs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["build"] == build && r["result"]["wrapper_sha256"] == wrapper),
+            "different vocabulary wrapper"
+        );
+        Some(wrapper)
+    } else {
+        None
+    };
     for row in report["runs"].as_array_mut().unwrap() {
         let mut child = Command::new(&worker)
             .arg("__worker")
@@ -192,7 +239,12 @@ fn replay(study: Study, input: &str, worker: &str, output: &str) -> Result<()> {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
-        serde_json::to_writer(child.stdin.take().unwrap(), &row["job"])?;
+        let stdin = child.stdin.take().unwrap();
+        if let Some(path) = &extension {
+            serde_json::to_writer(stdin, &(path, &hash, &row["job"]))?;
+        } else {
+            serde_json::to_writer(stdin, &row["job"])?;
+        }
         let result = child.wait_with_output()?;
         ensure!(
             result.status.success(),
@@ -201,15 +253,25 @@ fn replay(study: Study, input: &str, worker: &str, output: &str) -> Result<()> {
         );
         let fresh: Value = serde_json::from_slice(&result.stdout)?;
         ensure!(
-            study.same_answers(&fresh, &row["result"]),
+            study.same_answers(&fresh, &row["result"])
+                && wrapper
+                    .as_ref()
+                    .is_none_or(|w| fresh["wrapper_sha256"] == *w),
             "repeat result differs from the original pair"
         );
         row["result"] = fresh;
     }
     ensure!(
-        hash == digest(&fs::read(&worker)?),
+        runner_hash == digest(&fs::read(&worker)?),
         "worker changed during replay"
     );
+    if let (Some(path), Some(wrapper)) = (&extension, wrapper) {
+        ensure!(
+            hash == digest(&fs::read(path)?)
+                && wrapper == digest(&fs::read(path.with_file_name("_vocabulary.py"))?),
+            "extension or wrapper changed during replay"
+        );
+    }
     let summary = summarize(&report)?;
     let mut file = File::create_new(output)?;
     serde_json::to_writer_pretty(&mut file, &report)?;
