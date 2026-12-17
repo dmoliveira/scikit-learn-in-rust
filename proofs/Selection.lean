@@ -335,6 +335,21 @@ theorem label_roundtrip {α : Type} [DecidableEq α] (classes labels : List α) 
       cases codes : xs.mapM classes.idxOf? <;>
         simp [h, mem, codes, List.getElem?_eq_getElem hi, hx] at ih ⊢ <;> grind
 
+-- Filtering a stable sort to one tie group recovers the exact input
+-- sequence. Neither the IDs nor the payloads need to be distinct.
+theorem stable_filter {A : Type} {le : A → A → Bool} (rows : List A) (same : A → Bool)
+    (trans : ∀ a b c, le a b → le b c → le a c)
+    (total : ∀ a b, (le a b || le b a) = true)
+    (tied : ∀ a b, same a → same b → le a b) :
+    (rows.mergeSort le).filter same = rows.filter same := by
+  have ordered : (rows.filter same).Pairwise (fun i j => le i j = true) :=
+    List.pairwise_filter.mpr (List.pairwise_of_forall tied)
+  have kept := List.sublist_mergeSort (xs := rows) trans total ordered List.filter_sublist
+  have sub := kept.filter same
+  rw [List.filter_filter] at sub
+  simp only [Bool.and_self] at sub
+  exact (sub.eq_of_length ((List.mergeSort_perm rows _).filter same).length_eq.symm).symm
+
 private theorem strict_after_dedup (ids : List Nat) (sorted : ids.Pairwise (· ≤ ·)) :
     ids.eraseDups.Pairwise (· < ·) := by
   cases h : ids with

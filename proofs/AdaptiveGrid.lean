@@ -29,18 +29,10 @@ theorem equal_penalties (α : Nat → Nat) (order : List Nat) (n width value : N
     (extend α order n width).filter same =
       order.filter same ++ (List.range' n width).filter same := by
   intro same
-  let rows := order ++ List.range' n width
-  have sorted : (rows.filter same).Pairwise (fun i j => descending α i j = true) := by
-    apply List.pairwise_filter.mpr
-    apply List.pairwise_of_forall
-    simp [same, descending]
-    grind
-  have kept := List.sublist_mergeSort (xs := rows) (trans α) (total α) sorted List.filter_sublist
-  have sub := kept.filter same
-  rw [List.filter_filter] at sub
-  simp only [Bool.and_self] at sub
-  rw [← List.filter_append]
-  exact (sub.eq_of_length ((List.mergeSort_perm rows _).filter same).length_eq.symm).symm
+  rw [extend, ← List.filter_append]
+  apply Selection.stable_filter _ _ (trans α) (total α)
+  simp [same, descending]
+  grind
 
 variable {α : Nat → Nat} {n width : Nat} {order : List Nat}
 
