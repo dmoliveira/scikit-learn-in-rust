@@ -2,6 +2,7 @@
 import itertools
 import math
 import numbers
+import operator
 import warnings
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
@@ -52,6 +53,39 @@ def _stratified_test_folds(y, k, *, rng=None):
     return folds
 
 
+class _StratifiedFolds(Sequence):
+    """Replay automatic folds from one immutable validation ID per row."""
+
+    def __init__(self, y, count):
+        # Every position is assigned, so the largest ID is count - 1.
+        # In particular, 256 folds still fit in one byte per row.
+        self._ids = _stratified_test_folds(y, count).astype(np.min_scalar_type(count - 1))
+        self._ids.flags.writeable = False
+        self._count = count
+
+    @property
+    def index_bytes(self):
+        return self._ids.nbytes
+
+    def __len__(self):
+        return self._count
+
+    def training_mask(self, fold):
+        return self._ids != fold
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        fold = operator.index(index)
+        if fold < 0:
+            fold += self._count
+        if not 0 <= fold < self._count:
+            raise IndexError("fold index out of range")
+        train = self.training_mask(fold)
+        # Each consumer owns both arrays, including concurrent stack members.
+        return np.flatnonzero(train), np.flatnonzero(~train)
+
+
 def _kfold_splits(n, cv, y=None, stratified=False):
     k = _integer(cv, "cv", 2)
     if k > n:
@@ -61,9 +95,9 @@ def _kfold_splits(n, cv, y=None, stratified=False):
     if stratified and y is not None:
         y = _label_array(y)
         if _class_target(y):
-            all_idx = np.arange(n)
-            folds = _stratified_test_folds(y.ravel(), k)
-            return [(all_idx[folds != f], all_idx[folds == f]) for f in range(k)]
+            if y.size != n:
+                raise ValueError("Expected one target per row")
+            return _StratifiedFolds(y.ravel(), k)
     # Each candidate gets a new traversal; no training arrays live in the plan.
     return _native.PlainFolds(n, k)
 

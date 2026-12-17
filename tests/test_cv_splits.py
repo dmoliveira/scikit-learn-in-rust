@@ -134,6 +134,38 @@ def test_integer_plan_can_replay_without_sharing_mutable_indices():
         plan[-len(plan) - 1]
 
 
+@pytest.mark.parametrize("k,width", [(3, 1), (256, 1), (257, 2), (65536, 2), (65537, 4)])
+def test_stratified_replay_owns_each_pair_across_unsigned_boundaries(k, width):
+    # First-seen label 9 gets even rows. The next label starts two
+    # positions later in the cyclic deal; neither the rows nor its IDs
+    # can be recovered by just repeating a sequence of contiguous blocks.
+    size = k + 2
+    y = np.tile([9, 1], size)
+    plan = _kfold_splits(len(y), np.int64(k), y[:, None], stratified=True)
+    assert len(plan) == k and plan.index_bytes == width * len(y)
+    y.fill(0)
+    ids = np.column_stack([np.sort(np.arange(size) % k),
+                           np.sort(np.arange(size, 2*size) % k)]).ravel()
+    for f in (0, k//2, k-1):
+        train, test = plan[np.int64(f)]
+        assert_array_equal(train, np.flatnonzero(ids != f), strict=True)
+        assert_array_equal(test, np.flatnonzero(ids == f), strict=True)
+        train.fill(-1)
+        test.fill(-1)
+        again, held = plan[f-k]
+        assert_array_equal(again, np.flatnonzero(ids != f), strict=True)
+        assert_array_equal(held, np.flatnonzero(ids == f), strict=True)
+    with pytest.raises(IndexError):
+        plan[-k-1]
+    with pytest.raises(IndexError):
+        plan[k]
+
+
+def test_stratified_replay_rejects_misaligned_rows_before_indexing():
+    with pytest.raises(ValueError, match="one target per row"):
+        _kfold_splits(7, 2, [0, 1] * 3, stratified=True)
+
+
 @pytest.mark.parametrize("gapped", [False, True])
 def test_ridge_search_unequal_folds_and_gaps_against_independent_grid(gapped):
     rng = np.random.default_rng(227)
