@@ -1,4 +1,5 @@
 """Reduce repeated coordinates before a dtype or storage conversion can lose them."""
+from copy import copy
 from fractions import Fraction
 
 import numpy as np
@@ -66,4 +67,11 @@ def numeric_entries(x, *, allow_nan=False):
     # Two binary64 values need only one rounded addition. Wider integers
     # can already lose their difference when converted individually.
     pair = values.dtype.kind == "f" and values.dtype.itemsize <= 8
+    if pair and x.format == "coo" and np.isfinite(values).all():
+        # Count multiplicities without reducing the original contributions.
+        # For ordinary COO batches this avoids a second, global sort.
+        counts = copy(x)
+        counts.data = np.ones(values.size, dtype=np.intp)
+        if counts.tocsr().data.max(initial=0) <= 2:
+            return x.astype(np.float64, copy=False)
     return combine_duplicates(x, _rounded, dtype=np.float64, min_run=3 if pair else 2, allow_nan=allow_nan)
