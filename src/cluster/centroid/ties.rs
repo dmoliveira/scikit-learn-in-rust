@@ -1,6 +1,6 @@
 //! Resolve equal rounded lengths from the original coordinates. For example,
 //! 2^60 is closer to 1 than to 0, but both subtractions give the same f64.
-use super::Distances;
+use super::{Batch, Distances, Squared};
 use crate::{csr::Features, reduction::roundoff};
 use std::sync::OnceLock;
 
@@ -70,12 +70,7 @@ impl Distances<'_> {
                     sum.product(z, z, 0);
                 }
             }
-            let mut carry = 0;
-            let words = sum.0.map(|v| {
-                let total = carry + v;
-                carry = total >> 64;
-                total as u64
-            });
+            let words = sum.words();
             let offset = words.iter().position(|&w| w != 0).unwrap_or(0);
             let end = words.iter().rposition(|&w| w != 0).map_or(0, |i| i + 1);
             Norm {
@@ -128,10 +123,107 @@ impl Distances<'_> {
     }
 }
 
+impl Batch<'_> {
+    // Symmetric data (e.g. one-hot rows) can tie at every draw. If the
+    // coordinates and weights are multiples of x and w, all exact costs
+    // lie on a grid of step x²w. A binary remainder is exact, so Euclid's
+    // algorithm finds a shared step even for a non-integer row scale.
+    #[cold]
+    pub(super) fn trial_limit(self) -> f64 {
+        fn step(mut a: f64, v: f64) -> f64 {
+            let mut b = v.abs();
+            if a == b || b == 0. {
+                return a;
+            }
+            while a != 0. {
+                (a, b) = (b % a, a);
+            }
+            b
+        }
+        let (mut x, mut w) = (0., 0.);
+        for i in 0..self.len() {
+            self.x.visit(self.row(i), |_, v| x = step(x, v));
+            w = step(w, self.weight(i));
+        }
+        // With normal terms each summand incurs at most p+n+4 rounding
+        // factors (including two for the squared subtraction). Minima and
+        // positive sums preserve relative bounds. Below this limit the two
+        // errors together are less than one step, proving an exact tie.
+        let error = f64::EPSILON * (self.x.shape().1 + self.len() + 4) as f64;
+        let unit = x * x * w;
+        if error >= 0.125 || x * x < 2. * f64::MIN_POSITIVE || !unit.is_normal() {
+            return 0.;
+        }
+        unit / (8. * error)
+    }
+
+    // Compare the two possible extensions of the same set of seeds. A
+    // rounded minimum doesn't identify which seed was really closest, so
+    // revisit the selected rows only on a tie. Keep no exact per-row state.
+    #[cold]
+    pub(super) fn better_trial(
+        self,
+        seeds: &[usize],
+        next: usize,
+        best: usize,
+        closest: &[Squared],
+    ) -> bool {
+        // A weighted square has three binary64 factors. In units of
+        // 2^-3222, 101 words also cover both row and column counts.
+        let mut gap = Gap([0; 101]);
+        for (i, &old) in closest.iter().enumerate() {
+            let w = self.weight(i);
+            if !old.positive() || w == 0. {
+                continue;
+            }
+            let row = self.row(i);
+            let mut norm = Gap([0; 67]);
+            self.x.visit(row, |_, q| {
+                if q != 0. {
+                    norm.product(q, q, 0);
+                }
+            });
+            let square = |center| {
+                let mut sum = norm;
+                self.x.visit(center, |c, z| {
+                    if z != 0. {
+                        let q = match self.x {
+                            Features::Dense(x) => x[[row, c]],
+                            Features::Sparse(x) => x.value(row, c),
+                        };
+                        sum.product(z, z, 0);
+                        if q != 0. {
+                            sum.product(-q, z, 1);
+                        }
+                    }
+                });
+                // Most significant first for lexicographic comparison.
+                let mut words = sum.words();
+                words.reverse();
+                words
+            };
+            let a = square(self.row(next));
+            let b = square(self.row(best));
+            if a == b {
+                continue;
+            }
+            let prior = seeds.iter().copied().map(square).min().unwrap();
+            let (m, shift) = parts(w);
+            for (j, (a, b)) in a.min(prior).iter().zip(b.min(prior)).rev().enumerate() {
+                if *a != b {
+                    gap.add((i128::from(*a) - i128::from(b)) * m, shift + 64 * j);
+                }
+            }
+        }
+        gap.negative()
+    }
+}
+
 // Each binary64 value is a signed 53-bit integer times 2^(shift - 1074).
 // Products occupy at most 4196 bits in units of 2^-2148. Another 67 bits
 // suffice for doubling and summing four terms per coordinate.
-struct Gap([i128; 67]);
+#[derive(Clone, Copy)]
+struct Gap<const N: usize>([i128; N]);
 
 fn parts(x: f64) -> (i128, usize) {
     let bits = x.abs().to_bits();
@@ -141,19 +233,31 @@ fn parts(x: f64) -> (i128, usize) {
     (if x < 0. { -m } else { m }, exp.saturating_sub(1))
 }
 
-impl Gap {
+impl<const N: usize> Gap<N> {
     fn product(&mut self, a: f64, b: f64, double: usize) {
         let (a, i) = parts(a);
         let (b, j) = parts(b);
-        let p = a * b;
-        let bit = i + j + double;
+        self.add(a * b, i + j + double);
+    }
+
+    fn add(&mut self, p: i128, bit: usize) {
         let (word, shift) = (bit / 64, bit % 64);
         // Split into base-2^64 digits with a signed top digit. There
-        // are fewer than 2^60 f64s per row, so no i128 bin can overflow.
+        // are fewer than 2^60 rows or columns and at most three weighted
+        // digits per row in a bin, so no i128 bin can overflow.
         let high = p >> (64 - shift);
         self.0[word] += i128::from((p << shift) as u64);
         self.0[word + 1] += i128::from(high as u64);
         self.0[word + 2] += high >> 64;
+    }
+
+    fn words(self) -> [u64; N] {
+        let mut carry = 0;
+        self.0.map(|v| {
+            let total = carry + v;
+            carry = total >> 64;
+            total as u64
+        })
     }
 
     fn negative(&self) -> bool {

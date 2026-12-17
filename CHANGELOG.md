@@ -29,6 +29,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- K-means++ now [compares tied seed choices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  using the original coordinates and weights when rounding hides a lower
+  cost. An exact tie still keeps the first draw.
 - `KMeans`, `MiniBatchKMeans` and `BisectingKMeans` compare the original
   coordinates when [equal rounded distances](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
   hide a nearer center. Exact ties still go to the first center.

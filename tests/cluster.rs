@@ -227,6 +227,83 @@ fn greedy_seeding_ranks_trials_even_when_every_square_rounds_to_zero() -> Result
 }
 
 #[test]
+fn greedy_seeding_distinguishes_equal_rounded_trial_costs() -> Result<()> {
+    // Seed 1 starts at zero, then draws h before u. Both have initial
+    // mass w*u² = v*h². Adding h leaves w*u²; adding u leaves only
+    // v*(h-u)², strictly less even though h-u rounds to h.
+    let cfg = KMeans {
+        seed: 1,
+        max_iter: 1,
+        ..KMeans::new(2)
+    };
+    for (u, h, w, v) in [
+        (1., 2_f64.powi(60), 2_f64.powi(120), 1.),
+        (
+            f64::from_bits(1),
+            2_f64.powi(-550),
+            2_f64.powi(950),
+            2_f64.powi(-98),
+        ),
+    ] {
+        let x = array![[0.], [u], [h]];
+        let csr = Features::from(&x).to_csr()?;
+        for rows in [Features::from(&x), Features::from(&csr)] {
+            let fit = cfg.fit_with_sample_weight(rows, &array![w, w, v])?;
+            assert_eq!(fit.centers, array![[0.], [u]]);
+            assert_eq!(fit.labels, array![0, 1, 1]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_third_seed_can_win_by_one_tiny_square() -> Result<()> {
+    // Seed 31 picks the origin and the high point, then tries the left
+    // endpoint twice before the right. Covering the right endpoint
+    // leaves a cost of w rather than w*(1+u²). The last axis is constant.
+    let u = f64::from_bits(1);
+    let h = f64::MAX;
+    let x = array![[-1., 0., h], [0., 0., h], [1., u, h], [0., 128., h]];
+    let csr = Features::from(&x).to_csr()?;
+    for rows in [Features::from(&x), Features::from(&csr)] {
+        for w in [1., u] {
+            let fit = KMeans {
+                seed: 31,
+                max_iter: 1,
+                ..KMeans::new(3)
+            }
+            .fit_with_sample_weight(rows, &Vector::from_elem(4, w))?;
+            assert_eq!(fit.labels, array![0, 0, 2, 1]);
+            assert_eq!(
+                fit.centers,
+                array![[-0.5, 0., h], [0., 128., h], [1., u, h]]
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn greedy_seeding_keeps_the_first_draw_on_a_true_tie() -> Result<()> {
+    // Seed 1 starts in the middle, then draws +u before -u. Either
+    // endpoint leaves exactly one uncovered point at squared distance 2u².
+    let u = 2_f64.powi(-700);
+    let x = array![[-u, u], [0., 0.], [u, -u]];
+    let csr = Features::from(&x).to_csr()?;
+    for rows in [Features::from(&x), Features::from(&csr)] {
+        let fit = MiniBatchKMeans {
+            seed: 1,
+            reassignment_ratio: 0.,
+            ..MiniBatchKMeans::new(2)
+        }
+        .partial_fit(rows)?;
+        assert_eq!(fit.centers() / u, array![[-0.5, 0.5], [1., -1.]]);
+        assert_eq!(fit.labels, Some(array![0, 0, 1]));
+    }
+    Ok(())
+}
+
+#[test]
 fn tiny_and_normal_squares_share_the_same_draw() -> Result<()> {
     // Seed 1 starts at zero. The far point is 2^29 times farther away,
     // but its mass is half that of the near point. Both are tried, in

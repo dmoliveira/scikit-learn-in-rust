@@ -303,11 +303,14 @@ impl<'a> Batch<'a> {
         let mut closest = vec![Squared::ordinary(f64::INFINITY); self.len()];
         let mut trial = closest.clone();
         let mut best = closest.clone();
+        let mut seeds = Vec::with_capacity(k);
+        let mut tie_limit = None;
         for j in 0..k {
             self.copy_row(chosen, &mut centers, j);
             if j + 1 == k {
                 break;
             }
+            seeds.push(self.row(chosen));
             let distances = |id: usize, output: &mut [Squared], prev: &[Squared]| {
                 let center = self.row(id);
                 output
@@ -343,11 +346,21 @@ impl<'a> Batch<'a> {
                 break;
             }
             let mut minimum = (1, f64::INFINITY);
-            for _ in 0..trials {
+            for t in 0..trials {
                 let id = draw(&cumulative, rng);
+                // The draw has positive distance to the previous seeds.
+                // If the best trial already covers it, it's a duplicate.
+                if t > 0 && !best[id].positive() {
+                    continue;
+                }
                 distances(id, &mut trial, &closest);
                 let cost = potential(&trial, &weights, |_, _| {})?;
-                if cost < minimum {
+                if cost < minimum
+                    || (cost == minimum
+                        && (cost.0 != 0
+                            || cost.1 >= *tie_limit.get_or_insert_with(|| self.trial_limit()))
+                        && self.better_trial(&seeds, id, chosen, &closest))
+                {
                     minimum = cost;
                     chosen = id;
                     std::mem::swap(&mut trial, &mut best);
