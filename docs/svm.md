@@ -38,6 +38,51 @@ regularize the synthetic intercept feature. All seven accept dense and
 CSR input. Kernel probability calibration and the full libsvm/liblinear
 option sets are outside this implementation.
 
+## Can a zero-weight row overflow?
+
+Squaring `2**550` overflows a double. But if that row has weight zero,
+its dual coefficient stays zero. The linear solver checks the input is
+finite and skips the unused squared norm. Try the default Python build
+with SciPy installed:
+
+```python
+from scipy.sparse import csr_matrix
+from sklearn_rust import LinearSVR
+
+x = csr_matrix([[1.], [2.**550]])
+for loss in ("epsilon_insensitive", "squared_epsilon_insensitive"):
+    model = LinearSVR(loss=loss, epsilon=.5, C=2., fit_intercept=False)
+    model.fit(x, [2., -7.], sample_weight=[.25, 0.])
+    print(model.coef_[0], model.predict([[2.]])[0])
+# 0.5 1.0
+# 0.75 1.5
+```
+
+The active row has penalty `2 × .25 = .5`. For a slope `w` below
+`1.5`, the excess beyond the tube is `1.5 − w`. Add half that excess
+to `w²/2` and the minimum is at `w = .5`. Add half its **square**
+instead and the minimum moves to `.75`. Make the second weight
+positive and the solver reports curvature overflow. Neither loss
+accepts negative weights, all-zero weights, NaNs or infinities.
+
+The [Python wrapper](../tests/test_linear_svr.py) uses the same Rust
+dual solver with or without `full`. It shuffles active rows with
+MT19937 seeded at zero. `n_iter_` counts completed sweeps; `violation_`
+is the largest feasible first-order improvement per unit step, measured
+at the end of a sweep. If it still exceeds `tol` at `max_iter`, the
+model warns and returns that iterate with `converged_ = False`.
+The previous dense FerroLearn wrapper used a different order and
+stopping rule. Short fits can give different predictions. For a
+scikit-learn comparison use `dual=True` there; this wrapper has no
+`dual`, `random_state` or `verbose` switch.
+
+Integer weights and repeated rows define the same objective but can
+take different paths to it. On scikit-learn 1.10.0's two weight
+equivalence checks (dense and sparse), the largest prediction gap
+between those fits was `1.10e-4` here and `1.98e-4` upstream at the
+default tolerance. Both fail the checks. At `tol=1e-10` the gaps fell
+to `1.03e-10` and `1.11e-10`, respectively.
+
 ## What if every support vector reaches its limit?
 
 With `class_weight="balanced"` the penalty for each class is `C` times

@@ -7,6 +7,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Added
+
+- Fit Python `LinearSVR` on dense or sparse rows with sample weights in
+  the default build. [Compare the two losses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-a-zero-weight-row-overflow)
+  and check `converged_` after a short fit. The native solver replaces
+  the dense FerroLearn path, so iteration counts and predictions can differ.
+
 ## 0.11.0 — 2026-12-17
 
 Can the same saved model, rows and loss give **two different labels**?

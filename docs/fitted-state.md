@@ -117,6 +117,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.
+- [Python `LinearSVR`](svm.md#can-a-zero-weight-row-overflow) saves the
+  fitted line and stopping diagnostics. It can predict on dense or sparse
+  rows after reload. The training rows and their dual coefficients are
+  unnecessary for prediction. A new `fit` starts from zero.
 - A pipeline or search can be saved when **every** component supports it.
   A frozen step shared within a search stays shared within the copy.
 
