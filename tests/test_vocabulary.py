@@ -127,6 +127,38 @@ def test_declared_positions_before_fit_zero_rows_and_sparse_inverse(restore, com
     assert csr.nnz == 4
 
 
+@pytest.mark.parametrize("vectorizer", [rust.CountVectorizer, rust.TfidfVectorizer])
+def test_sparse_inverse_uses_the_sum_at_each_term_before_testing_presence(vectorizer):
+    model = vectorizer(vocabulary=["oak", "elm", "fir"]).fit(["elm oak fir"])
+    # Two occurrences of the same column sum to 256, not uint8 zero.
+    counts = sparse.coo_array((np.array([129, 0, 127], np.uint8),
+                              ([0, 0, 0], [2, 1, 2])), shape=(2, 3))
+    assert [row.tolist() for row in model.inverse_transform(counts)] == [["fir"], []]
+    assert_array_equal(counts.data, [129, 0, 127])
+
+    # The first row retains 1/4. In the last row the extra -1/4 cancels it.
+    large = 2.**52
+    weights = sparse.csr_matrix(([large, .25, -large, large, .25, -large, -.25],
+                                 [0] * 7, [0, 3, 3, 7]), shape=(3, 3))
+    assert [row.tolist() for row in model.inverse_transform(weights)] == [["oak"], [], []]
+    assert weights.nnz == 7
+    weights.data[1] = np.inf
+    with pytest.raises(ValueError, match="finite"):
+        model.inverse_transform(weights)
+
+
+def test_sparse_inverse_does_not_need_a_representable_intermediate_count():
+    model = rust.CountVectorizer(vocabulary=["oak", "elm"])
+    # Rounding the first two counts separately would erase a unit.
+    # The second column sums to -2**64, which wraps to zero in int64.
+    counts = sparse.csc_array((np.array([2**53 + 1, -2**53, -2**63, -2**63], np.int64),
+                               [0, 0, 0, 0], [0, 2, 4]), shape=(1, 2))
+    assert_array_equal(model.inverse_transform(counts)[0], ["oak", "elm"])
+    big = np.finfo(float).max
+    weights = sparse.csc_array(([big, big, -big, -big], [0] * 4, [0, 4, 4]), shape=(1, 2))
+    assert not model.inverse_transform(weights)[0].size
+
+
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_unsmoothed_unseen_terms_and_failed_refits_keep_the_previous_weighting(restore, dtype):
     model = rust.TfidfVectorizer(vocabulary=["zz", "aa"], smooth_idf=False,

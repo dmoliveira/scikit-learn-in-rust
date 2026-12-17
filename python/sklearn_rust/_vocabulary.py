@@ -1,7 +1,9 @@
 """Column order, dtypes and Python callbacks for fitted text vectorizers."""
 import warnings
 from collections.abc import Mapping
+from copy import copy
 from functools import partial
+from math import fsum
 from numbers import Integral, Real
 
 import numpy as np
@@ -86,6 +88,81 @@ def _single_output(encoded, settings, idf, sparse):
     out = np.zeros(shape, dtype=np.float32)
     out[np.repeat(np.arange(shape[0]), np.diff(offsets.view(np.intp))), columns] = values
     return out
+
+
+def _present(terms):
+    if terms.dtype.kind == "i":
+        return bool(sum(map(int, terms)))
+    if terms.dtype.itemsize <= 8:
+        try:
+            return bool(fsum(terms))
+        except OverflowError:
+            pass  # Later terms may cancel an overflowing subtotal.
+    from fractions import Fraction
+    return bool(sum(Fraction(*v.as_integer_ratio()) for v in terms))
+
+
+def _present_triples(a, b, c):
+    # TwoSum: retain the error in a + b, even if its rounded value is
+    # exactly -c. An overflowing pair cannot cancel a finite third term.
+    with np.errstate(over="ignore", invalid="ignore"):
+        total = a + b
+        part = total - a
+        error = (a - (total - part)) + (b - part)
+    return (total != -c) | (error != 0)
+
+
+def _term_rows(x):
+    """Test presence before duplicate counts can wrap or lose a residual."""
+    canonical = getattr(x, "has_canonical_format", False)
+    entries = x.tocsr() if canonical else copy(x.tocoo())
+    values = entries.data
+    if not np.isfinite(values).all():
+        raise ValueError("Expected finite term values")
+    if canonical:
+        return entries
+    lo, hi = values.min(initial=0).item(), values.max(initial=0).item()
+    if lo == 0 or hi == 0:
+        # Equal signs cannot cancel. Even a count exceeding the largest
+        # representable integer only needs one bit to say it is present.
+        entries.data = values != 0
+        return entries.tocsr()
+    if values.dtype.kind == "i":
+        # Bound every partial sum, even if all entries share a column.
+        if max(-lo, hi) <= np.iinfo(np.int64).max // values.size:
+            entries.data = values.astype(np.int64, copy=False)
+            return entries.tocsr()
+    elif values.dtype.itemsize <= 8:
+        # If all readings share a binary unit small enough for every
+        # partial sum to fit in 53 bits, CSR can add them exactly.
+        shift = 53 - values.size.bit_length() - int(np.frexp(max(-lo, hi))[1])
+        if shift >= 0:
+            units = np.ldexp(values, shift, dtype=np.float64)
+            if np.array_equal(units, np.trunc(units)):
+                entries.data = units
+                return entries.tocsr()
+    entries.data = values != 0
+    rows = entries.tocsr()
+    if rows.nnz < values.size:
+        # The sorted runs correspond one-to-one to the canonical CSR slots.
+        order = np.lexsort((entries.col, entries.row))
+        r, c = entries.row[order], entries.col[order]
+        different = (r[1:] != r[:-1]) | (c[1:] != c[:-1])
+        edges = np.flatnonzero(np.r_[True, different, True])
+        terms = values[order]
+        sizes = np.diff(edges)
+        pending = sizes > 1
+        if values.dtype.kind == "f":
+            pairs = np.flatnonzero(sizes == 2)
+            starts = edges[pairs]
+            rows.data[pairs] = terms[starts] != -terms[starts + 1]
+            triples = np.flatnonzero(sizes == 3)
+            starts = edges[triples]
+            rows.data[triples] = _present_triples(terms[starts], terms[starts + 1], terms[starts + 2])
+            pending = sizes > 3
+        for j in np.flatnonzero(pending):
+            rows.data[j] = _present(terms[edges[j]:edges[j + 1]])
+    return rows
 
 
 class _Text(_DocumentAnalysis, _Transformer):
@@ -235,12 +312,7 @@ class _Text(_DocumentAnalysis, _Transformer):
         names = self.get_feature_names_out()
         x = self._checked_matrix(X, len(names))
         if hasattr(x, "tocsr"):
-            x = x.tocsr()
-            if not x.has_canonical_format:
-                x = x.copy()
-                x.sum_duplicates()
-            if not np.isfinite(x.data).all():
-                raise ValueError("Expected finite term values")
+            x = _term_rows(x)
             return [names[x.indices[a:b][x.data[a:b] != 0]]
                     for a, b in zip(x.indptr, x.indptr[1:])]
         if not np.isfinite(x).all():

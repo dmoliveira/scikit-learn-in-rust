@@ -112,6 +112,11 @@ finite Rust CSR reject that result.
   SciPy CSR. New counts use `int64`; older pickles retain floating-point
   counts. With a narrow dtype, a single count can wrap before the column
   sum. Binary `uint8` counts of one can still sum to more than 255.
+- `inverse_transform` returns a term when its entries in that row add
+  to a nonzero value. Two stored `uint8` counts of 129 and 127 at the
+  same position still mean the word is present. A count of 1 and a
+  correction of −1 cancel. Supply the original entries: once two counts
+  have been stored as a single wrapped zero, the word cannot be recovered.
 - Inspect `build_analyzer()` before fitting. The vectorizers share
   [word and character windows](hashing.md#inspect-the-windows-before-hashing);
   the [Indic word boundary example](../README.md#check-word-boundaries-before-training)

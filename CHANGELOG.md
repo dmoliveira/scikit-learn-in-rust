@@ -72,6 +72,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - [Sparse RBF and Laplacian kernels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/kernels.rs)
   now sum in column order. Grouping the last few terms could make a
   symmetric Gram matrix fail its own symmetry check.
+- `CountVectorizer` and `TfidfVectorizer` now test the
+  [sum of repeated sparse entries](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/vocabulary.md#which-details-matter-in-a-comparison)
+  in `inverse_transform`. Overflow or cancellation could hide a term or
+  return a term with zero weight.
 
 ## 0.12.0 — 2026-12-17
 
