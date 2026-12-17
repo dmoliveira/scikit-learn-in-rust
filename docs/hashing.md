@@ -121,6 +121,39 @@ Rust accumulates `f64` in input order. Python CSR uses SciPy's duplicate
 reduction; NumPy-only dense output (`sparse_output=False`) adds in
 input order. Floating-point addition can depend on that order.
 
+### What can a row tell you after the values round to zero?
+
+Compare two encoders on three rows. The first row has a small reading, the
+second a literal zero and the third two readings that cancel.
+
+```python
+import numpy as np
+from sklearn_rust import DictVectorizer, FeatureHasher
+
+rows = [{"cat": .25}, {"cat": -0.}, {"cat": 1., "dog": 1.}]
+hashed = FeatureHasher(1, dtype=np.int32).transform(iter(rows))
+assert hashed.indptr.tolist() == [0, 1, 1, 2]
+assert hashed.data.tolist() == [0, 0]
+
+known = DictVectorizer(dtype=np.int32).fit([{"cat": 1.}]).transform(iter(rows))
+assert known.indptr.tolist() == [0, 1, 2, 3]
+assert known.data.tolist() == [0, 0, 1]
+```
+
+The hash skips the literal zero **before** casting. Both `.25` and the
+signed collision leave stored zeros. The dictionary keeps every reading
+of `cat`, including `-0.`, and ignores the unknown `dog`. Comparing dense
+rows alone would miss the difference on row two. [Lean checks](../proofs/HashRows.lean)
+when filtering again after casting would remove a column from a row.
+
+The encoder reads each record before resuming a generator. This includes
+nested tag lists: `{"pet": ["cat", "cat"]}` contributes two to
+`pet=cat` even if the producer clears the list at its next yield. With
+`sort=False`, the [first-seen order](../proofs/FeatureRows.lean) determines
+both names and values. Changing a hash encoder's settings mid-stream
+affects the next call. For example, switching `sparse_output` while the
+analyzer runs cannot change how the current batch is normalized.
+
 ## Check the sparse result
 
 Run `cargo xtask reference hashing_reference`. The [recorded comparison](reliability/runs/hashing-a70feef.txt)
@@ -136,6 +169,12 @@ counts store 7,005 zeros among 55,455 entries. Binary mode stores
 the same coordinates with no zeros. The [float32 test](../tests/test_hashing_vectorizer.py)
 uses 4,097 repetitions: the square 16,785,409 rounds before it enters
 the double-precision sum for L2 normalization.
+
+After `cargo xtask proofs`, run `python benchmarks/check_feature_rows.py --lean`.
+The [comparison](../benchmarks/check_feature_rows.py) supplies an independent
+hash table to Lean and checks every sequence of up to five tokens from a
+six-word vocabulary. A separate order-sensitive reduction records the
+sequence within each bucket, even when summing would hide a swap.
 
 [Replay the Python suites](../CONTRIBUTING.md#replay-the-encoder-suite) ·
 [Explore the evidence](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=feature_extraction.FeatureHasher) ·
