@@ -44,6 +44,7 @@ cargo test --locked --lib --test compose -- voting
 cargo test --locked --features serde --test online_levels --test classification_metrics
 cargo xtask reference online_levels_reference
 cargo test --locked --features serde --lib --test online_rank
+cargo test --locked --lib lean_heap_streams -- --ignored --nocapture
 cargo xtask reference online_rank_reference
 cargo test --locked --features serde --test online_classifier_restart --test checkpoints
 cargo test --locked --features serde --test online_class_updates --test stochastic
@@ -339,16 +340,18 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [HeapBoundary](HeapBoundary.lean) · `replace_low`, `replace_high`, `repaired_rank`, `move_hole`, `displaced_slot`, `finish_hole` | One strict exchange restores the partition. Each parent or child move correctly relocates a slot, allowing outstanding inverse writes. The root matches sorting given within-half permutations and repaired parent order. | [Forcing both indexes](../src/metrics/rolling_error_rank.rs) on the same four keys, including both zeros, matched sorting bit for bit on 123,792 replacements over every rank at widths 1–6. [Parent order, boundary and position checks](../src/metrics/rolling_error_rank/heaps.rs) passed on those updates and 177,796 warm-up steps. |
 | [HeapRepair](HeapRepair.lean) · `replacement`, `appended`, `best_child`, `ascend`, `descend`, `rank_after_repair` | Given one changed position, parent order away from and across that position suffices for the two sifts. At up to 65,536 entries, 16 steps per loop suffice to restore all edges and preserve every slot. | [Both orders](../src/metrics/rolling_error_rank/heaps/tests.rs) on all 6,176 ordered ternary layouts of sizes 1–10: 43,740 rises, 46,895 descents and 130,613 stationary replacements. The first downward choice included 17,855 tied pairs and 4,326 lone children. |
 | [HeapWrites](HeapWrites.lean) · `copy_safe`, `up_writes`, `down_writes`, `crossed_writes`, `crossed_rank` | Given the post-exchange split and one gap in each half, local copies with global position writes restore all inverse positions and the correct rank. Inactive slots stay put. | Every small [repair](../docs/streams/online.md#what-happens-at-65536-errors) started at a nonzero base with a stale held position. The final slot also traversed all 16 edges in both directions at the limit. |
+| [HeapUpdate](HeapUpdate.lean) · `active_permutation`, `position`, `exchanged`, `warm_order`, `dispatch`, `updated` | The inverse finds **any** live ring slot. From that single changed key, derive the partition and gaps required for one or both repairs. A new leaf and a replacement use the same guards; equality stays in the original half. | [Running the model](../benchmarks/check_heap_stream.lean) against [Rust](../src/metrics/rolling_error_rank/heaps/tests.rs) matched the cursor, physical ring, slot and inverse arrays, and exact answer in 139,643 states. The test independently sorts each input suffix, distinguishing both zeros. |
+| [HeapStream](HeapStream.lean) · `overwrite`, `stream_rank`, `prefix_index`, `checkpoint_iff`, `restart`, `indexes_agree` | For ordered keys, every valid window and rank through 65,536, and any accepted history, the two-heap answer is absent until full and then equals sorting the chronological suffix. Prefix insertion on reload preserves all future readings. The saved length check is necessary and sufficient given admitted keys. | Of 6,015 [streams](../benchmarks/check_heap_stream.lean) covering every ternary window and rank at widths 1–6, 4,892 rebuilt a different slot map. Every continuation still agreed. [Native checkpoint tests](../tests/online_rank.rs) also exercise the large-window loader and count overflow. |
 | [RegressionCheckpoint](RegressionCheckpoint.lean) · `sole_contributor`, `replay_iff`, `loss_guard`, `rollback` | With zero-preserving nonnegative addition and a two-unit minimum for two positives, a single row or one mass unit determines a single contributor given positive mass. Replaying the stored bases characterizes those summaries. Deterministic preflight protects all columns. | [Reload checks](../tests/checkpoints.rs) accepted 960 impossible one-step changes before the fix and none after. All 120 valid summaries reloaded, including zero-weight padding. The [underflow example](../docs/streams/online.md#how-much-of-a-saved-score-can-be-checked) explains why zero directional losses need not imply zero residual scatter. |
 
 ### How to read coverage
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1663 across 93 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **207 paths** (previously 55) to **1470 distinct declarations**
-(previously 143) through 2529 scoped links. Of the 2356 added links, 148 point
-to existing declarations and 2208 to new ones. A link can describe just one
+to 1706 across 95 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **207 paths** (previously 55) to **1471 distinct declarations**
+(previously 143) through 2531 scoped links. Of the 2358 added links, 148 point
+to existing declarations and 2210 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -394,6 +397,8 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [GaussianMass](GaussianMass.lean) | 16 | Bandwidth units, shifted kernel sums, residuals, training counts and invariance under reordering and replication |
 | [HeapBoundary](HeapBoundary.lean) | 17 | Rank partition, boundary exchanges, parent order, slot moves and deferred inverse writes |
 | [HeapRepair](HeapRepair.lean) | 20 | One-hole heap order, bounded sifts, preferred children, slot permutations and root rank |
+| [HeapStream](HeapStream.lean) | 19 | Physical ring replacement, warm-up, chronological suffix rank, checkpoint feasibility and continued agreement of both indexes |
+| [HeapUpdate](HeapUpdate.lean) | 23 | Active permutation, inverse lookup, new leaves, strict exchanges, one-sided repairs and the guarded update |
 | [HeapWrites](HeapWrites.lean) | 10 | Physical copies, global inverse writes, inactive slots and two repairs after crossing |
 | [Histogram](Histogram.lean) | 13 | Byte bins, missingness, cached split decisions, best-first layout, packed prediction and stage order |
 | [Holdout](Holdout.lean) | 16 | Quota rounding bounds, shuffled ties, residual counts, training isolation and single-logit validation |
@@ -437,7 +442,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [ScaleRecovery](ScaleRecovery.lean) | 16 | Optional statistics, affine recovery witnesses, stored zeros, active units and missing-batch moment transitions |
 | [SearchRanks](SearchRanks.lean) | 14 | Stable ordering, tie-group scans, scattered ranks, missing scores, selected rows and full-budget enumeration |
-| [Selection](Selection.lean) | 15 | Strict scans, ordered subsequences, winning indices, cutoffs, bitmap, split and permutation validation, group isolation, time windows, label encoding and sparse decoding |
+| [Selection](Selection.lean) | 16 | Strict scans, ordered subsequences, winning indices, cutoffs, bitmap, split and permutation validation, group isolation, time windows, label encoding and sparse decoding |
 | [SketchBuckets](SketchBuckets.lean) | 17 | Signed remainder accumulation, modular convolution, direct tensor expansion and degree-one shortcut |
 | [Sparse](Sparse.lean) | 5 | Ordered sublists, CSR mask validation, index remapping, restoration and two-pass row offsets |
 | [SparseCenter](SparseCenter.lean) | 10 | Row factors, anchor cutoffs, sparse gap traversal, dense centered columns, norms, correlations and residual updates |
@@ -504,10 +509,10 @@ three tables against the inventory and dashboard, including the totals above.
 | tree | `DecisionTreeClassifier`, `DecisionTreeRegressor`, `ExtraTreeClassifier`, `ExtraTreeRegressor` | `sorted_scan`, `stored_decisions`, `stack_layout`, `fit_apply` | Check the feature-budget stop and strict gain tie rule against the full sequence of eligible proposed cuts, including constant columns. [Trees](../tests/tree.rs) |
 | ensemble | `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` | `two_pass_split`, `bin_cut`, `multiclass_curvature`, `gap_gain`, `growth_prediction`, `first_window`, `final_prediction` | Match the gain heap against an exhaustive scan of pending leaves, including ties and the last split at the leaf budget. [Histogram tests](../tests/histogram_boosting.rs) |
 
-Shared P1 work outside the inventory: connect the chronological [ring
-write](RollingOrder.lean) to the [two-heap update](../src/metrics/rolling_error_rank/heaps.rs)
-over a full stream. Derive the split and hole premises of `crossed_rank`
-from the expiring slot, including warm-up and updates with no exchange.
+Shared P1 work outside the inventory: connect the [accepted key
+model](HeapStream.lean) to the binary64 admission and `total_cmp` bit
+operations. Include signed zeros, the finite boundary and rejection
+before a [count overflow](../tests/online_rank.rs) can change the ring.
 
 ## P2: Prove on change
 

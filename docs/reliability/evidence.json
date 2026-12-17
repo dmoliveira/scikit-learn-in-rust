@@ -25033,6 +25033,11 @@
           "path": "proofs/CrossFit.lean",
           "name": "chain_prefix",
           "scope": "For a target permutation and fixed feature responses, each original output is written once using only preceding features, independently of whether labels, probabilities or margins are requested."
+        },
+        {
+          "path": "proofs/Selection.lean",
+          "name": "index_permutation",
+          "scope": "An explicit schedule covers each of n target columns exactly once if and only if it has length n, every index is in range and no index repeats. No independent coverage pass is necessary."
         }
       ],
       "checks": [
@@ -25427,6 +25432,11 @@
           "path": "proofs/CrossFit.lean",
           "name": "chain_prefix",
           "scope": "Given a permutation, each step sees the original columns and exactly the earlier appended features, and writes its result once at the original target position."
+        },
+        {
+          "path": "proofs/Selection.lean",
+          "name": "index_permutation",
+          "scope": "An explicit schedule covers each of n target columns exactly once if and only if it has length n, every index is in range and no index repeats. No independent coverage pass is necessary."
         },
         {
           "path": "proofs/RegressionScatter.lean",

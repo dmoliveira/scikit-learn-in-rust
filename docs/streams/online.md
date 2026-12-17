@@ -553,9 +553,20 @@ The [two sift loops](../../proofs/HeapRepair.lean) preserve this condition
 as the hole moves. On descent the better child moves first, with the left
 child winning a tie. At most 16 steps in each direction suffice. The
 [write model](../../proofs/HeapWrites.lean) tracks the saved slot, local
-offsets and global positions. Given the separated groups and one hole
-per heap after a crossing, it proves both repairs restore all inverse
-positions and the left root gives the same rank as sorting.
+offsets and global positions. The [update proof](../../proofs/HeapUpdate.lean)
+starts from the slot written in the ring. It shows why the inverse can
+find that slot and when the changed key and the opposite root need to
+trade places. A tie stays put. During warm-up the next unfilled slot
+still points to itself, so the same repair works for a new leaf.
+
+The [stream proof](../../proofs/HeapStream.lean) puts those steps together.
+For keys in `total_cmp` order, the answer is absent until the window fills
+and then matches sorting the latest `W` keys after every update. Reloading
+the chronological suffix from slot zero can give a different heap, but
+the next key to expire and all future ranks agree. The length check also
+has a converse: if the retained count is `min(count, W)`, some history
+of `count` accepted keys ends in that suffix. Prepend `count − W` zeros
+if the checkpoint has already forgotten that many errors.
 
 A [native check](../../src/metrics/rolling_error_rank.rs) forces both
 indexes on every replacement for windows of one to six entries drawn
@@ -563,6 +574,11 @@ from four values. A [second check](../../src/metrics/rolling_error_rank/heaps/te
 starts from every ordered heap of up to ten entries over `−0`, `+0`
 and the smallest positive error. It checks 221,248 repairs with a stale
 position for the held slot, plus both 16-edge paths at the window limit.
+We also ran the [executable Lean model](../../benchmarks/check_heap_stream.lean)
+on 6,015 streams with a restart and a further wrap. In 4,892 the slot map
+changed on restart. The cursor, ring, both maps and answer matched Rust in
+all 139,643 states, including unfilled slots. Sorting each raw suffix
+independently confirmed every answer.
 
 At `W = 65,536`, zero-based slot numbers and heap positions still fit in
 16 bits. With an eight-byte error per slot the three buffers reserve

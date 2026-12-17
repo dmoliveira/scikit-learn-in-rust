@@ -38,6 +38,17 @@
   },
   "shared_proofs": [
     {
+      "test": "tests/chains.rs",
+      "paths": ["multioutput.ClassifierChain", "multioutput.RegressorChain"],
+      "theorems": [
+        {
+          "name": "index_permutation",
+          "path": "proofs/Selection.lean",
+          "scope": "An explicit schedule covers each of n target columns exactly once if and only if it has length n, every index is in range and no index repeats. No independent coverage pass is necessary."
+        }
+      ]
+    },
+    {
       "test": "tests/selectors.rs",
       "paths": ["feature_selection.RFE", "feature_selection.RFECV"],
       "theorems": [
