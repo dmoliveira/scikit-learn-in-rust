@@ -193,6 +193,17 @@ def test_robust_support_and_reweighting(n, p, fraction, centered):
     assert_allclose(model.get_precision(), ref.get_precision(), atol=1e-11)
 
 
+@pytest.mark.parametrize("x,fraction", [([0., 0., 1., 1., 2.], .284), (range(13), 5/12)])
+def test_elliptic_cutoff_keeps_percentile_ties(x, fraction):
+    x = np.asarray(x)[:, None]
+    opts = dict(random_state=7, contamination=fraction)
+    model = rust.EllipticEnvelope(**opts)
+    labels = model.fit_predict(x)
+    assert model.offset_ == np.percentile(-model.dist_, 100 * fraction)
+    np.testing.assert_array_equal(labels, covariance.EllipticEnvelope(**opts).fit_predict(x))
+    np.testing.assert_array_equal(model.predict(x), labels)
+
+
 def test_elliptic_envelope_and_outlier_threshold(graph_rows):
     x = graph_rows.copy()
     x[::12] *= 9.

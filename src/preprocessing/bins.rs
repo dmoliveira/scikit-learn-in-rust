@@ -48,16 +48,7 @@ impl QuantileMethod {
             Self::NormalUnbiased => n * q + (3. / 8. + q / 4.) - 1.,
         }
         .clamp(0., n - 1.);
-        let a = values[index.floor() as usize];
-        let b = values[index.ceil() as usize];
-        let t = index.fract();
-        if !(b - a).is_finite() {
-            a * (1. - t) + b * t
-        } else if t < 0.5 {
-            a + (b - a) * t
-        } else {
-            b - (b - a) * (1. - t)
-        }
+        super::interpolate_rank(values, index)
     }
 }
 

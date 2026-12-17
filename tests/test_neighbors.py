@@ -196,6 +196,19 @@ def test_radius_supervision_and_outliers(weights):
         assert np.isnan(actual.predict(query)[-1])
 
 
+@pytest.mark.parametrize("x,k,fraction", [
+    ([0., 0., 1., 2.], 3, .345),  # Three identical scores straddle the cutoff.
+    (range(13), 4, 5/12),  # Percentage conversion puts the rank just above five.
+])
+def test_local_cutoff_keeps_percentile_ties(x, k, fraction):
+    x = np.asarray(x)[:, None]
+    opts = dict(n_neighbors=k, contamination=fraction)
+    model = rust.LocalOutlierFactor(**opts)
+    labels = model.fit_predict(x)
+    assert model.offset_ == np.percentile(model.negative_outlier_factor_, 100 * fraction)
+    assert_array_equal(labels, neighbors.LocalOutlierFactor(**opts).fit_predict(x))
+
+
 @pytest.mark.parametrize("fraction", ["auto", .12])
 def test_local_outlier_factor_and_novelty_are_distinct(fraction):
     rng = np.random.default_rng(870)

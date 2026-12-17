@@ -1,7 +1,8 @@
 //! Fast minimum covariance determinant (FastMCD) and robust Gaussian outliers.
 use super::{CovarianceStats, FittedCovariance, Shrinkage};
 use crate::{
-    Array1, Axis, Matrix, Result, Vector, check, mt19937::Mt19937, preprocessing::quantile,
+    Array1, Axis, Matrix, Result, Vector, check, mt19937::Mt19937,
+    preprocessing::contamination_cutoff,
 };
 use rayon::prelude::*;
 use statrs::distribution::{ChiSquared, ContinuousCDF};
@@ -323,9 +324,8 @@ impl EllipticEnvelope {
             return Err("contamination must be in (0, 0.5]");
         }
         let fit = self.estimator.fit(x)?;
-        let mut scores = fit.dist.mapv(|d| -d).to_vec();
-        scores.sort_unstable_by(f64::total_cmp);
-        let offset = quantile(&scores, self.contamination);
+        let mut scores: Vec<_> = fit.dist.iter().map(|d| -d).collect();
+        let offset = contamination_cutoff(&mut scores, self.contamination);
         Ok(FittedEllipticEnvelope { fit, offset })
     }
     pub fn fit_predict(&self, x: &Matrix) -> Result<Array1<isize>> {

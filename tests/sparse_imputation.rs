@@ -8,6 +8,26 @@ use sklearn_rust::{
 const NA: f64 = f64::NAN;
 
 #[test]
+fn dense_and_sparse_medians_round_the_midpoint_only_once() -> Result<()> {
+    let tiny = f64::from_bits(1);
+    let train = array![[tiny, -3. * tiny, -f64::MAX], [tiny, -tiny, f64::MAX]];
+    let csr = CsrMatrix::new(
+        (2, 3),
+        vec![0, 3, 6],
+        vec![0, 1, 2, 0, 1, 2],
+        train.iter().copied().collect(),
+    )?;
+    let rule = SimpleImputer::new(Strategy::Median);
+    for fit in [rule.fit(&train)?, rule.fit_sparse(&csr)?] {
+        assert_eq!(
+            fit.transform(&array![[NA, NA, NA]])?,
+            array![[tiny, -2. * tiny, 0.]]
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn every_six_row_column_places_the_zero_block_between_the_two_signs() -> Result<()> {
     // Include both even and odd counts after skipping NaNs, all-missing
     // columns, and medians with just one middle rank inside the zero block.

@@ -1,5 +1,5 @@
 use super::Index;
-use crate::{Array1, Matrix, Result, Vector, check, preprocessing::quantile};
+use crate::{Array1, Matrix, Result, Vector, check, preprocessing::contamination_cutoff};
 
 /// Local density ratio. The default cutoff is -1.5; a contamination
 /// fraction replaces it with a training-score quantile.
@@ -128,9 +128,7 @@ impl LocalOutlierFactor {
         let scores =
             Vector::from_vec(index.leave_one_out(|edges| score(edges, &distances, &densities))?);
         let offset = if let Some(q) = self.contamination {
-            let mut sorted = scores.to_vec();
-            sorted.sort_unstable_by(f64::total_cmp);
-            quantile(&sorted, q)
+            contamination_cutoff(&mut scores.to_vec(), q)
         } else {
             -1.5
         };

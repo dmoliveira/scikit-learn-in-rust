@@ -141,11 +141,33 @@ impl Binarizer {
     }
 }
 
-/// Linear interpolation between neighboring order statistics.
-pub(crate) fn quantile(sorted: &[f64], q: f64) -> f64 {
-    let rank = (sorted.len() - 1) as f64 * q;
+/// Interpolate from the nearer endpoint. Two separately rounded products
+/// can move even a constant sample outside its range. At the midpoint use
+/// the same overflow/underflow-safe average as the sparse median.
+fn interpolate_rank(sorted: &[f64], rank: f64) -> f64 {
+    let a = sorted[rank.floor() as usize];
+    let b = sorted[rank.ceil() as usize];
     let t = rank.fract();
-    sorted[rank.floor() as usize] * (1. - t) + sorted[rank.ceil() as usize] * t
+    if t == 0.5 {
+        a.midpoint(b)
+    } else if !(b - a).is_finite() {
+        a * (1. - t) + b * t
+    } else if t < 0.5 {
+        a + (b - a) * t
+    } else {
+        b - (b - a) * (1. - t)
+    }
+}
+
+pub(crate) fn quantile(sorted: &[f64], q: f64) -> f64 {
+    interpolate_rank(sorted, (sorted.len() - 1) as f64 * q)
+}
+
+pub(crate) fn contamination_cutoff(scores: &mut [f64], fraction: f64) -> f64 {
+    scores.sort_unstable_by(f64::total_cmp);
+    // Both detectors request a percentile. The round trip can move the
+    // rank off an integer and put a whole tie group below the cutoff.
+    quantile(scores, (100. * fraction) / 100.)
 }
 
 /// Center a train Gram matrix or a test-by-train cross kernel in feature space.
