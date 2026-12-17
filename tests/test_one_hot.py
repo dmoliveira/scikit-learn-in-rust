@@ -188,3 +188,19 @@ def test_inverse_combines_duplicate_indicators_before_rounding(cls, layout):
                   [1., np.nextafter(0., 1.)]):
         with pytest.raises(ValueError):
             model.inverse_transform(repeated(parts))
+
+
+@pytest.mark.parametrize("cls", [OneHotEncoder, MultiLabelBinarizer])
+def test_indicator_inverse_cannot_round_an_object_into_a_bit(cls):
+    from decimal import Decimal
+    from fractions import Fraction
+
+    model = cls().fit([[1], [2]])
+    for value in (Fraction(2**60 + 1, 2**60), Decimal("1.0000000000000000001"),
+                  "1.0000000000000000001", b"1.0000000000000000001"):
+        with pytest.raises(ValueError):
+            model.inverse_transform(np.array([[value, 0j]], dtype=object))
+    with pytest.raises(ValueError):
+        model.inverse_transform([[Decimal("1e-400"), Decimal(1)]])
+    valid = np.array([[Decimal("1.0"), 0j], [Fraction(0), "1e0"]], dtype=object)
+    assert_array_equal(model.inverse_transform(valid), [[1], [2]])

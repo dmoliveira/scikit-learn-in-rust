@@ -497,6 +497,38 @@ def _combine_indicators(x):
     return x
 
 
+def _object_indicators(x):
+    """Check before narrowing exact numbers or parsing a mixed text stack."""
+    from decimal import Decimal, InvalidOperation
+
+    def bit(value):
+        if isinstance(value, bytes):
+            value = value.decode("ascii")
+        if isinstance(value, str):
+            # NumPy can promote a whole stack to strings when another
+            # branch passes through a column of text.
+            if value in ("False", "0j"):
+                return 0.
+            if value in ("True", "(1+0j)"):
+                return 1.
+            try:
+                value = Decimal(value)
+            except InvalidOperation as exc:
+                raise ValueError("Expected a numeric indicator") from exc
+        if isinstance(value, (complex, np.complexfloating)) and value.imag:
+            raise ValueError("Expected real indicators")
+        if isinstance(value, Decimal) and not value.is_finite():
+            raise ValueError("Expected finite indicators")
+        if isinstance(value, (numbers.Number, np.bool_)):
+            if value == 0:
+                return 0.
+            if value == 1:
+                return 1.
+        raise ValueError("Expected zero or one per indicator")
+
+    return np.fromiter(map(bit, x.flat), dtype=np.float64, count=x.size).reshape(x.shape)
+
+
 def _indicator_input(X):
     """Only real 0 and 1 can denote indicators, even in complex storage."""
     sparse = hasattr(X, "tocsr")
@@ -510,13 +542,16 @@ def _indicator_input(X):
         # cancellation is possible, so use the normal CSR path for those.
         if not x.has_canonical_format and np.any((x.data != 0) & (x.data != 1)):
             x = _combine_indicators(x)
-    elif x.dtype.kind == "O" and any(
-            isinstance(v, (complex, np.complexfloating)) for v in x.flat):
-        x = x.astype(np.complex128)
+    elif x.dtype.kind in "OUS":
+        x = _object_indicators(x)
     if x.dtype.kind == "c":
         if np.any((x.data if sparse else x).imag):
             raise ValueError("Expected real indicators")
         x = x.real
+    if x.dtype.kind == "f" and x.dtype.itemsize > 8:
+        values = x.data if sparse else x
+        if np.any((values != 0) & (values != 1)):
+            raise ValueError("Expected zero or one per indicator")
     return _features(x)
 
 
