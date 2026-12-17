@@ -40,5 +40,11 @@ scores use the log-sum-exp of expected log joint densities, as in scikit-learn,
 rather than an integrated Student-t predictive density. `predict_proba` returns
 one responsibility per row and component. Component IDs are local to a fit.
 
+An independent sensor with the same distribution in every component can
+lower the density of a query without changing its component probabilities.
+The triangular solve accounts for correlations first. Only residuals that
+are identical across components are set aside when computing responsibilities;
+`score_samples` includes their full contribution.
+
 With `full`, `mixture::backend` exposes the FerroLearn mixture estimators and
 covariance types. The native paths and defaults are the same with either feature set.

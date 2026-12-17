@@ -79,6 +79,74 @@ fn posteriors_are_normalized_in_the_tails_and_follow_component_order() -> Result
 }
 
 #[test]
+fn a_distant_shared_sensor_changes_density_but_not_component_odds() -> Result<()> {
+    let x = Matrix::from_shape_fn((128, 2), |(i, j)| match (j, i < 64) {
+        (0, true) => -1.,
+        (0, false) => 1.,
+        _ => 0.,
+    });
+    let em = GaussianMixture {
+        reg_covar: 1. / 1024.,
+        ..GaussianMixture::new(2)
+    };
+    let vb = BayesianGaussianMixture {
+        reg_covar: em.reg_covar,
+        weight_concentration_prior_type: WeightPrior::DirichletDistribution,
+        ..BayesianGaussianMixture::new(2)
+    };
+    for fit in [em.fit(&x)?, vb.fit(&x)?] {
+        let right = usize::from(fit.means()[[0, 0]] < 0.);
+        // Equal masses and diagonal covariances. On the first sensor the
+        // log odds are 2 * mean * reading / variance; the second cancels.
+        let cov = &fit.covariances()[right];
+        let t = cov[[0, 0]] / fit.means()[[right, 0]];
+        let far = 1e12;
+        let q = array![[t, 0.], [t, far], [-t, -far], [-t, 0.], [0., far]];
+        let p = fit.predict_proba(&q)?;
+        // Centering each signed reading can round differently. Changing
+        // only the shared reading must leave both probabilities identical.
+        let expected = 1. / (1. + (-2_f64).exp());
+        assert!((p[[1, right]] - expected).abs() < 1e-13);
+        assert!((p[[2, 1 - right]] - expected).abs() < 1e-13);
+        assert_eq!(p.row(0), p.row(1));
+        assert_eq!(p.row(2), p.row(3));
+        assert_eq!(
+            fit.predict(&q)?,
+            array![right, right, 1 - right, 1 - right, 0]
+        );
+        let scores = fit.score_samples(&q)?;
+        let penalty = 0.5 * far * far / cov[[1, 1]];
+        assert!(((scores[0] - scores[1]) / penalty - 1.).abs() < 1e-14);
+        assert!(fit.predict_proba(&array![[t, f64::MAX]]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn equal_marginals_can_still_depend_on_a_distinguishing_sensor() -> Result<()> {
+    // Both components have covariance [[1,1],[1,2]], so the second
+    // whitened residual is y - (x - mean). It still distinguishes them.
+    let block = array![[-1., -2.], [-1., 0.], [1., 0.], [1., 2.]];
+    // A third, independent sensor does cancel.
+    let mut x = Matrix::zeros((8, 3));
+    for (i, mut row) in x.rows_mut().into_iter().enumerate() {
+        row[0] = block[[i % 4, 0]] + if i < 4 { -32. } else { 32. };
+        row[1] = block[[i % 4, 1]];
+        row[2] = if i % 4 == 1 || i % 4 == 2 { -1. } else { 1. };
+    }
+    let fit = GaussianMixture {
+        reg_covar: 0.,
+        ..GaussianMixture::new(2)
+    }
+    .fit(&x)?;
+    let left = usize::from(fit.means()[[0, 0]] > 0.);
+    let q = array![[0., 1. / 32., 1e12], [0., -1. / 32., 1e12]];
+    assert_eq!(fit.predict(&q)?, array![left, 1 - left]);
+    assert!((fit.predict_proba(&q)?[[0, left]] - 1. / (1. + (-2_f64).exp())).abs() < 1e-13);
+    Ok(())
+}
+
+#[test]
 fn seeded_soft_updates_are_reproducible_and_report_iteration_limits() -> Result<()> {
     let x = array![[-3.], [-2.], [-1.], [0.], [0.5], [2.], [2.5]];
     let cfg = BayesianGaussianMixture {

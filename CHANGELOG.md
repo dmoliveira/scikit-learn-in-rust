@@ -16,6 +16,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   sparse inputs to dense coordinates in a Python type checker.
   [Which word disappears in a two-axis projection?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-known-word-disappear-in-a-projection)
 
+### Fixed
+
+- Rust Gaussian mixtures now keep [component probabilities](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/src/mixture/guide.md)
+  distinct when a distant reading has the same conditional contribution
+  in every component. The reading still contributes to the density.
+
 ## 0.10.0 — 2026-12-17
 
 Can a row with **zero weight** change a prediction?

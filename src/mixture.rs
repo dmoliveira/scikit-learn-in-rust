@@ -123,6 +123,15 @@ struct Parameters {
     // Cholesky factors and log contributions independent of the query.
     factors: Vec<DMatrix<f64>>,
     constants: Vector,
+    residuals: Residuals,
+}
+
+// Index the shorter side of the split. With no shared coordinates this
+// leaves the usual vectorized squared norm alone.
+#[derive(Debug)]
+enum Residuals {
+    Shared(Vec<usize>),
+    Varying(Vec<usize>),
 }
 
 fn fit(
@@ -260,6 +269,7 @@ impl Parameters {
         }
         Ok((
             Self {
+                residuals: Self::residuals(&means, &factors),
                 means,
                 covariances,
                 weights,
@@ -268,6 +278,34 @@ impl Parameters {
             },
             bound,
         ))
+    }
+
+    fn residuals(means: &Matrix, factors: &[DMatrix<f64>]) -> Residuals {
+        if factors.len() == 1 {
+            return Residuals::Shared(Vec::new());
+        }
+        // In L z = x - mean, z[i] also depends on each earlier z[c]
+        // with L[i,c] != 0. Matching marginal distributions alone do
+        // not establish that the conditional residuals are the same.
+        let mut varying = Vec::new();
+        let mut shared = Vec::new();
+        let first = &factors[0];
+        for i in 0..means.ncols() {
+            if (1..factors.len()).any(|j| {
+                means[[j, i]] != means[[0, i]]
+                    || (0..=i).any(|c| factors[j][(i, c)] != first[(i, c)])
+            }) || varying.iter().any(|&c| first[(i, c)] != 0.)
+            {
+                varying.push(i);
+            } else {
+                shared.push(i);
+            }
+        }
+        if shared.len() < varying.len() {
+            Residuals::Shared(shared)
+        } else {
+            Residuals::Varying(varying)
+        }
     }
 
     fn evaluate(
@@ -280,6 +318,7 @@ impl Parameters {
         let mut joint = Vector::zeros(self.weights.len());
         let mut delta = DVector::zeros(x.ncols());
         for (i, row) in x.rows().into_iter().enumerate() {
+            let mut common = 0.;
             for (j, factor) in self.factors.iter().enumerate() {
                 for c in 0..x.ncols() {
                     delta[c] = (row[c] - origin.map_or(0., |v| v[c])) - self.means[[j, c]];
@@ -287,14 +326,37 @@ impl Parameters {
                 if !factor.solve_lower_triangular_mut(&mut delta) {
                     return Err("singular mixture factor");
                 }
-                joint[j] = self.constants[j] - 0.5 * delta.norm_squared();
+                // Cancel only after solving: a shared coordinate may
+                // contribute to a later one that distinguishes components.
+                let squared = match &self.residuals {
+                    Residuals::Shared(cols) => {
+                        for &c in cols {
+                            if j == 0 {
+                                common += 0.5 * delta[c] * delta[c];
+                            }
+                            delta[c] = 0.;
+                        }
+                        delta.norm_squared()
+                    }
+                    Residuals::Varying(cols) => {
+                        let local = cols.iter().map(|&c| delta[c] * delta[c]).sum();
+                        if j == 0 {
+                            for &c in cols {
+                                delta[c] = 0.;
+                            }
+                            common = 0.5 * delta.norm_squared();
+                        }
+                        local
+                    }
+                };
+                joint[j] = self.constants[j] - 0.5 * squared;
             }
             // Normalize on the shifted scale, even when adding log(sum)
             // back to the maximum would round it away.
             let max = joint.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             joint.mapv_inplace(|v| (v - max).exp());
             let sum = joint.sum();
-            scores[i] = max + sum.ln();
+            scores[i] = max + sum.ln() - common;
             if !scores[i].is_finite() {
                 return Err("mixture score overflow; rescale X");
             }
