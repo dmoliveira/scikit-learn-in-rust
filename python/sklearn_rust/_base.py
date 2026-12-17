@@ -198,10 +198,11 @@ def _feature_block(values: Any) -> Any:
     if not hasattr(values, "tocsr"):
         values = np.asarray(values)
     if values.ndim == 1:
-        return values.reshape(-1, 1)
+        values = values.reshape(-1, 1)
     if values.ndim != 2:
         raise ValueError("Expected a vector or matrix from each transformer")
-    return values
+    # Weights and the fitted density both apply to logical coordinates.
+    return _column_input(values)
 
 
 def _input_names(width: int, supplied: ArrayLike | None) -> NDArray[np.object_]:

@@ -441,6 +441,39 @@ def test_feature_union_keeps_the_sparse_array_family_with_a_dense_sibling(storag
     assert not get_tags(model).input_tags.sparse
 
 
+def test_feature_union_weights_logical_sparse_values_before_joining():
+    from scipy import sparse
+
+    data = np.array([100, -100, 100, -100], dtype=np.int8)
+    x = sparse.coo_array((data, ([0, 1, 0, 1], [0, 1, 0, 1])), shape=(2, 2))
+    model = sr.FeatureUnion([("raw", "passthrough"), ("double", sr.FunctionTransformer())],
+                            transformer_weights={"double": 2})
+    for out in (model.fit_transform(x), model.transform(x)):
+        assert isinstance(out, sparse.csr_array)
+        assert out.toarray().tolist() == [[200, 0, 400, 0], [0, -200, 0, -400]]
+    assert x.nnz == 4
+    assert x.data.tolist() == [100, -100, 100, -100]
+
+
+def test_sparse_callback_density_counts_one_stored_slot_per_coordinate():
+    from scipy import sparse
+
+    # The cancelling pair still represents a stored zero. Training density
+    # is 2/6, not 1/6 from dropping zeros or 4/6 from counting both parts.
+    data = np.array([100, 100, 3, -3], dtype=np.int8)
+    block = sparse.csr_matrix((data, [0, 0, 1, 1], [0, 2, 4, 4]), shape=(3, 2))
+    branch = sr.FunctionTransformer(lambda x: block)
+    for threshold in (.25, .5):
+        model = sr.ColumnTransformer([("split", branch, [0])], sparse_threshold=threshold)
+        for out in (model.fit_transform(np.eye(3)), model.transform(np.eye(3))):
+            assert sparse.issparse(out) == (threshold == .5)
+            if sparse.issparse(out):
+                assert out.nnz == 2
+                out = out.toarray()
+            assert out.tolist() == [[200, 0], [0, 0], [0, 0]]
+    assert block.nnz == 4
+
+
 def test_wide_sparse_branches_stay_compressed(monkeypatch):
     from scipy import sparse
 

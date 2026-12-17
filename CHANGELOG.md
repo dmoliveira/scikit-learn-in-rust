@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [composed transformers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_full_coverage.py)
+  combine repeated sparse branch outputs before applying `FeatureUnion`
+  weights or counting stored slots for `ColumnTransformer` output density.
 - Python [`ColumnTransformer`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_column_recovery.py)
   sums repeated sparse readings before scaling or reordering columns,
   including fresh sparse inputs to `inverse_transform`.
