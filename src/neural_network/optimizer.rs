@@ -5,6 +5,7 @@ use ndarray::{Array, Dimension, Zip};
 
 /// Learning-rate changes for stochastic gradient descent.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum MlpSchedule {
     #[default]
     Constant,
@@ -16,6 +17,11 @@ pub enum MlpSchedule {
 
 /// Minibatch optimizer. The initial rate is `MlpOptions::learning_rate`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub enum MlpSolver {
     Sgd {
         momentum: f64,
@@ -41,6 +47,11 @@ impl Default for MlpSolver {
 
 /// Optional controls, separate from the original plain-SGD options.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct MlpTraining {
     pub solver: MlpSolver,
     /// Monitor a held-out score and restore the best parameters.
@@ -86,6 +97,11 @@ impl MlpTraining {
 }
 
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub(super) struct Optimizer {
     solver: MlpSolver,
     initial: f64,
@@ -96,6 +112,75 @@ pub(super) struct Optimizer {
 }
 
 impl Optimizer {
+    // A squared gradient can overflow while Adam's weight stays finite.
+    // Check once per training call, before publishing the new state.
+    pub(super) fn check_update(&self) -> Result<()> {
+        if !self.rate.is_finite() || !self.first.iter().chain(&self.second).all(Layer::is_finite) {
+            return Err("non-finite MLP optimizer state");
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "serde")]
+    pub(super) fn valid_snapshot(&self, network: &super::Network) -> bool {
+        // Refit resets the optimizer clock but not the sample counter. A
+        // partial fit keeps the original solver and initial learning rate.
+        if self.solver != network.training.solver
+            || self.steps == 0
+            || self.steps > network.samples
+            || (network.loss_curve.len() == 1
+                && self.steps != network.samples.div_ceil(network.options.batch_size))
+            || !self.initial.is_finite()
+            || self.initial <= 0.
+            || !self.rate.is_finite()
+        {
+            return false;
+        }
+        let slots = |state: &[Layer]| {
+            state.len() == network.layers.len()
+                && state
+                    .iter()
+                    .zip(&network.layers)
+                    .all(|(slot, layer)| slot.valid_shape_and_values(layer.weights.dim()))
+        };
+        match self.solver {
+            MlpSolver::Sgd {
+                momentum, schedule, ..
+            } => {
+                let valid_rate = match schedule {
+                    MlpSchedule::Constant => self.rate == self.initial,
+                    MlpSchedule::Adaptive => self.rate > 0. && self.rate <= self.initial,
+                    MlpSchedule::InverseScaling(power) => {
+                        // Avoid replaying platform-specific powf rounding.
+                        if power < 0. {
+                            self.rate >= self.initial
+                        } else if power > 0. {
+                            (0. ..=self.initial).contains(&self.rate)
+                        } else {
+                            self.rate == self.initial
+                        }
+                    }
+                };
+                valid_rate
+                    && self.second.is_empty()
+                    && if momentum == 0. {
+                        self.first.is_empty()
+                    } else {
+                        slots(&self.first)
+                    }
+            }
+            MlpSolver::Adam { .. } => {
+                self.rate == self.initial
+                    && slots(&self.first)
+                    && slots(&self.second)
+                    && self
+                        .second
+                        .iter()
+                        .all(|layer| layer.weights.iter().chain(&layer.biases).all(|&v| v >= 0.))
+            }
+        }
+    }
+
     pub(super) fn new(solver: MlpSolver, rate: f64, layers: &[Layer]) -> Self {
         let zeros = || {
             layers

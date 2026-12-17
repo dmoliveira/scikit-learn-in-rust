@@ -14,6 +14,8 @@ use optimizer::Optimizer;
 use std::borrow::Cow;
 
 mod batch;
+#[cfg(feature = "serde")]
+mod checkpoint;
 mod optimizer;
 pub mod rbm;
 /// The original FerroLearn neural-network backend.
@@ -30,6 +32,7 @@ pub struct BernoulliRBM {
 
 /// Activation used in every hidden layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Activation {
     Identity,
     Logistic,
@@ -39,6 +42,11 @@ pub enum Activation {
 
 /// Training options shared by the classifier and regressor.
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct MlpOptions {
     pub hidden_layer_sizes: Vec<usize>,
     pub activation: Activation,
@@ -90,9 +98,20 @@ impl MlpOptions {
 
 /// A dense affine layer; weights have shape (input features, output features).
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Layer {
     pub weights: Matrix,
     pub biases: Vector,
+}
+
+impl Layer {
+    fn is_finite(&self) -> bool {
+        finite_matrix(self.weights.view()) && crate::array_all(self.biases.view(), f64::is_finite)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -175,6 +194,11 @@ impl Targets<'_> {
 }
 
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 struct Network {
     layers: Vec<Layer>,
     rng: Mt19937,
@@ -344,6 +368,7 @@ pub struct MLPRegressor {
 
 /// Fitted regressor; continuation preserves parameters and random state.
 #[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MlpRegressorFit {
     network: Network,
 }
@@ -451,9 +476,18 @@ pub struct MLPClassifier {
 }
 
 #[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MlpClassifierFit {
     network: Network,
     classes: Vec<usize>,
+}
+
+fn class_outputs(count: usize, training: MlpTraining) -> Result<usize> {
+    match count {
+        1 | 2 if training.binary_logit => Ok(1),
+        0 | 1 => Err("MLP classifier requires at least two classes"),
+        _ => Ok(count),
+    }
 }
 
 fn class_indices<'a>(y: &'a Labels, classes: &[usize]) -> Result<Cow<'a, Labels>> {
@@ -514,15 +548,8 @@ impl MLPClassifier {
         weights: Option<&Vector>,
         training: MlpTraining,
     ) -> Result<MlpClassifierFit> {
-        if labels.is_empty() || (labels.len() == 1 && !training.binary_logit) {
-            return Err("MLP classifier requires at least two classes");
-        }
+        let outputs = class_outputs(labels.len(), training)?;
         let indices = class_indices(y, &labels)?;
-        let outputs = if training.binary_logit && labels.len() <= 2 {
-            1
-        } else {
-            labels.len()
-        };
         let network = Network::fit(
             x,
             Targets::Classes(&indices, labels.len()),

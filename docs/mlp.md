@@ -38,8 +38,8 @@ one index per row for continuation. Ordered training needs no index buffer.
 Calling `warm_start` runs up to another `max_iter` epochs with the original
 options, retaining parameters, random state, row order, best loss and stopping
 counter. Changing the row count restarts the index list at `0..n`. With
-stopping disabled and the same inputs, a fit and a continuation reproduce
-one uninterrupted run. Classifier continuation permits
+stopping and validation disabled and the same inputs, a fit and a
+continuation reproduce one uninterrupted run. Classifier continuation permits
 subsets of the original classes but rejects new classes; feature width must
 remain unchanged. Failed continuation does not modify the fit.
 
@@ -49,6 +49,72 @@ Adam and a single logistic output for two classes by default. The Python
 labels can be strings. The current scope is SGD or Adam, a single class
 label per row or one squared-error response. The optional FerroLearn
 models are still available under `neural_network::backend`.
+
+## Can a perfect prediction move after a restart?
+
+There is one input, always zero. With no hidden layers, only the bias
+affects the prediction. A unit SGD step takes the bias from `b` to the
+target, 2. Save the fit. If the next two targets are also 2, will the
+prediction stay put?
+
+```python
+import pickle
+from sklearn_rust import MLPRegressor
+
+x, y = [[0.], [0.]], [2., 2.]
+model = MLPRegressor(hidden_layer_sizes=(), solver="sgd", alpha=0.,
+                     learning_rate_init=1., momentum=.5, nesterovs_momentum=False,
+                     max_iter=1, random_state=42, warm_start=True).fit(x, y)
+saved = pickle.dumps(model)
+stream, refit = pickle.loads(saved), pickle.loads(saved)
+stream.partial_fit(x, y)
+refit.fit(x, y)
+print([round(float(m.predict(x)[0]), 6) for m in (model, stream, refit)])
+# [2.0, 2.21934, 2.0]
+```
+
+The first MT19937 uniform draw initializes the unused weight. The
+second sets `b ≈ 1.561320`. The new gradient is zero, but `partial_fit`
+still moves by half the previous velocity: `0.5 × (2 − b)`. The warm
+refit starts with zero velocity. Scikit-learn 1.10.0 gives the same three
+predictions.
+
+Both fitted MLPs support [same-version Python transfers](fitted-state.md#resume-a-fitted-python-model)
+and native Rust `serde`. The v1 Python record keeps the layers, histories,
+stopping counter, learning rate and optimizer clock. SGD with momentum
+needs one extra number per parameter; Adam needs two. The native state
+also saves the random stream and the last shuffle order. A validation
+call draws a fresh split, so its training subset is discarded. Python
+keeps the class labels and any supplied `RandomState` in the outer object.
+Each training call draws one seed from that object. An integer seed repeats; `None`
+uses the caller's global NumPy stream, which is outside the record.
+
+The [Rust checks](../tests/mlp_state.rs) compare a restart with six
+uninterrupted epochs and reject malformed records. Training also rejects
+a non-finite next learning rate or optimizer buffer. For example, an Adam
+gradient of order `10²⁴⁰` has a finite value but an overflowing square.
+The weight can still look finite because dividing by infinity gives zero.
+
+```sh
+cargo test --locked --features serde --test mlp_state --test mlp
+python -m pytest -q tests/test_mlp_state.py
+```
+
+### What if the next validation split is harder?
+
+Repeated warm fits can differ from scikit-learn 1.10.0 even when the
+scores agree. Try the same example with four zero rows, `momentum=0.`,
+`learning_rate_init=.5`, `max_iter=2`, `shuffle=False`, `early_stopping=True`
+and `validation_fraction=.5`. Start a fresh regressor. Fit targets `[0., 0., 0., 0.]` and then
+`[4., -1., 4., 1.]` with `fit` each time. Seed 42 holds out rows 1 and 3
+(zero-based) both times.
+
+The first fit scores zero twice. In the second fit the bias moves halfway
+toward 4 each epoch. Both implementations record R² of **−5.713678** and
+**−10.209080**. Rust restores the best epoch of this call (prediction
+**2.390330**). In the reference, neither score beats the earlier zero,
+and the returned weights are those of the last epoch (**3.195165**).
+Reloading between calls reproduces each implementation's own result.
 
 ## What does a new call remember?
 

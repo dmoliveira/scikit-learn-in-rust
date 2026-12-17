@@ -1,4 +1,9 @@
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub(crate) struct Patience {
     best: f64,
     stale: usize,
@@ -26,6 +31,16 @@ impl Patience {
 
     pub(crate) fn reset(&mut self) {
         self.stale = 0;
+    }
+
+    #[cfg(feature = "serde")]
+    pub(crate) fn valid_snapshot(&self, tol: f64, history: &[f64], maximize: bool) -> bool {
+        let objective = |v: f64| if maximize { -v } else { v };
+        self.tol == tol
+            && self.stale < history.len()
+            && self.best.is_finite()
+            && history.iter().any(|&v| objective(v) == self.best)
+            && history.last().is_some_and(|&v| objective(v) >= self.best)
     }
 }
 

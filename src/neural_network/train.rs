@@ -113,6 +113,12 @@ impl Network {
         let mut best_layers = Vec::new();
         let size = self.options.batch_size;
         for _ in 0..self.options.max_iter {
+            // Each optimizer step consumes at least one row. Checking the
+            // epoch total before the first step protects both counters.
+            let samples = self
+                .samples
+                .checked_add(n)
+                .ok_or("MLP sample count overflow")?;
             let mut total = 0.;
             if self.options.shuffle {
                 self.rng.shuffle(&mut self.order);
@@ -143,15 +149,13 @@ impl Network {
                     return Err("non-finite MLP loss during training");
                 }
                 self.optimizer.step(&mut self.layers, &gradients);
-                if self.layers.iter().any(|l| {
-                    !finite_matrix(l.weights.view()) || l.biases.iter().any(|v| !v.is_finite())
-                }) {
+                if !self.layers.iter().all(super::Layer::is_finite) {
                     return Err("non-finite MLP parameters during training");
                 }
             }
             let loss = total / n as f64;
             self.loss_curve.push(loss);
-            self.samples += n;
+            self.samples = samples;
             let objective = if held.is_empty() {
                 loss
             } else {
@@ -180,8 +184,11 @@ impl Network {
         }
         if !held.is_empty() {
             self.layers = best_layers;
+            // Validation always draws a fresh split. Its subset of row IDs
+            // is not a resumable shuffle permutation.
+            self.order = Vec::new();
         }
-        Ok(())
+        self.optimizer.check_update()
     }
 }
 

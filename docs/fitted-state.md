@@ -78,6 +78,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `SGDRegressor`, `SGDClassifier`, `Perceptron` and `SGDOneClassSVM`
   retain their learning clocks. If averaging is paused, the next call can
   [resume the average](../tests/test_fitted_state.py) after loading.
+- `MLPClassifier` and `MLPRegressor` keep the SGD velocity or Adam
+  moments for `partial_fit`. [Try a zero gradient after a restart](mlp.md#can-a-perfect-prediction-move-after-a-restart)
+  and compare a warm refit with a fresh optimizer.
 - `MiniBatchKMeans` keeps effective center weights and the random
   generator used to replace low-count centers. `KMeans` and
   `BisectingKMeans` keep predictions and distances.

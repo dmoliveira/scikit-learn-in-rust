@@ -1,4 +1,4 @@
-use super::{Classes, Y, features::Input, invalid};
+use super::{Classes, Y, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::{
@@ -85,6 +85,7 @@ fn settings(
     ))
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Classifier(MlpClassifierFit),
     Regressor(MlpRegressorFit),
@@ -103,8 +104,24 @@ fn target(y: &Bound<'_, PyAny>, classes: Option<usize>) -> PyResult<Target> {
     })
 }
 
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "Model")]
 pub struct Mlp(Model);
+
+impl TryFrom<Model> for Mlp {
+    type Error = &'static str;
+
+    fn try_from(model: Model) -> Result<Self, Self::Error> {
+        // Python owns the labels; the native classifier indexes that array.
+        if let Model::Classifier(fit) = &model
+            && !fit.classes().iter().copied().eq(0..fit.classes().len())
+        {
+            return Err("invalid MLP class indices");
+        }
+        Ok(Self(model))
+    }
+}
 
 impl Mlp {
     fn layers(&self) -> &[Layer] {
@@ -117,6 +134,14 @@ impl Mlp {
 
 #[pymethods]
 impl Mlp {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,

@@ -309,6 +309,57 @@ fn rejected_epoch_preserves_the_shuffle_and_new_row_counts_reset_it() {
 }
 
 #[test]
+fn finite_predictions_do_not_guarantee_a_usable_next_step() {
+    use sklearn_rust::neural_network::{MlpSchedule, MlpSolver, MlpTraining};
+
+    let regressor = MLPRegressor {
+        options: MlpOptions {
+            hidden_layer_sizes: vec![],
+            max_iter: 1,
+            seed: 42,
+            ..Default::default()
+        },
+    };
+    let x = array![[0.]];
+    let y = array![1.];
+    let mut training = MlpTraining {
+        solver: MlpSolver::Adam {
+            beta_1: 0.9,
+            beta_2: 0.999,
+            epsilon: 1e-8,
+        },
+        ..Default::default()
+    };
+    let mut model = regressor.fit_with_training(&x, &y, None, training).unwrap();
+    let mut control = model.clone();
+    // The squared residual fits in f64, but the squared weight gradient
+    // overflows. Dividing by sqrt(infinity) would silently freeze the weight.
+    assert_eq!(
+        model.warm_start(&array![[1e120]], &y),
+        Err("non-finite MLP optimizer state")
+    );
+    let query = array![[1.]];
+    model.warm_start(&query, &y).unwrap();
+    control.warm_start(&query, &y).unwrap();
+    assert_eq!(model.loss_curve(), control.loss_curve());
+    assert_eq!(
+        model.predict(&query).unwrap(),
+        control.predict(&query).unwrap()
+    );
+
+    // Inverse scaling computes the next epoch's rate after the last update.
+    training.solver = MlpSolver::Sgd {
+        momentum: 0.,
+        nesterov: false,
+        schedule: MlpSchedule::InverseScaling(-1550.),
+    };
+    assert!(matches!(
+        regressor.fit_with_training(&x, &y, None, training),
+        Err("non-finite MLP optimizer state")
+    ));
+}
+
+#[test]
 fn class_indices_follow_logical_rows_and_keep_the_original_output_columns() {
     let x = array![[0.], [-1.], [1.], [2.], [-2.]];
     let mut indices = array![0, 2, 0, 1, 2];
