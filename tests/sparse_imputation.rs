@@ -1,0 +1,240 @@
+use sklearn_rust::{
+    Matrix, Result, array,
+    csr::CsrMatrix,
+    impute::{MissingIndicator, SimpleImputer, Strategy},
+    linear_model::RidgeClassifier,
+};
+
+const NA: f64 = f64::NAN;
+
+#[test]
+fn every_six_row_column_places_the_zero_block_between_the_two_signs() -> Result<()> {
+    // Include both even and odd counts after skipping NaNs, all-missing
+    // columns, and medians with just one middle rank inside the zero block.
+    let choices = [-7., -2., 0., 5., NA];
+    let train = Matrix::from_shape_fn((6, choices.len().pow(6)), |(i, j)| {
+        choices[(j / choices.len().pow(i as u32)) % choices.len()]
+    });
+    let mut offsets = vec![0];
+    let mut indices = Vec::new();
+    let mut values = Vec::new();
+    for (i, row) in train.rows().into_iter().enumerate() {
+        for (j, &value) in row.iter().enumerate() {
+            if value != 0. || (i + j).is_multiple_of(2) {
+                indices.push(j);
+                values.push(value);
+            }
+        }
+        offsets.push(values.len());
+    }
+    let csr = CsrMatrix::with_missing(train.dim(), offsets, indices, values)?;
+    for strategy in [Strategy::Mean, Strategy::Median] {
+        for keep in [false, true] {
+            let rule = SimpleImputer {
+                strategy,
+                keep_empty_features: keep,
+            };
+            let dense = rule.fit_with_options(&train, true)?;
+            let sparse = rule.fit_sparse_with_options(&csr, true)?;
+            assert_eq!(dense.retained_features(), sparse.retained_features());
+            assert_eq!(dense.indicator_features(), sparse.indicator_features());
+            let expected = dense.transform(&train)?;
+            let actual = sparse.transform_sparse(&csr)?.to_dense();
+            assert_eq!(expected.dim(), actual.dim());
+            assert!(expected.iter().eq(&actual));
+            assert_eq!(sparse.transform(&train)?, actual);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn dropped_values_still_have_flags_and_new_gaps_do_not_change_the_schema() -> Result<()> {
+    let train = CsrMatrix::with_missing(
+        (3, 4),
+        vec![0, 2, 5, 7],
+        vec![0, 1, 0, 1, 2, 1, 3],
+        vec![NA, NA, 4., NA, 6., NA, 3.],
+    )?;
+    let query = CsrMatrix::with_missing(
+        (3, 4),
+        vec![0, 4, 5, 5],
+        vec![0, 1, 2, 3, 1],
+        vec![NA, 42., -0., NA, NA],
+    )?;
+    let rule = SimpleImputer::new(Strategy::Mean);
+    let model = rule.fit_sparse_with_options(&train, true)?;
+    let expected = array![
+        [2., 0., 1., 1., 0.],
+        [0., 0., 0., 0., 1.],
+        [0., 0., 0., 0., 0.]
+    ];
+    let filled: CsrMatrix = model.transform_sparse(&query)?;
+    assert_eq!(filled.to_dense(), expected);
+    let (offsets, cols, data) = filled.into_parts();
+    assert_eq!(offsets, [0, 4, 5, 5]);
+    assert_eq!(cols, [0, 1, 2, 3, 4]);
+    assert_eq!(data[1].to_bits(), (-0_f64).to_bits());
+    let dense = rule.fit_with_options(&train.to_dense(), true)?;
+    assert_eq!(dense.transform_sparse(&query)?.to_dense(), expected);
+    let strict = MissingIndicator::fit_sparse(&train)?;
+    assert!(strict.transform_sparse(&query).is_err());
+    let all = MissingIndicator::fit_sparse_with_options(&train, true, true)?;
+    assert_eq!(
+        all.transform_sparse(&query)?.to_dense(),
+        all.transform(&query.to_dense())?
+    );
+    let wrong = CsrMatrix::new((1, 2), vec![0, 0], vec![], vec![])?;
+    assert!(model.sparse_parts(&wrong).is_err());
+    assert!(strict.sparse_parts(&wrong).is_err());
+    #[cfg(feature = "serde")]
+    {
+        let bytes = serde_json::to_vec(&model).unwrap();
+        let restored: sklearn_rust::impute::Imputation = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(restored.transform_sparse(&query)?.to_dense(), expected);
+        assert_eq!(restored.transform(&query.to_dense())?, expected);
+        assert_eq!(serde_json::to_vec(&dense).unwrap(), bytes);
+    }
+    Ok(())
+}
+
+#[test]
+fn zero_width_interchange_validates_before_returning_an_empty_projection() -> Result<()> {
+    let observed = CsrMatrix::new((2, 1), vec![0; 3], vec![], vec![])?;
+    let gaps = CsrMatrix::with_missing((2, 1), vec![0, 1, 2], vec![0, 0], vec![NA, NA])?;
+    let empty = (vec![0; 3], vec![], vec![]);
+    let flags = MissingIndicator::fit_sparse(&observed)?;
+    assert_eq!(flags.sparse_parts(&observed)?, empty);
+    assert!(flags.sparse_parts(&gaps).is_err());
+    let model = SimpleImputer::new(Strategy::Median).fit_sparse(&gaps)?;
+    assert_eq!(model.sparse_parts(&observed)?, empty);
+    Ok(())
+}
+
+#[test]
+fn finite_means_survive_overflow_and_cancellation() -> Result<()> {
+    let max = f64::MAX;
+    let x = CsrMatrix::with_missing(
+        (4, 3),
+        vec![0, 3, 6, 9, 12],
+        [0, 1, 2].repeat(4),
+        vec![max, 1e16, max, max, 1., max, NA, -1e16, -max, NA, NA, -max],
+    )?;
+    let mean = SimpleImputer::new(Strategy::Mean).fit_sparse(&x)?;
+    assert_eq!(mean.statistics(), &array![max, 1. / 3., 0.]);
+    let dense = SimpleImputer::new(Strategy::Mean).fit(&x.to_dense())?;
+    assert_eq!(dense.statistics(), mean.statistics());
+    let median = SimpleImputer::new(Strategy::Median).fit_sparse(&x)?;
+    assert_eq!(median.statistics(), &array![max, 1., 0.]);
+    // Five equal values require rounding the scaled sum. In column 1
+    // only the low part of the sum makes the total overflow.
+    let x = CsrMatrix::with_missing(
+        (5, 2),
+        vec![0, 2, 4, 6, 8, 10],
+        [0, 1].repeat(5),
+        vec![max, max, max, 6e291, max, 6e291, max, NA, max, NA],
+    )?;
+    let mean = SimpleImputer::new(Strategy::Mean).fit_sparse(&x)?;
+    assert_eq!(mean.statistics(), &array![max, 5.992310449541053e307]);
+    let dense = SimpleImputer::new(Strategy::Mean).fit(&x.to_dense())?;
+    assert_eq!(dense.statistics(), mean.statistics());
+    // The first two terms overflow before cancellation. The last term
+    // would disappear if it were divided by the overflow scale up front.
+    let tiny = f64::from_bits(1);
+    let x = CsrMatrix::with_missing(
+        (5, 2),
+        vec![0, 2, 4, 6, 8, 10],
+        [0, 1].repeat(5),
+        vec![
+            max,
+            5. * tiny,
+            max,
+            max,
+            -max,
+            max,
+            -max,
+            -max,
+            5. * tiny,
+            -max,
+        ],
+    )?;
+    let rule = SimpleImputer::new(Strategy::Mean);
+    assert_eq!(rule.fit_sparse(&x)?.statistics(), &array![tiny, tiny]);
+    assert_eq!(rule.fit(&x.to_dense())?.statistics(), &array![tiny, tiny]);
+    Ok(())
+}
+
+#[test]
+fn the_mean_fill_stays_on_the_same_side_of_a_ridge_boundary_after_reload() -> Result<()> {
+    let rule = SimpleImputer::new(Strategy::Mean);
+    // A downstream model learned on ordinary readings separates 0.3125
+    // (the old dense fill) from 1/3. A new missing reading crosses that cut.
+    let ridge = RidgeClassifier::default().fit(&array![[0.30], [0.34]], &array![7, 99])?;
+    let query = array![[0.3125], [NA]];
+    for a in [1e15, 1e16] {
+        let x =
+            CsrMatrix::with_missing((4, 1), (0..=4).collect(), vec![0; 4], vec![a, 1., -a, NA])?;
+        let dense = rule.fit(&x.to_dense())?;
+        let sparse = rule.fit_sparse(&x)?;
+        for fit in [dense, sparse] {
+            assert_eq!(fit.statistics(), &array![1. / 3.]);
+            #[cfg(feature = "serde")]
+            let fit: sklearn_rust::impute::Imputation =
+                serde_json::from_value(serde_json::to_value(fit).unwrap()).unwrap();
+            assert_eq!(ridge.predict(&fit.transform(&query)?)?, array![7, 99]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_means_and_dropped_columns_follow_logical_rows_even_with_strides() -> Result<()> {
+    let tiny = f64::from_bits(1);
+    let x = array![
+        [tiny, 1e16, NA, NA],
+        [tiny, 1., NA, 0.],
+        [tiny, -1e16, NA, -tiny],
+        [NA, NA, NA, -tiny],
+    ];
+    let rule = SimpleImputer::new(Strategy::Mean);
+    let column_major = x.t().as_standard_layout().into_owned().reversed_axes();
+    let mut reversed = x.clone();
+    reversed.invert_axis(sklearn_rust::Axis(0));
+    for train in [x, column_major, reversed] {
+        let fit = rule.fit_with_options(&train, true)?;
+        assert_eq!(fit.indicator_features(), [0, 1, 2, 3]);
+        let filled = fit.transform(&array![[NA, NA, 9., NA]])?;
+        assert_eq!(filled, array![[tiny, 1. / 3., -tiny, 1., 1., 0., 1.]]);
+    }
+    Ok(())
+}
+
+#[test]
+fn only_stored_gaps_can_expand_the_output() -> Result<()> {
+    let n = 50_000;
+    let mut offsets = vec![2; n + 1];
+    offsets[0] = 0;
+    let x = CsrMatrix::with_missing((n, n), offsets, vec![0, n - 1], vec![NA, 3.])?;
+    for strategy in [Strategy::Mean, Strategy::Median] {
+        let model = SimpleImputer::new(strategy).fit_sparse_with_options(&x, true)?;
+        let out = model.transform_sparse(&x)?;
+        assert_eq!(out.shape(), (n, n + 1));
+        assert_eq!(out.nnz(), 3);
+        assert_eq!(
+            out.row(0).collect::<Vec<_>>(),
+            [(0, 0.), (n - 1, 3.), (n, 1.)]
+        );
+    }
+    // A missing-only indicator need not allocate a lookup table of input width.
+    let wide =
+        CsrMatrix::with_missing((1, usize::MAX), vec![0, 1], vec![usize::MAX - 1], vec![NA])?;
+    let flags = MissingIndicator::fit_sparse(&wide)?;
+    assert_eq!(flags.transform_sparse(&wide)?.to_dense(), array![[1.]]);
+    assert!(MissingIndicator::fit_sparse_with_options(&wide, true, true).is_err());
+    assert!(
+        SimpleImputer::new(Strategy::Mean)
+            .fit_sparse(&wide)
+            .is_err()
+    );
+    Ok(())
+}

@@ -1,0 +1,605 @@
+{
+  "source": "5cf0d4b43aff4621a0c269190199d8bd10557bb1",
+  "sha256": {
+    "digits-scan-m5.json": "0621259d998ef2df89733fe998476ac0824b1385ba208024de8d050e060b5ee7",
+    "digits-reference-m5.json": "e1e3ab2b94355f61a4245b3e7869d1b61cd7fba47265116a0e16848efae62fb2",
+    "digits-scan-epyc-pilot.json": "c786f717d18cf9478c7b88583d781c4ea122fa2939ddcd7c3d75bc64d3d98db8",
+    "digits-reference-epyc-pilot.json": "499cf2b7d1b445b852d5f47a0c178728d35ed0c84b2a3b5c25b0a055756e2f00"
+  },
+  "hosts": {
+    "m5": {
+      "system": "MacOS 26.4.1 aarch64 \u00b7 Apple M5 Pro \u00b7 18 available CPUs \u00b7 64.0 GiB RAM \u00b7 rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) \u00b7 release",
+      "reference": "CPython 3.12.16 \u00b7 scikit-learn 1.10.0 \u00b7 NumPy 2.3.5 \u00b7 SciPy 1.18.1",
+      "rows": [
+        {
+          "batch": 1,
+          "divided_by_16": false,
+          "inputs_sha256": "2e6ebe35d5ec4760f5a9c5860c8284fa72fc1193cef9a43c9d6e412025e9de23",
+          "graph_and_labels_sha256": "f2c54315b7fe41fc96eeb6476edfc6d294bc3fb26862887707a396312ab94843",
+          "correct": 1,
+          "trials": [
+            {
+              "current": 0.096166,
+              "baseline": 0.090834
+            },
+            {
+              "baseline": 0.081875,
+              "current": 0.08237499999999999
+            },
+            {
+              "baseline": 0.1125,
+              "current": 0.121042
+            },
+            {
+              "current": 0.107042,
+              "baseline": 0.10320800000000001
+            },
+            {
+              "current": 0.105667,
+              "baseline": 0.1065
+            },
+            {
+              "baseline": 0.102625,
+              "current": 0.11804100000000001
+            },
+            {
+              "current": 0.103166,
+              "baseline": 0.10387500000000001
+            },
+            {
+              "baseline": 0.12262500000000001,
+              "current": 0.120375
+            },
+            {
+              "current": 0.123375,
+              "baseline": 0.120042
+            },
+            {
+              "baseline": 0.11966600000000001,
+              "current": 0.116792
+            }
+          ],
+          "speedup": {
+            "median": 0.9834574998500999,
+            "ci95": [
+              0.954368245968842,
+              1.0073778375483307
+            ]
+          }
+        },
+        {
+          "batch": 32,
+          "divided_by_16": false,
+          "inputs_sha256": "be21fa40da4afc203026a519f131b18e9d8c2316cee491187eb201e078ecabf6",
+          "graph_and_labels_sha256": "3796a16a2bfa79cbb31809cc7de3f08b1ed430d0093a0d37805393cf3bb00462",
+          "correct": 32,
+          "trials": [
+            {
+              "current": 0.234042,
+              "baseline": 0.53825
+            },
+            {
+              "baseline": 0.559542,
+              "current": 0.251041
+            },
+            {
+              "baseline": 0.519166,
+              "current": 0.274167
+            },
+            {
+              "current": 0.340667,
+              "baseline": 0.742417
+            },
+            {
+              "current": 0.300417,
+              "baseline": 0.614792
+            },
+            {
+              "baseline": 0.660916,
+              "current": 0.269084
+            },
+            {
+              "current": 0.276625,
+              "baseline": 0.617458
+            },
+            {
+              "baseline": 0.7846660000000001,
+              "current": 0.267042
+            },
+            {
+              "current": 0.38370899999999997,
+              "baseline": 0.830667
+            },
+            {
+              "baseline": 0.741416,
+              "current": 0.349542
+            }
+          ],
+          "speedup": {
+            "median": 2.204095522362908,
+            "ci95": [
+              2.1429714504107293,
+              2.265956477754254
+            ]
+          }
+        },
+        {
+          "batch": 360,
+          "divided_by_16": false,
+          "inputs_sha256": "9c106143c16adb0ed57550dd64ff753622e064026fae22d8336b5acf2bd0101c",
+          "graph_and_labels_sha256": "4817e743c712a9d934eb055297816f5ad826dbf1cddbf58866bbe1bd44f3b780",
+          "correct": 351,
+          "trials": [
+            {
+              "current": 1.796917,
+              "baseline": 5.978625
+            },
+            {
+              "baseline": 5.3145,
+              "current": 1.668708
+            },
+            {
+              "baseline": 5.856333,
+              "current": 1.878334
+            },
+            {
+              "current": 2.515167,
+              "baseline": 7.7936250000000005
+            },
+            {
+              "current": 2.10675,
+              "baseline": 7.204167
+            },
+            {
+              "baseline": 7.049458,
+              "current": 2.0395830000000004
+            },
+            {
+              "current": 2.269667,
+              "baseline": 6.865834
+            },
+            {
+              "baseline": 8.40975,
+              "current": 2.5552499999999996
+            },
+            {
+              "current": 2.6996670000000003,
+              "baseline": 8.116875
+            },
+            {
+              "baseline": 8.108291,
+              "current": 2.537708
+            }
+          ],
+          "speedup": {
+            "median": 3.189961483962719,
+            "ci95": [
+              3.108242389749134,
+              3.419564257742969
+            ]
+          }
+        },
+        {
+          "batch": 4096,
+          "divided_by_16": false,
+          "inputs_sha256": "eb903567fc5367fb6937df3365c27a83726cd8dce5460fdf7f7946924ca96389",
+          "graph_and_labels_sha256": "59014fd437de486137a7dafaef8cd451392c21bdce8b952dcdaa2006d4e101d0",
+          "correct": 3995,
+          "trials": [
+            {
+              "current": 20.795583,
+              "baseline": 66.757333
+            },
+            {
+              "baseline": 59.860417,
+              "current": 16.883333
+            },
+            {
+              "baseline": 69.784625,
+              "current": 25.597167
+            },
+            {
+              "current": 25.673875,
+              "baseline": 91.995333
+            },
+            {
+              "current": 23.993707999999998,
+              "baseline": 79.706292
+            },
+            {
+              "baseline": 81.35149999999999,
+              "current": 22.555875
+            },
+            {
+              "current": 24.396125,
+              "baseline": 90.22566599999999
+            },
+            {
+              "baseline": 90.204375,
+              "current": 26.923875
+            },
+            {
+              "current": 27.604084,
+              "baseline": 92.767792
+            },
+            {
+              "baseline": 92.122084,
+              "current": 26.99475
+            }
+          ],
+          "speedup": {
+            "median": 3.3866236006476953,
+            "ci95": [
+              3.3866236006476953,
+              3.4667881625686645
+            ]
+          }
+        },
+        {
+          "batch": 360,
+          "divided_by_16": true,
+          "inputs_sha256": "d1cf463af8a9b07068984d6caa0b32663e9c7d76c4cda61dbcd27612321ac60b",
+          "graph_and_labels_sha256": "e56fa4a20e1a5ec35a39449b9d605ade28469193c218a837c853ee79ee2481f5",
+          "correct": 351,
+          "trials": [
+            {
+              "current": 5.935292,
+              "baseline": 5.3534999999999995
+            },
+            {
+              "baseline": 5.342916,
+              "current": 5.351500000000001
+            },
+            {
+              "baseline": 8.068624999999999,
+              "current": 7.961875
+            },
+            {
+              "current": 7.475084,
+              "baseline": 7.001625
+            },
+            {
+              "current": 7.013292,
+              "baseline": 6.7625
+            },
+            {
+              "baseline": 6.9791669999999995,
+              "current": 7.543875
+            },
+            {
+              "current": 7.00475,
+              "baseline": 7.1682500000000005
+            },
+            {
+              "baseline": 8.0745,
+              "current": 8.062542
+            },
+            {
+              "current": 8.013208,
+              "baseline": 7.994958
+            },
+            {
+              "baseline": 8.023541999999999,
+              "current": 8.057125
+            }
+          ],
+          "speedup": {
+            "median": 0.9967771990305246,
+            "ci95": [
+              0.9504510943831983,
+              1.0014831550644945
+            ]
+          }
+        }
+      ],
+      "raw_relative_to_fractional": {
+        "median": 3.247394127064436,
+        "ci95": [
+          3.1425405069450827,
+          3.546381168549309
+        ]
+      },
+      "reference_ms": {
+        "rust": 2.1753340000000003,
+        "python": 1.87425
+      }
+    },
+    "epyc-pilot": {
+      "system": "Linux 26.04 Ubuntu x86_64 \u00b7 AMD EPYC 7763 64-Core Processor \u00b7 4 available CPUs \u00b7 15.6 GiB RAM \u00b7 rustc 1.100.1 (20ddd0171 2026-11-25) \u00b7 release",
+      "reference": "CPython 3.12.16 \u00b7 scikit-learn 1.10.0 \u00b7 NumPy 2.3.5 \u00b7 SciPy 1.18.1",
+      "rows": [
+        {
+          "batch": 1,
+          "divided_by_16": false,
+          "inputs_sha256": "2e6ebe35d5ec4760f5a9c5860c8284fa72fc1193cef9a43c9d6e412025e9de23",
+          "graph_and_labels_sha256": "f2c54315b7fe41fc96eeb6476edfc6d294bc3fb26862887707a396312ab94843",
+          "correct": 1,
+          "trials": [
+            {
+              "current": 0.105718,
+              "baseline": 0.105678
+            },
+            {
+              "baseline": 0.105548,
+              "current": 0.105778
+            },
+            {
+              "baseline": 0.105818,
+              "current": 0.10586799999999999
+            },
+            {
+              "current": 0.105657,
+              "baseline": 0.10574800000000001
+            },
+            {
+              "current": 0.10560699999999999,
+              "baseline": 0.105788
+            },
+            {
+              "baseline": 0.10607899999999999,
+              "current": 0.105798
+            },
+            {
+              "current": 0.10600899999999999,
+              "baseline": 0.106339
+            },
+            {
+              "baseline": 0.105527,
+              "current": 0.105878
+            },
+            {
+              "current": 0.105707,
+              "baseline": 0.105608
+            },
+            {
+              "baseline": 0.10566800000000001,
+              "current": 0.105587
+            }
+          ],
+          "speedup": {
+            "median": 1.000194387404823,
+            "ci95": [
+              0.9993425419414794,
+              1.0017139015406176
+            ]
+          }
+        },
+        {
+          "batch": 32,
+          "divided_by_16": false,
+          "inputs_sha256": "be21fa40da4afc203026a519f131b18e9d8c2316cee491187eb201e078ecabf6",
+          "graph_and_labels_sha256": "3796a16a2bfa79cbb31809cc7de3f08b1ed430d0093a0d37805393cf3bb00462",
+          "correct": 32,
+          "trials": [
+            {
+              "current": 0.719065,
+              "baseline": 0.6546339999999999
+            },
+            {
+              "baseline": 0.653232,
+              "current": 0.714726
+            },
+            {
+              "baseline": 0.657651,
+              "current": 0.719706
+            },
+            {
+              "current": 0.7192350000000001,
+              "baseline": 0.6471709999999999
+            },
+            {
+              "current": 0.7236229999999999,
+              "baseline": 0.6514580000000001
+            },
+            {
+              "baseline": 0.656357,
+              "current": 0.720147
+            },
+            {
+              "current": 0.7091270000000001,
+              "baseline": 0.656658
+            },
+            {
+              "baseline": 0.6451370000000001,
+              "current": 0.722291
+            },
+            {
+              "current": 0.72164,
+              "baseline": 0.655215
+            },
+            {
+              "baseline": 0.660867,
+              "current": 0.736548
+            }
+          ],
+          "speedup": {
+            "median": 0.9091744291191142,
+            "ci95": [
+              0.9038786861813376,
+              0.9120867159127306
+            ]
+          }
+        },
+        {
+          "batch": 360,
+          "divided_by_16": false,
+          "inputs_sha256": "9c106143c16adb0ed57550dd64ff753622e064026fae22d8336b5acf2bd0101c",
+          "graph_and_labels_sha256": "4817e743c712a9d934eb055297816f5ad826dbf1cddbf58866bbe1bd44f3b780",
+          "correct": 351,
+          "trials": [
+            {
+              "current": 6.212932,
+              "baseline": 7.247897
+            },
+            {
+              "baseline": 7.277913,
+              "current": 6.167827
+            },
+            {
+              "baseline": 7.290536,
+              "current": 6.182034000000001
+            },
+            {
+              "current": 6.143591000000001,
+              "baseline": 7.243368
+            },
+            {
+              "current": 6.144352,
+              "baseline": 7.252636
+            },
+            {
+              "baseline": 7.2814689999999995,
+              "current": 6.145805
+            },
+            {
+              "current": 6.167305,
+              "baseline": 7.279195
+            },
+            {
+              "baseline": 7.240713,
+              "current": 6.181602
+            },
+            {
+              "current": 6.160473,
+              "baseline": 7.23903
+            },
+            {
+              "baseline": 7.268515,
+              "current": 6.147549000000001
+            }
+          ],
+          "speedup": {
+            "median": 1.1796451602339726,
+            "ci95": [
+              1.177528529585956,
+              1.1803744316731855
+            ]
+          }
+        },
+        {
+          "batch": 4096,
+          "divided_by_16": false,
+          "inputs_sha256": "eb903567fc5367fb6937df3365c27a83726cd8dce5460fdf7f7946924ca96389",
+          "graph_and_labels_sha256": "59014fd437de486137a7dafaef8cd451392c21bdce8b952dcdaa2006d4e101d0",
+          "correct": 3995,
+          "trials": [
+            {
+              "current": 67.684692,
+              "baseline": 82.309857
+            },
+            {
+              "baseline": 82.368207,
+              "current": 67.72379500000001
+            },
+            {
+              "baseline": 82.452493,
+              "current": 67.960768
+            },
+            {
+              "current": 67.7272,
+              "baseline": 82.029512
+            },
+            {
+              "current": 67.501358,
+              "baseline": 82.223886
+            },
+            {
+              "baseline": 82.420835,
+              "current": 67.63964299999999
+            },
+            {
+              "current": 67.702381,
+              "baseline": 82.1804
+            },
+            {
+              "baseline": 82.20121900000001,
+              "current": 67.598737
+            },
+            {
+              "current": 67.70807199999999,
+              "baseline": 82.10619600000001
+            },
+            {
+              "baseline": 82.040634,
+              "current": 67.733624
+            }
+          ],
+          "speedup": {
+            "median": 1.2149325433220677,
+            "ci95": [
+              1.2126500367637114,
+              1.2181071379334323
+            ]
+          }
+        },
+        {
+          "batch": 360,
+          "divided_by_16": true,
+          "inputs_sha256": "d1cf463af8a9b07068984d6caa0b32663e9c7d76c4cda61dbcd27612321ac60b",
+          "graph_and_labels_sha256": "e56fa4a20e1a5ec35a39449b9d605ade28469193c218a837c853ee79ee2481f5",
+          "correct": 351,
+          "trials": [
+            {
+              "current": 7.228260000000001,
+              "baseline": 7.234592
+            },
+            {
+              "baseline": 7.254919999999999,
+              "current": 7.236075
+            },
+            {
+              "baseline": 7.258647,
+              "current": 7.253738
+            },
+            {
+              "current": 7.277913,
+              "baseline": 7.229112000000001
+            },
+            {
+              "current": 7.262985,
+              "baseline": 7.240984
+            },
+            {
+              "baseline": 7.2367550000000005,
+              "current": 7.257655
+            },
+            {
+              "current": 7.289133,
+              "baseline": 7.276059
+            },
+            {
+              "baseline": 7.2882620000000005,
+              "current": 7.247847
+            },
+            {
+              "current": 7.2701780000000005,
+              "baseline": 7.218863
+            },
+            {
+              "baseline": 7.277713,
+              "current": 7.264588
+            }
+          ],
+          "speedup": {
+            "median": 0.9994415627843765,
+            "ci95": [
+              0.9970455433339647,
+              1.0013413577996677
+            ]
+          }
+        }
+      ],
+      "raw_relative_to_fractional": {
+        "median": 1.181309946309002,
+        "ci95": [
+          1.17691502608425,
+          1.1839608804032533
+        ]
+      },
+      "reference_ms": {
+        "rust": 6.151464,
+        "python": 3.003337
+      }
+    }
+  }
+}

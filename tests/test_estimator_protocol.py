@@ -170,16 +170,16 @@ def test_import_does_not_load_sklearn():
 PORT_GAPS = {
     "sparse": frozenset("""
         AdaBoostClassifier AdaBoostRegressor BaggingClassifier BaggingRegressor Binarizer
-        CalibratedClassifierCV ClassifierChain ColumnTransformer DBSCAN DecisionTreeClassifier
+        CalibratedClassifierCV ClassifierChain ColumnTransformer DecisionTreeClassifier
         DecisionTreeRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
         KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer LinearSVC
-        LinearSVR LocalOutlierFactor MissingIndicator
+        LinearSVR LocalOutlierFactor
         MultiOutputClassifier MultiOutputRegressor NearestCentroid Normalizer NuSVC NuSVR
         OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier
         RadiusNeighborsRegressor RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor
         RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel
-        SequentialFeatureSelector SimpleImputer SVC SVR
+        SequentialFeatureSelector SVC SVR
     """.split()),
 }
 

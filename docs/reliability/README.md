@@ -29,6 +29,15 @@ missing value in the input. **Link to this result** keeps the estimator,
 fixture digest and revision together. The runner link uses the measured
 revision; general source links follow the main branch.
 
+**Share a setting.** Use the link inside the experiment to include the
+weight and query, training mode and penalty, flag and reading, or tree
+replay, counts and query. A repeated, missing or mixed setting can change
+the answer. For example, query 4 gives class 41 at weight `0.000010`
+but 97 at `0.000011`. A link specifying both weights is rejected. If
+the separate tree replay cannot load, the original probabilities remain
+visible. **Retry report** fetches and verifies the requested archive
+again without resetting the filters.
+
 At revision `f9bf9427caf20fa7ae1339d04da42f3f680b8a7e`, the new
 [operation archive](runs/operations-f9bf942.json) covers **10 of 207 paths**
 directly, up from zero with this revision-and-digest format. Nine were
@@ -122,6 +131,63 @@ See [which fitted state survives a restart](../fitted-state.md). With all rows
 and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
+
+### Can filling a gap with zero change a prediction?
+
+Try the [stored zero](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.SimpleImputer&revision=a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c&fixture=15b540154df454a97183f16008db8e8485c672bce306f9868f4322a427330b84&flags=on&reading=zero)
+in `[1, −3, 0, 0]`. The last column's training median is zero. If that
+sensor goes offline and the imputer fills the gap with **the same value**,
+will class 99 still win? Change just the last reading, then repeat with
+[flags off](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=linear_model.RidgeClassifier&revision=a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c&fixture=15b540154df454a97183f16008db8e8485c672bce306f9868f4322a427330b84&flags=off&reading=missing).
+
+| Last reading | Stored inputs | Value after fill | Last flag when enabled | Margin without flags | Margin with flags |
+|---|---:|---:|---:|---:|---:|
+| Absent coordinate | 2 | 0 | 0 | −0.049446 | +0.008464 |
+| Stored zero | 3 | 0 | 0 | −0.049446 | +0.008464 |
+| Stored NaN | 3 | 0 | 1 | −0.049446 | −0.133170 |
+
+A positive margin selects **99**; otherwise the label is **7**. Within
+the flagged fit, only one flag changes. It lowers the margin by about
+0.142 and reverses the decision. Switching flags off **refits** the
+classifier. That changes the other coefficients too. All three queries
+then receive 7. This is a designed boundary example, not an accuracy gain.
+
+The eight training rows have no observed `x2`. The
+[median projection](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.SimpleImputer&revision=a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c&fixture=a618fbdc00e87e091cc93b579d027f9b944942d9fdb1263d9d58f05cb049ea7e)
+keeps `x0, x1, x3`, followed by flags for `x1, x2, x3`. The two stored
+zeros in the result survive: the CSC offsets are `[0,3,6,8,8,8,9]`.
+The [standalone mask](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.MissingIndicator&revision=a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c&fixture=a729bcda5d0e38ec948c7b099f1a98a527673d84dd989349968bb7928eef482a)
+stores only one true flag. Change the first query's `x0` to NaN and the
+[standalone default rejects it at transform](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=impute.MissingIndicator&revision=a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c&fixture=afad482c1552c4913eeb44dc8b619a1a4060d7d9f65c68434d2d07fc702dce7f):
+`x0` was complete in training. The [mean example](../fitted-state.md#what-does-a-blank-sparse-reading-mean)
+shows how the attached imputer handles a new gap.
+
+`stored_query_zeros` lists zero-based `[row, column]` coordinates. Dropping
+`[1,3]` would leave the dense numbers unchanged but change the fixture
+digest. Each engine fits `SimpleImputer → StandardScaler(with_mean=False)
+→ RidgeClassifier`, saves and reloads it in memory, and checks the
+projections, labels and scores. The [rational calculation](../../benchmarks/sparse_readings.py)
+solves in the original feature units. At α = 1, dividing by a feature's
+standard deviation before fitting is equivalent to penalizing its
+unscaled coefficient squared times the population variance. A constant
+uses scale one. The intercept is unpenalized. The two engines' margins
+differed by at most `3.34e−16` (limit `1e−12`).
+
+The [ninth archive](runs/operations-a818efc.json) repeats all 35 earlier
+records exactly. Six new comparisons add 121 paired outputs for a total
+of **724**, with **39 passes and two known differences**. Direct coverage
+grows from ten to eleven paths through `MissingIndicator`. Pipeline coverage
+grows from seven to eight through `StandardScaler`, which has no direct
+operation here. No older revision inherits either change.
+
+With the [benchmark pins](../../benchmarks/requirements.txt) at
+[`a818efcc`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/a818efcc6a491fa5d2b91a9366acf6db5fc7bb3c):
+
+```sh
+python benchmarks/sparse_readings.py
+python benchmarks/operations.py --fixture 15b540154df454a97183f16008db8e8485c672bce306f9868f4322a427330b84
+python benchmarks/test_operations.py
+```
 
 ### How small is a negligible weight?
 

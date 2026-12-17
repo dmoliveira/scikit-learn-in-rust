@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import _array, _Estimator, _features, _integer, _seed, _unpack, _weight_vector
+from ._base import _array, _csr_rows, _Estimator, _features, _integer, _seed, _unpack, _weight_vector
 from .manifold import _spectral
 
 
@@ -129,8 +129,9 @@ class MiniBatchKMeans(_Centroids):
 
 
 class DBSCAN(_Estimator):
-    """Cluster dense rows within eps, including the point itself. Noise has label -1."""
+    """Cluster dense or sparse rows within eps, including self. Noise has label -1."""
     _estimator_type = "clusterer"
+    _sparse_input = True
     _params = ("eps", "min_samples")
 
     def __init__(self, eps=0.5, *, min_samples=5):
@@ -138,14 +139,22 @@ class DBSCAN(_Estimator):
         self.min_samples = min_samples
 
     def fit(self, X, y=None, sample_weight=None):
-        x = _array(X)
-        if x.ndim != 2:
-            raise ValueError("Expected a two-dimensional input")
-        weights = _weight_vector(sample_weight, len(x))
+        x = self._checked_matrix(X)
+        if hasattr(x, "tocsr"):
+            x = _csr_rows(x)
+        elif x.dtype.kind == "O":
+            x = _array(x)
+        elif x.dtype.kind not in "biuf":
+            raise ValueError("DBSCAN requires numeric features")
+        weights = _weight_vector(sample_weight, x.shape[0])
         minimum = _integer(self.min_samples, "min_samples", 1)
-        labels, core, centers, count = _native.dbscan(x, self.eps, minimum, weights)
-        self.labels_, self.components_, self.n_clusters_ = labels, centers, count
-        self.core_sample_indices_ = core.astype(np.intp, copy=False)
+        labels, core, count = _native.dbscan(_features(x), self.eps, minimum, weights)
+        core = core.view(np.intp)
+        # Gather from the rows used for clustering. With no core rows
+        # scikit-learn returns an empty dense float64 matrix even for CSR.
+        components = x[core] if core.size else np.empty((0, x.shape[1]))
+        self.labels_, self.components_, self.n_clusters_ = labels, components, count
+        self.core_sample_indices_ = core
         self.n_features_in_ = x.shape[1]
         return self
 

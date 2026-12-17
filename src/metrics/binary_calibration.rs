@@ -1,4 +1,4 @@
-//! Unweighted binary probability scores and uniform-width reliability diagrams.
+//! Unweighted binary probability scores and reliability diagrams.
 use crate::{Labels, Result, Vector};
 
 #[cfg(feature = "serde")]
@@ -61,6 +61,60 @@ fn batch_loss(actual: &Labels, probability: &Vector) -> Result<Sum> {
 /// observed class is valid. The unweighted binary loss ranges from 0 to 1.
 pub fn brier_score_loss(actual: &Labels, probability: &Vector) -> Result<f64> {
     Ok(batch_loss(actual, probability)?.mean(actual.len()))
+}
+
+/// Bin rule for a batch of class-1 probabilities. Each variant takes a bin
+/// count from one through [`BinaryCalibration::MAX_BINS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalibrationBins {
+    /// Same fixed edges as [`BinaryCalibration`]; mergeable across batches.
+    Uniform(usize),
+    /// Empirical quantiles: edge j is the smallest value with cumulative
+    /// frequency at least j / bins. Ties stay together at the first matching
+    /// edge, so sizes may differ and some bins can be empty.
+    EqualFrequency(usize),
+}
+
+/// Binary expected calibration error (ECE), **not** multiclass confidence.
+/// Supply the probability of label 1. Each row has weight one. Sum each
+/// nonempty bin's fraction of rows times its absolute difference between
+/// mean prediction and event rate. Both 0 and 1 are valid. Internal edges
+/// belong to the lower bin. Empty bins contribute 0.
+///
+/// Equal-frequency cut points depend on this entire batch (O(n log n) time,
+/// O(n + bins) extra space). For streaming use [`BinaryCalibration::mean_absolute_gap`].
+///
+/// ```
+/// use sklearn_rust::{array, metrics::{CalibrationBins::Uniform, expected_calibration_error}};
+/// let (y, p) = (array![1, 0], array![0.1, 0.9]);
+/// // Pooling both days hides two opposite errors.
+/// assert!(expected_calibration_error(&y, &p, Uniform(1))? < 1e-15);
+/// assert!((expected_calibration_error(&y, &p, Uniform(2))? - 0.9).abs() < 1e-15);
+/// # Ok::<(), sklearn_rust::Error>(())
+/// ```
+pub fn expected_calibration_error(
+    actual: &Labels,
+    probability: &Vector,
+    bins: CalibrationBins,
+) -> Result<f64> {
+    let (CalibrationBins::Uniform(count) | CalibrationBins::EqualFrequency(count)) = bins;
+    let mut state = BinaryCalibration::new(count)?;
+    if matches!(bins, CalibrationBins::EqualFrequency(_)) && count > 1 {
+        // All other state, including streaming checkpoints, keeps uniform
+        // edges. This private batch accumulator is never returned or merged.
+        if probability.is_empty() || actual.len() != probability.len() {
+            return Err("expected two nonempty vectors of equal length");
+        }
+        let mut sorted = probability.to_vec();
+        sorted.sort_unstable_by(f64::total_cmp);
+        for (i, edge) in state.edges.iter_mut().enumerate() {
+            // Zero-based ceil(j*n/k)-1 without rounding an integer up.
+            let index = ((i + 1) as u128 * sorted.len() as u128 - 1) / count as u128;
+            *edge = sorted[index as usize];
+        }
+    }
+    state.partial_fit(actual, probability)?;
+    state.mean_absolute_gap()
 }
 
 /// One uniform probability interval. Both averages are `None` exactly

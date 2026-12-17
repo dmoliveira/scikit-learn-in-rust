@@ -1,5 +1,7 @@
 //! Generalized linear models with variance proportional to `mean^power`.
 //! Fit the weighted average half deviance plus an elastic-net penalty.
+//! Nonzero weights must share one sign with a finite, nonzero total.
+//! Reversing every sign leaves the objective and the D² score unchanged.
 use super::LinearModel;
 use crate::{
     Result, Vector,

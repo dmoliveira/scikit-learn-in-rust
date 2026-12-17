@@ -33,23 +33,29 @@ class _Forest(_TreeSettings):
         self.oob_score = oob_score
         self.max_samples = max_samples
 
-    def _settings(self, x, weights):
-        base = super()._settings(x, weights)
+    def _settings(self, x):
+        base = super()._settings(x)
         draws = self.max_samples
-        if isinstance(draws, (float, np.floating)) and 0 < draws <= 1:
-            mass = len(x) if weights is None else weights.sum()
-            if not np.isfinite(mass):
-                raise ValueError("Expected finite total sample weight")
-            draws = max(1, int(draws * mass))
+        fraction = None
+        if isinstance(draws, (float, np.floating)):
+            # Rust resolves the count after global class balancing.
+            fraction, draws = float(draws), None
         elif draws is not None:
             draws = _integer(draws, "max_samples", 1)
-        return (base, _integer(self.n_estimators, "n_estimators", 1), self.bootstrap, draws, self.oob_score)
+        return (base, _integer(self.n_estimators, "n_estimators", 1), self.bootstrap, draws,
+                self.oob_score, fraction)
 
-    def _finish(self, model, x, settings):
+    def _finish(self, result, x, settings):
+        model, draws = result
+        if isinstance(self.max_samples, (float, np.floating)) and draws < max(10, len(x) ** (1 / 3)):
+            warnings.warn(f"Using max_samples={self.max_samples} results in a low number "
+                          f"({draws}) of bootstrap samples. Consider an integer max_samples.",
+                          UserWarning, stacklevel=3)
         oob = model.oob()
         if oob is not None and not oob[1].all():
             warnings.warn("Some rows have no out-of-bag predictions; increase n_estimators",
                           RuntimeWarning, stacklevel=3)
+        self._n_samples_bootstrap = draws if self.bootstrap else None
         for name in ("oob_score_", "oob_counts_", "oob_decision_function_", "oob_prediction_"):
             self.__dict__.pop(name, None)
         if oob is not None:
@@ -88,7 +94,7 @@ class RandomForestClassifier(_TreeClassification, _Forest):
         balance = self.class_weight if isinstance(self.class_weight, str) else None
         factors = self.class_weight if balance is None else None
         w = _class_weights(classes, codes, factors, sample_weight)
-        return (self._settings(x, w), balance), w
+        return (self._settings(x), balance), w
 
 
 class RandomForestRegressor(_TreeRegression, _Forest):
@@ -145,9 +151,9 @@ class _Boosting(_TreeSettings):
     def fit(self, X, y, sample_weight=None):
         if self.loss != self._loss or self.init not in (None, "zero"):
             raise ValueError(f"Expected loss='{self._loss}' and init=None or 'zero'")
-        x = _array(X)
-        w = None if sample_weight is None else _array(sample_weight)
-        base = self._settings(x, w)
+        x = self._training_matrix(X)
+        w = _weight_vector(sample_weight, len(x))
+        base = self._settings(x)
         settings = (base, _integer(self.n_estimators, "n_estimators", 1), self.learning_rate,
                     self.subsample, self.init == "zero")
         if isinstance(self, _Classifier):

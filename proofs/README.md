@@ -231,17 +231,17 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1063 across 59 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+to 1069 across 59 Lean files. The [dashboard data](../docs/reliability/evidence.json)
 now links **187 paths** (previously 55) to **1006 distinct declarations**
 (previously 143) through 1702 scoped links. Of the 1529 added links, 148 point
 to existing declarations and 1381 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
-The [reference results](../docs/reliability/README.md) are independent: 99 paths
+The [reference results](../docs/reliability/README.md) are independent: 100 paths
 have a recorded pass (96 also have a theorem link), 91 have mappings without
-outcomes, and 17 are uncurated. The operation archives distinguish 10 directly
-compared paths, seven exercised in pipelines and three with known differences.
+outcomes, and 16 are uncurated. The operation archives distinguish 11 directly
+compared paths, eight exercised in pipelines and three with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
 Metrics and other shared code can have proofs without a corresponding estimator.
@@ -249,14 +249,14 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | Source | Public theorems | Examples of scope |
 |---|---:|---|
 | [AdaptiveGrid](AdaptiveGrid.lean) | 18 | Stable refinement, cached likelihoods, repeated penalties, failed scores, adjacent bounds and empirical baseline |
-| [Baselines](Baselines.lean) | 53 | Split gains, signed votes, fold coverage, tied ranks, kernel centering, binary stacking penalties and exact margins |
+| [Baselines](Baselines.lean) | 57 | Split gains, bootstrap and feature draws, signed votes, fold coverage, tied ranks, kernel centering, binary stacking penalties and exact margins |
 | [BitMasks](BitMasks.lean) | 6 | Lowest set bit, bounded traversal, reversal, strict winners and cross-block tie budgets |
 | [Bounded](Bounded.lean) | 8 | Saturating batch ends, indexed completions, arbitrary ordered updates, first errors and exact work counts |
 | [BranchLayout](BranchLayout.lean) | 19 | Signed selectors, remainder, slice ownership, aligned names and values, native union trees and sparse placement |
 | [CallbackBuffers](CallbackBuffers.lean) | 14 | Safe delayed reads, private batches, immediate capture, indexed schedules and chain feedback |
 | [ClassColumns](ClassColumns.lean) | 22 | Stack partitions, class positions, zero padding, calibration coverage, binary reversal and soft voting layouts |
 | [Continuation](Continuation.lean) | 7 | Epoch limits, per-class sample counts, PA-I skips, paused averages and staged updates |
-| [Coordinate](Coordinate.lean) | 50 | Conditional minima, residuals, regularization, block inversion and signed-weight counterexamples |
+| [Coordinate](Coordinate.lean) | 51 | Conditional minima, residuals, regularization, block inversion and signed-weight counterexamples |
 | [CrossFit](CrossFit.lean) | 6 | Unique holdouts, member columns, prediction placement, target exclusion and chain order |
 | [DeletedScores](DeletedScores.lean) | 10 | Masked deletion losses, shared and per-target optima, equality cases and Ridge refit lookup |
 | [Elimination](Elimination.lean) | 14 | Original IDs, magnitude ties, removal dates, reachable widths, fold snapshots and first-best refitting |
@@ -301,7 +301,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [StepUp](StepUp.lean) | 8 | Sorted ranks, bounded recounts, fallback, discovery masks and strict thresholds |
 | [Stopping](Stopping.lean) | 18 | Histogram stopping windows, patience, validation counts, retained histories and staged prediction |
 | [Stratified](Stratified.lean) | 15 | First appearance, distinct keys, cyclic allocation, shuffling, per-row ID writes, class survival and exact fold sizes |
-| [Streaming](Streaming.lean) | 140 | Merges, feature masks, clustering, online state, ranks and metrics |
+| [Streaming](Streaming.lean) | 141 | Merges, feature masks, imputed means, clustering, online state, ranks and metrics |
 | [TargetEncoding](TargetEncoding.lean) | 15 | Fold runs, reverse slices, prior and category exclusion, rational refits and adaptive weights |
 | [TargetUnits](TargetUnits.lean) | 7 | Affine inversion, detecting changed or repeated inverses, constant targets and per-output decoding |
 | [ThresholdCurves](ThresholdCurves.lean) | 20 | Binary response orientation, sorted class counts, tied decisions and first winning cutoff |

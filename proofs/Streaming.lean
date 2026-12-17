@@ -740,6 +740,27 @@ theorem sparse_observation_count (stored : List (Option Int)) (rows : Nat)
   dsimp
   omega
 
+-- Impute a column with an arbitrary fill. Clearing both denominators
+-- shows exactly how its mean moves: each gap contributes the same
+-- residual. Explicit and implicit observed zeros both count toward n.
+theorem imputed_mean_gap (stored : List (Option Int)) (zeros : Nat) (fill : Int) :
+    let seen := stored.filterMap id
+    let n := (seen.length : Int) + zeros
+    let gaps := (stored.length : Int) - seen.length
+    n * (stored.map (fun x => x.getD fill)).sum -
+        ((stored.length : Int) + zeros) * seen.sum =
+      gaps * (n * fill - seen.sum) := by
+  have total : (stored.map (fun x => x.getD fill)).sum =
+      (stored.filterMap id).sum +
+        ((stored.length : Int) - (stored.filterMap id).length) * fill := by
+    induction stored with
+    | nil => simp
+    | cons x xs ih =>
+      cases x <;> simp at * <;> grind
+  dsimp
+  rw [total]
+  grind
+
 -- At cutoff zero, the measured variance must be positive AND the
 -- training column must contain distinct values. Even if the calculated
 -- variance of a constant is positive, its observed range is zero.

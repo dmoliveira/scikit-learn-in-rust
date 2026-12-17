@@ -1,14 +1,18 @@
 """Offline regression checks for the delayed evaluation protocol."""
 from collections import Counter
+from decimal import Decimal, localcontext
+from fractions import Fraction
 import json
+import math
 import pickle
+from statistics import quantiles
 from types import SimpleNamespace
 import unittest
 
 import numpy as np
 
 from replication import (DAY, PLAN, ROOT, START, Delayed, Reading, captures, check_calendar, check_sgd,
-                         day, evaluate, intervals, replay, summarize)
+                         day, evaluate, intervals, primary_delta, replay, summarize)
 
 
 class ReplicationTests(unittest.TestCase):
@@ -189,6 +193,19 @@ class ReplicationTests(unittest.TestCase):
         self.assertFalse(pairs)
         self.assertEqual((counts["nonpositive_lead"], counts["discarded"], counts["pending"]), (1, 1, 1))
 
+    def test_seasonal_intersection_uses_only_past(self):
+        rows = [Reading(t, t, t, float(i)) for i, t in
+                enumerate([0, 60000, DAY, DAY + 60000])]
+        pairs, _, _ = replay("traffic", 1, rows)
+        self.assertIsNone(pairs[0]["prediction"]["seasonal"])
+        self.assertEqual(pairs[1]["prediction"]["seasonal"], 1.)
+        self.assertFalse(pairs[1]["transition"])
+        np.testing.assert_allclose(pairs[1]["features"], [2. / 6000., 0.])
+
+
+class ForecastDecisionTests(unittest.TestCase):
+    """Test the frozen scoring rule on synthetic losses without importing River."""
+
     def test_calendar_blocks_and_no_early_win(self):
         self.assertEqual(intervals([-1.] * 11), {})
         self.assertEqual(intervals([-1.] * 12), {"1": [-1., -1.], "2": [-1., -1.], "4": [-1., -1.]})
@@ -225,6 +242,83 @@ class ReplicationTests(unittest.TestCase):
         self.assertEqual((len(result["horizons"][1]["daily"]), result["complete_days"]), (21, 18))
         self.assertTrue(result["horizons"][1]["improvement"])
 
+    def decision(self, feed, saved_by_day):
+        """Full polling schedule; vary only the paired losses by issue day."""
+        window = [dict(start_ms=START + i*DAY, end_ms=START + (i+1)*DAY - 59000,
+                       minutes=1440) for i in range(29)]
+        cfg = PLAN["feeds"][feed]
+        polls = Counter({(feed, day(w["start_ms"])): 1440 // cfg["poll_minutes"] for w in window})
+        pairs = []
+        for w, gains in zip(window[14:28], saved_by_day, strict=True):
+            for j, gain in enumerate(gains):
+                t = w["start_ms"] + 360000*j
+                pairs.append(dict(issued_ms=t, target_ms=t+1, available_ms=t+2,
+                                  ready=True, transition=False, prediction={"seasonal": None},
+                                  absolute_error=dict(last=gain, residual=0., level=0., ewma=0.)))
+        runs = {h: (pairs, {}, []) for h in cfg["horizons"]}
+        return summarize(feed, runs, polls, window, False)["horizons"]
+
+    def test_meeting_the_practical_threshold_is_not_beating_it(self):
+        # One fewer bike of absolute error in 20 questions is exactly the
+        # cutoff. Repeating the same gain for 14 days cannot improve it.
+        for feed, count, saved in (("bikes", 20, 1.), ("weather", 50, 1.), ("traffic", 20, 40.)):
+            for gain, win in ((saved, False), (math.nextafter(saved, 0.), False),
+                              (math.nextafter(saved, math.inf), True)):
+                with self.subTest(feed=feed, gain=gain):
+                    daily = [[gain] + [0.] * (count-1)] * 14
+                    for row in self.decision(feed, daily).values():
+                        self.assertEqual(row["improvement"], win)
+                        self.assertEqual(row["complete_day_mean_delta"], -gain/count)
+                        self.assertEqual(row["block_intervals"],
+                                         {str(k): [-gain/count]*2 for k in (1, 2, 4)})
+
+    def test_small_paired_loss_survives_cancellation(self):
+        # A small residual loss is lost if it is first subtracted from
+        # 1,000 in binary64. Averaging those differences accurately is too late.
+        small = 2.**-46
+        pairs = [dict(absolute_error=dict(last=1000., residual=small)),
+                 dict(absolute_error=dict(last=0., residual=1000.))]
+        self.assertEqual(primary_delta(pairs), small/2)
+        self.assertEqual(primary_delta(pairs[::-1]), small/2)
+
+    def test_one_block_length_can_veto_a_win(self):
+        # Six good days together, then eight just at the threshold. With
+        # four-day blocks a resample can often miss all six good days.
+        daily = [[1.] * 13 + [0.] * 87] * 6 + [[1.] + [0.] * 19] * 8
+        row = self.decision("bikes", daily)[1]
+        self.assertEqual(row["complete_day_mean_delta"], -59/700)
+        self.assertEqual(row["descriptive"]["paired_minus_last"]["residual"], -86/760)
+        bounds = row["block_intervals"]
+        self.assertEqual([bounds[str(k)][1] for k in (1, 2, 4)], [-43/700, -39/700, -1/20])
+        self.assertFalse(row["improvement"])
+
+    def test_calendar_gaps_and_truncated_blocks_match_decimal_percentiles(self):
+        # Independent scalar replay of the same PCG64 draws. Keep the
+        # calendar holes until AFTER slicing the final draw to 21 dates.
+        holes = {2, 4, 8, 11, 12, 15, 16, 17}
+        days = [np.nan if i in holes else (-1)**i * Fraction(i*i+17, 100+i) for i in range(21)]
+        expected = {}
+        rng = np.random.Generator(np.random.PCG64(42))
+        with localcontext() as ctx:
+            ctx.prec = 80
+            values = [None if i in holes else Decimal(x.numerator)/x.denominator
+                      for i, x in enumerate(days)]
+            for block in (1, 2, 4):
+                windows = [values[j:j+block] for j in range(22-block)]
+                draws = iter(rng.choice(len(windows), 2000*math.ceil(21/block)))
+                means = []
+                for _ in range(2000):
+                    sample = []
+                    while len(sample) < 21:
+                        sample.extend(windows[next(draws)])
+                    scored = [x for x in sample[:21] if x is not None]
+                    if scored:
+                        means.append(sum(scored)/len(scored))
+                cuts = quantiles(means, n=40, method="inclusive")
+                expected[str(block)] = [float(cuts[0]), float(cuts[-1])]
+        self.assertEqual(intervals(days), expected)
+        self.assertNotEqual(intervals([x for i, x in enumerate(days) if i not in holes]), expected)
+
     def test_whole_missing_day_differs_from_skipped_polls_inside_a_capture(self):
         window = [dict(start_ms=t, end_ms=t + 120000, minutes=3) for t in (START, START + 2*DAY)]
         polls = Counter({("traffic", day(t["start_ms"])): 2 for t in window})
@@ -232,15 +326,6 @@ class ReplicationTests(unittest.TestCase):
         daily = list(result["horizons"][1]["daily"].values())
         self.assertEqual([(d["outside_recordings"], d["missed"]) for d in daily],
                          [(1437, 1), (1440, 0), (1437, 1)])
-
-    def test_seasonal_intersection_uses_only_past(self):
-        rows = [Reading(t, t, t, float(i)) for i, t in
-                enumerate([0, 60000, DAY, DAY + 60000])]
-        pairs, _, _ = replay("traffic", 1, rows)
-        self.assertIsNone(pairs[0]["prediction"]["seasonal"])
-        self.assertEqual(pairs[1]["prediction"]["seasonal"], 1.)
-        self.assertFalse(pairs[1]["transition"])
-        np.testing.assert_allclose(pairs[1]["features"], [2. / 6000., 0.])
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 //! Compressed sparse rows. Each row stores sorted, distinct feature indices.
-use crate::{Axis, Matrix, Result};
+use crate::{Axis, Matrix, Result, array_all};
 use rayon::prelude::*;
 mod columns;
 
@@ -253,7 +253,7 @@ impl Features<'_> {
 
     pub(crate) fn validate(self, valid: impl Fn(&f64) -> bool) -> Result<()> {
         let ok = match self {
-            Self::Dense(x) => !x.is_empty() && x.iter().all(|v| v.is_finite() && valid(v)),
+            Self::Dense(x) => !x.is_empty() && array_all(x.view(), |v| v.is_finite() && valid(&v)),
             Self::Sparse(x) => x.values.iter().all(valid),
         };
         if !ok {

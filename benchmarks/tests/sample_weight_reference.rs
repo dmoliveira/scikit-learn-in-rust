@@ -17,6 +17,9 @@ use sklearn_rust::{
     },
 };
 
+#[path = "sample_weight_reference/trees.rs"]
+mod trees;
+
 #[test]
 #[ignore = "requires the pinned scikit-learn reference environment"]
 fn logistic_zero_mass_class_keeps_its_softmax_column() -> Result<()> {
@@ -182,6 +185,25 @@ fn weighted_losses_and_zero_mass_shard() -> Result<()> {
                 d2_tweedie_score_with_sample_weight(&y, &p, power, &w).map_err(Error::msg)?,
             )?;
         }
+        // The reversed arrays above exercise the strided solver. Materialize
+        // the same logical rows and compare both signs on the packed path.
+        kwargs.set_item("power", 0.)?;
+        let packed = p.as_standard_layout().into_owned();
+        let weights = w.as_standard_layout().into_owned();
+        for weights in [&weights, &(-&weights)] {
+            kwargs.set_item("sample_weight", weights.to_pyarray(py))?;
+            compare(
+                "mean_tweedie_deviance",
+                mean_tweedie_deviance_with_sample_weight(&y, &packed, 0., weights)
+                    .map_err(Error::msg)?,
+            )?;
+            compare(
+                "d2_tweedie_score",
+                d2_tweedie_score_with_sample_weight(&y, &packed, 0., weights)
+                    .map_err(Error::msg)?,
+            )?;
+        }
+        kwargs.set_item("sample_weight", w.to_pyarray(py))?;
         kwargs.del_item("power")?;
         // The first zero-weight reading is a complete, unscorable batch.
         // After merging, compare the whole history to a single sklearn call.

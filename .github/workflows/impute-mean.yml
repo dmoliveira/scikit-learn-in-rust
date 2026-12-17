@@ -1,0 +1,73 @@
+name: Matched mean imputation
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, reopened]
+    paths:
+      - .github/workflows/impute-mean.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      # The corrected solver at 7094813e plus the same six-layout harness as the candidate.
+      BASELINE: b361afbcb0039a021ad460809eb727ed0132158b
+      CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+      CARGO_INCREMENTAL: 0
+      RAYON_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BASELINE }}
+          path: target/before
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check the shared fixture, worker and measurements
+        run: |
+          git diff --no-index --exit-code target/before/benchmarks/examples/impute_mean.rs benchmarks/examples/impute_mean.rs
+          git diff --no-index --exit-code target/before/benchmarks/examples/paired benchmarks/examples/paired
+          git diff --no-index --exit-code target/before/benchmarks/src/lib.rs benchmarks/src/lib.rs
+          git diff --no-index --exit-code target/before/benchmarks/src/builds.rs benchmarks/src/builds.rs
+          rustc --version --verbose > target/toolchain.txt
+          git -C target/before rev-parse HEAD > target/baseline.txt
+          git rev-parse HEAD > target/candidate.txt
+      - name: Freeze the original compensated mean
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/baseline
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/target/baseline/build
+        run: cargo run --locked --release --manifest-path target/before/Cargo.toml -p sklearn-bench --example impute_mean -- --save-worker target/original
+      - name: Freeze the selected implementation
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/candidate
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/target/candidate/build
+        run: cargo run --locked --release -p sklearn-bench --example impute_mean -- --save-worker target/selected
+      - name: Measure fit and transform in fresh workers
+        run: |
+          target/selected --baseline target/original --threads 1 --repeats 7 --order-seed 460 --rounds 10 --output target/impute-460.json
+          target/selected --baseline target/original --threads 1 --repeats 7 --order-seed 457 --rounds 12 --output target/impute-457.json
+      - name: Show changes in numerical answers, timing and RSS
+        run: cargo xtask profile-summary target/impute-460.json target/impute-457.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: impute-${{ matrix.runner }}-${{ env.CANDIDATE }}
+          path: |
+            target/toolchain.txt
+            target/baseline.txt
+            target/candidate.txt
+            target/original
+            target/selected
+            target/impute-*.json
+          if-no-files-found: error
+          retention-days: 30

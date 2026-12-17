@@ -36,7 +36,7 @@ class _Histogram(_Estimator):
                  l2_regularization: float = 0., max_features: float = 1., max_bins: int = 255,
                  early_stopping: bool | str = "auto", scoring: str = "loss",
                  validation_fraction: float | int | None = 0.1, n_iter_no_change: int = 10,
-                 tol: float = 1e-7, random_state: int | None = None) -> None:
+                 tol: float = 1e-7, random_state: int | np.random.RandomState | None = None) -> None:
         self.loss, self.learning_rate, self.max_iter = loss, learning_rate, max_iter
         self.max_leaf_nodes, self.max_depth = max_leaf_nodes, max_depth
         self.min_samples_leaf, self.l2_regularization = min_samples_leaf, l2_regularization
@@ -69,9 +69,15 @@ class _Histogram(_Estimator):
         patience = min(_integer(self.n_iter_no_change, "n_iter_no_change", 1), iterations + 1)
         depth = None if self.max_depth is None else _integer(self.max_depth, "max_depth", 1)
         leaves = None if self.max_leaf_nodes is None else _integer(self.max_leaf_nodes, "max_leaf_nodes", 2)
+        # Pass live streams through to the binding. Reducing them to a
+        # single seed here would restart the generator on every fit.
+        state = self.random_state
+        if state is not None and not isinstance(state, np.random.RandomState):
+            state = _seed(state)
         tree = (iterations, self.learning_rate, leaves, depth,
                 _integer(self.min_samples_leaf, "min_samples_leaf", 1), self.l2_regularization,
-                self.max_features, _integer(self.max_bins, "max_bins", 2), _seed(self.random_state))
+                self.max_features, _integer(self.max_bins, "max_bins", 2),
+                np.random if state is None else state)
         return tree, (stopping, fraction, patience, self.tol)
 
     def _finish(self, model: Any, x: NDArray[np.float64]) -> None:
@@ -113,7 +119,7 @@ class HistGradientBoostingClassifier(_Classifier, _Histogram):
                  l2_regularization: float = 0., max_features: float = 1., max_bins: int = 255,
                  early_stopping: bool | str = "auto", scoring: str = "loss",
                  validation_fraction: float | int | None = 0.1, n_iter_no_change: int = 10,
-                 tol: float = 1e-7, random_state: int | None = None,
+                 tol: float = 1e-7, random_state: int | np.random.RandomState | None = None,
                  class_weight: dict[Any, float] | str | None = None) -> None:
         super().__init__(loss=loss, learning_rate=learning_rate, max_iter=max_iter,
                          max_leaf_nodes=max_leaf_nodes, max_depth=max_depth,

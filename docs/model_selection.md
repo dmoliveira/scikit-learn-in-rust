@@ -92,6 +92,13 @@ of **2**. This also holds for a transformer fitted on remaining columns.
 Changing a frozen template affects the next successful fit, including
 when the frozen step is [inside a pipeline](../tests/test_frozen_composition.py).
 
+**Can I get the original inputs back?** Inspect `lineage_` in Python or
+`lineage()` in Rust for the fitted output slices. [Try two cities with
+identical indicators](research/lineage.md#which-city-was-it). Request partial
+recovery explicitly to see which values were lost. For changes to **rows**,
+use Rust [`Rows::fit_resample`](research/lineage.md#what-if-a-step-changes-rows)
+after splitting so validation keeps its original IDs, groups and weights.
+
 ### Training and validation
 
 **What does freezing a scaler preserve?** A scaler trained on `0, …, 5`
@@ -125,6 +132,11 @@ scores are not negated. Means weight folds equally, not by test-set size.
 Exact ties select the first candidate. Search returns all per-fold scores and
 refits the winning configuration on the entire supplied dataset. It propagates
 the first fit, prediction or scoring error rather than substituting a score.
+
+**What if the process stops between folds?** In a separate
+[restart experiment](research/resume.md), save the candidate order, folds,
+scores and generator state. Try interrupting after 17 fits. Each new
+fit still starts from scratch, including the first one after a restart.
 
 **Can a fold disappear in the average?** Consider two candidates with
 scores `[10¹⁶, 1, −10¹⁶]` and `[0.4, 0.4, 0.4]`. The first mean is
@@ -475,9 +487,16 @@ Only [complete windows](../proofs/Baselines.lean) count. A short tail
 is dropped. Stride one here predicts some days twice, from different
 origins: average the window MSEs to weight each **forecast** equally.
 Stride three leaves a day between tests. The [pinned comparison](../benchmarks/tests/selection_reference.rs)
-uses scikit-learn's `TimeSeriesSplit` with a training cap only when
-the first window fits exactly and successive tests touch. Its last
-test ends at the final row; a start-aligned iterator can finish earlier.
+checks scikit-learn's `TimeSeriesSplit` with a training cap. It can
+use an early short fit and aligns its last test to the final row.
+[Adding one row](research/panel.md#compare-row-windows) can shift every
+test in that schedule while leaving `walk_forward` unchanged.
+
+For repeated timestamps or labels that arrive out of order, use
+[`model_selection::panel`](research/panel.md). Decide whether to include
+past visits from the test cohort. On the same 24 future queries, a
+random split got 21 right, but 22 of the 24 selected neighbors had
+labels unavailable at the fit cutoff.
 
 ## When a fold leaves rows out
 

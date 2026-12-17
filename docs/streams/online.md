@@ -162,6 +162,14 @@ to macro F1, but has no weight in the support-weighted score. Merge
 counts first: averaging separate batch F1 scores can give a different
 answer.
 
+Which class is positive? For class 7, actual `[7, 7, 8, 9, 9]` and
+predicted `[7, 8, 7, 8, 9]` give recall `1/2`. Of the three negatives
+only one was called 7, so `stats.specificity(7)?` gives `2/3`. Predicting
+8 instead of 9 still counts as a true negative for this question. With
+no negatives, specificity is zero. An empty stream has no scores.
+The [reference test](../../benchmarks/tests/online_scores_reference.rs)
+checks the one-vs-rest confusion matrices after each batch and reload.
+
 With the `serde` feature, `ClassificationStats` can resume from saved
 counts. Consider a stream with only one mistake. A label cannot be both
 the missed truth and the incorrect prediction on that same row. The

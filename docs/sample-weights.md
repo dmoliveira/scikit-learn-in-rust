@@ -19,6 +19,80 @@ Labels alone miss this change. The [independent comparison](../benchmarks/tests/
 also checks the core indices and their coordinates on 10,000 rows, including
 duplicates and points exactly on the boundary.
 
+## Can a missingness flag turn a border point into noise?
+
+Start with these five sparse rows. The third feature is zero whenever
+observed. Its median fills the single gap with zero. With radius 5 and
+minimum mass 4, which point will lose its cluster if we append a flag?
+
+| Row | Coordinates | Weight | Mass without flag | Mass with flag |
+|---:|---|---:|---:|---:|
+| 0 | `(0, 0, 0)` | 2 | 4 | 4 |
+| 1 | `(0, 0, NaN)` | 1 | 4 | 3 |
+| 2 | `(3, 4, 0)` | 1 | 4 | 3 |
+| 3 | `(6, 8, 0)` | 0 | 1 | 1 |
+| 4 | `(0, 100, 0)` | −4 | −4 | −4 |
+
+**Row 3 loses its cluster, even though its own mass stays at 1.**
+The distance between rows 1 and 2 goes from 5 to √26. Row 2 loses
+one unit of mass, so it stops being a core point. It still touches
+core row 0, but a border point cannot extend the cluster to row 3.
+The negative weight at row 4 is too far away to affect any other row.
+
+```python
+import numpy as np
+from scipy.sparse import csc_matrix
+from sklearn_rust import DBSCAN, Pipeline, SimpleImputer
+
+x = csc_matrix([[0., 0., 0.], [0., 0., np.nan], [3., 4., 0.],
+                [6., 8., 0.], [0., 100., 0.]])
+for flags in (False, True):
+    model = Pipeline([("fill", SimpleImputer(strategy="median", add_indicator=flags)),
+                      ("group", DBSCAN(eps=5, min_samples=4))])
+    model.fit(x, group__sample_weight=[2, 1, 1, 0, -4])
+    fit = model.named_steps["group"]
+    print(fit.core_sample_indices_.tolist(), fit.labels_.tolist())
+# [0, 1, 2] [0, 0, 0, 0, -1]
+# [0] [0, 0, 0, -1, -1]
+```
+
+DBSCAN itself requires finite rows. A stored zero and an omitted coordinate
+have the same distance. Python copies core rows in training order. Sparse
+matrices and arrays give CSR matrices and arrays respectively, including
+for CSC and COO input. With no core rows, `components_` is a dense float64
+array of shape `(0, n_features)`, as in scikit-learn 1.10.0. In Rust,
+`partition` returns indices without copying core features. The existing
+dense `fit` and `fit_with_sample_weight` methods also return their coordinates.
+
+**When can the dtype change?** Numeric rows keep their dtype unless
+repeated sparse coordinates need summing. Two `int8` entries of 100 in
+one position mean **200**. Converting COO to CSR in `int8` first gives
+−56, even in scikit-learn 1.10.0. Rust's Python binding sums repeated
+integer, Boolean and float32 entries in float64 for both the distance
+calculation and the returned rows. An unsorted row with unique indices
+keeps its original values, including integers above `2**53`. The distance
+calculation still uses float64.
+
+## Can a constant feature move a cluster?
+
+Put the four rows at 0, 1, 2 and 5. Set `eps=1` and `min_samples=2`.
+The nearest other point to 5 is three units away. Appending the same
+coordinate `2**36` to every row should keep 5 isolated.
+
+On this CSR input scikit-learn 1.10.0 instead puts all four points in
+one cluster. Its squared norms and dot products contain `2**72`. The
+spacing above that value in float64 is `2**20`: even adding 25 leaves
+the norm squared unchanged. Subtracting the rounded terms gives a
+distance of zero. Rust [subtracts coordinates first](sparse-distances.md)
+and returns `[0, 0, 0, -1]` on both dense and CSR rows.
+
+Run `python -m pytest -q tests/test_cluster.py -k dbscan` with the
+[pinned packages](../benchmarks/requirements.txt) and a rebuilt wheel.
+The [checks](../tests/test_cluster.py) reproduce that difference, compare
+the pipeline after reload and test exact-radius ties and failed refits.
+Try [three encodings of one radius graph](research/dbscan.md) to see
+when the same answer takes very different amounts of work.
+
 ## Is a zero sum enough to reject a batch?
 
 - **DBSCAN** accepts negative weights. Reject an all-zero vector, but
@@ -31,6 +105,9 @@ duplicates and points exactly on the boundary.
 - **Huber regression** adds weighted errors to a fixed penalty. Even
   [doubling every weight](#does-a-uniform-weight-change-a-huber-fit)
   can change the prediction.
+- **Poisson, Gamma and Tweedie regression** average the deviance before
+  adding the penalty. A [common sign cancels](#when-does-a-perfect-fit-maximize-the-loss)
+  in training and in the held-out D² score.
 - **KernelRidge** takes square roots of nonnegative weights. A weight of
   zero removes that row's contribution to the solve. A vector with no
   contributor is invalid. The reference test compares two targets with
@@ -218,6 +295,45 @@ positive mass. The [binding tests](../tests/test_robust.py) also check
 that an interrupted warm restart keeps the previous outlier flags,
 scale and predictions together.
 
+## When does a perfect fit maximize the loss?
+
+Use one feature `x = (0, 0, 1)` and targets `y = (1, 1, 1)`. Fit a
+Poisson regression with a log link, no intercept and no penalty. At
+slope zero the three predicted means are exactly one. What happens
+if we move the slope to `b`?
+
+Only the last prediction changes, to `exp(b)`. Its half deviance is
+`exp(b) − 1 − b`. A generalized linear model (GLM) multiplies this by
+the row's weight **divided by the total weight**.
+
+| Weights | Last row's share | Change in loss at `b = 1` | At `b = 4` |
+|---|---:|---:|---:|
+| `1, 0, 1` | ½ | +0.3591 | +24.7991 |
+| `−1, 0, −1` | ½ | +0.3591 | +24.7991 |
+| `2, 1, −1` | −½ | −0.3591 | −24.7991 |
+
+The last row of the table rewards **missing** the target. Slope zero
+is a maximum with zero gradient. Scikit-learn 1.10.0 stops there after
+zero steps without a convergence warning. The loss falls without bound
+as `b` grows. Gamma regression gives the same changes at slopes `−1`
+and `−4`.
+
+At Tweedie power 1.5, write the last mean as `m²`, with `m = exp(b/2)`.
+The mixed-sign loss is `−(m − 1)²/m`. For any nonnegative integer `B`,
+choose `m = B + 2`. The loss becomes `−B − 1/(B + 2)`, below `−B`.
+See `signed_tweedie_unbounded` in the [Lean proof](../proofs/Coordinate.lean).
+The [dense and CSR comparison](../benchmarks/tests/solver_reference.rs)
+checks changes in the upstream loss itself. Run it with
+`cargo xtask reference solver_reference`.
+
+Rust accepts either common sign for GLM fitting, scoring, mean deviance
+and D². Each supplied vector needs finite entries and a finite, nonzero
+total. Mixed signs are checked before division so a tiny opposite weight
+cannot disappear. Python GLM `fit` and `score` also accept a finite
+nonzero scalar. The standalone Python metrics require a vector, as in
+scikit-learn. Unlike Huber regression, changing the common weight
+does not change the balance between the data and the penalty.
+
 ## Can a positive total hide an unbounded loss?
 
 Give three rows the same feature value, **0**, and labels **7, 7, 42**.
@@ -363,6 +479,57 @@ connects the training slices to the returned leaf indices for fixed cuts.
 The [Rust checks](../tests/tree.rs) also cover rounding: just above 1,
 the next `float64` still rounds to `float32` 1 and goes left.
 
+## Can negative weights draw a tree?
+
+Give four rows weights `[0, 3, 1, 2]`. A bootstrap forest draws the
+second row with probability **3/6**. Reverse every sign: the probability
+is now **−3/−6**, still one half. The tree receives a count for each row
+drawn, so its training weights are always nonnegative.
+
+`RandomForest` and `ExtraTrees` accept either common sign with
+`bootstrap=True`. The total must be finite and nonzero. Rust checks
+signs **before** division, so even a tiny negative weight among positives
+is rejected. For a fixed draw count, reversing the sign preserves every
+sampling boundary, including ties ([Lean: `bootstrap_prefix`](../proofs/Baselines.lean)).
+The [reference comparison](../benchmarks/tests/sample_weight_reference/trees.rs)
+checks the indices in scikit-learn and the out-of-bag counts in Rust.
+Each implementation uses its own random stream.
+
+**How many draws?** Try 20 rows with weights `0, 1, 2, 3, 4` repeated
+four times. Python also accepts a scalar for a constant vector. Rust
+[`fit_with_sampling`](../src/tree/forest.rs) returns the model and the
+count. Pass a fraction only when the integer `max_samples` is unset.
+
+| Python `max_samples` | Rule | Total +40 | Total −40 |
+| --- | --- | ---: | ---: |
+| `None` | Number of rows | 20 | 20 |
+| `13` | Fixed count | 13 | 13 |
+| `0.5` | Truncate half the signed total, minimum one | 20 | 1 |
+| `1.0` | Truncate the signed total, minimum one | 40 | 1 |
+
+With just one draw, each tree predicts a constant. Python warns about
+small fractional draws. If the warning becomes an exception, the prior
+labels, predictions, draw count and out-of-bag votes stay together.
+
+### What if the leaf sees the weights directly?
+
+Put rows at `0, 0, 1` with targets `0, 0, 8`. Weights `2, 1, −1` have
+positive total 2. The weighted mean is **−4**, outside the target range.
+Change the targets to class labels `0, 0, 1`: the class-1 share becomes
+**−1/2**. The pinned 1.10.0 tree really returns probabilities `[1.5, −0.5]`.
+All-negative `−2, −1, −1` also changes the regression fit: it predicts
+2 everywhere instead of splitting the two locations.
+
+A negative-mass child creates a second problem. Its weighted squared
+loss can decrease without bound. In a histogram leaf the quadratic is
+`2Gv + (H + λ)v²`. When `H + λ < 0`, choose the sign of `v` opposite
+to `G` and increase its magnitude. [Lean: `signed_leaf_ray`](../proofs/Baselines.lean)
+proves the bound `≤ −t²` for integer curvature and step magnitude `t`.
+Direct trees, forests without bootstrap, gradient boosting and histogram
+boosting therefore require nonnegative effective weights and positive
+finite mass. The [binding checks](../tests/test_tree_weights.py) cover
+all twelve classifiers and regressors.
+
 ## When does a forest balance classes?
 
 For `RandomForestClassifier` and `ExtraTreesClassifier`, try one constant
@@ -375,6 +542,13 @@ With bootstrapping, `"balanced"` adjusts the draw probabilities first.
 `"balanced_subsample"` instead draws from the original weights and
 balances just the classes present in each draw. This preserves which
 rows were out of bag. Without bootstrapping the two modes agree.
+
+Even rounding can affect the number of draws. With one class-A row
+followed by eleven class-B rows, global balancing gives weights 6 and
+`6/11`. In the pinned reduction order the sum is `11.999999999999996`.
+At `max_samples=1.0` that means **11** draws. Per-draw balancing uses the
+original twelve unit weights, so it gets **12**. Set `max_samples=12`
+to request exactly twelve in both cases.
 See the [prediction comparison](../tests/test_forest.py) and
 [draw replay check](../tests/forest.rs).
 
@@ -596,10 +770,74 @@ The [binding tests](../tests/test_histogram.py) cover refits, score
 histories, scalar and per-row weights, and iterator snapshots. The
 [reference checks](reliability/runs/histogram-2026-12-16.txt) compare cuts
 and predictions. [Lean](../proofs/Baselines.lean) checks the integer
-weighted-sum and rank arguments. Native feature subsampling uses a different
-random stream; use `max_features=1.0` for these comparisons. Categorical
-splits, custom scorers, external validation arrays, constraints and warm
-starts are outside this interface.
+weighted-sum and rank arguments. Categorical splits, custom scorers,
+external validation arrays, constraints and warm starts are outside this
+interface.
+
+### Which four columns can the stump see?
+
+Take seven columns and set `max_features=0.5`. Half of seven is 3.5, so
+the splitter rounds **up to four**. With integer seed 42 it draws columns
+**2, 4, 5 and 6** (counting from zero). How can we check that using only
+predictions?
+
+1. Train on four rows with targets `[-1, -1, 1, 1]`. Copy the target
+   into just one column and set every other column to zero.
+2. Fit one histogram regression stump with learning rate 1, two leaves,
+   `min_samples_leaf=1` and early stopping off.
+3. Ask for a prediction at 0.5 in the informative column and zero in
+   the others. A split at zero predicts **1**. With no signal in the
+   sample the stump returns the overall mean, **0**.
+
+Move the signal and start a fresh fit with the same seed each time:
+
+| Signal column | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Earlier Rust fit | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
+| Corrected Rust and scikit-learn 1.10.0 | 0 | 0 | 1 | 0 | 1 | 1 | 1 |
+
+The [comparison](../benchmarks/tests/histogram_reference/features.rs) covers
+five seeds and 180 queries. Disagreements fell from 69 to zero. All 35
+full-width controls agreed in both builds. Run it with
+`cargo xtask reference histogram_reference`.
+
+**Why does the second stump matter?** The first `RandomState` draw
+(`1608637542`) seeds the holdout and binning streams separately. The
+second (`3421126067`) seeds a [PCG64 generator](../src/ensemble/histogram/features/pcg.rs)
+shared across nodes, trees and classes. The [sampler](../src/ensemble/histogram/features.rs)
+follows NumPy 2.3.5's choice without replacement. With all seven columns
+identical, the lowest sampled index wins a tie: 2 in the first stump,
+3 in the second. Skipping the shuffle because the splitter sorts the
+result would change the next draw. A [Lean proof](../proofs/Baselines.lean)
+shows why a repeated draw in Floyd's algorithm still adds a fresh column.
+
+### Which draw belongs to the next fit?
+
+`random_state=42` starts the same sequence on each fit. Pass one
+`np.random.RandomState(42)` to two estimators instead. Both use the
+same stream, so the second fit starts where the first left off.
+`random_state=None` shares NumPy's global stream in the same way.
+
+| After one fit starting at 42 | First stump candidates | Next unsigned 32-bit draw |
+|---|---|---:|
+| Earlier shared-stream fit | 0, 1, 2, 5 | 3,421,126,067 |
+| Corrected fit and scikit-learn | 2, 4, 5, 6 | 4,083,286,876 |
+
+The earlier fit used one draw to start another generator. The corrected
+fit takes the split and feature seeds **directly** from the stream, even
+when every feature is eligible and early stopping is off. Try
+`max_features=1.0`: the predictions can agree while the next draw
+reveals the difference. The [binding checks](../tests/test_histogram.py)
+compare successive fits, validation scores and the next four draws.
+A missing target, a nonfinite weight or an invalid feature fraction
+is rejected before advancing the stream.
+
+In Rust, `HistBoostingSeeds::from_seed(42)` gives the first pair.
+Pass `HistBoostingSeeds { split, features }` to `fit_with_seeds` to
+[replay an external pair](../tests/histogram_boosting.rs) with optional
+weights. This overrides the configured integer seed for that fit.
+Nearly tied gains can still split differently: the reference stores
+gradients in single precision.
 
 ## Two million rows
 
@@ -651,10 +889,167 @@ All runs used an Apple M5 Pro, macOS 26.4.1 arm64, Rust 1.100.1 release,
 one worker thread and a separate memory pass. Inputs are deterministic
 and generated outside the measured operations.
 
+### Does the common-sign check affect SGD?
+
+SGD still uses each weight directly. That makes one SGD pass a useful
+control for the [GLM change](#when-does-a-perfect-fit-maximize-the-loss):
+the two paths share validation but **only the GLM divides by total weight**.
+Compare each build with `7db1648f` on two million rows, one feature, one
+thread and seven calls per fresh process. “Repeating” means `0, 1, 2, 3, 4`
+in order. The other case gives only the last row a nonzero weight.
+
+| M5 Pro · SGD pass | Order seed | Last only · ratio (wins) | Repeating · ratio (wins) |
+|---|---:|---:|---:|
+| [Common sign · `eae1362f`](profiles/weights-common-sign.json) | 154 | 0.9636 (1/10) | 0.9684 (3/10) |
+| [Same worker](profiles/weights-common-sign-420.json) | 420 | 0.9642 (1/12) | 0.9829 (4/12) |
+| [Block checks · `b8514556`](profiles/weights-common-packed.json) | 154 | 0.9967 (4/10) | 0.8470 (0/10) |
+| [Simpler update · `cb7abfa8`](profiles/weights-common-simple.json) | 154 | 0.9880 (4/10) | 1.0326 (7/10) |
+| [Same worker](profiles/weights-common-simple-420.json) | 420 | 1.0065 (7/12) | 0.9963 (6/12) |
+
+Each ratio is the median of **baseline / candidate within each round**.
+Above one favors the candidate. The first two last-only intervals were
+`[0.9573, 0.9707]` and `[0.9569, 0.9820]`. Checking features and targets
+in blocks helped that case but lost all ten repeating pairs. Moving
+the L2 decision outside the coordinate loop gave no clear winner.
+External browser and build activity increased during these local trials;
+compare paired results, not elapsed times across files.
+
+### When does an ordered SGD pass help?
+
+For packed dense rows, squared loss and a constant step, the
+[ordered pass](../src/linear_model/stochastic/optimizer/squared.rs)
+reads each row directly for the prediction and the update. It computes
+the L2 decay once per pass and applies it at **every** row. Even a zero
+weight advances the clock and contributes to the stopping monitor.
+Shuffling, averaging, L1 truncation and sparse inputs use the general
+solver. The [layout test](../tests/stochastic.rs) checks that switching
+to a clock-dependent rate gives the same continuation, even after a
+failed update on a masked row.
+
+The [two-host run](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49936685182)
+compared `7db1648f` with `56a374ca` using the same two-million-row
+fixture as above. All **88 SGD pairs** favored the new pass. The table
+shows median milliseconds per call and the median within-pair ratio.
+Brackets cover the middle 95% of all 3,125 or 46,656 resamples of
+consecutive round pairs, each with reversed worker order.
+
+| Host · order seed | Weights | Before → after (ms) | Paired ratio [95%] |
+|---|---|---:|---:|
+| [Linux x86-64 · 154](profiles/weights-squared-ubuntu-154.json) | Last only | 27.3384 → 17.9624 | 1.5212 [1.5202, 1.5262] |
+| | Repeating | 43.2287 → 28.4129 | 1.5210 [1.5201, 1.5227] |
+| [Linux x86-64 · 420](profiles/weights-squared-ubuntu-420.json) | Last only | 27.3511 → 17.9462 | 1.5244 [1.5229, 1.5254] |
+| | Repeating | 43.2075 → 28.3984 | 1.5216 [1.5212, 1.5220] |
+| [macOS arm64 · 154](profiles/weights-squared-macos-154.json) | Last only | 45.0561 → 28.7468 | 1.6166 [1.4868, 1.6564] |
+| | Repeating | 91.5185 → 49.7249 | 1.7738 [1.7384, 1.8616] |
+| [macOS arm64 · 420](profiles/weights-squared-macos-420.json) | Last only | 43.1711 → 27.3990 | 1.5768 [1.4327, 1.6289] |
+| | Repeating | 80.5222 → 44.8830 | 1.7933 [1.6613, 1.9268] |
+
+**Memory cost.** For repeating weights with seed 420, the separate
+memory pass gave these medians in MiB. Compute growth from each
+worker's own starting RSS before taking the median.
+
+| Host | Starting RSS | Peak RSS | Growth |
+|---|---:|---:|---:|
+| Linux | 48.8789 → 48.8438 | 49.0957 → 49.1055 | 0.1992 → 0.2617 |
+| macOS | 48.8125 → 48.9219 | 48.9297 → 49.0391 | 0.1094 → 0.1250 |
+
+**Controls.** The six result hashes, including both SGD slope/intercept
+pairs, agreed across all four files. The timing gain did not carry over
+to every operation. On Linux, repeating-weight power-zero deviance won
+only 3/10 and 5/12 pairs: `0.9836 [0.9625, 1.0010]` and
+`0.9965 [0.9918, 0.9989]`. On macOS it won 9/10 and 6/12. These are
+measurements of one-feature passes on shared runners, not estimates for
+other losses, feature widths or complete training runs.
+
+<details>
+<summary>Revisions, worker fingerprints and original artifacts</summary>
+
+The [workflow](../.github/workflows/weighted-passes.yml) checked the
+shared fixture and measurement sources, then built independent release
+workers with rustc 1.100.1. The two seeds reuse the same workers per
+host. Each file records the full worker hashes. The four files cover
+528 fresh processes and 3,696 timed calls across all three operations.
+
+| Runner | Worker SHA-256 prefixes | Artifact ID and ZIP SHA-256 |
+|---|---|---|
+| Ubuntu 26.04 | `b9c949c64246` → `0d93d0380393` | 17063771087 · `6034db8d1c3fbd393ffd3c27a498958bd93e905af6dd5fa965c7a979e64ce7ea` |
+| macOS 15 | `6bd44116c18c` → `7f1f63b3d16b` | 17064485727 · `bd4f4f61896a51749ede732d80cd94d3afc4a0b26ed968bebe69e92eb56f07af` |
+
+</details>
+
+### Can a masked row still overflow?
+
+Take two finite values, `−f64::MAX` and `f64::MAX`. Their difference
+overflows. Multiplying the resulting loss by zero would give `NaN`.
+The [power-zero path](../src/metrics/deviance.rs) checks every target
+and prediction first, then skips a zero weight **before** division. It
+also skips a nonzero weight if division by the total rounds it to zero.
+For example, the smallest positive `f64` divided by 16 disappears.
+The [boundary cases](../tests/glm.rs) check both kinds of zero, common
+negative weights, and an infinite prediction on an excluded row.
+
+For packed vectors the loop reads slices in logical order. It keeps
+`w / sum(w)` and `0.5 × residual × residual` in the original order and
+adds terms one by one. This matters: multiplying by a rounded reciprocal
+or summing partial blocks can change the last bit. Strided vectors use
+the general solver. Loss and D² matched bit for bit across the tested
+layouts; the [independent comparison](../benchmarks/tests/sample_weight_reference.rs)
+also checks both signs against scikit-learn.
+
+The [follow-up to the slower control](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49946396674)
+compared `1a1d2f1d` with `20111911` on the same two-million-row fixture.
+The packed loop won **81 of 88** deviance pairs. For repeating weights
+on Linux, it won **21 of 22**. Ratios use the median of baseline / current
+within each round, with the same reversed-pair resampling as above.
+
+| Host · order seed | Weights | Before → after (ms) | Faster | Paired ratio [95%] |
+|---|---|---:|---:|---:|
+| [Linux x86-64 · 154](profiles/weights-deviance-ubuntu-154.json) | Last only | 8.6622 → 7.1041 | 10/10 | 1.2159 [1.2137, 1.2192] |
+| | Repeating | 8.8472 → 8.2524 | 10/10 | 1.0737 [1.0719, 1.0758] |
+| [Linux x86-64 · 420](profiles/weights-deviance-ubuntu-420.json) | Last only | 8.6044 → 7.1154 | 12/12 | 1.2113 [1.2087, 1.2134] |
+| | Repeating | 8.8454 → 8.2825 | 11/12 | 1.0634 [1.0612, 1.0727] |
+| [macOS arm64 · 154](profiles/weights-deviance-macos-154.json) | Last only | 3.9208 → 3.1726 | 10/10 | 1.2279 [1.2241, 1.2342] |
+| | Repeating | 4.7758 → 4.3754 | 8/10 | 1.0601 [1.0398, 1.1227] |
+| [macOS arm64 · 420](profiles/weights-deviance-macos-420.json) | Last only | 3.9850 → 3.3078 | 11/12 | 1.2327 [1.1926, 1.2542] |
+| | Repeating | 4.9386 → 4.6492 | 9/12 | 1.0515 [1.0245, 1.0664] |
+
+**Repeating weights · separate memory pass, MiB.** Linux peak RSS changes
+direction between seeds. Growth uses each worker's own starting RSS.
+
+| Host · seed | Starting RSS | Peak RSS | Growth |
+|---|---:|---:|---:|
+| Linux · 154 | 48.8848 → 48.9199 | 49.0820 → 49.1113 | 0.1914 → 0.1914 |
+| Linux · 420 | 48.9551 → 48.9023 | 49.1465 → 49.0762 | 0.1914 → 0.1914 |
+| macOS · 154 | 48.9688 → 48.9375 | 49.0469 → 49.0156 | 0.0781 → 0.0938 |
+| macOS · 420 | 48.9062 → 48.9062 | 49.0156 → 49.0000 | 0.1094 → 0.0938 |
+
+**Controls.** Six output digests matched across 528 workers and 3,696
+timed calls. The unchanged [repeating-weight SGD control](https://github.com/dmoliveira/scikit-learn-in-rust/issues/439)
+lost all 22 Linux pairs: `0.9919 [0.9906, 0.9922]` and
+`0.9903 [0.9899, 0.9904]`. Last-only SGD won all 22 on the same host.
+On macOS the last-only summary lost seven of ten pairs at seed 154,
+then won seven of twelve at 420. These shifts do not identify a cause.
+
+<details>
+<summary>Release workers · rustc 1.100.1, one thread per process</summary>
+
+The [workflow](../.github/workflows/weighted-passes.yml) verified the
+fixture and measurement sources before building. Each archive contains
+both seeds, the source revisions and the compiler description. Full
+executable digests appear in each linked report.
+
+| Runner | Worker SHA-256 prefixes | Artifact ID and ZIP SHA-256 |
+|---|---|---|
+| Ubuntu | `57e0c53bce8b` → `935dcc2f2f96` | 17067523875 · `c6bebd67394f03b4c1ea2c795b9ea1ffff77aae2dd1764f83c1ff330e147d741` |
+| macOS 15 | `c27f0096311d` → `658b2d8d4e41` | 17065934749 · `588af9e5e0959002c892b4e2333cfbf30fb2f3c5ced7a97bee853440baf70eb3` |
+
+</details>
+
 ### Reproduce a comparison
 
 Freeze the first build at a fresh path, then run the second command
-from the changed checkout with that same path available:
+from the changed checkout with that same path available. Use separate
+Cargo target and build directories for the two revisions.
 
 ```sh
 cargo run --release --locked -p sklearn-bench --example sample_weight -- \
@@ -666,6 +1061,133 @@ cargo run --release --locked -p sklearn-bench --example sample_weight -- \
 
 For the zero batch, start with a build that rejects zero vectors, use a
 fresh output path and append `--zero` to the comparison command.
+For the common-sign study use `--rounds 10 --order-seed 154` or
+`--rounds 12 --order-seed 420`. Inspect a saved file without refitting:
+
+```sh
+cargo xtask profile-summary docs/profiles/weights-squared-ubuntu-420.json
+```
+
+### Does launch order change the result?
+
+**The original 22 consecutive losses did not repeat.** With the same
+Linux executables and repeating weights, the candidate won 17 of 44
+SGD pairs in two new runner allocations. All four descriptive ranges
+included one. Even two copies of the same program sometimes gave a
+range entirely on one side of one.
+
+Suppose the first process always takes **2 ms** and the second **1 ms**.
+Run A before B, then B before A. Each wins once. The two A/B time ratios
+are 2 and ½, with median **1.25**. First / second stays at **2** in both
+rounds. A balanced schedule alone cannot rule out a launch effect.
+
+`cargo xtask profile-summary` reports both ratios when a seeded schedule
+reverses the two slots in every block. For the original Linux repeating
+SGD measurements above, first / second was 1.0006 and 0.9988.
+
+#### Repeating-weight SGD · two million rows, one thread
+
+The [two repeats](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/49957581492)
+rebuilt [A](https://github.com/dmoliveira/scikit-learn-in-rust/commit/1a1d2f1df06ce9b6293fa49b09d348f3ea1b31cf)
+and [B](https://github.com/dmoliveira/scikit-learn-in-rust/commit/20111911e33a9ce3ed655ef27001983d796c54d3)
+from scratch on each runner. **Both runners reproduced both original
+worker hashes.** They repeated the A/B comparison, then ran each
+executable alone in both schedule slots. Links go to the raw reports.
+
+| Runner · seed | Median ms A → B | B faster | A/B [block range] | First / second in A/B | A/A | B/B |
+|---|---:|---:|---:|---:|---:|---:|
+| [1 · 154](profiles/weights-control-1-ab-154.json) | 34.2696 → 34.4628 | 5/10 | 1.0003 [0.9870, 1.0181] | 1.0132 | [0.9986](profiles/weights-control-1-aa-154.json) | [0.9891](profiles/weights-control-1-bb-154.json) |
+| [1 · 420](profiles/weights-control-1-ab-420.json) | 34.6456 → 34.8629 | 4/12 | 0.9935 [0.9796, 1.0182] | 1.0096 | [1.0086](profiles/weights-control-1-aa-420.json) | [0.9999](profiles/weights-control-1-bb-420.json) |
+| [2 · 154](profiles/weights-control-2-ab-154.json) | 33.6626 → 33.5074 | 4/10 | 0.9985 [0.9973, 1.0063] | 0.9998 | [0.9960](profiles/weights-control-2-aa-154.json) | [1.0052](profiles/weights-control-2-bb-154.json) |
+| [2 · 420](profiles/weights-control-2-ab-420.json) | 33.5669 → 33.7747 | 4/12 | 0.9972 [0.9928, 1.0054] | 0.9968 | [1.0034](profiles/weights-control-2-aa-420.json) | [0.9986](profiles/weights-control-2-bb-420.json) |
+
+Divide the two worker times **within a round**, then take the median.
+For runner 2 at seed 154, B has a lower median time yet loses six
+pairs. Its A/A control gives `0.9960 [0.9929, 0.9985]` even though
+the executable never changes. Each worker time is the median of seven
+calls. The ranges use all 3,125 or 46,656 resamples of consecutive
+reversed-order blocks. They describe variation within a schedule.
+Neither a stable first-worker penalty nor a repeatable SGD slowdown
+explains all the observations. Keep the ordered SGD path.
+
+**Other cases · B faster out of 44 A/B pairs per column.** Last-only
+SGD switched from 22/22 wins to 13/44. The packed deviance path still
+won 81/88, with a smaller advantage on repeating weights. Its first
+repeating-weight range included one: `1.0313 [0.9973, 1.0582]`.
+
+| Runner · seed | Summary last | Summary repeating | SGD last | Deviance last | Deviance repeating |
+|---|---:|---:|---:|---:|---:|
+| 1 · 154 | 6/10 | 5/10 | 2/10 | 10/10 | 7/10 |
+| 1 · 420 | 5/12 | 5/12 | 6/12 | 11/12 | 10/12 |
+| 2 · 154 | 4/10 | 6/10 | 1/10 | 10/10 | 9/10 |
+| 2 · 420 | 6/12 | 6/12 | 4/12 | 12/12 | 12/12 |
+
+**Repeating-weight SGD · separate memory pass, MiB.** These are
+medians of starts, peaks and each process's growth, respectively.
+
+| Runner · seed | Starting RSS A → B | Peak RSS A → B | Growth A → B |
+|---|---:|---:|---:|
+| 1 · 154 | 48.895 → 48.902 | 49.131 → 48.996 | 0.258 → 0.104 |
+| 1 · 420 | 48.871 → 48.902 | 49.133 → 49.014 | 0.262 → 0.074 |
+| 2 · 154 | 48.844 → 48.881 | 49.105 → 49.002 | 0.262 → 0.135 |
+| 2 · 420 | 48.887 → 48.908 | 49.119 → 49.012 | 0.258 → 0.104 |
+
+<details>
+<summary>What changed inside the executables?</summary>
+
+The [workflow](../.github/workflows/weight-controls.yml) checked the
+optimizer, weight validation, fixture and timing sources before building
+with rustc 1.100.1 for x86-64 Linux. Across the 12 reports, 1,584 fresh
+workers and 11,088 timed calls, the same six result hashes matched the
+original study. Each report records the full worker hashes.
+
+In the archived ELF files, the 13,822-byte `Solver::train` instance
+for `SGDRegressor` moved from `0x103510` to `0xda200`. That changes
+its offset modulo 64 from 16 to 0. To compare the bodies, decode x86-64
+instructions from the symbol start and zero only RIP-relative memory
+displacements and relative calls or jumps outside the function.
+The raw SHA-256 prefixes differ (`761829d8e0e9` vs `198b0b0a6437`);
+after masking 131 fields both give `55b53519c45e`. This shows a
+layout difference. Masking hides the referenced addresses and cannot
+establish a timing cause.
+
+| Runner | Artifact ID | ZIP SHA-256 |
+|---|---:|---|
+| 1 | 17072787193 | `9af4399a74771a95efb7cc89ce0f6cd3a053c29ce2a694347261c0f5ffd2e7b7` |
+| 2 | 17073585702 | `58dbe6bddb7e838033025dcf902f68e25fe0c00f9f702d9abf81fb805f51a94b` |
+
+</details>
+
+#### Check a schedule or run it again
+
+Check the archived trio without downloading executables. This also
+checks that the source bytes, worker identities, shuffled case order
+and numerical results match. Use `profile-summary` for the full timing,
+launch order and memory tables.
+
+```sh
+cargo xtask weight-repeat --check docs/profiles/weights-control-2-ab-154.json \
+  docs/profiles/weights-control-2-aa-154.json docs/profiles/weights-control-2-bb-154.json
+```
+
+To run new controls, keep the two frozen `sample_weight` executables
+and a nonzero, one-thread, seeded report from the same comparison:
+
+```sh
+cargo xtask weight-repeat target/ab-154.json target/original target/aa-154.json
+cargo xtask weight-repeat target/ab-154.json target/selected target/bb-154.json
+cargo xtask weight-repeat --check target/ab-154.json target/aa-154.json target/bb-154.json
+cargo xtask profile-summary target/ab-154.json target/aa-154.json target/bb-154.json
+```
+
+Each replay uses **one executable in both slots**, launching fresh
+processes in the recorded order for all six cases. It checks the worker
+hash before and after, verifies the model or metric digest against each
+original result and saves the source report hash. A/A and B/B measure
+variation in repeated runs. Only A/B compares different builds.
+The [Linux repeat](../.github/workflows/weight-controls.yml) makes two
+clean builds of each revision on separate runners. Compare pairs within
+each runner and keep the host results separate.
 
 ## Predicting after a zero fit
 

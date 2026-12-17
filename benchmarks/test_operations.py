@@ -2,8 +2,11 @@
 from fractions import Fraction
 import unittest
 
-from operations import API, cases, rejection
+import numpy as np
+
+from operations import API, cases, encode_fixture, rejection
 from ridge_crossfit import exact_features, exact_line, fixture, responses
+import sparse_readings
 
 
 class OperationControls(unittest.TestCase):
@@ -38,6 +41,38 @@ class OperationControls(unittest.TestCase):
         case["folds"] = [0, 1, 0, 2, 1, 2]
         with self.assertRaises(AssertionError):
             responses(API(), case, 1e-12)
+
+    def test_a_gap_in_a_new_column_is_not_a_fit_error(self):
+        bad = next(row[-1] for row in cases() if row[0] == "MissingIndicator")
+        self.assertIn("features [0]", rejection(API(), "MissingIndicator", bad))
+        self.assertIsNone(rejection(API(), "MissingIndicator", sparse_readings.fixture()))
+        relaxed = dict(bad, options={"error_on_new": False})
+        self.assertIsNone(rejection(API(), "MissingIndicator", relaxed))
+
+    def test_equal_dense_queries_can_have_different_sparse_evidence(self):
+        data = sparse_readings.pipeline_fixture()
+        implicit = dict(data, stored_query_zeros=[])
+        _, original = sparse_readings.matrices(data)
+        _, collapsed = sparse_readings.matrices(implicit)
+        np.testing.assert_array_equal(original.toarray(), collapsed.toarray())
+        self.assertNotEqual(encode_fixture(data)[1], encode_fixture(implicit)[1])
+        self.assertEqual(original.nnz, collapsed.nnz + 1)
+        with self.assertRaises(ValueError):
+            sparse_readings.matrices(dict(data, stored_query_zeros=[[2, 3]]))
+
+    def test_the_flag_changes_the_decision_even_though_the_fill_is_zero(self):
+        data = sparse_readings.pipeline_fixture()
+        without, with_flags = [sparse_readings.exact(data, v) for v in (False, True)]
+        self.assertEqual(without, [Fraction(-197689928, 3998069879)] * 3)
+        self.assertEqual(with_flags[0], with_flags[1])
+        self.assertGreater(with_flags[1], 0)
+        self.assertLess(with_flags[2], 0)
+        # Replacing NaN with a stored zero should erase just this difference.
+        data["query"][2][3] = 0
+        data["stored_query_zeros"].append([2, 3])
+        self.assertEqual(sparse_readings.exact(data, True), [with_flags[0]] * 3)
+        names, values = sparse_readings.pipeline(API(), data, 1e-12)
+        self.assertEqual(dict(zip(names, values))["Flags on · query 3 · Label"], 99)
 
 
 if __name__ == "__main__":

@@ -64,8 +64,11 @@ Move a faulty sensor reading in the [histogram boosting notebook](notebooks/four
 [Does a new cutoff rewrite yesterday?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/rain-rule.html)
 Compare a running count with a full replay in the [rain sensor notebook](notebooks/rain-rule.ipynb).
 
+[Can two bad forecasts cancel out?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html)
+Change the number of bins, then [compare three forecasts on unseen digits](docs/research/calibration.md).
+
 [Run in Jupyter →](notebooks/README.md#run-in-jupyter) ·
-[Play all fourteen charts →](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
+[Play all fifteen charts →](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
 
 ## 🔭 Explore models in 3D
 
@@ -380,10 +383,14 @@ conventions with `SgdPenalty::ReferenceElasticNet` and
 both Rust and the bindings keep the [arithmetic average](tests/test_stochastic.py);
 the reference can overwrite it on a later batch.
 
-`DBSCAN` finds clusters in dense Euclidean data without choosing a cluster
-count. It queries neighborhoods on demand, so auxiliary storage is linear
-in the number of rows. Worst-case distance work remains quadratic. Sample
-weights can be negative; a point labeled `-1` is noise.
+`DBSCAN` clusters dense and sparse Euclidean rows without choosing a
+cluster count. Rust `fit_predict` returns labels; `partition(&x, Some(&w))`
+also gives core row indices and a cluster count. Python `fit` copies
+the core rows into `components_`. [Add a missingness flag](docs/sample-weights.md#can-a-missingness-flag-turn-a-border-point-into-noise)
+to see a border point become noise (`-1`) under signed weights.
+Neighborhoods are queried on demand. Workspace grows with the row count
+and, for CSR, the number of distinct stored columns. Worst-case distance
+work remains quadratic.
 
 ## 📐 Least squares on dense and sparse inputs
 
@@ -1114,6 +1121,11 @@ inspect `indicator_.features_` for the corresponding input positions.
 To get just the flags, use `model.indicator_.transform(np.isnan(query))`.
 An independently fitted `MissingIndicator` takes the raw `query` instead.
 [Missing-data checks →](tests/imputation.rs)
+
+For numeric CSR or CSC input, `SimpleImputer` and `MissingIndicator` return
+CSC in Python. Only a stored NaN is missing. A blank position counts as
+zero, just like a stored zero. [Try a sparse sensor table](docs/fitted-state.md#what-does-a-blank-sparse-reading-mean)
+and see why the flags alone can cost more space in sparse form.
 
 In Python, call `get_feature_names_out()` on a fitted imputer or
 `MissingIndicator`. Pass the original column names to label the output.

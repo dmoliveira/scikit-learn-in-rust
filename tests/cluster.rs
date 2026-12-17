@@ -4,7 +4,7 @@ use sklearn_rust::{
         BisectingKMeans, BisectingStrategy, CentroidInit, DBSCAN, KMeans, MeanShift,
         MiniBatchKMeans, estimate_bandwidth, get_bin_seeds,
     },
-    csr::Features,
+    csr::{CsrMatrix, Features},
     *,
 };
 
@@ -28,6 +28,11 @@ fn radius_includes_boundary_and_border_does_not_join_components() -> Result<()> 
     assert_eq!(fit.n_clusters, 2);
     assert_eq!(fit.core_sample_indices, (1..9).collect::<Vec<_>>());
     assert_eq!(fit.components.dim(), (8, 1));
+    let csr = Features::from(&x).to_csr()?;
+    let sparse = DBSCAN::new(1.).with_min_samples(4).partition(&csr, None)?;
+    assert_eq!(sparse.labels, fit.labels);
+    assert_eq!(sparse.core_sample_indices, fit.core_sample_indices);
+    assert_eq!(sparse.n_clusters, 2);
     let none = DBSCAN::new(0.1).fit(&x)?;
     assert_eq!(none.n_clusters, 0);
     assert_eq!(none.components.dim(), (0, 1));
@@ -48,13 +53,141 @@ fn inhibitory_weight_and_extreme_geometry() -> Result<()> {
         Some("sample weights must not all be zero")
     );
     for scale in [1e-200, 1e200] {
-        let q = array![[0., 0.], [scale, scale]];
-        assert_eq!(
-            DBSCAN::new(scale).with_min_samples(2).fit_predict(&q)?,
-            array![-1, -1]
-        );
+        let q = array![[0., 0., 1e300], [scale, scale, 1e300]];
+        let csr = Features::from(&q).to_csr()?;
+        let rule = DBSCAN::new(scale).with_min_samples(2);
+        assert_eq!(rule.fit_predict(&q)?, array![-1, -1]);
+        assert_eq!(rule.fit_predict(&csr)?, array![-1, -1]);
     }
     assert!(DBSCAN::new(0.).fit(&x).is_err());
+    Ok(())
+}
+
+#[test]
+fn sparse_radius_includes_empty_rows_and_counts_negative_neighbors() -> Result<()> {
+    // The two origins differ only in storage. (3,4) touches both and
+    // (6,8), but the origins cannot see the inhibitory weight at (6,8).
+    let x = CsrMatrix::new(
+        (5, 2),
+        vec![0, 0, 1, 3, 5, 6],
+        vec![0, 0, 1, 0, 1, 1],
+        vec![-0., 3., 4., 6., 8., 100.],
+    )?;
+    let rule = DBSCAN::new(5.).with_min_samples(3);
+    let plain = rule.partition(&x, None)?;
+    assert_eq!(plain.labels, array![0, 0, 0, 0, -1]);
+    assert_eq!(plain.core_sample_indices, [0, 1, 2]);
+    let w = array![1., 1., 1., -3., 0.];
+    let signed = rule.partition(&x, Some(&w))?;
+    assert_eq!(signed.labels, array![0, 0, 0, -1, -1]);
+    assert_eq!(signed.core_sample_indices, [0, 1]);
+    assert_eq!(
+        signed.labels,
+        rule.fit_with_sample_weight(&x.to_dense(), &w)?.labels
+    );
+    assert!(rule.partition(&x, Some(&Vector::zeros(5))).is_err());
+    assert!(rule.partition(&x, Some(&Vector::ones(4))).is_err());
+    assert!(
+        rule.partition(&x, Some(&Vector::from_elem(5, f64::MAX)))
+            .is_err()
+    );
+    let outside = DBSCAN::new(5_f64.next_down())
+        .with_min_samples(3)
+        .partition(&x, None)?;
+    assert_eq!(outside.n_clusters, 0);
+    assert!(outside.core_sample_indices.is_empty());
+    assert_eq!(outside.labels, Array1::from_elem(5, -1));
+    Ok(())
+}
+
+#[test]
+fn zero_storage_does_not_reorder_cancelling_weights() -> Result<()> {
+    let rule = DBSCAN::new(1.).with_min_samples(1);
+    let w = array![2_f64.powi(54), -2_f64.powi(54), 1.];
+    let x = array![[0.], [0.], [-0.]];
+    let implicit = Features::from(&x).to_csr()?;
+    let explicit = CsrMatrix::new((3, 1), vec![0, 0, 0, 1], vec![0], vec![-0.])?;
+    for rows in [Features::from(&x), (&implicit).into(), (&explicit).into()] {
+        let fit = rule.partition(rows, Some(&w))?;
+        assert_eq!(fit.core_sample_indices, [0, 1, 2]);
+        assert_eq!(fit.labels, array![0, 0, 0]);
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_zero_cut_cannot_split_a_chain_that_reaches_zero_at_the_boundary() -> Result<()> {
+    // In each group the first coordinate reaches zero via the middle row.
+    // The two other coordinates separate groups, including negative values.
+    let x = array![
+        [0., 0., 0.],
+        [1., 0., 0.],
+        [2., 0., 0.],
+        [0., -4., 0.],
+        [1., -4., 0.],
+        [2., -4., 0.],
+        [0., 0., 4.],
+        [1., 0., 4.],
+        [2., 0., 4.]
+    ];
+    for scale in [1e-200, 1., 1e200] {
+        let rows = &x * scale;
+        let csr = Features::from(&rows).to_csr()?;
+        let rule = DBSCAN::new(scale).with_min_samples(3);
+        let result = rule.partition(&csr, None)?;
+        assert_eq!(result.core_sample_indices, [1, 4, 7]);
+        assert_eq!(result.labels, array![0, 0, 0, 1, 1, 1, 2, 2, 2]);
+        assert_eq!(result.labels, rule.fit_predict(&rows)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn magnitude_gap_preserves_an_inhibitory_neighbor_exactly_at_the_radius() -> Result<()> {
+    // At 2 the negative point still touches 1, keeping its mass at 2.
+    // Move it one ulp outward and 1 becomes core. Column 1, not column 0,
+    // is the widest; the last two rows also test the 1-to-8 separation.
+    let weights = array![2., 1., -1., 1., 2.];
+    let rule = DBSCAN::new(1.).with_min_samples(3);
+    for sign in [-1., 1.] {
+        for edge in [2_f64.next_down(), 2., 2_f64.next_up()] {
+            let rows = array![
+                [0., 1.],
+                [sign, 1.],
+                [sign * edge, 1.],
+                [sign, 8.],
+                [sign, 9.]
+            ];
+            let csr = Features::from(&rows).to_csr()?;
+            let strided = rows.t().as_standard_layout().to_owned().reversed_axes();
+            for data in [Features::from(&rows), (&strided).into(), (&csr).into()] {
+                let fit = rule.partition(data, Some(&weights))?;
+                let core: &[usize] = if edge <= 2. {
+                    &[0, 3, 4]
+                } else {
+                    &[0, 1, 3, 4]
+                };
+                assert_eq!(fit.core_sample_indices, core);
+                assert_eq!(fit.labels, array![0, 0, -1, 1, 1]);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn dbscan_needs_no_workspace_per_unobserved_feature_or_neighbor_pair() -> Result<()> {
+    let (n, p) = (20_000, 1_000_000_000);
+    let x = CsrMatrix::new(
+        (n, p),
+        (0..=n).collect(),
+        vec![p - 1; n],
+        (0..n).map(|i| (i / 2) as f64).collect(),
+    )?;
+    let fit = DBSCAN::new(0.5).with_min_samples(2).partition(&x, None)?;
+    assert_eq!(fit.n_clusters, n / 2);
+    assert_eq!(fit.core_sample_indices.len(), n);
+    assert_eq!(fit.labels, Array1::from_shape_fn(n, |i| (i / 2) as isize));
     Ok(())
 }
 

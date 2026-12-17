@@ -137,6 +137,7 @@
         <tbody id="quality"></tbody>
       </table>
       <div id="agreement"></div>
+      <p id="curves" hidden><a>What changes with the batch size? →</a></p>
       <details id="spread">
         <summary>Timing range across trials</summary>
         <table aria-label="Fastest and slowest calls">
@@ -208,6 +209,8 @@ function display(report) {
   let metric=0;
   function detail() {
     const c=cases[select.selectedIndex];
+    el("curves").hidden=!!el("snapshot") || !["digits","ridge","logistic"].includes(c.case);
+    el("curves").firstElementChild.href=`curves.html?model=${encodeURIComponent(c.case)}`;
     for (const [i,pair] of [...el("pairs").children].entries())
       pair.setAttribute("aria-pressed",i===select.selectedIndex);
     el("model").textContent=`${c.model} · ${c.parameters}`;

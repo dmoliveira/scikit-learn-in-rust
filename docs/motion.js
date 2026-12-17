@@ -74,17 +74,33 @@ async function chart(box) {
   slider.max = frames.length-1;
   slider.value = box.dataset.frame ?? initial;
   slider.setAttribute("aria-label",button.dataset.subject);
+  const link = box.closest("article")?.querySelector("[data-result]")
+    ?? box.nextElementSibling?.querySelector("a[href^='#result-']");
   function render() {
     const [summary,svg] = frames[slider.valueAsNumber];
     image.alt = summary;
     image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
     slider.setAttribute("aria-valuetext",summary);
+    if (link) link.hash = `result-${id}-${slider.value}`;
   }
   controls.append(button,slider);
   box.append(controls);
   slider.oninput = render;
   slider.setAttribute("aria-valuetext",frames[slider.valueAsNumber][0]);
   player(button,slider,render);
+  if (box.id === "chart") {
+    // A landing link may target a table row below the lazy-loaded chart.
+    const follow = () => {
+      const prefix = `#result-${id}-`;
+      if (!location.hash.startsWith(prefix)) return;
+      const setting = location.hash.slice(prefix.length);
+      if (!/^(0|[1-9]\d*)$/.test(setting) || Number(setting) >= frames.length) return;
+      slider.value = setting;
+      slider.dispatchEvent(new Event("input"));
+    };
+    follow();
+    addEventListener("hashchange",follow);
+  }
 }
 
 const visible = new IntersectionObserver(entries=>{
@@ -93,7 +109,10 @@ const visible = new IntersectionObserver(entries=>{
     chart(target).catch(()=>{}); // Retain the saved figure when offline.
   }
 },{rootMargin:"480px"});
-document.querySelectorAll("[data-chart]").forEach(box=>visible.observe(box));
+document.querySelectorAll("[data-chart]").forEach(box=>{
+  if (box.id === "chart" && location.hash.startsWith("#result-")) chart(box).catch(()=>{});
+  else visible.observe(box);
+});
 for (const row of document.querySelectorAll(".lab .timeline")) {
   const button = row.querySelector("button"), slider = row.querySelector("input");
   player(button,slider,()=>slider.oninput());

@@ -38,8 +38,21 @@ Usage: cargo xtask <command>
   dataset list                      Show opt-in benchmark datasets and integrity pins
   dataset fetch|verify NAME         Download a dataset or check local files offline
   dataset import NAME ARCHIVE       Verify and cache a local single-file dataset
+  movie-ranking [OPTIONS]           Rank future likes against the full cached MovieLens catalogue
+  permutation [OPTIONS]             Measure or check grouped shuffles on cached Adult data
+  masked-nmf [OPTIONS]              Check or rerun the missing-rating study on cached MovieLens
+  rotations [OPTIONS]               Replay axis and oblique tree cuts before and after a rotation
+  intervals [OPTIONS]               Check 90% coverage by group and replay delayed answers
+  resume [OPTIONS]                  Interrupt a search, restart it or verify the saved scores
+  notebook-check [BOOK]             Independently replay one or all staged notebook tables
   reference [TEST]                  Check Rust predictions against pinned scikit-learn
   profile-summary FILE...           Check matched worker reports and print timing and RSS tables
+  weight-repeat PAIRS WORKER OUT    Repeat a matched weight schedule with one frozen executable
+  weight-repeat --check PAIRS AA BB Compare both saved controls with their source schedule
+  curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
+  impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline
+  dbscan-summary [FILE...]          Replay signed radius graphs, paired fits and memory offline
+  forest-replay [QUERY]             Check the archived housing forests and trace a test row
   profile-hdbscan [OPTIONS]          Compare HDBSCAN on five blobs and outliers; --scaling for 1–4k rows
   profile-histogram [OPTIONS]        Compare histogram fits and predictions on cached Adult and Bike
   profile-neighbors                 Time exact distance, selection and voting on digits and MNIST
@@ -191,6 +204,10 @@ fn main() -> Result<()> {
         ["figures", ids @ ..] => playbook::figures(ids, false),
         ["site"] => site::stage(),
         ["profile-summary", paths @ ..] => profile_summary::show(paths),
+        ["weight-repeat", args @ ..] => profile_summary::weight_repeat(args),
+        ["curve-summary", paths @ ..] => profile_summary::curves::show(paths),
+        ["impute-summary", paths @ ..] => profile_summary::impute::show(paths),
+        ["dbscan-summary", paths @ ..] => profile_summary::dbscan::show(paths),
         ["serve"] | ["serve", _] => {
             let port = args.get(1).map_or(Ok(8000), |s| s.parse::<u16>())?;
             println!("Preview: {}", site::serve(port)?);
@@ -203,10 +220,15 @@ fn main() -> Result<()> {
             | "profile-histogram" | "profile-hdbscan",
             ..,
         ]
-        | ["dataset" | "streams", ..]
+        | [
+            "dataset" | "streams" | "movie-ranking" | "permutation" | "notebook-check"
+            | "masked-nmf" | "rotations" | "intervals" | "resume",
+            ..,
+        ]
         | ["reference"]
         | ["reference", _]
-        | ["profile-neighbors"] => paired(&args),
+        | ["profile-neighbors" | "forest-replay"]
+        | ["forest-replay", _] => paired(&args),
         ["benchmark", "all", flags @ ..] => paired(flags),
         ["benchmark", mode, ..] if !mode.starts_with('-') || matches!(*mode, "--help" | "-h") => {
             paired(&args[1..])

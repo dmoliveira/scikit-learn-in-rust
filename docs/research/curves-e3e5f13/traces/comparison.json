@@ -1,0 +1,1097 @@
+{
+  "original": {
+    "structure_sha256": 8,
+    "predictions_sha256": 8,
+    "rmse": 8
+  },
+  "rounded": {
+    "structure_sha256": 0,
+    "predictions_sha256": 0,
+    "rmse": 0
+  },
+  "seed42": {
+    "changed_predictions": [
+      1,
+      18,
+      58,
+      168,
+      474,
+      479,
+      517,
+      542,
+      569,
+      765,
+      776,
+      885,
+      1081,
+      1095,
+      1287,
+      1405,
+      1482,
+      1538,
+      1541,
+      1663,
+      1811,
+      1926
+    ],
+    "largest_change": 12.469031579733382,
+    "prediction_rmse": 0.5188789726800357,
+    "changed_trees": 13,
+    "aligned_leaves": 9557,
+    "nested_changes": 11,
+    "reversed_children": 17,
+    "switched_tree_queries": 22,
+    "changed_cuts": [
+      {
+        "tree": 2,
+        "paths": [
+          "RRRLRRR",
+          "RRRLRRR"
+        ],
+        "train": 32,
+        "queries": 8,
+        "cuts": [
+          [
+            2,
+            -1.020495891571045
+          ],
+          [
+            3,
+            1.1271241903305054
+          ]
+        ],
+        "exact": {
+          "candidates": 248,
+          "optima": 2
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": [
+          765,
+          1405
+        ]
+      },
+      {
+        "tree": 2,
+        "paths": [
+          "RRRLRRRL",
+          "RRRLRRRR"
+        ],
+        "train": 4,
+        "queries": 0,
+        "cuts": [
+          [
+            3,
+            2.181556820869446
+          ],
+          [
+            0,
+            2.134074568748474
+          ]
+        ],
+        "exact": {
+          "candidates": 24,
+          "optima": 4
+        },
+        "nested": true,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 2,
+        "paths": [
+          "RRRLRRRLL",
+          "RRRLRRRRL"
+        ],
+        "train": 3,
+        "queries": 0,
+        "cuts": [
+          [
+            7,
+            0.8943813741207123
+          ],
+          [
+            0,
+            1.8852776288986206
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
+        "nested": true,
+        "reversed_children": true,
+        "switched": []
+      },
+      {
+        "tree": 3,
+        "paths": [
+          "RLLRRRLLL",
+          "RLLRRRLLL"
+        ],
+        "train": 111,
+        "queries": 44,
+        "cuts": [
+          [
+            1,
+            0.8547824323177338
+          ],
+          [
+            3,
+            -3.205932855606079
+          ]
+        ],
+        "exact": {
+          "candidates": 880,
+          "optima": 2
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": [
+          168,
+          1811
+        ]
+      },
+      {
+        "tree": 4,
+        "paths": [
+          "LLLRLLRRR",
+          "LLLRLLRRR"
+        ],
+        "train": 19,
+        "queries": 8,
+        "cuts": [
+          [
+            3,
+            1.822380542755127
+          ],
+          [
+            5,
+            0.8100165128707886
+          ]
+        ],
+        "exact": {
+          "candidates": 144,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": [
+          1538
+        ]
+      },
+      {
+        "tree": 4,
+        "paths": [
+          "LLRRRL",
+          "LLRRRL"
+        ],
+        "train": 4,
+        "queries": 1,
+        "cuts": [
+          [
+            1,
+            1.282753825187683
+          ],
+          [
+            5,
+            0.29865152575075626
+          ]
+        ],
+        "exact": {
+          "candidates": 24,
+          "optima": 6
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 5,
+        "paths": [
+          "LRRLRRLL",
+          "LRRLRRLL"
+        ],
+        "train": 3,
+        "queries": 1,
+        "cuts": [
+          [
+            0,
+            -0.09490302950143814
+          ],
+          [
+            3,
+            -1.136201560497284
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": []
+      },
+      {
+        "tree": 5,
+        "paths": [
+          "RRRRLRLR",
+          "RRRRLRLR"
+        ],
+        "train": 3,
+        "queries": 1,
+        "cuts": [
+          [
+            0,
+            1.7610788345336914
+          ],
+          [
+            1,
+            1.1657666265964508
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": [
+          1
+        ]
+      },
+      {
+        "tree": 6,
+        "paths": [
+          "LRLRRRLRL",
+          "LRLRRRLRL"
+        ],
+        "train": 5,
+        "queries": 1,
+        "cuts": [
+          [
+            5,
+            -0.9343032836914062
+          ],
+          [
+            4,
+            0.9354871511459351
+          ]
+        ],
+        "exact": {
+          "candidates": 32,
+          "optima": 3
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 6,
+        "paths": [
+          "RRLLLLLR",
+          "RRLLLLLR"
+        ],
+        "train": 8,
+        "queries": 1,
+        "cuts": [
+          [
+            2,
+            1.8213512897491455
+          ],
+          [
+            4,
+            1.7766490578651428
+          ]
+        ],
+        "exact": {
+          "candidates": 56,
+          "optima": 3
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": [
+          1482
+        ]
+      },
+      {
+        "tree": 6,
+        "paths": [
+          "RRRRRLL",
+          "RRRRRLL"
+        ],
+        "train": 4,
+        "queries": 0,
+        "cuts": [
+          [
+            1,
+            0.6571557223796844
+          ],
+          [
+            3,
+            0.06354141980409622
+          ]
+        ],
+        "exact": {
+          "candidates": 24,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": []
+      },
+      {
+        "tree": 6,
+        "paths": [
+          "RRRRRLLL",
+          "RRRRRLLR"
+        ],
+        "train": 2,
+        "queries": 0,
+        "cuts": [
+          [
+            3,
+            0.8384743183851242
+          ],
+          [
+            5,
+            0.23753002285957336
+          ]
+        ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
+        "nested": true,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 6,
+        "paths": [
+          "RRRRRLLR",
+          "RRRRRLLL"
+        ],
+        "train": 2,
+        "queries": 0,
+        "cuts": [
+          [
+            5,
+            -0.7084905058145523
+          ],
+          [
+            3,
+            -0.45858538895845413
+          ]
+        ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
+        "nested": true,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 7,
+        "paths": [
+          "LLRRLL",
+          "LLRRLL"
+        ],
+        "train": 3,
+        "queries": 1,
+        "cuts": [
+          [
+            1,
+            0.6985083222389221
+          ],
+          [
+            4,
+            -0.02699093520641327
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 7
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 7,
+        "paths": [
+          "LLRRLRLR",
+          "LLRRLRLR"
+        ],
+        "train": 3,
+        "queries": 0,
+        "cuts": [
+          [
+            1,
+            0.37923672795295715
+          ],
+          [
+            7,
+            -0.22507872804999352
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": []
+      },
+      {
+        "tree": 7,
+        "paths": [
+          "RRLRRRLL",
+          "RRLRRRLL"
+        ],
+        "train": 4,
+        "queries": 1,
+        "cuts": [
+          [
+            1,
+            -0.6268061250448227
+          ],
+          [
+            2,
+            0.9662971794605255
+          ]
+        ],
+        "exact": {
+          "candidates": 24,
+          "optima": 6
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": []
+      },
+      {
+        "tree": 8,
+        "paths": [
+          "LLRRLRRLL",
+          "LLRRLRRLL"
+        ],
+        "train": 6,
+        "queries": 3,
+        "cuts": [
+          [
+            3,
+            -0.6254978701472282
+          ],
+          [
+            7,
+            1.39890518784523
+          ]
+        ],
+        "exact": {
+          "candidates": 40,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": [
+          542,
+          1663
+        ]
+      },
+      {
+        "tree": 9,
+        "paths": [
+          "RLRRLL",
+          "RLRRLL"
+        ],
+        "train": 5,
+        "queries": 3,
+        "cuts": [
+          [
+            3,
+            -2.309316396713257
+          ],
+          [
+            2,
+            -0.4884781837463379
+          ]
+        ],
+        "exact": {
+          "candidates": 32,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": [
+          474
+        ]
+      },
+      {
+        "tree": 9,
+        "paths": [
+          "RLRRLLL",
+          "RLRRLLR"
+        ],
+        "train": 2,
+        "queries": 2,
+        "cuts": [
+          [
+            4,
+            0.25387468561530113
+          ],
+          [
+            1,
+            2.4233702421188354
+          ]
+        ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
+        "nested": true,
+        "reversed_children": true,
+        "switched": [
+          1081
+        ]
+      },
+      {
+        "tree": 9,
+        "paths": [
+          "RLRRLLR",
+          "RLRRLLL"
+        ],
+        "train": 3,
+        "queries": 0,
+        "cuts": [
+          [
+            2,
+            -1.8422869443893433
+          ],
+          [
+            0,
+            1.2423662543296814
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
+        "nested": true,
+        "reversed_children": true,
+        "switched": []
+      },
+      {
+        "tree": 9,
+        "paths": [
+          "RLRRLLRR",
+          "RLRRLLLL"
+        ],
+        "train": 2,
+        "queries": 0,
+        "cuts": [
+          [
+            1,
+            0.7913788408041
+          ],
+          [
+            2,
+            -1.4862192869186401
+          ]
+        ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
+        "nested": true,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 9,
+        "paths": [
+          "RLRRLRLRL",
+          "RLRRLRLRL"
+        ],
+        "train": 3,
+        "queries": 0,
+        "cuts": [
+          [
+            7,
+            1.49457585811615
+          ],
+          [
+            5,
+            0.8144140169024467
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 5
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 9,
+        "paths": [
+          "RRLLRRRR",
+          "RRLLRRRR"
+        ],
+        "train": 11,
+        "queries": 4,
+        "cuts": [
+          [
+            2,
+            1.157606154680252
+          ],
+          [
+            3,
+            1.495123267173767
+          ]
+        ],
+        "exact": {
+          "candidates": 80,
+          "optima": 2
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 10,
+        "paths": [
+          "LRLLLLRRL",
+          "LRLLLLRRL"
+        ],
+        "train": 6,
+        "queries": 0,
+        "cuts": [
+          [
+            3,
+            -1.0915651321411133
+          ],
+          [
+            0,
+            -1.8943437337875366
+          ]
+        ],
+        "exact": {
+          "candidates": 40,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 10,
+        "paths": [
+          "RLLLLLL",
+          "RLLLLLL"
+        ],
+        "train": 7,
+        "queries": 1,
+        "cuts": [
+          [
+            3,
+            1.3411831557750702
+          ],
+          [
+            2,
+            -1.9906557202339172
+          ]
+        ],
+        "exact": {
+          "candidates": 48,
+          "optima": 2
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": [
+          58
+        ]
+      },
+      {
+        "tree": 10,
+        "paths": [
+          "RLLLRLRRR",
+          "RLLLRLRRR"
+        ],
+        "train": 3,
+        "queries": 0,
+        "cuts": [
+          [
+            4,
+            0.07079232484102249
+          ],
+          [
+            1,
+            -1.0988859832286835
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": []
+      },
+      {
+        "tree": 10,
+        "paths": [
+          "RRLLRLRL",
+          "RRLLRLRL"
+        ],
+        "train": 3,
+        "queries": 0,
+        "cuts": [
+          [
+            1,
+            -0.45014841854572296
+          ],
+          [
+            6,
+            1.8187819123268127
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 12,
+        "paths": [
+          "RLLRRLR",
+          "RLLRRLR"
+        ],
+        "train": 3,
+        "queries": 4,
+        "cuts": [
+          [
+            3,
+            1.740302324295044
+          ],
+          [
+            1,
+            0.522122859954834
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": [
+          1095,
+          1541
+        ]
+      },
+      {
+        "tree": 12,
+        "paths": [
+          "RRRRRLL",
+          "RRRRRLL"
+        ],
+        "train": 6,
+        "queries": 1,
+        "cuts": [
+          [
+            6,
+            0.9566088318824768
+          ],
+          [
+            5,
+            -0.13619612157344818
+          ]
+        ],
+        "exact": {
+          "candidates": 40,
+          "optima": 2
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": [
+          479
+        ]
+      },
+      {
+        "tree": 12,
+        "paths": [
+          "RRRRRLLL",
+          "RRRRRLLR"
+        ],
+        "train": 3,
+        "queries": 0,
+        "cuts": [
+          [
+            3,
+            0.5908414833247662
+          ],
+          [
+            2,
+            0.21406985633075237
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
+        "nested": true,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 12,
+        "paths": [
+          "RRRRRLLLL",
+          "RRRRRLLRL"
+        ],
+        "train": 2,
+        "queries": 0,
+        "cuts": [
+          [
+            2,
+            -0.2650268245488405
+          ],
+          [
+            1,
+            0.12950497586280107
+          ]
+        ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
+        "nested": true,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 12,
+        "paths": [
+          "RRRRRLLR",
+          "RRRRRLLL"
+        ],
+        "train": 3,
+        "queries": 0,
+        "cuts": [
+          [
+            1,
+            0.5182956755161285
+          ],
+          [
+            5,
+            -0.6799900829792023
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 7
+        },
+        "nested": true,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 12,
+        "paths": [
+          "RRRRRLLRL",
+          "RRRRRLLLL"
+        ],
+        "train": 2,
+        "queries": 0,
+        "cuts": [
+          [
+            1,
+            0.25945298932492733
+          ],
+          [
+            2,
+            -0.054277923656627536
+          ]
+        ],
+        "exact": {
+          "candidates": 8,
+          "optima": 8
+        },
+        "nested": true,
+        "reversed_children": true,
+        "switched": []
+      },
+      {
+        "tree": 13,
+        "paths": [
+          "RRRRRLLR",
+          "RRRRRLLR"
+        ],
+        "train": 5,
+        "queries": 3,
+        "cuts": [
+          [
+            3,
+            1.0467829406261444
+          ],
+          [
+            6,
+            1.1560550332069397
+          ]
+        ],
+        "exact": {
+          "candidates": 32,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": [
+          885
+        ]
+      },
+      {
+        "tree": 14,
+        "paths": [
+          "RLRRRL",
+          "RLRRRL"
+        ],
+        "train": 3,
+        "queries": 0,
+        "cuts": [
+          [
+            4,
+            -0.42124295979738235
+          ],
+          [
+            0,
+            2.0128467082977295
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 7
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 15,
+        "paths": [
+          "LLLLRLR",
+          "LLLLRLR"
+        ],
+        "train": 8,
+        "queries": 1,
+        "cuts": [
+          [
+            4,
+            0.27232202887535095
+          ],
+          [
+            2,
+            1.5631508827209473
+          ]
+        ],
+        "exact": {
+          "candidates": 56,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": []
+      },
+      {
+        "tree": 15,
+        "paths": [
+          "RRLRLRL",
+          "RRLRLRL"
+        ],
+        "train": 14,
+        "queries": 7,
+        "cuts": [
+          [
+            3,
+            -1.5241329073905945
+          ],
+          [
+            2,
+            1.7282692193984985
+          ]
+        ],
+        "exact": {
+          "candidates": 104,
+          "optima": 4
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": [
+          569,
+          776
+        ]
+      },
+      {
+        "tree": 15,
+        "paths": [
+          "RRLRRRRRL",
+          "RRLRRRRRL"
+        ],
+        "train": 4,
+        "queries": 0,
+        "cuts": [
+          [
+            7,
+            -0.9767199456691742
+          ],
+          [
+            0,
+            0.7482438385486603
+          ]
+        ],
+        "exact": {
+          "candidates": 24,
+          "optima": 3
+        },
+        "nested": false,
+        "reversed_children": true,
+        "switched": []
+      },
+      {
+        "tree": 15,
+        "paths": [
+          "RRRLLLR",
+          "RRRLLLR"
+        ],
+        "train": 3,
+        "queries": 7,
+        "cuts": [
+          [
+            5,
+            0.20142988860607147
+          ],
+          [
+            6,
+            -0.18692265450954437
+          ]
+        ],
+        "exact": {
+          "candidates": 16,
+          "optima": 6
+        },
+        "nested": false,
+        "reversed_children": false,
+        "switched": [
+          18,
+          517,
+          1287,
+          1926
+        ]
+      }
+    ]
+  }
+}

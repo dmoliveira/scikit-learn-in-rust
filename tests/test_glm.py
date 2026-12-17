@@ -55,6 +55,39 @@ def test_held_out_fits(name, params, compressed):
     assert ours.converged_ and ours.gradient_norm_ <= opts["tol"]
 
 
+@pytest.mark.parametrize("name,params", [
+    ("PoissonRegressor", {}), ("GammaRegressor", {}),
+    ("TweedieRegressor", {"power": 1.5}), ("TweedieRegressor", {"power": 0}),
+])
+@pytest.mark.parametrize("compressed", [False, True])
+@pytest.mark.parametrize("kind", ["scalar", "vector"])
+def test_weight_units_cancel_in_fit_and_held_out_score(name, params, compressed, kind):
+    x, y, exposure = claims()
+    if compressed:
+        x = sparse.csr_matrix(x)
+    train, query = x[:380], x[380:]
+    if kind == "scalar":
+        weights, scoring = 2., -3.
+    else:
+        weights, scoring = -exposure[:380], -exposure[380:]
+    opts = dict(alpha=.35, tol=1e-9, max_iter=300, **params)
+    expected = getattr(linear_model, name)(**opts).fit(train, y[:380], weights)
+    ours = getattr(rust, name)(**opts).fit(train, y[:380], weights)
+    held_out = ours.predict(query)
+    assert_allclose(held_out, expected.predict(query), atol=2e-6, rtol=4e-6)
+    score = ours.score(query, y[380:], scoring)
+    assert_allclose(score, expected.score(query, y[380:], scoring), atol=1e-6)
+    assert score == ours.score(query, y[380:], -scoring)
+    ours.fit(train, y[:380], -weights)
+    assert_array_equal(ours.predict(query), held_out)
+    for invalid in [0., np.zeros(380), np.r_[-1., np.ones(379)]]:
+        with pytest.raises(ValueError):
+            ours.fit(train, y[:380], invalid)
+        assert_array_equal(ours.predict(query), held_out)
+    with pytest.raises(ValueError):
+        ours.score(query, y[380:], 0.)
+
+
 @pytest.mark.parametrize("power", [0., 1., 1.5, 2.])
 @pytest.mark.parametrize("ratio", [.5, 1.])
 def test_orthant_solver_against_newton_coordinate_descent(power, ratio):
@@ -72,12 +105,13 @@ def test_orthant_solver_against_newton_coordinate_descent(power, ratio):
 
 
 @pytest.mark.parametrize("power", [-1., 0., 1., 1.2, 1.5, 2., 2.7, 3.])
-def test_scores(power):
+@pytest.mark.parametrize("sign", [1, -1])
+def test_scores(power, sign):
     y = np.array([.1, .9, 4., 3., 1., 16.])
     if power < 2:
         y[0] = -1. if power <= 0 else 0.
     pred = np.array([.05, 1., 2., 3., 2., 10.])
-    w = np.array([1., 3., 0., .5, 2., .7])
+    w = sign * np.array([1., 3., 0., .5, 2., .7])
     for name in ["mean_tweedie_deviance", "d2_tweedie_score"]:
         opts = dict(sample_weight=w, power=power)
         assert_allclose(getattr(rust.metrics, name)(y, pred, **opts),
@@ -86,6 +120,15 @@ def test_scores(power):
         name = "mean_poisson_deviance" if power == 1 else "mean_gamma_deviance"
         assert_allclose(getattr(rust.metrics, name)(y, pred, sample_weight=w),
                         getattr(metrics, name)(y, pred, sample_weight=w))
+
+
+@pytest.mark.parametrize("name", [
+    "mean_tweedie_deviance", "mean_poisson_deviance", "mean_gamma_deviance", "d2_tweedie_score",
+])
+def test_standalone_metrics_require_vectors_even_when_glm_score_accepts_a_scalar(name):
+    for module in (metrics, rust.metrics):
+        with pytest.raises(ValueError):
+            getattr(module, name)([1., 2., 4.], [1., 3., 2.], sample_weight=2.)
 
 
 def test_invalid_domain_does_not_replace_previous_fit():

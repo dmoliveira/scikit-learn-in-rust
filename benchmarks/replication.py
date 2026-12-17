@@ -5,6 +5,7 @@ from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
+from fractions import Fraction
 from hashlib import sha256
 import importlib.metadata
 import json
@@ -18,7 +19,6 @@ import tempfile
 from time import perf_counter_ns
 
 import numpy as np
-from river.stream import simulate_qa
 from sklearn_rust import SGDRegressor
 from sklearn_rust import _native
 
@@ -38,6 +38,8 @@ def day(ms):
 
 def questions(pairs):
     """River's progressive validator schedules each answer from its delay."""
+    from river.stream import simulate_qa
+
     ordered = sorted(pairs, key=lambda p: p["issued_ms"])
     data = [({"issue": p["issued_ms"], "delay": p["available_ms"] - p["issued_ms"]},
              p["value"]) for p in ordered]
@@ -260,22 +262,53 @@ def errors(pairs, methods=METHODS):
                 paired_minus_last=dict(zip(methods[1:], (losses[:, 1:] - losses[:, :1]).mean(axis=0).tolist())))
 
 
+def primary_delta(pairs):
+    """Keep the mean difference exact for the recorded binary64 losses."""
+    # Group by power-of-two denominator to avoid a Fraction per observation.
+    totals = Counter()
+    for p in pairs:
+        loss = p["absolute_error"]
+        residual, rd = loss["residual"].as_integer_ratio()
+        last, ld = loss["last"].as_integer_ratio()
+        totals[rd] += residual
+        totals[ld] -= last
+    return sum(Fraction(num, den) for den, num in totals.items()) / len(pairs)
+
+
 def intervals(differences):
-    """Moving blocks on the calendar (NaN = excluded day); keep each paired difference together."""
+    """Moving blocks on the calendar; keep excluded dates in their original slots."""
     cfg = PLAN["bootstrap"]
     rng = np.random.default_rng(cfg["seed"])
-    values = np.asarray(differences)
-    n = len(values)
-    if np.isfinite(values).sum() < PLAN["minimum_days"]:
+    days = [None if x is None or math.isnan(x) else Fraction(x) for x in differences]
+    valid = [x for x in days if x is not None]
+    if len(valid) < PLAN["minimum_days"]:
         return {}
-    tail = (1. - cfg["confidence"]) / 2.
+    # Reduce each draw in integer units. Even np.nanmean([-0.05] * 14)
+    # can slip below -0.05, turning an exact tie into a declared win.
+    scale = math.lcm(*(x.denominator for x in valid))
+    values = [None if x is None else x.numerator * (scale // x.denominator) for x in days]
+    n = len(values)
+    tail = (1 - Fraction(str(cfg["confidence"]))) / 2
+
+    def percentile(sorted_means, q):
+        pos = (len(sorted_means) - 1) * q
+        lower = sorted_means[math.floor(pos)]
+        upper = sorted_means[math.ceil(pos)]
+        return float(lower + (pos % 1) * (upper - lower))
+
     bounds = {}
     for block in cfg["block_days"]:
         starts = rng.integers(n - block + 1, size=(cfg["replicates"], math.ceil(n / block)))
         idx = (starts[:, :, None] + np.arange(block)).reshape(cfg["replicates"], -1)[:, :n]
-        samples = values[idx]
-        samples = samples[np.isfinite(samples).any(axis=1)]
-        bounds[str(block)] = np.quantile(np.nanmean(samples, axis=1), [tail, 1. - tail]).tolist()
+        samples = []
+        for draw in idx.tolist():
+            included = [values[j] for j in draw if values[j] is not None]
+            if included:
+                samples.append(Fraction(sum(included), len(included) * scale))
+        if not samples:
+            return {}
+        samples.sort()
+        bounds[str(block)] = [percentile(samples, tail), percentile(samples, 1 - tail)]
     return bounds
 
 
@@ -403,13 +436,19 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
     results = {}
     for h, (_, counts, latency) in by_horizon.items():
         rows = [item for d in period for item in days[d][h]]
-        daily = {d: dict(**coverage(d), **cohort(days[d][h]),
-                         **errors(days[d][h])) for d in period}
+        daily, deltas = {}, []
+        for d in period:
+            group = days[d][h]
+            daily[d] = dict(**coverage(d), **cohort(group), **errors(group))
+            delta = primary_delta(group) if group else None
+            if delta is not None:
+                daily[d]["paired_minus_last"]["residual"] = float(delta)
+            deltas.append(delta if d in valid else None)
+        mean = sum(x for x in deltas if x is not None) / len(valid) if valid else None
         # Also audit the training history and any follow-up. These clocks
         # affect the fit, but their losses never enter the held-out estimate.
         other = {d: dict(**coverage(d), **cohort(days[d][h]), **errors(days[d][h], ("last",)))
                  for d in outside}
-        deltas = [daily[d]["paired_minus_last"]["residual"] if d in valid else np.nan for d in period]
         bounds = intervals(deltas) if full else {}
         results[h] = dict(
             issues_all_periods=counts, replay_ns_p50_p99=latency, daily=daily, outside_evaluation=other,
@@ -418,7 +457,7 @@ def summarize(feed, by_horizon, polls, manifests, pilot):
             steady=errors([p for p in rows if not p["transition"]]),
             seasonal_intersection=errors([p for p in rows if p["prediction"]["seasonal"] is not None],
                                          (*METHODS, "seasonal")),
-            complete_day_mean_delta=float(np.nanmean(deltas)) if valid else None,
+            complete_day_mean_delta=float(mean) if mean is not None else None,
             block_intervals=bounds, improvement=bool(bounds) and all(
                 upper < -cfg["practical_mae"] for _, upper in bounds.values()))
     return dict(unit=cfg["unit"], development=development, complete_days=len(valid),

@@ -3,7 +3,8 @@ use numpy::ToPyArray;
 use pyo3::prelude::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use sklearn_rust::{
-    Matrix,
+    Matrix, array,
+    csr::CsrMatrix,
     feature_selection::VarianceThreshold,
     impute::{SimpleImputer, Strategy},
     preprocessing::{MaxAbsScaler, MinMaxScaler, RobustScaler},
@@ -12,6 +13,33 @@ use sklearn_rust::{
 fn readings(seed: u64, rows: usize) -> Matrix {
     let mut rng = StdRng::seed_from_u64(seed);
     Matrix::from_shape_fn((rows, 17), |_| rng.random_range(-1024..=1024) as f64 / 16.)
+}
+
+pub(super) fn cancellation(py: Python<'_>) -> PyResult<()> {
+    // 1e15 + 1 is representable. At 1e16 the reference sum can lose
+    // the unit too; the native tests use the exact answer for that case.
+    let train = CsrMatrix::with_missing(
+        (4, 2),
+        vec![0, 1, 3, 4, 6],
+        vec![0, 0, 1, 0, 0, 1],
+        vec![1e15, 1., 2., -1e15, f64::NAN, f64::NAN],
+    )
+    .unwrap();
+    let query = array![[f64::NAN, f64::NAN], [0., 1.]];
+    let rule = SimpleImputer::new(Strategy::Mean);
+    let dense = train.to_dense();
+    let expected = py
+        .import("sklearn.impute")?
+        .getattr("SimpleImputer")?
+        .call0()?
+        .call_method1("fit", (dense.to_pyarray(py),))?
+        .call_method1("transform", (query.to_pyarray(py),))?;
+    for fit in [rule.fit(&dense).unwrap(), rule.fit_sparse(&train).unwrap()] {
+        let filled = reload(&fit).transform(&query).unwrap();
+        assert_eq!(filled, array![[1. / 3., 2. / 3.], [0., 1.]]);
+        close(&filled, &expected, 0.)?;
+    }
+    Ok(())
 }
 
 pub(super) fn pipeline(py: Python<'_>) -> PyResult<()> {

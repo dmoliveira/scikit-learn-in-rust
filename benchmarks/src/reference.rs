@@ -7,7 +7,8 @@ use pyo3::{
     types::{PyDict, PyTuple},
 };
 use sklearn_bench::{
-    Case, Request, Worker, hdbscan, interpreter, measure, measure_passes, training_batches,
+    Case, Request, Worker, hdbscan, interpreter, measure, measure_passes, packages,
+    training_batches,
 };
 use sklearn_rust::{Labels, csr::CsrMatrix};
 use std::{env, io, time::Instant};
@@ -359,7 +360,111 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     })
 }
 
+// The search runs a fresh interpreter for every timed worker and for
+// the interrupted writer. Give them the same verified, temporary package.
+fn search_workers(py: Python<'_>, check: bool) -> Result<()> {
+    let sys = py.import("sys")?;
+    sys.setattr("executable", env::current_dir()?.join(interpreter()))?;
+    let init = py
+        .import("sklearn_rust")?
+        .getattr("__file__")?
+        .extract::<std::path::PathBuf>()?;
+    let root = init
+        .ancestors()
+        .nth(2)
+        .context("missing study package root")?;
+    let path = env::join_paths([root.to_owned(), packages().canonicalize()?])?;
+    py.import("os")?
+        .getattr("environ")?
+        .set_item("PYTHONPATH", path)?;
+    if check {
+        let tests = py.import("unittest")?;
+        let suite = tests
+            .getattr("defaultTestLoader")?
+            .call_method1("loadTestsFromModule", (py.import("test_resume")?,))?;
+        let result = tests
+            .call_method0("TextTestRunner")?
+            .call_method1("run", (suite,))?;
+        ensure!(
+            result.call_method0("wasSuccessful")?.is_truthy()?
+                && result.getattr("testsRun")?.extract::<usize>()? >= 6
+                && result.getattr("skipped")?.is_empty()?,
+            "incomplete checkpoint recovery checks"
+        );
+    }
+    Ok(())
+}
+
+// Run only the repository's reference calculations. Their argument parsers
+// see the same options as a standalone invocation, never a shell command.
+fn research() -> Result<()> {
+    let mut args = env::args().skip(2);
+    let mode = args.next();
+    let (script, native) = match mode.as_deref() {
+        Some("notebook-check") => ("benchmarks/notebook_anchors.py", false),
+        Some("permutation") => ("benchmarks/permutation_groups.py", true),
+        Some("check-permutation") => ("benchmarks/check_permutation_groups.py", true),
+        Some("masked-nmf") => ("benchmarks/studies/masked_nmf.py", false),
+        Some("check-masked-nmf") => ("benchmarks/studies/check_masked_nmf.py", true),
+        Some("rotations") => ("benchmarks/studies/rotations.py", false),
+        Some("check-rotations") => ("benchmarks/studies/check_rotations.py", false),
+        Some("intervals") => ("benchmarks/studies/intervals.py", false),
+        Some("check-intervals") => ("benchmarks/studies/check_intervals.py", true),
+        Some("resume") => ("benchmarks/studies/resume.py", true),
+        Some("check-resume") => ("benchmarks/studies/check_resume.py", true),
+        _ => anyhow::bail!("unknown reference calculation"),
+    };
+    let run = |py: Python<'_>, mut args: std::iter::Skip<env::Args>| -> Result<()> {
+        let sys = py.import("sys")?;
+        if matches!(mode.as_deref(), Some("intervals" | "check-intervals")) {
+            let packages = args.next().context("missing MAPIE installation")?;
+            sys.getattr("path")?
+                .call_method1("insert", (0, &packages))?;
+            let module = py
+                .import("mapie")?
+                .getattr("__file__")?
+                .extract::<std::path::PathBuf>()?;
+            ensure!(
+                module.starts_with(packages),
+                "MAPIE imported from outside the study"
+            );
+        }
+        if script.starts_with("benchmarks/studies/") {
+            sys.getattr("path")?
+                .call_method1("insert", (0, "benchmarks/studies"))?;
+        }
+        if let Some(study @ ("resume" | "check-resume")) = mode.as_deref() {
+            search_workers(py, study == "check-resume")?;
+        }
+        let runpy = py.import("runpy")?;
+        if script == "benchmarks/studies/check_rotations.py" {
+            // Check the figure against the same fixtures before growing the forests.
+            let diagram = "benchmarks/studies/rotation_cloud.py";
+            sys.setattr("argv", vec![diagram])?;
+            runpy.call_method1("run_path", (diagram, py.None(), "__main__"))?;
+        }
+        let argv: Vec<_> = std::iter::once(script.to_owned()).chain(args).collect();
+        sys.setattr("argv", argv)?;
+        runpy.call_method1("run_path", (script, py.None(), "__main__"))?;
+        sys.getattr("stdout")?.call_method0("flush")?;
+        Ok(())
+    };
+    if native {
+        let extension = args.next().context("missing study extension")?;
+        let digest = args.next().context("missing extension digest")?;
+        sklearn_bench::binding::with_extension(extension.as_ref(), &digest, |py, _, _| {
+            run(py, args)
+        })
+    } else {
+        Python::initialize();
+        Python::attach(|py| run(py, args))
+    }
+}
+
 fn main() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some("__research") {
+        return research();
+    }
     if env::args().nth(1).as_deref() == Some("__hdbscan") {
         let job = serde_json::from_reader(io::stdin())?;
         Python::initialize();

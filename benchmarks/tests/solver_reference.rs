@@ -7,8 +7,9 @@ use sklearn_rust::{
     Axis, Matrix, Vector, array,
     csr::Features,
     linear_model::{
-        ElasticNet, HuberRegressor, LogisticRegression, Ridge, SGDClassifier, SGDOneClassSVM,
-        SGDRegressor, SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop,
+        ElasticNet, GlmOptions, HuberRegressor, LogisticRegression, Ridge, SGDClassifier,
+        SGDOneClassSVM, SGDRegressor, SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop,
+        TweedieRegressor,
     },
 };
 
@@ -319,6 +320,113 @@ fn signed_huber_can_stop_at_a_saddle_without_warning() -> PyResult<()> {
             assert!(cfg.fit_with_sample_weight(input, &y, &negative).is_err());
             let (model, warned) = fit("HuberRegressor", &options, data, &target, Some(&negative))?;
             assert!(warned && model.getattr("scale_")?.extract::<f64>()? > 1.);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn benchmark environment"]
+fn common_sign_glm_weights_and_a_stationary_maximum() -> PyResult<()> {
+    reference(|py| {
+        let x = array![[0.], [0.], [1.]];
+        let csr = Features::from(&x).to_csr().unwrap();
+        let dense = x.clone().into_pyarray(py).into_any();
+        let sparse = py
+            .import("scipy.sparse")?
+            .call_method1("csr_matrix", (&dense,))?;
+        let query = array![[0.25], [0.75], [1.5]];
+        let test = query.clone().into_pyarray(py);
+        let target = array![1., 3., 2.];
+        let eval = array![1., 2., 3.];
+        let negative = array![-1., -3., -0.5];
+        let mixed = array![2., 1., -1.];
+        for (name, power) in [
+            ("PoissonRegressor", 1.),
+            ("GammaRegressor", 2.),
+            ("TweedieRegressor", 1.5),
+        ] {
+            let options = PyDict::new(py);
+            if name == "TweedieRegressor" {
+                options.set_item("power", power)?;
+            }
+            let mut cfg = TweedieRegressor {
+                power,
+                options: GlmOptions {
+                    tol: 1e-9,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            options.set_item("tol", cfg.options.tol)?;
+            for (input, data) in [
+                (Features::from(&x), &dense),
+                (Features::from(&csr), &sparse),
+            ] {
+                cfg.options.alpha = 0.125;
+                cfg.options.fit_intercept = true;
+                options.set_item("alpha", cfg.options.alpha)?;
+                options.set_item("fit_intercept", true)?;
+                let (model, warned) = fit(
+                    name,
+                    &options,
+                    data,
+                    &target.clone().into_pyarray(py),
+                    Some(&negative),
+                )?;
+                assert!(!warned);
+                let fitted = cfg
+                    .fit_with_sample_weight(input, &target, &negative)
+                    .unwrap();
+                let expected = values(&model.call_method1("predict", (&test,))?)?;
+                for (&a, &b) in fitted.predict(&query).unwrap().iter().zip(&expected) {
+                    near(a, b, 1e-6);
+                }
+                near(
+                    fitted
+                        .score_with_sample_weight(&query, &eval, &negative)
+                        .unwrap(),
+                    model
+                        .call_method1(
+                            "score",
+                            (
+                                &test,
+                                eval.clone().into_pyarray(py),
+                                negative.clone().into_pyarray(py),
+                            ),
+                        )?
+                        .extract()?,
+                    1e-6,
+                );
+
+                cfg.options.alpha = 0.;
+                cfg.options.fit_intercept = false;
+                options.set_item("alpha", 0.)?;
+                options.set_item("fit_intercept", false)?;
+                let y = Vector::ones(3);
+                assert!(cfg.fit_with_sample_weight(input, &y, &mixed).is_err());
+                let y = y.into_pyarray(py);
+                let (model, warned) = fit(name, &options, data, &y, Some(&mixed))?;
+                assert!(!warned && model.getattr("n_iter_")?.extract::<usize>()? == 0);
+                assert_eq!(values(&model.getattr("coef_")?)?[0], 0.);
+                // Compare changes: each upstream loss omits a target-only constant.
+                let loss = model.getattr("_base_loss")?;
+                let weights = mixed.clone().into_pyarray(py);
+                let value = |b: f64| -> PyResult<f64> {
+                    loss.call1((&y, array![0., 0., b].into_pyarray(py), &weights))?
+                        .extract()
+                };
+                let start = value(0.)?;
+                for t in [1_f64, 2., 3., 4.] {
+                    let b = if power == 2. { -t } else { t };
+                    let change = if power == 1.5 {
+                        2. - (0.5 * t).exp() - (-0.5 * t).exp()
+                    } else {
+                        (1. + t - t.exp()) / 2.
+                    };
+                    near(value(b)? - start, change, 1e-12);
+                }
+            }
         }
         Ok(())
     })

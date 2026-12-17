@@ -65,7 +65,18 @@ fn compare(
     kwargs.set_item("labels", LABELS.to_vec())?;
     let scores = metrics.call_method("precision_recall_fscore_support", args, Some(&kwargs))?;
     let support: Vec<usize> = scores.get_item(3)?.call_method0("tolist")?.extract()?;
+    let options = PyDict::new(py);
+    options.set_item("labels", LABELS.to_vec())?;
+    let matrices: Vec<[[usize; 2]; 2]> = metrics
+        .call_method("multilabel_confusion_matrix", args, Some(&options))?
+        .call_method0("tolist")?
+        .extract()?;
     for (i, label) in LABELS.into_iter().enumerate() {
+        let [tn, fp] = matrices[i][0];
+        assert_eq!(
+            stats.specificity(label).unwrap(),
+            tn as f64 / (tn + fp).max(1) as f64
+        );
         assert_eq!(stats.support(label), support[i]);
         for (column, name, score) in [
             (0, "precision", stats.precision(label)),

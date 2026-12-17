@@ -1345,6 +1345,10 @@ proves the minimum on those 19 answers, including ties. This is **not**
 a guarantee of 90% coverage on future data. Time dependence, delayed
 feedback and changing weights all complicate that prediction.
 
+[Who gets a 90% interval?](../research/intervals.md) Compare this window
+with split conformal on simulated data. See why 89.57% overall can hide
+49.63% coverage in the noisier group and what changes when labels arrive late.
+
 ```sh
 cargo xtask streams intervals
 cargo xtask reference stream_reference

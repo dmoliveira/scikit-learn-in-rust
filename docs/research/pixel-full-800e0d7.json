@@ -1,0 +1,270 @@
+{
+  "revision": "800e0d7a955123655ef8d724631e9fa55b37ff6c",
+  "runner_sha256": "47e6a4a6a0f204ed3577c6268a3979847fd729781a163cdbef04b030f1466b62",
+  "extension_sha256": "8a31425df381a58091807c3d4d556d825b91bafb65e27e787203c0b33eb4bd5c",
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "scipy": "1.18.1",
+  "host": "macOS-26.4.1-arm64-arm-64bit",
+  "challenge": {
+    "ids": [
+      12,
+      0,
+      1,
+      2,
+      3
+    ],
+    "distances": [
+      "0x1.0306ff0716b77p-1",
+      "0x1.0306ff0716b78p-1",
+      "0x1.0306ff0716b78p-1",
+      "0x1.0306ff0716b78p-1",
+      "0x1.0306ff0716b78p-1"
+    ],
+    "queries": 32,
+    "boundary_ties": 32,
+    "reordered": 32,
+    "changed_set": 32,
+    "changed_vote": 32,
+    "different_distances": 128,
+    "max_distance_gap": 1.1102230246251565e-16
+  },
+  "cases": [
+    {
+      "dataset": "mnist",
+      "train": 60000,
+      "archives": {
+        "t10k-images-idx3-ubyte.gz": "8d422c7b0a1c1c79245a5bcf07fe86e33eeafee792b84584aec276f5a2dbc4e6",
+        "t10k-labels-idx1-ubyte.gz": "f7ae60f92e00ec6debd23a6088c31dbd2371eca3ffa0defaefb259924204aec6",
+        "train-images-idx3-ubyte.gz": "440fcabf73cc546fa21475e81ea370265605f56be210a4024d2ca8f203523609",
+        "train-labels-idx1-ubyte.gz": "3552534a0a558bbed6aed32b30c495cca23d567ec52cac8be1a0730e8010255c"
+      },
+      "distinct_queries": {
+        "queries": 10000,
+        "boundary_ties": 0,
+        "reordered": 0,
+        "changed_set": 0,
+        "changed_vote": 0,
+        "different_distances": 35674,
+        "max_distance_gap": 1.7763568394002505e-14
+      },
+      "voting": {
+        "tied": 63,
+        "five_way": 0,
+        "first_only": 22,
+        "last_only": 25,
+        "original_correct": 9688,
+        "reversed_correct": 9691,
+        "class_errors": [
+          6,
+          2,
+          41,
+          34,
+          38,
+          30,
+          13,
+          40,
+          61,
+          47
+        ],
+        "test_counts": [
+          980,
+          1135,
+          1032,
+          1010,
+          982,
+          892,
+          958,
+          1028,
+          974,
+          1009
+        ],
+        "balanced_accuracy": 0.9684705010297703,
+        "macro_f1": 0.9687143421292884,
+        "examples": [
+          {
+            "query": 318,
+            "neighbors": [
+              39002,
+              36312,
+              32581,
+              21600,
+              44338
+            ],
+            "labels": [
+              2,
+              0,
+              3,
+              0,
+              3
+            ],
+            "truth": 2,
+            "first": 0,
+            "last": 3
+          },
+          {
+            "query": 479,
+            "neighbors": [
+              26048,
+              10438,
+              57070,
+              42860,
+              51519
+            ],
+            "labels": [
+              3,
+              9,
+              8,
+              9,
+              3
+            ],
+            "truth": 9,
+            "first": 3,
+            "last": 9
+          },
+          {
+            "query": 613,
+            "neighbors": [
+              38024,
+              3134,
+              20720,
+              53636,
+              50426
+            ],
+            "labels": [
+              2,
+              2,
+              7,
+              8,
+              7
+            ],
+            "truth": 2,
+            "first": 2,
+            "last": 7
+          }
+        ]
+      },
+      "inputs_sha256": "7895043365d757187f619c508ce1c200775e54f0596325d4e72bdcdb8616f18a",
+      "graph_and_labels_sha256": "764654990f9999ebc2e6984defffbed804e121a27e7a89a41116fdb2f75e5391",
+      "correct": 9688
+    },
+    {
+      "dataset": "fashion-mnist",
+      "train": 60000,
+      "archives": {
+        "t10k-images-idx3-ubyte.gz": "346e55b948d973a97e58d2351dde16a484bd415d4595297633bb08f03db6a073",
+        "t10k-labels-idx1-ubyte.gz": "67da17c76eaffca5446c3361aaab5c3cd6d1c2608764d35dfb1850b086bf8dd5",
+        "train-images-idx3-ubyte.gz": "3aede38d61863908ad78613f6a32ed271626dd12800ba2636569512369268a84",
+        "train-labels-idx1-ubyte.gz": "a04f17134ac03560a47e3764e11b92fc97de4d1bfaf8ba1a3aa29af54cc90845"
+      },
+      "distinct_queries": {
+        "queries": 10000,
+        "boundary_ties": 0,
+        "reordered": 0,
+        "changed_set": 0,
+        "changed_vote": 0,
+        "different_distances": 40968,
+        "max_distance_gap": 1.687538997430238e-14
+      },
+      "voting": {
+        "tied": 309,
+        "five_way": 2,
+        "first_only": 142,
+        "last_only": 104,
+        "original_correct": 8554,
+        "reversed_correct": 8516,
+        "class_errors": [
+          145,
+          32,
+          181,
+          140,
+          227,
+          178,
+          425,
+          39,
+          47,
+          32
+        ],
+        "test_counts": [
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000,
+          1000
+        ],
+        "balanced_accuracy": 0.8554,
+        "macro_f1": 0.8546439722018905,
+        "examples": [
+          {
+            "query": 11,
+            "neighbors": [
+              26550,
+              43414,
+              5730,
+              52312,
+              59030
+            ],
+            "labels": [
+              7,
+              5,
+              5,
+              9,
+              9
+            ],
+            "truth": 5,
+            "first": 5,
+            "last": 9
+          },
+          {
+            "query": 45,
+            "neighbors": [
+              32717,
+              7415,
+              41427,
+              22788,
+              51732
+            ],
+            "labels": [
+              7,
+              9,
+              7,
+              5,
+              9
+            ],
+            "truth": 7,
+            "first": 7,
+            "last": 9
+          },
+          {
+            "query": 49,
+            "neighbors": [
+              54014,
+              29819,
+              13760,
+              51905,
+              50741
+            ],
+            "labels": [
+              6,
+              2,
+              6,
+              4,
+              2
+            ],
+            "truth": 2,
+            "first": 2,
+            "last": 6
+          }
+        ]
+      },
+      "inputs_sha256": "0d9b7eb524db14287e636926b96e24ee2e8b5544d32ade580d34b3cbe1129622",
+      "graph_and_labels_sha256": "6e258291304337cf752555712b4bd4ca0c7b37a513dae52f5e724c227c8f51d2",
+      "correct": 8554
+    }
+  ]
+}

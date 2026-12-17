@@ -401,11 +401,20 @@ class _Generalized(_Linear):
         self.fit_intercept, self.solver = fit_intercept, solver
         self.max_iter, self.tol, self.warm_start = max_iter, tol, warm_start
 
+    @staticmethod
+    def _weights(value, rows):
+        # A constant cancels in the weighted average, including for D².
+        if isinstance(value, Real):
+            if not np.isfinite(float(value)) or value == 0:
+                raise ValueError("Expected a finite nonzero sample weight")
+            return None
+        return _weight_vector(value, rows)
+
     def fit(self, X, y, sample_weight=None):
         if self.solver not in ("auto", "lbfgs") or (self.solver == "lbfgs" and self.l1_ratio):
             raise ValueError("Use solver='auto' for elastic net or 'lbfgs' for L2 only")
         x = _features(X)
-        w = None if sample_weight is None else _array(sample_weight)
+        w = self._weights(sample_weight, x.shape[0])
         previous = getattr(self, "_model", None) if self.warm_start else None
         settings = (self.alpha, self.l1_ratio, self.fit_intercept,
                     _integer(self.max_iter, "max_iter", 1), self.tol)
@@ -421,8 +430,8 @@ class _Generalized(_Linear):
 
     def score(self, X, y, sample_weight=None):
         """Weighted fraction of deviance explained (D²)."""
-        w = None if sample_weight is None else _array(sample_weight)
-        return self._fitted().score(_features(X), _array(y), w)
+        x = _features(X)
+        return self._fitted().score(x, _array(y), self._weights(sample_weight, x.shape[0]))
 
 
 class PoissonRegressor(_Generalized):

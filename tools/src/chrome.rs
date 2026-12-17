@@ -73,7 +73,8 @@ fn profile_endpoint(contents: &str) -> Option<String> {
     Some(format!("ws://127.0.0.1:{port}{path}"))
 }
 
-fn wait_for_endpoint(child: &mut Child, profile: &Path) -> Result<String> {
+// Only a still-running child that never published an endpoint can be retried.
+fn wait_for_endpoint(child: &mut Child, profile: &Path) -> Result<Option<String>> {
     let stderr = child
         .stderr
         .take()
@@ -97,16 +98,15 @@ fn wait_for_endpoint(child: &mut Child, profile: &Path) -> Result<String> {
         if let Ok(contents) = fs::read_to_string(&port_file)
             && let Some(url) = profile_endpoint(&contents)
         {
-            return Ok(url);
+            return Ok(Some(url));
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        ensure!(
-            !remaining.is_zero(),
-            "Chrome was still running after {TIMEOUT:?} without a DevTools announcement or complete DevToolsActivePort"
-        );
+        if remaining.is_zero() {
+            return Ok(None);
+        }
         let interval = remaining.min(Duration::from_millis(50));
         match rx.recv_timeout(interval) {
-            Ok(url) => return Ok(url),
+            Ok(url) => return Ok(Some(url)),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             // A wrapper may close the pipe but still publish the file.
             Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(interval),
@@ -114,37 +114,61 @@ fn wait_for_endpoint(child: &mut Child, profile: &Path) -> Result<String> {
     }
 }
 
+fn start_chrome(profile: &Path) -> Result<Option<(Process, String)>> {
+    let mut chrome = Command::new(executable());
+    // Hosted Linux runners have no hardware GPU.
+    if cfg!(target_os = "linux") && env::var_os("CI").is_some() {
+        chrome.args(["--use-gl=angle", "--use-angle=swiftshader"]);
+    }
+    let mut process = Process(
+        chrome
+            .args([
+                "--headless",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-background-networking",
+                "--disable-renderer-backgrounding",
+                "--disable-backgrounding-occluded-windows",
+                "--remote-debugging-port=0",
+                "--remote-debugging-address=127.0.0.1",
+            ])
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .arg("about:blank")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .context("install Chrome or set CHROME_PATH to its executable")?,
+    );
+    // On timeout drop Process here, killing and reaping the stalled child
+    // before the caller removes the profile and creates a fresh one.
+    Ok(wait_for_endpoint(&mut process.0, profile)?.map(|url| (process, url)))
+}
+
+fn launch_with_profile(
+    dir: &Path,
+    mut start: impl FnMut(&Path) -> Result<Option<(Process, String)>>,
+) -> Result<(Process, tempfile::TempDir, String)> {
+    for attempt in 1..=2 {
+        let profile = tempfile::Builder::new().prefix("chrome-").tempdir_in(dir)?;
+        if let Some((process, url)) = start(profile.path())? {
+            return Ok((process, profile, url));
+        }
+        if attempt == 1 {
+            eprintln!(
+                "Chrome was still starting after {TIMEOUT:?}; retrying once with a fresh profile"
+            );
+        }
+    }
+    bail!(
+        "Chrome stayed alive without a DevTools announcement or complete DevToolsActivePort on both {TIMEOUT:?} attempts"
+    )
+}
+
 impl Browser {
     pub fn launch() -> Result<Self> {
-        let profile = tempfile::Builder::new()
-            .prefix("chrome-")
-            .tempdir_in(super::root()?.join("target"))?;
-        let mut chrome = Command::new(executable());
-        // Hosted Linux runners have no hardware GPU.
-        if cfg!(target_os = "linux") && env::var_os("CI").is_some() {
-            chrome.args(["--use-gl=angle", "--use-angle=swiftshader"]);
-        }
-        let mut process = Process(
-            chrome
-                .args([
-                    "--headless",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "--disable-background-networking",
-                    "--disable-renderer-backgrounding",
-                    "--disable-backgrounding-occluded-windows",
-                    "--remote-debugging-port=0",
-                    "--remote-debugging-address=127.0.0.1",
-                ])
-                .arg(format!("--user-data-dir={}", profile.path().display()))
-                .arg("about:blank")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .context("install Chrome or set CHROME_PATH to its executable")?,
-        );
-        let url = wait_for_endpoint(&mut process.0, profile.path())?;
+        let (process, profile, url) =
+            launch_with_profile(&super::root()?.join("target"), start_chrome)?;
         let addr: SocketAddr = url
             .strip_prefix("ws://")
             .and_then(|s| s.split('/').next())
@@ -360,16 +384,45 @@ mod tests {
 
     #[test]
     fn early_exit_reports_the_child_status() -> Result<()> {
-        let profile = tempfile::tempdir()?;
-        let mut child = Process(
-            Command::new(env::current_exe()?)
-                .arg("--list")
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()?,
-        );
-        let error = wait_for_endpoint(&mut child.0, profile.path()).unwrap_err();
+        let dir = tempfile::tempdir()?;
+        let mut starts = 0;
+        let error = launch_with_profile(dir.path(), |profile| {
+            starts += 1;
+            let mut child = Process(
+                Command::new(env::current_exe()?)
+                    .arg("--list")
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .spawn()?,
+            );
+            Ok(wait_for_endpoint(&mut child.0, profile)?.map(|url| (child, url)))
+        })
+        .err()
+        .context("unexpected browser")?;
         assert!(error.to_string().contains("Chrome exited"), "{error}");
+        assert_eq!(starts, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_stalled_browser_gets_one_clean_profile_and_no_third_attempt() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut profiles = Vec::new();
+        let error = launch_with_profile(dir.path(), |profile| {
+            for previous in &profiles {
+                assert!(!Path::new(previous).exists());
+            }
+            let port = profile.join("DevToolsActivePort");
+            assert!(!port.exists());
+            fs::write(port, "43121\n/devtools/browser/incomplete")?;
+            profiles.push(profile.to_owned());
+            Ok(None)
+        })
+        .err()
+        .context("unexpected browser")?;
+        assert!(error.to_string().contains("both"), "{error}");
+        assert_eq!(profiles.len(), 2);
+        assert_eq!(fs::read_dir(dir.path())?.count(), 0);
         Ok(())
     }
 }

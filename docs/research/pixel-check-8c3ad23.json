@@ -1,0 +1,56 @@
+{
+  "revision": "8c3ad235fc26944dad40cdacf3059f53da13b4bf",
+  "runner_sha256": "5c2e34c7ab944ea649f5d6710d4726b2357884342fe2df4bdaa6b13ca05e0927",
+  "extension_sha256": "307653646ea43631270e45cb68b41038c44584a5178d62d233c97533a610e598",
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "scipy": "1.18.1",
+  "host": "macOS-26.4.1-arm64-arm-64bit",
+  "challenge": {
+    "ids": [
+      12,
+      0,
+      1,
+      2,
+      3
+    ],
+    "distances": [
+      "0x1.0306ff0716b77p-1",
+      "0x1.0306ff0716b78p-1",
+      "0x1.0306ff0716b78p-1",
+      "0x1.0306ff0716b78p-1",
+      "0x1.0306ff0716b78p-1"
+    ],
+    "queries": 32,
+    "boundary_ties": 32,
+    "reordered": 32,
+    "changed_set": 32,
+    "changed_vote": 32,
+    "different_distances": 128,
+    "max_distance_gap": 1.1102230246251565e-16
+  },
+  "oracle_revision": "800e0d7a955123655ef8d724631e9fa55b37ff6c",
+  "oracle_sha256": "4716c4aa957a1ee313bca94b102a32dbd99b00263302b49638ef6ffd927cecfb",
+  "cases": [
+    {
+      "dataset": "mnist",
+      "queries": 10000,
+      "ordered_distances": 50000,
+      "batch": 256,
+      "reversed_correct": 9691,
+      "inputs_sha256": "7895043365d757187f619c508ce1c200775e54f0596325d4e72bdcdb8616f18a",
+      "graph_and_labels_sha256": "764654990f9999ebc2e6984defffbed804e121a27e7a89a41116fdb2f75e5391",
+      "correct": 9688
+    },
+    {
+      "dataset": "fashion-mnist",
+      "queries": 10000,
+      "ordered_distances": 50000,
+      "batch": 256,
+      "reversed_correct": 8516,
+      "inputs_sha256": "0d9b7eb524db14287e636926b96e24ee2e8b5544d32ade580d34b3cbe1129622",
+      "graph_and_labels_sha256": "6e258291304337cf752555712b4bd4ca0c7b37a513dae52f5e724c227c8f51d2",
+      "correct": 8554
+    }
+  ]
+}

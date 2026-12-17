@@ -92,6 +92,23 @@ contain NaNs, others remain complete. Check each variance against the
 known spread and the [per-column divisor](docs/scaling.md#how-many-observations-does-a-sparse-column-have).
 The report counts missing training entries and retained held-out NaNs.
 
+Run `cargo xtask impute-summary` to check [sparse imputation](docs/research/impute-storage.md)
+on the same 32,768 rows. Rust reconstructs the input and nine outputs,
+then checks paired timings and sampled process memory. Look for the
+reversal: the three Boolean flags take **more** space compressed.
+Pass one or more study JSON files to check additional runs offline.
+The corrected mean [won all 132 dense fit pairs but lost 43 of 44 CSR pairs](docs/research/impute-storage.md#compare-native-fits-across-builds).
+Making the same addition available for inlining [won 130 of 132 CSR fit pairs](docs/research/impute-storage.md#what-happens-when-csr-stores-more-readings)
+at three storage densities. Check the slower macOS dense control and the
+separate transform results with `cargo xtask profile-summary docs/profiles/impute-csr-*.json`.
+
+Run `cargo xtask dbscan-summary` to reconstruct
+[three encodings of one signed radius graph](docs/research/dbscan.md).
+Check all 576 core rows before comparing the paired costs. The original
+filter won 10/10 one-hot CSR fits but only 4/10 on the boundary layout.
+What changed when one stored zero per row became a one?
+Pass matching report paths to replay further runs offline.
+
 For [cosine similarity](docs/cosine.md), measure all 1,179,648 pairs of
 768 queries and 1,536 reference rows. The ordinary dense case and four
 representations of a second, sparse sample use independent seeds for each
@@ -151,6 +168,75 @@ linkable shared library. Only the
 upstream scikit-learn directly. The [native worker](benchmarks/src/native.rs)
 calls this crate with its default features. Both executables are built in
 release mode. No Python setup is needed for `cargo xtask benchmark` alone.
+
+### How many prediction batches repay a slower fit?
+
+Try `cargo xtask curve-summary` on the [two-host reports](docs/research/curves-d9d3ceb/README.md).
+The Rust command reads local JSONL files. It needs neither the datasets
+nor a Python environment. Pass reports together to check the ordered
+workload names, shapes and full input hashes before printing any results.
+
+```sh
+cargo xtask curve-summary docs/research/curves-d9d3ceb/arm64/linear.jsonl docs/research/curves-d9d3ceb/x86_64/linear.jsonl
+cargo xtask curve-summary --rss docs/research/curves-d9d3ceb/arm64/images.jsonl docs/research/curves-d9d3ceb/x86_64/images.jsonl
+```
+
+Look for logistic regression on **8,192 × 64** regular inputs. Both
+machines ran the same queries, with one thread. Compare `sklearn` to
+native Rust using the prediction times **within each round**:
+
+| Host | Queries per batch | Extra native fit (ms) | Saved per batch (ms) | Native faster predictions | First batch to repay fit |
+|---|---:|---:|---:|---:|---:|
+| Virtual M1 | 32 | 3.819041 | 0.058730 | 10/10 | 66 |
+| EPYC | 32 | 1.576348 | 0.059836 | 10/10 | 27 |
+| Virtual M1 | 4,096 | 4.897230 | −0.070105 | 2/10 | Never |
+| EPYC | 4,096 | 1.601962 | −0.073261 | 0/10 | Never |
+
+On EPYC, 26 batches of 32 save about 1.56 ms. The 27th takes the
+projected savings above 1.58 ms. Each cost is a median of paired
+differences. The projection assumes one fit and repeated equal-sized
+batches. If fitting is cheaper but predicting is slower, `≤` gives the
+**last** batch count that still costs no more. Zero means fitting alone.
+
+**Does the 27th batch always repay the fit?** Only six of ten observed
+rounds on EPYC broke even at 27. The same was true at 66 on the virtual
+M1. Recompute both medians together in every block resample. The middle
+95% of first batch counts span 26–28 and 54–69 respectively. For the
+larger queries, 3,125 of 3,125 EPYC draws and 3,093 of 3,125 M1 draws
+never recover. The table keeps these draws at the high end when trimming
+2.5% from each tail, rounding the number removed down.
+
+Change `curves-d9d3ceb` to `curves-e3e5f13` in both paths to replay the
+[second pair of hosts](docs/research/curves-e3e5f13/README.md#did-the-timing-reversals-repeat).
+They needed 40 and 50 small batches on EPYC and virtual M1 respectively.
+
+The [forest trace](docs/research/curves-e3e5f13/README.md#follow-query-1)
+asks a separate question: can tied training splits change test predictions?
+Use `cargo xtask forest-replay 1081` to
+[check both forests offline](docs/research/curves-e3e5f13/README.md#replay-the-trees)
+and see which tree changed that prediction.
+
+**What if only the axes turn?** [Rotate the same 800 points](docs/research/rotations.md)
+and count false alarms. `cargo xtask rotations` checks the diagram and
+replays the paths of axis and oblique trees on identical samples. Compare
+the score gains and throughput for each group of eight seeds.
+
+Check the numerical evidence first. The command checks recorded error
+bounds and counts; the original experiment checks individual predictions.
+For images, changing the neighbor order need not change the set or the
+vote. `default` and `brute` are scikit-learn's two search settings.
+For linear models, `binding` calls Rust through Python. `--rss` shows
+the separate medians of starting, peak and extra memory for each phase.
+
+Ratios above one favor native prediction. A ten-round balanced report
+must record each three-engine permutation and its reverse. The command
+checks both stored interval endpoints against all 3,125 block resamples.
+For twelve rounds it computes all 46,656 instead of using the runner's
+random sample. The earlier three-round reports give point estimates only:
+
+```sh
+cargo xtask curve-summary docs/research/linear-curve-aa2865e.jsonl docs/research/images-curve-aa2865e.jsonl
+```
 
 ### Comparing two native builds
 
@@ -629,6 +715,14 @@ cargo run --release --locked -p sklearn-bench --example validation_plans -- --sa
 cargo run --release --locked -p sklearn-bench --example validation_plans -- --baseline target/cv-original --rows 200003 --threads 4 --repeats 5 --rounds 6 --output target/cv-dense.json
 cargo run --release --locked -p sklearn-bench --example validation_plans -- --baseline target/cv-original --rows 200003 --threads 4 --repeats 5 --rounds 6 --sparse --output target/cv-sparse.json
 ```
+
+### What survives a search interruption?
+
+Run `cargo xtask resume` to [stop after 17 of 40 fits](docs/research/resume.md)
+and check that a lost write leaves the previous scores intact. Compare
+fits saved, paired search time and whole-process time. In the published
+run, resuming won all four search timings and only two process timings.
+Use `--output FILE` to record a new study and `--check FILE` to verify it.
 
 ### What does an integer CV search keep in memory?
 
@@ -1216,6 +1310,11 @@ false alarms. `cargo xtask streams paired` runs a
 same-build control; pass `--baseline` with the path to an earlier
 `sklearn-bench` release executable to alternate two builds.
 
+**Who gets a 90% interval?** [Compare split conformal with MAPIE](docs/research/intervals.md)
+on 40 simulations with `cargo xtask intervals`. Check the bounds with Rust
+Ridge, compare coverage by group and see what happens when an answer
+arrives five forecasts later.
+
 For a small batch exercise, run `cargo run --locked -p sklearn-bench --example traffic`.
 Fit five models on two prefixes and [compare their forecasts on the same 11 issues](docs/streams/README.md#five-frozen-models-on-one-road).
 The optional `cargo xtask reference sensor_reference` checks both fits against scikit-learn.
@@ -1287,6 +1386,22 @@ measures regression summaries, power-zero deviance and a single SGD update
 pass. [Compare two million rows](docs/sample-weights.md#two-million-rows)
 with mixed weights, one contributor or none. The last case uses a separate
 control that already rejects all-zero vectors before fitting.
+
+The [ordered SGD study](docs/sample-weights.md#when-does-an-ordered-sgd-pass-help)
+compares two Rust builds on Linux and macOS. One dense squared-error
+pass with a constant step won 88/88 pairs. See the per-host intervals,
+increased RSS and the slower Linux deviance control. Replay a report with
+`cargo xtask profile-summary docs/profiles/weights-squared-ubuntu-420.json`.
+
+In a later deviance comparison, **unchanged** SGD lost 22/22 Linux
+pairs with repeating weights. Did that repeat? [Inspect the identical-worker
+controls](docs/sample-weights.md#does-launch-order-change-the-result).
+Compare one pair of builds with two replays of its exact launch schedule:
+
+```sh
+cargo xtask weight-repeat --check docs/profiles/weights-control-2-ab-154.json \
+  docs/profiles/weights-control-2-aa-154.json docs/profiles/weights-control-2-bb-154.json
+```
 
 [`kernel_projection`](docs/sample-weights.md#predicting-after-a-zero-fit)
 measures held-out prediction after a scalar-zero fit and after editing
@@ -1444,6 +1559,17 @@ file. Keep `?` as its own category. An unseen category gives an all-zero
 block. The result has 108 columns. Compare logistic regression with constant
 training class probabilities. F1 uses `>50K` as positive. These labels
 describe a historical US census sample, not current or individual prospects.
+
+**Can a perfect copy have zero importance?** [Shuffle age, its copy or
+both](docs/research/permutation.md) on the same held-out rows. Compare
+two feature budgets in native histogram boosting. The exercise includes
+a two-row calculation, five development folds and twelve independent
+synthetic controls. With Adult cached, check the held-out losses and
+paired changes against the published numbers:
+
+```sh
+cargo xtask permutation --check docs/research/permutation-8cb80a12.json
+```
 
 #### Bike Sharing: can a calendar predict a future year?
 
@@ -1928,6 +2054,35 @@ two fall back to the global mean for unseen IDs. Cold counts are test
 **rows**, not distinct IDs. This evaluates rating prediction, not ranking.
 Allow 1 GiB of disk and several GiB of RAM; each worker loads the sparse
 training matrix, never a dense user-by-movie table.
+
+**Is an unrated movie a zero?** [Try a two-by-two example](docs/research/masked.md)
+and replay masked versus zero-filled NMF on twelve generated matrices and
+a warm slice of MovieLens. With the ratings cached, `cargo xtask masked-nmf`
+checks both archives and reports how often masking beats both controls.
+The two-bias model wins on all five real starts.
+
+#### MovieLens 25M: will the next like make the top ten?
+
+Use the same verified cache and research terms. Rank all previously unseen
+training movies for each eligible user. [Compare popularity, item cosine
+and pairwise factors](docs/research/ranking.md) on 10,314 people. Read the
+warm-user timings separately: 5,702 users fall back to popularity.
+The guide includes a full-sort control, an independent replay and paired
+user intervals. Only aggregates and digests are published.
+
+Check the recorded [four-pair comparisons](docs/research/ranking.md#check-the-pairs-offline)
+without downloading any ratings:
+
+```sh
+cargo xtask movie-ranking --check docs/research/movie-ranking-*-pairs.json
+```
+
+To run the experiment and independently replay it with the verified cache:
+
+```sh
+RAYON_NUM_THREADS=1 cargo xtask movie-ranking --output target/ranks.json
+cargo xtask movie-ranking --replay target/ranks.json
+```
 
 ### Scaling experiments
 

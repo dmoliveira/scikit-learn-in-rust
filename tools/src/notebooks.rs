@@ -6,8 +6,10 @@ use pulldown_cmark::{Parser, html};
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Stdio};
 
-// Model ID and the frame shown before the visitor presses Play.
-pub const BOOKS: [(&str, usize); 14] = [
+mod anchors;
+
+// Notebook ID and the frame shown before the visitor presses Play.
+pub const BOOKS: [(&str, usize); 15] = [
     ("kde", 2),
     ("kmeans", 2),
     ("target-encoding", 5),
@@ -22,6 +24,7 @@ pub const BOOKS: [(&str, usize); 14] = [
     ("signed-votes", 0),
     ("fourth-row", 11),
     ("rain-rule", 20),
+    ("calibration-gap", 0),
 ];
 const SETUP: &str = r#":opt 0
 :dep sklearn_notebooks = { git = "https://github.com/dmoliveira/scikit-learn-in-rust" }"#;
@@ -99,7 +102,7 @@ fn outputs(record: &str) -> Result<Value> {
 
 // The fast reader uses the notebook's own prose, code and outputs. Its first
 // chart can also play the full series, starting at the saved cell's setting.
-fn reader(id: &str, book: &Value, frames: &[(&str, &str)]) -> Result<String> {
+fn reader(id: &str, book: &Value, frames: &[(&str, &str)], reference: &str) -> Result<String> {
     let (intro, cells) = book["cells"]
         .as_array()
         .and_then(|cells| cells.split_first())
@@ -112,9 +115,26 @@ fn reader(id: &str, book: &Value, frames: &[(&str, &str)]) -> Result<String> {
     let mut heading = String::new();
     let src = serde_json::from_value::<Vec<String>>(intro["source"].clone())?.concat();
     html::push_html(&mut heading, Parser::new(&src));
-    let mut body = String::new();
+    let mut body = format!(
+        "<p class=\"prediction\"><strong>Before you play:</strong> {}</p>",
+        anchors::question(id)
+    );
     let mut interactive = true;
+    let mut solution = false;
     for cell in cells {
+        // Keep consecutive explanation, code and output cells together.
+        // Downloads retain the original Jupyter cells and their saved values.
+        let tagged = cell["metadata"]["tags"]
+            .as_array()
+            .is_some_and(|tags| tags.iter().any(|tag| tag == "solution"));
+        if tagged != solution {
+            body.push_str(if tagged {
+                "<details class=\"solution\"><summary>Reveal the calculation</summary>"
+            } else {
+                "</details>"
+            });
+            solution = tagged;
+        }
         let src = serde_json::from_value::<Vec<String>>(cell["source"].clone())?.concat();
         if cell["cell_type"] == "markdown" {
             let md = src.replace(
@@ -148,8 +168,19 @@ fn reader(id: &str, book: &Value, frames: &[(&str, &str)]) -> Result<String> {
                 r#"<div class="chart" {attrs}><img src="data:image/svg+xml;base64,{}" width="480" height="308" alt="{}"></div>"#,
                 BASE64_STANDARD.encode(svg),frames[idx].0
             ));
+            body.push_str(r#"<p class="provenance">Recorded Rust output."#);
+            if !reference.is_empty() {
+                body.push_str(&format!(
+                    r##" <a href="#result-{id}-{idx}">Reproduce this result</a>"##
+                ));
+            }
+            body.push_str("</p>");
         }
     }
+    if solution {
+        body.push_str("</details>");
+    }
+    body.push_str(reference);
     Ok(include_str!("reader.html")
         .replace("{id}", id)
         .replace("{title}", title)
@@ -158,6 +189,9 @@ fn reader(id: &str, book: &Value, frames: &[(&str, &str)]) -> Result<String> {
 }
 
 pub fn build(out: &Path, write: bool) -> Result<()> {
+    // Refresh the Rust fixture first. Publishing always requires the
+    // independent reference, including the exact bytes of the notebook.
+    let references = (!write).then(anchors::load).transpose()?;
     fs::create_dir_all(out)?;
     let mut books = Vec::new();
     for (id, _) in BOOKS {
@@ -207,7 +241,14 @@ pub fn build(out: &Path, write: bool) -> Result<()> {
             out.join(format!("{id}.json")),
             serde_json::to_vec(&json!({"initial":initial,"frames":frames}))?,
         )?;
-        fs::write(out.join(format!("{id}.html")), reader(id, book, &frames)?)?;
+        let table = match &references {
+            Some(archive) => anchors::table(archive, id, &frames)?,
+            None => String::new(),
+        };
+        fs::write(
+            out.join(format!("{id}.html")),
+            reader(id, book, &frames, &table)?,
+        )?;
         if write {
             fs::write(&path, format!("{}\n", serde_json::to_string_pretty(book)?))?;
         }

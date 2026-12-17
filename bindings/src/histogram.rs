@@ -6,10 +6,17 @@ use pyo3::prelude::*;
 use sklearn_rust::Matrix;
 use sklearn_rust::ensemble::{
     FittedHistGradientBoostingClassifier, FittedHistGradientBoostingRegressor, HistBoostedTrees,
-    HistBoostingOptions, HistGradientBoostingClassifier, HistGradientBoostingRegressor,
+    HistBoostingOptions, HistBoostingSeeds, HistGradientBoostingClassifier,
+    HistGradientBoostingRegressor,
 };
 
-type Tree = (
+#[derive(FromPyObject)]
+enum RandomState<'py> {
+    Integer(u32),
+    Stream(Bound<'py, PyAny>),
+}
+
+type Tree<'py> = (
     usize,
     f64,
     Option<usize>,
@@ -18,7 +25,7 @@ type Tree = (
     f64,
     f64,
     usize,
-    u64,
+    RandomState<'py>,
 );
 type Stopping = (Option<bool>, Option<f64>, usize, f64);
 type Trace<'py> = Bound<'py, PyArray1<f64>>;
@@ -31,7 +38,12 @@ fn query(x: Query<'_>) -> PyResult<Matrix> {
         .map_err(|_| invalid("expected a two-dimensional query matrix"))
 }
 
-fn options((tree, stopping): (Tree, Stopping)) -> HistBoostingOptions {
+fn options(
+    (tree, stopping): (Tree<'_>, Stopping),
+    rows: usize,
+    target: Option<&Y<'_>>,
+    weights: Option<&Y<'_>>,
+) -> PyResult<(HistBoostingOptions, HistBoostingSeeds)> {
     let (
         max_iter,
         learning_rate,
@@ -44,7 +56,7 @@ fn options((tree, stopping): (Tree, Stopping)) -> HistBoostingOptions {
         random_state,
     ) = tree;
     let (early_stopping, validation_fraction, n_iter_no_change, tol) = stopping;
-    HistBoostingOptions {
+    let options = HistBoostingOptions {
         max_iter,
         learning_rate,
         max_leaf_nodes,
@@ -53,12 +65,39 @@ fn options((tree, stopping): (Tree, Stopping)) -> HistBoostingOptions {
         l2_regularization,
         max_features,
         max_bins,
-        random_state,
         early_stopping,
         validation_fraction,
         n_iter_no_change,
         tol,
-    }
+        ..Default::default()
+    };
+    let seeds = match random_state {
+        RandomState::Integer(seed) => HistBoostingSeeds::from_seed(seed),
+        RandomState::Stream(stream) => {
+            options.validate().map_err(invalid)?;
+            // NumPy's stream advances after input validation. Class labels
+            // were already checked before encoding; the solver handles the
+            // sign and total mass of otherwise well-formed weights.
+            for (values, message) in [
+                (target, "expected one finite target per sample"),
+                (weights, "expected one finite weight per sample"),
+            ] {
+                if let Some(values) = values {
+                    let values = values.as_array();
+                    if values.len() != rows || values.iter().any(|v| !v.is_finite()) {
+                        return Err(invalid(message));
+                    }
+                }
+            }
+            // The caller owns this generator. Take both bounded draws even
+            // when neither a holdout nor feature sampling is requested.
+            let [split, features] = stream
+                .call_method1("randint", (0, u32::MAX, 2, "uint64"))?
+                .extract::<[u32; 2]>()?;
+            HistBoostingSeeds { split, features }
+        }
+    };
+    Ok((options, seeds))
 }
 
 enum Model {
@@ -85,21 +124,17 @@ impl HistBoost {
         py: Python<'_>,
         x: X<'_>,
         y: Classes<'_>,
-        settings: (Tree, Stopping),
+        settings: (Tree<'_>, Stopping),
         w: Option<Y<'_>>,
     ) -> PyResult<Self> {
-        let cfg = HistGradientBoostingClassifier {
-            options: options(settings),
-        };
+        let (options, seeds) = options(settings, x.as_array().nrows(), None, w.as_ref())?;
+        let cfg = HistGradientBoostingClassifier { options };
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let w = w.map(|v| v.as_array().to_owned());
-        py.detach(|| match w {
-            Some(w) => cfg.fit_with_sample_weight(&x, &y, &w),
-            None => cfg.fit(&x, &y),
-        })
-        .map(|m| Self(Model::Class(m)))
-        .map_err(invalid)
+        py.detach(|| cfg.fit_with_seeds(&x, &y, w.as_ref(), seeds))
+            .map(|m| Self(Model::Class(m)))
+            .map_err(invalid)
     }
 
     #[staticmethod]
@@ -107,21 +142,17 @@ impl HistBoost {
         py: Python<'_>,
         x: X<'_>,
         y: Y<'_>,
-        settings: (Tree, Stopping),
+        settings: (Tree<'_>, Stopping),
         w: Option<Y<'_>>,
     ) -> PyResult<Self> {
-        let cfg = HistGradientBoostingRegressor {
-            options: options(settings),
-        };
+        let (options, seeds) = options(settings, x.as_array().nrows(), Some(&y), w.as_ref())?;
+        let cfg = HistGradientBoostingRegressor { options };
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let w = w.map(|v| v.as_array().to_owned());
-        py.detach(|| match w {
-            Some(w) => cfg.fit_with_sample_weight(&x, &y, &w),
-            None => cfg.fit(&x, &y),
-        })
-        .map(|m| Self(Model::Number(m)))
-        .map_err(invalid)
+        py.detach(|| cfg.fit_with_seeds(&x, &y, w.as_ref(), seeds))
+            .map(|m| Self(Model::Number(m)))
+            .map_err(invalid)
     }
 
     fn stats<'py>(&self, py: Python<'py>) -> (usize, usize, Trace<'py>, Trace<'py>) {

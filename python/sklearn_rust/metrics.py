@@ -129,7 +129,9 @@ def explained_variance_score(y_true, y_pred, *, sample_weight=None, multioutput=
 def _tweedie(y_true, y_pred, power, score, sample_weight):
     from ._base import _array
     a, b = _vectors(_array(y_true), _array(y_pred))
-    w = None if sample_weight is None else np.asarray(sample_weight, dtype=np.float64)
+    w = None if sample_weight is None else _array(sample_weight)
+    if w is not None and w.ndim != 1:
+        raise ValueError("Expected one weight per observation")
     return _native.tweedie(a, b, power, score, w)
 
 

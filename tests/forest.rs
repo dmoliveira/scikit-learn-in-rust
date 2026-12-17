@@ -1,6 +1,138 @@
 use sklearn_rust::{ensemble::*, *};
 
 #[test]
+fn fractional_draws_truncate_after_population_balance_and_before_normalization() -> Result<()> {
+    let x = Matrix::from_shape_fn((12, 1), |(i, _)| i as f64);
+    let y = Labels::from_shape_fn(12, |i| usize::from(i != 0));
+    let cfg = RandomForestClassifier::new()
+        .with_n_estimators(8)
+        .with_random_state(5);
+    let w = Vector::ones(12);
+    for (mode, expected) in [
+        (ForestClassWeight::Balanced, 11),
+        (ForestClassWeight::BalancedSubsample, 12),
+    ] {
+        let (fit, draws) = cfg.fit_with_sampling(&x, &y, &w, mode, Some(1.))?;
+        assert_eq!(draws, expected);
+        let explicit = cfg
+            .with_max_samples(Some(expected))
+            .fit_with_class_weight(&x, &y, &w, mode)?;
+        assert_eq!(fit.apply(&x)?, explicit.apply(&x)?);
+        let (negative, draws) = cfg.fit_with_sampling(&x, &y, &(-&w), mode, Some(1.))?;
+        assert_eq!(draws, 1);
+        let single = cfg
+            .with_max_samples(Some(1))
+            .fit_with_class_weight(&x, &y, &w, mode)?;
+        assert_eq!(negative.predict_proba(&x)?, single.predict_proba(&x)?);
+    }
+    let target = x.column(0).to_owned();
+    let cfg = RandomForestRegressor::new().with_n_estimators(3);
+    for fraction in [0., -0.1, 1.1, f64::INFINITY, f64::NAN] {
+        assert!(
+            cfg.fit_with_sampling(&x, &target, &w, Some(fraction))
+                .is_err()
+        );
+    }
+    for invalid in [cfg.with_max_samples(Some(4)), cfg.with_bootstrap(false)] {
+        assert!(
+            invalid
+                .fit_with_sampling(&x, &target, &w, Some(0.5))
+                .is_err()
+        );
+    }
+    let huge = Vector::from_elem(12, 1e100);
+    assert!(
+        cfg.fit_with_sampling(&x, &target, &huge, Some(0.5))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn reversing_bootstrap_weights_preserves_draws_and_votes() -> Result<()> {
+    let x = Matrix::from_shape_fn((48, 3), |(i, j)| ((i * 11 + j * 17) % 23) as f64);
+    let y = Labels::from_shape_fn(48, |i| i % 3);
+    let w = Vector::from_shape_fn(48, |i| (i % 5) as f64);
+    let cfg = RandomForestClassifier::new()
+        .with_max_samples(Some(21))
+        .with_n_estimators(24)
+        .with_random_state(154)
+        .with_oob_score(true);
+    for mode in [
+        ForestClassWeight::None,
+        ForestClassWeight::Balanced,
+        ForestClassWeight::BalancedSubsample,
+    ] {
+        let a = cfg.fit_with_class_weight(&x, &y, &w, mode)?;
+        let b = cfg.fit_with_class_weight(&x, &y, &(-&w), mode)?;
+        assert_eq!(a.apply(&x)?, b.apply(&x)?);
+        assert_eq!(a.predict_proba(&x)?, b.predict_proba(&x)?);
+        let (a, b) = (
+            a.out_of_bag.as_ref().unwrap(),
+            b.out_of_bag.as_ref().unwrap(),
+        );
+        assert_eq!(a.counts, b.counts);
+        assert_eq!(a.predictions, b.predictions);
+        assert_eq!(a.score, b.score);
+    }
+    Ok(())
+}
+
+#[test]
+fn extreme_bootstrap_magnitudes_do_not_change_the_distribution() -> Result<()> {
+    let x = Matrix::from_shape_fn((8, 1), |(i, _)| i as f64);
+    let y = x.column(0).to_owned();
+    let cfg = RandomForestRegressor::new()
+        .with_n_estimators(24)
+        .with_random_state(42)
+        .with_oob_score(true);
+    // Each increment rounds up in a sequential CDF, which overflows
+    // even though the actual total and the checked reduction are finite.
+    let mut w = Vector::from_elem(8, 0.53125 * 2_f64.powi(971));
+    w[0] = f64::from_bits(f64::MAX.to_bits() - 4);
+    w[7] = 0.;
+    assert!(w.sum().is_finite());
+    assert!(w.iter().sum::<f64>().is_infinite());
+    for weights in [&w, &(-&w)] {
+        let fit = cfg.fit_with_sample_weight(&x, &y, weights)?;
+        assert_eq!(fit.predict(&x)?, Vector::zeros(8));
+    }
+
+    let normal = array![0., 1., 0., 0., 1., 0., 0., 2.];
+    let tiny = &normal * -f64::from_bits(1);
+    let a = cfg.fit_with_sample_weight(&x, &y, &normal)?;
+    let b = cfg.fit_with_sample_weight(&x, &y, &tiny)?;
+    assert_eq!(
+        a.out_of_bag.as_ref().unwrap().counts,
+        b.out_of_bag.as_ref().unwrap().counts
+    );
+    assert_eq!(a.apply(&x)?, b.apply(&x)?);
+    Ok(())
+}
+
+#[test]
+fn bootstrap_checks_signs_before_division_and_direct_fits_keep_positive_mass() -> Result<()> {
+    let x = array![[0.], [1.], [2.]];
+    let y = array![2., 5., 17.];
+    let cfg = ExtraTreesRegressor::new().with_n_estimators(4);
+    let neg = array![0., -1., -0.];
+    assert!(cfg.fit_with_sample_weight(&x, &y, &neg).is_err());
+    let sampled = cfg.with_bootstrap(true);
+    let fit = sampled.fit_with_sample_weight(&x, &y, &neg)?;
+    assert_eq!(fit.predict(&x)?, array![5., 5., 5.]);
+    for bad in [
+        array![f64::MAX, 0., -5e-324],
+        array![-f64::MAX, 0., 5e-324],
+        array![-f64::MAX, -f64::MAX, 0.],
+        array![0., -0., 0.],
+        array![0., f64::NEG_INFINITY, -1.],
+    ] {
+        assert!(sampled.fit_with_sample_weight(&x, &y, &bad).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn global_balance_changes_the_draw_distribution_before_sampling() -> Result<()> {
     let x = array![[0.], [1.], [2.], [3.]];
     let y = array![2, 2, 2, 7];

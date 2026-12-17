@@ -62,8 +62,8 @@ fn positive_mean_half(y: f64, mu: f64, power: f64) -> f64 {
     y.powf(a) / (a * b) - y * mu.powf(b) / b + mu.powf(a) / a
 }
 
-/// A validated target and optional nonnegative weights. Normalization makes
-/// both the data loss and the regularization invariant to weight units.
+/// Raw weights may share either sign. Dividing by the signed total gives
+/// nonnegative contributions without copying the vector or changing units.
 pub(crate) struct Targets<'a> {
     pub y: &'a Vector,
     weights: Option<&'a Vector>,
@@ -80,7 +80,7 @@ impl<'a> Targets<'a> {
         {
             return Err("invalid targets for the requested Tweedie power");
         }
-        let mass = sample_weight::check(w, y.len(), Rules::FINITE_MASS)?;
+        let mass = sample_weight::check(w, y.len(), Rules::COMMON_SIGN)?;
         Ok(Self {
             y,
             weights: w,
@@ -112,20 +112,43 @@ impl<'a> Targets<'a> {
         {
             return Err("expected one finite prediction per target, positive for nonzero power");
         }
+        let result = 2. * self.half_loss(predicted);
+        if !result.is_finite() {
+            return Err("deviance overflow; rescale targets");
+        }
+        Ok(result)
+    }
+
+    // All rows have passed the domain checks, including any excluded below.
+    fn half_loss(&self, predicted: &Vector) -> f64 {
         let mut loss = 0.;
-        // The domain checks above include excluded rows. For the loss
-        // itself, read the pair only if its normalized weight contributes.
+        if self.power == 0.
+            && let (Some(y), Some(mu), Some(weights)) = (
+                self.y.as_slice(),
+                predicted.as_slice(),
+                self.weights.and_then(|w| w.as_slice()),
+            )
+        {
+            for ((&target, &prediction), &raw) in y.iter().zip(mu).zip(weights) {
+                if raw == 0. {
+                    continue;
+                }
+                // Division can itself round to zero. Skip the residual
+                // then too: even finite inputs can overflow on subtraction.
+                let w = raw / self.mass;
+                if w > 0. {
+                    loss += w * half(target, prediction, 0.);
+                }
+            }
+            return loss;
+        }
         for i in 0..self.y.len() {
             let w = self.weight(i);
             if w > 0. {
                 loss += w * half(self.y[i], predicted[i], self.power);
             }
         }
-        let result = 2. * loss;
-        if !result.is_finite() {
-            return Err("deviance overflow; rescale targets");
-        }
-        Ok(result)
+        loss
     }
     pub fn score(&self, predicted: &Vector) -> Result<f64> {
         let loss = self.deviance(predicted)?;
@@ -162,6 +185,7 @@ fn metric<'a>(y: &'a Vector, weight: Option<&'a Vector>, power: f64) -> Result<T
 pub fn mean_tweedie_deviance(y: &Vector, predicted: &Vector, power: f64) -> Result<f64> {
     metric(y, None, power)?.deviance(predicted)
 }
+/// Nonzero weights must share one sign and their sum must be finite and nonzero.
 pub fn mean_tweedie_deviance_with_sample_weight(
     y: &Vector,
     predicted: &Vector,
@@ -181,6 +205,7 @@ pub fn mean_gamma_deviance(y: &Vector, predicted: &Vector) -> Result<f64> {
 pub fn d2_tweedie_score(y: &Vector, predicted: &Vector, power: f64) -> Result<f64> {
     metric(y, None, power)?.score(predicted)
 }
+/// Use the same common-sign weights for the prediction and constant baseline.
 pub fn d2_tweedie_score_with_sample_weight(
     y: &Vector,
     predicted: &Vector,

@@ -1,3 +1,5 @@
 # Preserve the exact bytes covered by the streaming SHA-256 manifests.
 docs/streams/**/*.jsonl text eol=lf
 benchmarks/fixtures/streams.jsonl text eol=lf
+# The raw captures are fingerprinted before replay, including the controls.
+docs/research/curves-e3e5f13/traces/*/summary.json text eol=lf

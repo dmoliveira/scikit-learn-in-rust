@@ -1,6 +1,32 @@
 //! Restrict or expand the columns of an already validated CSR matrix.
-use super::CsrMatrix;
+use super::{CsrMatrix, Features};
 use crate::Result;
+use std::ops::Range;
+
+impl Features<'_> {
+    /// Visit a fitted branch in ascending, branch-local column order.
+    /// Seek past preceding CSR branches without copying or expanding them.
+    pub(crate) fn visit_block(self, row: usize, span: Range<usize>, mut f: impl FnMut(usize, f64)) {
+        match self {
+            Self::Dense(x) => {
+                for (j, &value) in x.slice(ndarray::s![row, span]).iter().enumerate() {
+                    f(j, value);
+                }
+            }
+            Self::Sparse(x) => {
+                let start = x.offsets[row];
+                let indices = &x.indices[start..x.offsets[row + 1]];
+                let first = indices.partition_point(|&col| col < span.start);
+                for (k, &col) in indices.iter().enumerate().skip(first) {
+                    if col >= span.end {
+                        break;
+                    }
+                    f(col - span.start, x.values[start + k]);
+                }
+            }
+        }
+    }
+}
 
 // An increasing map preserves sorted, distinct indices in every row.
 // No need to validate the copied values or scan the output rows again.

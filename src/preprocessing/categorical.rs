@@ -357,15 +357,26 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
     /// when no category was dropped and `ignore_unknown` is enabled.
     pub fn inverse_transform<'a>(&self, z: impl Into<Features<'a>>) -> Result<Array2<Option<T>>> {
         let z = z.into();
+        self.decode_block(z, 0..z.shape().1, true)
+    }
+
+    /// The standalone inverse assumes a dropped baseline. A composition
+    /// requesting unambiguous recovery must keep ignored unknowns unknown.
+    pub(crate) fn decode_block(
+        &self,
+        z: Features<'_>,
+        span: std::ops::Range<usize>,
+        assume_baseline: bool,
+    ) -> Result<Array2<Option<T>>> {
         let (n, width) = z.shape();
-        if n == 0 || width != self.n_features_out() {
+        if n == 0 || span.end > width || span.len() != self.n_features_out() {
             return Err("one-hot feature count mismatch");
         }
         let mut decoded = Array2::from_elem((n, self.ordinal.columns.len()), None);
         for (i, mut row) in decoded.rows_mut().into_iter().enumerate() {
             let mut j = 0;
             let mut invalid = false;
-            z.visit(i, |col, v| {
+            z.visit_block(i, span.clone(), |col, v| {
                 if v == 0. {
                     return;
                 }
@@ -380,7 +391,7 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
                 return Err("expected at most one active indicator per feature");
             }
             for (j, slot) in row.iter_mut().enumerate().filter(|(_, v)| v.is_none()) {
-                if self.skip(j) == 1 {
+                if self.skip(j) == 1 && (assume_baseline || !self.ignore_unknown) {
                     *slot = Some(self.ordinal.columns[j].values[0].clone());
                 } else if !self.ignore_unknown {
                     return Err("empty indicator block");

@@ -198,6 +198,16 @@ impl ClassificationStats {
         self.class_score(class, Counts::recall)
     }
 
+    /// One-vs-rest true negative rate for the specified positive class.
+    /// Like recall, return zero when the denominator is zero; an empty
+    /// stream remains an error. No explicit dense confusion matrix is needed.
+    pub fn specificity(&self, positive: usize) -> Result<f64> {
+        self.require_rows()?;
+        let negatives = self.rows - self.support(positive);
+        let false_positives = self.predicted_count(positive) - self.true_positives(positive);
+        Ok((negatives - false_positives) as f64 / negatives.max(1) as f64)
+    }
+
     /// One-vs-rest F1. A label absent on both sides scores zero.
     pub fn f1(&self, class: usize) -> Result<f64> {
         self.class_score(class, Counts::f1)

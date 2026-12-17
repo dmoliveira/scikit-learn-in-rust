@@ -9,8 +9,14 @@ use std::{
     fs,
 };
 
+pub(crate) mod curves;
+pub(crate) mod dbscan;
+mod fingerprint;
+pub(crate) mod impute;
 mod loads;
 mod ratios;
+mod repeat;
+pub use repeat::weight_repeat;
 
 pub fn show(paths: &[&str]) -> Result<()> {
     ensure!(
@@ -212,7 +218,17 @@ fn worker_hashes(report: &Value) -> Result<[&str; 2]> {
 }
 
 fn summarize(report: &Value) -> Result<String> {
-    let hashes = worker_hashes(report)?;
+    let control = report.get("repeat").is_some();
+    let identity = if control {
+        repeat::identity(report)?
+    } else {
+        let hashes = worker_hashes(report)?;
+        format!(
+            "baseline `{}` → current `{}`",
+            &hashes[0][..12],
+            &hashes[1][..12]
+        )
+    };
     let order_seed = report.get("order_seed").map(u32::deserialize).transpose()?;
     let mut cases = BTreeMap::<(u64, u64, String), Case>::new();
     let runs = report["runs"].as_array().context("expected matched runs")?;
@@ -246,12 +262,7 @@ fn summarize(report: &Value) -> Result<String> {
             .record(run, round, &job)?;
     }
     ensure!(!cases.is_empty(), "no measurements");
-    let mut text = format!(
-        "{} workers · {rounds} rounds · baseline `{}` → current `{}`",
-        runs.len(),
-        &hashes[0][..12],
-        &hashes[1][..12]
-    );
+    let mut text = format!("{} workers · {rounds} rounds · {identity}", runs.len());
     if report["artifact"] == "extension" {
         let runner = sha256(&report["runner_sha256"]).context("checking extension driver")?;
         write!(text, " (extensions) · shared driver `{}`", &runner[..12])?;
@@ -311,25 +322,40 @@ fn summarize(report: &Value) -> Result<String> {
             "\n### Logical bytes (not RSS)\n\n| Case | Field | Baseline | Current | Change |\n|---:|---|---:|---:|---:|\n{sizes}"
         )?;
     }
+    let columns = if control {
+        writeln!(
+            text,
+            "\nRepeatability only. A and B are schedule slots for the same executable. Paired change = median(B − A); time ratio = median(A / B)."
+        )?;
+        "Slot A | Slot B"
+    } else {
+        writeln!(
+            text,
+            "\nMedians across rounds. Paired change = median(current − baseline). The time ratio is median(baseline / current); above 1 favors the current build."
+        )?;
+        "Baseline | Current"
+    };
     writeln!(
         text,
-        "\nMedians across rounds. Paired change = median(current − baseline). The time ratio is median(baseline / current); above 1 favors the current build. Starting RSS includes setup; extra RSS is measured from each worker's own start."
+        "Starting RSS includes setup; extra RSS is measured from each worker's own start."
     )?;
     if order_seed.is_some() {
         writeln!(
             text,
-            "\nBrackets give the descriptive 2.5th and 97.5th percentiles across all resamples of five or six two-round blocks. Each block must reverse build order."
+            "\nBrackets give the descriptive 2.5th and 97.5th percentiles across all resamples of five or six two-round blocks. Each block must reverse order. First / second is the median ratio by launch position, regardless of slot."
         )?;
     }
     for (metric, title) in METRICS.iter().enumerate() {
-        let (heading, divider) = if metric == 0 {
+        let (heading, divider) = if metric == 0 && order_seed.is_some() {
+            (" Time ratio | First / second |", "---:|---:|")
+        } else if metric == 0 {
             (" Time ratio |", "---:|")
         } else {
             ("", "")
         };
         writeln!(
             text,
-            "\n### {title}\n\n| Case | Phase | Baseline | Current | Paired change | Lower / equal / higher |{heading}\n|---:|---|---:|---:|---:|---:|{divider}"
+            "\n### {title}\n\n| Case | Phase | {columns} | Paired change | Lower / equal / higher |{heading}\n|---:|---|---:|---:|---:|---:|{divider}"
         )?;
         for (index, case) in cases.values().enumerate() {
             for (phase, pairs) in &case.phases {
@@ -355,7 +381,15 @@ fn summarize(report: &Value) -> Result<String> {
                 }
                 let ratio = if metric == 0 {
                     let order = order_seed.map(|_| case.order.as_slice());
-                    format!(" {} |", ratios::describe(&before, &after, order)?)
+                    let mut cell = format!(" {} |", ratios::describe(&before, &after, order)?);
+                    if let Some(order) = order {
+                        if let Some(value) = ratios::by_position(&before, &after, order) {
+                            write!(cell, " {value:.4} |")?;
+                        } else {
+                            cell.push_str(" unverified |");
+                        }
+                    }
+                    cell
                 } else {
                     String::new()
                 };

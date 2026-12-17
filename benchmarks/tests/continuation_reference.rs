@@ -29,6 +29,12 @@ fn saved_numeric_steps_keep_training_columns_and_units() -> PyResult<()> {
 
 #[test]
 #[ignore = "requires pinned scikit-learn"]
+fn saved_means_keep_the_small_reading_between_opposing_values() -> PyResult<()> {
+    reference(numeric::cancellation)
+}
+
+#[test]
+#[ignore = "requires pinned scikit-learn"]
 fn extrema_change_after_reloading_a_constant_feature() -> PyResult<()> {
     reference(numeric::extrema)
 }

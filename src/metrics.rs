@@ -21,7 +21,8 @@ pub mod native {
     pub use super::average_precision::average_precision_score;
     use super::batch_errors::Loss;
     pub use super::binary_calibration::{
-        BinaryCalibration, BrierDecomposition, ReliabilityBin, brier_score_loss,
+        BinaryCalibration, BrierDecomposition, CalibrationBins, ReliabilityBin, brier_score_loss,
+        expected_calibration_error,
     };
     pub use super::binary_log_loss::{BinaryLogLoss, binary_log_loss};
     pub use super::binary_ranking::{BinaryThreshold, DiscreteBinaryRanking};

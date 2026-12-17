@@ -1,15 +1,22 @@
 use crate::{Result, Vector, array_all};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Signs {
+    Nonnegative,
+    Common,
+    Any,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Rules {
-    pub negative: bool,
+    pub signs: Signs,
     pub zero_mass: bool,
     pub finite_total: bool,
 }
 
 impl Rules {
     pub const POSITIVE: Self = Self {
-        negative: false,
+        signs: Signs::Nonnegative,
         zero_mass: false,
         finite_total: false,
     };
@@ -17,10 +24,16 @@ impl Rules {
         finite_total: true,
         ..Self::POSITIVE
     };
+    /// A signed total divides every loss term. The normalized weights
+    /// must be nonnegative, even before tiny ratios round down to zero.
+    pub const COMMON_SIGN: Self = Self {
+        signs: Signs::Common,
+        ..Self::FINITE_MASS
+    };
     /// Each weight must be finite and at least one must be nonzero.
     /// The algorithm uses individual entries, never their global sum.
     pub const SIGNED: Self = Self {
-        negative: true,
+        signs: Signs::Any,
         ..Self::POSITIVE
     };
 }
@@ -32,11 +45,20 @@ pub(crate) fn check(w: Option<&Vector>, n: usize, rules: Rules) -> Result<f64> {
     let Some(w) = w else {
         return Ok(n as f64);
     };
-    if w.len() != n || !array_all(w.view(), |v| v.is_finite() & (rules.negative | (v >= 0.))) {
-        return Err(if rules.negative {
-            "expected one finite weight per sample"
-        } else {
-            "expected one finite nonnegative weight per sample"
+    // Keep the usual nonnegative case to one validation pass. For a
+    // common sign retry with the opposite inequality only if needed.
+    let valid = || {
+        array_all(w.view(), |v| {
+            v.is_finite() & ((rules.signs == Signs::Any) | (v >= 0.))
+        }) || (rules.signs == Signs::Common && array_all(w.view(), |v| v.is_finite() & (v <= 0.)))
+    };
+    if w.len() != n || !valid() {
+        return Err(match rules.signs {
+            Signs::Nonnegative => "expected one finite nonnegative weight per sample",
+            Signs::Common => {
+                "expected one finite weight per sample, with all nonzero weights of the same sign"
+            }
+            Signs::Any => "expected one finite weight per sample",
         });
     }
     let total = w.sum();
@@ -46,14 +68,14 @@ pub(crate) fn check(w: Option<&Vector>, n: usize, rules: Rules) -> Result<f64> {
     // For signed weights, cancellation is valid. Only reject a vector
     // consisting entirely of positive and negative zeros.
     let all_zero = || {
-        if rules.finite_total && !rules.negative {
+        if rules.finite_total && rules.signs != Signs::Any {
             total == 0.
         } else {
             array_all(w.view(), |v| v == 0.)
         }
     };
     if !rules.zero_mass && all_zero() {
-        return Err(if rules.negative {
+        return Err(if rules.signs != Signs::Nonnegative {
             "sample weights must not all be zero"
         } else {
             "sample weights must have positive mass; all weights are zero"

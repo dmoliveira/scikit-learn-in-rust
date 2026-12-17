@@ -120,6 +120,17 @@ theorem split_gain_square (a b l r : Int) :
   unfold splitGain
   grind
 
+-- Two cuts can agree on the training groups but swap their children.
+-- A query sent left by both then sees l/a vs r/b. For positive masses,
+-- clearing denominators shows when these two predictions disagree.
+theorem split_gain_swap (a b l r : Int) :
+    splitGain b a r l = splitGain a b l r ∧
+    (splitGain a b l r ≠ 0 ↔ b*l ≠ a*r) := by
+  rw [split_gain_square, split_gain_square]
+  constructor
+  · grind
+  · simp [Int.mul_eq_zero, Int.sub_eq_zero]
+
 private theorem square_nonneg (v : Int) : 0 ≤ v*v := by
   by_cases h : 0 ≤ v
   · exact Int.mul_nonneg h h
@@ -138,6 +149,28 @@ theorem gini_gain_nonneg (a b : Int) (bins : List (Int × Int)) :
   | cons p ps ih =>
     simp only [List.map_cons, List.sum_cons]
     exact Int.add_nonneg (split_gain_nonneg _ _ _ _) ih
+
+private theorem reversed_mass (ws : List Int) :
+    (ws.map (fun w => -w)).sum = -ws.sum := by
+  induction ws with
+  | nil => simp
+  | cons x xs ih => simp only [List.map_cons, List.sum_cons, ih]; omega
+
+-- For a bootstrap draw u/d and positive total mass, a prefix passes the
+-- draw when u * total < d * prefix. Reversing all signs flips the
+-- denominator inequality and leaves every boundary (including ties) intact.
+theorem bootstrap_prefix (ws : List Int) (k : Nat) (u d : Int) :
+    let neg := ws.map (fun w => -w)
+    u * ws.sum < d * (ws.take k).sum ↔ u * neg.sum > d * (neg.take k).sum := by
+  have take_neg : (ws.map (fun w => -w)).take k = (ws.take k).map (fun w => -w) := by
+    induction ws generalizing k with
+    | nil => simp
+    | cons w ws ih =>
+      cases k with
+      | zero => rfl
+      | succ k => exact congrArg (List.cons (-w)) (ih k)
+  simp only [take_neg, reversed_mass, Int.mul_neg]
+  omega
 
 -- Adding a tree increases n·Σe² − (Σe)² by the sum of squared
 -- differences between its error and those of the earlier trees.
@@ -188,6 +221,20 @@ theorem histogram_newton_bound (g h penalty p q : Int) :
   have := square_nonneg (g*q + (h+penalty)*p)
   grind
 
+-- For negative regularized curvature the quadratic instead decreases
+-- without bound along one ray, regardless of its linear term.
+theorem signed_leaf_ray (g h penalty t : Int) (hd : h + penalty < 0) (ht : 0 ≤ t) :
+    let v := if 0 ≤ g then -t else t
+    2*g*v + (h+penalty)*v*v ≤ -(t*t) := by
+  have bound := Int.mul_nonpos_of_nonpos_of_nonneg
+    (show h + penalty + 1 ≤ 0 by omega) (square_nonneg t)
+  dsimp only
+  split
+  · have := Int.mul_nonneg (show 0 ≤ g by omega) ht
+    grind
+  · have := Int.mul_nonpos_of_nonpos_of_nonneg (show g ≤ 0 by omega) ht
+    grind
+
 -- For positive regularized child Hessians a,b the parent denominator
 -- is a+b-λ, not a+b. Clearing all three denominators in the split gain
 -- exposes the penalty that can make a proposed split unprofitable.
@@ -217,6 +264,23 @@ theorem histogram_cut_rank (r b : Nat) (hr : 0 < r) (hb : 0 < b) :
   have := Nat.mod_lt (r-1) hb
   rw [Nat.mul_add, Nat.mul_one]
   omega
+
+-- In Floyd's sampler, earlier columns are strictly below the current
+-- endpoint. On a repeated draw the endpoint is therefore a fresh column.
+-- Either branch adds exactly one candidate and restores the next bound.
+theorem histogram_floyd_step (chosen : List Nat) (last draw : Nat)
+    (unique : chosen.Nodup) (below : ∀ j ∈ chosen, j < last) (valid : draw ≤ last) :
+    let added := if draw ∈ chosen then last else draw
+    let next := added :: chosen
+    next.Nodup ∧ next.length = chosen.length + 1 ∧ (∀ j ∈ next, j < last + 1) := by
+  have fresh : last ∉ chosen := fun member => Nat.lt_irrefl _ (below last member)
+  dsimp only
+  refine ⟨List.nodup_cons.mpr ⟨?_, unique⟩, rfl, ?_⟩
+  · split <;> assumption
+  · intro j member
+    rcases List.mem_cons.mp member with rfl | old
+    · split <;> omega
+    · exact Nat.lt_succ_of_lt (below j old)
 
 -- A split mask records the outcome of the comparison for 64 queries,
 -- including the learned direction for missing features. Compare following

@@ -1,5 +1,8 @@
 #![cfg(feature = "reference")]
 
+#[path = "histogram_reference/features.rs"]
+mod features;
+
 use numpy::{PyReadonlyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use rand::{Rng, SeedableRng, rngs::StdRng};
@@ -9,6 +12,56 @@ use sklearn_rust::{
         HistBoostingOptions, HistGradientBoostingClassifier, HistGradientBoostingRegressor,
     },
 };
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn duplicate_predictors_are_interchangeable_until_one_moves() -> PyResult<()> {
+    // Equal gain: scanning both columns breaks the tie in favor of the first.
+    // The two held-out rows deliberately differ from all four training rows.
+    let x = array![[-1., -1.], [-1., -1.], [1., 1.], [1., 1.]];
+    let y = array![0_usize, 0, 1, 1];
+    let q = array![
+        [-0.5, -0.5],
+        [0.5, 0.5], // untouched
+        [0.5, -0.5],
+        [-0.5, 0.5], // move the first column
+        [-0.5, 0.5],
+        [0.5, -0.5], // move the second
+        [0.5, 0.5],
+        [-0.5, -0.5], // move both together
+    ];
+    let fitted = HistGradientBoostingClassifier::new()
+        .with_max_iter(1)
+        .with_learning_rate(1.)
+        .with_min_samples_leaf(1)
+        .with_early_stopping(false)
+        .fit(&x, &y)
+        .unwrap();
+    let actual = fitted.decision_function(&q).unwrap();
+    // Initial class odds are one. Each pure leaf has gradient ±1 and
+    // Hessian 1/2, so the logits are ∓2. Reversing them costs 2 nats.
+    assert_eq!(actual.column(0), array![-2., 2., 2., -2., -2., 2., 2., -2.]);
+    Python::initialize();
+    Python::attach(|py| {
+        let kw = PyDict::new(py);
+        kw.set_item("max_iter", 1)?;
+        kw.set_item("learning_rate", 1.)?;
+        kw.set_item("min_samples_leaf", 1)?;
+        kw.set_item("early_stopping", false)?;
+        let reference: Vec<f64> = py
+            .import("sklearn.ensemble")?
+            .getattr("HistGradientBoostingClassifier")?
+            .call((), Some(&kw))?
+            .call_method1("fit", (x.to_pyarray(py), y.to_pyarray(py)))?
+            .call_method1("decision_function", (q.to_pyarray(py),))?
+            .extract()?;
+        assert_eq!(reference.len(), actual.len());
+        for (&margin, expected) in actual.iter().zip(reference) {
+            assert!((margin - expected).abs() < 1e-12);
+        }
+        Ok(())
+    })
+}
 
 #[test]
 #[ignore = "requires the pinned scikit-learn reference environment"]

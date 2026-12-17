@@ -78,6 +78,19 @@ def test_mixed_categories_preserve_boolean_representatives(flag, number):
         assert values[0][0] is True and values[1][0] is False
 
 
+@pytest.mark.parametrize("name", ["OneHotEncoder", "OrdinalEncoder"])
+def test_sparse_rows_are_not_scalar_categories(name):
+    sparse = pytest.importorskip("scipy.sparse")
+    x = np.array([[1., 0.], [0., 2.], [1., 1.], [0., 0.]])
+    for lib in (rust, preprocessing):
+        for query in (sparse.csr_array(x), sparse.csc_matrix(x)):
+            encoder = getattr(lib, name)().fit(x)
+            for operation in (encoder.transform, encoder.fit):
+                with pytest.raises(TypeError, match="[Ss]parse"):
+                    operation(query)
+            assert encoder.n_features_in_ == 2
+
+
 @pytest.mark.parametrize("name", ["OrdinalEncoder", "OneHotEncoder"])
 @pytest.mark.parametrize("rows", [
     np.array([[b"\xff"], [b"a"], [b"\x00x"]], dtype="S2"),

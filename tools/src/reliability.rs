@@ -737,6 +737,7 @@ mod tests {
         for name in [
             "RidgeClassifier",
             "SimpleImputer",
+            "MissingIndicator",
             "OneHotEncoder",
             "LogisticRegression",
             "TfidfVectorizer",
@@ -752,6 +753,7 @@ mod tests {
                 .find(|e| e.name == name)
                 .unwrap();
             for report in [
+                "docs/reliability/runs/operations-a818efc.json",
                 "docs/reliability/runs/operations-f9bf942.json",
                 "docs/reliability/runs/operations-e91f7e1.json",
                 "docs/reliability/runs/operations-69aa35b.json",
@@ -761,6 +763,10 @@ mod tests {
                 "docs/reliability/runs/operations-ab7a597.json",
                 "docs/reliability/runs/operations-d4599b3.json",
             ] {
+                if name == "MissingIndicator" && !report.ends_with("operations-a818efc.json") {
+                    assert!(!row.operations.iter().any(|op| op.report == report));
+                    continue;
+                }
                 for case in ["ordinary", "difficult", "invalid"] {
                     assert!(
                         row.operations
@@ -778,6 +784,18 @@ mod tests {
             .unwrap();
         assert!(ridge.evidence.contains(&"tested in a pipeline"));
         assert!(ridge.evidence.contains(&"directly compared"));
+        let scaler = dashboard
+            .estimators
+            .iter()
+            .find(|e| e.name == "StandardScaler")
+            .unwrap();
+        let operations: Vec<_> = scaler
+            .operations
+            .iter()
+            .filter(|op| op.report.ends_with("operations-a818efc.json"))
+            .collect();
+        assert_eq!(operations.len(), 1);
+        assert_eq!(operations[0].case, "pipeline");
         assert_eq!(dashboard.unknown_count + dashboard.imported_count, 207);
         assert_eq!(
             dashboard.passed_count + dashboard.failed_count + dashboard.untested_count,

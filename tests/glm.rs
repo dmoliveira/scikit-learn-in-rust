@@ -5,7 +5,8 @@ use sklearn_rust::{
         ElasticNet, GammaRegressor, GlmOptions, Link, PoissonRegressor, Ridge, TweedieRegressor,
     },
     metrics::native::{
-        d2_tweedie_score, mean_gamma_deviance, mean_poisson_deviance, mean_tweedie_deviance,
+        d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
+        mean_poisson_deviance, mean_tweedie_deviance, mean_tweedie_deviance_with_sample_weight,
         r2_score,
     },
 };
@@ -37,10 +38,89 @@ fn weighted_group_rates_and_scale_invariance() -> Result<()> {
         let scaled = model.fit_with_sample_weight(&x, &y, &(&w * 16.))?;
         assert_eq!(fit.coef, scaled.coef);
         assert_eq!(fit.intercept, scaled.intercept);
-        assert!(fit.score_with_sample_weight(&x, &y, &w)? > 0.);
+        let reversed = model.fit_with_sample_weight(&sparse, &y, &(-&w))?;
+        assert_eq!(fit.coef, reversed.coef);
+        assert_eq!(fit.intercept, reversed.intercept);
+        assert_eq!(fit.loss, reversed.loss);
+        let score = fit.score_with_sample_weight(&x, &y, &w)?;
+        assert!(score > 0.);
+        assert_eq!(
+            score,
+            reversed.score_with_sample_weight(&sparse, &y, &(-&w))?
+        );
         let resumed = model.fit_from(&x, &y, Some(&w), Some(&fit))?;
         assert!(resumed.loss <= fit.loss + 1e-12);
     }
+    Ok(())
+}
+
+#[test]
+fn deviance_checks_original_weight_signs_before_division() -> Result<()> {
+    let y = array![1., 2., 3.];
+    let prediction = array![1., 1., 1.];
+    let loss = |w: &Vector| mean_tweedie_deviance_with_sample_weight(&y, &prediction, 0., w);
+    let tiny = f64::from_bits(1);
+    let w = array![-0., -tiny, -2. * tiny];
+    assert_eq!(loss(&w)?, 3.);
+    assert_eq!(loss(&(-&w))?, 3.);
+    for invalid in [
+        array![0., -0., 0.],
+        array![f64::MAX, -tiny, 0.],
+        array![-f64::MAX, 0., tiny],
+        array![0., -f64::MAX, -f64::MAX],
+        array![-1., 1., 0.],
+        array![-1., f64::NEG_INFINITY, 0.],
+    ] {
+        assert!(loss(&invalid).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn weighted_squared_deviance_preserves_logical_order_and_d2() -> Result<()> {
+    // Negative strides and NaN padding distinguish logical order from
+    // memory order. Integers and eighths give an exact independent sum.
+    let strided = |v: &Vector| {
+        let mut padded = Vector::from_elem(v.len() * 2, f64::NAN);
+        padded.slice_mut(ndarray::s![..;-2]).assign(v);
+        padded.slice_move(ndarray::s![..;-2])
+    };
+    for n in [7, 8, 9, 255, 256, 257, 4099] {
+        let y = Vector::from_shape_fn(n, |i| (i % 29) as f64 / 8.);
+        let p = Vector::from_shape_fn(n, |i| y[i] + (i % 9) as f64 / 8. - 0.5);
+        let w = Vector::from_shape_fn(n, |i| (i % 5) as f64);
+        let squares: f64 = (0..n).map(|i| w[i] * ((i % 9) as f64 - 4.).powi(2)).sum();
+        let expected = squares / (64. * w.sum());
+        let loss = |y, p, w| mean_tweedie_deviance_with_sample_weight(y, p, 0., w);
+        let score = |y, p, w| d2_tweedie_score_with_sample_weight(y, p, 0., w);
+        let packed = loss(&y, &p, &w)?;
+        assert!((packed - expected).abs() < 1e-14);
+        let d2 = score(&y, &p, &w)?;
+        let (ys, ps, ws, neg) = (strided(&y), strided(&p), strided(&w), -&w);
+        for (a, b, c) in [(&ys, &p, &w), (&y, &ps, &w), (&y, &p, &ws), (&y, &p, &neg)] {
+            assert_eq!(loss(a, b, c)?.to_bits(), packed.to_bits());
+            assert_eq!(score(a, b, c)?.to_bits(), d2.to_bits());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn masks_exclude_unrepresentable_residuals_but_not_invalid_inputs() -> Result<()> {
+    let mut y = array![-f64::MAX, -f64::MAX, 2., 3.];
+    let mut p = array![f64::MAX, f64::MAX, 5., 4.];
+    // The second row has nonzero weight but its normalized weight is zero.
+    let w = array![0., -f64::from_bits(1), -8., -8.];
+    let loss = |y: &Vector, p: &Vector| mean_tweedie_deviance_with_sample_weight(y, p, 0., &w);
+    assert_eq!(loss(&y, &p)?, 5.);
+    p[2] = f64::MAX;
+    assert!(loss(&y, &p).is_err());
+    p[2] = 5.;
+    p[0] = f64::INFINITY;
+    assert!(loss(&y, &p).is_err());
+    p[0] = 1.;
+    y[1] = f64::NAN;
+    assert!(loss(&y, &p).is_err());
     Ok(())
 }
 

@@ -217,7 +217,8 @@ pub(super) fn validate(
     y: Target<'_>,
     weights: &Vector,
     options: TreeOptions,
-) -> Result<()> {
+    rules: Rules,
+) -> Result<f64> {
     let (n, p) = x.dim();
     check_features(x, p)?;
     let count = match y {
@@ -232,7 +233,7 @@ pub(super) fn validate(
     if count != n {
         return Err("expected one target per row");
     }
-    sample_weight::check(Some(weights), n, Rules::FINITE_MASS)?;
+    let mass = sample_weight::check(Some(weights), n, rules)?;
     if options.max_depth == Some(0)
         || options.min_samples_split < 2
         || options.min_samples_leaf == 0
@@ -242,7 +243,7 @@ pub(super) fn validate(
     {
         return Err("invalid tree depth, sample limits, feature count or impurity decrease");
     }
-    Ok(())
+    Ok(mass)
 }
 
 pub(super) fn build(
@@ -252,7 +253,7 @@ pub(super) fn build(
     options: TreeOptions,
     random: bool,
 ) -> Result<Tree> {
-    validate(x, y, weights, options)?;
+    validate(x, y, weights, options, Rules::FINITE_MASS)?;
     grow(x, y, weights, options, random)
 }
 

@@ -5,7 +5,7 @@
 //! weight. Opposite steps can use different gradients even on identical rows.
 use super::{LinearModel, SolverStop};
 use crate::{
-    Array1, Axis, Labels, Matrix, Result, Vector,
+    Array1, Axis, Labels, Matrix, Result, Vector, array_all,
     csr::Features,
     mt19937::Mt19937,
     sample_weight::{self, Rules},
@@ -223,7 +223,7 @@ impl SGDRegressor {
     ) -> Result<SgdRegressorFit> {
         validate(x, w)?;
         self.options.validate(self.loss, false)?;
-        if y.len() != x.shape().0 || y.iter().any(|v| !v.is_finite()) {
+        if y.len() != x.shape().0 || !array_all(y.view(), f64::is_finite) {
             return Err("expected one finite response per sample");
         }
         let solver = Solver {

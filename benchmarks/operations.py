@@ -25,6 +25,7 @@ from threadpoolctl import threadpool_limits
 
 import ridge_crossfit
 import ridge_weights
+import sparse_readings
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "benchmarks/requirements.txt"
@@ -67,6 +68,7 @@ def sparse_response(model, query, *learned):
 INVALID = {
     "RidgeClassifier": ("fit", "two weights for six rows"),
     "SimpleImputer": ("transform", "one column after fitting two"),
+    "MissingIndicator": ("transform", "a new gap in a previously complete column"),
     "OneHotEncoder": ("transform", "unseen categories with handle_unknown=error"),
     "LogisticRegression": ("fit", "only one class"),
     "TfidfVectorizer": ("fit", "empty vocabulary"),
@@ -85,6 +87,10 @@ def invalid_call(api, name, data):
         model = api(name, sparse_output=True) if api.rust else api(name)
         return partial(model.fit, data["x"])
     model = api(name, **data.get("options", {}))
+    if name == "MissingIndicator":
+        x, query = sparse_readings.matrices(data)
+        model.fit(x)
+        return partial(model.transform, query)
     x = array(data["x"])
     if stage == "transform":
         model.fit(x)
@@ -167,6 +173,7 @@ def responses(api, name, data):
 MODULES = {
     "RidgeClassifier": "linear_model", "RidgeCV": "linear_model",
     "SimpleImputer": "impute", "OneHotEncoder": "preprocessing",
+    "MissingIndicator": "impute", "StandardScaler": "preprocessing",
     "LogisticRegression": "linear_model", "TfidfVectorizer": "feature_extraction",
     "TruncatedSVD": "decomposition", "RandomForestClassifier": "ensemble",
     "TargetEncoder": "preprocessing", "MiniBatchKMeans": "cluster",
@@ -196,6 +203,11 @@ def cases():
     yield "SimpleImputer", "fit → transform", 1e-14, fill, {
         **fill, "x": [[None, None], [0, None], [2, None]],
         "options": {"keep_empty_features": True}}, {**fill, "query": [[1]]}
+    readings = sparse_readings.fixture()
+    yield "MissingIndicator", "fit → flag columns, CSC offsets, indices and mask", 0, dict(
+        csr=True, x=[[1, None, 0], [0, 2, None]], query=[[2, None, 3], [0, 4, 0]],
+        options={"features": "all"}), readings, {
+        **readings, "query": [[None, -3, 0, 0], *readings["query"][1:]]}
     encoded = dict(x=x, query=query)
     unseen = dict(x=x, query=[[99, 0], [2, 5]], options={"handle_unknown": "ignore"})
     yield "OneHotEncoder", "fit → names, CSR offsets, indices and transform", 0, encoded, unseen, {
@@ -286,7 +298,13 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
         representation = "dense → CSR"
     models = {"tabular": ["SimpleImputer", "OneHotEncoder", "LogisticRegression"],
               "text": ["TfidfVectorizer", "TruncatedSVD"],
+              "readings": ["SimpleImputer", "StandardScaler", "RidgeClassifier"],
               "crossfit": ["TargetEncoder", "RidgeClassifier"]}.get(name, [name])
+    projection = data.get("csr") and name in ("SimpleImputer", "MissingIndicator")
+    if projection and case != "invalid":
+        representation = "CSR → CSC"
+    if name == "readings":
+        representation = "CSR → CSC → CSR"
     details = {}
     if case == "invalid":
         stage, condition = INVALID[name]
@@ -294,6 +312,7 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
         operation = f"{stage} → reject {condition} (ValueError)"
         details["rejection"] = dict(stage=stage, condition=condition)
     pairs = []
+    labels = None
     for api in (API(rust), API()):
         # Each call receives an independent copy, including initializer arrays.
         fixture = json.loads(inputs)
@@ -301,8 +320,16 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             message = rejection(api, name, fixture)
             details["rejection"]["rust" if api.rust else "reference"] = message
             values = [int(message is not None)]
-        elif name == "crossfit":
-            labels, values = ridge_crossfit.responses(api, fixture, tolerance)
+        elif projection or name in ("crossfit", "readings"):
+            if projection:
+                names, values = sparse_readings.projection(api, name, fixture)
+            elif name == "readings":
+                names, values = sparse_readings.pipeline(api, fixture, tolerance)
+            else:
+                names, values = ridge_crossfit.responses(api, fixture, tolerance)
+            if labels is not None and labels != names:
+                raise ValueError(f"mismatched output labels: {name}")
+            labels = names
         elif name == "text":
             tfidf = api("TfidfVectorizer", sparse_output=True) if api.rust else api("TfidfVectorizer")
             model = api("Pipeline", steps=[("tfidf", tfidf), ("svd", api(
@@ -324,8 +351,8 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
     if case == "stochastic":
         np.testing.assert_array_equal(a[0], b[0])
         np.testing.assert_array_equal(a[1], b[1])
-        for classes, labels, probabilities in (a, b):
-            if not np.isin(labels, classes).all() or np.any(probabilities < 0):
+        for classes, predictions, probabilities in (a, b):
+            if not np.isin(predictions, classes).all() or np.any(probabilities < 0):
                 raise ValueError("invalid forest votes")
             np.testing.assert_allclose(probabilities.sum(axis=1), 1., atol=1e-12, rtol=0)
     actual, reference = vector(a), vector(b)
@@ -341,7 +368,7 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             labels.extend(f"{weight} · {label}" for label in names)
         for result in actual, reference:
             np.testing.assert_allclose(result, vector(exact), atol=tolerance, rtol=0)
-    elif name != "crossfit":
+    elif labels is None:
         labels = output_labels(name, case, b, features)
     if len(set(labels)) != len(labels) or len(labels) != len(reference):
         raise ValueError(f"ambiguous output labels: {name} {case}")
@@ -389,6 +416,15 @@ def run(rust, selected=None):
         "binary target means → ridge margins and positive decisions around α = 1", 1e-12,
         reason="Cross-fitted training values agree exactly. At the zero boundary a rounded ridge "
                "intercept can change the strict margin > 0 decision. A gap of 1 means a changed label.")
+    yield from compare("SimpleImputer", "difficult", dict(
+        csr=True, x=[[0, None, 0, None], [2, 0, 4, None], [0, 2, None, None]],
+        query=[[None, 0, None, 12]], options=dict(strategy="mean", add_indicator=True)),
+        "mean → fills, flags, CSC offsets, indices and transform", 1e-14)
+    yield from compare("SimpleImputer", "difficult", dict(
+        **sparse_readings.fixture(), options=dict(strategy="median", add_indicator=True)),
+        "median → fills, flags, CSC offsets, indices and transform", 0)
+    yield from compare("readings", "pipeline", sparse_readings.pipeline_fixture(),
+        "median with or without flags → scale → reload → ridge margins and labels", 1e-12)
 
 
 def main():
@@ -403,7 +439,7 @@ def main():
             raise SystemExit(f"install benchmarks/requirements.txt: expected {pin}")
     paths = ["src", "bindings", "python", "Cargo.toml", "Cargo.lock", "benchmarks/fixtures",
              "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
-             "benchmarks/requirements.txt"]
+             "benchmarks/sparse_readings.py", "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")

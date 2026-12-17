@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod forest;
+mod impute;
 mod ridge;
 pub(super) use forest::ForestReplay;
 
@@ -89,7 +90,9 @@ impl Measurement {
             return Ok(());
         };
         let stage = match self.models.first().map(String::as_str) {
-            Some("impute.SimpleImputer" | "preprocessing.OneHotEncoder") => "transform",
+            Some(
+                "impute.SimpleImputer" | "impute.MissingIndicator" | "preprocessing.OneHotEncoder",
+            ) => "transform",
             Some("cluster.MiniBatchKMeans") => "partial_fit",
             Some("preprocessing.TargetEncoder") => "fit_transform",
             _ => "fit",
@@ -216,6 +219,7 @@ pub(super) fn load(
             "missing run or invalid provenance: {path}"
         );
         ridge::verify(&report.records)?;
+        impute::verify(&report.records).with_context(|| path.clone())?;
         for item in report.records {
             item.verify_format(format).with_context(|| path.clone())?;
             let outcome = item.outcome()?;

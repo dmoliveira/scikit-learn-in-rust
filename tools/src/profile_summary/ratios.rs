@@ -3,6 +3,33 @@
 use super::{median, median_in_place};
 use anyhow::{Result, ensure};
 
+// Check the explicit launch log, not the order of keys in a JSON object.
+pub(super) fn check_orders<const N: usize>(
+    orders: &[[String; N]],
+    names: [&str; N],
+    balanced: bool,
+) -> Result<()> {
+    for order in orders {
+        ensure!(
+            names.iter().all(|name| order.iter().any(|s| s == name)),
+            "invalid engine order"
+        );
+    }
+    if balanced {
+        ensure!(
+            orders.len() >= 4 && orders.len().is_multiple_of(2),
+            "incomplete blocks"
+        );
+        for [first, second] in orders.as_chunks::<2>().0 {
+            ensure!(
+                first.iter().eq(second.iter().rev()),
+                "engine order not reversed"
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn describe(
     before: &[f64],
     after: &[f64],
@@ -19,41 +46,77 @@ pub(super) fn describe(
     let Some(order) = order.filter(|_| matches!(ratios.len(), 10 | 12)) else {
         return Ok(format!("{:.4}", median(ratios)));
     };
-    let balanced = order
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .enumerate()
-        .all(|(i, block)| {
-            let r = 2 * i as u64 + 1;
-            let a = block[0].1;
-            let b = 1 - a;
-            *block == [(r, a), (r, b), (r + 1, b), (r + 1, a)]
-        });
-    if order.len() != ratios.len() * 2 || !balanced {
+    if !balanced(order, ratios.len()) {
         return Ok(format!("{:.4} (order not verified)", median(ratios)));
     }
     let (lo, hi) = interval(&ratios);
     Ok(format!("{:.4} [{lo:.4}, {hi:.4}]", median(ratios)))
 }
 
-fn interval(ratios: &[f64]) -> (f64, f64) {
-    let pairs = ratios.as_chunks::<2>().0;
+pub(super) fn balanced(order: &[(u64, usize)], rounds: usize) -> bool {
+    rounds > 0
+        && rounds.is_multiple_of(2)
+        && order.len() == rounds * 2
+        && order
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .all(|(i, block)| {
+                let r = 2 * i as u64 + 1;
+                let a = block[0].1;
+                let b = 1 - a;
+                *block == [(r, a), (r, b), (r + 1, b), (r + 1, a)]
+            })
+}
+
+pub(super) fn by_position(before: &[f64], after: &[f64], order: &[(u64, usize)]) -> Option<f64> {
+    if !balanced(order, before.len()) {
+        return None;
+    }
+    let ratios: Vec<_> = before
+        .iter()
+        .zip(after)
+        .enumerate()
+        .map(
+            |(i, (a, b))| {
+                if order[2 * i].1 == 0 { a / b } else { b / a }
+            },
+        )
+        .collect();
+    ratios
+        .iter()
+        .all(|r| r.is_finite() && *r > 0.)
+        .then(|| median(ratios))
+}
+
+// Leave the block order intact in the input. The statistic may sort its
+// temporary sample: all slots are overwritten on the next draw.
+pub(super) fn resamples<T: Copy, U>(
+    data: &[T],
+    mut statistic: impl FnMut(&mut [T]) -> U,
+) -> Vec<U> {
+    let pairs = data.as_chunks::<2>().0;
     let blocks = pairs.len();
     let draws = blocks.pow(blocks as u32);
-    let mut sample = vec![0.; ratios.len()];
-    let mut medians = Vec::with_capacity(draws);
+    let mut sample = data.to_vec();
+    let mut results = Vec::with_capacity(draws);
     // Each base-B digit chooses one of B blocks, with replacement.
     for mut code in 0..draws {
         for slot in sample.as_chunks_mut::<2>().0 {
             *slot = pairs[code % blocks];
             code /= blocks;
         }
-        medians.push(median_in_place(&mut sample));
+        results.push(statistic(&mut sample));
     }
+    results
+}
+
+pub(super) fn interval(ratios: &[f64]) -> (f64, f64) {
+    let mut medians = resamples(ratios, median_in_place);
     medians.sort_unstable_by(f64::total_cmp);
     let percentile = |p: f64| {
-        let rank = p * (draws - 1) as f64;
+        let rank = p * (medians.len() - 1) as f64;
         let low = medians[rank.floor() as usize];
         let high = medians[rank.ceil() as usize];
         low + (high - low) * rank.fract()
@@ -94,7 +157,9 @@ mod tests {
         }
         let (a, b) = (&times[0][..10], &times[1][..10]);
         assert_eq!(describe(a, b, None)?, "1.2500");
+        assert_eq!(by_position(a, b, &order[..20]), Some(2.));
         order.swap(2, 3);
+        assert_eq!(by_position(a, b, &order[..20]), None);
         assert_eq!(
             describe(a, b, Some(&order[..20]))?,
             "1.2500 (order not verified)"

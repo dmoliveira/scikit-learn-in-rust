@@ -824,6 +824,67 @@ fn validation_can_stop_while_training_loss_is_falling() -> Result<()> {
 }
 
 #[test]
+fn a_lone_signal_reveals_the_seeded_subset_at_the_root() -> Result<()> {
+    // Each fit can split only if its one informative feature is drawn.
+    // Seven columns at half the width means four candidates, not three.
+    let y = array![-1., -1., 1., 1.];
+    let cfg = regressor()
+        .with_max_leaf_nodes(Some(2))
+        .with_max_features(0.5)
+        .with_random_state(42);
+    for (width, selected) in [(7, &[2, 4, 5, 6][..]), (6, &[2, 4, 5][..])] {
+        let mut found = Vec::new();
+        for j in 0..width {
+            let mut x = Matrix::zeros((4, width));
+            x.column_mut(j).assign(&y);
+            let mut q = Matrix::zeros((1, width));
+            q[[0, j]] = 0.5;
+            match cfg.fit(&x, &y)?.predict(&q)?[0] {
+                1. => found.push(j),
+                0. => {}
+                other => panic!("unexpected prediction: {other}"),
+            }
+        }
+        assert_eq!(found, selected);
+    }
+    Ok(())
+}
+
+#[test]
+fn external_draws_replay_a_weighted_fit_and_can_change_only_the_feature_sample() -> Result<()> {
+    let x = Matrix::from_shape_fn((64, 7), |(i, j)| if j == 2 { i as f64 } else { 0. });
+    let y = Vector::from_shape_fn(64, |i| if i < 32 { -1. } else { 1. });
+    let w = Vector::from_shape_fn(64, |i| (i % 3 + 1) as f64);
+    let cfg = regressor()
+        .with_early_stopping(true)
+        .with_validation_fraction(Some(0.25))
+        .with_max_features(0.5);
+    let seeds = HistBoostingSeeds {
+        split: 1_608_637_542,
+        features: 3_421_126_067,
+    };
+    let expected = cfg
+        .with_random_state(42)
+        .fit_with_sample_weight(&x, &y, &w)?;
+    let replay = cfg.fit_with_seeds(&x, &y, Some(&w), seeds)?;
+    assert_eq!(expected.validation_loss, replay.validation_loss);
+    assert_eq!(expected.predict(&x)?, replay.predict(&x)?);
+    let other = cfg.fit_with_seeds(
+        &x,
+        &y,
+        Some(&w),
+        HistBoostingSeeds {
+            features: 0,
+            ..seeds
+        },
+    )?;
+    assert_eq!(replay.bin_thresholds(), other.bin_thresholds());
+    assert_eq!(replay.baseline(), other.baseline());
+    assert_ne!(replay.predict(&x)?, other.predict(&x)?);
+    Ok(())
+}
+
+#[test]
 fn seeded_stratified_holdout_is_excluded_from_binning_and_fitting() -> Result<()> {
     let x = Matrix::from_shape_fn(
         (40, 2),

@@ -378,6 +378,10 @@ def _to_seq_list(y):
 
 
 def _to_table_list(X):
+    # Iterating a sparse matrix can turn an entire row into one category;
+    # iterating a sparse array can instead expand every implicit zero.
+    if hasattr(X, "tocsr"):
+        raise TypeError("Sparse input is unsupported; expected a dense category table")
     if isinstance(X, np.ndarray):
         if X.ndim != 2:
             raise ValueError("Expected 2D array")
@@ -774,6 +778,7 @@ class OneHotEncoder(_Transformer):
         result = self._transform(model, table) if transform else None
         self.categories_ = [np.asarray(c, dtype=dtype) for c in values]
         self._model = model
+        self._ignore_unknown = ignore
         self.n_features_in_ = len(self.categories_)
         return result
 
@@ -784,18 +789,21 @@ class OneHotEncoder(_Transformer):
     def fit_transform(self, X, y=None):
         return self._fit(X, True)
 
+    def _output_categories(self):
+        dropped = self.drop_idx_
+        for i, categories in enumerate(self.categories_):
+            index = None if dropped is None else dropped[i]
+            yield categories if index is None else np.delete(categories, index)
+
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Return one name per output column, excluding categories dropped at fit."""
         names = _names(self, input_features)
         combine = self._name_combiner()
         if not isinstance(combine("feature", "category"), str):
             raise TypeError("feature_name_combiner must return a Python string")
-        dropped = self.drop_idx_
-        output: list[str] = []
-        for i, categories in enumerate(self.categories_):
-            drop = None if dropped is None else dropped[i]
-            output.extend(combine(names[i], value) for j, value in enumerate(categories) if j != drop)
-        return np.asarray(output, dtype=object)
+        return np.asarray([combine(name, value)
+                           for name, levels in zip(names, self._output_categories())
+                           for value in levels], dtype=object)
 
     def transform(self, X):
         return self._transform(self._fitted(), _to_table_list(X))

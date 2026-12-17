@@ -1,0 +1,11 @@
+[
+  {
+    "user_api": "openmp",
+    "internal_api": "openmp",
+    "num_threads": 1,
+    "prefix": "libomp",
+    "filepath": "/Users/runner/work/scikit-learn-in-rust/scikit-learn-in-rust/benchmarks/.venv/lib/python3.12/site-packages/sklearn/.dylibs/libomp.dylib",
+    "version": null,
+    "thread_limit_scope": "current_thread"
+  }
+]

@@ -1,6 +1,6 @@
 use super::{
     X,
-    features::{MissingInput, Storage, output},
+    features::{MissingInput, Storage, output, sparse_output},
     invalid, state,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
@@ -44,19 +44,18 @@ impl Impute {
     #[pyo3(signature = (x, name, keep_empty_features, add_indicator=false))]
     fn new(
         py: Python<'_>,
-        x: X<'_>,
+        x: &MissingInput,
         name: &str,
         keep_empty_features: bool,
         add_indicator: bool,
     ) -> PyResult<Self> {
-        let strategy = strategy(name)?;
-        let x = x.as_array().to_owned();
-        py.detach(|| {
-            SimpleImputer {
-                strategy,
-                keep_empty_features,
-            }
-            .fit_with_options(&x, add_indicator)
+        let rule = SimpleImputer {
+            strategy: strategy(name)?,
+            keep_empty_features,
+        };
+        py.detach(|| match &x.0 {
+            Storage::Dense(x) => rule.fit_with_options(x, add_indicator),
+            Storage::Sparse(x) => rule.fit_sparse_with_options(x, add_indicator),
         })
         .map(Self)
         .map_err(invalid)
@@ -70,12 +69,18 @@ impl Impute {
     fn output_columns<'py>(&self, py: Python<'py>) -> OutputColumns<'py> {
         columns(py, self.0.retained_features(), self.0.indicator_features())
     }
-    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.transform(&x))
-            .map_err(invalid)?
-            .into_pyarray(py))
+    fn transform<'py>(&self, py: Python<'py>, x: &MissingInput) -> PyResult<Bound<'py, PyAny>> {
+        match &x.0 {
+            Storage::Dense(x) => {
+                let z = py.detach(|| self.0.transform(x)).map_err(invalid)?;
+                Ok(z.into_pyarray(py).into_any())
+            }
+            Storage::Sparse(x) => {
+                let width = self.0.retained_features().len() + self.0.indicator_features().len();
+                let parts = py.detach(|| self.0.sparse_parts(x)).map_err(invalid)?;
+                sparse_output(py, (x.shape().0, width), parts)
+            }
+        }
     }
 }
 
@@ -229,11 +234,13 @@ impl Indicator {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: X<'_>, all: bool, strict: bool) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
-        py.detach(|| MissingIndicator::fit_with_options(&x, all, strict))
-            .map(Self)
-            .map_err(invalid)
+    fn new(py: Python<'_>, x: &MissingInput, all: bool, strict: bool) -> PyResult<Self> {
+        py.detach(|| match &x.0 {
+            Storage::Dense(x) => MissingIndicator::fit_with_options(x, all, strict),
+            Storage::Sparse(x) => MissingIndicator::fit_sparse_with_options(x, all, strict),
+        })
+        .map(Self)
+        .map_err(invalid)
     }
     fn features(&self) -> Vec<usize> {
         self.0.features().to_vec()
@@ -241,12 +248,26 @@ impl Indicator {
     fn output_columns<'py>(&self, py: Python<'py>) -> OutputColumns<'py> {
         columns(py, &[], self.0.features())
     }
-    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<bool>>> {
-        let x = x.as_array().to_owned();
-        let flags = py
-            .detach(|| self.0.transform(&x).map(|z| z.mapv(|v| v != 0.)))
-            .map_err(invalid)?;
-        Ok(flags.into_pyarray(py))
+    fn transform<'py>(&self, py: Python<'py>, x: &MissingInput) -> PyResult<Bound<'py, PyAny>> {
+        match &x.0 {
+            Storage::Dense(x) => {
+                let flags = py
+                    .detach(|| self.0.transform(x).map(|z| z.mapv(|v| v != 0.)))
+                    .map_err(invalid)?;
+                Ok(flags.into_pyarray(py).into_any())
+            }
+            Storage::Sparse(x) => {
+                let shape = (x.shape().0, self.0.features().len());
+                let parts = py
+                    .detach(|| {
+                        self.0.sparse_parts(x).map(|(offsets, indices, values)| {
+                            (offsets, indices, vec![true; values.len()])
+                        })
+                    })
+                    .map_err(invalid)?;
+                sparse_output(py, shape, parts)
+            }
+        }
     }
 }
 

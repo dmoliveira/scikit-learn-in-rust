@@ -191,6 +191,14 @@ theorem tweedie_square (r m : Int) :
     -4*r*m + 2*r*r + 2*m*m = 2*(r-m)^2 := by
   grind
 
+-- One negative row with target 1 and total weight 2 contributes
+-- -(m-1)^2/m. For every proposed lower bound -B choose m=B+2.
+-- The other rows predict their targets exactly. Clear the positive m.
+theorem signed_tweedie_unbounded (B : Int) (h : 0 ≤ B) :
+    ∃ m : Int, 0 < m ∧ -((m-1)^2) < (-B)*m := by
+  refine ⟨B+2, by omega, ?_⟩
+  grind
+
 -- One PLS deflation step for an arbitrary column. Each pair contains
 -- (score, observation). Clear the denominator ‖score‖² of the least-squares
 -- loading: the residual is orthogonal to the score used to deflate it.

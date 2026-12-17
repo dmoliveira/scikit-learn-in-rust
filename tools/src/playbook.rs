@@ -204,14 +204,20 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
         )?;
         ensure!(ridge == true, "ridge residuals failed");
         for (id, _) in BOOKS {
-            let probe=format!("const id={};",json!(id)) + "
+            let probe=format!("const id={}, firstLayout={};",json!(id), width==1280) + "
                 const card=el('book-'+id), img=card.querySelector('img');
                 card.scrollIntoView({block:'center'});await frame();
                 const end=performance.now()+5000;
                 while(!card.querySelector('.play') && performance.now()<end) await frame();
                 await img.decode();
                 const control=card.querySelector('.play'), input=card.querySelector('input');
-                const {frames}=await (await fetch('notebooks/'+id+'.json')).json();
+                const {initial,frames}=await (await fetch('notebooks/'+id+'.json')).json();
+                const link=card.querySelector('[data-result]');
+                // Resizing the same document preserves the last scrubbed setting.
+                const expected=firstLayout ? initial : frames.length-1;
+                if(input.valueAsNumber!==expected ||
+                    link.href!==new URL(`notebooks/${id}.html#result-${id}-${expected}`,document.baseURI).href)
+                    throw Error(`wrong link for ${id} at ${innerWidth}px: ${link.href}`);
                 control.click();
                 if (input.value!=='0' || control.textContent!=='Pause') throw Error('play '+id);
                 for (let i=0;i<frames.length;i++) {
@@ -219,8 +225,13 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                     await img.decode();
                     if(img.alt!==frames[i][0] || await (await fetch(img.src)).text()!==frames[i][1])
                         throw Error('wrong frame '+id+' '+i);
+                    if(link.hash!==`#result-${id}-${i}`) throw Error('stale result link '+id+' '+i);
                 }
                 if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
+                if (id==='calibration-gap') {
+                    if (card.querySelector('[data-lab]')) throw Error('unexpected 3D model');
+                    return [id,card.querySelector('a').getAttribute('href')];
+                }
                 card.querySelector('[data-lab]').click();await frame();
                 const selected=el('modelSelect').value;
                 if(el('modelBook').hidden || el('modelBook').href!==card.querySelector('a').href)
@@ -290,6 +301,104 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
             "wrong benchmark download: {file}"
         );
     }
+    check_curves(browser, url)
+}
+
+#[test]
+#[ignore = "requires Chrome; reads the two archived JSONL workload curves"]
+fn workload_curves() -> Result<()> {
+    let url = site::preview(super::root()?.join("docs"), 0)?;
+    check_curves(&mut Browser::launch()?, &url)
+}
+
+fn check_curves(browser: &mut Browser, url: &str) -> Result<()> {
+    browser.open(&format!("{url}benchmarks/#digits"))?;
+    let link = browser.eval(
+        "const end=performance.now()+5000;
+         while(el('curves').hidden && performance.now()<end) await frame();
+         return el('curves').querySelector('a').href",
+    )?;
+    ensure!(
+        link == format!("{url}benchmarks/curves.html?model=digits"),
+        "missing link to the measured digits workloads"
+    );
+    browser.open(link.as_str().unwrap())?;
+    let mut share = Value::Null;
+    for width in [1280, 320] {
+        browser.resize(width, 850, 1.)?;
+        share = browser.eval(r#"
+            const end=performance.now()+5000;
+            while(el('lab').hidden && performance.now()<end) await frame();
+            if(el('lab').hidden) throw Error(el('status').textContent);
+            const choose=(id,value)=>{
+                el(id).value=value;
+                el(id).dispatchEvent(new Event(id==='count' ? 'input' : 'change'));
+            };
+            const answer=()=>el('projection').value;
+            choose('model','digits');choose('engine','default');choose('count',1);
+            const one=n=>el('curve').querySelector(`input[value="${n}"]`).click();
+            one(1);
+            if(!answer().endsWith(' less.')) throw Error('single query: '+answer());
+            one(32);
+            if(!answer().endsWith(' more.')) throw Error('query batch: '+answer());
+            choose('count',0);
+            if(!answer().endsWith(' less.')) throw Error('fit only: '+answer());
+            document.querySelector('#lab details').open=true;
+            const seen=new Set();
+            for(const model of el('model').options) {
+                choose('model',model.value);
+                for(const matrix of el('matrix').options) {
+                    choose('matrix',matrix.value);
+                    for(const engine of el('engine').options) {
+                        choose('engine',engine.value);
+                        for(const batch of el('curve').querySelectorAll('input')) {
+                            batch.click();
+                            const params=new URL(el('share').href).searchParams;
+                            if(params.get('fixture')!==el('digest').textContent ||
+                               params.get('engine')!==engine.value || params.get('model')!==model.value ||
+                               el('values').rows.length<7 || document.documentElement.scrollWidth>innerWidth ||
+                               /undefined|NaN/.test(el('lab').textContent))
+                                throw Error(`wrong comparison or overflow: ${model.value} ${matrix.value} ${batch.value} at ${innerWidth}`);
+                            seen.add(params.get('fixture')+engine.value);
+                        }
+                    }
+                }
+            }
+            if(seen.size!==62) throw Error('missing comparisons: '+seen.size);
+            choose('model','logistic');choose('matrix','8,192 × 64');choose('engine','sklearn');
+            one(4096);
+            if(!el('crossing').textContent.includes('no break-even')) throw Error('unexpected crossover');
+            one(32);choose('count',73);
+            if(!answer().endsWith(' more.')) throw Error('early crossover');
+            choose('count',1.5);
+            if(el('share').hasAttribute('href')) throw Error('shared a fractional batch');
+            choose('count',74);
+            if(!answer().endsWith(' less.')) throw Error('missed crossover');
+            return el('share').href;
+        "#)?;
+    }
+    let link = share.as_str().context("missing workload permalink")?;
+    browser.open(link)?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+5000;
+             while(el('lab').hidden && performance.now()<end) await frame();
+             return el('share').href===location.href && el('projection').value.endsWith(' less.')"
+        )? == true,
+        "workload permalink lost a parameter"
+    );
+    browser.open(&link.replace("aa2865e", "0000000"))?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+5000;
+             while(el('status').textContent.startsWith('Checking') && performance.now()<end) await frame();
+             return el('lab').hidden && el('status').textContent.includes('unavailable')"
+        )? == true,
+        "unknown revision was silently substituted"
+    );
+    println!(
+        "Verified 62 paired workload settings and the 73/74 batch crossover at 1280 and 320 px"
+    );
     Ok(())
 }
 
@@ -298,6 +407,155 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
 fn evidence_viewer() -> Result<()> {
     let url = site::preview(super::root()?.join("docs"), 0)?;
     check_evidence(&mut Browser::launch()?, &url)
+}
+
+fn check_operation_link(browser: &mut Browser, url: &str, expected: &str) -> Result<()> {
+    browser.open(url)?;
+    let response = browser.eval(
+        "const end=performance.now()+5000;
+         const response=()=>document.querySelector('details[open] .record')?.textContent;
+         while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
+         return response()",
+    )?;
+    ensure!(
+        response.as_str().is_some_and(|s| s.contains(expected)),
+        "expected {expected:?} at {url}, got {:?}",
+        response
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(140)
+            .collect::<String>()
+    );
+    Ok(())
+}
+
+fn check_report_recovery(browser: &mut Browser) -> Result<()> {
+    browser.eval(r#"
+        const until = async (check, where) => {
+            const end=performance.now()+5000;
+            while(!check() && performance.now()<end) await frame();
+            if(!check()) throw Error(where);
+        };
+        const rows=[...el('cards').querySelectorAll('details[data-revision^="a818efc"]')];
+        const [a,b]=rows.filter(d=>d.dataset.model==='linear_model.RidgeClassifier');
+        const forest=rows.find(d=>d.querySelector('summary').textContent.includes('stochastic'));
+        const original=window.fetch;
+        let attempts=0, trees=0;
+        window.fetch=async (path,...args) => {
+            if(path==='runs/operations-a818efc.json') {
+                if(++attempts===1) return new Response('',{status:503});
+                if(attempts===2) return new Response('{}');
+            }
+            if(path==='../profiles/forest-votes.json' && ++trees===1) throw TypeError('offline');
+            return original(path,...args);
+        };
+        const failed = node => node.querySelector('.record [role=status] button');
+        const loaded = node => node.querySelector('.record tbody tr');
+        try {
+            a.open=true;
+            await until(()=>a.textContent.includes('503'),'missing HTTP diagnostic');
+            b.open=true;
+            await until(()=>b.textContent.includes('SHA-256 differs') || b.textContent.includes('503'),
+                        'missing archive diagnostic');
+            if(attempts!==2 || !b.textContent.includes('SHA-256 differs') || loaded(a) || loaded(b))
+                throw Error('a failed request poisoned another result or unverified output was shown');
+            failed(a).click();
+            failed(b).click();
+            await until(()=>loaded(a) && loaded(b),'shared archive retry');
+            forest.open=true;
+            await until(()=>failed(forest),'tree replay failure');
+            if(forest.querySelectorAll('.record tr.outside').length!==4 || forest.querySelector('.vote-controls'))
+                throw Error('optional replay hid the original votes');
+            failed(forest).click();
+            await until(()=>forest.querySelector('.vote-controls'),'tree replay retry');
+            if(attempts!==3 || trees!==2 || !forest.textContent.includes('Rust 1/7, Python 1/7'))
+                throw Error('repeated a verified request or loaded the wrong tree replay');
+        } finally {
+            window.fetch=original;
+        }
+    "#)?;
+    Ok(())
+}
+
+// A current index can still point at missing or superseded bytes. Exercise
+// the same lazy, digest-checked reads as a reader, once per distinct report.
+fn check_archived_outputs(browser: &mut Browser, url: &str) -> Result<()> {
+    use std::collections::{BTreeMap, BTreeSet};
+    type Panel = (String, String, String, String, bool);
+
+    browser.open(&format!("{url}reliability/"))?;
+    let results = browser.eval(r#"
+        const end=performance.now()+15000;
+        while(!el('cards').children.length && performance.now()<end) await frame();
+        const rows=[...el('cards').querySelectorAll('details[data-fixture]')];
+        if(!rows.length) throw Error('no operations: '+el('matches').textContent);
+        for(const row of rows) row.open=true;
+        const pending = row => {
+            const record=row.querySelector('.record');
+            return record.textContent.startsWith('Loading') ||
+                record.querySelector('.votes')?.textContent.startsWith('Checking');
+        };
+        while(rows.some(pending) && performance.now()<end) await frame();
+        return rows.map(row=>{
+            const {model,revision,fixture}=row.dataset;
+            const panel=row.querySelector('.record');
+            const error=panel.querySelector('[role=status] button')?.parentNode;
+            if(error || !panel.querySelector('table tbody tr') || pending(row))
+                throw Error(`${model} ${revision} ${fixture}: ${(error||panel).textContent.slice(0,200)}`);
+            const report=row.querySelector(':scope > a[href^="runs/"]').getAttribute('href');
+            return [model,revision,fixture,report,!!panel.querySelector('.votes a[href*="trace="]')];
+        });
+    "#)?;
+    let index = super::root()?.join("docs/reliability/evidence.json");
+    let index: Value = serde_json::from_slice(
+        &fs::read(&index).with_context(|| format!("reading {}", index.display()))?,
+    )?;
+    let panels: Vec<Panel> = serde_json::from_value(results)?;
+    let mut expected = BTreeMap::new();
+    for row in index["estimators"]
+        .as_array()
+        .context("missing inventory")?
+    {
+        let module = row["module"].as_str().context("missing module")?;
+        let name = row["name"].as_str().context("missing estimator name")?;
+        for op in row["operations"].as_array().into_iter().flatten() {
+            let report = op["report"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("docs/reliability/"))
+                .context("unexpected report path")?;
+            let key = (
+                format!("{module}.{name}"),
+                op["revision"].as_str().context("missing revision")?,
+                op["fixture_sha256"].as_str().context("missing fixture")?,
+            );
+            let replay = !op["forest_replay"].is_null();
+            ensure!(
+                expected.insert(key, (report, replay)).is_none(),
+                "ambiguous operation link"
+            );
+        }
+    }
+    let count = expected.len();
+    let mut reports = BTreeSet::new();
+    for (model, revision, fixture, report, replay) in &panels {
+        let actual = expected.remove(&(model.clone(), revision, fixture));
+        ensure!(
+            actual == Some((report.as_str(), *replay)),
+            "wrong archive or replay for {model} {revision} {fixture}"
+        );
+        reports.insert(report);
+    }
+    ensure!(
+        expected.is_empty(),
+        "missing operation panels: {:?}",
+        expected.keys().next()
+    );
+    println!(
+        "Opened {count} operation panels from {} reports and checked the linked tree replays",
+        reports.len()
+    );
+    Ok(())
 }
 
 fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
@@ -318,6 +576,7 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         }
         return paths.size;
     "#)?;
+    check_report_recovery(browser)?;
     let mut coverage = Value::Null;
     for width in [1280, 390, 320] {
         browser.resize(width, 900, 1.)?;
@@ -410,9 +669,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const checks=invalid.filter(d=>d.textContent.includes('Checked call:'));
             const revisions=[...el('revision').options].slice(1).map(o=>o.value);
             const legacy=['f9bf942','e91f7e1','69aa35b','d5a4ec1'];
-            if(revisions.length<8 || !legacy.every(id=>revisions.some(r=>r.startsWith(id))))
+            const previous=[...legacy,'ab9c0a3','dc69065','ab7a597','d4599b3'];
+            const sparse=rev=>!previous.some(id=>rev.startsWith(id));
+            if(revisions.length<9 || ![...previous,'a818efc'].every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==10 || invalid.length!==10*revisions.length ||
+            if(cards.children.length!==11 || invalid.length!==10*revisions.length+revisions.filter(sparse).length ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -434,15 +695,19 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 const records=[...cards.querySelectorAll('details[data-fixture]')];
                 const current=!legacy.some(id=>rev.startsWith(id));
                 const rejected=invalid.filter(node=>node.dataset.revision===rev);
-                if(new Set(rejected.map(node=>node.dataset.model)).size!==10 ||
+                const models=new Set(rejected.map(node=>node.dataset.model));
+                if(models.size!==(sparse(rev)?11:10) || models.has('impute.MissingIndicator')!==sparse(rev) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
-                if(cards.children.length!==10 || records.some(node=>node.dataset.revision!==rev) ||
+                if(cards.children.length!==(sparse(rev)?12:10) || records.some(node=>node.dataset.revision!==rev) ||
                    cards.querySelectorAll('details').length!==records.length ||
                    cards.textContent.includes('Not recorded in this log'))
                     throw Error('mixed historical results at '+rev);
+                filter('scope','directly compared');
+                if(cards.children.length!==models.size || cards.querySelector('[data-model="preprocessing.StandardScaler"]'))
+                    throw Error('pipeline-only scaler counted as direct evidence at '+rev);
                 filter('scope','tested in a pipeline');
-                if(cards.children.length!==(current ? 7 : 5)) throw Error('wrong pipeline scope at '+rev);
+                if(cards.children.length!==(sparse(rev)?8:current?7:5)) throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
                 if(cards.children.length!==(current ? 3 : 1) || !cards.textContent.includes('RandomForestClassifier'))
                     throw Error('wrong known differences at '+rev);
@@ -497,19 +762,28 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         )? == true,
         "bootstrap intervention lost from permalink"
     );
-    browser.open(&trace.replace("17c5f355b98d85678710a723c7c01be61be653fc", &"0".repeat(40)))?;
-    ensure!(
-        browser.eval(
-            r#"
-            const end=performance.now()+5000;
-            const missing=()=>document.querySelector('.votes')?.textContent.includes('experiment is unavailable');
-            while(!missing() && performance.now()<end) await frame();
-            return missing() && !document.querySelector('.vote-controls') &&
-                document.querySelectorAll('.record tr.outside').length===4;
-        "#,
-        )? == true,
-        "stale tree replay silently fell back or hid the original comparison"
-    );
+    let revision = "17c5f355b98d85678710a723c7c01be61be653fc";
+    for address in [
+        trace.replace(revision, &"0".repeat(40)),
+        trace.replace(&format!("&trace={revision}"), ""),
+        format!("{trace}&counts=rust"),
+        format!("{trace}&query=3"),
+    ] {
+        browser.open(&address)?;
+        ensure!(
+            browser.eval(
+                r#"
+                const end=performance.now()+5000;
+                const replay=()=>document.querySelector('.votes');
+                while((!replay() || replay().textContent.startsWith('Checking')) && performance.now()<end) await frame();
+                return replay()?.textContent.includes('experiment is unavailable') &&
+                    !document.querySelector('.vote-controls') &&
+                    document.querySelectorAll('.record tr.outside').length===4;
+            "#,
+            )? == true,
+            "invalid tree replay silently fell back or hid the original comparison: {address}"
+        );
+    }
     let permalink = browser.eval(
         r#"
         el('revision').value='';
@@ -534,16 +808,26 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
           !panel.querySelector('.outside') && el('cards').children.length===1;
     "#)? == true, "RidgeClassifier permalink did not preserve the result");
     let permalink = permalink.as_str().context("missing fixture permalink")?;
-    browser.open(&permalink.replace("linear_model.RidgeClassifier", "linear_model.Unavailable"))?;
-    ensure!(
-        browser.eval(
-            "const end=performance.now()+5000;
-             while(!el('cards').children.length && performance.now()<end) await frame();
-             return !document.querySelector('details[open]') &&
-                 el('matches').textContent.includes('exact archived result is unavailable')"
-        )? == true,
-        "missing estimator opened a different model's comparison"
-    );
+    check_operation_link(
+        browser,
+        &format!("{permalink}&query=3"),
+        "setting is unavailable",
+    )?;
+    for address in [
+        permalink.replace("linear_model.RidgeClassifier", "linear_model.Unavailable"),
+        format!("{url}reliability/?model=linear_model.RidgeClassifier&weight=0&query=4"),
+    ] {
+        browser.open(&address)?;
+        ensure!(
+            browser.eval(
+                "const end=performance.now()+5000;
+                 while(!el('cards').children.length && performance.now()<end) await frame();
+                 return !document.querySelector('details[open]') &&
+                     el('matches').textContent.includes('exact archived result is unavailable')"
+            )? == true,
+            "incomplete result link fell back at {address}"
+        );
+    }
     let link = browser.eval("return el('weight-example').href")?;
     browser.open(link.as_str().context("missing weight example")?)?;
     let share = browser.eval(r#"
@@ -579,24 +863,18 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         return panel.querySelector('a').href;
     "#)?;
     let share = share.as_str().context("missing weight path link")?;
-    for (address, expected) in [
-        (share.to_owned(), "Rust 97, Python 97"),
-        (
-            share.replace("0.000011", "0.000012"),
-            "requested weight or query is unavailable",
-        ),
+    check_operation_link(browser, share, "Rust 97, Python 97")?;
+    for address in [
+        share.replace("0.000011", "0.000012"),
+        format!("{share}&weight=0.000010"),
+        format!("{share}&query=1"),
+        format!("{share}&counts=own"),
     ] {
-        browser.open(&address)?;
-        let result = browser.eval(
-            "const end=performance.now()+5000;
-             const response=()=>document.querySelector('details[open] .record')?.textContent;
-             while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
-             return response()",
+        check_operation_link(
+            browser,
+            &address,
+            "requested weight or query is unavailable",
         )?;
-        ensure!(
-            result.as_str().is_some_and(|s| s.contains(expected)),
-            "weight permalink did not preserve the requested setting"
-        );
     }
     let crossfit = browser.eval("return el('crossfit-example').href")?;
     browser.open(crossfit.as_str().context("missing cross-fit example")?)?;
@@ -631,29 +909,81 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         return link;
     "#)?;
     let selected = selected.as_str().context("missing fit link")?;
-    for (url, expected) in [
-        (selected.to_owned(), "Training column: [0, 0, 1, 1, 0, 0]"),
-        (
-            selected.replace("1.0000000000000002", "1.0000000000000004"),
-            "requested fit or penalty is unavailable",
-        ),
+    check_operation_link(browser, selected, "Training column: [0, 0, 1, 1, 0, 0]")?;
+    for address in [
+        selected.replace("1.0000000000000002", "1.0000000000000004"),
+        format!("{selected}&alpha=1"),
+        format!("{selected}&training=Cross-fit"),
+        format!("{selected}&counts=rust"),
     ] {
-        browser.open(&url)?;
-        let result = browser.eval(
-            "const end=performance.now()+5000;
-             const response=()=>document.querySelector('details[open] .record')?.textContent;
-             while((!response() || response().startsWith('Loading')) && performance.now()<end) await frame();
-             return response()",
-        )?;
-        ensure!(
-            result.as_str().is_some_and(|s| s.contains(expected)),
-            "cross-fit permalink did not preserve the requested setting"
-        );
+        check_operation_link(browser, &address, "requested fit or penalty is unavailable")?;
     }
+    check_sparse_readings(browser)?;
+    check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight and 14 cross-fit settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit and 6 sparse settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_sparse_readings(browser: &mut Browser) -> Result<()> {
+    let link = browser.eval("return el('reading-example').href")?;
+    let link = link.as_str().context("missing sparse projection link")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        browser.open(link)?;
+        let shared = browser.eval(r#"
+            const end=performance.now()+5000;
+            while(!document.querySelector('.readings select') && performance.now()<end) await frame();
+            const panel=document.querySelector('.readings');
+            if(!panel) throw Error('missing sparse results');
+            const [flags,reading]=panel.querySelectorAll('select');
+            if(flags.value!=='on' || reading.value!=='zero') throw Error('lost stored-zero setting');
+            const raw=panel.querySelector('details');
+            raw.open=true;
+            if(raw.querySelectorAll('tbody tr').length!==27 || panel.querySelector('.outside'))
+                throw Error('incomplete sparse results');
+            for(const fit of ['off','on']) {
+                flags.value=fit;
+                flags.dispatchEvent(new Event('change'));
+                for(const [i,key] of ['absent','zero','missing'].entries()) {
+                    reading.value=key;
+                    reading.dispatchEvent(new Event('change'));
+                    const expected=fit==='off'?-0.0494463413555:i===2?-0.133169933947:0.00846373364353;
+                    const label=expected>0?99:7;
+                    const rows=[...panel.querySelector('tbody').rows];
+                    const cells=new Map(rows.map(r=>[r.cells[0].textContent,r.cells]));
+                    for(const j of [1,2]) {
+                        if(+cells.get('Input slots')[j].textContent!==(i===0?2:3) ||
+                           +cells.get('Filled x3')[j].textContent!==0 ||
+                           (fit==='on'?+cells.get('Flag x3')[j].textContent!==Number(i===2):cells.has('Flag x3')) ||
+                           +cells.get('Label')[j].textContent!==label ||
+                           +cells.get('Margin')[j].textContent!==Number(expected.toPrecision(6)))
+                            throw Error(`wrong sparse result ${fit} ${key}`);
+                    }
+                    if(!panel.querySelector('[role=status]').textContent.includes(`Rust ${label}, Python ${label}`) ||
+                       document.documentElement.scrollWidth>innerWidth)
+                        throw Error('wrong sparse announcement or overflow');
+                }
+            }
+            return panel.querySelector('a').href;
+        "#)?;
+        let shared = shared.as_str().context("missing sparse permalink")?;
+        let invalid = "requested reading or flag setting is unavailable";
+        for (url, expected) in [
+            (
+                shared.to_owned(),
+                "Last flag: 1. Predicted label: Rust 7, Python 7.",
+            ),
+            (shared.replace("reading=missing", "reading=other"), invalid),
+            (shared.replace("&flags=on", ""), invalid),
+            (format!("{shared}&flags=off"), invalid),
+            (format!("{shared}&query=1"), invalid),
+        ] {
+            check_operation_link(browser, &url, expected)?;
+        }
+    }
     Ok(())
 }
 
@@ -1684,12 +2014,112 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
+fn press(browser: &mut Browser, key: &str, code: u8) -> Result<()> {
+    for action in ["keyDown", "keyUp"] {
+        let text = if key == "Enter" && action == "keyDown" {
+            "\r"
+        } else {
+            ""
+        };
+        browser.call(
+            "Input.dispatchKeyEvent",
+            json!({"type":action,"key":key,"code":key,"windowsVirtualKeyCode":code,"text":text}),
+        )?;
+    }
+    Ok(())
+}
+
+fn check_calibration_reader(browser: &mut Browser) -> Result<()> {
+    browser.resize(320, 850, 1.)?;
+    browser.eval(
+        "const chart=el('chart');
+         chart.scrollIntoView({block:'center'});
+         const end=performance.now()+5000;
+         while(!chart.querySelector('input') && performance.now()<end) await frame();
+         const slider=chart.querySelector('input');
+         if (!matchMedia('(prefers-reduced-motion: reduce)').matches ||
+             chart.querySelector('.playing') || document.querySelector('.solution').open ||
+             !slider.getAttribute('aria-valuetext').includes('1 bin, ECE 0.00, Brier loss 0.81'))
+             throw Error('calibration should start paused with the calculation hidden');
+         slider.focus()",
+    )?;
+    press(browser, "ArrowRight", 39)?;
+    press(browser, "Tab", 9)?;
+    ensure!(
+        browser.eval("return document.activeElement.hash")? == "#result-calibration-gap-1",
+        "Tab did not reach the two-bin comparison"
+    );
+    press(browser, "Tab", 9)?;
+    ensure!(
+        browser.eval("return document.activeElement.matches('.solution summary')")? == true,
+        "Tab did not reach the calibration solution"
+    );
+    press(browser, "Enter", 13)?;
+    browser.eval(
+        "await frame();
+         const slider=el('chart').querySelector('input');
+         const label=slider.getAttribute('aria-valuetext');
+         const answer=document.querySelector('.solution');
+         if (!label.includes('2 bins, ECE 0.90, Brier loss 0.81') ||
+             el('chart').querySelector('img').alt!==label || !answer.open ||
+             !answer.innerText.includes('Bins: 2   ECE: 0.90   Brier: 0.81') ||
+             document.documentElement.scrollWidth>innerWidth)
+             throw Error('keyboard calibration check failed: '+label+' '+answer.open)",
+    )?;
+    Ok(())
+}
+
+fn check_anchor(browser: &mut Browser, id: &str) -> Result<()> {
+    let direction = browser.eval(
+        "const chart=el('chart'), slider=chart.querySelector('input');
+         if (!matchMedia('(prefers-reduced-motion: reduce)').matches || chart.querySelector('.playing'))
+             throw Error('unexpected motion');
+         if (document.querySelectorAll('.anchors tbody tr').length!==Number(slider.max)+1)
+             throw Error('missing result rows');
+         chart.querySelector('button').focus();
+         return slider.valueAsNumber===Number(slider.max) ? -1 : 1",
+    )?;
+    press(browser, "Tab", 9)?;
+    let before = browser.eval("return document.activeElement.valueAsNumber")?;
+    let step = direction.as_i64().context("missing direction")?;
+    if step > 0 {
+        press(browser, "ArrowRight", 39)?;
+    } else {
+        press(browser, "ArrowLeft", 37)?;
+    }
+    press(browser, "Tab", 9)?;
+    press(browser, "Enter", 13)?;
+    let row = browser.eval(
+        "await frame();
+         const row=document.querySelector(':target'), slider=el('chart').querySelector('input');
+         if (!row || row!==document.activeElement ||
+             ![...row.cells].every(c=>slider.getAttribute('aria-valuetext').includes(c.textContent)))
+             throw Error('keyboard link did not focus the displayed result');
+         return row.id",
+    )?;
+    let selected = before.as_i64().context("missing initial setting")? + step;
+    ensure!(
+        row == format!("result-{id}-{selected}"),
+        "wrong result target: {row}"
+    );
+    Ok(())
+}
+
+fn check_books(
+    browser: &mut Browser,
+    url: &str,
+    generated: Option<&std::path::Path>,
+) -> Result<()> {
+    let root = super::root()?;
+    browser.resize(320, 850, 1.)?;
     for (id, _) in BOOKS {
         browser.open(&format!("{url}notebooks/{id}.html"))?;
+        if id == "calibration-gap" {
+            check_calibration_reader(browser)?;
+        }
         let downloaded = browser.download("document.querySelector('a[download]').click()")?;
         ensure!(
-            downloaded == fs::read(format!("notebooks/{id}.ipynb"))?,
+            downloaded == fs::read(root.join(format!("notebooks/{id}.ipynb")))?,
             "wrong {id} download"
         );
         let cells: Value = serde_json::from_slice(&downloaded)?;
@@ -1724,11 +2154,29 @@ fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
             visible == json!(expected),
             "reader changed the code in {id}"
         );
-        let replay = browser.download("document.querySelector('.reader a[download]').click()")?;
-        ensure!(
-            replay == fs::read(format!("{}/notebooks/{id}-motion.svg", site::SITE))?,
-            "wrong SVG replay"
-        );
+        check_anchor(browser, id).with_context(|| format!("checking {id} keyboard input"))?;
+        if let Some(dir) = generated {
+            let replay =
+                browser.download("document.querySelector('.reader a[download]').click()")?;
+            ensure!(
+                replay == fs::read(dir.join(format!("{id}-motion.svg")))?,
+                "wrong SVG replay"
+            );
+        }
+    }
+    // Load a link from a fresh document, below the chart's lazy-load threshold.
+    for (id, frame) in [("variance-layout", 6), ("ridge-cv", 14)] {
+        browser.open(&format!("{url}notebooks/{id}.html#result-{id}-{frame}"))?;
+        let target = browser.eval(
+            "const chart=el('chart'), end=performance.now()+5000;
+             while(!chart.querySelector('input') && performance.now()<end) await frame();
+             const slider=chart.querySelector('input');
+             if (chart.querySelector('img').alt!==slider.getAttribute('aria-valuetext') ||
+                 chart.nextElementSibling.querySelector('a').hash!==location.hash)
+                 throw Error('chart and link disagree');
+             return slider.valueAsNumber",
+        )?;
+        ensure!(target == frame, "wrong reopened setting for {id}: {target}");
     }
     browser.open(&format!("{url}notebooks/kmeans-motion.svg"))?;
     ensure!(
@@ -1754,6 +2202,38 @@ fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
         "unexpected animated SVG sequence: {replay}"
     );
     Ok(())
+}
+
+#[test]
+#[ignore = "requires Chrome and cargo xtask notebooks"]
+fn notebook_readers() -> Result<()> {
+    let root = super::root()?;
+    let temp = tempfile::tempdir_in(root.join("target"))?;
+    for name in [
+        "motion.js",
+        "highlight.js",
+        "style.css",
+        "notebooks.css",
+        "space.woff2",
+        "plex.woff2",
+        "mark.svg",
+    ] {
+        fs::copy(root.join("docs").join(name), temp.path().join(name))?;
+    }
+    let books = temp.path().join("notebooks");
+    site::copy_tree(&root.join("target/notebooks"), &books)?;
+    let url = site::preview(temp.path().to_owned(), 0)?;
+    check_books(&mut Browser::launch()?, &url, Some(&books))
+}
+
+#[test]
+#[ignore = "requires Chrome and the public Pages deployment"]
+fn published_notebook_controls() -> Result<()> {
+    check_books(
+        &mut Browser::launch()?,
+        "https://dmoliveira.github.io/scikit-learn-in-rust/",
+        None,
+    )
 }
 
 pub fn lessons() -> Result<()> {
@@ -1953,7 +2433,11 @@ pub fn lessons() -> Result<()> {
     check_benchmarks(&mut browser, &url)?;
     check_evidence(&mut browser, &url)?;
     check_streams(&mut browser, &url, site::SITE)?;
-    check_books(&mut browser, &url)?;
+    check_books(
+        &mut browser,
+        &url,
+        Some(&std::path::Path::new(site::SITE).join("notebooks")),
+    )?;
     browser.call("Page.addScriptToEvaluateOnNewDocument",json!({"source":"
         const get=HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext=function(type,...opts){return type==='webgl2'?null:get.call(this,type,...opts)}"}))?;
@@ -1989,19 +2473,39 @@ pub fn lessons() -> Result<()> {
     Ok(())
 }
 
+fn check_published_file(browser: &mut Browser, filename: &str, local: &str) -> Result<()> {
+    use sha2::{Digest, Sha256};
+
+    let expected: String =
+        Sha256::digest(fs::read(local).with_context(|| format!("reading {local}"))?)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+    let actual = browser
+        .eval(&format!(
+            r#"
+        const r=await fetch({},{{cache:'no-store'}});
+        if(!r.ok) throw Error(`HTTP ${{r.status}} for ${{r.url}}`);
+        const hash=await crypto.subtle.digest('SHA-256',await r.arrayBuffer());
+        return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    "#,
+            json!(filename)
+        ))
+        .with_context(|| format!("fetching published {filename}"))?;
+    ensure!(
+        actual == expected,
+        "published {filename} differs from checkout: SHA-256 {actual}, expected {expected}"
+    );
+    Ok(())
+}
+
 pub fn live() -> Result<()> {
     let mut browser = Browser::launch()?;
     browser.resize(1280, 850, 1.)?;
     browser.open("https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-pca")?;
     let ids = gallery(&mut browser)?;
-    let local: serde_json::Value = serde_json::from_slice(&fs::read("docs/estimators.json")?)?;
-    let deployed =
-        browser.eval("return (await fetch('estimators.json',{cache:'no-store'})).json()")?;
-    ensure!(
-        deployed == local,
-        "published inventory differs from local checkout"
-    );
     for filename in [
+        "estimators.json",
         "index.html",
         "models.js",
         "playbook.js",
@@ -2011,6 +2515,7 @@ pub fn live() -> Result<()> {
         "highlight.js",
         "motion.js",
         "notebooks.css",
+        "research/notebook-anchors.json",
         "benchmarks/index.html",
         "benchmarks/report.json",
         "benchmarks/report.csv",
@@ -2085,22 +2590,11 @@ pub fn live() -> Result<()> {
         "streams/optimized/report.json",
         "streams/unpaced/report.json",
     ] {
-        let deployed = browser.eval(&format!(
-            "return (await fetch('{filename}',{{cache:'no-store'}})).text()"
-        ))?;
-        ensure!(
-            deployed == fs::read_to_string(format!("docs/{filename}"))?,
-            "published {filename} differs from checkout"
-        );
+        check_published_file(&mut browser, filename, &format!("docs/{filename}"))?;
     }
     for (id, _) in BOOKS {
-        let deployed = browser.eval(&format!(
-            "return (await fetch('notebooks/{id}.ipynb',{{cache:'no-store'}})).text()"
-        ))?;
-        ensure!(
-            deployed == fs::read_to_string(format!("notebooks/{id}.ipynb"))?,
-            "published {id} notebook differs from checkout"
-        );
+        let filename = format!("notebooks/{id}.ipynb");
+        check_published_file(&mut browser, &filename, &filename)?;
     }
     let count = browser.eval("return document.querySelectorAll('.lessons button').length")?;
     ensure!(
@@ -2112,10 +2606,19 @@ pub fn live() -> Result<()> {
         browser.eval("return el('modelResult').value.includes('0.454')")? == true,
         "unexpected ridge prediction"
     );
+    check_archived_outputs(
+        &mut browser,
+        "https://dmoliveira.github.io/scikit-learn-in-rust/",
+    )?;
     check_streams(
         &mut browser,
         "https://dmoliveira.github.io/scikit-learn-in-rust/",
         "docs",
+    )?;
+    check_books(
+        &mut browser,
+        "https://dmoliveira.github.io/scikit-learn-in-rust/",
+        None,
     )?;
     println!(
         "Published inventory, paired benchmarks, {} interactive models, {} notebooks and {count} lessons verified",

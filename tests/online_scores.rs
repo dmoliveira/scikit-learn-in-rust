@@ -10,6 +10,7 @@ fn empty_stream_has_counts_but_no_scores() {
         stats.balanced_accuracy(),
         stats.precision(7),
         stats.recall(7),
+        stats.specificity(7),
         stats.f1(7),
         stats.macro_f1(),
         stats.weighted_f1(),
@@ -36,6 +37,11 @@ fn sparse_labels_include_true_only_and_predicted_only_in_macro_f1() -> Result<()
     assert_eq!(stats.predicted_count(43), 0);
     assert_eq!(stats.precision(high)?, 0.5);
     assert_eq!(stats.recall(high)?, 1.);
+    // Two of six negatives were called `high`. The 3 → 99 mistake
+    // outside the positive class still counts as a true negative.
+    assert_eq!(stats.specificity(high)?, 4. / 6.);
+    assert_eq!(stats.specificity(99)?, 7. / 8.);
+    assert_eq!(stats.specificity(7)?, 1.);
     assert_eq!(stats.f1(high)?, 2. / 3.);
     for (class, support) in [(43, 1), (99, 0), (7, 0)] {
         assert_eq!(stats.support(class), support);
@@ -107,6 +113,8 @@ fn overflow_and_bad_batches_never_commit_a_prefix() -> Result<()> {
     assert!(stats.partial_fit_one(8, 9).is_err());
     assert_eq!(stats, full);
     assert_eq!(stats.count(), usize::MAX);
+    assert_eq!(stats.specificity(7)?, 0.);
+    assert_eq!(stats.specificity(8)?, 1.);
     assert_eq!(stats.macro_f1()?, 1.);
     assert_eq!(stats.weighted_f1()?, 1.);
     Ok(())

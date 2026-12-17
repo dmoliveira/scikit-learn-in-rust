@@ -28,11 +28,23 @@ const REFERENCES: &[(&str, &[&str])] = &[
         &["src/compose.", "src/compose/", "src/model_selection"],
     ),
     (
+        "continuation_reference",
+        &[
+            "src/impute.rs",
+            "src/impute/sparse.rs",
+            "src/impute/checkpoint.rs",
+        ],
+    ),
+    (
         "ridge_classifier_reference",
         &[
             "src/linear_model/ridge.rs",
             "benchmarks/fixtures/ridge-classifier.json",
         ],
+    ),
+    (
+        "histogram_reference",
+        &["src/ensemble/histogram.rs", "src/ensemble/histogram/"],
     ),
 ];
 

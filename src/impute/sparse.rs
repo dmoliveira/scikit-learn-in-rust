@@ -1,0 +1,205 @@
+//! An absent CSR coordinate is an observed zero. Only a stored NaN
+//! reduces the count or contributes a missingness flag.
+use super::{Imputation, Mean, MissingIndicator, SimpleImputer, Strategy};
+use crate::{Result, csr::CsrMatrix};
+
+fn columns<T: Clone>(width: usize, initial: T) -> Result<Vec<T>> {
+    let mut columns = Vec::new();
+    columns
+        .try_reserve_exact(width)
+        .map_err(|_| "too many columns for SimpleImputer")?;
+    columns.resize(width, initial);
+    Ok(columns)
+}
+
+fn median(nonzero: &mut [f64], count: usize) -> f64 {
+    let zeros = count - nonzero.len();
+    if zeros > count / 2 {
+        return 0.;
+    }
+    let negative = nonzero.iter().filter(|&&v| v < 0.).count();
+    // Locate each middle rank in the virtual sequence [negative, zeros, positive].
+    let mut at = |i| {
+        let index = if i < negative {
+            i
+        } else if i < negative + zeros {
+            return 0.;
+        } else {
+            i - zeros
+        };
+        *nonzero.select_nth_unstable_by(index, f64::total_cmp).1
+    };
+    let upper = at(count / 2);
+    if count.is_multiple_of(2) {
+        upper.midpoint(at(count / 2 - 1))
+    } else {
+        upper
+    }
+}
+
+impl SimpleImputer {
+    /// Learn the dense-compatible schema from CSR, counting implicit zeros
+    /// in both means and medians without materializing them.
+    pub fn fit_sparse<const MISSING: bool>(&self, x: &CsrMatrix<MISSING>) -> Result<Imputation> {
+        self.fit_sparse_with_options(x, false)
+    }
+
+    /// Optionally append training-gap flags after the retained value columns.
+    /// Means need O(width) workspace. Medians additionally store the nonzeros.
+    pub fn fit_sparse_with_options<const MISSING: bool>(
+        &self,
+        x: &CsrMatrix<MISSING>,
+        add_indicator: bool,
+    ) -> Result<Imputation> {
+        let (rows, width) = x.shape();
+        match self.strategy {
+            Strategy::Mean => {
+                let mut means = columns(width, Mean::EMPTY)?;
+                for (j, value) in x.entries() {
+                    means[j].observe(value, rows);
+                }
+                self.fit_columns(x.shape(), add_indicator, |j| means[j].statistic(rows))
+            }
+            Strategy::Median => {
+                let mut counts = columns(width, rows)?;
+                let mut values = columns(width, Vec::new())?;
+                for (j, value) in x.entries() {
+                    if value.is_nan() {
+                        counts[j] -= 1;
+                    } else if value != 0. {
+                        values[j].push(value);
+                    }
+                }
+                self.fit_columns(x.shape(), add_indicator, |j| {
+                    let n = counts[j];
+                    (n, (n > 0).then(|| median(&mut values[j], n)))
+                })
+            }
+        }
+    }
+}
+
+impl MissingIndicator {
+    /// Select only training-gap columns and reject new gaps at transform time.
+    pub fn fit_sparse<const MISSING: bool>(x: &CsrMatrix<MISSING>) -> Result<Self> {
+        Self::fit_sparse_with_options(x, false, true)
+    }
+
+    /// For a missing-only schema, memory depends on stored gaps, not input width.
+    pub fn fit_sparse_with_options<const MISSING: bool>(
+        x: &CsrMatrix<MISSING>,
+        all_features: bool,
+        error_on_new: bool,
+    ) -> Result<Self> {
+        let width = x.shape().1;
+        let mut columns = Vec::new();
+        if all_features {
+            columns
+                .try_reserve_exact(width)
+                .map_err(|_| "too many indicator columns")?;
+            columns.extend(0..width);
+        } else {
+            columns.extend(x.entries().filter_map(|(j, v)| v.is_nan().then_some(j)));
+            columns.sort_unstable();
+            columns.dedup();
+            columns.shrink_to_fit();
+        }
+        Ok(Self {
+            width,
+            columns,
+            error_on_new,
+        })
+    }
+
+    /// CSR row offsets, column indices and unit values. This also represents
+    /// the zero-width output when no training values were missing.
+    pub fn sparse_parts<const MISSING: bool>(&self, x: &CsrMatrix<MISSING>) -> Result<SparseParts> {
+        project(x, self.width, None, Some(self))
+    }
+
+    /// Transform into finite CSR. For a zero-width result use [`Self::sparse_parts`].
+    pub fn transform_sparse<const MISSING: bool>(
+        &self,
+        x: &CsrMatrix<MISSING>,
+    ) -> Result<CsrMatrix> {
+        let (offsets, indices, values) = self.sparse_parts(x)?;
+        CsrMatrix::new((x.shape().0, self.columns.len()), offsets, indices, values)
+    }
+}
+
+impl Imputation {
+    /// CSR row offsets, column indices and values, including explicitly
+    /// stored zeros. An empty selection has one zero offset per row plus one.
+    pub fn sparse_parts<const MISSING: bool>(&self, x: &CsrMatrix<MISSING>) -> Result<SparseParts> {
+        project(x, self.statistics.len(), Some(self), self.indicator())
+    }
+
+    /// Replace stored NaNs and append fitted flags. For a zero-width
+    /// result use [`Self::sparse_parts`].
+    pub fn transform_sparse<const MISSING: bool>(
+        &self,
+        x: &CsrMatrix<MISSING>,
+    ) -> Result<CsrMatrix> {
+        let width = self.retained.len() + self.indicator_features().len();
+        let (offsets, indices, values) = self.sparse_parts(x)?;
+        CsrMatrix::new((x.shape().0, width), offsets, indices, values)
+    }
+}
+
+type SparseParts = (Vec<usize>, Vec<usize>, Vec<f64>);
+
+fn project<const MISSING: bool>(
+    x: &CsrMatrix<MISSING>,
+    width: usize,
+    fill: Option<&Imputation>,
+    flags: Option<&MissingIndicator>,
+) -> Result<SparseParts> {
+    if x.shape().1 != width {
+        return Err("feature count mismatch");
+    }
+    let retained = fill.map_or(&[][..], Imputation::retained_features);
+    let remap = fill.filter(|_| retained.len() != width).map(|_| {
+        let mut columns = vec![usize::MAX; width];
+        for (to, &from) in retained.iter().enumerate() {
+            columns[from] = to;
+        }
+        columns
+    });
+    let mut offsets = Vec::with_capacity(x.shape().0 + 1);
+    let capacity = if retained.len() == width { x.nnz() } else { 0 };
+    let mut indices = Vec::with_capacity(capacity);
+    let mut values = Vec::with_capacity(capacity);
+    offsets.push(0);
+    for row in 0..x.shape().0 {
+        if let Some(model) = fill {
+            for (j, v) in x.row(row) {
+                let index = remap.as_ref().map_or(j, |map| map[j]);
+                if index != usize::MAX {
+                    indices.push(index);
+                    values.push(if v.is_nan() { model.statistics[j] } else { v });
+                }
+            }
+        }
+        // Read the original gaps again, even in columns whose values
+        // were dropped. Both blocks are sorted without a per-row sort.
+        if let Some(flags) = flags
+            && (flags.error_on_new || !flags.columns.is_empty())
+        {
+            for (j, v) in x.row(row) {
+                if v.is_nan() {
+                    if flags.columns.len() == width {
+                        indices.push(retained.len() + j);
+                        values.push(1.);
+                    } else if let Ok(index) = flags.columns.binary_search(&j) {
+                        indices.push(retained.len() + index);
+                        values.push(1.);
+                    } else if flags.error_on_new {
+                        return Err("unexpected columns or new missing values");
+                    }
+                }
+            }
+        }
+        offsets.push(indices.len());
+    }
+    Ok((offsets, indices, values))
+}

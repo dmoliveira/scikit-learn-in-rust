@@ -312,31 +312,25 @@ impl BatchBayes {
 type DensityPartition<'py> = (
     Bound<'py, PyArray1<isize>>,
     Bound<'py, PyArray1<usize>>,
-    Bound<'py, PyArray2<f64>>,
     usize,
 );
 
 #[pyfunction]
 fn dbscan<'py>(
     py: Python<'py>,
-    x: X<'_>,
+    x: &features::Input,
     eps: f64,
     min_samples: usize,
     weights: Option<Y<'_>>,
 ) -> PyResult<DensityPartition<'py>> {
-    let x = x.as_array().to_owned();
     let weights = weights.map(|v| v.as_array().to_owned());
     let cfg = DBSCAN { eps, min_samples };
     let fit = py
-        .detach(|| match weights {
-            Some(ref w) => cfg.fit_with_sample_weight(&x, w),
-            None => cfg.fit(&x),
-        })
+        .detach(|| cfg.partition(x.view(), weights.as_ref()))
         .map_err(invalid)?;
     Ok((
         fit.labels.into_pyarray(py),
         fit.core_sample_indices.into_pyarray(py),
-        fit.components.into_pyarray(py),
         fit.n_clusters,
     ))
 }

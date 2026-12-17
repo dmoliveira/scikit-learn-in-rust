@@ -121,6 +121,8 @@ jobs:
         run: |
           uv run --no-project python -c 'from sklearn_rust import _native; assert not hasattr(_native, "FerroSvc")'
           uv run --no-project pytest -q tests
+      - name: Check forecast decisions at the frozen thresholds
+        run: uv run --no-project python benchmarks/test_replication.py ForecastDecisionTests
       - run: uv run --no-project maturin develop --locked --release --features full
       - name: Require full bindings before running parity tests
         run: |

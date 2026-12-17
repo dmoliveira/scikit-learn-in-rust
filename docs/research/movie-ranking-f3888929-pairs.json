@@ -1,0 +1,2282 @@
+{
+  "threads": 1,
+  "nice": 15,
+  "rounds": [
+    {
+      "order": 0,
+      "worker": "base",
+      "start_utc": "2026-12-17T00:09:50.325035+00:00",
+      "load": [
+        46.77587890625,
+        70.126953125,
+        76.8154296875
+      ],
+      "report": {
+        "bootstrap": {
+          "resamples": 1000,
+          "seed": 43,
+          "unit": "user"
+        },
+        "candidates": "all unseen training movies",
+        "dataset": {
+          "files": [
+            {
+              "bytes": 261978986,
+              "sha256": "8b21cfb7eb1706b4ec0aac894368d90acf26ebdfb6aced3ebd4ad5bd1eb9c6aa",
+              "url": "https://files.grouplens.org/datasets/movielens/ml-25m.zip"
+            }
+          ],
+          "id": "movielens",
+          "shape": "25,000,095 ratings \u00b7 GroupLens MovieLens 25M",
+          "source": "https://files.grouplens.org/datasets/movielens/ml-25m-README.html",
+          "terms": "GroupLens \u00b7 research use with attribution; no redistribution or commercial use without permission"
+        },
+        "elapsed_s": 30.392795209,
+        "epochs": 3,
+        "factor_fit_s": 4.214938292,
+        "item_cosine": {
+          "coverage": 0.15260195554872544,
+          "gained_hits": 147,
+          "lost_hits": 167,
+          "macro": [
+            0.03134574364940906,
+            0.3134574364940857,
+            0.21608021756875734
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "84005ca43de1098c8c86536ae440f85d5e19ff8dc11a74d52770e0cb8b8711bb",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005429513282916421,
+              0.00015512895094046928
+            ],
+            [
+              -0.005429513282916424,
+              0.0015512895094046927
+            ],
+            [
+              -0.004222967552721648,
+              0.00014304992158273945
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.245917,
+            5.9235
+          ],
+          "rank_counts": [
+            7081,
+            1648,
+            107,
+            88,
+            71,
+            205,
+            370,
+            144,
+            65,
+            360,
+            175
+          ],
+          "recommended_items": 7944,
+          "user_ci95": [
+            [
+              0.030453752181501155,
+              0.0321601706418467
+            ],
+            [
+              0.3045375218150087,
+              0.32160170641846036
+            ],
+            [
+              0.20895826355094876,
+              0.22279038756117822
+            ]
+          ],
+          "warm": [
+            0.0035559410234171644,
+            0.03555941023417172,
+            0.01863300410629477
+          ],
+          "warm_users": 4612
+        },
+        "k": 10,
+        "metrics": [
+          "precision@10",
+          "recall@10",
+          "ndcg@10"
+        ],
+        "pairwise": {
+          "coverage": 0.01227500624315654,
+          "gained_hits": 69,
+          "lost_hits": 100,
+          "macro": [
+            0.03123909249563746,
+            0.31239092495637,
+            0.215501295560484
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "da2940677339ae90460063cea0b43b4b9023afcc2b06c25ed6703295d1dcce13",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005526468877254213,
+              -5.817335660267597e-05
+            ],
+            [
+              -0.005526468877254218,
+              -0.0005817335660267597
+            ],
+            [
+              -0.00405598275076294,
+              -0.001274484058652332
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.267791,
+            0.410292
+          ],
+          "rank_counts": [
+            7092,
+            1643,
+            113,
+            85,
+            69,
+            208,
+            361,
+            139,
+            67,
+            369,
+            168
+          ],
+          "recommended_items": 639,
+          "user_ci95": [
+            [
+              0.03035679658716334,
+              0.03201473725033998
+            ],
+            [
+              0.3035679658716308,
+              0.3201473725033934
+            ],
+            [
+              0.2084029272024449,
+              0.22214387414758713
+            ]
+          ],
+          "warm": [
+            0.0033174327840416224,
+            0.0331743278404163,
+            0.017338337672354782
+          ],
+          "warm_users": 4612
+        },
+        "popularity": {
+          "coverage": 0.005839752578903894,
+          "gained_hits": 0,
+          "lost_hits": 0,
+          "macro": [
+            0.031539654838084685,
+            0.3153965483808416,
+            0.2180816115454402
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "bba1855bac6da454468eafb309f1328e0420d1e465362bf062ba7f5d848393ab",
+          "paired_minus_popularity_ci95": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.22075,
+            0.27170900000000003
+          ],
+          "rank_counts": [
+            7061,
+            1665,
+            112,
+            97,
+            69,
+            204,
+            366,
+            139,
+            66,
+            361,
+            174
+          ],
+          "recommended_items": 304,
+          "user_ci95": [
+            [
+              0.030628272251309225,
+              0.03235408183052234
+            ],
+            [
+              0.306282722513089,
+              0.3235408183052162
+            ],
+            [
+              0.21085950228416656,
+              0.22474828683202197
+            ]
+          ],
+          "warm": [
+            0.003989592367736338,
+            0.0398959236773634,
+            0.023108801477393845
+          ],
+          "warm_users": 4612
+        },
+        "rank": 16,
+        "relevance_stars": 4,
+        "revision": "4527321173eb3d93e3eddd9902656a6d53d0706e",
+        "rss_mib": {
+          "baseline": 7.0625,
+          "growth": 597.390625,
+          "peak": 604.453125
+        },
+        "seed": 42,
+        "split": {
+          "active_users": 10601,
+          "catalog_sha256": "463e7db184f5a9d8295fb7002ba255097558f04086b8e49b2a8aa3b95c0e4c75",
+          "catalog_size": 52057,
+          "cold_users": 5697,
+          "cutoff": 1546300800,
+          "eligible": 10314,
+          "future_likes_outside_catalog": 11832,
+          "future_rows": 1200634,
+          "no_past_likes": 5702,
+          "no_target": 287,
+          "queries_sha256": "7ae6bd73fbe8b34907740ad563dbc3ccb919484572ca54bddd9685f1a7cb15b3",
+          "train_rows": 23799461,
+          "train_sha256": "c7e5a8cef6d776005d80708162cba73c0321872bb4cfe8149a5fc27438aaf941"
+        },
+        "system": "MacOS 26.4.1 aarch64 \u00b7 Apple M5 Pro \u00b7 18 available CPUs \u00b7 64.0 GiB RAM \u00b7 rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) \u00b7 release",
+        "worker_sha256": "76bc2cfb9591ef5e9ce857a2923108231b5c5a582eb7e5a96af024888f9eec64"
+      }
+    },
+    {
+      "order": 1,
+      "worker": "new",
+      "start_utc": "2026-12-17T00:10:20.955999+00:00",
+      "load": [
+        41.1044921875,
+        66.5263671875,
+        75.27880859375
+      ],
+      "report": {
+        "bootstrap": {
+          "resamples": 1000,
+          "seed": 43,
+          "unit": "user"
+        },
+        "candidates": "all unseen training movies",
+        "dataset": {
+          "files": [
+            {
+              "bytes": 261978986,
+              "sha256": "8b21cfb7eb1706b4ec0aac894368d90acf26ebdfb6aced3ebd4ad5bd1eb9c6aa",
+              "url": "https://files.grouplens.org/datasets/movielens/ml-25m.zip"
+            }
+          ],
+          "id": "movielens",
+          "shape": "25,000,095 ratings \u00b7 GroupLens MovieLens 25M",
+          "source": "https://files.grouplens.org/datasets/movielens/ml-25m-README.html",
+          "terms": "GroupLens \u00b7 research use with attribution; no redistribution or commercial use without permission"
+        },
+        "elapsed_s": 30.159699,
+        "epochs": 3,
+        "factor_fit_s": 4.750121583,
+        "full_sort": false,
+        "item_cosine": {
+          "coverage": 0.15260195554872544,
+          "gained_hits": 147,
+          "lost_hits": 167,
+          "macro": [
+            0.03134574364940906,
+            0.3134574364940857,
+            0.21608021756875734
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.00033299999999999996,
+            0.001834
+          ],
+          "ordered_sha256": "84005ca43de1098c8c86536ae440f85d5e19ff8dc11a74d52770e0cb8b8711bb",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005429513282916421,
+              0.00015512895094046928
+            ],
+            [
+              -0.005429513282916424,
+              0.0015512895094046927
+            ],
+            [
+              -0.004222967552721648,
+              0.00014304992158273945
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.001166,
+            5.665875
+          ],
+          "query_total_s": 10.151023956999877,
+          "rank_counts": [
+            7081,
+            1648,
+            107,
+            88,
+            71,
+            205,
+            370,
+            144,
+            65,
+            360,
+            175
+          ],
+          "recommended_items": 7944,
+          "user_ci95": [
+            [
+              0.030453752181501155,
+              0.0321601706418467
+            ],
+            [
+              0.3045375218150087,
+              0.32160170641846036
+            ],
+            [
+              0.20895826355094876,
+              0.22279038756117822
+            ]
+          ],
+          "warm": [
+            0.0035559410234171644,
+            0.03555941023417172,
+            0.01863300410629477
+          ],
+          "warm_query_ms_p50_p95": [
+            1.141667,
+            8.152542
+          ],
+          "warm_users": 4612
+        },
+        "k": 10,
+        "metrics": [
+          "precision@10",
+          "recall@10",
+          "ndcg@10"
+        ],
+        "pairwise": {
+          "coverage": 0.01227500624315654,
+          "gained_hits": 69,
+          "lost_hits": 100,
+          "macro": [
+            0.03123909249563746,
+            0.31239092495637,
+            0.215501295560484
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.000334,
+            0.001959
+          ],
+          "ordered_sha256": "da2940677339ae90460063cea0b43b4b9023afcc2b06c25ed6703295d1dcce13",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005526468877254213,
+              -5.817335660267597e-05
+            ],
+            [
+              -0.005526468877254218,
+              -0.0005817335660267597
+            ],
+            [
+              -0.00405598275076294,
+              -0.001274484058652332
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.0012920000000000002,
+            0.910667
+          ],
+          "query_total_s": 3.7986205690000383,
+          "rank_counts": [
+            7092,
+            1643,
+            113,
+            85,
+            69,
+            208,
+            361,
+            139,
+            67,
+            369,
+            168
+          ],
+          "recommended_items": 639,
+          "user_ci95": [
+            [
+              0.03035679658716334,
+              0.03201473725033998
+            ],
+            [
+              0.3035679658716308,
+              0.3201473725033934
+            ],
+            [
+              0.2084029272024449,
+              0.22214387414758713
+            ]
+          ],
+          "warm": [
+            0.0033174327840416224,
+            0.0331743278404163,
+            0.017338337672354782
+          ],
+          "warm_query_ms_p50_p95": [
+            0.803709,
+            0.950584
+          ],
+          "warm_users": 4612
+        },
+        "popularity": {
+          "coverage": 0.005839752578903894,
+          "gained_hits": 0,
+          "lost_hits": 0,
+          "macro": [
+            0.031539654838084685,
+            0.3153965483808416,
+            0.2180816115454402
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.000209,
+            0.00033299999999999996
+          ],
+          "ordered_sha256": "bba1855bac6da454468eafb309f1328e0420d1e465362bf062ba7f5d848393ab",
+          "paired_minus_popularity_ci95": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.000292,
+            0.001958
+          ],
+          "query_total_s": 0.007316956000000014,
+          "rank_counts": [
+            7061,
+            1665,
+            112,
+            97,
+            69,
+            204,
+            366,
+            139,
+            66,
+            361,
+            174
+          ],
+          "recommended_items": 304,
+          "user_ci95": [
+            [
+              0.030628272251309225,
+              0.03235408183052234
+            ],
+            [
+              0.306282722513089,
+              0.3235408183052162
+            ],
+            [
+              0.21085950228416656,
+              0.22474828683202197
+            ]
+          ],
+          "warm": [
+            0.003989592367736338,
+            0.0398959236773634,
+            0.023108801477393845
+          ],
+          "warm_query_ms_p50_p95": [
+            0.001167,
+            0.002417
+          ],
+          "warm_users": 4612
+        },
+        "popularity_fit_s": 0.000685,
+        "rank": 16,
+        "relevance_stars": 4,
+        "revision": "f38889290dae878a180cc10579e1646ba0278f74",
+        "rss_mib": {
+          "baseline": 7.171875,
+          "growth": 326.6875,
+          "peak": 333.859375
+        },
+        "seed": 42,
+        "split": {
+          "active_users": 10601,
+          "catalog_sha256": "463e7db184f5a9d8295fb7002ba255097558f04086b8e49b2a8aa3b95c0e4c75",
+          "catalog_size": 52057,
+          "cold_users": 5697,
+          "cutoff": 1546300800,
+          "eligible": 10314,
+          "future_likes_outside_catalog": 11832,
+          "future_rows": 1200634,
+          "no_past_likes": 5702,
+          "no_target": 287,
+          "queries_sha256": "7ae6bd73fbe8b34907740ad563dbc3ccb919484572ca54bddd9685f1a7cb15b3",
+          "train_rows": 23799461,
+          "train_sha256": "c7e5a8cef6d776005d80708162cba73c0321872bb4cfe8149a5fc27438aaf941"
+        },
+        "system": "MacOS 26.4.1 aarch64 \u00b7 Apple M5 Pro \u00b7 18 available CPUs \u00b7 64.0 GiB RAM \u00b7 rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) \u00b7 release",
+        "worker_sha256": "b61bfd983ea4e9f45dde51ba685ba55c48049babda98af9275d06b672a1a1cb4"
+      }
+    },
+    {
+      "order": 2,
+      "worker": "new",
+      "start_utc": "2026-12-17T00:10:51.909135+00:00",
+      "load": [
+        43.47021484375,
+        64.328125,
+        74.12548828125
+      ],
+      "report": {
+        "bootstrap": {
+          "resamples": 1000,
+          "seed": 43,
+          "unit": "user"
+        },
+        "candidates": "all unseen training movies",
+        "dataset": {
+          "files": [
+            {
+              "bytes": 261978986,
+              "sha256": "8b21cfb7eb1706b4ec0aac894368d90acf26ebdfb6aced3ebd4ad5bd1eb9c6aa",
+              "url": "https://files.grouplens.org/datasets/movielens/ml-25m.zip"
+            }
+          ],
+          "id": "movielens",
+          "shape": "25,000,095 ratings \u00b7 GroupLens MovieLens 25M",
+          "source": "https://files.grouplens.org/datasets/movielens/ml-25m-README.html",
+          "terms": "GroupLens \u00b7 research use with attribution; no redistribution or commercial use without permission"
+        },
+        "elapsed_s": 28.125559625,
+        "epochs": 3,
+        "factor_fit_s": 4.412503916,
+        "full_sort": false,
+        "item_cosine": {
+          "coverage": 0.15260195554872544,
+          "gained_hits": 147,
+          "lost_hits": 167,
+          "macro": [
+            0.03134574364940906,
+            0.3134574364940857,
+            0.21608021756875734
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.000375,
+            0.0022500000000000003
+          ],
+          "ordered_sha256": "84005ca43de1098c8c86536ae440f85d5e19ff8dc11a74d52770e0cb8b8711bb",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005429513282916421,
+              0.00015512895094046928
+            ],
+            [
+              -0.005429513282916424,
+              0.0015512895094046927
+            ],
+            [
+              -0.004222967552721648,
+              0.00014304992158273945
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.0015409999999999998,
+            5.803208
+          ],
+          "query_total_s": 10.332435239999914,
+          "rank_counts": [
+            7081,
+            1648,
+            107,
+            88,
+            71,
+            205,
+            370,
+            144,
+            65,
+            360,
+            175
+          ],
+          "recommended_items": 7944,
+          "user_ci95": [
+            [
+              0.030453752181501155,
+              0.0321601706418467
+            ],
+            [
+              0.3045375218150087,
+              0.32160170641846036
+            ],
+            [
+              0.20895826355094876,
+              0.22279038756117822
+            ]
+          ],
+          "warm": [
+            0.0035559410234171644,
+            0.03555941023417172,
+            0.01863300410629477
+          ],
+          "warm_query_ms_p50_p95": [
+            1.137791,
+            8.226084
+          ],
+          "warm_users": 4612
+        },
+        "k": 10,
+        "metrics": [
+          "precision@10",
+          "recall@10",
+          "ndcg@10"
+        ],
+        "pairwise": {
+          "coverage": 0.01227500624315654,
+          "gained_hits": 69,
+          "lost_hits": 100,
+          "macro": [
+            0.03123909249563746,
+            0.31239092495637,
+            0.215501295560484
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.000375,
+            0.002125
+          ],
+          "ordered_sha256": "da2940677339ae90460063cea0b43b4b9023afcc2b06c25ed6703295d1dcce13",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005526468877254213,
+              -5.817335660267597e-05
+            ],
+            [
+              -0.005526468877254218,
+              -0.0005817335660267597
+            ],
+            [
+              -0.00405598275076294,
+              -0.001274484058652332
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.001375,
+            0.907
+          ],
+          "query_total_s": 3.777938988000031,
+          "rank_counts": [
+            7092,
+            1643,
+            113,
+            85,
+            69,
+            208,
+            361,
+            139,
+            67,
+            369,
+            168
+          ],
+          "recommended_items": 639,
+          "user_ci95": [
+            [
+              0.03035679658716334,
+              0.03201473725033998
+            ],
+            [
+              0.3035679658716308,
+              0.3201473725033934
+            ],
+            [
+              0.2084029272024449,
+              0.22214387414758713
+            ]
+          ],
+          "warm": [
+            0.0033174327840416224,
+            0.0331743278404163,
+            0.017338337672354782
+          ],
+          "warm_query_ms_p50_p95": [
+            0.8081670000000001,
+            0.945
+          ],
+          "warm_users": 4612
+        },
+        "popularity": {
+          "coverage": 0.005839752578903894,
+          "gained_hits": 0,
+          "lost_hits": 0,
+          "macro": [
+            0.031539654838084685,
+            0.3153965483808416,
+            0.2180816115454402
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.00025,
+            0.000334
+          ],
+          "ordered_sha256": "bba1855bac6da454468eafb309f1328e0420d1e465362bf062ba7f5d848393ab",
+          "paired_minus_popularity_ci95": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.000292,
+            0.001916
+          ],
+          "query_total_s": 0.007031938000000159,
+          "rank_counts": [
+            7061,
+            1665,
+            112,
+            97,
+            69,
+            204,
+            366,
+            139,
+            66,
+            361,
+            174
+          ],
+          "recommended_items": 304,
+          "user_ci95": [
+            [
+              0.030628272251309225,
+              0.03235408183052234
+            ],
+            [
+              0.306282722513089,
+              0.3235408183052162
+            ],
+            [
+              0.21085950228416656,
+              0.22474828683202197
+            ]
+          ],
+          "warm": [
+            0.003989592367736338,
+            0.0398959236773634,
+            0.023108801477393845
+          ],
+          "warm_query_ms_p50_p95": [
+            0.001083,
+            0.002375
+          ],
+          "warm_users": 4612
+        },
+        "popularity_fit_s": 0.000533042,
+        "rank": 16,
+        "relevance_stars": 4,
+        "revision": "f38889290dae878a180cc10579e1646ba0278f74",
+        "rss_mib": {
+          "baseline": 7.171875,
+          "growth": 326.828125,
+          "peak": 334.0
+        },
+        "seed": 42,
+        "split": {
+          "active_users": 10601,
+          "catalog_sha256": "463e7db184f5a9d8295fb7002ba255097558f04086b8e49b2a8aa3b95c0e4c75",
+          "catalog_size": 52057,
+          "cold_users": 5697,
+          "cutoff": 1546300800,
+          "eligible": 10314,
+          "future_likes_outside_catalog": 11832,
+          "future_rows": 1200634,
+          "no_past_likes": 5702,
+          "no_target": 287,
+          "queries_sha256": "7ae6bd73fbe8b34907740ad563dbc3ccb919484572ca54bddd9685f1a7cb15b3",
+          "train_rows": 23799461,
+          "train_sha256": "c7e5a8cef6d776005d80708162cba73c0321872bb4cfe8149a5fc27438aaf941"
+        },
+        "system": "MacOS 26.4.1 aarch64 \u00b7 Apple M5 Pro \u00b7 18 available CPUs \u00b7 64.0 GiB RAM \u00b7 rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) \u00b7 release",
+        "worker_sha256": "b61bfd983ea4e9f45dde51ba685ba55c48049babda98af9275d06b672a1a1cb4"
+      }
+    },
+    {
+      "order": 3,
+      "worker": "base",
+      "start_utc": "2026-12-17T00:11:20.264462+00:00",
+      "load": [
+        42.66845703125,
+        62.455078125,
+        73.16552734375
+      ],
+      "report": {
+        "bootstrap": {
+          "resamples": 1000,
+          "seed": 43,
+          "unit": "user"
+        },
+        "candidates": "all unseen training movies",
+        "dataset": {
+          "files": [
+            {
+              "bytes": 261978986,
+              "sha256": "8b21cfb7eb1706b4ec0aac894368d90acf26ebdfb6aced3ebd4ad5bd1eb9c6aa",
+              "url": "https://files.grouplens.org/datasets/movielens/ml-25m.zip"
+            }
+          ],
+          "id": "movielens",
+          "shape": "25,000,095 ratings \u00b7 GroupLens MovieLens 25M",
+          "source": "https://files.grouplens.org/datasets/movielens/ml-25m-README.html",
+          "terms": "GroupLens \u00b7 research use with attribution; no redistribution or commercial use without permission"
+        },
+        "elapsed_s": 35.002977208,
+        "epochs": 3,
+        "factor_fit_s": 5.239832458,
+        "item_cosine": {
+          "coverage": 0.15260195554872544,
+          "gained_hits": 147,
+          "lost_hits": 167,
+          "macro": [
+            0.03134574364940906,
+            0.3134574364940857,
+            0.21608021756875734
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "84005ca43de1098c8c86536ae440f85d5e19ff8dc11a74d52770e0cb8b8711bb",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005429513282916421,
+              0.00015512895094046928
+            ],
+            [
+              -0.005429513282916424,
+              0.0015512895094046927
+            ],
+            [
+              -0.004222967552721648,
+              0.00014304992158273945
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.24279099999999998,
+            5.924208
+          ],
+          "rank_counts": [
+            7081,
+            1648,
+            107,
+            88,
+            71,
+            205,
+            370,
+            144,
+            65,
+            360,
+            175
+          ],
+          "recommended_items": 7944,
+          "user_ci95": [
+            [
+              0.030453752181501155,
+              0.0321601706418467
+            ],
+            [
+              0.3045375218150087,
+              0.32160170641846036
+            ],
+            [
+              0.20895826355094876,
+              0.22279038756117822
+            ]
+          ],
+          "warm": [
+            0.0035559410234171644,
+            0.03555941023417172,
+            0.01863300410629477
+          ],
+          "warm_users": 4612
+        },
+        "k": 10,
+        "metrics": [
+          "precision@10",
+          "recall@10",
+          "ndcg@10"
+        ],
+        "pairwise": {
+          "coverage": 0.01227500624315654,
+          "gained_hits": 69,
+          "lost_hits": 100,
+          "macro": [
+            0.03123909249563746,
+            0.31239092495637,
+            0.215501295560484
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "da2940677339ae90460063cea0b43b4b9023afcc2b06c25ed6703295d1dcce13",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005526468877254213,
+              -5.817335660267597e-05
+            ],
+            [
+              -0.005526468877254218,
+              -0.0005817335660267597
+            ],
+            [
+              -0.00405598275076294,
+              -0.001274484058652332
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.304166,
+            0.833458
+          ],
+          "rank_counts": [
+            7092,
+            1643,
+            113,
+            85,
+            69,
+            208,
+            361,
+            139,
+            67,
+            369,
+            168
+          ],
+          "recommended_items": 639,
+          "user_ci95": [
+            [
+              0.03035679658716334,
+              0.03201473725033998
+            ],
+            [
+              0.3035679658716308,
+              0.3201473725033934
+            ],
+            [
+              0.2084029272024449,
+              0.22214387414758713
+            ]
+          ],
+          "warm": [
+            0.0033174327840416224,
+            0.0331743278404163,
+            0.017338337672354782
+          ],
+          "warm_users": 4612
+        },
+        "popularity": {
+          "coverage": 0.005839752578903894,
+          "gained_hits": 0,
+          "lost_hits": 0,
+          "macro": [
+            0.031539654838084685,
+            0.3153965483808416,
+            0.2180816115454402
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "bba1855bac6da454468eafb309f1328e0420d1e465362bf062ba7f5d848393ab",
+          "paired_minus_popularity_ci95": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.222292,
+            0.27820900000000004
+          ],
+          "rank_counts": [
+            7061,
+            1665,
+            112,
+            97,
+            69,
+            204,
+            366,
+            139,
+            66,
+            361,
+            174
+          ],
+          "recommended_items": 304,
+          "user_ci95": [
+            [
+              0.030628272251309225,
+              0.03235408183052234
+            ],
+            [
+              0.306282722513089,
+              0.3235408183052162
+            ],
+            [
+              0.21085950228416656,
+              0.22474828683202197
+            ]
+          ],
+          "warm": [
+            0.003989592367736338,
+            0.0398959236773634,
+            0.023108801477393845
+          ],
+          "warm_users": 4612
+        },
+        "rank": 16,
+        "relevance_stars": 4,
+        "revision": "4527321173eb3d93e3eddd9902656a6d53d0706e",
+        "rss_mib": {
+          "baseline": 7.0625,
+          "growth": 597.703125,
+          "peak": 604.765625
+        },
+        "seed": 42,
+        "split": {
+          "active_users": 10601,
+          "catalog_sha256": "463e7db184f5a9d8295fb7002ba255097558f04086b8e49b2a8aa3b95c0e4c75",
+          "catalog_size": 52057,
+          "cold_users": 5697,
+          "cutoff": 1546300800,
+          "eligible": 10314,
+          "future_likes_outside_catalog": 11832,
+          "future_rows": 1200634,
+          "no_past_likes": 5702,
+          "no_target": 287,
+          "queries_sha256": "7ae6bd73fbe8b34907740ad563dbc3ccb919484572ca54bddd9685f1a7cb15b3",
+          "train_rows": 23799461,
+          "train_sha256": "c7e5a8cef6d776005d80708162cba73c0321872bb4cfe8149a5fc27438aaf941"
+        },
+        "system": "MacOS 26.4.1 aarch64 \u00b7 Apple M5 Pro \u00b7 18 available CPUs \u00b7 64.0 GiB RAM \u00b7 rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) \u00b7 release",
+        "worker_sha256": "76bc2cfb9591ef5e9ce857a2923108231b5c5a582eb7e5a96af024888f9eec64"
+      }
+    },
+    {
+      "order": 4,
+      "worker": "new",
+      "start_utc": "2026-12-17T00:11:55.501258+00:00",
+      "load": [
+        37.6943359375,
+        58.9462890625,
+        71.44970703125
+      ],
+      "report": {
+        "bootstrap": {
+          "resamples": 1000,
+          "seed": 43,
+          "unit": "user"
+        },
+        "candidates": "all unseen training movies",
+        "dataset": {
+          "files": [
+            {
+              "bytes": 261978986,
+              "sha256": "8b21cfb7eb1706b4ec0aac894368d90acf26ebdfb6aced3ebd4ad5bd1eb9c6aa",
+              "url": "https://files.grouplens.org/datasets/movielens/ml-25m.zip"
+            }
+          ],
+          "id": "movielens",
+          "shape": "25,000,095 ratings \u00b7 GroupLens MovieLens 25M",
+          "source": "https://files.grouplens.org/datasets/movielens/ml-25m-README.html",
+          "terms": "GroupLens \u00b7 research use with attribution; no redistribution or commercial use without permission"
+        },
+        "elapsed_s": 29.9807825,
+        "epochs": 3,
+        "factor_fit_s": 4.529895583,
+        "full_sort": false,
+        "item_cosine": {
+          "coverage": 0.15260195554872544,
+          "gained_hits": 147,
+          "lost_hits": 167,
+          "macro": [
+            0.03134574364940906,
+            0.3134574364940857,
+            0.21608021756875734
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.00033299999999999996,
+            0.002166
+          ],
+          "ordered_sha256": "84005ca43de1098c8c86536ae440f85d5e19ff8dc11a74d52770e0cb8b8711bb",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005429513282916421,
+              0.00015512895094046928
+            ],
+            [
+              -0.005429513282916424,
+              0.0015512895094046927
+            ],
+            [
+              -0.004222967552721648,
+              0.00014304992158273945
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.001542,
+            5.854166
+          ],
+          "query_total_s": 10.555412004999873,
+          "rank_counts": [
+            7081,
+            1648,
+            107,
+            88,
+            71,
+            205,
+            370,
+            144,
+            65,
+            360,
+            175
+          ],
+          "recommended_items": 7944,
+          "user_ci95": [
+            [
+              0.030453752181501155,
+              0.0321601706418467
+            ],
+            [
+              0.3045375218150087,
+              0.32160170641846036
+            ],
+            [
+              0.20895826355094876,
+              0.22279038756117822
+            ]
+          ],
+          "warm": [
+            0.0035559410234171644,
+            0.03555941023417172,
+            0.01863300410629477
+          ],
+          "warm_query_ms_p50_p95": [
+            1.162458,
+            8.318875
+          ],
+          "warm_users": 4612
+        },
+        "k": 10,
+        "metrics": [
+          "precision@10",
+          "recall@10",
+          "ndcg@10"
+        ],
+        "pairwise": {
+          "coverage": 0.01227500624315654,
+          "gained_hits": 69,
+          "lost_hits": 100,
+          "macro": [
+            0.03123909249563746,
+            0.31239092495637,
+            0.215501295560484
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.00033299999999999996,
+            0.0022500000000000003
+          ],
+          "ordered_sha256": "da2940677339ae90460063cea0b43b4b9023afcc2b06c25ed6703295d1dcce13",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005526468877254213,
+              -5.817335660267597e-05
+            ],
+            [
+              -0.005526468877254218,
+              -0.0005817335660267597
+            ],
+            [
+              -0.00405598275076294,
+              -0.001274484058652332
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.001792,
+            0.8639169999999999
+          ],
+          "query_total_s": 3.5317822700000296,
+          "rank_counts": [
+            7092,
+            1643,
+            113,
+            85,
+            69,
+            208,
+            361,
+            139,
+            67,
+            369,
+            168
+          ],
+          "recommended_items": 639,
+          "user_ci95": [
+            [
+              0.03035679658716334,
+              0.03201473725033998
+            ],
+            [
+              0.3035679658716308,
+              0.3201473725033934
+            ],
+            [
+              0.2084029272024449,
+              0.22214387414758713
+            ]
+          ],
+          "warm": [
+            0.0033174327840416224,
+            0.0331743278404163,
+            0.017338337672354782
+          ],
+          "warm_query_ms_p50_p95": [
+            0.755833,
+            0.905666
+          ],
+          "warm_users": 4612
+        },
+        "popularity": {
+          "coverage": 0.005839752578903894,
+          "gained_hits": 0,
+          "lost_hits": 0,
+          "macro": [
+            0.031539654838084685,
+            0.3153965483808416,
+            0.2180816115454402
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.00025,
+            0.000334
+          ],
+          "ordered_sha256": "bba1855bac6da454468eafb309f1328e0420d1e465362bf062ba7f5d848393ab",
+          "paired_minus_popularity_ci95": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.00033299999999999996,
+            0.001916
+          ],
+          "query_total_s": 0.0069976040000001676,
+          "rank_counts": [
+            7061,
+            1665,
+            112,
+            97,
+            69,
+            204,
+            366,
+            139,
+            66,
+            361,
+            174
+          ],
+          "recommended_items": 304,
+          "user_ci95": [
+            [
+              0.030628272251309225,
+              0.03235408183052234
+            ],
+            [
+              0.306282722513089,
+              0.3235408183052162
+            ],
+            [
+              0.21085950228416656,
+              0.22474828683202197
+            ]
+          ],
+          "warm": [
+            0.003989592367736338,
+            0.0398959236773634,
+            0.023108801477393845
+          ],
+          "warm_query_ms_p50_p95": [
+            0.001084,
+            0.002417
+          ],
+          "warm_users": 4612
+        },
+        "popularity_fit_s": 0.0005155,
+        "rank": 16,
+        "relevance_stars": 4,
+        "revision": "f38889290dae878a180cc10579e1646ba0278f74",
+        "rss_mib": {
+          "baseline": 7.1875,
+          "growth": 327.578125,
+          "peak": 334.765625
+        },
+        "seed": 42,
+        "split": {
+          "active_users": 10601,
+          "catalog_sha256": "463e7db184f5a9d8295fb7002ba255097558f04086b8e49b2a8aa3b95c0e4c75",
+          "catalog_size": 52057,
+          "cold_users": 5697,
+          "cutoff": 1546300800,
+          "eligible": 10314,
+          "future_likes_outside_catalog": 11832,
+          "future_rows": 1200634,
+          "no_past_likes": 5702,
+          "no_target": 287,
+          "queries_sha256": "7ae6bd73fbe8b34907740ad563dbc3ccb919484572ca54bddd9685f1a7cb15b3",
+          "train_rows": 23799461,
+          "train_sha256": "c7e5a8cef6d776005d80708162cba73c0321872bb4cfe8149a5fc27438aaf941"
+        },
+        "system": "MacOS 26.4.1 aarch64 \u00b7 Apple M5 Pro \u00b7 18 available CPUs \u00b7 64.0 GiB RAM \u00b7 rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) \u00b7 release",
+        "worker_sha256": "b61bfd983ea4e9f45dde51ba685ba55c48049babda98af9275d06b672a1a1cb4"
+      }
+    },
+    {
+      "order": 5,
+      "worker": "base",
+      "start_utc": "2026-12-17T00:12:25.759590+00:00",
+      "load": [
+        38.94189453125,
+        57.21435546875,
+        70.38818359375
+      ],
+      "report": {
+        "bootstrap": {
+          "resamples": 1000,
+          "seed": 43,
+          "unit": "user"
+        },
+        "candidates": "all unseen training movies",
+        "dataset": {
+          "files": [
+            {
+              "bytes": 261978986,
+              "sha256": "8b21cfb7eb1706b4ec0aac894368d90acf26ebdfb6aced3ebd4ad5bd1eb9c6aa",
+              "url": "https://files.grouplens.org/datasets/movielens/ml-25m.zip"
+            }
+          ],
+          "id": "movielens",
+          "shape": "25,000,095 ratings \u00b7 GroupLens MovieLens 25M",
+          "source": "https://files.grouplens.org/datasets/movielens/ml-25m-README.html",
+          "terms": "GroupLens \u00b7 research use with attribution; no redistribution or commercial use without permission"
+        },
+        "elapsed_s": 36.68305475,
+        "epochs": 3,
+        "factor_fit_s": 6.180143875,
+        "item_cosine": {
+          "coverage": 0.15260195554872544,
+          "gained_hits": 147,
+          "lost_hits": 167,
+          "macro": [
+            0.03134574364940906,
+            0.3134574364940857,
+            0.21608021756875734
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "84005ca43de1098c8c86536ae440f85d5e19ff8dc11a74d52770e0cb8b8711bb",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005429513282916421,
+              0.00015512895094046928
+            ],
+            [
+              -0.005429513282916424,
+              0.0015512895094046927
+            ],
+            [
+              -0.004222967552721648,
+              0.00014304992158273945
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.27383399999999997,
+            6.386959
+          ],
+          "rank_counts": [
+            7081,
+            1648,
+            107,
+            88,
+            71,
+            205,
+            370,
+            144,
+            65,
+            360,
+            175
+          ],
+          "recommended_items": 7944,
+          "user_ci95": [
+            [
+              0.030453752181501155,
+              0.0321601706418467
+            ],
+            [
+              0.3045375218150087,
+              0.32160170641846036
+            ],
+            [
+              0.20895826355094876,
+              0.22279038756117822
+            ]
+          ],
+          "warm": [
+            0.0035559410234171644,
+            0.03555941023417172,
+            0.01863300410629477
+          ],
+          "warm_users": 4612
+        },
+        "k": 10,
+        "metrics": [
+          "precision@10",
+          "recall@10",
+          "ndcg@10"
+        ],
+        "pairwise": {
+          "coverage": 0.01227500624315654,
+          "gained_hits": 69,
+          "lost_hits": 100,
+          "macro": [
+            0.03123909249563746,
+            0.31239092495637,
+            0.215501295560484
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "da2940677339ae90460063cea0b43b4b9023afcc2b06c25ed6703295d1dcce13",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005526468877254213,
+              -5.817335660267597e-05
+            ],
+            [
+              -0.005526468877254218,
+              -0.0005817335660267597
+            ],
+            [
+              -0.00405598275076294,
+              -0.001274484058652332
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.279167,
+            0.43929199999999996
+          ],
+          "rank_counts": [
+            7092,
+            1643,
+            113,
+            85,
+            69,
+            208,
+            361,
+            139,
+            67,
+            369,
+            168
+          ],
+          "recommended_items": 639,
+          "user_ci95": [
+            [
+              0.03035679658716334,
+              0.03201473725033998
+            ],
+            [
+              0.3035679658716308,
+              0.3201473725033934
+            ],
+            [
+              0.2084029272024449,
+              0.22214387414758713
+            ]
+          ],
+          "warm": [
+            0.0033174327840416224,
+            0.0331743278404163,
+            0.017338337672354782
+          ],
+          "warm_users": 4612
+        },
+        "popularity": {
+          "coverage": 0.005839752578903894,
+          "gained_hits": 0,
+          "lost_hits": 0,
+          "macro": [
+            0.031539654838084685,
+            0.3153965483808416,
+            0.2180816115454402
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "bba1855bac6da454468eafb309f1328e0420d1e465362bf062ba7f5d848393ab",
+          "paired_minus_popularity_ci95": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.268208,
+            0.34075
+          ],
+          "rank_counts": [
+            7061,
+            1665,
+            112,
+            97,
+            69,
+            204,
+            366,
+            139,
+            66,
+            361,
+            174
+          ],
+          "recommended_items": 304,
+          "user_ci95": [
+            [
+              0.030628272251309225,
+              0.03235408183052234
+            ],
+            [
+              0.306282722513089,
+              0.3235408183052162
+            ],
+            [
+              0.21085950228416656,
+              0.22474828683202197
+            ]
+          ],
+          "warm": [
+            0.003989592367736338,
+            0.0398959236773634,
+            0.023108801477393845
+          ],
+          "warm_users": 4612
+        },
+        "rank": 16,
+        "relevance_stars": 4,
+        "revision": "4527321173eb3d93e3eddd9902656a6d53d0706e",
+        "rss_mib": {
+          "baseline": 7.078125,
+          "growth": 598.390625,
+          "peak": 605.46875
+        },
+        "seed": 42,
+        "split": {
+          "active_users": 10601,
+          "catalog_sha256": "463e7db184f5a9d8295fb7002ba255097558f04086b8e49b2a8aa3b95c0e4c75",
+          "catalog_size": 52057,
+          "cold_users": 5697,
+          "cutoff": 1546300800,
+          "eligible": 10314,
+          "future_likes_outside_catalog": 11832,
+          "future_rows": 1200634,
+          "no_past_likes": 5702,
+          "no_target": 287,
+          "queries_sha256": "7ae6bd73fbe8b34907740ad563dbc3ccb919484572ca54bddd9685f1a7cb15b3",
+          "train_rows": 23799461,
+          "train_sha256": "c7e5a8cef6d776005d80708162cba73c0321872bb4cfe8149a5fc27438aaf941"
+        },
+        "system": "MacOS 26.4.1 aarch64 \u00b7 Apple M5 Pro \u00b7 18 available CPUs \u00b7 64.0 GiB RAM \u00b7 rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) \u00b7 release",
+        "worker_sha256": "76bc2cfb9591ef5e9ce857a2923108231b5c5a582eb7e5a96af024888f9eec64"
+      }
+    },
+    {
+      "order": 6,
+      "worker": "base",
+      "start_utc": "2026-12-17T00:13:02.685455+00:00",
+      "load": [
+        39.09716796875,
+        54.9990234375,
+        68.97265625
+      ],
+      "report": {
+        "bootstrap": {
+          "resamples": 1000,
+          "seed": 43,
+          "unit": "user"
+        },
+        "candidates": "all unseen training movies",
+        "dataset": {
+          "files": [
+            {
+              "bytes": 261978986,
+              "sha256": "8b21cfb7eb1706b4ec0aac894368d90acf26ebdfb6aced3ebd4ad5bd1eb9c6aa",
+              "url": "https://files.grouplens.org/datasets/movielens/ml-25m.zip"
+            }
+          ],
+          "id": "movielens",
+          "shape": "25,000,095 ratings \u00b7 GroupLens MovieLens 25M",
+          "source": "https://files.grouplens.org/datasets/movielens/ml-25m-README.html",
+          "terms": "GroupLens \u00b7 research use with attribution; no redistribution or commercial use without permission"
+        },
+        "elapsed_s": 32.373379291,
+        "epochs": 3,
+        "factor_fit_s": 4.543767875,
+        "item_cosine": {
+          "coverage": 0.15260195554872544,
+          "gained_hits": 147,
+          "lost_hits": 167,
+          "macro": [
+            0.03134574364940906,
+            0.3134574364940857,
+            0.21608021756875734
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "84005ca43de1098c8c86536ae440f85d5e19ff8dc11a74d52770e0cb8b8711bb",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005429513282916421,
+              0.00015512895094046928
+            ],
+            [
+              -0.005429513282916424,
+              0.0015512895094046927
+            ],
+            [
+              -0.004222967552721648,
+              0.00014304992158273945
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.2665,
+            6.2385
+          ],
+          "rank_counts": [
+            7081,
+            1648,
+            107,
+            88,
+            71,
+            205,
+            370,
+            144,
+            65,
+            360,
+            175
+          ],
+          "recommended_items": 7944,
+          "user_ci95": [
+            [
+              0.030453752181501155,
+              0.0321601706418467
+            ],
+            [
+              0.3045375218150087,
+              0.32160170641846036
+            ],
+            [
+              0.20895826355094876,
+              0.22279038756117822
+            ]
+          ],
+          "warm": [
+            0.0035559410234171644,
+            0.03555941023417172,
+            0.01863300410629477
+          ],
+          "warm_users": 4612
+        },
+        "k": 10,
+        "metrics": [
+          "precision@10",
+          "recall@10",
+          "ndcg@10"
+        ],
+        "pairwise": {
+          "coverage": 0.01227500624315654,
+          "gained_hits": 69,
+          "lost_hits": 100,
+          "macro": [
+            0.03123909249563746,
+            0.31239092495637,
+            0.215501295560484
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "da2940677339ae90460063cea0b43b4b9023afcc2b06c25ed6703295d1dcce13",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005526468877254213,
+              -5.817335660267597e-05
+            ],
+            [
+              -0.005526468877254218,
+              -0.0005817335660267597
+            ],
+            [
+              -0.00405598275076294,
+              -0.001274484058652332
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.251959,
+            0.392708
+          ],
+          "rank_counts": [
+            7092,
+            1643,
+            113,
+            85,
+            69,
+            208,
+            361,
+            139,
+            67,
+            369,
+            168
+          ],
+          "recommended_items": 639,
+          "user_ci95": [
+            [
+              0.03035679658716334,
+              0.03201473725033998
+            ],
+            [
+              0.3035679658716308,
+              0.3201473725033934
+            ],
+            [
+              0.2084029272024449,
+              0.22214387414758713
+            ]
+          ],
+          "warm": [
+            0.0033174327840416224,
+            0.0331743278404163,
+            0.017338337672354782
+          ],
+          "warm_users": 4612
+        },
+        "popularity": {
+          "coverage": 0.005839752578903894,
+          "gained_hits": 0,
+          "lost_hits": 0,
+          "macro": [
+            0.031539654838084685,
+            0.3153965483808416,
+            0.2180816115454402
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "ordered_sha256": "bba1855bac6da454468eafb309f1328e0420d1e465362bf062ba7f5d848393ab",
+          "paired_minus_popularity_ci95": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.243084,
+            0.30166600000000005
+          ],
+          "rank_counts": [
+            7061,
+            1665,
+            112,
+            97,
+            69,
+            204,
+            366,
+            139,
+            66,
+            361,
+            174
+          ],
+          "recommended_items": 304,
+          "user_ci95": [
+            [
+              0.030628272251309225,
+              0.03235408183052234
+            ],
+            [
+              0.306282722513089,
+              0.3235408183052162
+            ],
+            [
+              0.21085950228416656,
+              0.22474828683202197
+            ]
+          ],
+          "warm": [
+            0.003989592367736338,
+            0.0398959236773634,
+            0.023108801477393845
+          ],
+          "warm_users": 4612
+        },
+        "rank": 16,
+        "relevance_stars": 4,
+        "revision": "4527321173eb3d93e3eddd9902656a6d53d0706e",
+        "rss_mib": {
+          "baseline": 7.0625,
+          "growth": 599.21875,
+          "peak": 606.28125
+        },
+        "seed": 42,
+        "split": {
+          "active_users": 10601,
+          "catalog_sha256": "463e7db184f5a9d8295fb7002ba255097558f04086b8e49b2a8aa3b95c0e4c75",
+          "catalog_size": 52057,
+          "cold_users": 5697,
+          "cutoff": 1546300800,
+          "eligible": 10314,
+          "future_likes_outside_catalog": 11832,
+          "future_rows": 1200634,
+          "no_past_likes": 5702,
+          "no_target": 287,
+          "queries_sha256": "7ae6bd73fbe8b34907740ad563dbc3ccb919484572ca54bddd9685f1a7cb15b3",
+          "train_rows": 23799461,
+          "train_sha256": "c7e5a8cef6d776005d80708162cba73c0321872bb4cfe8149a5fc27438aaf941"
+        },
+        "system": "MacOS 26.4.1 aarch64 \u00b7 Apple M5 Pro \u00b7 18 available CPUs \u00b7 64.0 GiB RAM \u00b7 rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) \u00b7 release",
+        "worker_sha256": "76bc2cfb9591ef5e9ce857a2923108231b5c5a582eb7e5a96af024888f9eec64"
+      }
+    },
+    {
+      "order": 7,
+      "worker": "new",
+      "start_utc": "2026-12-17T00:13:35.310642+00:00",
+      "load": [
+        38.2001953125,
+        53.32568359375,
+        67.884765625
+      ],
+      "report": {
+        "bootstrap": {
+          "resamples": 1000,
+          "seed": 43,
+          "unit": "user"
+        },
+        "candidates": "all unseen training movies",
+        "dataset": {
+          "files": [
+            {
+              "bytes": 261978986,
+              "sha256": "8b21cfb7eb1706b4ec0aac894368d90acf26ebdfb6aced3ebd4ad5bd1eb9c6aa",
+              "url": "https://files.grouplens.org/datasets/movielens/ml-25m.zip"
+            }
+          ],
+          "id": "movielens",
+          "shape": "25,000,095 ratings \u00b7 GroupLens MovieLens 25M",
+          "source": "https://files.grouplens.org/datasets/movielens/ml-25m-README.html",
+          "terms": "GroupLens \u00b7 research use with attribution; no redistribution or commercial use without permission"
+        },
+        "elapsed_s": 27.866237875,
+        "epochs": 3,
+        "factor_fit_s": 3.8301115,
+        "full_sort": false,
+        "item_cosine": {
+          "coverage": 0.15260195554872544,
+          "gained_hits": 147,
+          "lost_hits": 167,
+          "macro": [
+            0.03134574364940906,
+            0.3134574364940857,
+            0.21608021756875734
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.000375,
+            0.002375
+          ],
+          "ordered_sha256": "84005ca43de1098c8c86536ae440f85d5e19ff8dc11a74d52770e0cb8b8711bb",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005429513282916421,
+              0.00015512895094046928
+            ],
+            [
+              -0.005429513282916424,
+              0.0015512895094046927
+            ],
+            [
+              -0.004222967552721648,
+              0.00014304992158273945
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.0015409999999999998,
+            5.867291
+          ],
+          "query_total_s": 10.639377019999863,
+          "rank_counts": [
+            7081,
+            1648,
+            107,
+            88,
+            71,
+            205,
+            370,
+            144,
+            65,
+            360,
+            175
+          ],
+          "recommended_items": 7944,
+          "user_ci95": [
+            [
+              0.030453752181501155,
+              0.0321601706418467
+            ],
+            [
+              0.3045375218150087,
+              0.32160170641846036
+            ],
+            [
+              0.20895826355094876,
+              0.22279038756117822
+            ]
+          ],
+          "warm": [
+            0.0035559410234171644,
+            0.03555941023417172,
+            0.01863300410629477
+          ],
+          "warm_query_ms_p50_p95": [
+            1.183917,
+            8.515875
+          ],
+          "warm_users": 4612
+        },
+        "k": 10,
+        "metrics": [
+          "precision@10",
+          "recall@10",
+          "ndcg@10"
+        ],
+        "pairwise": {
+          "coverage": 0.01227500624315654,
+          "gained_hits": 69,
+          "lost_hits": 100,
+          "macro": [
+            0.03123909249563746,
+            0.31239092495637,
+            0.215501295560484
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.00041600000000000003,
+            0.0027089999999999996
+          ],
+          "ordered_sha256": "da2940677339ae90460063cea0b43b4b9023afcc2b06c25ed6703295d1dcce13",
+          "paired_minus_popularity_ci95": [
+            [
+              -0.0005526468877254213,
+              -5.817335660267597e-05
+            ],
+            [
+              -0.005526468877254218,
+              -0.0005817335660267597
+            ],
+            [
+              -0.00405598275076294,
+              -0.001274484058652332
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.001791,
+            0.929875
+          ],
+          "query_total_s": 3.9369807010000097,
+          "rank_counts": [
+            7092,
+            1643,
+            113,
+            85,
+            69,
+            208,
+            361,
+            139,
+            67,
+            369,
+            168
+          ],
+          "recommended_items": 639,
+          "user_ci95": [
+            [
+              0.03035679658716334,
+              0.03201473725033998
+            ],
+            [
+              0.3035679658716308,
+              0.3201473725033934
+            ],
+            [
+              0.2084029272024449,
+              0.22214387414758713
+            ]
+          ],
+          "warm": [
+            0.0033174327840416224,
+            0.0331743278404163,
+            0.017338337672354782
+          ],
+          "warm_query_ms_p50_p95": [
+            0.837916,
+            0.9772500000000001
+          ],
+          "warm_users": 4612
+        },
+        "popularity": {
+          "coverage": 0.005839752578903894,
+          "gained_hits": 0,
+          "lost_hits": 0,
+          "macro": [
+            0.031539654838084685,
+            0.3153965483808416,
+            0.2180816115454402
+          ],
+          "no_past_likes": [
+            0.05382321992283432,
+            0.538232199228341,
+            0.3757832250203323
+          ],
+          "no_past_likes_query_ms_p50_p95": [
+            0.00025,
+            0.000334
+          ],
+          "ordered_sha256": "bba1855bac6da454468eafb309f1328e0420d1e465362bf062ba7f5d848393ab",
+          "paired_minus_popularity_ci95": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "query_ms_p50_p95": [
+            0.00033299999999999996,
+            0.002
+          ],
+          "query_total_s": 0.007402900000000065,
+          "rank_counts": [
+            7061,
+            1665,
+            112,
+            97,
+            69,
+            204,
+            366,
+            139,
+            66,
+            361,
+            174
+          ],
+          "recommended_items": 304,
+          "user_ci95": [
+            [
+              0.030628272251309225,
+              0.03235408183052234
+            ],
+            [
+              0.306282722513089,
+              0.3235408183052162
+            ],
+            [
+              0.21085950228416656,
+              0.22474828683202197
+            ]
+          ],
+          "warm": [
+            0.003989592367736338,
+            0.0398959236773634,
+            0.023108801477393845
+          ],
+          "warm_query_ms_p50_p95": [
+            0.001167,
+            0.0025
+          ],
+          "warm_users": 4612
+        },
+        "popularity_fit_s": 0.000603666,
+        "rank": 16,
+        "relevance_stars": 4,
+        "revision": "f38889290dae878a180cc10579e1646ba0278f74",
+        "rss_mib": {
+          "baseline": 7.171875,
+          "growth": 326.921875,
+          "peak": 334.09375
+        },
+        "seed": 42,
+        "split": {
+          "active_users": 10601,
+          "catalog_sha256": "463e7db184f5a9d8295fb7002ba255097558f04086b8e49b2a8aa3b95c0e4c75",
+          "catalog_size": 52057,
+          "cold_users": 5697,
+          "cutoff": 1546300800,
+          "eligible": 10314,
+          "future_likes_outside_catalog": 11832,
+          "future_rows": 1200634,
+          "no_past_likes": 5702,
+          "no_target": 287,
+          "queries_sha256": "7ae6bd73fbe8b34907740ad563dbc3ccb919484572ca54bddd9685f1a7cb15b3",
+          "train_rows": 23799461,
+          "train_sha256": "c7e5a8cef6d776005d80708162cba73c0321872bb4cfe8149a5fc27438aaf941"
+        },
+        "system": "MacOS 26.4.1 aarch64 \u00b7 Apple M5 Pro \u00b7 18 available CPUs \u00b7 64.0 GiB RAM \u00b7 rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) \u00b7 release",
+        "worker_sha256": "b61bfd983ea4e9f45dde51ba685ba55c48049babda98af9275d06b672a1a1cb4"
+      }
+    }
+  ]
+}

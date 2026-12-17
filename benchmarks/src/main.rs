@@ -11,12 +11,14 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod forest_replay;
 mod native;
 mod profile_hdbscan;
 mod profile_scaling;
 mod quality;
 mod real;
 mod report;
+mod research;
 mod streams;
 
 // Publishing is deliberately limited to the original suite. Newly added
@@ -218,6 +220,9 @@ fn invoke_worker<T: serde::de::DeserializeOwned>(
 }
 
 fn main() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some("forest-replay") {
+        return forest_replay::run();
+    }
     if env::args().nth(1).as_deref() == Some("streams") {
         return streams::run(env::args().skip(1));
     }
@@ -264,6 +269,27 @@ fn main() -> Result<()> {
     }
     if env::args().nth(1).as_deref() == Some("dataset") {
         return cache::command(env::args().skip(2));
+    }
+    if env::args().nth(1).as_deref() == Some("movie-ranking") {
+        return real::movielens::ranking::run();
+    }
+    if env::args().nth(1).as_deref() == Some("permutation") {
+        return research::permutation();
+    }
+    if env::args().nth(1).as_deref() == Some("masked-nmf") {
+        return research::masked_nmf();
+    }
+    if env::args().nth(1).as_deref() == Some("rotations") {
+        return research::rotations();
+    }
+    if env::args().nth(1).as_deref() == Some("intervals") {
+        return research::intervals();
+    }
+    if env::args().nth(1).as_deref() == Some("resume") {
+        return research::resume();
+    }
+    if env::args().nth(1).as_deref() == Some("notebook-check") {
+        return research::notebooks();
     }
     if env::args().nth(1).as_deref() == Some("__worker") {
         let job = serde_json::from_reader(io::stdin())?;

@@ -1,13 +1,22 @@
-"""Rust imputers for dense numeric inputs where NaN denotes a missing value."""
+"""Rust imputers for numeric inputs where NaN denotes a missing value."""
 from collections import namedtuple
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _integer, _seed, _Transformer
+from ._base import _array, _features, _integer, _seed, _Transformer, _unpack
 from .linear_model import LinearRegression
 from .preprocessing import _names
+
+
+def _observations(x):
+    # Merging duplicate coordinates can hide an infinity behind a NaN.
+    # Canonical input is checked by the native constructor.
+    if (hasattr(x, "tocsr") and not getattr(x, "has_canonical_format", True)
+            and np.isinf(x.data).any()):
+        raise ValueError("Sparse input must not contain infinity")
+    return _features(x, allow_nan=True)
 
 
 class _ImputationNames(_Transformer):
@@ -18,8 +27,20 @@ class _ImputationNames(_Transformer):
             raise ValueError(f"{type(self).__name__} requires dense input; sparse matrices are unsupported")
         return _array(self._checked_matrix(X, width))
 
+    def fit(self, X, y=None):
+        return self._fit(self._input(X))
+
+    def fit_transform(self, X, y=None):
+        # Reuse the owned training matrix, especially for CSC -> CSR conversion.
+        x = self._input(X)
+        self._fit(x)
+        return self._output(X, self._model.transform(x))
+
+    def _output(self, X, result):
+        return _unpack(result).tocsc() if isinstance(result, tuple) else result
+
     def transform(self, X: ArrayLike) -> NDArray[np.float64]:
-        return self._fitted().transform(self._input(X, self.n_features_in_))
+        return self._output(X, self._fitted().transform(self._input(X, self.n_features_in_)))
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Name retained values followed by missingness flags in fitted column order."""
@@ -37,6 +58,7 @@ class _ImputationNames(_Transformer):
 
 class MissingIndicator(_ImputationNames):
     """Boolean flags for all columns or just those missing values at fit time."""
+    _sparse_input = True
     _allow_nan = True
     _precomputed = False
     _params = ("features", "error_on_new")
@@ -51,10 +73,15 @@ class MissingIndicator(_ImputationNames):
         tags.transformer_tags.preserves_dtype = []
         return tags
 
-    def fit(self, X, y=None):
+    def _input(self, X, width=None):
+        x = self._checked_matrix(X, width)
+        if x.dtype.kind == "b":
+            raise ValueError("Expected numeric observations; Boolean masks are for indicator_")
+        return _observations(x)
+
+    def _fit(self, x):
         if self.features not in ("all", "missing-only"):
             raise ValueError("features must be 'all' or 'missing-only'")
-        x = self._input(X)
         model = _native.Indicator(x, self.features == "all", self.error_on_new)
         return self._finish(model, x)
 
@@ -67,10 +94,16 @@ class MissingIndicator(_ImputationNames):
         """Select flags from a Boolean mask when fitted as an imputer's indicator_."""
         if not self._precomputed:
             return super().transform(X)
-        if not isinstance(X, np.ndarray) or X.dtype != np.bool_:
+        sparse = hasattr(X, "tocsc")
+        if not (sparse or isinstance(X, np.ndarray)) or X.dtype != np.bool_:
             raise ValueError("Expected a Boolean missing-value mask")
         if X.ndim != 2 or X.shape[1] != self.n_features_in_:
             raise ValueError("Expected one mask column per input feature")
+        if sparse:
+            mask = X.tocsc(copy=True)
+            mask.sum_duplicates()
+            mask.eliminate_zeros()
+            return mask[:, self.features_]
         return X[:, self.features_]
 
 
@@ -100,9 +133,11 @@ class _Imputer(_ImputationNames):
 class SimpleImputer(_Imputer):
     """Fill numeric NaNs with training means or medians.
 
+    Sparse input gives CSC output. Implicit zeros are observations.
     With ``add_indicator=True``, append a flag for each feature that was
     missing in at least one training row, even if the value column was dropped.
     """
+    _sparse_input = True
     _params = ("strategy", "add_indicator", "keep_empty_features")
 
     def __init__(self, *, strategy="mean", add_indicator=False, keep_empty_features=False):
@@ -110,11 +145,30 @@ class SimpleImputer(_Imputer):
         self.add_indicator = add_indicator
         self.keep_empty_features = keep_empty_features
 
-    def fit(self, X, y=None):
-        x = self._input(X)
+    def _input(self, X, width=None):
+        return _observations(self._checked_matrix(X, width))
+
+    def _fit(self, x):
         model = _native.Impute(x, self.strategy, self.keep_empty_features, self.add_indicator)
         self.statistics_ = np.asarray(model.statistics())
         return self._store(model, x)
+
+    def _output(self, X, result):
+        if not isinstance(result, tuple):
+            return result
+        from scipy.sparse import csc_array, sparray
+
+        out = _unpack(result)
+        if X.dtype == np.float32:
+            try:
+                with np.errstate(over="raise"):
+                    out.data = out.data.astype(np.float32)
+            except FloatingPointError as exc:
+                raise ValueError("imputation overflow") from exc
+        # Appending indicator columns yields a matrix even for sparse arrays.
+        if self.indicator_ is None and isinstance(X, sparray):
+            return csc_array(out)
+        return out.tocsc()
 
 
 class KNNImputer(_Imputer):
@@ -128,8 +182,7 @@ class KNNImputer(_Imputer):
         self.keep_empty_features = keep_empty_features
         self.add_indicator = add_indicator
 
-    def fit(self, X, y=None):
-        x = self._input(X)
+    def _fit(self, x):
         k = _integer(self.n_neighbors, "n_neighbors", 1)
         model = _native.NeighborFill(x, k, self.weights, self.keep_empty_features, self.add_indicator)
         return self._store(model, x)

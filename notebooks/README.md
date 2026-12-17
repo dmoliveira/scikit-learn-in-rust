@@ -5,6 +5,12 @@ or pick a three-minute notebook. Each has three short sections, two saved
 figures and one experiment. Uncheck **Show Rust cells** to read through the
 figures first. **Save animation as SVG** gives you a replay for offline use.
 
+**Reproduce this result** links the slider to the selected row of a checked
+table. Start with [the same sensor in two memory layouts](../docs/research/anchors.md)
+or [a reading that hides its own error](../docs/research/anchors.md#can-a-reading-hide-its-own-error).
+The guide includes exact calculations, Python checks and three executable
+examples of the assumptions in the Lean proofs.
+
 | Question | Look for | Rust notebook |
 |---|---|---|
 | [One rush hour or two?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/kde.html) | Two density peaks merging as bandwidth grows | [kde.ipynb](kde.ipynb) |
@@ -21,6 +27,7 @@ figures first. **Save animation as SVG** gives you a replay for offline use.
 | [Can a class win without a vote?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/signed-votes.html) | Two parcels, a zero score and the difference between ignoring a vote and dropping a voter | [signed-votes.ipynb](signed-votes.ipynb) |
 | [Can a row with zero weight unlock a split?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/fourth-row.html) | A fourth sensor reading changing the row count without changing the weighted mean | [fourth-row.ipynb](fourth-row.ipynb) |
 | [Does a new cutoff rewrite yesterday?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/rain-rule.html) | One early hit that survives a change to a rain sensor’s threshold | [rain-rule.ipynb](rain-rule.ipynb) |
+| [Can two bad forecasts cancel out?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/calibration-gap.html) | A hidden calibration gap while Brier loss stays fixed | [calibration-gap.ipynb](calibration-gap.ipynb) |
 
 ## Run in Jupyter
 
@@ -51,8 +58,12 @@ For the math behind two of the charts, see the Lean proofs for
 
 ```sh
 cargo xtask notebooks
+cargo xtask notebook-check ridge-cv
 ```
 
-This runs the Rust cells locally and checks their saved results. To use
+The first command runs the Rust cells and checks their saved results.
+The second uses `uv` to prepare the pinned Python 3.12 environment,
+then independently checks each Ridge result. Omit `ridge-cv` to check
+all 288 settings. To use
 the checkout in Jupyter too, replace the `:dep` line with
 `:dep sklearn_notebooks = { path = "/absolute/path/to/notebooks" }`.

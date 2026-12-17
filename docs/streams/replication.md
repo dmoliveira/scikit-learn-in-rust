@@ -44,6 +44,52 @@ window. Other contrasts are exploratory. Never pool feeds or infer that a
 short recording establishes improvement. Report missingness, time and
 memory separately from point error.
 
+### Does saving one bike of error in twenty forecasts count as a win?
+
+**No.** Suppose every evaluation day has 20 scored pairs. Repeating the
+last reading misses by one bike once; the residual model is always right.
+The paired MAE difference is −1/20 each day. Every resample must have
+the same mean. The rule requires an upper bound **strictly below** −0.05.
+At [`ede42f3c`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/ede42f3c8693aae70a5a25efcb445054a35282fb),
+averaging fourteen copies of −0.05 gave `−0.05000000000000001` on the
+pinned environment. All three blocks incorrectly signalled a win.
+
+Now change the first six days to 100 questions each, saving 13 bikes of
+absolute error per day. What changes if the good days occur together?
+
+| Synthetic bike example | Equal-day mean Δ | Upper bound, 1 day | 2 days | 4 days | Win? |
+|---|---:|---:|---:|---:|---|
+| Fourteen days at −1/20 | −0.050000 | −0.050000 | −0.050000 | −0.050000 | No |
+| Six at −13/100, then eight at −1/20 | −0.084286 | −0.061429 | −0.055714 | −0.050000 | No |
+
+Long blocks can miss all six good days. Pooling the 760 questions would
+give −86/760, over-weighting the days with more answers. The primary
+comparison gives every complete day one vote. It keeps incomplete dates
+in the calendar, truncates the last sampled block to the window length,
+then skips excluded dates and draws with no eligible dates.
+
+The [replay](../../benchmarks/replication.py) uses the recorded binary64
+absolute errors as inputs. It computes the primary daily differences,
+resampled means and linear percentile interpolation as exact fractions.
+Only the reported values are rounded to binary64. The decision compares
+the reported upper bounds with the parsed threshold, with no tolerance.
+The [offline tests](../../benchmarks/test_replication.py) check equality
+and the adjacent gains for all three feeds, and compare the endpoints on a
+21-day calendar with holes against independent decimal arithmetic.
+
+With the default wheel and benchmark pins installed, run the same six
+controls as CI. Only the full replay needs River.
+
+```sh
+python benchmarks/test_replication.py ForecastDecisionTests
+```
+
+These are arithmetic controls. The [36-day rehearsal](#rehearse-a-whole-study-without-a-network)
+at [`1562ee9d`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/1562ee9d0f192b24e0c147348870ee2f26f7370c)
+and `ede42f3c` produced byte-identical logs of 215,972 synthetic answered
+questions. Twenty of 36 interval endpoints moved by at most `3.47e−18`;
+all six decisions agreed. Neither example uses live study outcomes.
+
 ## Pilot: what happens if we ask five readings ahead?
 
 The [original replay](replication-pilot.json) of the 600 minutes reproduces

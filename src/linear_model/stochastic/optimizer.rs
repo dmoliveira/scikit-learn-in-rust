@@ -7,6 +7,7 @@ use crate::{
 use ndarray::{ArrayView1, Axis};
 
 mod continuation;
+mod squared;
 use continuation::Saved;
 
 const SPARSE_BIAS_RATE: f64 = 0.01;
@@ -419,7 +420,7 @@ impl Weights {
         self.scale = 1.;
     }
 
-    fn update(&mut self, x: Features<'_>, i: usize, step: f64, decay: f64, threshold: f64) {
+    fn shrink(&mut self, decay: f64) {
         self.scale *= decay;
         self.l1 *= decay;
         self.l2 *= decay * decay;
@@ -433,6 +434,10 @@ impl Weights {
         if self.scale < floor {
             self.flush();
         }
+    }
+
+    fn update(&mut self, x: Features<'_>, i: usize, step: f64, decay: f64, threshold: f64) {
+        self.shrink(decay);
         if step == 0. && self.truncation.is_none() {
             return;
         }
@@ -554,6 +559,14 @@ impl Solver {
         };
         let offset_cost = if self.one_class { cfg.alpha } else { 0. };
         let mut order = shuffle_seed.map(|seed| (seed, (0..n).collect::<Vec<_>>()));
+        let packed = match (x, self.loss, cfg.learning_rate) {
+            (Features::Dense(x), SgdLoss::SquaredError, SgdRate::Constant(eta))
+                if order.is_none() && cfg.average.is_none() && l1 == 0. && !self.one_class =>
+            {
+                x.as_slice().map(|rows| (rows, eta))
+            }
+            _ => None,
+        };
         let mut adaptive = if let SgdRate::Adaptive(v) = cfg.learning_rate {
             v
         } else {
@@ -578,57 +591,62 @@ impl Solver {
             if let Some((seed, ids)) = &mut order {
                 shuffle(ids, *seed);
             }
-            let mut objective = 0.;
-            for row in 0..n {
-                let i = order.as_ref().map_or(row, |(_, ids)| ids[row]);
-                let (y, weight) = target(i);
-                let mut dot = 0.;
-                x.visit(i, |j, v| dot += w.raw[j] * v);
-                let prediction = w.scale * dot + bias;
-                let (loss, gradient) = self.loss.step(y, prediction);
-                let (eta, step) = match cfg.learning_rate {
-                    SgdRate::Pa1(c) | SgdRate::Pa2(c) => {
-                        objective += loss;
-                        let mut norm = 0.;
-                        x.visit(i, |_, v| norm += v * v);
-                        let a = if matches!(cfg.learning_rate, SgdRate::Pa1(_)) {
-                            if norm == 0. {
-                                continue;
-                            }
-                            (loss / norm).min(c)
-                        } else {
-                            loss / (norm + 0.5 / c)
-                        };
-                        (c, a * gradient.signum())
+            let objective = if let Some((rows, eta)) = packed {
+                w.squared_pass(rows, &target, &mut bias, cfg.fit_intercept, eta, l2)?
+            } else {
+                let mut objective = 0.;
+                for row in 0..n {
+                    let i = order.as_ref().map_or(row, |(_, ids)| ids[row]);
+                    let (y, weight) = target(i);
+                    let mut dot = 0.;
+                    x.visit(i, |j, v| dot += w.raw[j] * v);
+                    let prediction = w.scale * dot + bias;
+                    let (loss, gradient) = self.loss.step(y, prediction);
+                    let (eta, step) = match cfg.learning_rate {
+                        SgdRate::Pa1(c) | SgdRate::Pa2(c) => {
+                            objective += loss;
+                            let mut norm = 0.;
+                            x.visit(i, |_, v| norm += v * v);
+                            let a = if matches!(cfg.learning_rate, SgdRate::Pa1(_)) {
+                                if norm == 0. {
+                                    continue;
+                                }
+                                (loss / norm).min(c)
+                            } else {
+                                loss / (norm + 0.5 / c)
+                            };
+                            (c, a * gradient.signum())
+                        }
+                        rate => {
+                            let eta = match rate {
+                                SgdRate::Optimal => 1. / (cfg.alpha * (init + t as f64)),
+                                SgdRate::InvScaling { eta0, power } => {
+                                    eta0 / ((t + 1) as f64).powf(power)
+                                }
+                                SgdRate::Constant(v) => v,
+                                _ => adaptive,
+                            };
+                            objective += loss + l1 * w.l1 + 0.5 * l2 * w.l2 + offset_cost * bias;
+                            (eta, eta * gradient.clamp(-GRADIENT_LIMIT, GRADIENT_LIMIT))
+                        }
+                    };
+                    let step = step * weight;
+                    if !step.is_finite() || !prediction.is_finite() {
+                        return Err("SGD update overflow; rescale inputs");
                     }
-                    rate => {
-                        let eta = match rate {
-                            SgdRate::Optimal => 1. / (cfg.alpha * (init + t as f64)),
-                            SgdRate::InvScaling { eta0, power } => {
-                                eta0 / ((t + 1) as f64).powf(power)
-                            }
-                            SgdRate::Constant(v) => v,
-                            _ => adaptive,
-                        };
-                        objective += loss + l1 * w.l1 + 0.5 * l2 * w.l2 + offset_cost * bias;
-                        (eta, eta * gradient.clamp(-GRADIENT_LIMIT, GRADIENT_LIMIT))
+                    w.update(x, i, step, (1. - eta * l2).max(0.), eta * l1);
+                    if cfg.fit_intercept {
+                        bias += bias_rate * (step - eta * offset_cost);
                     }
-                };
-                let step = step * weight;
-                if !step.is_finite() || !prediction.is_finite() {
-                    return Err("SGD update overflow; rescale inputs");
+                    t += 1;
+                    if cfg.average.is_some_and(|start| t >= start) {
+                        count += 1;
+                        w.pending += w.scale;
+                        avg_bias += (bias - avg_bias) / count as f64;
+                    }
                 }
-                w.update(x, i, step, (1. - eta * l2).max(0.), eta * l1);
-                if cfg.fit_intercept {
-                    bias += bias_rate * (step - eta * offset_cost);
-                }
-                t += 1;
-                if cfg.average.is_some_and(|start| t >= start) {
-                    count += 1;
-                    w.pending += w.scale;
-                    avg_bias += (bias - avg_bias) / count as f64;
-                }
-            }
+                objective
+            };
             iterations = epoch;
             if !bias.is_finite() || !objective.is_finite() || !w.l2.is_finite() {
                 return Err("SGD objective overflow; rescale inputs");

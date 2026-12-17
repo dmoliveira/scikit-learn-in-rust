@@ -3,9 +3,82 @@ use sklearn_rust::{
     csr::{CsrMatrix, Features},
     linear_model::{
         SGDClassifier, SGDOneClassSVM, SGDRegressor, SgdLoss, SgdOptions, SgdPenalty, SgdRate,
-        SolverStop,
+        SgdRegressorFit, SolverStop,
     },
 };
+
+#[test]
+fn masked_rows_still_need_finite_features_and_targets() -> Result<()> {
+    let mut rows = Matrix::from_elem((513, 2), f64::NAN);
+    rows.column_mut(0).fill(0.25);
+    let column = rows.slice_move(ndarray::s![.., ..;2]);
+    let mut targets = Vector::from_elem(1026, f64::NAN);
+    targets.slice_mut(ndarray::s![..;2]).fill(1.);
+    let response = targets.slice_move(ndarray::s![..;2]);
+    let mut weights = Vector::zeros(513);
+    weights[0] = 1.;
+    let model = SGDRegressor::default();
+    let mut fit = model.partial_fit(&column, &response, Some(&weights))?;
+    let coef = fit.coef.clone();
+    for (mut x, mut y) in [(column.to_owned(), response.to_owned()), (column, response)] {
+        x[[512, 0]] = f64::INFINITY;
+        assert!(fit.partial_fit(&x, &y, Some(&weights)).is_err());
+        x[[512, 0]] = 0.25;
+        y[512] = f64::NAN;
+        assert!(fit.partial_fit(&x, &y, Some(&weights)).is_err());
+        assert_eq!(fit.samples_seen(), 513);
+        assert_eq!(fit.coef, coef);
+    }
+    Ok(())
+}
+
+#[test]
+fn ordered_squared_pass_agrees_across_layouts_and_resume_boundaries() -> Result<()> {
+    let n = 257;
+    let x = Matrix::from_shape_fn((n, 17), |(i, j)| ((i * j + i + 7) as f64).sin() / 8.);
+    let strided = x.t().as_standard_layout().into_owned().reversed_axes();
+    assert!(strided.as_slice().is_none());
+    let mut y = Vector::from_shape_fn(n, |i| (i as f64).cos());
+    y[33] = 2e13; // Clip the gradient before applying the weight.
+    let w = Vector::from_shape_fn(n, |i| (i % 5) as f64 - 1.);
+    for alpha in [0., 2., 10.] {
+        // Include no shrinkage, repeated scale flushes and a full reset.
+        let mut cfg = SGDRegressor {
+            options: SgdOptions {
+                learning_rate: SgdRate::Constant(0.125),
+                alpha,
+                shuffle: false,
+                max_iter: 6,
+                n_iter_no_change: 2,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut a = cfg.fit_with_sample_weight(&x, &y, &w)?;
+        let mut b = cfg.fit_with_sample_weight(&strided, &y, &w)?;
+        let compare = |a: &SgdRegressorFit, b: &SgdRegressorFit| {
+            assert_eq!(a.coef, b.coef);
+            assert_eq!(a.intercept, b.intercept);
+            assert_eq!(a.samples_seen(), b.samples_seen());
+            assert_eq!(a.stop_reason(), b.stop_reason());
+        };
+        compare(&a, &b);
+        let mut bad = y.clone();
+        bad[256] = f64::MAX; // Weight zero still contributes to the monitor.
+        assert!(a.partial_fit(&x, &bad, Some(&w)).is_err());
+        compare(&a, &b);
+        cfg.options.fit_intercept = false;
+        a.partial_fit_with_config(&x, &y, None, &cfg)?;
+        b.partial_fit_with_config(&strided, &y, None, &cfg)?;
+        compare(&a, &b);
+        cfg.options.learning_rate = SgdRate::Optimal;
+        cfg.options.alpha = 1.;
+        a.partial_fit_with_config(&x, &y, Some(&w), &cfg)?;
+        b.partial_fit_with_config(&strided, &y, Some(&w), &cfg)?;
+        compare(&a, &b);
+    }
+    Ok(())
+}
 
 #[test]
 fn streaming_predictions_match_averaged_batches_on_strided_rows() -> Result<()> {

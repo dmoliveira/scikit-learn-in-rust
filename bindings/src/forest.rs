@@ -3,17 +3,27 @@ use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::ensemble::*;
 
-type Settings = (tree::Settings, usize, bool, Option<usize>, bool);
+type Settings = (
+    tree::Settings,
+    usize,
+    bool,
+    Option<usize>,
+    bool,
+    Option<f64>,
+);
 type Oob<'py> = (f64, Bound<'py, PyArray1<usize>>, Bound<'py, PyArray2<f64>>);
 
-fn options((base, n_estimators, bootstrap, max_samples, oob_score): Settings) -> ForestOptions {
-    ForestOptions {
+fn options(
+    (base, n_estimators, bootstrap, max_samples, oob_score, fraction): Settings,
+) -> (ForestOptions, Option<f64>) {
+    let options = ForestOptions {
         tree: tree::options(base),
         n_estimators,
         bootstrap,
         max_samples,
         oob_score,
-    }
+    };
+    (options, fraction)
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -54,7 +64,7 @@ impl Grove {
         random: bool,
         name: &str,
         w: Option<Y<'_>>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<(Self, usize)> {
         let criterion = tree::criterion(name)?;
         let (settings, balance) = settings;
         let balance = match balance.as_deref() {
@@ -67,20 +77,20 @@ impl Grove {
                 ));
             }
         };
-        let options = options(settings);
+        let (options, fraction) = options(settings);
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let w = tree::weights(w, y.len());
         py.detach(|| {
             if random {
                 ExtraTreesClassifier { options, criterion }
-                    .fit_with_class_weight(&x, &y, &w, balance)
+                    .fit_with_sampling(&x, &y, &w, balance, fraction)
             } else {
                 RandomForestClassifier { options, criterion }
-                    .fit_with_class_weight(&x, &y, &w, balance)
+                    .fit_with_sampling(&x, &y, &w, balance, fraction)
             }
         })
-        .map(|m| Self(Model::Classes(m)))
+        .map(|(m, draws)| (Self(Model::Classes(m)), draws))
         .map_err(invalid)
     }
     #[staticmethod]
@@ -91,19 +101,19 @@ impl Grove {
         settings: Settings,
         random: bool,
         w: Option<Y<'_>>,
-    ) -> PyResult<Self> {
-        let options = options(settings);
+    ) -> PyResult<(Self, usize)> {
+        let (options, fraction) = options(settings);
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let w = tree::weights(w, y.len());
         py.detach(|| {
             if random {
-                ExtraTreesRegressor { options }.fit_with_sample_weight(&x, &y, &w)
+                ExtraTreesRegressor { options }.fit_with_sampling(&x, &y, &w, fraction)
             } else {
-                RandomForestRegressor { options }.fit_with_sample_weight(&x, &y, &w)
+                RandomForestRegressor { options }.fit_with_sampling(&x, &y, &w, fraction)
             }
         })
-        .map(|m| Self(Model::Numbers(m)))
+        .map(|(m, draws)| (Self(Model::Numbers(m)), draws))
         .map_err(invalid)
     }
     fn importance(&self) -> Vec<f64> {

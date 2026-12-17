@@ -5,6 +5,8 @@ use super::{
 use crate::{
     Array2, Axis, Labels, Matrix, Result, Vector, argmax,
     metrics::native::{accuracy_score, r2_score},
+    reduction::column_sums,
+    sample_weight::{self, Rules},
 };
 use rand::{
     Rng, SeedableRng,
@@ -34,6 +36,9 @@ pub enum ForestClassWeight {
 pub struct ForestOptions {
     pub tree: TreeOptions,
     pub n_estimators: usize,
+    /// If true, nonzero sample weights may share either sign: only their
+    /// ratios determine the draw probabilities. Otherwise trees use the
+    /// weights directly and require nonnegative values.
     pub bootstrap: bool,
     pub max_samples: Option<usize>,
     pub oob_score: bool,
@@ -179,6 +184,26 @@ struct Bootstrap {
 }
 
 impl Bootstrap {
+    fn distribution(weights: &Vector, mass: f64) -> Result<Option<WeightedIndex<f64>>> {
+        if weights.iter().all(|&v| v == weights[0]) {
+            return Ok(None);
+        }
+        // After the sign check, |wᵢ| / Σ|w| = wᵢ / Σw. Feed magnitudes
+        // directly to the sampler without a second row-sized buffer.
+        let values = weights.iter().map(|v| v.abs());
+        let mass = mass.abs();
+        let dist = if mass.is_subnormal() || mass > f64::MAX / 2. {
+            // The sampler sums in row order, which can overflow even if
+            // the checked reduction was finite. A subnormal total has the
+            // opposite problem: too few distinct draw positions.
+            WeightedIndex::new(values.map(|v| v / mass))
+        } else {
+            WeightedIndex::new(values)
+        };
+        dist.map(Some)
+            .map_err(|_| "invalid bootstrap probabilities")
+    }
+
     fn counts(&self, seed: u64) -> Vector {
         let mut rng = StdRng::seed_from_u64(seed);
         let mut counts = Vector::zeros(self.n);
@@ -233,13 +258,26 @@ impl Bootstrap {
     }
 }
 
+// NumPy sums the logical vector in buffers. A one-ULP change can cost a
+// whole draw when truncating a fractional max_samples at an integer.
+fn population_sum(weights: ndarray::ArrayView1<'_, f64>) -> f64 {
+    weights
+        .axis_chunks_iter(Axis(0), 8192)
+        .map(|block| column_sums(block, |w| [w])[0])
+        .sum()
+}
+
 fn balance(weights: &mut Vector, codes: &Labels, classes: usize, sampled: bool) -> Result<()> {
     let mut totals = vec![0.; classes];
     for (&code, &weight) in codes.iter().zip(weights.iter()) {
         totals[code] += weight;
     }
     let present = totals.iter().filter(|&&mass| mass > 0.).count();
-    let total: f64 = totals.iter().sum();
+    let total = if sampled {
+        totals.iter().sum()
+    } else {
+        population_sum(totals.as_slice().into())
+    };
     if !total.is_finite() || (!sampled && present != classes) {
         return Err("balanced class_weight needs positive weight for every class");
     }
@@ -268,16 +306,25 @@ fn train(
     options: ForestOptions,
     extra: bool,
     class_weight: ForestClassWeight,
-) -> Result<Forest> {
+    fraction: Option<f64>,
+) -> Result<(Forest, usize)> {
     let n = x.nrows();
-    split::validate(x, y, weights, options.tree)?;
+    let rules = if options.bootstrap {
+        Rules::COMMON_SIGN
+    } else {
+        Rules::FINITE_MASS
+    };
+    let mass = split::validate(x, y, weights, options.tree, rules)?;
     if options.n_estimators == 0
-        || (!options.bootstrap && (options.max_samples.is_some() || options.oob_score))
+        || (!options.bootstrap
+            && (options.max_samples.is_some() || fraction.is_some() || options.oob_score))
     {
         return Err("need at least one tree; max_samples and out-of-bag scoring require bootstrap");
     }
-    let draws = options.max_samples.unwrap_or(n);
-    if draws == 0 {
+    if fraction.is_some_and(|f| !(f > 0. && f <= 1.) || options.max_samples.is_some()) {
+        return Err("expected a fraction in (0, 1] instead of an integer max_samples");
+    }
+    if options.max_samples == Some(0) {
         return Err("max_samples must be positive");
     }
     let per_draw = options.bootstrap && class_weight == ForestClassWeight::BalancedSubsample;
@@ -286,17 +333,33 @@ fn train(
         && class_weight != ForestClassWeight::None
         && let Target::Classes(codes, k, _) = y
     {
-        balanced = weights.clone();
+        // Global balancing preserves a common sign: both the total and
+        // each represented class mass change sign together.
+        balanced = weights.mapv(f64::abs);
         balance(&mut balanced, codes, k, false)?;
-        crate::sample_weight::check(Some(&balanced), n, crate::sample_weight::Rules::FINITE_MASS)?;
+        sample_weight::check(Some(&balanced), n, Rules::FINITE_MASS)?;
         &balanced
     } else {
         weights
     };
+    // The count uses the signed total, after any global class adjustment.
+    // A negative total always hits the one-draw minimum. The default
+    // (one draw per row) is therefore distinct from the fraction 1.0.
+    let draws = match fraction {
+        None => options.max_samples.unwrap_or(n),
+        Some(_) if mass < 0. => 1,
+        Some(f) => {
+            let count = f * population_sum(weights.view());
+            if count >= usize::MAX as f64 {
+                return Err("fractional bootstrap sample count overflow");
+            }
+            (count as usize).max(1)
+        }
+    };
     // With bootstrap, weights specify draw probabilities. Otherwise the tree
     // directly uses the original row weights, as in scikit-learn 1.10.
-    let distribution = if options.bootstrap && weights.iter().any(|&v| v != weights[0]) {
-        Some(WeightedIndex::new(weights).map_err(|_| "invalid bootstrap probabilities")?)
+    let distribution = if options.bootstrap {
+        Bootstrap::distribution(weights, mass)?
     } else {
         None
     };
@@ -341,11 +404,12 @@ fn train(
         .oob_score
         .then(|| sampling.out_of_bag(x, y, &trees, &seeds))
         .transpose()?;
-    Ok(Forest {
+    let forest = Forest {
         trees,
         importance,
         out_of_bag,
-    })
+    };
+    Ok((forest, draws))
 }
 
 macro_rules! builders {
@@ -436,10 +500,27 @@ macro_rules! classifier {
                 w: &Vector,
                 class_weight: ForestClassWeight,
             ) -> Result<FittedForestClassifier> {
+                self.fit_with_sampling(x, y, w, class_weight, None)
+                    .map(|(fit, _)| fit)
+            }
+
+            /// Fit and return the number of rows drawn per tree (all rows without
+            /// bootstrap). A fraction in (0, 1] replaces an unset `max_samples`
+            /// and multiplies the signed mass after global class balancing.
+            /// Truncate to an integer with a minimum of one draw.
+            pub fn fit_with_sampling(
+                &self,
+                x: &Matrix,
+                y: &Labels,
+                w: &Vector,
+                class_weight: ForestClassWeight,
+                fraction: Option<f64>,
+            ) -> Result<(FittedForestClassifier, usize)> {
                 let (classes, codes) = encode(y);
                 let target = Target::Classes(&codes, classes.len(), self.criterion);
-                let forest = train(x, target, w, self.options, $extra, class_weight)?;
-                Ok(FittedForestClassifier { forest, classes })
+                let (forest, draws) =
+                    train(x, target, w, self.options, $extra, class_weight, fraction)?;
+                Ok((FittedForestClassifier { forest, classes }, draws))
             }
         }
     };
@@ -464,6 +545,19 @@ macro_rules! regressor {
                 y: &Vector,
                 w: &Vector,
             ) -> Result<FittedForestRegressor> {
+                self.fit_with_sampling(x, y, w, None).map(|(fit, _)| fit)
+            }
+
+            /// Fit and return the number of rows drawn per tree (all rows without
+            /// bootstrap). A fraction in (0, 1] replaces an unset `max_samples`
+            /// and multiplies the signed weight sum, with a minimum of one draw.
+            pub fn fit_with_sampling(
+                &self,
+                x: &Matrix,
+                y: &Vector,
+                w: &Vector,
+                fraction: Option<f64>,
+            ) -> Result<(FittedForestRegressor, usize)> {
                 train(
                     x,
                     Target::Numbers(y),
@@ -471,8 +565,9 @@ macro_rules! regressor {
                     self.options,
                     $extra,
                     ForestClassWeight::None,
+                    fraction,
                 )
-                .map(FittedForestRegressor)
+                .map(|(forest, draws)| (FittedForestRegressor(forest), draws))
             }
         }
     };

@@ -257,8 +257,13 @@ def test_stored_zero_is_not_missing_and_sparse_paths_have_explicit_limits():
         filled = rust.SimpleImputer().fit_transform(missing)
         assert filled[0, 0] == pytest.approx(14 / 3)
         assert filled[1, 1] == 0.
-    with pytest.raises((TypeError, ValueError)):
-        rust.SimpleImputer().fit(stored)
+    for features in (stored, csr(x)):
+        imputer = rust.SimpleImputer().fit(features)
+        np.testing.assert_allclose(imputer.statistics_, x.mean(axis=0))
+        np.testing.assert_array_equal(imputer.transform(features).toarray(), x)
+    for cls in (rust.KNNImputer, rust.IterativeImputer):
+        with pytest.raises(ValueError, match="dense input"):
+            cls().fit(stored)
 
 
 @pytest.mark.parametrize("sparse", [False, True])

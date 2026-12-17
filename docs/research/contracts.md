@@ -20,7 +20,9 @@ exercise these boundaries:
 * **Data and weights:** explicit and implicit CSR zeros give the same scores
   as dense zeros for RidgeClassifier and logistic regression. NaNs are
   rejected by these fits. Dense numeric SimpleImputer fills a missing
-  reading with 14/3, keeping observed zeros. Sparse imputation is unsupported.
+  reading with 14/3, keeping observed zeros. That revision rejected sparse
+  imputation. The [sparse follow-up](../fitted-state.md#what-does-a-blank-sparse-reading-mean)
+  accepts CSR and CSC for numeric means, medians and flags.
   Negative weights and zero total class mass are errors in these solvers.
   A one-positive-weight RANSAC sample may draw a subset of zero mass (seed
   42). Selecting all four rows predicts the sole positive-weight target.
@@ -35,6 +37,23 @@ exercise these boundaries:
    one-vs-rest and voting; hard labels, signed margins and positive-class
    probabilities have distinct contracts. The [adapter](../model_selection.md#when-is-a-label-not-enough)
    landed in [#352](https://github.com/dmoliveira/scikit-learn-in-rust/pull/352).
+
+## Which step needs a dense table?
+
+`SimpleImputer → StandardScaler(with_mean=False) → RidgeClassifier`
+accepts sparse numeric readings, including stored NaNs. On the
+[eight-row example](../../tests/test_sparse_imputation.py), the median
+pipeline predicts `[7, 7, 99, 7]` on four queries. Its margins match the
+pinned reference within `1e-12` absolute and relative tolerance. Reloading
+the fitted pipeline reproduces the sparse-query margins exactly.
+
+Try replacing the last two steps with `OneHotEncoder → LogisticRegression`.
+The **encoder** needs a dense category table. Iterating a sparse matrix
+as nested Python sequences could instead learn one category for an entire
+row. [Both categorical encoders](../../tests/test_reference.py) now reject
+sparse input explicitly. `OneHotEncoder(sparse_output=True)` controls the
+**result**, not the input. `KNNImputer` and `IterativeImputer` still
+require dense training and query rows.
 
 ## Why does a direct prediction work when a scorer fails?
 

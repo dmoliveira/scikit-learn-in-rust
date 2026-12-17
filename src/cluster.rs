@@ -16,7 +16,7 @@ mod cut;
 pub use crate::manifold::SpectralAffinity;
 pub use cut::{AssignLabels, SpectralClustering, SpectralClusters};
 mod density;
-pub use density::{DBSCAN, DensityClusters};
+pub use density::{DBSCAN, DensityClusters, DensityPartition};
 mod distance;
 pub use distance::DistanceMetric;
 pub(crate) use distance::{Distances, nearest_rows};

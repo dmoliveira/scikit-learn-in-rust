@@ -1,10 +1,10 @@
 use super::{
     HistBoostingOptions,
     bins::{Bins, MISSING},
+    features::Features,
 };
 use crate::Result;
 use ndarray::ArrayView1;
-use rand::{rngs::StdRng, seq::index};
 use std::{cmp::Ordering, collections::BinaryHeap, ops::Range};
 
 /// Children occupy adjacent slots `left` and `left + 1`. A threshold of
@@ -146,27 +146,31 @@ struct Search<'a> {
     bins: &'a Bins,
     derivatives: &'a [(f64, f64)],
     options: HistBoostingOptions,
-    rng: &'a mut StdRng,
-    features: Vec<usize>,
 }
 
 impl Search<'_> {
-    fn best(&mut self, rows: &[usize], parent: Stats, depth: usize) -> Result<Option<Split>> {
+    fn best(
+        &self,
+        rows: &[usize],
+        parent: Stats,
+        depth: usize,
+        features: &mut Features,
+    ) -> Result<Option<Split>> {
         let cfg = self.options;
         if cfg.max_depth == Some(depth)
             || rows.len() / 2 < cfg.min_samples_leaf
-            || parent.h < 2. * MIN_HESSIAN
+            || (depth == 0 && parent.h < MIN_HESSIAN)
         {
             return Ok(None);
         }
-        let mut best = None;
-        let p = self.bins.columns.len();
-        if cfg.max_features < 1. {
-            let n = ((p as f64 * cfg.max_features) as usize).max(1);
-            self.features = index::sample(self.rng, p, n).into_vec();
-            self.features.sort_unstable();
+        // The reference asks the splitter for candidates before learning
+        // that even two minimum-curvature children would be impossible.
+        let columns = features.draw();
+        if parent.h < 2. * MIN_HESSIAN {
+            return Ok(None);
         }
-        let (blocks, tail) = self.features.as_chunks::<4>();
+        let mut best = None;
+        let (blocks, tail) = columns.as_chunks::<4>();
         self.scan(blocks, rows, &mut best)?;
         self.scan(tail.as_chunks::<1>().0, rows, &mut best)?;
         Ok(best)
@@ -273,14 +277,12 @@ pub(super) fn grow(
     train: &[usize],
     derivatives: &[(f64, f64)],
     options: HistBoostingOptions,
-    rng: &mut StdRng,
+    features: &mut Features,
 ) -> Result<HistTree> {
-    let mut search = Search {
+    let search = Search {
         bins,
         derivatives,
         options,
-        rng,
-        features: (0..bins.columns.len()).collect(),
     };
     let mut root = Stats::default();
     for &i in train {
@@ -297,7 +299,7 @@ pub(super) fn grow(
         }],
         depth: 0,
     };
-    let Some(split) = search.best(train, root, 0)? else {
+    let Some(split) = search.best(train, root, 0, features)? else {
         return Ok(tree);
     };
     let mut rows = train.to_vec();
@@ -350,7 +352,9 @@ pub(super) fn grow(
                 value,
                 count: stats.count,
             });
-            if !full && let Some(split) = search.best(&rows[part.clone()], stats, depth + 1)? {
+            if !full
+                && let Some(split) = search.best(&rows[part.clone()], stats, depth + 1, features)?
+            {
                 pending.push(Pending {
                     id: child,
                     rows: part,

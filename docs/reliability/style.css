@@ -53,6 +53,8 @@ details a{font-size:13px}
 .detail code{font:11px var(--mono);color:var(--orange)}
 .table-wrap{overflow-x:auto;margin:14px 0}
 .record{font-size:13px;margin:12px 0}
+.record button{font:inherit;color:var(--mint);background:var(--bg);border:1px solid currentColor;border-radius:6px;padding:7px 12px;cursor:pointer}
+.record button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .record details{border:0;margin:0;padding:0}
 .record pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font:12px/1.55 var(--mono)}
 .record .outside,.record .changed-vote{background:#ffa76e12;color:var(--orange)}

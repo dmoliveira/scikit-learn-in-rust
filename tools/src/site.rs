@@ -15,7 +15,7 @@ use std::{
 
 pub const SITE: &str = "target/site";
 
-fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
+pub(super) fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;

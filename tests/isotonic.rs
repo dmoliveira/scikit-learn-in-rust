@@ -52,6 +52,34 @@ fn mixed_binary_and_weighted_blocks_match_the_interval_formula() -> Result<()> {
 }
 
 #[test]
+fn a_binary_plateau_at_one_quarter_stays_on_the_bin_edge() -> Result<()> {
+    // Ordered calibration rows 138..146 in the held-out digits exercise.
+    // Merging the means of the first three and last five gives 0.25.next_up().
+    let x = array![0., 1., 2., 3., 4., 5., 6., 7.];
+    let y = array![1., 0., 0., 1., 0., 0., 0., 0.];
+    let expected = y.mapv(|_| 0.25);
+    assert_eq!(isotonic_regression(&y, None, true)?, expected);
+    let model = IsotonicRegression::default().fit(&x, &y)?;
+    assert_eq!(*model.y_thresholds(), array![0.25, 0.25]);
+    assert_eq!(
+        model.predict(&array![0., 5.5, 7.])?,
+        array![0.25, 0.25, 0.25]
+    );
+    // The same calculation also applies to tied locations and unit weights.
+    let loc = array![0., 0., 0., 1., 1., 1., 1., 1.];
+    let model = IsotonicRegression::default().fit_with_sample_weight(&loc, &y, &y.mapv(|_| 1.))?;
+    assert_eq!(model.predict(&array![0.5])?[0], 0.25);
+    // A discarded row must not switch the other rows to rounded means.
+    let with_zero = IsotonicRegression::default().fit_with_sample_weight(
+        &array![0., 1., 2., 3., 4., 5., 6., 7., 3.5],
+        &array![1., 0., 0., 1., 0., 0., 0., 0., 42.],
+        &array![1., 1., 1., 1., 1., 1., 1., 1., 0.],
+    )?;
+    assert_eq!(with_zero.predict(&x)?, expected);
+    Ok(())
+}
+
+#[test]
 fn tied_x_pools_before_ordering_and_clips_after_fitting() -> Result<()> {
     let x = array![4., 2., 2., 0., 1., 3., 1.5];
     let y = array![9., 5., 1., 0., 6., 3., 500.];
