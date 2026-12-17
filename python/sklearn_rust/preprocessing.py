@@ -2,6 +2,7 @@
 import numbers
 import warnings
 from collections.abc import Iterable, Mapping, Set
+from copy import copy, deepcopy
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -9,7 +10,7 @@ from numpy.typing import ArrayLike, NDArray
 from . import _native
 from ._base import (_array, _class_indices, _features, _input_names, _integer, _label_array,
                     _seed, _Transformer, _unpack, _valid_label_numbers, _wide_id)
-from ._sparse import combine_duplicates
+from ._sparse import combine_duplicates, numeric_entries
 
 
 def _names(model: _Transformer, input_features: ArrayLike | None) -> NDArray[np.object_]:
@@ -21,6 +22,237 @@ class _OneToOne(_Transformer):
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Return one name per fitted column, using x0, x1, … by default."""
         return _names(self, input_features)
+
+
+def _float_dtype(x):
+    return x.dtype if x.dtype in (np.float16, np.float32) else np.dtype(np.float64)
+
+
+class _Extrema(_OneToOne):
+    _allow_nan = True
+    _narrow = False
+    # Pickles before these constructor keys used a fresh, unclipped output.
+    copy = True
+    clip = False
+
+    def _bounds(self):
+        return (-1., 1.)
+
+    def _undefined_scales(self):
+        return self._fitted().undefined()
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if "_model" in state and "_units" not in state:
+            # Early double-precision checkpoints have editable reports.
+            # Later narrow checkpoints kept their typed units only there.
+            if self._narrow:
+                units = [self.scale_, self.min_] if self._kind == "range" else [self.scale_]
+            else:
+                units = self._model.stats()[-2 if self._kind == "range" else -1:]
+            self._units = tuple(np.array(v) for v in units)
+
+    def _input(self, X, width=None):
+        x = self._checked_matrix(X, width)
+        if not hasattr(x, "tocsr"):
+            return x if _float_dtype(x) != np.float64 else _array(x)
+        if not self._sparse_input:
+            raise ValueError("MinMaxScaler does not accept sparse input")
+        if getattr(x, "has_canonical_format", True):
+            return x
+        # Coalesce in full precision before learning, clipping or casting.
+        # The result has no one-to-one writeback to the original entries.
+        data = numeric_entries(x, allow_nan=True).tocsr(copy=True)
+        data.sum_duplicates()
+        with np.errstate(over="ignore"):
+            return data.astype(_float_dtype(x), copy=False)
+
+    def _learn(self, X, update, *, transform=False):
+        for key in ("clip", "copy"):
+            if not isinstance(getattr(self, key), (bool, np.bool_)):
+                raise ValueError(f"{key} must be boolean")
+        bounds = self._bounds()
+        x = self._input(X, self.n_features_in_ if update else None)
+        batch = _features(x, allow_nan=True)
+        batch_dtype = _float_dtype(x)
+        dtype = np.result_type(self._units[0].dtype, batch_dtype) if update else batch_dtype
+        if update:
+            # A finite double-precision fit may be unrepresentable after
+            # rounding to the batch dtype. Stage those updates privately.
+            model = self._model
+            if self._kind == "range" and batch_dtype != np.float64:
+                model = deepcopy(model)
+            model.update(batch, bounds)
+        else:
+            model = _native.Scaler(batch, self._kind, bounds)
+        # A failed transform must leave the previous fit usable.
+        target = copy(self) if transform else self
+        try:
+            with np.errstate(over="raise", invalid="raise"):
+                target._stats(model.stats(), dtype, batch_dtype, bounds)
+        except FloatingPointError as exc:
+            raise ValueError("Unrepresentable feature scale or offset") from exc
+        if not update:
+            target.n_samples_seen_ = x.shape[0]
+        elif hasattr(self, "n_samples_seen_"):  # legacy pickles have no count
+            self.n_samples_seen_ += x.shape[0]
+        target._store(model, batch)
+        if transform:
+            output = target._apply(x, False, batch)
+            self.__dict__.update(target.__dict__)
+            return output
+        return self
+
+    def fit(self, X, y=None):
+        return self._learn(X, False)
+
+    def fit_transform(self, X, y=None):
+        return self._learn(X, False, transform=True)
+
+    def partial_fit(self, X, y=None):
+        return self._learn(X, hasattr(self, "_model"))
+
+    def _apply(self, X, inverse, batch=None):
+        model = self._fitted()
+        x = self._input(X, self.n_features_in_) if batch is None else X
+        clip = not inverse and bool(self.clip)
+        bounds = self._bounds() if clip else (0., 1.)
+        if hasattr(x, "tocsr"):
+            return self._sparse(x, inverse, clip, batch)
+        dtype = _float_dtype(x)
+        if dtype == np.float64 and not self._narrow:
+            if batch is None:
+                batch = _features(x, allow_nan=True)
+            out = model.transform(batch, inverse, clip, bounds)
+        else:
+            # NumPy rounds *each* in-place operation to the query dtype.
+            # Casting the final double alone loses e.g. a small offset.
+            out = np.array(x, dtype=dtype, copy=True, order="K")
+            if np.isinf(out).any():
+                raise ValueError("X must not contain infinity")
+            self._apply_typed(out, inverse)
+            if clip:
+                np.clip(out, *np.asarray(bounds, dtype=dtype), out=out)
+        if not self.copy and x.dtype == out.dtype and x.flags.writeable:
+            x[...] = out
+            return x
+        return out
+
+    def transform(self, X):
+        return self._apply(X, False)
+
+    def inverse_transform(self, X):
+        return self._apply(X, True)
+
+
+class MinMaxScaler(_Extrema):
+    """Map training extrema to ``feature_range``. Clipping loses outlier distances."""
+    _kind = "range"
+    feature_range = (0, 1)
+
+    def __init__(self, feature_range=(0, 1), *, copy=True, clip=False):
+        self.feature_range = feature_range
+        self.copy = copy
+        self.clip = clip
+
+    def _bounds(self):
+        bounds = self.feature_range
+        if (not isinstance(bounds, tuple) or len(bounds) != 2
+                or not all(isinstance(v, numbers.Real) for v in bounds)):
+            raise ValueError("feature_range must be a pair of numbers in a tuple")
+        try:
+            lo, hi = map(float, bounds)
+        except OverflowError as exc:
+            raise ValueError("feature_range bounds must be finite") from exc
+        if not lo < hi or not np.isfinite(hi - lo):
+            raise ValueError("feature_range must have increasing bounds and finite width")
+        return lo, hi
+
+    def _stats(self, stats, dtype, batch_dtype, bounds):
+        lo, hi, scale, offset = stats
+        lo, hi = np.asarray(lo, dtype=dtype), np.asarray(hi, dtype=dtype)
+        span = hi - lo
+        if batch_dtype != np.float64:
+            # Bounds are rounded in the incoming batch's dtype, before
+            # earlier batches can promote the raw extrema to a wider type.
+            low, high = np.asarray(bounds, dtype=batch_dtype)
+            divisor = span.copy()
+            divisor[divisor < 10 * np.finfo(dtype).eps] = 1
+            scale = (high - low) / divisor
+            if not low < high or np.any(scale == 0):
+                raise ValueError("feature_range collapses at the input precision")
+            offset = low - lo * scale
+        self._narrow = batch_dtype != np.float64
+        self.data_min_, self.data_max_, self.data_range_ = lo, hi, span
+        self.scale_, self.min_ = np.asarray(scale), np.asarray(offset)
+        self._units = self.scale_.copy(), self.min_.copy()
+
+    def _apply_typed(self, out, inverse):
+        scale, offset = self._units
+        if inverse:
+            out -= offset
+            out /= scale
+        else:
+            out *= scale
+            out += offset
+
+
+class MaxAbsScaler(_Extrema):
+    """Preserve zero and optionally clip scaled readings to [−1, 1]."""
+    _kind = "max_abs"
+    _sparse_input = True
+
+    def __init__(self, *, copy=True, clip=False):
+        self.copy = copy
+        self.clip = clip
+
+    def _stats(self, stats, dtype, batch_dtype, bounds):
+        maximum, scale = stats
+        maximum, scale = np.asarray(maximum, dtype=dtype), np.asarray(scale, dtype=dtype)
+        self._narrow = dtype != np.float64
+        if self._narrow:
+            scale[maximum < 10 * np.finfo(dtype).eps] = 1
+        self.max_abs_, self.scale_ = maximum, scale
+        self._units = (scale.copy(),)
+
+    def _apply_typed(self, out, inverse):
+        if inverse:
+            out *= self._units[0]
+        else:
+            out /= self._units[0]
+
+    def _sparse(self, x, inverse, clip, batch):
+        from scipy.sparse import csr_array, sparray
+
+        if self._narrow:
+            out = x.astype(_float_dtype(x), copy=True).tocsr()
+            out.sum_duplicates()
+            if np.isinf(out.data).any():
+                raise ValueError("X must not contain infinity")
+            scale, = self._units
+            factors = scale if inverse else 1. / scale
+            with np.errstate(over="ignore"):
+                out.data *= factors[out.indices]
+            if clip:
+                np.clip(out.data, -1., 1., out=out.data)
+        else:
+            if batch is None:
+                batch = _features(x, allow_nan=True)
+            out = _unpack(self._model.transform(batch, inverse, clip))
+            if x.dtype == np.float32:
+                with np.errstate(over="ignore"):
+                    out.data = out.data.astype(np.float32)
+        # Clipping can bring an overflowing intermediate back into range.
+        # Reject a remaining infinity before committing to the input buffer.
+        if (self._narrow or x.dtype == np.float32) and np.isinf(out.data).any():
+            raise ValueError("max-abs scaling overflow")
+        # Coalescing duplicates changes both positions and count. Only
+        # write back when each value has exactly one original destination.
+        if (not self.copy and x.format in ("csr", "csc") and x.has_canonical_format
+                and x.dtype == out.dtype and x.data.flags.writeable):
+            x.data[...] = out.asformat(x.format).data
+            return x
+        return csr_array(out) if isinstance(x, sparray) else out
 
 
 class _Marginals(_OneToOne):

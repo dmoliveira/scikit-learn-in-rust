@@ -2,7 +2,7 @@
 //! recorder separately, then reconstruct eligibility without using its fitted
 //! state. A new file is neither a source gap nor permission to reuse a tick.
 use super::{FEEDS, Feed, Manifest, Observation, Quantiles, Snapshot, WARMUP, digest, quantiles};
-use crate::streams::write_new;
+use crate::streams::{Failure, write_new};
 use anyhow::{Context, Result, ensure};
 use chrono::DateTime;
 use serde::Serialize;
@@ -16,6 +16,8 @@ const DAY: i64 = 1440 * MINUTE;
 const MIN_SCORED: usize = 12;
 const MIN_POLL_FRACTION: f64 = 0.8;
 
+mod answers;
+pub(in crate::streams) mod decisions;
 mod pilot;
 
 #[derive(Default, Serialize)]
@@ -59,6 +61,11 @@ struct Calendar {
     unit: &'static str,
     polls_per_full_day: usize,
     days: BTreeMap<String, Day>,
+    // Score the same checked observations without reopening any capture.
+    #[serde(skip)]
+    rows: Vec<Observation>,
+    #[serde(skip)]
+    missing: BTreeMap<&'static str, usize>,
 }
 
 #[derive(Serialize)]
@@ -127,6 +134,7 @@ fn account(feed: Feed, rows: &[Observation], h: usize, days: &mut Days) {
 struct Series {
     days: Days,
     rows: Vec<Observation>,
+    missing: BTreeMap<&'static str, usize>,
 }
 
 impl Series {
@@ -147,6 +155,12 @@ impl Series {
             day.peak_rss_bytes_at_polls = day.peak_rss_bytes_at_polls.max(Some(p.rss_bytes));
             let Some(forecast) = p.forecast else {
                 day.rejected += 1;
+                let reason = match p.reading {
+                    Err(Failure::Network) => "network",
+                    Err(Failure::Invalid) => "invalid",
+                    Ok(_) => "rejected",
+                };
+                *self.missing.entry(reason).or_default() += 1;
                 continue;
             };
             let reading = p
@@ -155,6 +169,7 @@ impl Series {
             if let Some(previous) = self.rows.last() {
                 if reading.event_s <= previous.reading.event_s {
                     day.repeated_at_join += 1;
+                    *self.missing.entry("repeat_across_captures").or_default() += 1;
                     continue;
                 }
                 ensure!(
@@ -188,6 +203,7 @@ impl Series {
                 "duplicate daily schedule"
             );
             day.skipped = day.planned - day.attempted;
+            *self.missing.entry("missed").or_default() += day.skipped;
             day.fetch_us = quantiles(std::mem::take(&mut day.fetches));
             day.meets_daily_minima =
                 day.attempted as f64 >= MIN_POLL_FRACTION * polls_per_full_day as f64;
@@ -210,6 +226,8 @@ impl Series {
             unit: feed.unit(),
             polls_per_full_day,
             days,
+            rows: self.rows,
+            missing: self.missing,
         })
     }
 }

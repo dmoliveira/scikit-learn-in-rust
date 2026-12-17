@@ -10477,7 +10477,7 @@
     {
       "module": "naive_bayes",
       "name": "BernoulliNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py", "tests/test_label_identity.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/weighted_bayes.rs", "tests/test_bayes_smoothing.py", "tests/test_bayes_weights.py", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
         {
           "name": "class_count",
@@ -10541,7 +10541,7 @@
     {
       "module": "naive_bayes",
       "name": "CategoricalNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py", "tests/test_label_identity.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/weighted_bayes.rs", "tests/test_bayes_smoothing.py", "tests/test_bayes_weights.py", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
         {
           "name": "class_count",
@@ -10590,7 +10590,7 @@
     {
       "module": "naive_bayes",
       "name": "ComplementNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py", "tests/test_label_identity.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/weighted_bayes.rs", "tests/test_bayes_smoothing.py", "tests/test_bayes_weights.py", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
         {
           "name": "class_count",
@@ -10769,7 +10769,7 @@
       "module": "naive_bayes",
       "name": "MultinomialNB",
       "source": ["src/naive_bayes/discrete.rs", "python/sklearn_rust/naive_bayes.py"],
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py", "tests/test_label_identity.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/weighted_bayes.rs", "tests/test_bayes_smoothing.py", "tests/test_bayes_weights.py", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
         {
           "name": "padding_collision",
@@ -12245,13 +12245,37 @@
       "name": "MaxAbsScaler",
       "source": [
         "src/preprocessing/scaling.rs", "src/preprocessing/scaling/checkpoint.rs",
-        "bindings/src/transforms.rs", "python/sklearn_rust/__init__.py", "python/sklearn_rust/_column_inverse.py"
+        "bindings/src/transforms.rs", "python/sklearn_rust/__init__.py", "python/sklearn_rust/preprocessing.py",
+        "python/sklearn_rust/_column_inverse.py"
       ],
       "tests": [
-        "tests/preprocess.rs", "tests/numeric_state.rs", "tests/test_sparse_scaling.py",
+        "tests/preprocess.rs", "tests/numeric_state.rs", "tests/test_sparse_scaling.py", "tests/test_extrema.py",
         "tests/test_reference.py", "tests/test_fitted_state.py", "tests/test_estimator_protocol.py",
-        "tests/test_column_recovery.py", "benchmarks/tests/continuation_reference/numeric.rs",
+        "tests/test_column_recovery.py", "benchmarks/tests/continuation_reference.rs",
+        "benchmarks/tests/continuation_reference/numeric.rs",
         "benchmarks/check_scale_recovery.py", "benchmarks/check_batch_extrema.py"
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference continuation_reference",
+          "date": "2026-12-17",
+          "options": "Reload between two dense batches and again before prediction. Check all 4,097 × 17 scaled and inverse values with and without clipping to [−1, 1], at zero absolute tolerance. Includes a constant feature and one near 10¹⁵.",
+          "report": "docs/reliability/runs/continuation-2026-12-17.txt",
+          "samples": 24577,
+          "status": "passed",
+          "test": "held_out_clipping_loses_distance_but_preserves_the_fitted_map",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference continuation_reference",
+          "date": "2026-12-17",
+          "options": "Reload a 4,096-column CSR fit. Check 8,193 new rows including 2,049 empty rows. Compare row boundaries, indices and 12,288 stored values exactly in each direction with clipping off and on. Multiplication by a rounded reciprocal differs from division here.",
+          "report": "docs/reliability/runs/continuation-2026-12-17.txt",
+          "samples": 4096,
+          "status": "passed",
+          "test": "sparse_clipping_keeps_empty_rows_and_stored_zeros",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
       ],
       "theorems": [
         {
@@ -12326,15 +12350,34 @@
       "name": "MinMaxScaler",
       "source": [
         "src/preprocessing/scaling.rs", "src/preprocessing/scaling/checkpoint.rs",
-        "bindings/src/transforms.rs", "python/sklearn_rust/__init__.py", "python/sklearn_rust/_column_inverse.py"
+        "bindings/src/transforms.rs", "python/sklearn_rust/__init__.py", "python/sklearn_rust/preprocessing.py",
+        "python/sklearn_rust/_column_inverse.py"
       ],
       "tests": [
-        "tests/preprocess.rs", "tests/numeric_state.rs", "tests/test_sparse_scaling.py",
+        "tests/preprocess.rs", "tests/numeric_state.rs", "tests/test_sparse_scaling.py", "tests/test_extrema.py",
         "tests/test_reference.py", "tests/test_fitted_state.py", "tests/test_estimator_protocol.py",
-        "tests/test_column_recovery.py", "benchmarks/tests/continuation_reference/numeric.rs",
+        "tests/test_column_recovery.py", "benchmarks/tests/continuation_reference.rs",
+        "benchmarks/tests/continuation_reference/numeric.rs",
         "benchmarks/check_scale_recovery.py", "benchmarks/check_batch_extrema.py"
       ],
+      "checks": [
+        {
+          "command": "cargo xtask reference continuation_reference",
+          "date": "2026-12-17",
+          "options": "Fit 16,384 rows to [3, 7], reload, update with 8,193 rows and [−2.5, 4], then reload. Check all 4,097 × 17 scaled and inverse values with and without clipping at zero absolute tolerance, including a constant feature and one near 10¹⁵.",
+          "report": "docs/reliability/runs/continuation-2026-12-17.txt",
+          "samples": 24577,
+          "status": "passed",
+          "test": "held_out_clipping_loses_distance_but_preserves_the_fitted_map",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ],
       "theorems": [
+        {
+          "name": "clipping_loses_distance",
+          "path": "proofs/Streaming.lean",
+          "scope": "For positive training and output spans in exact arithmetic, two distinct readings at or above the training maximum clip to the same endpoint. No inverse can recover both."
+        },
         {
           "name": "peak_spec",
           "path": "proofs/BatchExtrema.lean",

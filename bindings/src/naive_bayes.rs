@@ -34,6 +34,7 @@ impl Categories {
     }
 
     #[new]
+    #[pyo3(signature = (x, y, n_classes, settings, class_prior, weights=None))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -41,15 +42,18 @@ impl Categories {
         n_classes: usize,
         settings: CategorySettings,
         class_prior: Option<Y<'_>>,
+        weights: Option<Y<'_>>,
     ) -> PyResult<Self> {
         let cfg = categories(settings);
         let masses = prior(class_prior);
+        let weights = weights.map(|w| w.as_array().to_owned());
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
         let labels: Vec<_> = (0..n_classes).collect();
-        py.detach(|| cfg.fit_with_prior(&x, &y, &labels, masses))
+        py.detach(|| cfg.fit_with_prior_and_weights(&x, &y, &labels, masses, weights.as_ref()))
             .map(Self)
             .map_err(invalid)
     }
+    #[pyo3(signature = (x, y, settings, class_prior, weights=None))]
     fn update(
         &mut self,
         py: Python<'_>,
@@ -57,12 +61,19 @@ impl Categories {
         y: Classes<'_>,
         settings: CategorySettings,
         class_prior: Option<Y<'_>>,
+        weights: Option<Y<'_>>,
     ) -> PyResult<()> {
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
         let masses = prior(class_prior);
+        let weights = weights.map(|w| w.as_array().to_owned());
         py.detach(|| {
-            self.0
-                .partial_fit_with_prior(&x, &y, categories(settings), masses)
+            self.0.partial_fit_with_prior_and_weights(
+                &x,
+                &y,
+                categories(settings),
+                masses,
+                weights.as_ref(),
+            )
         })
         .map_err(invalid)
     }
@@ -127,6 +138,7 @@ impl Discrete {
     }
 
     #[new]
+    #[pyo3(signature = (x, y, n_classes, settings, class_prior, weights=None))]
     fn new(
         py: Python<'_>,
         x: &Input,
@@ -134,15 +146,20 @@ impl Discrete {
         n_classes: usize,
         settings: Settings<'_>,
         class_prior: Option<Y<'_>>,
+        weights: Option<Y<'_>>,
     ) -> PyResult<Self> {
         let cfg = discrete(settings)?;
         let masses = prior(class_prior);
+        let weights = weights.map(|w| w.as_array().to_owned());
         let labels: Vec<_> = (0..n_classes).collect();
         let y = y.as_array().to_owned();
-        py.detach(|| cfg.fit_with_prior(x.view(), &y, &labels, masses))
-            .map(Self)
-            .map_err(invalid)
+        py.detach(|| {
+            cfg.fit_with_prior_and_weights(x.view(), &y, &labels, masses, weights.as_ref())
+        })
+        .map(Self)
+        .map_err(invalid)
     }
+    #[pyo3(signature = (x, y, settings, class_prior, weights=None))]
     fn update(
         &mut self,
         py: Python<'_>,
@@ -150,12 +167,17 @@ impl Discrete {
         y: Classes<'_>,
         settings: Settings<'_>,
         class_prior: Option<Y<'_>>,
+        weights: Option<Y<'_>>,
     ) -> PyResult<()> {
         let cfg = discrete(settings)?;
         let masses = prior(class_prior);
+        let weights = weights.map(|w| w.as_array().to_owned());
         let y = y.as_array().to_owned();
-        py.detach(|| self.0.partial_fit_with_prior(x.view(), &y, cfg, masses))
-            .map_err(invalid)
+        py.detach(|| {
+            self.0
+                .partial_fit_with_prior_and_weights(x.view(), &y, cfg, masses, weights.as_ref())
+        })
+        .map_err(invalid)
     }
     fn class_count(&self) -> Vec<f64> {
         self.0.class_count().to_vec()

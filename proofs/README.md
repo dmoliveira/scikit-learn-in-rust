@@ -21,6 +21,7 @@ cargo xtask proofs                       # Lake build and reliability snapshot
 cargo test --locked --test grid_search --test validation_plans
 cargo test --locked --features serde --test encoding --test discretization --test column_recovery
 cargo test --locked --features serde --test preprocess --test observed_scaler --test online_scaler --test scaler_units
+cargo xtask reference continuation_reference
 cargo test --locked --test lars --test pursuit --test ridge
 cargo test --locked --lib -- parallel::tests:: ensemble::tests::bounded_voting
 cargo test --locked --test multitask --test compose --test mixed_pipeline
@@ -272,15 +273,15 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1244 across 69 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **197 paths** (previously 55) to **1183 distinct declarations**
-(previously 143) through 1948 scoped links. Of the 1775 added links, 148 point
-to existing declarations and 1627 to new ones. A link can describe just one
+to 1246 across 69 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **197 paths** (previously 55) to **1184 distinct declarations**
+(previously 143) through 1949 scoped links. Of the 1776 added links, 148 point
+to existing declarations and 1628 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
-The [reference results](../docs/reliability/README.md) are independent: 102 paths
-have a recorded pass (all 102 also have a theorem link), 95 have mappings without
+The [reference results](../docs/reliability/README.md) are independent: 104 paths
+have a recorded pass (all 104 also have a theorem link), 93 have mappings without
 outcomes, and 10 are uncurated. The operation archives distinguish 13 directly
 compared paths, ten exercised in pipelines and four with known differences.
 These counts overlap: passing one comparison does not settle the others.
@@ -352,7 +353,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [StepUp](StepUp.lean) | 8 | Sorted ranks, bounded recounts, fallback, discovery masks and strict thresholds |
 | [Stopping](Stopping.lean) | 18 | Histogram stopping windows, patience, validation counts, retained histories and staged prediction |
 | [Stratified](Stratified.lean) | 15 | First appearance, distinct keys, cyclic allocation, shuffling, per-row ID writes, class survival and exact fold sizes |
-| [Streaming](Streaming.lean) | 141 | Merges, feature masks, imputed means, clustering, online state, ranks and metrics |
+| [Streaming](Streaming.lean) | 143 | Merges, feature masks, imputed means, clipping, clustering, online state, ranks and metrics |
 | [TargetEncoding](TargetEncoding.lean) | 15 | Fold runs, reverse slices, prior and category exclusion, rational refits and adaptive weights |
 | [TargetUnits](TargetUnits.lean) | 7 | Affine inversion, detecting changed or repeated inverses, constant targets and per-output decoding |
 | [ThresholdCurves](ThresholdCurves.lean) | 20 | Binary response orientation, sorted class counts, tied decisions and first winning cutoff |
@@ -485,6 +486,6 @@ does not control eigensolver accuracy or convergence.
 | neural_network | `BernoulliRBM` | `rbm_flip_logit` | Seeded sampling, persistent chains and minibatch boundaries. [RBM](../tests/test_neural_network.py) |
 | pipeline | `Pipeline` | `exported_path`, `replaced_subtree`, `path_resolution`, `route_order`, `first_consumer`, `training_axis` | Actual fit/transform dispatch, training-only state and invalid shapes. [Integration](../tests/classifier_pipeline.rs), [weight routing](../tests/test_workflow_contracts.py) |
 | preprocessing | `Binarizer`, `FunctionTransformer`, `Normalizer` | — | Strict thresholds, arbitrary callbacks and normalization at extreme magnitudes. [Scaling](../tests/preprocess.rs), [callbacks](../tests/test_full_coverage.py) |
-| preprocessing | `MaxAbsScaler`, `MinMaxScaler`, `RobustScaler` | `split_difference`, `indexed_max`, `stored_zero`, `reciprocal_range`, `median_slots`, `zero_iqr`, `positive_divisor` | Check rounding near the fallback threshold, overflow in extrapolation and reload after missing batches. [Extrema and quartiles](../benchmarks/check_batch_extrema.py), [recovery](../benchmarks/check_scale_recovery.py) |
+| preprocessing | `MaxAbsScaler`, `MinMaxScaler`, `RobustScaler` | `split_difference`, `indexed_max`, `stored_zero`, `reciprocal_range`, `clipping_loses_distance`, `median_slots`, `zero_iqr`, `positive_divisor` | Check rounding near the fallback threshold, overflow in extrapolation and reload after missing batches. [Extrema and quartiles](../benchmarks/check_batch_extrema.py), [recovery](../benchmarks/check_scale_recovery.py), [clipping and restart](../benchmarks/tests/continuation_reference/numeric.rs) |
 | preprocessing | `PowerTransformer` | `power_score_shift` | Stability near limiting powers and fitted likelihood agreement. [Power](../tests/power.rs) |
 | random_projection | `GaussianRandomProjection`, `SparseRandomProjection` | `projection_energy`, `sparse_sign_energy`, `signed_support` | Measured distortion across seeds and densities; expected energy assumes moments and gives no tail bound. [Projections](../tests/random_projection.rs) |

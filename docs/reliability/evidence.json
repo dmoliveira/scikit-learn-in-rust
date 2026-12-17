@@ -5,8 +5,8 @@
   "difference_count": 4,
   "imported_count": 197,
   "unknown_count": 10,
-  "untested_count": 95,
-  "passed_count": 102,
+  "untested_count": 93,
+  "passed_count": 104,
   "failed_count": 0,
   "estimators": [
     {
@@ -21050,7 +21050,9 @@
         "benchmarks/tests/continuation_reference.rs",
         "tests/discrete.rs",
         "tests/discrete_state.rs",
+        "tests/weighted_bayes.rs",
         "tests/test_bayes_smoothing.py",
+        "tests/test_bayes_weights.py",
         "tests/test_text.py",
         "tests/test_label_identity.py"
       ],
@@ -21134,7 +21136,9 @@
         "benchmarks/tests/continuation_reference.rs",
         "tests/discrete.rs",
         "tests/discrete_state.rs",
+        "tests/weighted_bayes.rs",
         "tests/test_bayes_smoothing.py",
+        "tests/test_bayes_weights.py",
         "tests/test_text.py",
         "tests/test_label_identity.py"
       ],
@@ -21203,7 +21207,9 @@
         "benchmarks/tests/continuation_reference.rs",
         "tests/discrete.rs",
         "tests/discrete_state.rs",
+        "tests/weighted_bayes.rs",
         "tests/test_bayes_smoothing.py",
+        "tests/test_bayes_weights.py",
         "tests/test_text.py",
         "tests/test_label_identity.py"
       ],
@@ -21414,7 +21420,9 @@
         "benchmarks/tests/continuation_reference.rs",
         "tests/discrete.rs",
         "tests/discrete_state.rs",
+        "tests/weighted_bayes.rs",
         "tests/test_bayes_smoothing.py",
+        "tests/test_bayes_weights.py",
         "tests/test_text.py",
         "tests/test_label_identity.py"
       ],
@@ -24797,10 +24805,10 @@
       "name": "MaxAbsScaler",
       "implementation": "core",
       "python": true,
-      "status": "untested",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "archived check"
       ],
       "imported": true,
       "source": [
@@ -24808,16 +24816,19 @@
         "src/preprocessing/scaling/checkpoint.rs",
         "bindings/src/transforms.rs",
         "python/sklearn_rust/__init__.py",
+        "python/sklearn_rust/preprocessing.py",
         "python/sklearn_rust/_column_inverse.py"
       ],
       "tests": [
         "tests/preprocess.rs",
         "tests/numeric_state.rs",
         "tests/test_sparse_scaling.py",
+        "tests/test_extrema.py",
         "tests/test_reference.py",
         "tests/test_fitted_state.py",
         "tests/test_estimator_protocol.py",
         "tests/test_column_recovery.py",
+        "benchmarks/tests/continuation_reference.rs",
         "benchmarks/tests/continuation_reference/numeric.rs",
         "benchmarks/check_scale_recovery.py",
         "benchmarks/check_batch_extrema.py"
@@ -24889,7 +24900,28 @@
           "scope": "Using the same fitted nonzero divisor in both directions restores each dense reading in exact arithmetic. An undefined divisor reports the field as unavailable."
         }
       ],
-      "checks": [],
+      "checks": [
+        {
+          "test": "held_out_clipping_loses_distance_but_preserves_the_fitted_map",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 24577,
+          "options": "Reload between two dense batches and again before prediction. Check all 4,097 × 17 scaled and inverse values with and without clipping to [−1, 1], at zero absolute tolerance. Includes a constant feature and one near 10¹⁵.",
+          "command": "cargo xtask reference continuation_reference",
+          "report": "docs/reliability/runs/continuation-2026-12-17.txt"
+        },
+        {
+          "test": "sparse_clipping_keeps_empty_rows_and_stored_zeros",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 4096,
+          "options": "Reload a 4,096-column CSR fit. Check 8,193 new rows including 2,049 empty rows. Compare row boundaries, indices and 12,288 stored values exactly in each direction with clipping off and on. Multiplication by a rounded reciprocal differs from division here.",
+          "command": "cargo xtask reference continuation_reference",
+          "report": "docs/reliability/runs/continuation-2026-12-17.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
@@ -24897,10 +24929,10 @@
       "name": "MinMaxScaler",
       "implementation": "core",
       "python": true,
-      "status": "untested",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "archived check"
       ],
       "imported": true,
       "source": [
@@ -24908,21 +24940,29 @@
         "src/preprocessing/scaling/checkpoint.rs",
         "bindings/src/transforms.rs",
         "python/sklearn_rust/__init__.py",
+        "python/sklearn_rust/preprocessing.py",
         "python/sklearn_rust/_column_inverse.py"
       ],
       "tests": [
         "tests/preprocess.rs",
         "tests/numeric_state.rs",
         "tests/test_sparse_scaling.py",
+        "tests/test_extrema.py",
         "tests/test_reference.py",
         "tests/test_fitted_state.py",
         "tests/test_estimator_protocol.py",
         "tests/test_column_recovery.py",
+        "benchmarks/tests/continuation_reference.rs",
         "benchmarks/tests/continuation_reference/numeric.rs",
         "benchmarks/check_scale_recovery.py",
         "benchmarks/check_batch_extrema.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "clipping_loses_distance",
+          "scope": "For positive training and output spans in exact arithmetic, two distinct readings at or above the training maximum clip to the same endpoint. No inverse can recover both."
+        },
         {
           "path": "proofs/BatchExtrema.lean",
           "name": "peak_spec",
@@ -24979,7 +25019,18 @@
           "scope": "With the same defined lower endpoint and nonzero effective span, exact inversion restores held-out values even outside the training interval. There is no clipping."
         }
       ],
-      "checks": [],
+      "checks": [
+        {
+          "test": "held_out_clipping_loses_distance_but_preserves_the_fitted_map",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 24577,
+          "options": "Fit 16,384 rows to [3, 7], reload, update with 8,193 rows and [−2.5, 4], then reload. Check all 4,097 × 17 scaled and inverse values with and without clipping at zero absolute tolerance, including a constant feature and one near 10¹⁵.",
+          "command": "cargo xtask reference continuation_reference",
+          "report": "docs/reliability/runs/continuation-2026-12-17.txt"
+        }
+      ],
       "benchmarks": []
     },
     {

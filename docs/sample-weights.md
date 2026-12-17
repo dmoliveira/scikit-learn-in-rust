@@ -1,5 +1,9 @@
 # Which weights count?
 
+Can a row of weight zero change a prediction? [Try three category
+codes](fitted-state.md#can-a-zero-weight-row-change-the-winner) before
+and after a restart. For clustering, the sign of a nearby weight matters too.
+
 Put three points at 0, 1 and 5. Give them weights **2, 1 and −3**.
 The weights sum to zero. Can the first two points form a cluster?
 

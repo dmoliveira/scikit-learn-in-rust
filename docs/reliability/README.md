@@ -452,6 +452,13 @@ in scikit-learn 1.10.0. The [rain gauge example](../streams/online.md#what-survi
 explains why replaying every row with the final settings would answer a
 different question.
 
+The [next run of the same command](runs/continuation-2026-12-17.txt)
+also checks `MinMaxScaler` and `MaxAbsScaler`. Both transform 4,097
+held-out rows and invert the results before and after enabling clipping.
+[Why do two different readings come back as 14?](../fitted-state.md#can-the-inverse-recover-a-clipped-reading)
+For sparse `MaxAbsScaler`, the test compares row boundaries, column
+indices and stored values too. A dense view would hide a lost stored zero.
+
 For `DictVectorizer`, `cargo xtask reference dictionary_reference`
 checks [stored values and row boundaries](runs/dictionary-2026-12-16.txt)
 on 16,385 new records. A dense comparison alone cannot distinguish an

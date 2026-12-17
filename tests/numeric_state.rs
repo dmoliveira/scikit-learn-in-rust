@@ -91,6 +91,25 @@ fn a_unit_divisor_is_not_the_observed_maximum() -> Result {
 }
 
 #[test]
+fn changing_the_output_units_reuses_the_original_extrema() -> Result {
+    let x = array![[10., 4.], [14., 4.]];
+    let legacy = to_value(MinMaxScaler::fit(&x)?)?;
+    assert!(legacy.get("feature_range").is_none());
+    let mut model: MinMaxScaler = from_value(legacy)?;
+    assert_eq!(model.feature_range(), (0., 1.));
+    model.partial_fit_with_range(&array![[12., 5.]], (-2., 6.))?;
+    let mut saved = to_value(model)?;
+    let mut restored: MinMaxScaler = from_value(saved.clone())?;
+    assert_eq!(restored.feature_range(), (-2., 6.));
+    assert_eq!(restored.transform(&x)?, array![[-2., -2.], [6., -2.]]);
+    restored.partial_fit(&array![[18., 8.]])?;
+    assert_eq!(restored.transform(&array![[14., 5.]])?, array![[2., 0.]]);
+    saved["feature_range"] = json!([6., -2.]);
+    assert!(from_value::<MinMaxScaler>(saved).is_err());
+    Ok(())
+}
+
+#[test]
 fn reject_contradictory_extrema_and_divisors() -> Result {
     let x = array![[0., 2.], [1., 2.]];
     let state = to_value(MinMaxScaler::fit(&x)?)?;

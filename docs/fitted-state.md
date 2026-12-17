@@ -72,6 +72,7 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
   affects new rows. `CategoricalNB` also keeps the range of valid codes,
   including those reserved but never observed. All four remember
+  [weighted counts](#can-a-zero-weight-row-change-the-winner),
   [fixed class priors](#can-an-unseen-class-win) and the
   [smoothing actually used](#can-a-tiny-pseudocount-change-the-winner).
 - `SGDRegressor`, `SGDClassifier`, `Perceptron` and `SGDOneClassSVM`
@@ -984,6 +985,50 @@ positive ranges strictly below `10 * np.finfo(float).eps`. The
 [enumeration](../benchmarks/check_batch_extrema.py) checks both sides of
 that threshold.
 
+### Can the inverse recover a clipped reading?
+
+Fit on **10 and 14**. Map 10 to −1 and 14 to 1. Now try two unseen
+readings. Without clipping, `16 → 2` and `20 → 4`. What can the inverse
+recover if both are reported as 1?
+
+| Training readings | Clip? | Output for 16, 20 | Inverse of that output |
+|---|---|---|---|
+| 10, 14 | No | 2, 4 | 16, 20 |
+| 10, 14 | Yes | 1, 1 | 14, 14 |
+| 10, 14, then 18 | Yes | 0.5, 1 | 16, 18 |
+
+```rust
+use sklearn_rust::{array, preprocessing::MinMaxScaler};
+
+let mut fit = MinMaxScaler::fit_with_range(&array![[10.], [14.]], (-1., 1.))?;
+let held = array![[16.], [20.]];
+let clipped = fit.transform_with(&held, Some(fit.feature_range()))?;
+assert_eq!(fit.inverse_transform(&clipped)?, array![[14.], [14.]]);
+fit.partial_fit(&array![[18.]])?;
+assert_eq!(fit.transform_with(&held, Some(fit.feature_range()))?, array![[0.5], [1.]]);
+```
+
+The inverse knows the map, but a clipped value no longer says **how far**
+the reading passed the maximum. `Streaming.clipping_loses_distance`
+[proves this](../proofs/Streaming.lean) for a positive training span in
+exact arithmetic. A constant column instead uses a divisor of one.
+Run `cargo test --locked --test preprocess clipping` to check both
+[the dense and sparse examples](../tests/preprocess.rs).
+
+In Python, `MinMaxScaler((-1, 1), clip=True)` gives the second row.
+Clipping uses the current bounds. The multiplier and offset change only
+after a successful `fit` or `partial_fit`. A checkpoint keeps the
+training extrema and fitted range, even if you change `feature_range`
+before reloading. Older checkpoints use `(0, 1)`; they can resume, but
+need a fresh `fit` to report `n_samples_seen_` because they lack a count.
+
+For `MaxAbsScaler(clip=True)`, the bounds are always −1 and 1.
+In Rust, use `transform_with(&x, true)` or `transform_sparse_with(&x, true)`.
+With either Python scaler, `copy=False` allows writing results back
+to writable floating arrays. Canonical CSR and CSC can also be reused
+by `MaxAbsScaler`. Read-only, integer or duplicate-coordinate inputs
+get separate storage. [Compare these cases with scikit-learn](../tests/test_extrema.py).
+
 ### Does an absent pixel change the scale?
 
 For `MaxAbsScaler`, an absent CSR entry is an observed zero. Try two
@@ -1007,7 +1052,7 @@ print(resumed.transform(query).data)  # [0.5  0.25]
 Only the first maximum rises. You can mix dense and sparse batches.
 Python combines repeated coordinates before taking absolute values, so
 `5` and `-7` at the same position contribute `2`, not `7`. Sparse
-transforms return CSR, retaining stored zeros and empty rows.
+transforms return CSR by default, retaining stored zeros and empty rows.
 
 For `MaxAbsScaler` and `StandardScaler`, even `[2**60, 1, -(2**60)]`
 at one coordinate contributes **1**. A stored NaN makes that reading
@@ -1303,6 +1348,68 @@ complement table also needs finite weights. Rust rejects a fit or
 update that fails these checks and keeps the previous fit usable.
 Predictions fail if every class is impossible or a complement score
 is infinite. Choose positive smoothing if such cases can arise.
+
+## Can a zero-weight row change the winner?
+
+Fit `CategoricalNB` on code 0 for class 7 and code 1 for class 41.
+Give the second row three times the weight. Query code 0. What changes
+if you add a third row with **code 3 and weight zero**?
+
+```python
+import pickle
+from sklearn_rust import CategoricalNB
+
+short = CategoricalNB().fit([[0], [1]], [7, 41], sample_weight=[1, 3])
+wide = CategoricalNB().fit([[0], [1], [3]], [7, 41, 7], sample_weight=[1, 3, 0])
+for model in (short, wide):
+    print(model.class_count_, model.n_categories_, model.predict([[0]]))
+# [1. 3.] [2] [7]
+# [1. 3.] [4] [41]
+
+again = pickle.loads(pickle.dumps(wide))
+again.partial_fit([[0]], [7], sample_weight=0.5)
+print(again.n_categories_, again.predict_proba([[0]])[0, 0])  # [1] 0.614035...
+```
+
+The priors stay at 1/4 and 3/4. The highest code sets the range for
+smoothing, including gaps. With one pseudocount per code and width `m`,
+the two scores at code 0 are proportional to `2/(1+m)` and `3/(3+m)`.
+
+| Largest code | Width | Class 7 score | Class 41 score | Probability of 7 |
+|---:|---:|---:|---:|---:|
+| 1 | 2 | 2/3 | 3/5 | **10/19** |
+| 3 | 4 | 2/5 | 3/7 | **14/29** |
+
+The update reports one code in the new batch, but the fitted width is
+still four. With mass 1.5 for class 7 its score becomes `1.5 × 2.5/5.5`.
+The probability of 7 rises to **35/57**. To compare with row repetition,
+fix the vocabulary first: `min_categories=4` gives the short fit the same
+denominators as the wide fit.
+
+`BernoulliNB`, `MultinomialNB`, `ComplementNB` and `CategoricalNB` accept
+a scalar or one weight per row on both `fit` and `partial_fit`. Each batch
+needs finite nonnegative weights with a positive finite sum. One class can
+have zero mass. `BernoulliNB` applies the threshold **before** weighting.
+In a text pipeline, `nb__sample_weight` reaches the classifier; the
+vectorizer still learns the vocabulary from every document.
+
+In Rust, use `fit_with_sample_weight` and `partial_fit_with_sample_weight`.
+To declare classes and supply a fixed prior as well, use
+`DiscreteOptions::fit_with_prior_and_weights` or
+`CategoricalNB::fit_with_prior_and_weights`; the prior follows **sorted**
+labels and weights follow input rows. Legacy unweighted checkpoints keep
+their integer checks. A weighted checkpoint needs a reader that understands
+fractional counts. An invalid batch leaves the fitted counts usable.
+
+Run the [native checks](../tests/weighted_bayes.rs) with
+`cargo test --locked --features serde --test weighted_bayes --test discrete_state`
+and the [paired Python cases](../tests/test_bayes_weights.py) with
+`python -m pytest -q tests/test_bayes_weights.py`. The first three models
+accept dense and CSR rows. `CategoricalNB` requires dense integer codes:
+two scikit-learn 1.10.0 weight checks supply continuous features, which
+the reference truncates and Rust rejects. The tests repeat the row and
+single-positive-class checks on integer codes. Negative weights can yield
+negative counts in the reference and are rejected here.
 
 ## Does an unused category matter?
 

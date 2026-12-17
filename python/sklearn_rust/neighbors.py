@@ -1,7 +1,7 @@
 """Exact neighborhoods. Only the graph methods require SciPy."""
 import warnings
 from numbers import Real
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -9,17 +9,8 @@ from numpy.typing import ArrayLike, NDArray
 from . import _native
 from ._base import (_array, _Classifier, _Estimator, _features, _integer, _label_array, _label_pair,
                     _Regressor, _seed, _Transformer)
+from ._row_types import _Rows
 
-
-class _SparseRows(Protocol):
-    """Allow sparse matrices and arrays without requiring SciPy to import this module."""
-    @property
-    def shape(self) -> tuple[int, ...]: ...
-
-    def tocsr(self) -> object: ...
-
-
-_Rows = ArrayLike | _SparseRows
 _Count = int | np.integer[Any]
 _Radius = float | np.floating[Any] | np.integer[Any]
 _Indices = NDArray[np.intp]

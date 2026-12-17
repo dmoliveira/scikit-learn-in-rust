@@ -67,6 +67,7 @@ Usage: cargo xtask <command>
   profile-scaling [OPTIONS]          Check held-out sensor reconstruction with new or reused storage
   profile-stacking [OPTIONS]         Measure native stacking on the cached YearPredictionMSD split
   streams bench                     Compare short offline sensor and drift trials
+  streams decisions [--rehearsal]   Replay a forecast pilot or a synthetic 36-day study
   streams --help                    Capture public feeds or inspect longer experiments
   benchmark [--rows N] [--repeats N]  Time native scaling, ridge and Gaussian KDE
   benchmark all [OPTIONS]           Compare native Rust with Python scikit-learn

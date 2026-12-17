@@ -62,6 +62,12 @@ from the recorded events. Each comparison names both methods, how many
 answers they shared and when scoring began. A negative difference favors
 the first method.
 
+**Can one skipped poll change the conclusion?** Run
+`cargo xtask streams decisions --weather-control 384`, then change 384
+to 383. The predictions agree but two wins disappear.
+[Trace the missing day](replication.md#replay-the-decision-in-rust)
+and compare with the historical pilots and a 36-day synthetic study.
+
 **What happened on 14–15 December 2026?** Repeating the latest reading
 gave the lowest mean absolute error on all three feeds. But the best
 choice depended on the question. In Oslo, online SGD had lower **root

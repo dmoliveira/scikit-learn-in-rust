@@ -245,12 +245,51 @@ from the current repository root in a fresh environment:
 
 ```sh
 uv pip install . -r benchmarks/requirements.txt 'mypy==2.4.1'
-python -I -m mypy --follow-imports=silent benchmarks/neighbor_types.py benchmarks/pipeline_types.py
+python -I -m mypy --follow-imports=silent benchmarks/cluster_types.py benchmarks/neighbor_types.py benchmarks/pipeline_types.py
 ```
 
-The [neighbor](../../benchmarks/neighbor_types.py) and
+The [cluster](../../benchmarks/cluster_types.py),
+[neighbor](../../benchmarks/neighbor_types.py) and
 [pipeline](../../benchmarks/pipeline_types.py) examples check the types
 visible to callers, including sparse queries and nested settings.
 `--follow-imports=silent` reads package types and reports diagnostics in
 the examples. Array annotations do not check feature counts, fitted
 state or the number of neighbors available at runtime.
+
+## Can we predict without saved cluster labels?
+
+Train on a sparse batch, then add two dense observations. Each cluster
+starts with weight four. What happens to its center when a new point
+receives weight two?
+
+```python
+from scipy.sparse import csr_matrix
+from sklearn_rust import MiniBatchKMeans
+
+rows = csr_matrix([[0., 0.], [0., 2.], [8., 0.], [8., 2.]])
+model = MiniBatchKMeans(2, init=[[0., 0.], [8., 0.]], random_state=42,
+                        compute_labels=False, reassignment_ratio=0.)
+first = model.partial_fit(rows, sample_weight=[3., 1., 1., 3.])
+assert first.cluster_centers_.tolist() == [[0., 0.5], [8., 1.5]]
+second = first.partial_fit([[0., 2.], [8., 0.]], sample_weight=[2., 2.])
+assert first is second and second.n_steps_ == 2
+assert second.cluster_centers_.tolist() == [[0., 1.], [8., 1.]]
+assert not hasattr(second, "labels_")
+assert second.predict(rows).tolist() == [0, 0, 1, 1]
+assert second.score(rows) == -4.
+```
+
+Both new heights are **1**: `(4 × 0.5 + 2 × 2) / 6` on the left and
+`(4 × 1.5 + 2 × 0) / 6` on the right. Each original row is now one unit
+from its nearest center. The unweighted score is the negative sum of four
+squared distances. Both variables point to the updated estimator.
+
+`fit` and `partial_fit` preserve the concrete class, including a user
+subclass. With `compute_labels=False` a partial fit skips storing labels
+and inertia. Call `predict` to obtain an `intp` array. Across `KMeans`,
+`BisectingKMeans` and `MiniBatchKMeans`, `transform` returns dense
+`float64` distances even for sparse input. `DBSCAN` assigns labels with
+`fit_predict` and has no `predict`. Its core rows can be sparse, but when
+there are no cores `components_` is an empty dense matrix. The
+[runtime comparisons](../../tests/test_cluster.py) check those cases
+against scikit-learn.

@@ -119,8 +119,12 @@ pub(super) fn tables(
                 *entry = logs(i as f64);
             }
             for ((w, o), &n) in row.iter_mut().zip(&mut odds).zip(counts.row(k)) {
-                let i = n as usize; // Bernoulli counts are integers.
-                let (present, log_odds, baseline) = if i < size { cache[i] } else { logs(n) };
+                let i = n as usize;
+                let (present, log_odds, baseline) = if i < size && n == i as f64 {
+                    cache[i]
+                } else {
+                    logs(n)
+                };
                 *w = present;
                 *o = log_odds;
                 *bias += baseline;

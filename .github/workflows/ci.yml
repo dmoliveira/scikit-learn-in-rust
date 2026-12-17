@@ -129,7 +129,7 @@ jobs:
         run: |
           uv pip install 'mypy==2.4.1'
           uv run --no-project python -I -m mypy --follow-imports=silent \
-            benchmarks/neighbor_types.py benchmarks/pipeline_types.py
+            benchmarks/cluster_types.py benchmarks/neighbor_types.py benchmarks/pipeline_types.py
       - run: uv run --no-project maturin develop --locked --release --features full
       - name: Require full bindings before running parity tests
         run: |

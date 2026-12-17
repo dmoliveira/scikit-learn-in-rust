@@ -16,6 +16,8 @@ impl<'de> Deserialize<'de> for CategoricalModel {
             counts: Vec<BTreeMap<usize, Vector>>,
             #[serde(default)]
             class_prior: Option<Vec<f64>>,
+            #[serde(default)]
+            weighted_rows: Option<usize>,
         }
         let Snapshot {
             config,
@@ -25,14 +27,17 @@ impl<'de> Deserialize<'de> for CategoricalModel {
             batch_categories,
             counts,
             class_prior,
+            weighted_rows,
         } = Snapshot::deserialize(d)?;
         super::super::check_prior(class_prior.as_deref(), labels.len())
             .map_err(D::Error::custom)?;
         let width = counts.len();
+        let weighted = weighted_rows.is_some();
         if width == 0
             || n_categories.len() != width
             || batch_categories.len() != width
-            || !valid_class_counts(&labels, &class_count)
+            || weighted_rows == Some(0)
+            || !valid_class_counts(&labels, &class_count, weighted)
             || (config.alpha == 0. && class_count.iter().any(|&n| n == 0.))
         {
             return Err(D::Error::custom(
@@ -40,6 +45,7 @@ impl<'de> Deserialize<'de> for CategoricalModel {
             ));
         }
         let minima = config.initial_widths(width).map_err(D::Error::custom)?;
+        let largest = class_count.iter().copied().fold(0., f64::max);
         let mut remaining = class_count.clone();
         for (j, bins) in counts.iter().enumerate() {
             let (batch, total) = (batch_categories[j], n_categories[j]);
@@ -52,7 +58,7 @@ impl<'de> Deserialize<'de> for CategoricalModel {
                     .first_key_value()
                     .is_none_or(|(&code, _)| code >= batch)
                 || (batch > minima[j] && !bins.contains_key(&(batch - 1)))
-                || !(config.alpha * total as f64).is_finite()
+                || !(largest + config.alpha * total as f64).is_finite()
             {
                 return Err(D::Error::custom("invalid categorical Bayes widths"));
             }
@@ -61,19 +67,32 @@ impl<'de> Deserialize<'de> for CategoricalModel {
                 if code >= total
                     || code as f64 >= 2_f64.powi(53)
                     || histogram.len() != labels.len()
-                    || !histogram.iter().any(|&v| v > 0.)
+                    || (!weighted && !histogram.iter().any(|&v| v > 0.))
                 {
                     return Err(D::Error::custom("invalid categorical Bayes bin"));
                 }
-                for (left, &n) in remaining.iter_mut().zip(histogram) {
-                    if n.fract() != 0. || n < 0. || n > *left {
+                for ((left, &n), &mass) in remaining.iter_mut().zip(histogram).zip(&class_count) {
+                    if !n.is_finite()
+                        || n < 0.
+                        || n > mass
+                        || (!weighted && (n.fract() != 0. || n > *left))
+                    {
                         return Err(D::Error::custom("invalid categorical Bayes count"));
                     }
                     *left -= n;
                 }
             }
-            // Every row contributes exactly once to every feature.
-            if remaining.iter().any(|&n| n != 0.) {
+            // Each row contributes once per feature. Allow rounding in the
+            // row and code reductions, but never an absolute error floor for
+            // tiny classes or an unbounded allowance from a forged row count.
+            let relative = weighted_rows.map_or(0., |n| {
+                (2. * (n as f64 + bins.len() as f64) * f64::EPSILON).min(1e-6)
+            });
+            if remaining
+                .iter()
+                .zip(&class_count)
+                .any(|(&left, &mass)| left.abs() > relative * mass)
+            {
                 return Err(D::Error::custom("inconsistent categorical Bayes totals"));
             }
         }
@@ -85,6 +104,7 @@ impl<'de> Deserialize<'de> for CategoricalModel {
             batch_categories,
             counts,
             class_prior,
+            weighted_rows,
         })
     }
 }

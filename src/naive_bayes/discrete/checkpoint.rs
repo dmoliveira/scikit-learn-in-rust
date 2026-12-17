@@ -40,6 +40,8 @@ impl<'de> Deserialize<'de> for DiscreteModel {
             feature_count: Matrix,
             #[serde(default)]
             class_prior: Option<Vec<f64>>,
+            #[serde(default)]
+            weighted: bool,
         }
         let Snapshot {
             options,
@@ -47,8 +49,9 @@ impl<'de> Deserialize<'de> for DiscreteModel {
             class_count,
             feature_count,
             class_prior,
+            weighted,
         } = Snapshot::deserialize(d)?;
-        if !valid_class_counts(&labels, &class_count)
+        if !valid_class_counts(&labels, &class_count, weighted)
             || feature_count.nrows() != labels.len()
             || feature_count.ncols() == 0
         {
@@ -64,7 +67,7 @@ impl<'de> Deserialize<'de> for DiscreteModel {
                 !v.is_finite()
                     || v < 0.
                     || (n == 0. && v != 0.)
-                    || (binary && (v > n || v.fract() != 0.))
+                    || (binary && (v > n || (!weighted && v.fract() != 0.)))
             }) {
                 return Err(D::Error::custom("invalid discrete Bayes feature counts"));
             }
@@ -77,6 +80,7 @@ impl<'de> Deserialize<'de> for DiscreteModel {
             class_count,
             feature_count,
             class_prior,
+            weighted,
             None,
         )
         .map_err(D::Error::custom)

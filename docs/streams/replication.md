@@ -1,6 +1,6 @@
 # Does predicting a change beat repeating the last reading?
 
-[Frozen split and thresholds](replication.json) · [Source credits, clocks and terms](README.md#source-credits-and-transformations)
+[Run it in Rust](#replay-the-decision-in-rust) · [Frozen split and thresholds](replication.json) · [Source credits, clocks and terms](README.md#source-credits-and-transformations)
 
 The historical run and any capture before 17 December UTC are **pilots**.
 Start a fresh 28-day series at that boundary. Days 1–14 are development;
@@ -43,6 +43,86 @@ negative practical threshold, adequate complete days and the entire frozen
 window. Other contrasts are exploratory. Never pool feeds or infer that a
 short recording establishes improvement. Report missingness, time and
 memory separately from point error.
+
+## Replay the decision in Rust
+
+Start with the 600-minute pilot. Before you look at the results, guess
+which method will handle a five-tick delay better: predict a change or
+repeat the last reading? Run each pilot separately. The two recordings
+on 16 December overlap.
+
+```sh
+cargo xtask streams decisions
+cargo xtask streams decisions docs/streams/pilot-2026-12-16
+cargo xtask streams decisions docs/streams/pilot-2026-12-16-long
+```
+
+The first command answers **2,108** questions: 86 during warm-up and
+2,022 scored. For weather three ticks ahead, 14 answers arrive for
+forecasts issued before the model had 12 updates. They train the model.
+The remaining 74 count toward MAE. Predicting a change adds **0.0147 °C**
+of error on average. All six rows favor the last reading in this pilot.
+A pilot gives no study decision.
+
+Now try a signal that **can** be learned. The commands below generate
+temporary recordings locally. No download, Python environment or running
+recorder is needed.
+
+```sh
+cargo xtask streams decisions --weather-control 384
+cargo xtask streams decisions --weather-control 383
+cargo xtask streams decisions --rehearsal --output target/rehearsal.json
+```
+
+The [weather control](#can-one-missed-poll-change-the-decision-without-changing-a-forecast)
+alternates between 15.3 and 15.6 °C. Both runs use the same 493 readings
+and answer the same 754 questions. Change a single failed request on
+2 January into a skipped slot. Which column changes first?
+
+| Attempts on 2 January | Ticks ahead | Complete / planned days | Mean daily Δ (°C) | Largest upper bound (°C) | Decision |
+|---:|---:|---:|---:|---:|---|
+| 384 | 3 | 12 / 14 | −0.200322 | −0.182774 | Win |
+| 384 | 5 | 12 / 14 | −0.180684 | −0.162810 | Win |
+| 383 | 3 | 11 / 21 | −0.202922 | — | Incomplete |
+| 383 | 5 | 11 / 21 | −0.183299 | — | Incomplete |
+
+The day still supplies the same 14 and 12 scored answers, but 383/480
+falls below 80%. Losing that day makes the mean look **better** while
+leaving too few days to decide. The requested window grows by seven
+days. The former follow-up day moves inside it, so the first table now
+counts 210 rather than 196 scored three-tick forecasts. The all-period
+total stays fixed. [Lean's `Streaming.coverage_cliff`](../../proofs/Streaming.lean)
+shows exactly when one attempt makes that difference: 11 other complete
+days, 384 attempts and at least 12 scored answers at each horizon.
+
+In contrast, the [36-day rehearsal](#rehearse-a-whole-study-without-a-network)
+has enough evidence for six **no win** results. One repeated traffic
+tick is ignored. Only bikes need an extra week: 18 of 21 days qualify,
+compared with 14 of 14 for the other feeds. Neither exercise measures
+predictability on live data.
+
+**How to read the tables.** Warm-up and total answer counts cover all
+periods. The first table weights each scored answer in the displayed
+window equally, including answers on incomplete days. The second weights
+each complete day equally. Negative Δ favors the residual model. The
+[Rust resampler](../../benchmarks/src/streams/replay/calendar/decisions/blocks.rs)
+uses 2,000 draws per block size and compares the unformatted upper
+endpoints. A tie at the cutoff is a **no win**.
+
+For completed study recordings, pass the directories in order:
+
+```sh
+cargo xtask streams decisions --evaluation target/study/????-??-?? --output target/decisions.json
+```
+
+Use a new output path. The JSON keeps the input digests, skipped and
+failed polls, daily paired losses, clock digests, seasonal intersection,
+transition groups and both interval ends. `outside_evaluation` keeps
+development and follow-up counts out of the estimate. To compare against
+an independent [answer log](#can-the-clocks-match-when-the-scores-are-wrong),
+add `--check-pairs FILE` to the matching run. Rust checks one answer at
+a time, including warm-up, and reports the count and SHA-256. A missing,
+extra or different answer stops the run before it writes the report.
 
 ### Does saving one bike of error in twenty forecasts count as a win?
 
@@ -416,3 +496,37 @@ predictions and all **216** feed × day × horizon cells against the Rust
 calendar. One repeated source tick is ignored at a join. Three days of
 failed bike polls extend just that feed to 21 evaluation days, of which
 18 count. This checks the protocol, not whether any feed is predictable.
+
+### Can one missed poll change the decision without changing a forecast?
+
+Yes. Try the [two Rust commands](#replay-the-decision-in-rust) above.
+For an independent check, use the [reference environment](#reproduce-offline)
+and `sklearn-bench` from the previous step to run the
+[weather control](../../benchmarks/test_replication_coverage.py):
+
+```sh
+python benchmarks/test_replication_coverage.py
+```
+
+Each of 29 artificial days starts with 17 readings alternating between
+15.3 and 15.6 °C, six minutes apart. Each file holds at most three
+readings, so a recorder starting fresh in each file never learns. The
+continuous replay answers 14 questions per day at three ticks and 12 at
+five. Both horizons are odd: repeating the last reading misses by 0.3 °C,
+while yesterday's reading at the target time is exact during evaluation.
+
+Now remove **one failed request** at 19:09 UTC on January 2. A failure
+counts as an attempt; a missed slot does not. Neither supplies a reading.
+
+| January 2 attempts | Complete evaluation days | Evaluation window | Result against repeat-last |
+| --- | ---: | --- | --- |
+| 384 / 480 (80%) | 12 | 14 days | Both horizons pass |
+| 383 / 480 | 11 | 21 days requested | No intervals yet |
+
+Both runs produce identical answer logs: 26 warm-up and 728 scored answers
+across all periods. In the first run the largest upper bounds across the
+three block lengths are −0.18277 and −0.16281 °C, both below −0.02 °C.
+In the second, January 14 moves from follow-up into the extended evaluation
+window. Its own 383 attempts fall short. Even a favorable mean cannot
+replace the missing coverage. These are synthetic checks of the decision
+rule, not evidence of a forecasting gain on real weather.

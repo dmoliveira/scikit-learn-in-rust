@@ -91,6 +91,43 @@ fn reject_impossible_counts_but_keep_dense_negative_cutoffs() -> Test {
 }
 
 #[test]
+fn weighted_bernoulli_keeps_fractional_hits_across_an_unweighted_update() -> Test {
+    let x = array![[1.], [0.], [0.]];
+    let y = array![7, 7, 41];
+    let cfg = DiscreteOptions::from(BernoulliNB::default());
+    let mut fit = cfg.fit_with_prior_and_weights(
+        &x,
+        &y,
+        &[41, 7, 99],
+        Some(vec![2., 1., 1.]),
+        Some(&array![0.25, 0.75, 1.]),
+    )?;
+    fit.partial_fit(&x, &y)?;
+    let saved = to_value(&fit)?;
+    let mut restored: DiscreteModel = from_value(saved.clone())?;
+    assert_eq!(restored.feature_count()[[0, 0]], 1.25);
+    assert_eq!(restored.predict_proba(&x)?, fit.predict_proba(&x)?);
+    reject::<DiscreteModel>(
+        &saved,
+        &[
+            ("/weighted", json!(false)),
+            ("/class_count/data/0", json!(-1.)),
+            ("/class_count/data/0", json!(1.)),
+            ("/feature_count/data/2", json!(0.25)),
+        ],
+    );
+    restored.partial_fit_with_sample_weight(&x, &y, &array![0.5, 0.75, 1.])?;
+    assert_eq!(restored.class_count(), &array![4.25, 3., 0.]);
+    assert_eq!(restored.class_log_prior(), &array![2_f64.ln(), 0., 0.]);
+    assert!(
+        to_value(BernoulliNB::default().fit(&x, &y)?)?
+            .get("weighted")
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
 fn restart_with_required_hits_then_restore_smoothing() -> Test {
     let x = array![[1., 1., 0.], [0., 1., 0.], [0., 0., 0.]];
     let y = array![7, 7, 41];
@@ -211,6 +248,48 @@ fn old_reserved_codes_change_smoothing_even_if_never_seen() -> Test {
         assert_eq!(loaded.n_categories(), &[initial]);
         assert!((loaded.predict_proba(&array![[3.]])?[[0, 0]] - expected).abs() < 1e-14);
     }
+    Ok(())
+}
+
+#[test]
+fn weighted_category_totals_allow_regrouping_but_not_a_missing_tiny_class() -> Test {
+    let x = Matrix::from_shape_fn((10002, 1), |(i, _)| match i {
+        10000 => 2.,
+        10001 => 1e9,
+        _ => (i % 2) as f64,
+    });
+    let mut y = sklearn_rust::Labels::from_elem(x.nrows(), 7);
+    y[10000] = 41;
+    let mut w = sklearn_rust::Vector::from_elem(x.nrows(), 0.1);
+    w[10000] = 1e-120;
+    w[10001] = 0.;
+    let cfg = CategoricalNB::default();
+    let fit = cfg.fit_with_sample_weight(&x, &y, &w)?;
+    let saved = to_value(&fit)?;
+    assert!(to_vec(&fit)?.len() < 1024);
+    let mut loaded: CategoricalModel = from_value(saved.clone())?;
+    let query = array![[0.], [2.], [1e9]];
+    assert_eq!(
+        loaded.predict_log_proba(&query)?,
+        fit.predict_log_proba(&query)?
+    );
+    reject::<CategoricalModel>(
+        &saved,
+        &[
+            ("/weighted_rows", json!(0)),
+            ("/weighted_rows", json!(null)),
+            ("/counts/0/2/data/1", json!(0.)),
+            ("/counts/0/0/data/0", json!(499.)),
+            ("/counts/0/1000000000/data/1", json!(-1e-180)),
+            ("/class_count/data/1", json!(1e-121)),
+        ],
+    );
+    loaded.partial_fit(&array![[1.]], &array![7])?;
+    let mut resumed: CategoricalModel = from_slice(&to_vec(&loaded)?)?;
+    resumed.partial_fit_with_sample_weight(&array![[2.]], &array![41], &array![0.25])?;
+    assert_eq!(resumed.class_count()[1], 0.25);
+    assert_eq!(resumed.n_categories(), &[1_000_000_001]);
+    assert_eq!(resumed.batch_categories(), &[3]);
     Ok(())
 }
 

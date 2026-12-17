@@ -3,6 +3,7 @@ use crate::{
     Matrix, Result, Vector, array_all, check_shape,
     csr::{CsrMatrix, Features},
 };
+use ndarray::{ShapeBuilder, Zip};
 
 #[cfg(feature = "serde")]
 mod checkpoint;
@@ -31,7 +32,18 @@ fn merge(previous: &Vector, batch: &mut Vector, reduce: fn(f64, f64) -> f64) {
     });
 }
 
-/// Column extrema map training values to [0, 1]. Test values are not clipped.
+fn range_width((low, high): (f64, f64)) -> Result<f64> {
+    let span = high - low;
+    if span.is_finite() && span > 0. {
+        Ok(span)
+    } else {
+        Err("feature_range must have finite, increasing bounds and finite width")
+    }
+}
+
+/// Map column extrema to `[0, 1]` or a chosen feature range.
+/// By default extrapolate held-out values. [`Self::transform_with`] can
+/// clip them at prediction time without changing the learned affine map.
 /// Skip NaNs within a batch. An all-missing batch leaves that column's
 /// extrema undefined, including after subsequent incremental updates.
 #[derive(Clone)]
@@ -43,24 +55,52 @@ pub struct MinMaxScaler {
     max: Vector,
     #[cfg_attr(feature = "serde", serde(skip))]
     scale: Vector,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    offset: Vector,
+    #[cfg_attr(
+        feature = "serde",
+        serde(skip_serializing_if = "checkpoint::unit_range")
+    )]
+    feature_range: (f64, f64),
 }
 
 impl MinMaxScaler {
     pub fn fit(x: &Matrix) -> Result<Self> {
+        Self::fit_with_range(x, (0., 1.))
+    }
+
+    /// A constant column uses a unit divisor and maps to the lower endpoint.
+    pub fn fit_with_range(x: &Matrix, feature_range: (f64, f64)) -> Result<Self> {
         let (lo, hi) = Self::extrema(x, x.ncols())?;
-        Self::from_extrema(lo, hi)
+        Self::from_extrema(lo, hi, feature_range)
     }
 
     pub fn partial_fit(&mut self, x: &Matrix) -> Result<()> {
+        self.partial_fit_with_range(x, self.feature_range)
+    }
+
+    /// Combine raw extrema before fitting the new map. Earlier batches
+    /// contribute their original readings even if the output range changes.
+    pub fn partial_fit_with_range(&mut self, x: &Matrix, feature_range: (f64, f64)) -> Result<()> {
         let (mut lo, mut hi) = Self::extrema(x, self.min.len())?;
         merge(&self.min, &mut lo, f64::min);
         merge(&self.max, &mut hi, f64::max);
-        *self = Self::from_extrema(lo, hi)?;
+        *self = Self::from_extrema(lo, hi, feature_range)?;
         Ok(())
     }
 
     fn extrema(x: &Matrix, width: usize) -> Result<(Vector, Vector)> {
         check(x, width)?;
+        // For a packed column, walk the observations consecutively. Crossing
+        // a tall matrix by rows instead jumps an entire column per reading.
+        if x.strides()[0] == 1 && x.nrows() > 1 {
+            let mut lo = Vector::zeros(width);
+            let mut hi = Vector::zeros(width);
+            for (j, col) in x.columns().into_iter().enumerate() {
+                (lo[j], hi[j]) = col.fold((f64::NAN, f64::NAN), |(a, b), &v| (a.min(v), b.max(v)));
+            }
+            return Ok((lo, hi));
+        }
         let mut lo = x.row(0).to_owned();
         let mut hi = lo.clone();
         for row in x.rows().into_iter().skip(1) {
@@ -70,7 +110,8 @@ impl MinMaxScaler {
         Ok((lo, hi))
     }
 
-    fn from_extrema(min: Vector, max: Vector) -> Result<Self> {
+    fn from_extrema(min: Vector, max: Vector, feature_range: (f64, f64)) -> Result<Self> {
+        let width = range_width(feature_range)?;
         let mut scale = &max - &min;
         if min
             .iter()
@@ -80,8 +121,22 @@ impl MinMaxScaler {
         {
             return Err("feature range overflow");
         }
-        scale.mapv_inplace(|v| 1. / nonzero(v));
-        Ok(Self { min, max, scale })
+        scale.mapv_inplace(|v| width / nonzero(v));
+        let offset = Zip::from(&min)
+            .and(&scale)
+            .map_collect(|&lo, &s| feature_range.0 - lo * s);
+        if scale.iter().any(|s| *s == 0. || s.is_infinite())
+            || offset.iter().any(|v| v.is_infinite())
+        {
+            return Err("unrepresentable feature scale or offset");
+        }
+        Ok(Self {
+            min,
+            max,
+            scale,
+            offset,
+            feature_range,
+        })
     }
 
     pub fn data_min(&self) -> &Vector {
@@ -93,13 +148,48 @@ impl MinMaxScaler {
     pub fn scale(&self) -> &Vector {
         &self.scale
     }
-    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, self.min.len())?;
-        Ok((x - &self.min) * &self.scale)
+    /// Translation added *after* multiplication, called `min_` in Python.
+    pub fn offset(&self) -> &Vector {
+        &self.offset
     }
+    pub fn feature_range(&self) -> (f64, f64) {
+        self.feature_range
+    }
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        self.transform_with(x, None)
+    }
+
+    /// Pass `Some(self.feature_range())` to saturate values at the fitted
+    /// endpoints. The inverse cannot distinguish two saturated values.
+    pub fn transform_with(&self, x: &Matrix, clip_to: Option<(f64, f64)>) -> Result<Matrix> {
+        // Match the two roundings of X *= scale_; X += min_. Subtracting
+        // the training minimum first can differ at large common offsets.
+        if let Some((lo, hi)) = clip_to {
+            range_width((lo, hi))?;
+            self.map(x, |v, s, b| (v * s + b).clamp(lo, hi))
+        } else {
+            self.map(x, |v, s, b| v * s + b)
+        }
+    }
+
     pub fn inverse_transform(&self, x: &Matrix) -> Result<Matrix> {
+        self.map(x, |v, s, b| (v - b) / s)
+    }
+
+    fn map(&self, x: &Matrix, op: impl Fn(f64, f64, f64) -> f64) -> Result<Matrix> {
         check(x, self.min.len())?;
-        Ok((x / &self.scale) + &self.min)
+        if x.strides()[0] == 1 && x.nrows() > 1 {
+            let mut out = Matrix::zeros(x.dim().f());
+            for (j, (col, mut dest)) in x.columns().into_iter().zip(out.columns_mut()).enumerate() {
+                let (scale, offset) = (self.scale[j], self.offset[j]);
+                dest.zip_mut_with(&col, |dst, &v| *dst = op(v, scale, offset));
+            }
+            return Ok(out);
+        }
+        Ok(Zip::from(x)
+            .and_broadcast(&self.scale)
+            .and_broadcast(&self.offset)
+            .map_collect(|&v, &s, &b| op(v, s, b)))
     }
 }
 
@@ -193,8 +283,20 @@ impl MaxAbsScaler {
         self.max_abs.mapv(nonzero)
     }
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        self.transform_with(x, false)
+    }
+
+    /// Optionally saturate the scaled values at −1 and 1.
+    pub fn transform_with(&self, x: &Matrix, clip: bool) -> Result<Matrix> {
         check(x, self.max_abs.len())?;
-        Ok(x / &self.scale())
+        let scale = self.scale();
+        if clip {
+            Ok(Zip::from(x)
+                .and_broadcast(&scale)
+                .map_collect(|&v, &s| (v / s).clamp(-1., 1.)))
+        } else {
+            Ok(x / &scale)
+        }
     }
     pub fn inverse_transform(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.max_abs.len())?;
@@ -207,7 +309,16 @@ impl MaxAbsScaler {
         &self,
         x: &CsrMatrix<ALLOW_NAN>,
     ) -> Result<CsrMatrix<ALLOW_NAN>> {
-        self.sparse(x, false)
+        self.transform_sparse_with(x, false)
+    }
+
+    /// Clip only stored values. An implicit zero is already in range.
+    pub fn transform_sparse_with<const ALLOW_NAN: bool>(
+        &self,
+        x: &CsrMatrix<ALLOW_NAN>,
+        clip: bool,
+    ) -> Result<CsrMatrix<ALLOW_NAN>> {
+        self.sparse(x, false, clip)
     }
 
     /// Undo scaling without allocating a dense matrix.
@@ -215,13 +326,14 @@ impl MaxAbsScaler {
         &self,
         x: &CsrMatrix<ALLOW_NAN>,
     ) -> Result<CsrMatrix<ALLOW_NAN>> {
-        self.sparse(x, true)
+        self.sparse(x, true, false)
     }
 
     fn sparse<const ALLOW_NAN: bool>(
         &self,
         x: &CsrMatrix<ALLOW_NAN>,
         inverse: bool,
+        clip: bool,
     ) -> Result<CsrMatrix<ALLOW_NAN>> {
         if x.shape().1 != self.max_abs.len() {
             return Err("feature count mismatch");
@@ -231,7 +343,11 @@ impl MaxAbsScaler {
             let (indices, values) = out.row_mut(i);
             for (&j, v) in indices.iter().zip(values) {
                 let scale = nonzero(self.max_abs[j]);
-                *v = if inverse { *v * scale } else { *v / scale };
+                // The sparse reference multiplies by the rounded reciprocal.
+                *v *= if inverse { scale } else { scale.recip() };
+                if clip {
+                    *v = v.clamp(-1., 1.);
+                }
                 if !ALLOW_NAN && v.is_nan() {
                     return Err("undefined scale requires missing-aware CSR output");
                 }

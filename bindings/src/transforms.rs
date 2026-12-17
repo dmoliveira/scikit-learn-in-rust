@@ -381,11 +381,19 @@ impl Scaler {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: &MissingInput, kind: &str) -> PyResult<Self> {
+    #[pyo3(signature = (x, kind, feature_range=(0., 1.)))]
+    fn new(
+        py: Python<'_>,
+        x: &MissingInput,
+        kind: &str,
+        feature_range: (f64, f64),
+    ) -> PyResult<Self> {
         py.detach(|| match (kind, &x.0) {
             ("max_abs", Storage::Dense(x)) => MaxAbsScaler::fit(x).map(Kind::MaxAbs),
             ("max_abs", Storage::Sparse(x)) => MaxAbsScaler::fit_sparse(x).map(Kind::MaxAbs),
-            ("range", Storage::Dense(x)) => MinMaxScaler::fit(x).map(Kind::Range),
+            ("range", Storage::Dense(x)) => {
+                MinMaxScaler::fit_with_range(x, feature_range).map(Kind::Range)
+            }
             ("robust", Storage::Dense(x)) => RobustScaler::fit(x).map(Kind::Robust),
             ("range" | "robust", Storage::Sparse(_)) => Err(DENSE_ONLY),
             _ => Err("unknown scaler"),
@@ -394,11 +402,19 @@ impl Scaler {
         .map_err(invalid)
     }
 
-    fn update(&mut self, py: Python<'_>, x: &MissingInput) -> PyResult<()> {
+    #[pyo3(signature = (x, feature_range=None))]
+    fn update(
+        &mut self,
+        py: Python<'_>,
+        x: &MissingInput,
+        feature_range: Option<(f64, f64)>,
+    ) -> PyResult<()> {
         py.detach(|| match (&mut self.0, &x.0) {
             (Kind::MaxAbs(m), Storage::Dense(x)) => m.partial_fit(x),
             (Kind::MaxAbs(m), Storage::Sparse(x)) => m.partial_fit_sparse(x),
-            (Kind::Range(m), Storage::Dense(x)) => m.partial_fit(x),
+            (Kind::Range(m), Storage::Dense(x)) => {
+                m.partial_fit_with_range(x, feature_range.unwrap_or(m.feature_range()))
+            }
             (Kind::Range(_), Storage::Sparse(_)) => Err(DENSE_ONLY),
             (Kind::Robust(_), _) => Err("robust scaling requires a complete training set"),
         })
@@ -411,6 +427,7 @@ impl Scaler {
                 m.data_min().to_vec(),
                 m.data_max().to_vec(),
                 m.scale().to_vec(),
+                m.offset().to_vec(),
             ],
             Kind::MaxAbs(m) => vec![m.max_abs().to_vec(), m.scale().to_vec()],
             Kind::Robust(m) => vec![m.center().to_vec(), m.scale().to_vec()],
@@ -429,19 +446,24 @@ impl Scaler {
         .into_pyarray(py)
     }
 
+    #[pyo3(signature = (x, inverse, clip=false, feature_range=(0., 1.)))]
     fn transform<'py>(
         &self,
         py: Python<'py>,
         x: &MissingInput,
         inverse: bool,
+        clip: bool,
+        feature_range: (f64, f64),
     ) -> PyResult<Bound<'py, PyAny>> {
         match &x.0 {
             Storage::Dense(x) => {
                 let z = py
                     .detach(|| match (&self.0, inverse) {
-                        (Kind::Range(m), false) => m.transform(x),
+                        (Kind::Range(m), false) => {
+                            m.transform_with(x, clip.then_some(feature_range))
+                        }
                         (Kind::Range(m), true) => m.inverse_transform(x),
-                        (Kind::MaxAbs(m), false) => m.transform(x),
+                        (Kind::MaxAbs(m), false) => m.transform_with(x, clip),
                         (Kind::MaxAbs(m), true) => m.inverse_transform(x),
                         (Kind::Robust(m), false) => m.transform(x),
                         (Kind::Robust(m), true) => m.inverse_transform(x),
@@ -458,7 +480,7 @@ impl Scaler {
                         if inverse {
                             m.inverse_transform_sparse(x)
                         } else {
-                            m.transform_sparse(x)
+                            m.transform_sparse_with(x, clip)
                         }
                     })
                     .map_err(invalid)?;
