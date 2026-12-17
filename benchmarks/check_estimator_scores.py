@@ -21,9 +21,13 @@ KNeighborsRegressor RadiusNeighborsRegressor MLPRegressor LinearSVR NuSVR SVR
 DecisionTreeRegressor ExtraTreeRegressor
 """.split()
 UNWEIGHTED = ["KernelRidge", "CCA", "PLSCanonical", "PLSRegression"]
+MULTIPLE = UNWEIGHTED + [
+    "MultiOutputRegressor", "RegressorChain", "RidgeCV", "MultiTaskElasticNet",
+    "MultiTaskLasso", "MultiTaskLassoCV", "MultiTaskElasticNetCV",
+]
 
 
-def fitted(name):
+def fitted(name, width=None):
     model = getattr(sk, name)
     params = signature(model).parameters
     opts = {k: v for k, v in (("random_state", 42), ("n_estimators", 5)) if k in params}
@@ -45,7 +49,9 @@ def fitted(name):
         x = t
     if name == "OrthogonalMatchingPursuitCV":
         x = np.column_stack([t, t**2])
-    if name.startswith("MultiTask") or name in ("RegressorChain", "MultiOutputRegressor", "KernelRidge"):
+    if width is not None:
+        y = np.repeat(y[:, None], width, axis=1)
+    elif name.startswith("MultiTask") or name in ("RegressorChain", "MultiOutputRegressor", "KernelRidge"):
         y = np.column_stack([y, -y/2])
     return model(**opts).fit(x, y), x[[2, -3]]
 
@@ -60,6 +66,36 @@ def exact(truth, prediction, weights):
         scatter = a*b*(v-u)**2 / (a+b)
         scores.append(1 - loss / scatter if scatter else int(loss == 0))
     return float(sum(scores) / len(scores))
+
+
+def repeated():
+    # Pick the scale from the actual predictions: scatter = delta²/2
+    # gives individual R² near -1.11e308. Even two copies overflow a sum.
+    checks = failures = 0
+    affected = set()
+    for name in MULTIPLE:
+        for width in (2, 3, 5, 11):
+            model, query = fitted(name, width)
+            pred = model.predict(query)
+            assert pred.shape == (2, width)
+            y = np.zeros_like(pred)
+            y[1] = np.ldexp(1.8*np.hypot(pred[0], pred[1]), -512)
+            assert np.all(y[1] > 0)
+            for mixed in (False, True):
+                if mixed:
+                    y[:, 0] = 1.
+                    y[:, 1] = pred[:, 1]
+                expected = exact(y, pred, [1., 1.])
+                for step in (1, -1):
+                    checks += 1
+                    with np.errstate(over="ignore"):
+                        got = model.score(query[::step], y[::step])
+                    if not isclose(got, expected, rel_tol=2e-14, abs_tol=1e-15):
+                        failures += 1
+                        affected.add(name)
+    print(f"{checks} repeated-output scores on {len(MULTIPLE)} estimators; "
+          f"{failures} wrong across {len(affected)} estimators")
+    assert not affected, sorted(affected)
 
 
 def main():
@@ -94,3 +130,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    repeated()
