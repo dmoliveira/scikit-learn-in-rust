@@ -2535,6 +2535,11 @@
           "scope": "Repeating a single computed likelihood a positive number of times leaves its exact mean unchanged, even when the unscaled sum would not fit in a float."
         },
         {
+          "path": "proofs/Selection.lean",
+          "name": "stable_filter",
+          "scope": "A stable sort with the descending penalty comparator preserves the entire evaluation subsequence of each tied penalty."
+        },
+        {
           "path": "proofs/AdaptiveGrid.lean",
           "name": "equal_penalties",
           "scope": "At a fixed penalty the stable sort retains the old evaluations followed by the new evaluations in their original order. These scores need not agree."
@@ -9530,13 +9535,99 @@
       "tests": [
         "tests/features.rs",
         "tests/test_text.py",
-        "benchmarks/tests/dictionary_reference.rs"
+        "benchmarks/tests/dictionary_reference.rs",
+        "benchmarks/check_feature_rows.py"
       ],
       "theorems": [
         {
           "path": "proofs/Baselines.lean",
           "name": "dictionary_known_entries",
           "scope": "When column names invert the training index, decoding stored entries recovers exactly the known key-value pairs in order. Values can include zero."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "binary_index",
+          "scope": "For strictly ordered vocabulary keys, the checked binary lookup equals the inverse index obtained by writing each fitted position."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "known_entries",
+          "scope": "Filtering and packing expanded records through native key lookups agrees with selecting the vocabulary columns, without testing the payload."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "dictionary_row",
+          "scope": "For sorted distinct records and vocabulary, reading a packed row gives increasing in-range indices. Decoding them returns exactly the known key-value pairs."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "dictionary_cell",
+          "scope": "The optional payload in a native fitted slot is the record lookup by that slot's name, distinguishing missing keys from explicitly stored zeros."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "dictionary_axes",
+          "scope": "First appearances across the expanded training records form a permutation of the sorted native vocabulary."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "column_permutation",
+          "scope": "Looking up the first-seen names returns a permutation of every native column position, including the zero-width case."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "named_cell",
+          "scope": "With sort disabled, the same fitted gather selects both the original first-seen name and its optional payload in every query row."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "appended",
+          "scope": "Starting with an existing sparse buffer, pushing the emitted rows extends each array in order, with one new pointer per row."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "packed",
+          "scope": "The append loop produces exactly the flattened column and payload arrays, with pointers given by the prefix sums of emitted row lengths."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "endpoints",
+          "scope": "The pointer array starts at zero, has one more entry than the row count and ends at both array lengths."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "read_packed",
+          "scope": "Slicing indices and payloads at the same neighboring offsets recovers the entire original emitted row, distinguishing an empty row from an absent one."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "same_boundary",
+          "scope": "Two adjacent offsets for an existing row agree exactly when that row emitted no entries, irrespective of their values."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "pack_iff",
+          "scope": "For the same width, comparing pointers, indices and opaque payloads distinguishes any change to the emitted row lists, including stored zeros."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "batches",
+          "scope": "Carrying the output buffer across arbitrary batches of already encoded rows agrees with a single traversal, including empty batches."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "fused",
+          "scope": "Reading and appending one live record at a time agrees with separate immediate snapshots followed by packing, including the final producer state."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "stream_row",
+          "scope": "With fixed options, reading an encoded row from the finished buffer returns its value at that yield after the preceding callbacks, even if they share scratch."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "sealed",
+          "scope": "Once encoded with a fixed vocabulary or hash configuration, an earlier row cannot be changed by later emissions. Learning a vocabulary is separate."
         }
       ],
       "checks": [
@@ -9575,7 +9666,8 @@
         "tests/test_feature_hasher.py",
         "tests/test_full_coverage.py",
         "benchmarks/examples/encoder_suite.rs",
-        "benchmarks/tests/hashing_reference.rs"
+        "benchmarks/tests/hashing_reference.rs",
+        "benchmarks/check_feature_rows.py"
       ],
       "theorems": [
         {
@@ -9587,6 +9679,121 @@
           "path": "proofs/Baselines.lean",
           "name": "signed_bucket_average",
           "scope": "For two integer features in one bucket, averaging the dot products for equal and opposite signs recovers the original dot product. A single fixed hash can still lose information."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "cast_layout",
+          "scope": "A second zero filter after casting preserves the column list exactly when every initially occupied bucket has at least one nonzero cast contribution."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "pair_offsets",
+          "scope": "When zero inputs are skipped, neighboring offsets coincide exactly if all original contributions failed that first filter. Later cancellation cannot erase a slot."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "appended",
+          "scope": "Starting with an existing sparse buffer, pushing the emitted rows extends each array in order, with one new pointer per row."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "packed",
+          "scope": "The append loop produces exactly the flattened column and payload arrays, with pointers given by the prefix sums of emitted row lengths."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "endpoints",
+          "scope": "The pointer array starts at zero, has one more entry than the row count and ends at both array lengths."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "read_packed",
+          "scope": "Slicing indices and payloads at the same neighboring offsets recovers the entire original emitted row, distinguishing an empty row from an absent one."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "same_boundary",
+          "scope": "Two adjacent offsets for an existing row agree exactly when that row emitted no entries, irrespective of their values."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "pack_iff",
+          "scope": "For the same width, comparing pointers, indices and opaque payloads distinguishes any change to the emitted row lists, including stored zeros."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "batches",
+          "scope": "Carrying the output buffer across arbitrary batches of already encoded rows agrees with a single traversal, including empty batches."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "fused",
+          "scope": "Reading and appending one live record at a time agrees with separate immediate snapshots followed by packing, including the final producer state."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "stream_row",
+          "scope": "With fixed options, reading an encoded row from the finished buffer returns its value at that yield after the preceding callbacks, even if they share scratch."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "sealed",
+          "scope": "Once encoded with a fixed vocabulary or hash configuration, an earlier row cannot be changed by later emissions. Learning a vocabulary is separate."
+        },
+        {
+          "path": "proofs/Selection.lean",
+          "name": "stable_filter",
+          "scope": "For a total transitive comparator, filtering a stable sort to one tied bucket recovers the exact original subsequence, including repeats."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "by_column",
+          "scope": "Given the hash columns, the modeled stable sort is a permutation ordered by nondecreasing bucket index."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "stable_bucket",
+          "scope": "Sorting the native scratch row by column keeps each bucket's contributions in their original order. SciPy duplicate summation is separate."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "occupied",
+          "scope": "After grouping, a column is stored precisely when an emitted contribution reached it, independently of its reduced value."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "ordered",
+          "scope": "The grouped indices are strictly increasing, so each occupied column appears exactly once."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "canonical",
+          "scope": "Given in-range hash columns, the reduced row's index list is a sublist of the complete column axis."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "bucket",
+          "scope": "Looking up a reduced native bucket gives absence for no hits or the reducer applied to the exact original subsequence. No associativity is assumed."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "empty_iff",
+          "scope": "A reduced row has no entries exactly when no contributions reached the grouping stage."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "stored_zero",
+          "scope": "A packed cell is a stored zero exactly for a nonempty hit list whose reduction gives zero, before binary replacement or normalization."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "direct",
+          "scope": "The dense input-order scatter at a column is a left fold over just its matching contributions, for any deterministic update and initial value."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "dense_cell",
+          "scope": "Given the same initial value, contributions and ordered addition, the packed reduction with a default for missing coordinates agrees with direct dense scatter."
         }
       ],
       "checks": [
@@ -9627,7 +9834,8 @@
         "tests/test_hashing_vectorizer.py",
         "tests/test_text.py",
         "benchmarks/examples/encoder_suite.rs",
-        "benchmarks/tests/hashing_reference.rs"
+        "benchmarks/tests/hashing_reference.rs",
+        "benchmarks/check_feature_rows.py"
       ],
       "theorems": [
         {
@@ -9644,6 +9852,146 @@
           "path": "proofs/Baselines.lean",
           "name": "binary_bucket_cancellation",
           "scope": "For unit signed hits, testing a reduced count for nonzero misses exactly the occupied columns with equal positive and negative counts."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "counts",
+          "scope": "For signed unit hits the length is the sum of positive and negative multiplicities and the exact integer reduction is their difference."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "cancelled",
+          "scope": "Looking up a grouped signed count returns a stored zero exactly for equal positive and negative multiplicities greater than zero."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "presence",
+          "scope": "Filling the grouped payloads with ones marks every occupied column, including cancelled buckets, and leaves missing columns absent."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "suffix_only",
+          "scope": "Adjusting only the suffix at the saved pre-append cursor is equivalent to appending an independently adjusted row, even for empty rows."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "normalized",
+          "scope": "Reading any row after all suffix updates gives the result of applying the same row-local adjustment in isolation."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "same_offsets",
+          "scope": "A row-local adjustment of stored values leaves every column index and pointer unchanged, including repeated offsets."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "normalized_cell",
+          "scope": "After suffix updates a present cell uses its ordered bucket result and the reduced values from that document alone. The norm calculation is a parameter."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "appended",
+          "scope": "Starting with an existing sparse buffer, pushing the emitted rows extends each array in order, with one new pointer per row."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "packed",
+          "scope": "The append loop produces exactly the flattened column and payload arrays, with pointers given by the prefix sums of emitted row lengths."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "endpoints",
+          "scope": "The pointer array starts at zero, has one more entry than the row count and ends at both array lengths."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "read_packed",
+          "scope": "Slicing indices and payloads at the same neighboring offsets recovers the entire original emitted row, distinguishing an empty row from an absent one."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "same_boundary",
+          "scope": "Two adjacent offsets for an existing row agree exactly when that row emitted no entries, irrespective of their values."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "pack_iff",
+          "scope": "For the same width, comparing pointers, indices and opaque payloads distinguishes any change to the emitted row lists, including stored zeros."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "batches",
+          "scope": "Carrying the output buffer across arbitrary batches of already encoded rows agrees with a single traversal, including empty batches."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "fused",
+          "scope": "Reading and appending one live record at a time agrees with separate immediate snapshots followed by packing, including the final producer state."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "stream_row",
+          "scope": "With fixed options, reading an encoded row from the finished buffer returns its value at that yield after the preceding callbacks, even if they share scratch."
+        },
+        {
+          "path": "proofs/FeatureRows.lean",
+          "name": "sealed",
+          "scope": "Once encoded with a fixed vocabulary or hash configuration, an earlier row cannot be changed by later emissions. Learning a vocabulary is separate."
+        },
+        {
+          "path": "proofs/Selection.lean",
+          "name": "stable_filter",
+          "scope": "For a total transitive comparator, filtering a stable sort to one tied bucket recovers the exact original subsequence, including repeats."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "by_column",
+          "scope": "Given the hash columns, the modeled stable sort is a permutation ordered by nondecreasing bucket index."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "stable_bucket",
+          "scope": "Sorting the native scratch row by column keeps each bucket's contributions in their original order. SciPy duplicate summation is separate."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "occupied",
+          "scope": "After grouping, a column is stored precisely when an emitted contribution reached it, independently of its reduced value."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "ordered",
+          "scope": "The grouped indices are strictly increasing, so each occupied column appears exactly once."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "canonical",
+          "scope": "Given in-range hash columns, the reduced row's index list is a sublist of the complete column axis."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "bucket",
+          "scope": "Looking up a reduced native bucket gives absence for no hits or the reducer applied to the exact original subsequence. No associativity is assumed."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "empty_iff",
+          "scope": "A reduced row has no entries exactly when no contributions reached the grouping stage."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "stored_zero",
+          "scope": "A packed cell is a stored zero exactly for a nonempty hit list whose reduction gives zero, before binary replacement or normalization."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "direct",
+          "scope": "The dense input-order scatter at a column is a left fold over just its matching contributions, for any deterministic update and initial value."
+        },
+        {
+          "path": "proofs/HashRows.lean",
+          "name": "dense_cell",
+          "scope": "Given the same initial value, contributions and ordered addition, the packed reduction with a default for missing coordinates agrees with direct dense scatter."
         }
       ],
       "checks": [
