@@ -154,6 +154,9 @@ def _expanded_record(row, separator, *, fit_only=False, legacy=False, integer=No
                 result[name] = int(number)
 
     for key, value in row.items():
+        # A producer can refill a scalar array as soon as this row is read.
+        if isinstance(value, np.ndarray) and value.ndim == 0:
+            value = value.item()
         if isinstance(value, (Number, np.bool_)) or value is None:
             name = str(key) if legacy else key
             if name is not None:

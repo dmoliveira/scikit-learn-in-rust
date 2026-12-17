@@ -11,8 +11,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 - `DictVectorizer` keeps column order, tag separators and output type
   throughout a [streamed call](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_dict_vectorizer.py).
-  Editing the public key reports no longer changes which readings a
-  query or inverse transform returns.
+  It accepts zero-dimensional NumPy arrays as readings or categories.
+  Editing the public key reports no longer changes query or inverse results.
 
 ## 0.13.0 — 2026-12-17
 

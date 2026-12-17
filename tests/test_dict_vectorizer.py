@@ -84,6 +84,28 @@ def test_fit_does_not_cast_and_failed_integer_refits_keep_the_old_dictionary(dty
         assert_array_equal(model.transform({"keep": 7}).data, [7])
 
 
+@pytest.mark.parametrize("sparse", [False, True])
+def test_zero_dimensional_readings_are_consumed_before_the_buffer_is_refilled(sparse):
+    def records():
+        count = np.array(0, dtype=np.uint64)
+        color = np.array("red", dtype="U4")
+        for value, tag in [(2**64 - 1, "red"), (2**53 + 1, "blue")]:
+            count[()], color[()] = value, tag
+            yield {"count": count, "color": color}
+
+    model = rust.DictVectorizer(sparse=sparse, dtype=np.uint64, sort=False)
+    expected = np.array([[2**64 - 1, 1, 0], [2**53 + 1, 0, 1]], np.uint64)
+    assert_array_equal(dense(model.fit_transform(records())), expected, strict=True)
+    assert model.feature_names_ == ["count", "color=red", "color=blue"]
+    model.fit(records())
+    assert_array_equal(dense(model.transform(records())), expected, strict=True)
+    unknown = np.array(10**400, dtype=object)
+    assert_array_equal(dense(model.transform({"unknown": unknown})), [[0, 0, 0]])
+    with pytest.raises(OverflowError):
+        model.fit_transform([{"new": unknown}])
+    assert_array_equal(dense(model.transform(records())), expected, strict=True)
+
+
 def test_fit_never_converts_custom_numbers_or_consumes_a_tag_twice():
     calls = []
 
