@@ -462,17 +462,23 @@ impl DiscreteModel {
         } else {
             rows.try_for_each(|(i, mut row)| {
                 row.assign(&self.bias);
-                // Normalized complement weights sum to one per class. A
-                // constant row adds the same score everywhere. Cancel it
-                // before rounded products can break the tie or overflow.
-                if matches!(kind, Likelihood::Complement(true)) && x.is_constant_row(i) {
-                    return super::normalize_log(row);
-                }
+                // Normalized complement weights sum to one per class.
+                // Remove the common count before products can swallow a
+                // small difference or overflow. An omitted word makes it zero.
+                let offset = if matches!(kind, Likelihood::Complement(true)) {
+                    let Some(common) = x.common_count(i) else {
+                        return super::normalize_log(row);
+                    };
+                    common
+                } else {
+                    0.
+                };
                 x.visit(i, |j, v| {
                     let value = kind.value(v);
-                    if value != 0. {
+                    if value != offset {
+                        let count = value - offset;
                         for (s, w) in row.iter_mut().zip(weights.column(j)) {
-                            *s += value * w;
+                            *s += count * w;
                         }
                     }
                 });

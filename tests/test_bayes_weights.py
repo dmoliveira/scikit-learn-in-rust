@@ -90,6 +90,20 @@ def test_normalized_complement_ties_use_the_fitted_setting_after_reload(restore)
     assert_array_equal(model.predict([[3., 3.]]), [7])
 
 
+def test_normalized_complements_cancel_a_different_offset_per_query(restore):
+    train = [[1, 2, 1], [3, 1, 1], [1, 1, 4]]
+    model = rust.ComplementNB(norm=True, alpha=0.).fit(
+        train, [7, 41, 99], sample_weight=[.5, 1., 2.])
+    saved = restore(model.set_params(norm=False))
+    q = np.array([[1., 1., 0.], [1., 0., 1.], [0., 1., 2.], [3., 0., 0.]])
+    shifted = q + np.array([2.**52, 2.**48, 2.**51, 0.])[:, None]
+    # Sparse zeroes in q become explicit positive counts after translation.
+    for rows in (shifted, sparse.csc_matrix(shifted), sparse.csr_array(shifted)):
+        assert_array_equal(saved.predict(rows), model.predict(q))
+        assert_array_equal(saved.predict_proba(rows), model.predict_proba(q))
+        assert_array_equal(saved.predict_log_proba(rows), model.predict_log_proba(q))
+
+
 def test_equal_stored_counts_need_not_make_a_constant_query():
     model = rust.ComplementNB(norm=True, alpha=0.).fit(
         [[1, 2, 1], [3, 1, 1], [1, 1, 4]], [7, 41, 99], sample_weight=[.5, 1., 2.])

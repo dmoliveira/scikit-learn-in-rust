@@ -277,22 +277,30 @@ impl Features<'_> {
         }
     }
 
-    /// Compare every column of a validated row, including implicit zeros.
-    pub(crate) fn is_constant_row(self, i: usize) -> bool {
-        match self {
-            Self::Dense(x) => {
-                let row = x.row(i);
-                row.iter().all(|&v| v == row[0])
+    /// Minimum of a validated nonnegative row, or None for a constant row.
+    pub(crate) fn common_count(self, i: usize) -> Option<f64> {
+        fn minimum<'a>(mut values: impl Iterator<Item = &'a f64>) -> Option<f64> {
+            let &first = values.next()?;
+            let &other = values.find(|&&v| v != first)?;
+            let mut low = first.min(other);
+            for &v in values {
+                if low == 0. {
+                    break;
+                }
+                low = low.min(v);
             }
+            Some(low)
+        }
+        match self {
+            Self::Dense(x) => minimum(x.row(i).iter()),
             Self::Sparse(x) => {
                 let stored = &x.values[x.offsets[i]..x.offsets[i + 1]];
                 // Distinct in-range indices cover the row iff none are missing.
-                let level = if stored.len() == x.width {
-                    stored[0]
+                if stored.len() == x.width {
+                    minimum(stored.iter())
                 } else {
-                    0.
-                };
-                stored.iter().all(|&v| v == level)
+                    stored.iter().any(|&v| v != 0.).then_some(0.)
+                }
             }
         }
     }

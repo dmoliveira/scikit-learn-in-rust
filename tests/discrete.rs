@@ -76,6 +76,36 @@ fn new_threshold_only_counts_new_rows_but_smoothing_applies_to_both_batches() ->
 }
 
 #[test]
+fn normalized_complements_keep_the_extra_word_above_a_shared_count() -> Result<()> {
+    let model = ComplementNB {
+        norm: true,
+        ..Default::default()
+    }
+    .fit(&array![[0., 1.], [0., 0.]], &array![7, 41])?;
+    let c = 2_f64.powi(52);
+    let high = f64::MAX;
+    let q = array![[c + 1., c], [c, c + 1.], [high.next_down(), high]];
+    let strided = q.t().as_standard_layout().into_owned().reversed_axes();
+    let csr = Features::from(&q).to_csr()?;
+    // The extra word scores 1/2 for class 7 and either log(3) or
+    // log(3/2) divided by their sum for class 41.
+    let gap = 3_f64.ln() / (3_f64.ln() + 1.5_f64.ln()) - 0.5;
+    let p = 1. / (1. + (-gap).exp());
+    for rows in [
+        Features::from(&q),
+        Features::from(&strided),
+        Features::from(&csr),
+    ] {
+        assert_eq!(model.predict(rows)?, array![41, 7, 7]);
+        let proba = model.predict_proba(rows)?;
+        assert!((proba[[0, 1]] - p).abs() < 1e-15);
+        assert!((proba[[1, 0]] - p).abs() < 1e-15);
+        assert_eq!(proba.row(2), array![1., 0.]);
+    }
+    Ok(())
+}
+
+#[test]
 fn normalized_complements_tie_only_for_a_full_constant_query_in_two_words() -> Result<()> {
     let x = array![[0., 1.], [0., 0.]];
     let y = array![7, 41];

@@ -35,7 +35,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 - `ComplementNB(norm=True)` now gives equal probabilities when every
   word has the [same count](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-repeating-every-word-break-a-tie).
-  The winning label can differ from scikit-learn when rounding breaks a tie.
+  One extra word can still decide the winner at `2**52`. Labels and probabilities
+  can differ from scikit-learn when rounding hides that difference.
 - `MinMaxScaler` now multiplies before adding the offset, and sparse
   `MaxAbsScaler` uses the rounded reciprocal. This matches [scikit-learn’s operation order](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/tests/continuation_reference/numeric.rs)
   and can change rounded results, especially for readings near a large common origin.

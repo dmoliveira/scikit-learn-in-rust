@@ -931,8 +931,22 @@ the earlier Rust result was `[0, 1]` and the reference returned `[1, 1]`.
 The common offset is so large that adding `log(2)` to it in binary64
 loses the entire correction. Cancel first and the result is `[0.5, 0.5]`.
 
-The [dense and CSR checks](../tests/discrete.rs) require exact equality
-across the entire query. Even one omitted word counts as a zero.
+The same cancellation works for unequal counts. Adding `c` copies of
+every word adds `c` to every score, so the probabilities cannot change.
+Try two documents that differ by just one word:
+
+```python
+c = 2**52
+q = [[c + 1, c], [c, c + 1]]
+print(model.predict(q))                         # [41  7]
+print(model.predict_proba(q)[:, 1].round(6))    # [0.557352 0.442648]
+```
+
+For [dense and CSR inputs](../tests/discrete.rs), Rust subtracts the smallest
+count in each row before scoring. Here that leaves `[1, 0]` and `[0, 1]`.
+An omitted word counts as zero, so sparse rows with gaps need no adjustment.
+The difference must survive conversion to floating point: at `2**53`,
+adding one already rounds back to the same count.
 Near ties still depend on floating-point arithmetic. With `norm=False`
 the weights need not sum to one: `[3, 3]` really does favor 41.
 Try [changing that setting across a restart](../tests/test_bayes_weights.py).
