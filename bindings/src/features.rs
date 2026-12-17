@@ -317,14 +317,24 @@ pub fn hash_text<'py>(
 }
 
 #[pyfunction]
+#[pyo3(signature = (image, patch_size, channels=1, positions=None))]
 pub fn extract_patches<'py>(
     py: Python<'py>,
     image: X<'_>,
     patch_size: (usize, usize),
+    channels: usize,
+    positions: Option<Classes<'_>>,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     let image = image.as_array().to_owned();
+    let positions = positions.map(|ids| ids.as_array().to_vec());
     Ok(py
-        .detach(|| PatchExtractor(patch_size.0, patch_size.1).transform(&image))
+        .detach(|| {
+            PatchExtractor(patch_size.0, patch_size.1).transform_interleaved(
+                &image,
+                channels,
+                positions.as_deref(),
+            )
+        })
         .map_err(invalid)?
         .into_pyarray(py))
 }

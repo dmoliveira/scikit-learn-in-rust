@@ -46,7 +46,6 @@ ensemble.RandomTreesEmbedding max_leaf_nodes min_impurity_decrease min_samples_l
 feature_extraction.CountVectorizer analyzer binary decode_error dtype encoding input lowercase max_df max_features min_df ngram_range preprocessor stop_words strip_accents token_pattern tokenizer vocabulary
 feature_extraction.FeatureHasher alternate_sign dtype input_type
 feature_extraction.HashingVectorizer alternate_sign analyzer binary decode_error dtype encoding input lowercase ngram_range norm preprocessor stop_words strip_accents token_pattern tokenizer
-feature_extraction.PatchExtractor max_patches random_state
 feature_extraction.TfidfVectorizer analyzer binary decode_error dtype encoding input lowercase max_df max_features min_df ngram_range preprocessor stop_words strip_accents token_pattern tokenizer vocabulary
 feature_selection.RFE importance_getter verbose
 feature_selection.RFECV importance_getter n_jobs scoring verbose

@@ -1,10 +1,11 @@
 """Word unigrams, configurable TF-IDF and sparse feature dictionaries."""
 from collections.abc import Iterable, Mapping
+from numbers import Integral, Real
 
 import numpy as np
 
 from . import _native
-from ._base import _features, _Transformer, _unpack
+from ._base import _features, _integer, _seed, _Transformer, _unpack
 from ._sparse import numeric_entries
 from .preprocessing import _OneToOne
 
@@ -248,23 +249,83 @@ class HashingVectorizer(_Transformer):
 
 
 class PatchExtractor(_Transformer):
-    """Extract 2D patches from a single-channel image."""
-    _params = ("patch_size",)
+    """Gather overlapping patches in image order, optionally sampling with replacement.
 
-    def __init__(self, *, patch_size=None):
+    A 2D image returns flattened patches. Batches have shape (images,
+    height, width[, channels]) and retain patch axes and nontrivial channels.
+    """
+    _requires_fit = False
+    max_patches = random_state = None
+
+    def __init__(self, *, patch_size=None, max_patches=None, random_state=None):
         self.patch_size = patch_size
+        self.max_patches = max_patches
+        self.random_state = random_state
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.three_d_array = True
+        return tags
+
+    def _settings(self):
+        size, limit, state = self.patch_size, self.max_patches, self.random_state
+        if size is not None:
+            if not isinstance(size, (list, tuple)) or len(size) != 2:
+                raise ValueError("patch_size must be a pair of positive integers")
+            size = tuple(_integer(v, "patch_size", 1) for v in size)
+        if isinstance(limit, Integral):
+            limit = _integer(limit, "max_patches", 1)
+        elif limit is not None and not (isinstance(limit, Real) and 0 < limit < 1):
+            raise ValueError("max_patches must be a positive integer or a fraction in (0, 1)")
+        if state is not None and not isinstance(state, np.random.RandomState):
+            state = _seed(state)
+        return size, limit, state
 
     def fit(self, X, y=None):
+        self._settings()
         return self
 
     def transform(self, X):
-        img = np.asarray(X, dtype=np.float64)
-        if img.ndim == 3 and img.shape[0] == 1:
-            img = img[0]
-        if img.ndim != 2:
-            raise ValueError("Expected a 2D image")
-        if self.patch_size is None:
-            h, w = max(1, img.shape[0] // 2), max(1, img.shape[1] // 2)
-        else:
-            h, w = int(self.patch_size[0]), int(self.patch_size[1])
-        return _native.extract_patches(img, (h, w))
+        size, limit, state = self._settings()
+        images = np.asarray(X)
+        if images.ndim not in (2, 3, 4) or not images.size:
+            raise ValueError("Expected a nonempty 2D image or a batch of images")
+        flat = images.ndim == 2
+        if flat:
+            images = images[None, ...]
+        n, height, width = images.shape[:3]
+        channels = images.shape[3] if images.ndim == 4 else 1
+        if size is None:
+            divisor = 2 if flat else 10
+            size = max(1, height // divisor), max(1, width // divisor)
+        h, w = size
+        if h > height or w > width:
+            raise ValueError("patch_size cannot exceed the image dimensions")
+        rows, cols = height - h + 1, width - w + 1
+        count = rows * cols
+        if limit is not None:
+            count = min(count, limit) if isinstance(limit, int) else int(limit * count)
+        # Validate every image before consuming the first random position.
+        images = self._checked_matrix(images.reshape(n * height, width * channels))
+        images = np.asarray(images, dtype=np.float64).reshape(n, height, width * channels)
+        if not np.isfinite(images).all():
+            raise ValueError("Expected finite image values")
+        rng = np.random if state is None else state
+        if isinstance(rng, int):
+            rng = np.random.RandomState(rng)
+        shape = (n * count, h, w) + ((channels,) if channels > 1 else ())
+        if n > 1:
+            out = np.empty((n, count, h * w * channels))
+        for i, image in enumerate(images):
+            ids = None
+            if limit is not None:
+                # The reference draws all vertical coordinates first,
+                # then all horizontal coordinates, for each image.
+                ids = rng.randint(rows, size=count) * cols
+                ids += rng.randint(cols, size=count)
+                ids = ids.astype(np.uintp, copy=False)
+            block = _native.extract_patches(image, size, channels, ids)
+            if n == 1:
+                return block if flat else block.reshape(shape)
+            out[i] = block
+        return out.reshape(shape)
