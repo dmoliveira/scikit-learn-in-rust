@@ -191,6 +191,72 @@ fn coordinate_weights_check_signs_before_scaling() -> Result<()> {
 }
 
 #[test]
+fn tiny_training_weights_survive_in_slopes_paths_and_refits() -> Result<()> {
+    // A weight ratio of 1/z² can round to zero even though the weighted
+    // square of the large reading contributes one unit of curvature.
+    let rows = [Split {
+        train: vec![1, 0],
+        test: vec![2],
+    }];
+    for power in [500, 535, 538, 900, 1022] {
+        let z = 2_f64.powi(power);
+        let x = array![[1.], [z], [2.]];
+        let y = array![0., z, 0.75];
+        let csr = Features::from(&x).to_csr()?;
+        for intercept in [false, true] {
+            // Without centering b=(1-alpha)/2, with centering b=1-alpha
+            // and intercept=-b (to working precision). Both predict
+            // 1-alpha at x=2. Erasing the light row ties all penalties.
+            let cfg = LassoCV {
+                options: PathOptions {
+                    alphas: AlphaGrid::Fixed(vec![0.875, 0.5, 0.25, 0.125]),
+                    fit_intercept: intercept,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            for sign in [-1., 1.] {
+                let w = array![sign * z, sign / z, sign];
+                for input in [Features::from(&x), Features::from(&csr)] {
+                    let fit = cfg.fit_with_splits(input, &y, &rows, Some(&w))?;
+                    assert_eq!(fit.alpha, 0.25);
+                    let expected = array![[25. / 64.], [1. / 16.], [0.], [1. / 64.]];
+                    assert!((&fit.paths[0].mse - &expected).mapv(f64::abs).sum() < 1e-14);
+                    let slope = if intercept { 0.75 } else { 0.375 };
+                    assert!((fit.coef[0] - slope).abs() < 1e-14);
+                    let single = Lasso::new().with_alpha(0.25).with_fit_intercept(intercept);
+                    let fixed = single.fit_with_sample_weight(input, &y, &w)?;
+                    assert_eq!(fixed.coef, fit.coef);
+                    assert_eq!(fixed.intercept, fit.intercept);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_implicit_zeros_can_carry_all_centered_curvature() -> Result<()> {
+    // The heavy row alone rounds to the total weight. The implicit
+    // zeros each carry half the remaining mass and almost all variance.
+    for power in [20, 30, 500, 535, 900, 1022] {
+        let z = 2_f64.powi(power);
+        let x = array![[0.], [z], [0.], [0.]];
+        let y = array![z, 0., f64::MAX, z];
+        let w = array![0.5 / z, z, 0., 0.5 / z];
+        let csr = Features::from(&x).to_csr()?;
+        let cfg = Lasso::new().with_alpha(0.25).with_max_iter(5);
+        let expected = cfg.fit_with_sample_weight(&x, &y, &w)?;
+        let sparse = cfg.fit_with_sample_weight(&csr, &y, &w)?;
+        assert!(expected.converged && sparse.converged);
+        assert!((expected.coef[0] + 0.75).abs() < 1e-11);
+        assert!((sparse.coef[0] - expected.coef[0]).abs() < 1e-12);
+        assert!(((sparse.intercept - expected.intercept) / z).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
 fn unequal_folds_use_training_only_means_and_weighted_test_errors() -> Result<()> {
     let (x, y, w) = data();
     let x = &x + 8.;

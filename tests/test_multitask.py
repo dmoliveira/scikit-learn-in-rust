@@ -22,6 +22,27 @@ def blocks():
     return x, y, weights
 
 
+@pytest.mark.parametrize("power", [30, 525, 900, 1022])
+def test_weighted_joint_update_with_implicit_zeros_and_a_complete_sensor(power):
+    # The three columns use the gap, fully stored and ordinary sparse
+    # centering paths. Only the light rows distinguish the first sensor
+    # from a constant; they contribute unit variance to working precision.
+    z = 2.**power
+    x = np.column_stack([np.repeat([z, 0.], 4), [1., 1., -1., -1.] * 2, [2., 0.] * 4])
+    w = np.repeat([z, 1. / z], 4)
+    y = np.column_stack([x[:, 1], x[:, 2] - 1.])
+    y[4:] = [z, 0.]
+    rotation = np.array([[.6, .8], [-.8, .6]])
+    # Orthogonal unit-variance features with unit block correlations
+    # shrink by (1 - 1/8) / (1 + 1/8) = 7/9.
+    expected = (np.array([[-1., 0.], [1., 0.], [0., 1.]]) @ rotation).T * (7. / 9.)
+    for design in (x, sparse.csr_array(x)):
+        fit = rust.MultiTaskElasticNet(alpha=.25, l1_ratio=.5, tol=1e-10, max_iter=10)
+        fit.fit(design, y @ rotation, sample_weight=w)
+        assert fit.converged_
+        assert_allclose(fit.coef_, expected, rtol=1e-12)
+
+
 @pytest.mark.parametrize("name,kw", [
     ("Lasso", dict(positive=True)), ("ElasticNet", dict(l1_ratio=.27)),
     ("MultiTaskLasso", {}), ("MultiTaskElasticNet", dict(l1_ratio=.62)),

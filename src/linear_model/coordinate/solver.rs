@@ -111,8 +111,10 @@ impl Solver {
         })
     }
 
-    fn implicit(&self, j: usize) -> bool {
-        self.center.as_ref().is_some_and(|c| c.implicit[j])
+    fn deferred(&self, j: usize) -> bool {
+        self.center
+            .as_ref()
+            .is_some_and(|c| c.mode[j] == design::Centering::Deferred)
     }
 
     fn correlation(&self, j: usize, t: usize, sum: f64) -> f64 {
@@ -120,8 +122,11 @@ impl Solver {
         match &self.columns {
             Columns::Dense(a) => a.row(j).dot(&r),
             Columns::Sparse(a) => {
-                let dot = a.row(j).map(|(i, v)| v * r[i]).sum::<f64>();
-                if self.implicit(j) {
+                let mut dot = 0.;
+                design::visit(a, self.center.as_ref(), &self.mean, j, |i, v| {
+                    dot += v * r[i]
+                });
+                if self.deferred(j) {
                     dot - self.mean[j] * sum
                 } else {
                     dot
@@ -158,9 +163,9 @@ impl Solver {
         match &self.columns {
             Columns::Dense(a) => r.scaled_add(delta, &a.row(j)),
             Columns::Sparse(a) => {
-                for (i, v) in a.row(j) {
-                    r[i] += delta * v;
-                }
+                design::visit(a, self.center.as_ref(), &self.mean, j, |i, v| {
+                    r[i] += delta * v
+                });
             }
         }
     }
@@ -247,7 +252,7 @@ impl Solver {
                     let delta = self.coef[[j, t]] - next;
                     if delta != 0. {
                         self.update(j, t, delta);
-                        if self.implicit(j) {
+                        if self.deferred(j) {
                             sums[t] += delta * self.mean[j] * n;
                         }
                         self.coef[[j, t]] = next;
