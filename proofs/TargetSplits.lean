@@ -222,6 +222,62 @@ theorem native_ids (done : assign n p k = some d) :
   refine ⟨by simp [labels], by omega, by omega, List.max?_eq_some_iff.mpr ?_, present⟩
   exact ⟨(present _).mpr (by omega), fun j hj => by have := (present j).mp hj; omega⟩
 
+-- The converse is constructive. Filtering original row numbers by a
+-- checked ID array gives an explicit plan in ascending row order. Only
+-- positions outside the array need the reader's default value n.
+theorem reconstruct (hk : 2 ≤ k) (valid : ∀ i < n, d i < k)
+    (full : ∀ f < k, ∃ i < n, d i = f) :
+    assign n (stratified n d) k = some (fun i => if i < n then d i else n) := by
+  let parts := stratified n d
+  have both (g : Nat) (a : Nat) : (a ∈ (parts g).test ↔ a < n ∧ d a = g) ∧
+      (a ∈ (parts g).train ↔ a < n ∧ d a ≠ g) := by simp [parts, stratified]
+  have pair (g : Nat) (hg : g < k) : Complement n (parts g) := by
+    obtain ⟨a, ha, same⟩ := full g hg
+    obtain ⟨b, hb, other⟩ := full (if g = 0 then 1 else 0) (by split <;> omega)
+    refine ⟨List.ne_nil_of_mem ((both g b).2.mpr ⟨hb, by split at other <;> omega⟩),
+      List.ne_nil_of_mem ((both g a).1.mpr ⟨ha, same⟩), ?_⟩
+    simp only [parts, stratified, List.partition_eq_filter_filter]
+    exact List.filter_append_perm _ _
+  have unique : (tests parts k).Nodup := by
+    refine List.pairwise_flatMap.mpr ⟨?_, List.pairwise_lt_range.imp ?_⟩
+    · intro g hg
+      exact (List.nodup_append.mp ((pair g (List.mem_range.mp hg)).2.2.symm.nodup List.nodup_range)).2.1
+    · intro a b lt x hx y hy eq
+      have := ((both a x).1.mp hx).2
+      have := ((both b y).1.mp hy).2
+      grind
+  have cover : (tests parts k).Perm (List.range n) := by
+    apply (List.perm_ext_iff_of_nodup unique List.nodup_range).mpr
+    intro a
+    refine ⟨fun h => in_rows pair h, fun h => ?_⟩
+    have ha := List.mem_range.mp h
+    exact List.mem_flatMap.mpr ⟨d a, List.mem_range.mpr (valid a ha), (both _ _).1.mpr ⟨ha, rfl⟩⟩
+  have ok : Partition n parts k := ⟨by omega, pair, cover⟩
+  have done := (assigned n parts k _).mpr ⟨ok, rfl⟩
+  refine (assigned ..).mpr ⟨ok, ?_⟩
+  funext a
+  split
+  · next ha =>
+    exact ((membership done (valid a ha) a).1.mp ((both _ _).1.mpr ⟨ha, rfl⟩)).2.symm
+  · next ha =>
+    exact ((sentinel ⟨pair, unique⟩ a).mpr (fun h => ha (List.mem_range.mp (cover.subset h)))).symm
+
+theorem representable (n k : Nat) (d : Nat → Nat) :
+    (2 ≤ k ∧ ∀ g, g ∈ (List.range n).map d ↔ g < k) ↔
+    ∃ p v, assign n p k = some v ∧ (List.range n).map v = (List.range n).map d := by
+  constructor
+  · rintro ⟨hk, exactIDs⟩
+    have valid (a : Nat) (ha : a < n) :=
+      (exactIDs (d a)).mp (List.mem_map_of_mem (List.mem_range.mpr ha))
+    have full (g : Nat) (hg : g < k) : ∃ a < n, d a = g := by
+      simpa using (exactIDs g).mpr hg
+    exact ⟨_, _, reconstruct hk valid full, List.map_congr_left fun a ha =>
+      ite_eq_left (List.mem_range.mp ha)⟩
+  · rintro ⟨p, v, done, same⟩
+    obtain ⟨_, hk, _, _, exactIDs⟩ := native_ids done
+    rw [← same]
+    exact ⟨hk, exactIDs⟩
+
 -- The two sides can each have their own iteration order. Unlike a
 -- general solver gather, this reader preserves only fold membership.
 theorem reorder (n : Nat) (p q : Nat → Fold) (k : Nat)
