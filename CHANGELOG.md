@@ -62,6 +62,10 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python kernel maps fit and project one snapshot, including repeated
+  sparse coordinates. Failed training projections preserve the last fit.
+  Rust and Python retain small [signed hash remainders](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-collision-erase-a-feature),
+  histogram amplitudes and radial frequencies at extreme scales.
 - Python `FunctionTransformer` checks inverse results against a private
   sample of the same shape. An in-place callback can no longer change
   its own control. [See which rows are checked](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-one-more-training-row-hide-a-bad-inverse).

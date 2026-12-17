@@ -576,6 +576,35 @@ returns one column for each of the 257 training points. The
 identical output after reloading and checks all 285,508 entries against
 independent dense scikit-learn transforms within `1e-10`.
 
+### Can a collision erase a feature?
+
+With a single output bucket, every feature must land in it. The signs
+decide which readings cancel. Try a small reading between two large ones:
+
+```python
+from sklearn_rust import PolynomialCountSketch
+
+x = [[-(2.**60), 3., 2.**60]]
+step = PolynomialCountSketch(degree=1, n_components=1, random_state=42)
+print(step.fit_transform(x))  # [[3.]]
+print(step.bitHash_)          # [[-1  1 -1]]
+```
+
+The signed sum is `2⁶⁰ + 3 − 2⁶⁰`. Rounding the first addition to
+binary64 loses the three. The sketch now keeps that remainder in the
+unused imaginary lane of the Fourier buffer. At degree one, the bucket
+is already the answer. At higher degrees, [the exact convolution](../proofs/SketchBuckets.lean)
+gives the same bucket totals as multiplying out all the terms. The
+[numerical check](../benchmarks/check_kernel_units.py) expands up to four
+factors directly and compares the result with the FFT.
+
+Two other kernel maps need special care with **zero**. For a shifted log,
+[the baseline](../proofs/KernelBands.lean) contributes even for absent
+pixels. For `RBFSampler(gamma="scale")`, a very wide spread can make the
+reported `_gamma` round to zero while its square root is still measurable.
+The sampler computes frequencies before that rounding. The saved weights
+remain authoritative for both dense and sparse queries.
+
 ## Can identical dictionaries learn differently?
 
 Give two `MiniBatchNMF` models the same starting dictionary `[1, 1]`.
