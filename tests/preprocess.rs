@@ -55,6 +55,84 @@ fn extrema_merge_and_round_trip_outside_training_range() -> Result<()> {
 }
 
 #[test]
+fn clipping_forgets_how_far_a_reading_passed_the_endpoint() -> Result<()> {
+    let mut fit = MinMaxScaler::fit_with_range(&array![[10.], [14.]], (-1., 1.))?;
+    let held = array![[16.], [20.]];
+    assert_eq!(fit.transform(&held)?, array![[2.], [4.]]);
+    let clipped = fit.transform_with(&held, Some(fit.feature_range()))?;
+    assert_eq!(clipped, array![[1.], [1.]]);
+    assert_eq!(fit.inverse_transform(&clipped)?, array![[14.], [14.]]);
+    // The inverse is affine, even outside the display interval.
+    assert_eq!(fit.inverse_transform(&array![[2.], [4.]])?, held);
+    fit.partial_fit(&array![[18.]])?;
+    assert_eq!(
+        fit.transform_with(&held, Some((-1., 1.)))?,
+        array![[0.5], [1.]]
+    );
+    for bad in [(1., 1.), (2., 0.), (f64::NAN, 1.), (-f64::MAX, f64::MAX)] {
+        assert!(fit.partial_fit_with_range(&array![[-10.]], bad).is_err());
+        assert!(fit.transform_with(&held, Some(bad)).is_err());
+    }
+    assert_eq!(fit.data_min(), &array![10.]);
+    assert_eq!(fit.offset(), &array![-3.5]);
+    Ok(())
+}
+
+#[test]
+fn column_order_does_not_change_the_map_or_fill_a_missing_column() -> Result<()> {
+    let na = f64::NAN;
+    let training = array![[na, 10., 3.], [na, 14., na], [na, 11., 3.]];
+    let held = array![[0., 16., 4.], [1., 11., na], [2., 9., 2.]];
+    let columns = |x: &Matrix| {
+        Matrix::from_shape_fn((x.ncols(), x.nrows()), |(j, i)| x[[i, j]]).reversed_axes()
+    };
+    let mut rows = MinMaxScaler::fit_with_range(&training, (-1., 1.))?;
+    let mut packed = MinMaxScaler::fit_with_range(&columns(&training), (-1., 1.))?;
+    let next = array![[5., 18., 3.], [6., 12., 5.]];
+    rows.partial_fit(&next)?;
+    packed.partial_fit(&columns(&next))?;
+    for clip in [None, Some((-1., 1.))] {
+        let a = rows.transform_with(&held, clip)?;
+        let b = packed.transform_with(&columns(&held), clip)?;
+        assert_eq!(b.strides()[0], 1);
+        assert!(b.column(0).iter().all(|v| v.is_nan()));
+        for (r, c) in [
+            (&a, &b),
+            (&rows.inverse_transform(&a)?, &packed.inverse_transform(&b)?),
+        ] {
+            assert!(
+                r.iter()
+                    .zip(c)
+                    .all(|(x, y)| x == y || x.is_nan() && y.is_nan())
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn clipping_sparse_readings_preserves_stored_zeros_gaps_and_signs() -> Result<()> {
+    let fit = MaxAbsScaler::fit(&array![[3., 0., -2.]])?;
+    let held = CsrMatrix::with_missing(
+        (3, 3),
+        vec![0, 3, 3, 5],
+        vec![0, 1, 2, 0, 2],
+        vec![-6., -0., f64::NAN, 1., 7.],
+    )?;
+    let clipped = fit.transform_sparse_with(&held, true)?;
+    let recovered = fit.inverse_transform_sparse(&clipped)?.to_dense();
+    assert_eq!(recovered[[0, 0]], -3.);
+    assert!(recovered[[0, 2]].is_nan());
+    assert_eq!(recovered[[2, 2]], 2.);
+    let (offsets, indices, data) = clipped.into_parts();
+    assert_eq!(offsets, [0, 3, 3, 5]);
+    assert_eq!(indices, [0, 1, 2, 0, 2]);
+    assert_eq!(data[1].to_bits(), (-0_f64).to_bits());
+    assert_eq!(data[3..], [1. / 3., 1.]);
+    Ok(())
+}
+
+#[test]
 fn max_abs_merges_stored_and_implicit_zeros_without_changing_sparsity() -> Result<()> {
     let x = CsrMatrix::new(
         (3, 4),

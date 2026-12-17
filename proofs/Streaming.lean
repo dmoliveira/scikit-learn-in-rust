@@ -50,6 +50,25 @@ theorem extrema_resume_gap (q a u : Int) (query : 0 < q)
     ite_eq_right (Int.ne_of_gt reading), ite_eq_right (Int.ne_of_gt positive)]
   exact ⟨rfl, Int.mul_lt_mul_of_pos_left inside query⟩
 
+-- Clear the positive training span b-a. Two different readings at or
+-- above b have distinct scaled values, but clipping maps both to hi.
+-- No inverse, even with access to the fitted model, can recover both.
+theorem clipping_loses_distance (a b lo hi x y : Int)
+    (span : a < b) (width : lo < hi) (above : b ≤ x) (distinct : x < y) :
+    let raw := fun t => lo * (b-a) + (t-a) * (hi-lo)
+    let clip := fun t => max (lo * (b-a)) (min (hi * (b-a)) (raw t))
+    raw x < raw y ∧ clip x = hi * (b-a) ∧ clip y = hi * (b-a) ∧
+      ¬ ∃ undo : Int → Int, undo (clip x) = x ∧ undo (clip y) = y := by
+  dsimp only
+  have lower := Int.mul_lt_mul_of_pos_right width (Int.sub_pos_of_lt span)
+  have upper := Int.mul_le_mul_of_nonneg_right above (Int.sub_nonneg_of_le (Int.le_of_lt width))
+  have step := Int.mul_lt_mul_of_pos_right distinct (Int.sub_pos_of_lt width)
+  have first : hi * (b-a) ≤ lo * (b-a) + (x-a) * (hi-lo) := by grind
+  have second : lo * (b-a) + (x-a) * (hi-lo) < lo * (b-a) + (y-a) * (hi-lo) := by grind
+  rw [Int.min_eq_left first, Int.min_eq_left (Int.le_trans first (Int.le_of_lt second)),
+      Int.max_eq_right (Int.le_of_lt lower)]
+  exact ⟨second, rfl, rfl, fun ⟨_, hx, hy⟩ => (Int.ne_of_lt distinct) (hx.symm.trans hy)⟩
+
 -- For GaussianNB, append x to n earlier observations with sum s and
 -- sum of squares q. The centered sum of squares was (n*q-s*s)/n.
 -- Updating it adds n/(n+1) times the squared gap to the old mean.

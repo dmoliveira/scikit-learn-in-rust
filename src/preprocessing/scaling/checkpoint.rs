@@ -22,6 +22,14 @@ fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Vector, D::Error> {
     }
 }
 
+fn default_range() -> (f64, f64) {
+    (0., 1.)
+}
+
+pub(super) fn unit_range(bounds: &(f64, f64)) -> bool {
+    bounds.0.to_bits() == 0 && bounds.1 == 1.
+}
+
 impl<'de> Deserialize<'de> for MinMaxScaler {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
@@ -31,12 +39,18 @@ impl<'de> Deserialize<'de> for MinMaxScaler {
             min: Vector,
             #[serde(deserialize_with = "read")]
             max: Vector,
+            #[serde(default = "default_range")]
+            feature_range: (f64, f64),
         }
-        let Snapshot { min, max } = Snapshot::deserialize(d)?;
+        let Snapshot {
+            min,
+            max,
+            feature_range,
+        } = Snapshot::deserialize(d)?;
         if min.is_empty() || min.len() != max.len() {
             return Err(D::Error::custom("invalid extrema dimensions"));
         }
-        Self::from_extrema(min, max).map_err(D::Error::custom)
+        Self::from_extrema(min, max, feature_range).map_err(D::Error::custom)
     }
 }
 

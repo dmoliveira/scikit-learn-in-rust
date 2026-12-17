@@ -24,6 +24,8 @@ retain their [prediction routes and distances](fitted-state.md#why-save-the-inte
 `DiscreteModel` and `CategoricalModel` resume with the original counts
 and [reserved category widths](fitted-state.md#does-an-unused-category-matter).
 `MinMaxScaler` and `MaxAbsScaler` resume from [the training extrema](fitted-state.md#what-does-a-scale-of-one-mean).
+Both can [clip held-out readings](fitted-state.md#can-the-inverse-recover-a-clipped-reading).
+`MinMaxScaler` also accepts a finite, increasing `feature_range`.
 `Imputation`, `MissingIndicator`, `NeighborImputation`, `ChainedImputation`,
 `VarianceMask` and `RobustScaler` restore their fitted transforms.
 The [numeric reference checks](../benchmarks/tests/continuation_reference/numeric.rs)

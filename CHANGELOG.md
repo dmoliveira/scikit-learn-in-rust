@@ -14,6 +14,15 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   to see two synthetic wins disappear with every prediction intact.
   `--rehearsal` runs a 36-day study offline. `--check-pairs FILE` compares
   each answer with a reference log, including warm-up.
+- Choose a `feature_range` for `MinMaxScaler`. Both it and `MaxAbsScaler`
+  support `clip` and Python `copy=False`. [Try two readings beyond the training maximum](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-the-inverse-recover-a-clipped-reading)
+  to see why the inverse can recover only one endpoint after clipping.
+
+### Fixed
+
+- `MinMaxScaler` now multiplies before adding the offset, and sparse
+  `MaxAbsScaler` uses the rounded reciprocal. This matches [scikit-learn’s operation order](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/tests/continuation_reference/numeric.rs)
+  and can change rounded results, especially for readings near a large common origin.
 
 ## 0.9.0 — 2026-12-17
 

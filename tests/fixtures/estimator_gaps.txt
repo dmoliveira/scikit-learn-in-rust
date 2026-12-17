@@ -126,8 +126,6 @@ neural_network.MLPRegressor loss max_fun
 pipeline.FeatureUnion n_jobs verbose
 pipeline.Pipeline memory transform_input verbose
 preprocessing.Binarizer copy
-preprocessing.MaxAbsScaler clip copy
-preprocessing.MinMaxScaler clip copy feature_range
 preprocessing.MultiLabelBinarizer classes
 preprocessing.Normalizer copy
 preprocessing.OneHotEncoder categories max_categories min_frequency

@@ -654,6 +654,50 @@ the [worked example](../tests/numeric_state.rs). The [Lean proof](../proofs/Stre
 `extrema_resume_gap` compares the divisors in exact arithmetic. Multiply
 the example by four to get `q=1`, `a=2` and `u=4`.
 
+### Can the inverse recover a clipped reading?
+
+Fit on **10 and 14**. Map 10 to −1 and 14 to 1. Now try two unseen
+readings. Without clipping, `16 → 2` and `20 → 4`. What can the inverse
+recover if both are reported as 1?
+
+| Training readings | Clip? | Output for 16, 20 | Inverse of that output |
+|---|---|---|---|
+| 10, 14 | No | 2, 4 | 16, 20 |
+| 10, 14 | Yes | 1, 1 | 14, 14 |
+| 10, 14, then 18 | Yes | 0.5, 1 | 16, 18 |
+
+```rust
+use sklearn_rust::{array, preprocessing::MinMaxScaler};
+
+let mut fit = MinMaxScaler::fit_with_range(&array![[10.], [14.]], (-1., 1.))?;
+let held = array![[16.], [20.]];
+let clipped = fit.transform_with(&held, Some(fit.feature_range()))?;
+assert_eq!(fit.inverse_transform(&clipped)?, array![[14.], [14.]]);
+fit.partial_fit(&array![[18.]])?;
+assert_eq!(fit.transform_with(&held, Some(fit.feature_range()))?, array![[0.5], [1.]]);
+```
+
+The inverse knows the map, but a clipped value no longer says **how far**
+the reading passed the maximum. `Streaming.clipping_loses_distance`
+[proves this](../proofs/Streaming.lean) for a positive training span in
+exact arithmetic. A constant column instead uses a divisor of one.
+Run `cargo test --locked --test preprocess clipping` to check both
+[the dense and sparse examples](../tests/preprocess.rs).
+
+In Python, `MinMaxScaler((-1, 1), clip=True)` gives the second row.
+Clipping uses the current bounds. The multiplier and offset change only
+after a successful `fit` or `partial_fit`. A checkpoint keeps the
+training extrema and fitted range, even if you change `feature_range`
+before reloading. Older checkpoints use `(0, 1)`; they can resume, but
+need a fresh `fit` to report `n_samples_seen_` because they lack a count.
+
+For `MaxAbsScaler(clip=True)`, the bounds are always −1 and 1.
+In Rust, use `transform_with(&x, true)` or `transform_sparse_with(&x, true)`.
+With either Python scaler, `copy=False` allows writing results back
+to writable floating arrays. Canonical CSR and CSC can also be reused
+by `MaxAbsScaler`. Read-only, integer or duplicate-coordinate inputs
+get separate storage. [Compare these cases with scikit-learn](../tests/test_extrema.py).
+
 ### Does an absent pixel change the scale?
 
 For `MaxAbsScaler`, an absent CSR entry is an observed zero. Try two
@@ -677,7 +721,7 @@ print(resumed.transform(query).data)  # [0.5  0.25]
 Only the first maximum rises. You can mix dense and sparse batches.
 Python combines repeated coordinates before taking absolute values, so
 `5` and `-7` at the same position contribute `2`, not `7`. Sparse
-transforms return CSR, retaining stored zeros and empty rows.
+transforms return CSR by default, retaining stored zeros and empty rows.
 
 In Rust, pass `&CsrMatrix` to `fit` or `partial_fit`, then call
 `transform_sparse` or `inverse_transform_sparse`. For stored NaNs use

@@ -1,5 +1,7 @@
 #![cfg(feature = "reference")]
 //! Change the settings between calls, without replaying the first batch.
+//! MinMaxScaler and MaxAbsScaler compare both directions after a restart,
+//! with clipping on and off, including the stored entries of a sparse query.
 //! The unsupervised cases cover Birch, IncrementalPCA, MiniBatchNMF and
 //! LatentDirichletAllocation on independent held-out rows.
 use numpy::{PyReadonlyArrayDyn, ToPyArray};
@@ -37,6 +39,18 @@ fn saved_means_keep_the_small_reading_between_opposing_values() -> PyResult<()> 
 #[ignore = "requires pinned scikit-learn"]
 fn extrema_change_after_reloading_a_constant_feature() -> PyResult<()> {
     reference(numeric::extrema)
+}
+
+#[test]
+#[ignore = "requires pinned scikit-learn"]
+fn held_out_clipping_loses_distance_but_preserves_the_fitted_map() -> PyResult<()> {
+    reference(numeric::clipping)
+}
+
+#[test]
+#[ignore = "requires pinned scikit-learn"]
+fn sparse_clipping_keeps_empty_rows_and_stored_zeros() -> PyResult<()> {
+    reference(numeric::sparse_clipping)
 }
 
 #[test]

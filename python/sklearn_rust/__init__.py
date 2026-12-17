@@ -73,7 +73,7 @@ from .neural_network import BernoulliRBM, MLPClassifier, MLPRegressor
 from .pipeline import FeatureUnion, Pipeline
 from .preprocessing import (
     FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
-    OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
+    MaxAbsScaler, MinMaxScaler, OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
     SplineTransformer, TargetEncoder, _OneToOne,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
@@ -299,54 +299,18 @@ class StandardScaler(_OneToOne):
         return self._apply(X, copy, True)
 
 
-class _ScaleFeatures(_OneToOne):
+class RobustScaler(_OneToOne):
+    """Center and scale by the median and interquartile range of observed values."""
+    _allow_nan = True
+
     def fit(self, X, y=None):
-        x = _features(X, allow_nan=self._allow_nan)
-        self._store(_native.Scaler(x, self._kind), x)
-        self._stats()
-        return self
+        x = _features(X, allow_nan=True)
+        model = _native.Scaler(x, "robust")
+        self.center_, self.scale_ = map(np.asarray, model.stats())
+        return self._store(model, x)
 
     def transform(self, X):
         return _unpack(self._fitted().transform(_features(X, allow_nan=self._allow_nan), False))
 
     def inverse_transform(self, X):
         return _unpack(self._fitted().transform(_features(X, allow_nan=self._allow_nan), True))
-
-
-class _Extrema(_ScaleFeatures):
-    def partial_fit(self, X, y=None):
-        if not hasattr(self, "_model"):
-            return self.fit(X)
-        self._model.update(_features(X, allow_nan=self._allow_nan))
-        self._stats()
-        return self
-
-
-class MinMaxScaler(_Extrema):
-    """Scale observed values to [0, 1] without clipping held-out rows."""
-    _kind = "range"
-    _allow_nan = True
-
-    def _stats(self):
-        self.data_min_, self.data_max_, self.scale_ = map(np.asarray, self._model.stats())
-        self.data_range_ = self.data_max_ - self.data_min_
-        self.min_ = -self.data_min_ * self.scale_
-
-
-class MaxAbsScaler(_Extrema):
-    """Scale observed values without shifting zero. Sparse input returns CSR."""
-    _kind = "max_abs"
-    _allow_nan = True
-    _sparse_input = True
-
-    def _stats(self):
-        self.max_abs_, self.scale_ = map(np.asarray, self._model.stats())
-
-
-class RobustScaler(_ScaleFeatures):
-    """Center and scale by the median and interquartile range of observed values."""
-    _kind = "robust"
-    _allow_nan = True
-
-    def _stats(self):
-        self.center_, self.scale_ = map(np.asarray, self._model.stats())
