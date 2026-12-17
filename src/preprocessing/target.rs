@@ -8,6 +8,7 @@ use crate::{
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum TargetType {
     #[default]
     Auto,
@@ -58,6 +59,11 @@ impl<T> Default for TargetEncoder<T> {
     }
 }
 
+/// Full-training estimates for future rows. A checkpoint stores the fitted
+/// tables and priors, not training rows, fold assignments or held-out values.
+/// Use a format that preserves the category keys (including any NaNs).
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct TargetMap<T = f64> {
     categories: Vec<Vec<T>>,
     encodings: Vec<Matrix>,
@@ -70,6 +76,75 @@ pub struct TargetMap<T = f64> {
 fn compare<T: PartialOrd>(a: &T, b: &T) -> Ordering {
     a.partial_cmp(b)
         .unwrap_or_else(|| a.partial_cmp(a).is_none().cmp(&b.partial_cmp(b).is_none()))
+}
+
+fn vocabulary<T: PartialOrd>(keys: &[T]) -> bool {
+    !keys.is_empty() && keys.is_sorted_by(|a, b| compare(a, b) == Ordering::Less)
+}
+
+#[cfg(feature = "serde")]
+impl<'de, T: serde::Deserialize<'de> + PartialOrd> serde::Deserialize<'de> for TargetMap<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+
+        #[derive(serde::Deserialize)]
+        #[serde(transparent)]
+        struct Table(#[serde(deserialize_with = "crate::matrix_state::read")] Matrix);
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "TargetMap", deny_unknown_fields)]
+        struct State<T> {
+            categories: Vec<Vec<T>>,
+            encodings: Vec<Table>,
+            means: Vector,
+            classes: Vec<f64>,
+            target_type: TargetType,
+        }
+        let State {
+            categories,
+            encodings,
+            means,
+            classes,
+            target_type,
+        } = State::<T>::deserialize(d)?;
+        let width = match target_type {
+            TargetType::Continuous if classes.is_empty() => 1,
+            TargetType::Binary if matches!(classes.len(), 1 | 2) => 1,
+            TargetType::Multiclass if !classes.is_empty() => classes.len(),
+            _ => return Err(D::Error::custom("invalid target type or class count")),
+        };
+        if classes.iter().any(|v| !v.is_finite())
+            || !classes.is_sorted_by(|a, b| a < b)
+            || means.len() != width
+            || categories.is_empty()
+            || categories.len() != encodings.len()
+            || categories.len() > isize::MAX as usize / size_of::<f64>() / width
+        {
+            return Err(D::Error::custom("invalid target encoding axes"));
+        }
+        // One class is legal, even for an explicitly multiclass fit.
+        // Adaptive estimates for different classes need not sum to one.
+        let valid = |&v: &f64| match (target_type, classes.len()) {
+            (TargetType::Continuous, _) => v.is_finite(),
+            (TargetType::Binary, 1) => v == 0.,
+            (TargetType::Multiclass, 1) => v == 1.,
+            _ => (0.0..=1.0).contains(&v),
+        };
+        if !means.iter().all(valid)
+            || categories.iter().zip(&encodings).any(|(keys, Table(m))| {
+                !vocabulary(keys) || m.dim() != (keys.len(), width) || !m.iter().all(valid)
+            })
+        {
+            return Err(D::Error::custom("invalid target encoding table or prior"));
+        }
+        Ok(Self {
+            categories,
+            encodings: encodings.into_iter().map(|t| t.0).collect(),
+            means,
+            classes,
+            target_type,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -333,13 +408,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
             return Err("expected one target per row and nonnegative finite smoothing");
         }
         if let Some(c) = &self.categories
-            && (c.len() != p
-                || c.iter().any(|v| {
-                    v.is_empty()
-                        || !v
-                            .iter()
-                            .is_sorted_by(|a, b| compare(*a, *b) == Ordering::Less)
-                }))
+            && (c.len() != p || c.iter().any(|v| !vocabulary(v)))
         {
             return Err("expected a sorted, distinct vocabulary per feature");
         }

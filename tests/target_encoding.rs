@@ -9,6 +9,92 @@ fn three_folds(n: usize) -> impl Iterator<Item = Labels> {
         .filter(|ids| (0..3).all(|f| ids.iter().any(|&g| g == f)))
 }
 
+#[cfg(feature = "serde")]
+#[test]
+fn reload_preserves_the_full_map_including_empty_keys_and_single_class_targets() -> Result<()> {
+    use sklearn_rust::preprocessing::TargetMap;
+
+    let x = array![[1, 7], [1, 8], [1, 7], [2, 9], [2, 7]];
+    let query = array![[1, 9], [2, 7], [3, 8], [0, 0]];
+    let folds = array![0, 0, 1, 1, 1];
+    for (kind, y) in [
+        (TargetType::Auto, array![1., 2., 1., 3., 3.]),
+        (TargetType::Continuous, array![-4., 1., 5., -8., 6.]),
+        (TargetType::Binary, array![0., 0., 5., 5., 5.]),
+        (TargetType::Binary, Vector::from_elem(5, 7.)),
+        (TargetType::Multiclass, Vector::from_elem(5, 7.)),
+        (TargetType::Multiclass, array![1., 1., 3., 3., 3.]),
+    ] {
+        for smooth in [None, Some(0.), Some(1.5)] {
+            let cfg = TargetEncoder {
+                categories: Some(vec![vec![1, 2, 3], vec![7, 8, 9, 10]]),
+                target_type: kind,
+                smooth,
+                ..Default::default()
+            };
+            let (fit, held) = cfg.fit_transform_with_folds(&x, &y, &folds)?;
+            let record = serde_json::to_vec(&fit).unwrap();
+            let loaded: TargetMap<i32> = serde_json::from_slice(&record).unwrap();
+            assert_eq!(loaded.target_type(), fit.target_type());
+            assert_eq!(loaded.classes(), fit.classes());
+            assert_eq!(loaded.categories(), fit.categories());
+            assert_eq!(loaded.encodings(), fit.encodings());
+            let z = loaded.transform(&query)?;
+            assert_eq!(z, fit.transform(&query)?);
+            let width = fit.target_mean().len();
+            for c in 0..width {
+                assert_eq!(z[[2, c]], fit.target_mean()[c]); // declared but empty
+                assert_eq!(z[[3, c]], fit.target_mean()[c]); // unseen
+                assert_eq!(z[[0, width + c]], fit.encodings()[1][[2, c]]);
+            }
+            if kind == TargetType::Auto {
+                assert_eq!(held[[0, 1]], 0.); // class 2 occurs only in the held fold
+                assert!(loaded.transform(&x)?[[0, 1]] > 0.);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn reject_unsearchable_keys_and_misaligned_class_tables() -> Result<()> {
+    use serde_json::{Value, from_value, json, to_value};
+    use sklearn_rust::preprocessing::TargetMap;
+
+    let x = array![["a", "x"], ["b", "x"], ["a", "y"], ["b", "z"]];
+    let fit = TargetEncoder::default().fit(&x, &array![1., 2., 4., 1.])?;
+    let saved = to_value(&fit).unwrap();
+    let loaded: TargetMap<String> = from_value(saved.clone()).unwrap();
+    assert_eq!(loaded.transform(&x.mapv(String::from))?, fit.transform(&x)?);
+    for (pointer, change) in [
+        ("/target_type", json!("Auto")),
+        ("/target_type", json!("Binary")),
+        ("/target_type", json!("Continuous")),
+        ("/classes", json!([1., 4., 2.])),
+        ("/classes", json!([1., 1., 4.])),
+        ("/classes", json!([1., 2.])),
+        ("/means", to_value(array![0.5, 0.5]).unwrap()),
+        ("/means/data/1", json!(-0.1)),
+        ("/categories/0", json!(["b", "a"])),
+        ("/categories/1", json!(["x", "y", "y"])),
+        ("/categories/1", json!(["x", "y"])),
+        ("/categories", json!([])),
+        ("/encodings", json!([saved["encodings"][0]])),
+        ("/encodings/0/dim", json!([3, 2])),
+        ("/encodings/1/data/0", json!(1.01)),
+        ("/encodings/1/v", json!(9)),
+    ] {
+        let mut bad = saved.clone();
+        *bad.pointer_mut(pointer).unwrap() = change;
+        assert!(from_value::<TargetMap<String>>(bad).is_err(), "{pointer}");
+    }
+    let mut bad = saved;
+    bad["held"] = Value::Null;
+    assert!(from_value::<TargetMap<String>>(bad).is_err());
+    Ok(())
+}
+
 // Independent two-pass estimates on physically gathered training values.
 // No fold sorting, running moments or prefix/suffix merges.
 fn direct(train: &[f64], group: &[f64], smooth: Option<f64>) -> f64 {
