@@ -14,6 +14,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   and check `converged_` after a short fit. The native solver replaces
   the dense FerroLearn path, so iteration counts and predictions can differ.
 
+### Fixed
+
+- [K-means++](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  can seed distinct centers when weighting or summing squared distances
+  overflows or rounds the sampling mass to zero. Individual squared
+  distances and the reported inertia still need to fit in `f64`.
+
 ## 0.11.0 — 2026-12-17
 
 Can the same saved model, rows and loss give **two different labels**?

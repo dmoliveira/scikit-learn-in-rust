@@ -206,6 +206,69 @@ fn separated_clouds_and_degenerate_rows() -> Result<()> {
 }
 
 #[test]
+fn weighted_seeding_keeps_three_pairs_when_the_sampling_units_change() -> Result<()> {
+    // Seed 0 picks 1, -7 and 7. After one Lloyd update each center must
+    // be the midpoint of its pair, regardless of the common weight.
+    let cfg = KMeans {
+        max_iter: 1,
+        ..KMeans::new(3)
+    };
+    for (scale, weight) in [(255, 509), (-262, -594)] {
+        let unit = 2_f64.powi(scale);
+        let x = array![[-8.], [-7.], [0.], [1.], [7.], [8.]] * unit;
+        let w = Vector::from_elem(6, 2_f64.powi(weight));
+        let csr = Features::from(&x).to_csr()?;
+        for rows in [Features::from(&x), Features::from(&csr)] {
+            let fit = cfg.fit_with_sample_weight(rows, &w)?;
+            assert_eq!(fit.centers / unit, array![[0.5], [-7.5], [7.5]]);
+            assert_eq!(fit.labels, array![1, 1, 0, 0, 2, 2]);
+            assert_eq!(fit.inertia, 1.5 * unit * unit * w[0]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn mini_batch_seeds_the_only_remaining_positive_mass() -> Result<()> {
+    let tiny = 2_f64.powi(-250);
+    let x = array![[0.], [tiny], [2_f64.powi(500)]];
+    let w = array![2_f64.powi(800), 2_f64.powi(-650), 0.];
+    // After drawing row zero, only row one has positive mass (2^-1150).
+    // Neither the first row's weight nor the last row's distance matters.
+    let model = MiniBatchKMeans {
+        reassignment_ratio: 0.,
+        ..MiniBatchKMeans::new(2)
+    }
+    .partial_fit_with_sample_weight(&x, &w)?;
+    assert_eq!(model.centers(), &array![[0.], [tiny]]);
+    assert_eq!(model.inertia, Some(0.));
+    Ok(())
+}
+
+#[test]
+fn seeding_can_compare_overflowing_trials_but_inertia_must_fit() -> Result<()> {
+    // Even the best pair of seeds leaves at least one overflowing
+    // weighted distance. A third center gives an exact fit.
+    let x = array![[0.], [1.], [4.]] * 2_f64.powi(400);
+    let w = Vector::from_elem(3, 2_f64.powi(300));
+    let fit = KMeans::new(3).fit_with_sample_weight(&x, &w)?;
+    assert_eq!(fit.inertia, 0.);
+    assert_eq!(fit.centers.select(Axis(0), &fit.labels.to_vec()), x);
+    assert_eq!(
+        KMeans::new(2).fit_with_sample_weight(&x, &w).err(),
+        Some("inertia overflow; rescale X or weights")
+    );
+    let extreme = array![[0.], [f64::MAX]];
+    let init = CentroidInit::KMeansPlusPlus;
+    let bad = KMeans::new(2).fit_with_options(&extreme, None, &init, None, 0.);
+    assert_eq!(
+        bad.err(),
+        Some("expected finite squared distances for k-means++")
+    );
+    Ok(())
+}
+
+#[test]
 fn kmeans_rejects_seeds_that_do_not_fit_in_32_bits() -> Result<()> {
     let x = array![[0., 0.], [0., 2.], [8., 0.], [8., 2.]];
     // 1 << 32 used to fold onto seed 1, so distinct seeds gave one model.

@@ -102,6 +102,47 @@ pub(super) fn cdf(values: impl Iterator<Item = f64>) -> Result<Vec<f64>> {
     Ok(out)
 }
 
+// K-means++ needs prefix sums for drawing candidates and just the final
+// sum for ranking them. A candidate can remove the one large contribution,
+// so compare the range first, then the total in that range's units.
+fn potential(
+    distances: &[f64],
+    weights: &[f64],
+    mut prefix: impl FnMut(usize, f64),
+) -> Result<(i8, f64)> {
+    let pairs = distances.iter().zip(weights).enumerate();
+    let mut total = 0.;
+    for (i, (d, w)) in pairs.clone() {
+        total += d * w;
+        prefix(i, total);
+    }
+    // Account for a whole prefix of individually subnormal products.
+    if total.is_finite() && total >= f64::MIN_POSITIVE * distances.len() as f64 {
+        return Ok((0, total));
+    }
+
+    // Scale both factors *before* multiplying. The smallest nonzero
+    // product is 2^-2148; even 2^64 maximal products sum to less than
+    // 2^2112. Shifting by 2 * 576 brings either extreme into normal range.
+    let (range, unit) = if total.is_finite() {
+        (-1, 2_f64.powi(576))
+    } else {
+        (1, 2_f64.powi(-576))
+    };
+    total = 0.;
+    for (i, (&d, &w)) in pairs {
+        // A zero contribution can have an arbitrarily large other factor.
+        if !d.is_finite() {
+            return Err("expected finite squared distances for k-means++");
+        }
+        if d != 0. && w != 0. {
+            total += (d * unit) * (w * unit);
+        }
+        prefix(i, total);
+    }
+    Ok((range, total))
+}
+
 impl<'a> Batch<'a> {
     pub fn new(x: Features<'a>, weights: Option<&'a Vector>) -> Result<Self> {
         x.validate(|_| true)?;
@@ -203,7 +244,8 @@ impl<'a> Batch<'a> {
             return Ok(centers);
         }
         let trials = 2 + (k as f64).ln() as usize;
-        let mut chosen = draw(&cdf(weights.iter().copied())?, rng);
+        let mut cumulative = cdf(weights.iter().copied())?;
+        let mut chosen = draw(&cumulative, rng);
         let mut closest = vec![f64::INFINITY; self.len()];
         let mut trial = closest.clone();
         let mut best = closest.clone();
@@ -227,20 +269,19 @@ impl<'a> Batch<'a> {
                 distances(chosen, &mut trial, &closest);
                 std::mem::swap(&mut trial, &mut closest);
             }
-            let potential = |d: &[f64]| -> f64 { d.iter().zip(&weights).map(|(v, w)| v * w).sum() };
-            if potential(&closest) == 0. {
+            let (_, total) = potential(&closest, &weights, |i, sum| cumulative[i] = sum)?;
+            if total == 0. {
                 // Fewer distinct points than requested centers.
                 for t in j + 1..k {
                     self.copy_row(chosen, &mut centers, t);
                 }
                 break;
             }
-            let cumulative = cdf(closest.iter().zip(&weights).map(|(v, w)| v * w))?;
-            let mut minimum = f64::INFINITY;
+            let mut minimum = (1, f64::INFINITY);
             for _ in 0..trials {
                 let id = draw(&cumulative, rng);
                 distances(id, &mut trial, &closest);
-                let cost = potential(&trial);
+                let cost = potential(&trial, &weights, |_, _| {})?;
                 if cost < minimum {
                     minimum = cost;
                     chosen = id;
