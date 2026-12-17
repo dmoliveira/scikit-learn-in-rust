@@ -287,6 +287,45 @@ unnormalized dense output, SciPy CSR and Rust `sparse_parts` can carry
 the infinity. Normalization returns an error, as does `transform_sparse`
 when the result would violate Rust's finite `CsrMatrix` contract.
 
+### When does adding nothing change a weight?
+
+Add `""` to the two training documents above. `goal` still occurs in
+two documents, but there are now **three** rows. Its smoothed weight
+rises from `1` to `1 + ln(4/3)`. By contrast, adding a third `goal`
+to the first document leaves every IDF unchanged.
+
+```python
+import numpy as np
+from sklearn_rust import CountVectorizer, TfidfTransformer, TfidfVectorizer
+
+docs = ["goal goal rose", "goal", ""]
+words = CountVectorizer(sparse_output=True)
+counts = words.fit_transform(iter(docs))
+assert counts.indptr.tolist() == [0, 2, 3, 3]
+assert counts.data.tolist() == [2, 1, 1]
+assert words.transform([]).shape == (0, 2)
+assert words.transform([""]).shape == (1, 2)
+
+staged = TfidfTransformer().fit(counts)
+direct = TfidfVectorizer().fit(docs)
+np.testing.assert_array_equal(staged.idf_, direct.idf_)
+np.testing.assert_allclose(direct.idf_, 1 + np.log([4/3, 4/2]))
+```
+
+The count matrix has one position for each known word in a row. For
+external sparse counts, sum contributions at a repeated coordinate **before**
+testing whether the term occurred. For example, `[2**60, 1, -(2**60)]`
+at one coordinate totals 1. Rounding after each addition can turn that
+into 0 and make an unsmoothed weight infinite. Python checks the logical
+count for negativity and keeps zero entries distinct from absent storage.
+
+[Lean](../proofs/DocumentCounts.lean) shows why both paths feed the same
+row count and document frequency to every weight calculation, given the
+same token streams and exact counters. The [comparison](../benchmarks/check_document_counts.py)
+checks the actual logarithms, normalization and saved columns. Python
+`fit_transform` reads the training input once and publishes the new
+vocabulary or weights only after the requested output succeeds.
+
 ### What crosses the process boundary?
 
 The [worker tests](../tests/test_text_restart.py) save a text projection

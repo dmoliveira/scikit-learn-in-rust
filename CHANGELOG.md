@@ -54,6 +54,11 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `CountVectorizer`, `TfidfVectorizer` and `TfidfTransformer` use
+  one training snapshot in `fit_transform` and keep the prior fit on output
+  errors. [Repeated sparse counts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#when-does-adding-nothing-change-a-weight)
+  no longer lose terms through cancellation. Word vectorizers accept UTF-8
+  bytes, and an empty `CountVectorizer` query keeps the fitted width.
 - Python imputers keep the [fitted flag order](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#which-gaps-get-a-flag-tomorrow)
   when `indicator_.features_` is edited or `fit_transform` fails during
   output conversion or neighbor search. `MissingIndicator` distinguishes
