@@ -6,6 +6,9 @@ use serde::{
 };
 use std::{convert::Infallible, fmt, ops::RangeInclusive};
 
+#[cfg(test)]
+mod tests;
+
 pub(super) struct Series<T> {
     pub(super) lengths: RangeInclusive<usize>,
     pub(super) name: &'static str,
