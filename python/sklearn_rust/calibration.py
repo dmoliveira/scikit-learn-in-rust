@@ -2,8 +2,8 @@
 import numpy as np
 
 from . import _native
-from ._base import (_array, _class_positions, _Classifier, _Estimator, _fresh_estimator,
-                    _label_array, _not_fitted)
+from ._base import _array, _class_positions, _Classifier, _Estimator, _label_array, _not_fitted
+from ._members import _fresh_member
 from .frozen import _frozen
 from .linear_model import LogisticRegression
 from .model_selection import _cv_splits, _pairwise_indices, _row_indices
@@ -128,7 +128,7 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
         pooled_response = None
         for train, test in splits:
             fit_idx, score_idx = _pairwise_indices(x, train, test) if pairwise else (train, test)
-            model = _fresh_estimator(base).fit(x[fit_idx], y_arr[train])
+            model = _fresh_member(base).fit(x[fit_idx], y_arr[train])
             response = _response_method(model)
             if pooled_response is not None and response != pooled_response:
                 raise ValueError("Inconsistent calibration response methods across folds")
@@ -144,7 +144,7 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
         if pool is not None:
             calibration = _native.CalibrationMap(pool, codes, class_ids, method,
                                                  pooled_response == "predict_proba")
-            model = _fresh_estimator(base).fit(x.copy(), y_arr.copy())
+            model = _fresh_member(base).fit(x.copy(), y_arr.copy())
             _class_positions(_label_array(model.classes_), classes)
             if _response_method(model) != pooled_response:
                 raise ValueError("Inconsistent calibration response method on refit")

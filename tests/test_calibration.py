@@ -4,9 +4,11 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.calibration import CalibratedClassifierCV as Reference
+from sklearn.exceptions import NotFittedError
 from sklearn.frozen import FrozenEstimator
 from sklearn.linear_model import LogisticRegression, RidgeClassifier
 from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import Pipeline
 from sklearn.utils import get_tags
 
 import sklearn_rust as rust
@@ -220,6 +222,32 @@ def test_auto_pools_frozen_responses_with_the_original_reference_columns(freeze)
         assert len(model.calibrated_classifiers_) == len(ref.calibrated_classifiers_)
         assert_array_equal(model.predict_proba(distances), ref.predict_proba(x[:, None]))
         assert base.n_samples_fit_ == len(train)
+
+
+@pytest.mark.parametrize("freeze", [FrozenEstimator, rust.FrozenEstimator])
+@pytest.mark.parametrize("pipeline", [None, Pipeline, rust.Pipeline])
+@pytest.mark.parametrize("ensemble", [True, False])
+def test_calibrated_folds_keep_their_frozen_predictor_until_refit(freeze, pipeline, ensemble):
+    x = np.arange(12.)[:, None]
+    y = np.array([11, 37] * 6)
+    first = KNeighborsClassifier(1).fit(x, y)
+    second = KNeighborsClassifier(1).fit(x, y[::-1])
+    locked = freeze(first)
+    base = locked if pipeline is None else pipeline([("classifier", locked)])
+    model = rust.CalibratedClassifierCV(base, cv=3, method="isotonic", ensemble=ensemble).fit(x, y)
+    # At each training coordinate the first classifier reports the exact
+    # target. Replacing it under the old identity curve inverts every label.
+    locked.set_params(estimator=second)
+    assert_array_equal(model.predict(x), y)
+    model.fit(x, y)
+    locked.set_params(estimator=KNeighborsClassifier(1))
+    with pytest.raises(NotFittedError):
+        model.fit(x, y)
+    for fitted, _ in model.calibrated_classifiers_:
+        member = fitted if pipeline is None else fitted.named_steps["classifier"]
+        assert member.estimator is second
+    # With the inverted predictor, isotonic calibration pools both levels.
+    assert_array_equal(model.predict_proba(x), np.full((len(x), 2), .5))
 
 
 @pytest.mark.parametrize("probabilities", [True, False])

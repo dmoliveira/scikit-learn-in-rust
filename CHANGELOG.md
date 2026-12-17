@@ -35,6 +35,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Editing a frozen classifier template no longer changes the predictions
+  of a [fitted calibration model](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_calibration.py).
+  Both pooled and averaged folds use the replacement on the next successful fit.
 - Python `VotingClassifier` and `StackingClassifier` now distinguish [original
   labels from class indices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#is-1-a-label-or-an-index)
   for frozen classifiers, including a stack's final estimator. With labels
