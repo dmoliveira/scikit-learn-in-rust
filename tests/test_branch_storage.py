@@ -135,6 +135,29 @@ def test_union_out_of_range_product_rejects_only_the_new_fit():
     assert model.transform(x).toarray().tolist() == [[2**63]]
 
 
+@pytest.mark.parametrize("source", ["callback", "passthrough"])
+def test_union_captures_sequence_values_before_inferring_a_common_dtype(source):
+    rows = [[2**53+1, .25], [2**53, .5]]
+    step = "passthrough" if source == "passthrough" else FunctionTransformer(lambda _: rows)
+    model = FeatureUnion([("readings", step)])
+    for z in (model.fit_transform(rows), model.transform(rows)):
+        assert z.tolist() == rows
+
+
+def test_sparse_join_checks_boxed_ids_before_and_after_promoting_the_block():
+    from sklearn_rust import OneHotEncoder
+
+    key = 2**53
+    model = ColumnTransformer([("x", OneHotEncoder(), [2])], remainder="passthrough",
+                              sparse_threshold=1.)
+    rows = [[key, .25, "red"], [-1, .75, "blue"]]
+    assert model.fit_transform(rows).toarray().tolist() == [[0, 1, key, .25], [1, 0, -1, .75]]
+    for extra in (.25, -1, np.int16(7)):
+        with pytest.raises(ValueError, match="remainder.*lose integer precision"):
+            model.transform([[key+1, extra, "red"]])
+    assert model.transform(rows).toarray()[0, 2] == key
+
+
 def test_column_and_union_differ_on_an_active_empty_sparse_branch():
     x = np.arange(3.)[:, None]
     empty = FunctionTransformer(lambda a: sparse.csr_matrix((len(a), 0)))

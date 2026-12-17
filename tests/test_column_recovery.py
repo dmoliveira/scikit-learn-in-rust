@@ -342,6 +342,23 @@ def test_old_fitted_layout_needs_refit_only_for_recovery():
     assert model.inverse_transform(values).tolist() == [[3, 4]]
 
 
+@pytest.mark.parametrize("key", [2**53+1, 2**63+1, b"x\0", "x\0", True])
+def test_inverse_does_not_cast_a_passthrough_list_to_the_indicator_dtype(key):
+    model = rust.ColumnTransformer([("id", rust.OneHotEncoder(), [1])], remainder="passthrough")
+    model.fit([[0, 1], [0, 2]])
+    value, label = model.inverse_transform([[0., 1., key]])[0]
+    assert type(value) is type(key) and value == key
+    assert label == 2
+
+
+def test_separate_text_and_integer_passthrough_slices_keep_their_source_types():
+    rows = [[2**63+1, "w"], [2**63+2, "e"]]
+    model = rust.ColumnTransformer([("text", "passthrough", [-1])], remainder="passthrough")
+    z = model.fit_transform(rows)
+    assert z.tolist() == [row[::-1] for row in rows]
+    assert model.inverse_transform(z).tolist() == rows
+
+
 @pytest.mark.parametrize("layout", ["coo", "csr", "csc"])
 @pytest.mark.parametrize("policy", ["ignore", "error"])
 def test_recovery_validates_each_indicator_before_sparse_conversion(layout, policy):

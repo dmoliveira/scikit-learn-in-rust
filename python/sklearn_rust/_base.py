@@ -321,10 +321,47 @@ def _check_width(name: str, size: int, expected: int | None) -> None:
         raise ValueError(f"Transformer {name} returned {size} columns, expected {expected} (fitted output width)")
 
 
+def _compact_block(values: NDArray[Any]) -> NDArray[Any]:
+    """Recover homogeneous sequence storage without promoting unlike keys."""
+    kinds = set(map(type, values.flat))
+    if len(kinds) != 1:
+        return values
+    kind = kinds.pop()
+    if kind is int:
+        try:
+            return values.astype(np.int64)
+        except OverflowError:
+            if 0 <= values.min() and values.max() < 2**64:
+                return values.astype(np.uint64)
+    elif kind in (bool, float, complex) or issubclass(kind, (np.number, np.bool_)):
+        return values.astype(kind)
+    elif issubclass(kind, (str, bytes)):
+        zero = "\0" if issubclass(kind, str) else b"\0"
+        if not any(v.endswith(zero) for v in values.flat):
+            return values.astype(kind)
+    return values
+
+
+def _dense_block(values: Any, *, snapshot: bool = False) -> NDArray[Any]:
+    """Read heterogeneous cells before a common dtype can round or stringify them."""
+    if isinstance(values, (list, tuple)):
+        # Boxing whole NumPy rows would first convert float32 to Python
+        # float and lose the precision used to check a declared level.
+        if values and isinstance(values[0], np.ndarray) and all(
+                isinstance(row, np.ndarray) and row.dtype == values[0].dtype for row in values):
+            return np.asarray(values)
+        return _compact_block(np.asarray(values, dtype=object))
+    if hasattr(values, "iloc") and getattr(values, "ndim", 0) == 2:
+        dtypes = set(values.dtypes)
+        if len(dtypes) != 1 or not isinstance(next(iter(dtypes)), np.dtype):
+            return values.to_numpy(dtype=object, copy=snapshot)
+    return np.array(values, copy=True) if snapshot else np.asarray(values)
+
+
 def _feature_block(values: Any, name: str, rows: int, width: int | None = None) -> Any:
     """Keep sparse branch results out of NumPy's scalar object conversion."""
     if not hasattr(values, "tocsr"):
-        values = np.asarray(values)
+        values = _dense_block(values)
     if values.ndim == 1:
         values = values.reshape(-1, 1)
     if values.ndim != 2:
@@ -382,6 +419,24 @@ def _fit_transform(step: Any, x: Any, y: Any, /, **fit_params: Any) -> Any:
     return step.fit(x, y, **fit_params).transform(x)
 
 
+def _csr_values(name: str, block: Any) -> Any:
+    # SciPy builds each block before promoting the stack. A mixed sequence
+    # may reach this point boxed even when every reading is numeric.
+    if block.dtype.kind == "O":
+        if not block.size:
+            return np.empty(block.shape, dtype=np.uint8)
+        if not all(isinstance(v, (int, float, complex, np.number, np.bool_)) for v in block.flat):
+            raise ValueError(f"Branch {name!r} requires numeric values for sparse output")
+        numeric = np.asarray(block.tolist())
+        if numeric.dtype.kind in "fc":
+            for v, w in zip(block.flat, numeric.flat):
+                if isinstance(v, Integral) and int(v) != int(w.real):
+                    raise ValueError(f"Branch {name!r} would lose integer precision in {numeric.dtype}")
+        block = numeric
+    # Float16 values are all representable in float32; SciPy rejects float16.
+    return block.astype(np.float32) if block.dtype == np.float16 else block
+
+
 def _stack_blocks(named: list[tuple[str, Any]], rows: int, *, sparse: bool | None = None) -> Any:
     """FeatureUnion follows any sparse branch; ColumnTransformer supplies its fitted policy."""
     if not named:
@@ -393,10 +448,8 @@ def _stack_blocks(named: list[tuple[str, Any]], rows: int, *, sparse: bool | Non
         sparse = any(hasattr(block, "tocsr") for block in blocks)
     if sparse:
         from scipy.sparse import csr_matrix, hstack
-        # SciPy builds each block before promoting the stack and rejects
-        # float16 storage. Its values are all exactly representable in float32.
-        result = hstack([csr_matrix(block.astype(np.float32) if block.dtype == np.float16 else block)
-                         for block in blocks], format="csr")
+        blocks = [_csr_values(name, b) for (name, _), b in zip(named, blocks)]
+        result = hstack([csr_matrix(block) for block in blocks], format="csr")
     else:
         result = np.hstack([block.toarray() if hasattr(block, "tocsr") else block for block in blocks])
     # Joining an integer ID to even an empty floating block can round it.

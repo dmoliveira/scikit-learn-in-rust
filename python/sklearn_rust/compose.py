@@ -5,9 +5,9 @@ from typing import Any, TypeVar
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ._base import (_checked_steps, _Estimator, _feature_block, _fit_transform, _input_names,
-                    _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
-                    _Transformer, _transform_names)
+from ._base import (_checked_steps, _compact_block, _dense_block, _Estimator, _feature_block,
+                    _fit_transform, _input_names, _not_fitted, _Regressor, _responses,
+                    _stack_blocks, _stack_names, _tags_of, _Transformer, _transform_names)
 from ._members import _fit_member, _fresh_member, _member_input
 from .frozen import _frozen
 from .preprocessing import FunctionTransformer
@@ -24,6 +24,35 @@ def _sparse_output(blocks, threshold):
     stored = sum(int(b.nnz) if hasattr(b, "tocsr") else b.size for _, b in blocks)
     total = sum(int(b.shape[0]) * int(b.shape[1]) for _, b in blocks)
     return total > 0 and stored / total < threshold
+
+
+def _column_input(X):
+    # Capture the entire table before a selector or a branch can edit it.
+    # A heterogeneous sequence may still have homogeneous numeric branches.
+    # Respect an explicitly supplied object array, including its key order.
+    arr = _dense_block(X, snapshot=True)
+    infer = (arr.dtype.kind == "O" and isinstance(X, (list, tuple))
+             and not (X and isinstance(X[0], np.ndarray) and X[0].dtype.kind == "O"))
+    dtypes = None
+    if arr.dtype.kind == "O" and arr.ndim == 2 and hasattr(X, "iloc"):
+        dtypes = tuple(X.dtypes)
+
+    def select(idx, trans):
+        block = arr[:, idx]
+        if infer:
+            typed = _compact_block(block)
+        elif dtypes is not None:
+            dtype = dtypes[idx[0]]
+            if not isinstance(dtype, np.dtype) or any(dtypes[j] != dtype for j in idx):
+                return block
+            typed = block.astype(dtype, copy=False)
+        else:
+            return block
+        # Rejoining a string branch from a mixed table would stringify
+        # unrelated passthrough values and indicators.
+        return block if trans == "passthrough" and typed.dtype.kind in "SU" else typed
+
+    return arr, select
 
 
 class ColumnTransformer(_ColumnInverse, _Transformer):
@@ -117,9 +146,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         verbose = self.verbose_feature_names_out
         if not isinstance(verbose, (bool, np.bool_, str)) and not callable(verbose):
             raise ValueError("verbose_feature_names_out must be a Boolean, format string or callable")
-        # A callback may also hold a reference to the caller's original
-        # arrays. Take one snapshot before distributing branch inputs.
-        arr = np.array(X, copy=True)
+        arr, select = _column_input(X)
         if arr.ndim != 2:
             raise ValueError("Expected a feature matrix")
         y = _member_input(y)
@@ -129,7 +156,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         # callback can mutate the caller's list or a later selector in place.
         for name, trans, idx in self._branches(arr):
             if idx and trans != "drop":
-                sub = arr[:, idx]
+                sub = select(idx, trans)
                 if trans != "passthrough":
                     trans = _fresh_member(trans)
                     out = _fit_transform(trans, sub, _member_input(y))
@@ -181,12 +208,12 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
     def transform(self, X):
         state = self._column_state()
         branches = self._active_branches(state)
-        arr = np.array(X, copy=True)
+        arr, select = _column_input(X)
         if arr.ndim != 2 or arr.shape[1] != state.width:
             raise ValueError("Expected a matrix with matching feature count")
         blocks = []
         for name, trans, idx, width in branches:
-            sub = arr[:, idx]
+            sub = select(idx, trans)
             if trans != "passthrough":
                 sub = _feature_block(trans.transform(sub), name, len(arr), width).copy()
             blocks.append((name, sub))

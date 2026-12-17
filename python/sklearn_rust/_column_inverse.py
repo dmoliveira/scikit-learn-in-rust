@@ -4,7 +4,7 @@ from typing import Any, Literal, NamedTuple, overload
 import numpy as np
 from numpy.typing import NDArray
 
-from ._base import _not_fitted
+from ._base import _dense_block, _not_fitted
 from ._sparse import numeric_entries
 from .preprocessing import MaxAbsScaler, MinMaxScaler, OneHotEncoder
 
@@ -129,7 +129,7 @@ class _ColumnInverse:
         layout = state.layout
         if layout is None or not hasattr(self, "lineage_"):
             raise ValueError("Refit ColumnTransformer to record fitted output slices")
-        values = X if hasattr(X, "tocsr") else np.asarray(X)
+        values = X if hasattr(X, "tocsr") else _dense_block(X)
         width = layout[-1].output.stop if layout else 0
         if values.ndim != 2 or not values.shape[0] or values.shape[1] != width:
             raise ValueError("Expected a nonempty matrix with the fitted output width")
