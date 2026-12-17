@@ -483,6 +483,35 @@ fn nca_separates_neighboring_classes() -> Result<()> {
 }
 
 #[test]
+fn nca_constant_coordinates_do_not_supply_a_gradient() -> Result<()> {
+    let mut x = array![[-2., 0.], [-1., 0.], [0., 0.], [3., 0.], [2., 0.]];
+    let y = array![0, 0, 1, 0, 1];
+    let cfg = NeighborhoodComponentsAnalysis {
+        n_components: 1,
+        max_iter: 3,
+    };
+    let baseline = cfg.fit(&x, &y)?;
+    for offset in [2_f64.powi(50), -1e150, f64::MAX] {
+        x.column_mut(1).fill(offset);
+        let fit = cfg.fit(&x, &y)?;
+        assert_eq!(fit.n_iter, baseline.n_iter);
+        assert_eq!(fit.objective, baseline.objective);
+        assert_eq!(fit.gradient_norm, baseline.gradient_norm);
+        assert_eq!(fit.components, baseline.components);
+    }
+    // Optimizing on differences must not center the reported transform.
+    let fit = cfg.fit_initialized(&x, &y, &array![[1., 0.25]], 1e6)?;
+    assert_eq!(
+        fit.objective,
+        cfg.fit_initialized(&x, &y, &array![[1., 0.]], 1e6)?
+            .objective
+    );
+    assert_eq!(fit.transform(&x)?[[0, 0]], 0.25 * f64::MAX);
+    assert!(fit.transform(&array![[f64::MAX, f64::MAX]]).is_err());
+    Ok(())
+}
+
+#[test]
 fn kd_tree_matches_full_order_with_self_exclusion_duplicates_and_ties() -> Result<()> {
     let x = Matrix::from_shape_fn((305, 3), |(i, j)| ((i % 150) * (j * 11 + 7) % 37) as f64);
     let index = NearestNeighbors::new()

@@ -8,6 +8,7 @@ use crate::{
 };
 use ndarray::ArrayView1;
 use rayon::prelude::*;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 mod centroid;
@@ -316,7 +317,37 @@ impl<'de> serde::Deserialize<'de> for Projection {
 impl Projection {
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.components.ncols())?;
-        Ok(x.dot(&self.components.t()))
+        let z = x.dot(&self.components.t());
+        if !crate::finite_matrix(z.view()) {
+            return Err("nonfinite neighborhood projection; rescale features");
+        }
+        Ok(z)
+    }
+}
+
+// Both the loss and the gradient depend only on feature differences.
+// A common offset can erase those differences in X Aᵀ or amplify tiny
+// errors in the zero column sums of dZ when multiplying dZᵀ X. Shift a
+// column only when every subtraction is exact (Sterbenz's lemma).
+fn learning_coordinates(x: &Matrix) -> Cow<'_, Matrix> {
+    let origin = x.map_axis(Axis(0), |col| {
+        let (mut lo, mut hi) = (col[0], col[0]);
+        for &v in col {
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        if lo > 0. && hi * 0.5 <= lo {
+            lo
+        } else if hi < 0. && lo * 0.5 >= hi {
+            hi
+        } else {
+            0.
+        }
+    });
+    if origin.iter().all(|&v| v == 0.) {
+        Cow::Borrowed(x)
+    } else {
+        Cow::Owned(x - &origin)
     }
 }
 
@@ -408,11 +439,12 @@ impl NeighborhoodComponentsAnalysis {
         {
             return Err("invalid NCA dimensions or optimizer settings");
         }
+        let coordinates = learning_coordinates(x);
         let fit = crate::lbfgs::minimize(
             init.iter().copied().collect(),
             self.max_iter,
             tol,
-            |params, gradient| objective(x, y, params, gradient),
+            |params, gradient| objective(&coordinates, y, params, gradient),
         )?;
         Ok(Projection {
             components: Matrix::from_shape_vec(init.dim(), fit.params).unwrap(),
