@@ -156,6 +156,49 @@ def test_attached_indicator_selects_training_columns_from_a_precomputed_mask(nam
     assert_array_equal(model.transform(query)[:, -2:], expected)
 
 
+@pytest.mark.parametrize("name", ["SimpleImputer", "KNNImputer", "IterativeImputer"])
+def test_indicator_report_cannot_redirect_the_fitted_mask(name, restore):
+    from scipy.sparse import csr_array
+
+    train = [[1., np.nan, 3., np.nan], [3., 2., 4., np.nan]]
+    query = np.array([[np.nan, np.nan, 3., 5.], [7., 3., np.nan, np.nan]])
+    model = getattr(rust, name)(add_indicator=True).fit(train)
+    mask = np.isnan(query)
+    expected = mask[:, [1, 3]]
+    model.indicator_.features_[:] = [3, 1]
+    fitted = restore(model)
+    flags = fitted.indicator_
+    assert_array_equal(flags.get_feature_names_out(), ["missingindicator_x1", "missingindicator_x3"])
+    assert_array_equal(flags.transform(mask), expected, strict=True)
+    assert_array_equal(flags.transform(csr_array(mask)).toarray(), expected, strict=True)
+    assert_array_equal(fitted.transform(query)[:, -2:], expected)
+
+
+def test_indicator_detects_object_gaps_before_numeric_conversion():
+    train = np.array([["nan", None, 2**1100, np.nan], [1, 3, b"nan", "blue"]], object)
+    query = np.array([[None, b"nan", 3, "nan"], ["nan", "green", 7, np.nan]], object)
+    model = rust.MissingIndicator()
+    assert_array_equal(model.fit_transform(train), [[True], [False]], strict=True)
+    assert_array_equal(model.features_, [3])
+    assert_array_equal(model.transform(query), [[False], [True]], strict=True)
+    query[0, 1] = np.nan
+    with pytest.raises(ValueError, match="new missing"):
+        model.transform(query)
+    with pytest.raises(ValueError):
+        model.transform(np.array([[1, 2, np.inf, 3]], object))
+
+
+@pytest.mark.parametrize("dtype", ["datetime64[D]", "timedelta64[D]", "U3", "S3"])
+def test_indicator_rejects_nonnumeric_storage_instead_of_parsing_its_sentinels(dtype):
+    data = np.array([[1, 2]], dtype=dtype)
+    data[0, 1] = "NaT" if data.dtype.kind in "mM" else "nan"
+    model = rust.MissingIndicator().fit([[np.nan, 2]])
+    for operation in (model.fit, model.fit_transform, model.transform):
+        with pytest.raises(ValueError, match="numeric"):
+            operation(data)
+    assert_array_equal(model.features_, [0])
+
+
 @pytest.mark.parametrize("factory", [
     rust.MissingIndicator, rust.SimpleImputer, rust.KNNImputer, rust.IterativeImputer,
 ])

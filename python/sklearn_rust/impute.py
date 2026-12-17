@@ -62,7 +62,11 @@ class _ImputationNames(_Transformer):
 
 
 class MissingIndicator(_ImputationNames):
-    """Boolean flags for all columns or just those missing values at fit time."""
+    """Flag all columns or just those missing values at fit time.
+
+    On dense object arrays, test for NaN before any numeric conversion.
+    In particular, ``None`` and the string ``"nan"`` are observed values.
+    """
     _sparse_input = True
     _allow_nan = True
     _precomputed = False
@@ -80,8 +84,15 @@ class MissingIndicator(_ImputationNames):
 
     def _input(self, X, width=None):
         x = self._checked_matrix(X, width)
-        if x.dtype.kind == "b":
-            raise ValueError("Expected numeric observations; Boolean masks are for indicator_")
+        if x.dtype.kind == "O" and isinstance(x, np.ndarray):
+            # Only the gap pattern crosses the native boundary. Parsing
+            # observed objects as floats can invent NaNs or overflow.
+            if np.equal(x, np.inf).any() or np.equal(x, -np.inf).any():
+                raise ValueError("Expected observations without infinity")
+            x = np.where(np.not_equal(x, x), np.nan, 0.)
+        elif x.dtype.kind not in "iuf":
+            raise ValueError("Expected numeric observations or object categories; "
+                             "Boolean masks are for indicator_")
         return _observations(x)
 
     def _fit(self, x):
@@ -104,12 +115,15 @@ class MissingIndicator(_ImputationNames):
             raise ValueError("Expected a Boolean missing-value mask")
         if X.ndim != 2 or X.shape[1] != self.n_features_in_:
             raise ValueError("Expected one mask column per input feature")
+        # Use the same fitted positions as names and the parent imputer.
+        # features_ is a public report that callers can edit in place.
+        _, columns = self._fitted().output_columns()
         if sparse:
             mask = X.tocsc(copy=True)
             mask.sum_duplicates()
             mask.eliminate_zeros()
-            return mask[:, self.features_]
-        return X[:, self.features_]
+            return mask[:, columns]
+        return X[:, columns]
 
 
 class _Imputer(_ImputationNames):
