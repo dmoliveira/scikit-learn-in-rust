@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
+from scipy import sparse
 from sklearn import preprocessing
 
 import sklearn_rust as rust
@@ -59,6 +60,32 @@ def test_sequence_labels_keep_text_bytes_and_padding_distinct(estimator, keys):
     assert model.classes_.tolist() == keys
     assert model.inverse_transform(encoded).tolist() == y
     assert_array_equal(model.transform(tuple(y[::-1])), encoded[::-1])
+
+
+def test_binarizer_uses_the_same_labels_for_shape_and_encoding():
+    class Source:
+        def __init__(self):
+            self.reads = 0
+
+        def __array__(self, dtype=None, copy=None):
+            self.reads += 1
+            return np.array([3, 7, 3] if self.reads == 1 else [70, 30, 30], dtype=dtype)
+
+    model = rust.LabelBinarizer()
+    for encode in (model.fit_transform, model.transform):
+        source = Source()
+        assert_array_equal(encode(source), [[0], [1], [0]])
+        assert_array_equal(model.classes_, [3, 7])
+        assert source.reads == 1
+
+
+def test_binarizer_treats_a_single_column_as_lossless_label_keys():
+    keys = [2**63 + 1, b"\xff", "ø"]
+    model = rust.LabelBinarizer(sparse_output=True).fit([[key] for key in keys])
+    assert model.classes_.tolist() == keys
+    encoded = model.transform(tuple((key,) for key in reversed(keys)))
+    assert_array_equal(encoded.toarray(), np.eye(3)[::-1])
+    assert model.inverse_transform(encoded).tolist() == keys[::-1]
 
 
 @pytest.mark.parametrize("estimator", [rust.LabelEncoder, rust.LabelBinarizer])
@@ -128,3 +155,93 @@ def test_failed_sparse_encoding_keeps_the_last_complete_fit():
     assert model.y_type_ == "binary"
     model.set_params(sparse_output=False)
     assert_array_equal(model.transform(["b", "a"]), before)
+
+
+@pytest.mark.parametrize("storage", [np.asarray, sparse.coo_array, sparse.csr_matrix])
+@pytest.mark.parametrize("options", [
+    {}, dict(neg_label=-3, pos_label=0), dict(sparse_output=True, pos_label=4),
+])
+def test_binarizer_keeps_indicator_columns_including_absent_labels(storage, options, restore):
+    # Two labels can occur together, and the last class never occurs at fit.
+    y = storage([[1, 0, 1, 0], [0, 0, 0, 0], [1, 0, 1, 0], [1, 1, 0, 0]])
+    model = rust.LabelBinarizer(**options)
+    ref = preprocessing.LabelBinarizer(**options)
+    encoded, expected = model.fit_transform(y), ref.fit_transform(y)
+    assert model.y_type_ == ref.y_type_ == "multilabel-indicator"
+    assert model.sparse_input_ == ref.sparse_input_
+    assert_array_equal(model.classes_, np.arange(4), strict=True)
+    if model.sparse_output:
+        assert sparse.isspmatrix_csr(encoded)
+        encoded, expected = encoded.toarray(), expected.toarray()
+    assert_array_equal(encoded, expected, strict=True)
+    restored = restore(model)
+    query = np.array([[0, 0, 1, 1], [0, 1, 0, 0]])
+    scores = restored.transform(query)
+    decoded = restored.inverse_transform(scores)
+    if sparse.issparse(y):
+        assert sparse.isspmatrix_csr(decoded)
+        decoded = decoded.toarray()
+    assert_array_equal(decoded, query, strict=True)
+
+
+def test_sparse_indicator_inverse_counts_implicit_zeros_and_sums_duplicates():
+    model = rust.LabelBinarizer().fit([[1, 1], [0, 0]])
+    scores = sparse.csr_array(([.25, .25, -1., .75], [0, 0, 0, 1], [0, 2, 4]), shape=(2, 2))
+    assert_array_equal(model.inverse_transform(scores), [[0, 0], [0, 1]])
+    assert_array_equal(model.inverse_transform(scores, threshold=-.5), [[1, 1], [0, 1]])
+    assert_array_equal(scores.data, [.25, .25, -1., .75])
+
+
+def test_indicator_encoding_preserves_integer_precision_and_checks_combined_values():
+    y = np.array([[0, 1], [1, 0]], dtype=np.int8)
+    for data in (y, sparse.coo_array(y)):
+        assert_array_equal(rust.LabelBinarizer().fit_transform(data), y, strict=True)
+    model = rust.LabelBinarizer(neg_label=2**53 + 1, pos_label=2**53 + 2)
+    assert_array_equal(model.inverse_transform(model.fit_transform(y)), y)
+    # The sum is 257, which would wrap to 1 in the input dtype.
+    bad = sparse.csr_matrix((np.array([127, 127, 3], np.int8), [0, 0, 0], [0, 3]), shape=(1, 2))
+    with pytest.raises(ValueError, match="zero or one"):
+        model.fit(bad)
+
+
+def test_custom_indicator_values_are_not_cast_back_to_boolean_or_unsigned():
+    # Storing the codes in the input dtype would turn both -2 and 3 into True.
+    for dtype in (bool, np.uint64):
+        y = np.eye(2, dtype=dtype)
+        model = rust.LabelBinarizer(neg_label=-2, pos_label=3)
+        assert_array_equal(model.fit_transform(y), [[3, -2], [-2, 3]])
+        model.set_params(sparse_output=True, neg_label=0, pos_label=7)
+        assert_array_equal(model.fit_transform(sparse.coo_array(y)).data, [7, 7])
+
+
+def test_sparse_indicator_round_trip_scales_with_stored_entries(monkeypatch):
+    y = sparse.eye(32_768, format="csr")
+
+    def reject_dense(*args, **kwargs):
+        pytest.fail("expanded a sparse indicator matrix")
+
+    monkeypatch.setattr(sparse.csr_matrix, "toarray", reject_dense)
+    model = rust.LabelBinarizer(sparse_output=True)
+    z = model.fit_transform(y)
+    assert z.shape == y.shape and z.nnz == y.nnz
+    out = model.inverse_transform(z, threshold=0.)
+    assert sparse.isspmatrix_csr(out) and (out != y).nnz == 0
+
+
+def test_bad_indicators_do_not_replace_fitted_labels_or_change_width():
+    y = np.array([[1, 0], [0, 1], [1, 1]])
+    model = rust.LabelBinarizer().fit(y)
+    for invalid in (np.empty((0, 2)), y[:, :0], y + .5, y * 2, sparse.coo_matrix(y * np.nan)):
+        with pytest.raises(ValueError):
+            model.fit_transform(invalid)
+    for invalid in (np.eye(3), sparse.csc_matrix(np.eye(3)), y[:, 0]):
+        with pytest.raises(ValueError):
+            model.transform(invalid)
+        with pytest.raises(ValueError):
+            model.inverse_transform(invalid)
+    assert_array_equal(model.transform(y), y)
+    model.fit(np.array([["red"], ["blue"], ["red"]]))
+    assert model.y_type_ == "binary"
+    assert_array_equal(model.inverse_transform(model.transform([["red"]])), ["red"])
+    with pytest.raises(ValueError):
+        model.transform(sparse.csr_matrix(y))

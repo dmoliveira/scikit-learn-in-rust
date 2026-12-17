@@ -422,8 +422,71 @@ class LabelEncoder(_Transformer):
         return np.asarray(out, dtype=self.classes_.dtype)
 
 
+def _binarizer_input(y):
+    """Recognize matrices before a sparse row can be treated as a scalar label."""
+    if hasattr(y, "tocsr"):
+        return y
+    # Shape discovery must preserve the keys and read array providers only
+    # once. Leave boxed iterators for _to_seq_list to consume as vectors.
+    values = _label_array(y)
+    if values.ndim == 0 and values.item() is y:
+        return y
+    if values.ndim == 2 and values.shape[1] == 1:
+        return [row[0] for row in y] if isinstance(y, (list, tuple)) else values[:, 0]
+    return values
+
+
+def _indicator_matrix(y, width=None, *, scores=False):
+    """Check a label per column; duplicate coordinates represent a single sum."""
+    sparse = hasattr(y, "tocsr")
+    if not sparse:
+        y = np.asarray(y)
+    if (y.ndim != 2 or y.shape[1] < 2 or (width is not None and y.shape[1] != width)
+            or (not scores and not y.shape[0]) or y.dtype.kind not in "biuf"):
+        raise ValueError("Expected a numeric multilabel indicator matrix with the fitted width")
+    dtype = y.dtype
+    if sparse:
+        # Widen small integers before consolidation and never edit a caller's CSR.
+        if dtype.kind in "iu" and dtype.itemsize < 8 and not getattr(y, "has_canonical_format", False):
+            y = y.astype(np.int64).tocsr()
+        else:
+            y = y.tocsr(copy=True)
+        y.sum_duplicates()
+        y.eliminate_zeros()
+    data = y.data if sparse else y
+    if scores:
+        if not np.isfinite(data).all():
+            raise ValueError("Expected finite multilabel scores")
+    elif not ((data == 0) | (data == 1)).all():
+        raise ValueError("Expected zero or one in each multilabel indicator column")
+    elif y.dtype != dtype:
+        y = y.astype(dtype)
+    return y
+
+
+def _as_csr(values, dtype=None):
+    from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
+    return csr_matrix(values, dtype=dtype)
+
+
+def _encode_indicators(y, labels, sparse):
+    negative, positive = labels
+    if sparse:
+        if negative != 0:
+            raise ValueError("CSR requires zero negative label")
+        out = _as_csr(y, dtype=np.intp)
+        out.data.fill(positive)
+        return out
+    if hasattr(y, "toarray"):
+        y = y.toarray()
+    dtype = y.dtype if y.dtype.kind == "i" else np.dtype(np.intp)
+    if negative < np.iinfo(dtype).min or positive > np.iinfo(dtype).max:
+        dtype = np.dtype(np.intp)
+    return np.where(y, dtype.type(positive), dtype.type(negative))
+
+
 class LabelBinarizer(_Transformer):
-    """Binarize one-dimensional targets, including single-pass iterators."""
+    """Binarize label sequences or dense and sparse zero/one indicator matrices."""
     _params = ("neg_label", "pos_label", "sparse_output")
 
     def __init__(self, *, neg_label=0, pos_label=1, sparse_output=False):
@@ -432,6 +495,23 @@ class LabelBinarizer(_Transformer):
         self.sparse_output = sparse_output
 
     def _fit(self, y, sparse):
+        y = _binarizer_input(y)
+        if hasattr(y, "tocsr") or getattr(y, "ndim", None) == 2:
+            indicators = _indicator_matrix(y)
+            if not all(isinstance(v, numbers.Integral) for v in (self.neg_label, self.pos_label)):
+                raise ValueError("Expected integer indicator labels")
+            labels = int(self.neg_label), int(self.pos_label)
+            bounds = np.iinfo(np.intp)
+            if not bounds.min <= labels[0] < labels[1] <= bounds.max:
+                raise ValueError("Expected integer negative label < positive label")
+            if self.sparse_output and labels[0] != 0:
+                raise ValueError("CSR requires zero negative label")
+            z = None if sparse is None else _encode_indicators(indicators, labels, sparse)
+            self.classes_ = np.arange(indicators.shape[1])
+            self.y_type_ = "multilabel-indicator"
+            self.sparse_input_ = hasattr(y, "tocsr")
+            self._model = labels
+            return z
         seq, dtype = _to_seq_list(y)
         model, output = _native.LabelBin.fit(seq, float(self.neg_label), float(self.pos_label), sparse)
         z = _unpack(output)
@@ -446,19 +526,42 @@ class LabelBinarizer(_Transformer):
         return self
 
     def transform(self, y):
+        model = self._fitted()
+        if self.y_type_ == "multilabel-indicator":
+            indicators = _indicator_matrix(y, len(self.classes_))
+            return _encode_indicators(indicators, model, self.sparse_output)
+        y = _binarizer_input(y)
+        if hasattr(y, "tocsr"):
+            raise ValueError("Expected a label vector, not a sparse indicator matrix")
         seq, _ = _to_seq_list(y)
-        return _unpack(self._fitted().transform(seq, bool(self.sparse_output)))
+        return _unpack(model.transform(seq, bool(self.sparse_output)))
 
     def fit_transform(self, y):
         return self._fit(y, bool(self.sparse_output))
 
     def inverse_transform(self, Y, threshold=None):
         """Decode dense or sparse scores, counting absent entries as zero."""
+        model = self._fitted()
+        if self.y_type_ == "multilabel-indicator":
+            scores = _indicator_matrix(Y, len(self.classes_), scores=True)
+            if threshold is None:
+                # Keep adjacent integer codes distinguishable above 2**53.
+                cutoff = sum(model) // 2 if scores.dtype.kind in "iu" else sum(model) / 2
+            else:
+                cutoff = float(threshold)
+            if not np.isfinite(cutoff):
+                raise ValueError("Expected a finite threshold")
+            # For a negative cutoff even absent scores are positive.
+            if hasattr(scores, "toarray") and not self.sparse_input_:
+                scores = scores.toarray()
+            dtype = scores.dtype if scores.dtype.kind == "i" else np.intp
+            result = (scores > cutoff).astype(dtype)
+            return _as_csr(result) if self.sparse_input_ else result
         if not hasattr(Y, "tocsr"):
             Y = _array(Y)
             if Y.ndim == 1:
                 Y = Y[:, None]
-        out = self._fitted().inverse(_features(Y), None if threshold is None else float(threshold))
+        out = model.inverse(_features(Y), None if threshold is None else float(threshold))
         return np.asarray(out, dtype=self.classes_.dtype)
 
 
@@ -740,8 +843,7 @@ class OneHotEncoder(_Transformer):
         if self.sparse_output and model.n_features_out() == 0:
             # Native CSR requires positive width. The zero-column dense path
             # allocates no data and still checks width and unknown values.
-            from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
-            return csr_matrix(model.transform(table, False), dtype=dtype)
+            return _as_csr(model.transform(table, False), dtype=dtype)
         out = _unpack(model.transform(table, bool(self.sparse_output)))
         return out.astype(dtype, copy=False)
 

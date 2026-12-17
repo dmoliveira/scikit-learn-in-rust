@@ -88,6 +88,10 @@ one training transform; `fit_transform` still uses combined training methods.
 - `Lasso` and `ElasticNet` keep [tiny but influential training rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-tiny-weight-determine-the-slope)
   in dense and CSR fits, including joint responses and validation paths.
   Very large centered sums of squares can still exceed floating-point range.
+- Python `LabelBinarizer` keeps one column per label in [dense and sparse
+  indicator matrices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_label_sequences.py),
+  including labels absent at fit. Sparse targets decode to CSR. Custom codes
+  retain their values even with boolean or unsigned inputs.
 - Python `Pipeline` exposes the final step's supported responses by name.
   Scikit-learn scorers can select the right binary probability or margin.
   Cloning also preserves subclass constructor settings
