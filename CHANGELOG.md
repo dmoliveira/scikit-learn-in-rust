@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [`FeatureUnion`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_composed_names.py)
+  now names the passthrough branch in an error when a floating-point
+  sibling would round an integer ID, as `ColumnTransformer` already does.
 - Python [model search](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_native_cv.py)
   can split one-dimensional COO readings without overwriting their values
   or indices. Matrix-only fits also leave rejected vectors untouched.

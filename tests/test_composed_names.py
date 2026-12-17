@@ -39,6 +39,27 @@ def test_column_names_follow_fitted_selectors_and_remainder(verbose):
         model.get_feature_names_out(NAMES[:-1])
 
 
+@pytest.mark.parametrize("compressed", [False, True])
+def test_union_rejects_a_lossy_passthrough_join(compressed):
+    from scipy import sparse
+
+    def keys(low):
+        if compressed:
+            parts = np.array([2**63, low, 5], dtype=np.uint64)
+            return sparse.csr_array((parts, [0, 0, 0], [0, 2, 3]), shape=(2, 1))
+        return np.array([[2**63 + low], [5]], dtype=np.uint64)
+
+    ones = rust.FunctionTransformer(lambda x: np.ones((x.shape[0], 1)))
+    model = rust.FeatureUnion([("flag", ones), ("key", "passthrough")])
+    good = model.fit_transform(keys(0))
+    assert int(good[0, 1]) == 2**63
+    for method in (model.transform, model.fit_transform):
+        with pytest.raises(ValueError, match="key.*lose integer precision"):
+            method(keys(1))
+    raw = rust.FeatureUnion([("key", "passthrough")]).fit_transform(keys(1))
+    assert int(raw[0, 0]) == 2**63 + 1
+
+
 @pytest.mark.parametrize("method", ["fit", "fit_transform"])
 def test_pipeline_names_feed_a_weighted_union_and_sparse_expansion(method):
     def build(pipe, columns, union, lib):

@@ -16,26 +16,6 @@ from ._column_inverse import (ColumnLineage as ColumnLineage, PartialColumns as 
 _ColumnT = TypeVar("_ColumnT", bound="ColumnTransformer")
 
 
-def _stack_columns(blocks, rows, sparse, passthrough):
-    result = _stack_blocks(blocks, rows, sparse=sparse)
-    # Joining e.g. integer IDs to indicators can promote both to float.
-    # A rounded ID cannot be diagnosed later from the output alone.
-    if result.dtype.kind in "fc":
-        bits = np.finfo(result.dtype).nmant + 1
-        for name, block in passthrough:
-            if block.dtype.kind not in "iu" or block.dtype.itemsize * 8 <= bits:
-                continue
-            if hasattr(block, "tocsr"):
-                block = block.data  # Implicit zeros are exact in every output dtype.
-            if block.size and (int(block.max()) > 2**bits or int(block.min()) < -(2**bits)):
-                # Comparing arrays directly would promote both sides again.
-                original = block.astype(object)
-                promoted = block.astype(result.dtype).astype(object)
-                if not np.array_equal(original, promoted):
-                    raise ValueError(f"Branch {name!r} would lose integer precision in {result.dtype}")
-    return result
-
-
 class ColumnTransformer(_ColumnInverse, _Transformer):
     """Fit each column branch independently, even when templates are shared.
 
@@ -140,7 +120,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
             stored = sum(b.nnz if hasattr(b, "tocsr") else b.size for b in blocks)
             total = sum(b.shape[0] * b.shape[1] for b in blocks)
             sparse = total > 0 and stored / total < self.sparse_threshold
-        result = _stack_columns(blocks, arr.shape[0], sparse, passthrough)
+        result = _stack_blocks(blocks, arr.shape[0], passthrough, sparse=sparse)
         self.lineage_ = self._column_lineage(fitted, blocks)
         self.sparse_output_ = sparse
         self.transformers_ = fitted
@@ -188,7 +168,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
                 block = _feature_block(trans.transform(sub))
             self._check_width(i, name, block.shape[1])
             blocks.append(block)
-        return _stack_columns(blocks, arr.shape[0], self.sparse_output_, passthrough)
+        return _stack_blocks(blocks, arr.shape[0], passthrough, sparse=self.sparse_output_)
 
 
 class TransformedTargetRegressor(_Regressor, _Estimator):

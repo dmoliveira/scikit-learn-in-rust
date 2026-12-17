@@ -246,7 +246,8 @@ def _fit_transform(step: Any, x: Any, y: Any, /, **fit_params: Any) -> Any:
     return step.fit(x, y, **fit_params).transform(x)
 
 
-def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -> Any:
+def _stack_blocks(blocks: list[Any], rows: int, passthrough: list[tuple[str, Any]],
+                  *, sparse: bool | None = None) -> Any:
     """A union follows any sparse branch; a column transformer supplies its fitted policy."""
     if not blocks:
         return np.empty((rows, 0))
@@ -259,8 +260,26 @@ def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -
         # Let SciPy return a CSR array if any branch supplied a sparse array.
         # Dense-only queries can still have a fitted sparse output policy.
         compressed = [b.tocsr() if hasattr(b, "tocsr") else csr_matrix(b) for b in blocks]
-        return hstack(compressed, format="csr")
-    return np.hstack([block.toarray() if hasattr(block, "tocsr") else block for block in blocks])
+        result = hstack(compressed, format="csr")
+    else:
+        result = np.hstack([b.toarray() if hasattr(b, "tocsr") else b for b in blocks])
+
+    # Joining integer IDs to a floating branch can round them. Check against
+    # the original values while the offending branch can still be identified.
+    if result.dtype.kind in "fc":
+        bits = np.finfo(result.dtype).nmant + 1
+        for name, block in passthrough:
+            if block.dtype.kind not in "iu" or block.dtype.itemsize * 8 <= bits:
+                continue
+            if hasattr(block, "tocsr"):
+                block = block.data  # Implicit zeros are always exact.
+            if block.size and (int(block.max()) > 2**bits or int(block.min()) < -(2**bits)):
+                # Comparing arrays directly would promote both sides again.
+                original = block.astype(object)
+                promoted = block.astype(result.dtype).astype(object)
+                if not np.array_equal(original, promoted):
+                    raise ValueError(f"Branch {name!r} would lose integer precision in {result.dtype}")
+    return result
 
 
 def _integer_rows(source: Any, rows: Any) -> Any:
