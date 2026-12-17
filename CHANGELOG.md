@@ -9,42 +9,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
-- Set `class_prior` on `BernoulliNB`, `CategoricalNB`, `MultinomialNB`
-  and `ComplementNB` in sorted class order. Try the [seventh word](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-an-unseen-class-win)
-  to see a document overturn a prior after a restart. `ComplementNB`
-  also accepts `fit_prior`; it reports priors but omits them from scores
-  when comparing two or more classes.
-- Choose `force_alpha=False` to floor scalar smoothing at `1e-10` on
-  the four count models. The default keeps the requested value, including
-  zero. See [when a tiny pseudocount changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-tiny-pseudocount-change-the-winner)
-  and when zero smoothing leaves no valid prediction.
-- Fit `NearestCentroid` on [sparse word counts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-an-empty-training-document-change-the-predicted-class)
-  and predict on dense or compressed rows. Refit to use compensated class
-  means in both layouts. Near a boundary, labels can differ from the CSR
-  reference. [Compare fit memory and prediction time](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid.md).
-- Run `cargo xtask centroid-summary` to [replay the document study offline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid.md#reproduce).
-  Check when faster prediction repays a slower fit, one round at a time.
-  Add `--grid` to [compare sparse counts with the same queries containing a fraction](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid-grid-c71316e3/README.md#replay-the-measurements).
-  Use `--grid --details` for per-round crossovers, same-build controls and memory.
-- Try [adding a blank document](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=feature_extraction.CountVectorizer&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=565372c01e7cca7d93a26ee2173a28d62de2d80c29bb2d8c1581a9f17c6857f6&blank=omit&query=1)
-  to a saved text classifier, then see why [switching to CSR at 0.16](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neighbors.NearestCentroid&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=dcfa8db4bf344e430431d065fe43d4fb6101e73a18127158ff47086bf96c75e3&layout=CSR&query=3)
-  changes only the reference label.
-- Type check chained `NearestNeighbors` and `NearestCentroid` calls.
-  [Try both query forms](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-result-does-a-neighbor-query-return):
-  `return_distance=False` gives indices alone, while the default gives distances and indices.
-- Run `cargo xtask impute-repeat --check` to [compare two builds with each executable timed against itself](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md#is-a-small-change-larger-than-the-controls).
-  The row-major fit still cost 16–39 µs more by paired median on macOS,
-  but none of the four comparisons established a slowdown beyond the controls.
-
-### Changed
-
-- `benchmarks/replication.py --pairs` now records the answer count and
-  SHA-256 in the summary, including warm-up. [Check answers and decisions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#can-the-clocks-match-when-the-scores-are-wrong)
-  with `benchmarks/check_replication.py` after regenerating older summaries.
-- `NearestCentroid` now reuses class norms for sparse batches when the
-  squared distances can be computed exactly. [Compare counts with fractions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid-grid-c71316e3/README.md):
-  the wide count batch ran faster in 19 of 20 rounds, but fitting slowed
-  on Linux. Small batches and values such as 1/3 still use the direct scan.
+- Run `cargo xtask streams decisions` to replay delayed forecasts in Rust.
+  [Skip one failed weather request](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#replay-the-decision-in-rust)
+  to see two synthetic wins disappear with every prediction intact.
+  `--rehearsal` runs a 36-day study offline. `--check-pairs FILE` compares
+  each answer with a reference log, including warm-up.
 
 ### Fixed
 
@@ -53,6 +22,74 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   This can change a neighbor, cluster or imputed value compared with summing
   in SciPy first. Refit from the original entries to recover those differences.
   An infinite contribution can no longer become a missing value.
+
+## 0.9.0 — 2026-12-17
+
+Can an empty document change a prediction? [Add one to class 99](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=feature_extraction.CountVectorizer&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=565372c01e7cca7d93a26ee2173a28d62de2d80c29bb2d8c1581a9f17c6857f6&blank=omit&query=1).
+The word counts stay the same, but the class now has twice as many
+documents. Its mean moves closer to zero, so an unknown word changes
+the prediction from **7 to 99**. You can now follow sparse word counts
+through a centroid classifier or change how a Bayes model weighs them.
+
+### Added
+
+- Fit `NearestCentroid` on [sparse word counts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/docs/fitted-state.md#can-an-empty-training-document-change-the-predicted-class)
+  and predict on dense or compressed rows. In Rust, mix `fit_sparse`
+  and `predict_sparse` with their dense counterparts. The fitted model
+  stores one dense row per class.
+- Set `class_prior` on `BernoulliNB`, `CategoricalNB`, `MultinomialNB`
+  and `ComplementNB` in sorted class order. Try the [seventh word](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/docs/fitted-state.md#can-an-unseen-class-win)
+  to see a document overturn a prior after a restart. `ComplementNB` also
+  accepts `fit_prior`. It reports priors but omits them from scores when
+  comparing two or more classes.
+- Choose `force_alpha=False` in Python to raise scalar smoothing below
+  `1e-10` to that floor. The default preserves the requested value,
+  including zero. [Try changing it across a restart](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/docs/fitted-state.md#can-a-tiny-pseudocount-change-the-winner).
+  New priors and smoothing take effect on the next successful fit or update.
+- Type-check chained `NearestNeighbors` and `NearestCentroid` calls.
+  [Try both query forms](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/docs/research/contracts.md#which-result-does-a-neighbor-query-return):
+  `return_distance=False` gives indices alone. The default gives distances and indices.
+- Run `cargo xtask centroid-summary` to [replay the document study offline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/docs/research/centroid.md#reproduce).
+  Add `--grid` to [compare counts with fractions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/docs/research/centroid-grid-c71316e3/README.md#replay-the-measurements)
+  or `--grid --details` to see when a faster prediction repays a slower
+  fit, with same-build controls and memory measurements.
+- Run `cargo xtask impute-repeat --check` to [compare two builds with each executable timed against itself](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/docs/research/impute-storage.md#is-a-small-change-larger-than-the-controls).
+  The median paired cost of a row-major fit rose by 16–39 µs on macOS.
+  None of the four comparisons established a slowdown beyond the controls.
+
+### Changed
+
+- `NearestCentroid` uses compensated class means. **Refit** to recompute
+  them. Reloading keeps the saved means. Near a decision boundary, the
+  Rust and scikit-learn labels can differ. [Switch to CSR at 0.16](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neighbors.NearestCentroid&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=dcfa8db4bf344e430431d065fe43d4fb6101e73a18127158ff47086bf96c75e3&layout=CSR&query=3)
+  to see why only the reference label changes.
+- Sparse prediction can reuse class norms when squared distances are
+  exact. On [512 queries with 2,048 columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/docs/research/centroid-grid-c71316e3/README.md),
+  Rust beat its earlier scan in 19 of 20 rounds, but fitting slowed on
+  Linux. Replacing a count with `1/3` restored the scan and scikit-learn
+  won all 20 rounds.
+- `benchmarks/replication.py --pairs` now records the answer count and
+  SHA-256 in the summary, including warm-up. [Check answers and decisions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/docs/streams/replication.md#can-the-clocks-match-when-the-scores-are-wrong)
+  with `benchmarks/check_replication.py` after regenerating older summaries.
+- Python type checkers now preserve the fitted class instead of returning
+  `Any` for `KMeans`, `BisectingKMeans`, `MiniBatchKMeans` and `DBSCAN`.
+  [Update two clusters](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/docs/research/contracts.md#can-we-predict-without-saved-cluster-labels)
+  with weighted batches and predict without saving training labels.
+
+### Known limits
+
+`NearestCentroid` uses Euclidean distance, uniform priors and no
+shrinkage. Count models accept scalar smoothing. With zero smoothing,
+a distribution can have no observations or a query can be impossible
+in every class. Use positive smoothing in those cases.
+
+Thanks to @wevonosky for the sparse input, typing and parameter reports
+in [#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162),
+[#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166) and
+[#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+This experimental, community-driven release includes AI-assisted work
+and Lean proofs for the [count-model examples](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/proofs/NaiveBayes.lean)
+and [bounded distance updates](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.9.0/proofs/Neighbors.lean).
 
 ## 0.8.0 — 2026-12-17
 

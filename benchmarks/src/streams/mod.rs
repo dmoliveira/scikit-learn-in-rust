@@ -258,6 +258,8 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Refit delayed forecasts, compare losses and apply the frozen per-feed rule offline.
+    Decisions(replay::calendar::decisions::Settings),
     /// Print a Markdown scorecard of paired losses at the original issue cutoffs.
     Scorecard {
         /// Completed capture or immutable preview. Short recordings show fewer studies.
@@ -440,6 +442,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             directories,
             output,
         } => replay::calendar::run(&directories, output.as_deref()),
+        Command::Decisions(settings) => settings.run(),
         Command::Scorecard { directory } => {
             let input = replay::Snapshot::open(&directory)?;
             print!("{}", replay::scorecard::render(&input)?);

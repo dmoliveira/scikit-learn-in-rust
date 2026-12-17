@@ -1,10 +1,9 @@
 //! Independent check of the recorded sub-day pilots. Index each answer in
 //! its continuous run; unlike the Python replay, this uses no pending queue.
-use super::{DateTime, Feed, Observation, Result, Snapshot, WARMUP, ensure};
+use super::{DateTime, Feed, Observation, Result, Snapshot, answers, ensure};
 use crate::streams::replay::accepted;
 use anyhow::Context;
 use serde_json::Value;
-use sklearn_bench::online::Learner;
 use std::collections::BTreeMap;
 
 const METHODS: [&str; 4] = ["last", "ewma", "level", "residual"];
@@ -47,67 +46,25 @@ impl Loss {
 }
 
 fn horizon(feed: Feed, h: usize, rows: &[Observation], saved: &Value, legacy: bool) -> Result<()> {
-    let mut level = Learner::default();
-    let mut residual = Learner::default();
     let mut all = Loss::default();
     let mut groups = [Loss::default(), Loss::default()];
     let mut daily = BTreeMap::<_, Loss>::new();
-    for run in rows.chunk_by(|a, b| feed.contiguous(b.reading.event_s - a.reading.event_s)) {
-        let value = |i: usize| run[i].reading.value;
-        let change = |i: usize| value(i) - value(i.saturating_sub(1));
-        let features = |i| feed.features(value(i), change(i));
-        let mut mean = value(0);
-        for (i, row) in run.iter().enumerate() {
-            // At receipt, learn only if the older issue preceded measurement.
-            // Retain both fits across gaps; restart the mean and feature history.
-            if let Some(j) = i.checked_sub(h)
-                && run[j].issued_ms < row.reading.event_s * 1000
-            {
-                let x = features(j);
-                level.learn(&x, value(i), WARMUP)?;
-                residual.learn(&x, value(i) - value(j), WARMUP)?;
-            }
-            mean += 0.25 * (value(i) - mean);
-            if level.updates() < WARMUP {
-                continue;
-            }
-            let x = features(i);
-            let predictions = [
-                value(i),
-                mean,
-                level.predict(&x)?,
-                value(i) + residual.predict(&x)?,
-            ];
-            let Some(target) = run.get(i + h) else {
-                continue;
-            };
-            if target.reading.event_s * 1000 <= row.issued_ms {
-                continue;
-            }
-            // These archived weather readings are exact tenths; a binary64
-            // subtraction alone missed the inclusive boundary in the first run.
-            let transition = match feed {
-                Feed::Weather if !legacy => {
-                    let ticks = |i| (10. * value(i)).round() as i64;
-                    (ticks(i) - ticks(i.saturating_sub(1))).abs() >= 3
-                }
-                Feed::Weather => change(i).abs() >= 0.3,
-                Feed::Traffic => change(i).abs() >= 60.,
-                Feed::Bikes => change(i).abs() >= 1.,
-            };
-            let date = DateTime::from_timestamp_millis(row.issued_ms)
+    let updates = answers::replay(feed, h, rows, legacy, |answer| {
+        if answer.ready {
+            let date = DateTime::from_timestamp_millis(answer.issued_ms)
                 .context("invalid issue time")?
                 .date_naive();
-            let errors = predictions.map(|p| (p - target.reading.value).abs());
+            let errors = answer.absolute_error.common();
             daily.entry(date).or_default().add(errors);
-            groups[usize::from(transition)].add(errors);
+            groups[usize::from(answer.transition)].add(errors);
             all.add(errors);
         }
-    }
+        Ok(())
+    })?;
     let reference = &saved["sgd_reference"];
     ensure!(
-        reference["answered"] == level.updates()
-            && (level.updates() == 0
+        reference["answered"] == updates
+            && (updates == 0
                 || ["level", "residual"].iter().all(|&key| {
                     reference["max_absolute_gap"][key]
                         .as_f64()

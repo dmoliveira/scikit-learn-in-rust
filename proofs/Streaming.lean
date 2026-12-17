@@ -462,6 +462,17 @@ theorem forecast_partition (issued received cutoff : Nat) (causal : issued ≤ r
     (if cutoff < issued then 1 else 0) = 1 := by
   grind
 
+-- A failed weather request contributes one attempt, but no reading or
+-- label. Keep both horizon counts fixed. With 480 slots and an 80% floor,
+-- exactly when can skipping that request trigger another evaluation week?
+theorem coverage_cliff (other attempts short long : Nat) :
+    let enough := fun n : Nat =>
+      12 ≤ other + (if 4 * 480 ≤ 5 * n ∧ 12 ≤ short ∧ 12 ≤ long then 1 else 0)
+    (enough attempts ∧ ¬enough (attempts - 1)) ↔
+      other = 11 ∧ attempts = 384 ∧ 12 ≤ short ∧ 12 ≤ long := by
+  dsimp
+  split <;> split <;> omega
+
 -- On the same targets, comparing absolute-error totals is enough to
 -- minimize the prefix MAE. No statement here orders future errors.
 theorem prefix_selection (slow fast : List Int)

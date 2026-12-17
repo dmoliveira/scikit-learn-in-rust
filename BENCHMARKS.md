@@ -1315,7 +1315,15 @@ cargo xtask streams drift --repeat-seeds
 cargo xtask streams drift --batches
 cargo xtask streams drift --alarms
 cargo xtask streams sparse
+cargo xtask streams decisions
+cargo xtask streams decisions --rehearsal
 ```
+
+`streams decisions` replays both delayed regressions on the 600-minute
+pilot. `--rehearsal` generates a 36-day study offline. Read the first
+table by answer and the second by complete day. [Change just one
+attempt](docs/streams/replication.md#replay-the-decision-in-rust) to see
+why a lower mean error can still leave the study incomplete.
 
 `--require-equivalent` checks for identical scores and drift windows. Omit
 it when intentionally changing the model. See the [development sample and
