@@ -6,8 +6,8 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._base import (_Estimator, _estimator_type_of, _feature_block, _fit_transform,
-                    _input_names, _not_fitted, _pairwise_input_of, _stack_blocks, _stack_names,
-                    _tags_of, _Transformer, _transform_names, _wrapped_is_fitted)
+                    _input_names, _not_fitted, _pairwise_input_of, _sparse_branch, _stack_blocks,
+                    _stack_names, _tags_of, _Transformer, _transform_names, _wrapped_is_fitted)
 
 
 _PipelineT = TypeVar("_PipelineT", bound="Pipeline")
@@ -205,6 +205,12 @@ class FeatureUnion(_Transformer):
     """Concatenate weighted branches, using CSR when any branch is sparse."""
     _params = ("transformer_list", "transformer_weights", "verbose_feature_names_out")
     verbose_feature_names_out = True
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.sparse = all(_sparse_branch(step) for _, step in self.transformer_list
+                                     if step is not None)
+        return tags
 
     def __init__(self, transformer_list, *, transformer_weights=None, verbose_feature_names_out=True):
         self.transformer_list = transformer_list
