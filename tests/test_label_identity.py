@@ -96,6 +96,23 @@ def test_wrong_labels_do_not_become_perfect_predictions_during_joint_encoding():
         rust.metrics.accuracy_score(y[:1], [np.inf])
 
 
+@pytest.mark.parametrize("a,b", [("ok", "ok\0"), (b"\xff", b"\xff\0")])
+def test_final_nul_is_part_of_a_class_key_in_training_and_scoring(a, b):
+    x = np.tile([[3., 0.], [0., 3.]], (2, 1))
+    labels = [a, b, a, b]
+    model = rust.MultinomialNB().partial_fit(x, labels, classes=[b, a])
+    model.partial_fit(x[:1], [a])
+    assert model.classes_.tolist() == [a, b]
+    assert model.predict(x).tolist() == labels
+    assert model.score(x[:1], [a]) == 1.
+    assert rust.metrics.accuracy_score(labels, labels[::-1]) == 0.
+    assert rust.metrics.balanced_accuracy_score(labels, [a] * 4) == .5
+    assert rust.metrics.f1_score(labels, [a, b, b, b], pos_label=b) == .8
+    with pytest.raises(ValueError, match="known labels"):
+        model.partial_fit(x[:1], [b + b[-1:]])
+    assert model.class_count_.tolist() == [3., 2.]
+
+
 class _Probabilities:
     def __init__(self, classes):
         self.classes_ = classes

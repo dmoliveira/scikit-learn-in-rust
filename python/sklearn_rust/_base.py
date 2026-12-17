@@ -69,13 +69,24 @@ def _wide_id(value: Any) -> bool:
 
 
 def _label_array(y: ArrayLike) -> NDArray[Any]:
-    """Preserve integer keys before splitting, sorting or comparing labels."""
-    labels = np.asarray(y)
-    if labels.ndim == 2 and labels.dtype.kind in "US" and isinstance(y, (list, tuple)):
-        # An unrelated text output must not turn numeric keys into strings.
+    """Preserve original keys before splitting, sorting or comparing labels."""
+    try:
+        labels = np.asarray(y)
+    except UnicodeDecodeError:
+        # A sequence can contain both text and non-ASCII byte keys.
+        if not isinstance(y, (list, tuple)):
+            raise
+        labels = np.asarray(y, dtype=object)
+    if labels.dtype.kind in "US" and isinstance(y, (list, tuple, str, bytes)):
+        # Fixed-width strings discard trailing NULs as padding. They can
+        # also turn numbers or bytes into unrelated text keys. Include a
+        # scalar positive label in the same check as the class vector.
         raw = np.asarray(y, dtype=object)
-        text = str if labels.dtype.kind == "U" else bytes
-        if any(not isinstance(v, text) for v in raw.flat):
+        if labels.dtype.kind == "U":
+            loss = any(not isinstance(v, str) or v.endswith("\0") for v in raw.flat)
+        else:
+            loss = any(not isinstance(v, bytes) or v.endswith(b"\0") for v in raw.flat)
+        if loss:
             labels = raw
     if labels.dtype.kind == "f" and labels.itemsize >= 8 and isinstance(y, (list, tuple)) and labels.size:
         # Even [0, 2**63, 2**63 + 1] infers float64. Recover from the

@@ -48,6 +48,20 @@ def test_single_pass_target_sequences(name, sparse, values):
 
 
 @pytest.mark.parametrize("estimator", [rust.LabelEncoder, rust.LabelBinarizer])
+@pytest.mark.parametrize("keys", [
+    ["ok", "ok\0", "ok\0\0"], [b"a", b"a\0", b"a\0\0"],
+    [1, b"1", "1"], [2**63 + 1, b"\xff", "ø"],
+])
+def test_sequence_labels_keep_text_bytes_and_padding_distinct(estimator, keys):
+    y = [keys[i] for i in [2, 0, 1, 0]]
+    model = estimator()
+    encoded = model.fit_transform(Once(y))
+    assert model.classes_.tolist() == keys
+    assert model.inverse_transform(encoded).tolist() == y
+    assert_array_equal(model.transform(tuple(y[::-1])), encoded[::-1])
+
+
+@pytest.mark.parametrize("estimator", [rust.LabelEncoder, rust.LabelBinarizer])
 @pytest.mark.parametrize("negative", [False, True])
 def test_high_integer_labels_do_not_merge_before_encoding(estimator, negative):
     a = 2**63

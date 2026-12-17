@@ -26,7 +26,12 @@ def _classification(metric, y_true, y_pred, pos_label=None):
     from ._base import _label_array, _label_pair, _valid_label_numbers
     a, b = _vectors(_label_array(y_true), _label_array(y_pred))
     if (a.dtype.kind in "US") != (b.dtype.kind in "US"):
-        raise ValueError("Incompatible label types")
+        # A batch with a trailing NUL needs object storage even when the
+        # other batch contains ordinary fixed-width strings of the same kind.
+        text, other = (a, b) if a.dtype.kind in "US" else (b, a)
+        kind = str if text.dtype.kind == "U" else bytes
+        if other.dtype.kind != "O" or not all(isinstance(v, kind) for v in other):
+            raise ValueError("Incompatible label types")
     if not all(_valid_label_numbers(v, discrete=False) for v in (a, b)):
         raise ValueError("Labels must be finite")
     # Joining int64 and uint64 first can turn distinct labels into a hit.
