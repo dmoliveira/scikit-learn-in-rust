@@ -31,9 +31,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
-- Python [model searches and threshold tuning](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_native_cv.py)
-  now add repeated sparse coordinates in floating point when making
-  folds. Two `int8` readings of 100 at one position give 200, not −56.
+- Python [model searches, threshold tuning](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_native_cv.py)
+  and [stacking](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_stacking.py)
+  now add repeated COO coordinates in floating point when making folds.
+  Two `int8` readings of 100 at one position give 200, not −56.
 - [Playbook checks](https://github.com/dmoliveira/scikit-learn-in-rust/issues/453)
   now retry once with a fresh Chrome profile if the browser stays alive
   but never opens DevTools. An early exit or failed check still stops the run.

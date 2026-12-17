@@ -3,8 +3,8 @@ import warnings
 import numpy as np
 
 from . import _native
-from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _features, _fresh_estimator,
-                    _input_names, _integer, _not_fitted, _Regressor, _require_full, _seed,
+from ._base import (_array, _Classifier, _csr_rows, _Estimator, _estimator_type_of, _features,
+                    _fresh_estimator, _input_names, _integer, _not_fitted, _Regressor, _require_full, _seed,
                     _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._members import _EnsembleMembers
@@ -344,7 +344,7 @@ class _Stacking(_EnsembleMembers):
         else:
             splits = _cv_splits(self.cv, x, y, classifier=classifier, groups=groups)
             splits = _stack_partition(splits, n)
-            rows = x.tocsr() if hasattr(x, "tocsr") else x
+            rows = _csr_rows(x) if hasattr(x, "tocsr") else x
 
         classes = None
         if classifier:

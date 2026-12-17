@@ -115,6 +115,21 @@ def test_stacking_selects_training_columns_only_for_the_precomputed_member(stora
     assert_array_equal(actual.predict(storage(query)), before)
 
 
+@pytest.mark.parametrize("storage", [sparse.coo_matrix, sparse.coo_array])
+def test_held_out_stack_features_keep_small_readings_at_repeated_coordinates(storage):
+    y = np.tile([-1., 1.], 6)
+    rows = np.arange(len(y)).repeat(3)
+    # The middle term vanishes if the three readings are added in float32.
+    values = np.column_stack([np.full_like(y, 2**25), y, np.full_like(y, -2**25)]).astype(np.float32)
+    x = storage((values.ravel(), (rows, np.zeros_like(rows))), shape=(len(y), 1))
+    stack = rust.StackingRegressor(
+        [("member", rust.Ridge(alpha=2.))], final_estimator=rust.KernelRidge(), cv=3,
+    ).fit(x, y)
+    # Each centered training fold has sum of squares 8; the refit has 12.
+    assert_allclose(stack.final_estimator_.X_fit_[:, 0], (8 / 10) * y, rtol=1e-13)
+    assert_allclose(stack.transform(x)[:, 0], (12 / 14) * y, rtol=1e-13)
+
+
 def test_member_parallelism_is_bounded_and_preserves_template_order():
     x = np.random.default_rng(334).normal(size=(30, 3))
     y = x[:, 0] + x[:, 1] ** 2
