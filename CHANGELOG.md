@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   can no longer change the caller's rows or another model's vote.
 - Changing a [frozen multiclass template](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
   now affects the next fit. Existing binary models keep their original fitted estimator.
+- `OneVsOneClassifier` and cross-validation keep all [external distance columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  for frozen models. A trainable model after a nested passthrough step
+  still gets only the columns for its own training rows.
 - Python `OneVsRestClassifier` rejects [empty queries for constant labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py),
   including when all training rows have the same label.
 - Python estimators now [validate empty NumPy slices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_reference.py)

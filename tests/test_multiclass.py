@@ -268,6 +268,38 @@ def test_precomputed_pair_vote_and_unavailable_margin_cannot_change_probability_
     assert_array_equal(query, train[[3, 1, 5]])
 
 
+@pytest.mark.parametrize("freeze", [sr.FrozenEstimator, FrozenEstimator])
+@pytest.mark.parametrize("width", [4, 6])
+def test_frozen_pairs_keep_external_distance_columns_even_for_square_batches(freeze, width):
+    refs = np.arange(width, dtype=float)
+    base = KNeighborsClassifier(1, metric="precomputed").fit(
+        abs(refs[:, None] - refs), refs >= 2)
+    distances = abs(np.arange(len(Y))[:, None] - refs)
+    # Every pair votes for its smaller class below 2 and its larger class otherwise.
+    expected = np.where(base.predict(distances), 30, 10)
+    for template in (freeze(base), sr.Pipeline([("inner", Pipeline([("fixed", freeze(base))]))])):
+        model = sr.OneVsOneClassifier(template, n_jobs=2).fit(distances, Y)
+        assert model.pairwise_indices_ is None
+        assert not get_tags(model).input_tags.pairwise
+        assert_array_equal(pickle.loads(pickle.dumps(model)).predict(distances), expected)
+        assert_array_equal(cross_val_score(model, distances, Y, cv=2, error_score="raise"),
+                           [2/3, 2/3])
+    assert get_tags(base).input_tags.pairwise
+
+
+def test_trainable_pairs_find_the_first_consumer_after_an_empty_transform():
+    x = np.arange(len(Y), dtype=float)
+    distances = abs(x[:, None] - x)
+    base = KNeighborsClassifier(1, metric="precomputed")
+    skip = Pipeline([("off", "passthrough")])
+    template = sr.Pipeline([("skip", skip), ("knn", base)])
+    model = sr.OneVsOneClassifier(template).fit(distances, Y)
+    assert get_tags(model).input_tags.pairwise
+    assert_array_equal(model.predict(distances), Y)
+    assert_array_equal(cross_val_score(model, distances, Y, cv=2, error_score="raise"),
+                       cross_val_score(OneVsOneClassifier(base), distances, Y, cv=2))
+
+
 @pytest.mark.parametrize("strategy", [OneVsOneClassifier, OneVsRestClassifier])
 def test_precomputed_distances_follow_both_the_cv_fold_and_the_binary_fit(strategy):
     x = np.array([-1., 3., 9., -2., 4., 10.])

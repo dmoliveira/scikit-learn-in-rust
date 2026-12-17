@@ -11,9 +11,10 @@ import numpy as np
 from . import _native
 from ._base import (
     _array, _Classifier, _estimator_type_of, _matrix, _member_response,
-    _not_fitted, _pairwise_input_of, _seed, _tags_of,
+    _not_fitted, _seed, _tags_of,
 )
 from ._members import _fresh_member, _member_jobs, _ordered_map
+from .pipeline import _pairwise_input_of
 from .preprocessing import LabelBinarizer, _binarizer_input
 
 
@@ -254,6 +255,7 @@ class OneVsOneClassifier(_OneVs):
     class and subtracts it from the smaller. A bounded correction breaks
     vote ties without overturning a strict lead. For a precomputed kernel
     or distance matrix, supply one query column per original training row.
+    Frozen estimators keep all columns of their external reference set.
     """
 
     def fit(self, X, y):
