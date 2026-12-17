@@ -1,4 +1,6 @@
 """Explicit folds must use both index arrays, even if they omit rows."""
+from fractions import Fraction
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -662,7 +664,15 @@ def test_threshold_tuning_keeps_sparse_rows_and_owns_its_fit(storage, refit, dat
     assert actual.estimator_ is not template
     assert_array_equal(template.predict(x[:, :1]), before)
     assert actual.best_threshold_ == expected.best_threshold_
-    assert actual.best_score_ == expected.best_score_
+    # Recount on independently fitted dense folds. The reference rounds
+    # intermediate additions, while the tuner rounds only the final mean.
+    scores = []
+    for train, test in splits:
+        model = rust.LogisticRegression().fit(x[train], y[train])
+        labels = model.predict_proba(x[test])[:, 1] >= expected.best_threshold_
+        scores.append(Fraction(np.mean(labels == y[test])))
+    assert actual.best_score_ == float(sum(scores) / len(splits))
+    np.testing.assert_array_max_ulp(actual.best_score_, expected.best_score_, maxulp=1)
     assert_array_equal(actual.predict(design), expected.predict(x))
     with pytest.raises(ValueError, match="samples"):
         actual.fit(design, np.append(y, 0))
