@@ -3,9 +3,9 @@
   "direct_count": 13,
   "pipeline_count": 10,
   "difference_count": 4,
-  "imported_count": 200,
-  "unknown_count": 7,
-  "untested_count": 96,
+  "imported_count": 201,
+  "unknown_count": 6,
+  "untested_count": 97,
   "passed_count": 104,
   "failed_count": 0,
   "estimators": [
@@ -7901,17 +7901,110 @@
       "name": "PatchExtractor",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
+      "status": "untested",
       "evidence": [
         "exported",
         "not assessed"
       ],
-      "imported": false,
+      "imported": true,
       "source": [
-        "src/feature_extraction.rs"
+        "src/feature_extraction.rs",
+        "bindings/src/features.rs",
+        "python/sklearn_rust/feature_extraction.py"
       ],
-      "tests": [],
-      "theorems": [],
+      "tests": [
+        "tests/features.rs",
+        "tests/test_patch_extractor.py",
+        "tests/test_full_coverage.py",
+        "benchmarks/check_patch_layout.py"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "address",
+          "scope": "A legal vertical and horizontal origin gives a bounded flat position whose quotient and remainder recover that same pair."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "split_inside",
+          "scope": "Every valid flat ID decodes to a grid cell and recombines to that ID, including the final position."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "grid_scan",
+          "scope": "Decoding the whole ID range yields the nested vertical-then-horizontal scan in order."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "grid_at",
+          "scope": "The cell at a row-major position in the nested enumeration is exactly the original row and column."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "emitted",
+          "scope": "Streaming equal-sized image blocks gives the same payload sequence as mapping the image and local patch index grid."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "block_size",
+          "scope": "The number of emitted patches is image count times per-image count, even for zero draws or repeated patch values."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "block_cell",
+          "scope": "For a common draw count, each image's local draw appears at that image's block start plus the local index."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "last_start",
+          "scope": "If the window fits, the start range includes exactly the offsets whose exclusive endpoint does not exceed that axis."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "all_origins",
+          "scope": "Full extraction visits every legal top-left origin in strictly increasing row-major order, with no padding or duplicate origins."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "origin_bound",
+          "scope": "An accepted origin ID leaves enough height and width for the entire patch."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "pixel_order",
+          "scope": "Concatenating runs of interleaved entries gives the same patch as nested loops over local rows, local pixels and channels, in that order."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "patch_cell",
+          "scope": "Each flattened patch position recovers the source reading at the translated pixel with the original channel index."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "scanline_bounds",
+          "scope": "For a fitting origin every requested row and interleaved scanline offset is inside the image."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "allocation_factors",
+          "scope": "For positive fitting dimensions the origin count and the cells in one patch are each bounded by the input cell count. Their product needs a separate check."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "storage_budget",
+          "scope": "The flattened eight-byte output fits the byte bound exactly when its count fits the successively divided budget. Allocation success is separate."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "drawn_position",
+          "scope": "Paired vertical and horizontal draws at the same local slot identify the corresponding full-grid origin. The draws are supplied; RNG order is tested."
+        },
+        {
+          "path": "proofs/WindowGrid.lean",
+          "name": "selected_patch",
+          "scope": "Directly extracting each selected ID gives the full scan's patch at that ID, even if it was already selected earlier."
+        }
+      ],
       "checks": [],
       "benchmarks": []
     },

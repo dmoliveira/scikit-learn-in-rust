@@ -4349,6 +4349,102 @@
     },
     {
       "module": "feature_extraction",
+      "name": "PatchExtractor",
+      "source": ["src/feature_extraction.rs", "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"],
+      "tests": [
+        "tests/features.rs", "tests/test_patch_extractor.py", "tests/test_full_coverage.py",
+        "benchmarks/check_patch_layout.py"
+      ],
+      "theorems": [
+        {
+          "name": "address",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "A legal vertical and horizontal origin gives a bounded flat position whose quotient and remainder recover that same pair."
+        },
+        {
+          "name": "split_inside",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "Every valid flat ID decodes to a grid cell and recombines to that ID, including the final position."
+        },
+        {
+          "name": "grid_scan",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "Decoding the whole ID range yields the nested vertical-then-horizontal scan in order."
+        },
+        {
+          "name": "grid_at",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "The cell at a row-major position in the nested enumeration is exactly the original row and column."
+        },
+        {
+          "name": "emitted",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "Streaming equal-sized image blocks gives the same payload sequence as mapping the image and local patch index grid."
+        },
+        {
+          "name": "block_size",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "The number of emitted patches is image count times per-image count, even for zero draws or repeated patch values."
+        },
+        {
+          "name": "block_cell",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "For a common draw count, each image's local draw appears at that image's block start plus the local index."
+        },
+        {
+          "name": "last_start",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "If the window fits, the start range includes exactly the offsets whose exclusive endpoint does not exceed that axis."
+        },
+        {
+          "name": "all_origins",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "Full extraction visits every legal top-left origin in strictly increasing row-major order, with no padding or duplicate origins."
+        },
+        {
+          "name": "origin_bound",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "An accepted origin ID leaves enough height and width for the entire patch."
+        },
+        {
+          "name": "pixel_order",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "Concatenating runs of interleaved entries gives the same patch as nested loops over local rows, local pixels and channels, in that order."
+        },
+        {
+          "name": "patch_cell",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "Each flattened patch position recovers the source reading at the translated pixel with the original channel index."
+        },
+        {
+          "name": "scanline_bounds",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "For a fitting origin every requested row and interleaved scanline offset is inside the image."
+        },
+        {
+          "name": "allocation_factors",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "For positive fitting dimensions the origin count and the cells in one patch are each bounded by the input cell count. Their product needs a separate check."
+        },
+        {
+          "name": "storage_budget",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "The flattened eight-byte output fits the byte bound exactly when its count fits the successively divided budget. Allocation success is separate."
+        },
+        {
+          "name": "drawn_position",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "Paired vertical and horizontal draws at the same local slot identify the corresponding full-grid origin. The draws are supplied; RNG order is tested."
+        },
+        {
+          "name": "selected_patch",
+          "path": "proofs/WindowGrid.lean",
+          "scope": "Directly extracting each selected ID gives the full scan's patch at that ID, even if it was already selected earlier."
+        }
+      ]
+    },
+    {
+      "module": "feature_extraction",
       "name": "TfidfTransformer",
       "source": [
         "src/feature_extraction/text.rs", "src/feature_extraction/text/checkpoint.rs",
