@@ -186,6 +186,16 @@ def test_weighted_kernel_ridge_targets(rows, kernel, multi):
         assert_allclose(fit.score(make(x), y), ref.score(x, y), atol=1e-11)
 
 
+def test_kernel_ridge_scores_repeated_outputs_before_their_sum_overflows():
+    x = np.array([[1.], [0.]])
+    y = np.repeat(x, 5, axis=1)
+    model = rust.KernelRidge(alpha=.25).fit(x, 1e154*y)
+    with np.errstate(over="raise"):
+        # Predicting 8e153 for target 1 with scatter 1/2 gives the same
+        # finite R² on each output. Adding even two scores would overflow.
+        assert_allclose(model.score(x, y), -1.28e308, rtol=1e-14)
+
+
 @pytest.mark.parametrize("kernel", ["linear", "rbf", "precomputed"])
 def test_kernel_ridge_scalar_weight_and_failed_refit(kernel):
     x = np.array([[1., 2.], [-1., 4.], [3., -2.]])

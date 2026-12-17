@@ -48,6 +48,4 @@ class KernelRidge(_Estimator):
         actual, pred = _array(y), self.predict(X)
         if actual.shape != pred.shape:
             raise ValueError("Mismatched target shape")
-        if actual.ndim == 1:
-            return metrics.r2_score(actual, pred)
-        return float(np.mean([metrics.r2_score(a, b) for a, b in zip(actual.T, pred.T)]))
+        return metrics.r2_score(actual, pred)
