@@ -13,7 +13,7 @@ def _documents(docs):
         raise ValueError("Expected an iterable of documents, not a sparse matrix")
     if isinstance(docs, (str, bytes)):
         raise ValueError("Pass an iterable of documents, not a single string")
-    return docs if isinstance(docs, list) else list(docs)
+    return list(docs)
 
 
 def _output(model, x, sparse):
@@ -33,21 +33,28 @@ class _Text(_Transformer):
         tags.input_tags.string = True
         return tags
 
-    def fit(self, raw_documents, y=None):
+    def _fit(self, raw_documents, *, transform):
         options = self._weighting() if self._weighted else None
-        model = _native.Vocabulary(_documents(raw_documents), options)
-        self.vocabulary_ = {term: i for i, term in enumerate(model.terms())}
+        sparse = self.sparse_output
+        # Both native passes must see the same documents, even when a list
+        # subclass supplies a different stream on a second traversal.
+        docs = _documents(raw_documents)
+        model = _native.Vocabulary(docs, options)
+        result = _output(model, docs, sparse) if transform else self
+        vocabulary = {term: i for i, term in enumerate(model.terms())}
         if self._weighted:
             self._store_idf(model)
-        self._model = model
-        return self
+        self.vocabulary_, self._model = vocabulary, model
+        return result
+
+    def fit(self, raw_documents, y=None):
+        return self._fit(raw_documents, transform=False)
 
     def transform(self, raw_documents):
         return _output(self._fitted(), _documents(raw_documents), self.sparse_output)
 
     def fit_transform(self, raw_documents, y=None):
-        docs = _documents(raw_documents)
-        return self.fit(docs).transform(docs)
+        return self._fit(raw_documents, transform=True)
 
     def get_feature_names_out(self, input_features=None):
         return np.asarray(self._fitted().terms(), dtype=object)
@@ -76,8 +83,10 @@ class _Tfidf:
         return (self.norm, *map(bool, flags))
 
     def _store_idf(self, model):
-        if self.use_idf:
-            self.idf_ = np.asarray(model.idf())
+        # The fitted vector is empty only when weighting was disabled.
+        weights = model.idf()
+        if weights:
+            self.idf_ = np.asarray(weights)
         else:
             self.__dict__.pop("idf_", None)
 
@@ -91,11 +100,20 @@ class TfidfTransformer(_Tfidf, _OneToOne):
     """Weight nonnegative counts with optional log TF, IDF and L1 or L2 normalization."""
     _sparse_input = True
 
-    def fit(self, X, y=None):
+    def _fit(self, X, *, transform):
+        options, sparse = self._weighting(), self.sparse_output
         x = _features(X)
-        model = _native.Tfidf(x, self._weighting())
+        model = _native.Tfidf(x, options)
+        result = _output(model, x, sparse) if transform else self
         self._store_idf(model)
-        return self._store(model, x)
+        self._store(model, x)
+        return result
+
+    def fit(self, X, y=None):
+        return self._fit(X, transform=False)
+
+    def fit_transform(self, X, y=None):
+        return self._fit(X, transform=True)
 
     def transform(self, X):
         return _output(self._fitted(), _features(X), self.sparse_output)

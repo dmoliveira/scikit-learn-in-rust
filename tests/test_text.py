@@ -100,6 +100,64 @@ def test_vocabulary_and_held_out_documents(name, compressed):
         model.transform("one document")
 
 
+@pytest.mark.parametrize("name", ["CountVectorizer", "TfidfVectorizer"])
+def test_training_counts_come_from_the_documents_that_fit_the_vocabulary(name):
+    class Documents(list):
+        calls = 0
+
+        def __iter__(self):
+            self.calls += 1
+            return super().__iter__() if self.calls == 1 else iter(["unseen"] * len(self))
+
+    docs = ["red red blue", "", "red"]
+    stream = Documents(docs)
+    model = getattr(rust, name)(sparse_output=True)
+    result = model.fit_transform(stream)
+    assert_array_equal(result.toarray(), model.transform(docs).toarray())
+    assert_array_equal(result.indptr, [0, 2, 2, 3])
+    assert stream.calls == 1
+
+
+def test_unsmoothed_training_weights_use_the_same_count_snapshot():
+    class Counts:
+        calls = 0
+
+        def __array__(self, dtype=None, **kwargs):
+            self.calls += 1
+            return np.asarray([[0, 2]] if self.calls == 1 else [[3, 0]], dtype=dtype)
+
+    counts = Counts()
+    model = rust.TfidfTransformer(norm=None, smooth_idf=False)
+    assert_array_equal(model.fit_transform(counts), [[0., 2.]])
+    assert_array_equal(model.idf_, [np.inf, 1.])
+    assert counts.calls == 1
+
+
+@pytest.mark.parametrize("name", ["CountVectorizer", "TfidfVectorizer", "TfidfTransformer"])
+def test_text_output_failure_keeps_the_previous_vocabulary_and_weights(name):
+    if name == "TfidfTransformer":
+        train, other = [[2., 0.], [1., 1.]], [[1.]]
+    else:
+        train, other = ["red red", "red blue"], ["other"]
+    model = getattr(rust, name)(sparse_output="csr")
+    with pytest.raises((TypeError, ValueError)):
+        model.fit_transform(other)
+    assert not any(hasattr(model, k) for k in ("_model", "idf_", "vocabulary_", "n_features_in_"))
+    before = model.set_params(sparse_output=False).fit_transform(train)
+    names = model.get_feature_names_out()
+    if name != "CountVectorizer":
+        weights = model.idf_.copy()
+        model.set_params(use_idf=False)
+    with pytest.raises((TypeError, ValueError)):
+        model.set_params(sparse_output="csr").fit_transform(other)
+    assert_array_equal(model.get_feature_names_out(), names)
+    if name != "CountVectorizer":
+        assert_array_equal(model.idf_, weights)
+    assert_array_equal(model.set_params(sparse_output=False).transform(train), before)
+    assert model.fit_transform(other).shape == (1, 1)
+    assert not hasattr(model, "idf_")
+
+
 @pytest.mark.parametrize("docs, terms, pinned", [
     (["किताब है", "किताब red", "blue"], ["blue", "red", "किताब", "है"], ["blue", "red"]),
     (["हिन्दी english"], ["english", "दी", "हिन"], ["english"]),
