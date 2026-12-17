@@ -13,8 +13,13 @@ defaultTargets = [
     "IndicatorRows", "ColumnRecovery", "MissingFlags", "DocumentCounts", "ScaleRecovery",
     "BatchExtrema", "PartitionPaths", "GaussianMass", "RankInterpolation", "NeighborhoodMass",
     "ProductDigits", "ClippedRecovery", "RowUnits", "InverseProbe", "WindowGrid", "KernelBands",
-    "SketchBuckets", "ExposureMean", "RateDeviance",
+    "SketchBuckets", "ExposureMean", "RateDeviance", "EpochClock",
 ]
+
+[[lean_lib]]
+name = "EpochClock"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "RateDeviance"
