@@ -105,6 +105,36 @@ def test_even_a_zero_weight_branch_cannot_round_an_unweighted_id(sparse_input, w
     assert model.fit_transform(safe).toarray().tolist() == [[2**63, 0], [2**63, 0]]
 
 
+@pytest.mark.parametrize("fmt", ["dense", "coo", "csr", "csc"])
+@pytest.mark.parametrize("dtype, values, weight", [
+    (np.int8, [80, -110], 2),
+    (np.uint8, [80, 200], -2),
+    (np.int8, [0, -1], 250),
+    (np.uint64, [0, 2**63], -1),
+    (np.int64, [0, -(2**63)], -1),
+    (np.uint64, [2**63+1, 2**63+2], np.int64(1)),
+    (np.int64, [2**53+1, -2**53-1], np.uint64(2)),
+    (np.int8, [2, -3], 3),
+])
+def test_union_integer_weights_use_the_range_of_the_products(fmt, dtype, values, weight):
+    x = np.array(values, dtype=dtype)[:, None]
+    raw = x if fmt == "dense" else sparse.csr_array(x).asformat(fmt)
+    model = FeatureUnion([("scaled", "passthrough")], transformer_weights={"scaled": weight})
+    for z in (model.fit_transform(raw), model.transform(raw)):
+        assert (z.toarray() if sparse.issparse(z) else z).tolist() == [[v * int(weight)] for v in values]
+        if values == [2, -3]:
+            assert z.dtype == (x * weight).dtype
+
+
+def test_union_out_of_range_product_rejects_only_the_new_fit():
+    x = sparse.csr_matrix([[2**63]], dtype=np.uint64)
+    model = FeatureUnion([("key", "passthrough")]).fit(x)
+    model.set_params(transformer_weights={"key": 2})
+    with pytest.raises(ValueError, match="64-bit"):
+        model.fit_transform(x)
+    assert model.transform(x).toarray().tolist() == [[2**63]]
+
+
 def test_column_and_union_differ_on_an_active_empty_sparse_branch():
     x = np.arange(3.)[:, None]
     empty = FunctionTransformer(lambda a: sparse.csr_matrix((len(a), 0)))

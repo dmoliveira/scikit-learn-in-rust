@@ -1,6 +1,6 @@
 """Pipeline and FeatureUnion estimators."""
 import copy
-from numbers import Real
+from numbers import Integral, Real
 import sys
 from typing import Any, TypeVar
 
@@ -236,6 +236,33 @@ class Pipeline(_Estimator):
         return self.steps[-1][1].score(self._transform_prefix(X), y, **params)
 
 
+def _integer_weight(block, weight):
+    """Keep the usual product dtype if it fits; never multiply in a wrapping dtype."""
+    values = block.data if hasattr(block, "tocsr") else block
+    factor = int(weight)
+    low, high = int(values.min(initial=0)), int(values.max(initial=0))
+    first, last = sorted((low * factor, high * factor))
+    dtype = np.result_type(block.dtype, weight)
+    if dtype.kind == "b":
+        return block * weight
+    if (dtype.kind not in "iu" or min(first, factor) < np.iinfo(dtype).min
+            or max(last, factor) > np.iinfo(dtype).max):
+        dtype = np.dtype(np.int64 if last < 2**63 else np.uint64)
+    limits = np.iinfo(dtype)
+    if first < limits.min or last > limits.max:
+        raise ValueError("Weighted feature exceeds 64-bit integer storage")
+    if limits.min <= min(low, factor) and max(high, factor) <= limits.max:
+        return block.astype(dtype, copy=False) * dtype.type(factor)
+    # An operand may be outside the result type, e.g. uint64(2**63)
+    # multiplied by -1. Only the *product* has to fit.
+    products = np.fromiter((int(v) * factor for v in values.flat), dtype, values.size)
+    if not hasattr(block, "tocsr"):
+        return products.reshape(block.shape)
+    result = block.copy()
+    result.data = products
+    return result
+
+
 class FeatureUnion(_Transformer):
     """Concatenate weighted branches, using CSR when any branch is sparse.
 
@@ -282,6 +309,8 @@ class FeatureUnion(_Transformer):
             # Reduce before weighting: separately scaling two cancelling
             # contributions can overflow even when their total is tiny.
             block = logical_entries(block, allow_nan=True).tocsr()
+        if block.dtype.kind in "biu" and isinstance(weight, Integral):
+            return _integer_weight(block, weight)
         return block * weight
 
     def _fit(self, X, y, *, combined):
