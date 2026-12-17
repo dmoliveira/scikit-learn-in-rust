@@ -13,7 +13,9 @@ use std::{
 };
 
 mod check;
+mod dictionary;
 mod impute;
+mod installed;
 mod query;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -21,14 +23,24 @@ pub enum Study {
     Weights,
     Impute,
     Query,
+    Dictionary,
 }
 
 impl Study {
+    fn wrapper(self) -> Option<&'static str> {
+        match self {
+            Self::Query => Some("_vocabulary.py"),
+            Self::Dictionary => Some("feature_extraction.py"),
+            Self::Weights | Self::Impute => None,
+        }
+    }
+
     fn schedule(self, report: &Value) -> Result<()> {
         match self {
             Self::Weights => weight_schedule(report),
             Self::Impute => impute::schedule(report),
             Self::Query => query::schedule(report),
+            Self::Dictionary => dictionary::schedule(report),
         }
     }
 
@@ -37,6 +49,7 @@ impl Study {
             Self::Weights => a["results_sha256"] == b["results_sha256"],
             Self::Impute => impute::same_answers(a, b),
             Self::Query => query::same_answers(a, b),
+            Self::Dictionary => dictionary::same_answers(a, b),
         }
     }
 
@@ -44,11 +57,12 @@ impl Study {
         match args {
             ["--check"] if self == Self::Impute => impute::archive(),
             ["--check"] if self == Self::Query => query::archive(),
+            ["--check"] if self == Self::Dictionary => dictionary::archive(),
             ["--check", pairs, aa, bb] => check::show(self, pairs, aa, bb),
-            [input, driver, lib, output] if self == Self::Query => {
+            [input, driver, lib, output] if self.wrapper().is_some() => {
                 replay(self, input, driver, Some(lib), output)
             }
-            [input, worker, output] if *input != "--check" && self != Self::Query => {
+            [input, worker, output] if *input != "--check" && self.wrapper().is_none() => {
                 replay(self, input, worker, None, output)
             }
             _ => {
@@ -57,6 +71,9 @@ impl Study {
                     Self::Impute => ("impute-repeat", "[PAIRS AA BB]"),
                     Self::Query => anyhow::bail!(
                         "usage: cargo xtask query-repeat PAIRS DRIVER LIB OUT | --check [PAIRS AA BB]"
+                    ),
+                    Self::Dictionary => anyhow::bail!(
+                        "usage: cargo xtask dictionary-repeat PAIRS DRIVER LIB OUT | --check [PAIRS AA BB]"
                     ),
                 };
                 anyhow::bail!("usage: cargo xtask {name} PAIRS WORKER OUT | --check {check}")
@@ -165,10 +182,11 @@ pub(super) fn identity(report: &Value) -> Result<String> {
         None => Study::Weights,
         Some(tag) if tag == "impute_mean" => Study::Impute,
         Some(tag) if tag == "dense-query-v1" || tag == "dense-query-absent-v1" => Study::Query,
+        Some(tag) if tag == "dictionary-v1" => Study::Dictionary,
         _ => anyhow::bail!("unknown repeatability study"),
     };
     study.schedule(report)?;
-    let kind = if study == Study::Query {
+    let kind = if study.wrapper().is_some() {
         "extension"
     } else {
         "executable"
@@ -190,7 +208,7 @@ fn replay(study: Study, input: &str, worker: &str, lib: Option<&str>, output: &s
     let hash = if let Some(path) = &extension {
         ensure!(
             report["runner_sha256"] == runner_hash,
-            "different query driver"
+            "different extension driver"
         );
         digest(&fs::read(path)?)
     } else {
@@ -218,15 +236,19 @@ fn replay(study: Study, input: &str, worker: &str, lib: Option<&str>, output: &s
         let host = report.as_object_mut().unwrap().remove("host").unwrap();
         report["repeat"]["source_host"] = host;
     }
-    let wrapper = if let Some(path) = &extension {
-        let wrapper = digest(&fs::read(path.with_file_name("_vocabulary.py"))?);
+    let wrapper_path = extension
+        .as_ref()
+        .zip(study.wrapper())
+        .map(|(path, name)| path.with_file_name(name));
+    let wrapper = if let Some(path) = &wrapper_path {
+        let wrapper = digest(&fs::read(path)?);
         ensure!(
             report["runs"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .any(|r| r["build"] == build && r["result"]["wrapper_sha256"] == wrapper),
-            "different vocabulary wrapper"
+            "different installed wrapper"
         );
         Some(wrapper)
     } else {
@@ -265,10 +287,9 @@ fn replay(study: Study, input: &str, worker: &str, lib: Option<&str>, output: &s
         runner_hash == digest(&fs::read(&worker)?),
         "worker changed during replay"
     );
-    if let (Some(path), Some(wrapper)) = (&extension, wrapper) {
+    if let (Some(path), Some(module), Some(wrapper)) = (&extension, wrapper_path, wrapper) {
         ensure!(
-            hash == digest(&fs::read(path)?)
-                && wrapper == digest(&fs::read(path.with_file_name("_vocabulary.py"))?),
+            hash == digest(&fs::read(path)?) && wrapper == digest(&fs::read(module)?),
             "extension or wrapper changed during replay"
         );
     }

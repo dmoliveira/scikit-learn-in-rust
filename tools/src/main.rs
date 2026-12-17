@@ -55,6 +55,9 @@ Usage: cargo xtask <command>
   query-repeat PAIRS DRIVER LIB OUT Replay dense queries with one installed extension
   query-repeat --check              Verify the mixed and all-absent query archives
   query-repeat --check PAIRS AA BB  Check both extension controls against the original run
+  dictionary-repeat PAIRS DRIVER LIB OUT  Replay dictionary fits and queries on one wheel
+  dictionary-repeat --check               Verify archived dictionary fits and queries
+  dictionary-repeat --check PAIRS AA BB   Compare both dictionary controls and the original
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
   impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline
   dbscan-summary [--gap] [FILE...]  Replay signed graphs; --gap checks the two-host follow-up
@@ -246,6 +249,7 @@ fn main() -> Result<()> {
         ["weight-repeat", args @ ..] => profile_summary::Study::Weights.run(args),
         ["impute-repeat", args @ ..] => profile_summary::Study::Impute.run(args),
         ["query-repeat", args @ ..] => profile_summary::Study::Query.run(args),
+        ["dictionary-repeat", args @ ..] => profile_summary::Study::Dictionary.run(args),
         ["curve-summary", paths @ ..] => profile_summary::curves::show(paths),
         ["impute-summary", paths @ ..] => profile_summary::impute::show(paths),
         ["dbscan-summary", paths @ ..] => profile_summary::dbscan::show(paths),

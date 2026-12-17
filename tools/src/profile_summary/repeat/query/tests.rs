@@ -76,13 +76,3 @@ fn a_replay_needs_the_right_wrapper_and_unrounded_trials() -> Result<()> {
     assert!(err.to_string().contains("wrapper"));
     Ok(())
 }
-
-#[test]
-fn a_clear_change_must_pass_one_and_both_controls_before_rounding() {
-    let verdict = |ab, aa, bb| comparison([vec![ab; 10], vec![aa; 10], vec![bb; 10]]);
-    assert!(verdict(1.00000001, 1., 1.).ends_with("faster"));
-    assert!(verdict(0.99999999, 1., 1.).ends_with("slower"));
-    assert!(verdict(1.01, 1.01, 1.).ends_with("unclear"));
-    assert!(verdict(0.99, 1., 0.98).ends_with("unclear"));
-    assert!(verdict(1., 0.99, 0.99).ends_with("unclear"));
-}

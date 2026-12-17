@@ -1,6 +1,6 @@
 use super::{
     ClassWeight, Kernel, SolverStatus, classification, penalties, regression,
-    smo::{Solution, Variable, fill, solve, solve_reference},
+    smo::{Solution, Variable, fill, solve, solve_nu_reference, solve_reference},
     stopping,
 };
 use crate::{
@@ -17,7 +17,7 @@ pub struct KernelOptions {
     /// None selects RBF with gamma = 1 / (n_features * variance(X)).
     /// Also accepts linear, RBF, Laplacian and nonnegative polynomial
     /// kernels, or a caller-supplied positive semidefinite Gram matrix.
-    /// OneClassSVM and reference-update SVC and SVR also accept sigmoid.
+    /// OneClassSVM and reference-update SVC, SVR and NuSVR also accept sigmoid.
     pub kernel: Option<Kernel>,
     /// Maximum cached kernel values in bytes, excluding linear workspace.
     /// A budget smaller than a row streams entries without caching.
@@ -564,7 +564,6 @@ pub struct SVRFit {
 
 pub(super) enum Regression {
     Epsilon,
-    Reference { shrinking: bool },
     Nu(f64),
 }
 
@@ -582,7 +581,7 @@ impl SVR {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<SVRFit> {
-        self.train(x.into(), y, None, Regression::Epsilon)
+        self.train(x.into(), y, None, Regression::Epsilon, None)
     }
 
     pub fn fit_with_sample_weight<'a>(
@@ -591,7 +590,7 @@ impl SVR {
         y: &Vector,
         w: &Vector,
     ) -> Result<SVRFit> {
-        self.train(x.into(), y, Some(w), Regression::Epsilon)
+        self.train(x.into(), y, Some(w), Regression::Epsilon, None)
     }
 
     /// Use LIBSVM-style pair selection on the two sides of the epsilon
@@ -606,7 +605,7 @@ impl SVR {
         weights: Option<&Vector>,
         shrinking: bool,
     ) -> Result<SVRFit> {
-        self.train(x.into(), y, weights, Regression::Reference { shrinking })
+        self.train(x.into(), y, weights, Regression::Epsilon, Some(shrinking))
     }
 
     pub(super) fn train(
@@ -615,6 +614,7 @@ impl SVR {
         y: &Vector,
         w: Option<&Vector>,
         problem: Regression,
+        reference: Option<bool>,
     ) -> Result<SVRFit> {
         if let Regression::Nu(nu) = problem {
             validate_nu(nu)?;
@@ -625,7 +625,7 @@ impl SVR {
         let variable =
             |row, i, sign| Variable::new(row, y[i] - sign * self.epsilon, sign, costs[i]);
         let kernel;
-        let solution = if let Regression::Reference { shrinking } = problem {
+        let solution = if let Some(shrinking) = reference {
             kernel = self.options.resolve_reference(x)?;
             // Two blocks in input order determine working-set ties.
             for sign in [1., -1.] {
@@ -635,7 +635,14 @@ impl SVR {
                         .map(|(row, &i)| variable(row, i, sign)),
                 );
             }
-            solve_reference(x, &ids, kernel, self.options, vars, shrinking, None)?
+            match problem {
+                Regression::Epsilon => {
+                    solve_reference(x, &ids, kernel, self.options, vars, shrinking, None)?
+                }
+                Regression::Nu(nu) => {
+                    solve_nu_reference(x, &ids, kernel, self.options, vars, shrinking, nu)?
+                }
+            }
         } else {
             kernel = self.options.resolve(x)?;
             for (row, &i) in ids.iter().enumerate() {

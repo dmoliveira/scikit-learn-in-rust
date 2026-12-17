@@ -1,8 +1,8 @@
 use super::{Classes, X, Y, invalid, robust::Responses};
 use ferrolearn_core::{Fit, Predict};
 use ferrolearn_linear::{
-    FittedNuSVC, FittedNuSVR, FittedSVC, LinearKernel, LinearSVC, NuSVC, NuSVR, PolynomialKernel,
-    RbfKernel, SVC, SigmoidKernel,
+    FittedNuSVC, FittedSVC, LinearKernel, LinearSVC, NuSVC, PolynomialKernel, RbfKernel, SVC,
+    SigmoidKernel,
     linear_svc::{ClassWeight as LinearWeight, DualMode, LinearSVCPenalty, MultiClass},
     svm::{ClassWeight, Gamma, SvmDecisionShape, SvmScores},
 };
@@ -539,101 +539,5 @@ impl FerroNuSvc {
             NuSvcKind::Poly(m) => m.coef().map(|c| c.into_pyarray(py)),
             NuSvcKind::Sigmoid(m) => m.coef().map(|c| c.into_pyarray(py)),
         }
-    }
-}
-
-enum NuSvrKind {
-    Linear(FittedNuSVR<f64, LinearKernel>),
-    Rbf(FittedNuSVR<f64, RbfKernel<f64>>),
-    Poly(FittedNuSVR<f64, PolynomialKernel<f64>>),
-    Sigmoid(FittedNuSVR<f64, SigmoidKernel<f64>>),
-}
-
-#[pyclass(frozen)]
-pub struct FerroNuSvr(NuSvrKind);
-
-#[pymethods]
-impl FerroNuSvr {
-    #[new]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        py: Python<'_>,
-        x: X<'_>,
-        y: Y<'_>,
-        kernel: &str,
-        nu: f64,
-        c: f64,
-        degree: usize,
-        gamma_val: Option<f64>,
-        gamma_mode: &str,
-        coef0: f64,
-        tol: f64,
-        max_iter: usize,
-    ) -> PyResult<Self> {
-        let g = gamma(gamma_val, gamma_mode)?;
-        let x = x.as_array().to_owned();
-        let y = y.as_array().to_owned();
-        let kind = match kernel {
-            "linear" => py
-                .detach(|| {
-                    NuSVR::new(LinearKernel)
-                        .with_nu(nu)
-                        .with_c(c)
-                        .with_tol(tol)
-                        .with_max_iter(max_iter)
-                        .fit(&x, &y)
-                })
-                .map(NuSvrKind::Linear),
-            "rbf" => py
-                .detach(|| {
-                    NuSVR::new(RbfKernel { gamma: g })
-                        .with_nu(nu)
-                        .with_c(c)
-                        .with_tol(tol)
-                        .with_max_iter(max_iter)
-                        .fit(&x, &y)
-                })
-                .map(NuSvrKind::Rbf),
-            "poly" => py
-                .detach(|| {
-                    NuSVR::new(PolynomialKernel {
-                        degree,
-                        gamma: g,
-                        coef0,
-                    })
-                    .with_nu(nu)
-                    .with_c(c)
-                    .with_tol(tol)
-                    .with_max_iter(max_iter)
-                    .fit(&x, &y)
-                })
-                .map(NuSvrKind::Poly),
-            "sigmoid" => py
-                .detach(|| {
-                    NuSVR::new(SigmoidKernel { gamma: g, coef0 })
-                        .with_nu(nu)
-                        .with_c(c)
-                        .with_tol(tol)
-                        .with_max_iter(max_iter)
-                        .fit(&x, &y)
-                })
-                .map(NuSvrKind::Sigmoid),
-            _ => return Err(invalid("unknown kernel")),
-        }
-        .map_err(ferro)?;
-        Ok(Self(kind))
-    }
-
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
-        let pred = py
-            .detach(|| match &self.0 {
-                NuSvrKind::Linear(m) => m.predict(&x),
-                NuSvrKind::Rbf(m) => m.predict(&x),
-                NuSvrKind::Poly(m) => m.predict(&x),
-                NuSvrKind::Sigmoid(m) => m.predict(&x),
-            })
-            .map_err(ferro)?;
-        Ok(pred.into_pyarray(py))
     }
 }

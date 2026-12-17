@@ -8,9 +8,10 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn.base import clone, get_tags
 from sklearn.exceptions import DataConversionWarning, NotFittedError
+from sklearn.svm import NuSVR as NuReference
 from sklearn.svm import SVR as Reference
 
-from sklearn_rust import GridSearchCV, Pipeline, SVR
+from sklearn_rust import GridSearchCV, NuSVR, Pipeline, SVR
 
 
 X = np.array([[2.], [-1.], [0.], [1.]])
@@ -41,7 +42,12 @@ def test_unregularized_bias_and_opposite_sides_of_the_tube():
 
 @pytest.mark.parametrize("kernel", ["linear", "rbf", "poly", "sigmoid"])
 @pytest.mark.parametrize("shrinking", [False, True])
-def test_weighted_rows_match_the_reference_with_and_without_a_cache(kernel, shrinking):
+@pytest.mark.parametrize("reg,reference,loss", [
+    (SVR, Reference, {"epsilon": .125}),
+    (NuSVR, NuReference, {"nu": .375}),
+])
+def test_weighted_rows_match_the_reference_with_and_without_a_cache(
+        kernel, shrinking, reg, reference, loss):
     rng = np.random.default_rng(162)
     x = rng.integers(-3, 4, (31, 7)) / 4.
     x[rng.random(x.shape) < .55] = 0.
@@ -49,10 +55,10 @@ def test_weighted_rows_match_the_reference_with_and_without_a_cache(kernel, shri
     w[1::6] = 0.
     y = 1.5 * x[:, 0] - x[:, 4] + rng.integers(-6, 7, len(x)) / 8.
     q = rng.integers(-3, 4, (11, 7)) / 4.
-    opts = dict(kernel=kernel, gamma=.5, degree=3, coef0=.25, epsilon=.125,
-                tol=1e-6, C=.75, shrinking=shrinking, max_iter=5000)
-    ref = Reference(**opts).fit(x, y, sample_weight=w)
-    model = SVR(**opts).fit(np.asfortranarray(x), y, w)
+    opts = dict(kernel=kernel, gamma=.5, degree=3, coef0=.25, tol=1e-6,
+                C=.75, shrinking=shrinking, max_iter=5000, **loss)
+    ref = reference(**opts).fit(x, y, sample_weight=w)
+    model = reg(**opts).fit(np.asfortranarray(x), y, w)
     streamed = clone(model).set_params(cache_size=1e-6).fit(sparse.coo_array(x), y, w)
     assert get_tags(streamed).input_tags.sparse and not get_tags(streamed).input_tags.pairwise
     assert sparse.isspmatrix_csr(streamed.support_vectors_)

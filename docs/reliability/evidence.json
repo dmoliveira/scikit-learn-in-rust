@@ -6967,13 +6967,17 @@
       ],
       "imported": true,
       "source": [
-        "src/feature_extraction.rs",
-        "bindings/src/features.rs",
+        "src/feature_extraction/dictionary.rs",
+        "bindings/src/features/dictionary.rs",
         "python/sklearn_rust/feature_extraction.py"
       ],
       "tests": [
         "tests/features.rs",
+        "tests/dict_vectorizer.rs",
         "tests/test_text.py",
+        "tests/test_dict_vectorizer.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/pipeline_types.py",
         "benchmarks/tests/dictionary_reference.rs"
       ],
       "theorems": [
@@ -6981,6 +6985,16 @@
           "path": "proofs/Baselines.lean",
           "name": "dictionary_known_entries",
           "scope": "When column names invert the training index, decoding stored entries recovers exactly the known key-value pairs in order. Values can include zero."
+        },
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "dictionary_selected_nonzero",
+          "scope": "For integer readings, if each selected slot preserves its key and value, reading the compact columns in the requested order and dropping zeros recovers exactly the selected nonzero readings."
+        },
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "dictionary_unsigned_sum",
+          "scope": "For nonnegative integer contributions to a single column, reducing the running sum modulo the unsigned range at each addition agrees with reducing the total once."
         }
       ],
       "checks": [
@@ -6993,6 +7007,17 @@
           "options": "Sorted numeric dictionaries, 32,769 names. Compare the vocabulary, 16,386 CSR offsets, 16,384 column indices and every stored value bit for bit across 16,385 queries, including negative zeros, empty records and unknown sensors.",
           "command": "cargo xtask reference dictionary_reference",
           "report": "docs/reliability/runs/dictionary-2026-12-16.txt"
+        },
+        {
+          "test": "selected_readings_round_trip_without_a_full_width_dense_matrix",
+          "revision": "18fd7e3523c16aa0155109541bc8191e9620a6a4",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 1,
+          "options": "Learn 32,768 keys from one mapping. Keep columns 32,767 and 0 in that order. On 16,385 held-out mappings compare both dense columns, the coordinates and bits of 16,384 stored entries (including negative zeros), and 12,288 decoded nonzero readings.",
+          "command": "cargo xtask reference dictionary_reference",
+          "report": "docs/reliability/runs/dictionary-18fd7e3.txt"
         }
       ],
       "benchmarks": []
@@ -31954,9 +31979,16 @@
       ],
       "imported": true,
       "source": [
-        "src/svm/nu.rs"
+        "src/svm/nu.rs",
+        "src/svm/kernel.rs",
+        "src/svm/smo/reference.rs",
+        "bindings/src/kernel_svr.rs",
+        "python/sklearn_rust/svm.py"
       ],
       "tests": [
+        "tests/svm_nu.rs",
+        "tests/test_nu_svr.py",
+        "tests/test_kernel_svr.py",
         "benchmarks/tests/svm_reference.rs"
       ],
       "theorems": [

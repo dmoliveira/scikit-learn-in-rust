@@ -1,6 +1,6 @@
 //! A correct-looking control can still come from a different runner.
 //! Bind the observations to the exact input bytes and actual launch order.
-use super::{Study, digest, impute, query, side, summarize, worker_hashes};
+use super::{Study, digest, impute, installed, side, summarize, worker_hashes};
 use crate::profile_summary::median;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -41,7 +41,7 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
             "expected A/A then B/B from this exact A/B report"
         );
         let replay = control["runs"].as_array().context("missing replay")?;
-        if study == Study::Query {
+        if study.wrapper().is_some() {
             let slot = rows
                 .iter()
                 .find(|r| r["build"] == repeat["build"])
@@ -51,7 +51,7 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
                     && source["runner_sha256"] == control["runner_sha256"]
                     && source["runner_sources_sha256"] == control["runner_sources_sha256"]
                     && slot["result"]["wrapper_sha256"] == replay[0]["result"]["wrapper_sha256"],
-                "different query driver or wrapper"
+                "different extension driver or wrapper"
             );
         }
         ensure!(
@@ -74,6 +74,7 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
         Study::Weights => ("Task | Weights", &["operation"]),
         Study::Impute => ("Layout | Phase", &["fit", "transform"]),
         Study::Query => ("Output | Columns", &["transform"]),
+        Study::Dictionary => ("Output | Phase", &["fit", "transform"]),
     };
     let mut cases = BTreeMap::<_, [Vec<f64>; 3]>::new();
     for (slot, report) in [source, &controls[0], &controls[1]].into_iter().enumerate() {
@@ -88,6 +89,14 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
                         job["weights"].as_str().context("missing weights")?,
                     ),
                     Study::Impute => (job["layout"].as_str().context("missing layout")?, phase),
+                    Study::Dictionary => (
+                        if job["sparse"] == true {
+                            "CSR, 4,096"
+                        } else {
+                            "Dense, 16"
+                        },
+                        phase,
+                    ),
                     Study::Query => (
                         job["output"].as_str().context("missing output")?,
                         match job["width"].as_u64() {
@@ -113,7 +122,7 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
         source["order_seed"],
         rows.len()
     );
-    let header = if study == Study::Query {
+    let header = if study.wrapper().is_some() {
         out.push_str("Brackets span the middle 95% of all 3,125 block resamples. A clear change must pass 1 and both same-build ranges.\n");
         " A/B | A/A | B/B | B vs A |\n|---|---|---:|---:|---:|---:|---|"
     } else {
@@ -127,8 +136,8 @@ fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> R
         }
         let wins = times[0].iter().filter(|&&r| r > 1.).count();
         let rounds = times[0].len();
-        let comparison = if study == Study::Query {
-            query::comparison(times)
+        let comparison = if study.wrapper().is_some() {
+            installed::comparison(times)
         } else {
             let [ab, aa, bb] = times.map(median);
             format!("{ab:.4} | {aa:.4} | {bb:.4}")

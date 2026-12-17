@@ -375,20 +375,12 @@ def test_svc_poly_finishes_quickly():
 
 @pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 def test_svm_unbounded_hang_guards():
-    X, y = datasets.make_regression(50, 4, noise=1, random_state=0)
     Xc, yc = datasets.make_classification(50, 4, random_state=0)
     for bad_max_iter in (-1, 0):
-        for est in [
-            sr.NuSVR(kernel="linear", max_iter=bad_max_iter),
-            sr.NuSVR(kernel="poly", max_iter=bad_max_iter),
-        ]:
-            with pytest.raises(ValueError, match="requires a positive max_iter"):
-                est.fit(X, y)
         with pytest.raises(ValueError, match="requires a positive max_iter"):
             sr.SVC(kernel="sigmoid", max_iter=bad_max_iter).fit(Xc, yc)
 
     # Explicit max_iter finishes quickly without hanging
-    sr.NuSVR(kernel="linear", max_iter=500).fit(X, y)
     sr.SVC(kernel="sigmoid", max_iter=500).fit(Xc, yc)
 
 

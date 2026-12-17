@@ -567,7 +567,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<svm::FerroSvc>()?;
         m.add_function(wrap_pyfunction!(svm::ferro_linear_svc, m)?)?;
         m.add_class::<svm::FerroNuSvc>()?;
-        m.add_class::<svm::FerroNuSvr>()?;
         m.add_class::<mixture::FerroGmm>()?;
         m.add_class::<mixture::FerroBayesianGmm>()?;
         m.add_class::<neural::FerroMlpClassifier>()?;

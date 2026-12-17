@@ -15,7 +15,7 @@ from .linear_model import _linear_labels
 _SVC = TypeVar("_SVC", bound="LinearSVC")
 _SVR = TypeVar("_SVR", bound="LinearSVR")
 _OneClass = TypeVar("_OneClass", bound="OneClassSVM")
-_KernelSVR = TypeVar("_KernelSVR", bound="SVR")
+_KernelSVR = TypeVar("_KernelSVR", bound="_KernelRegressor")
 
 
 def _gamma_args(gamma):
@@ -356,32 +356,6 @@ class NuSVC(_ClassificationSvm):
         return self._store_classifier(model, x, classes, weights)
 
 
-class NuSVR(_Regressor, _KernelSvm):
-    """Nu-Support Vector Regression."""
-    _params = ("nu", "C", "kernel", "degree", "gamma", "coef0", "tol", "max_iter")
-
-    def __init__(self, *, nu=0.5, C=1.0, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
-                 tol=1e-3, max_iter=-1):
-        self.nu, self.C, self.kernel, self.degree = nu, C, kernel, degree
-        self.gamma, self.coef0, self.tol, self.max_iter = gamma, coef0, tol, max_iter
-
-    def fit(self, X, y):
-        _require_full("NuSVR")
-        if self.kernel in ("linear", "poly") and self.max_iter <= 0:
-            raise ValueError(
-                f"NuSVR(kernel={self.kernel!r}) requires a positive max_iter "
-                "(upstream solver does not converge with max_iter <= 0)"
-            )
-        x = _array(X)
-        g_val, g_mode = _gamma_args(self.gamma)
-        model = _native.FerroNuSvr(
-            x, _array(y), self.kernel, float(self.nu), float(self.C),
-            _integer(self.degree, "degree", 1), g_val, g_mode, float(self.coef0),
-            float(self.tol), self._max_iter(),
-        )
-        return self._store(model, x)
-
-
 def _kernel_gamma(x, kernel, gamma):
     if isinstance(gamma, Real) and 0. <= float(gamma) < np.inf:
         return float(gamma)
@@ -503,28 +477,20 @@ class _SupportExpansion(_Estimator):
         return dual @ vectors
 
 
-class SVR(_Regressor, _SupportExpansion):
-    """Epsilon-insensitive regression on dense, sparse or precomputed rows.
-
-    ``sample_weight`` scales each row's penalty on both sides of the
-    tube. ``cache_size`` is in MiB; ``max_iter=-1`` allows 100,000 updates.
-    """
-    _params = _KernelSvm._params + ("epsilon", "cache_size")
-
-    def __init__(self, *, kernel="rbf", degree=3, gamma="scale", coef0=0.0, tol=1e-3,
-                 C=1.0, epsilon=0.1, shrinking=True, cache_size=200, max_iter=-1):
-        self.kernel, self.degree, self.gamma, self.coef0 = kernel, degree, gamma, coef0
-        self.tol, self.C, self.epsilon = tol, C, epsilon
-        self.shrinking, self.cache_size, self.max_iter = shrinking, cache_size, max_iter
+class _KernelRegressor(_Regressor, _SupportExpansion):
+    C: float
+    _tube_parameter: str
 
     def fit(self: _KernelSVR, X: _Rows, y: ArrayLike,
             sample_weight: ArrayLike | None = None) -> _KernelSVR:
         if y is None:
             raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
-        x, kernel, solver, weights = self._prepare(X, sample_weight, "C", "epsilon")
+        param = self._tube_parameter
+        x, kernel, solver, weights = self._prepare(X, sample_weight, "C", param)
         target = _svr_target(y, x.shape[0])
-        loss = (float(self.C), float(self.epsilon))
-        model = _native.KernelSvr(_features(x), target, kernel, loss, solver, weights)
+        loss = (float(self.C), float(getattr(self, param)))
+        train = _native.KernelSvr.nu if param == "nu" else _native.KernelSvr
+        model = train(_features(x), target, kernel, loss, solver, weights)
         self._store_expansion(model, x, kernel[1])
         return self
 
@@ -533,6 +499,45 @@ class SVR(_Regressor, _SupportExpansion):
 
     if TYPE_CHECKING:
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
+
+class SVR(_KernelRegressor):
+    """Epsilon-insensitive regression on dense, sparse or precomputed rows.
+
+    ``sample_weight`` scales each row's penalty on both sides of the
+    tube. ``cache_size`` is in MiB; ``max_iter=-1`` allows 100,000 updates.
+    """
+    _params = _KernelSvm._params + ("epsilon", "cache_size")
+    _tube_parameter = "epsilon"
+
+    def __init__(self, *, kernel="rbf", degree=3, gamma="scale", coef0=0.0, tol=1e-3,
+                 C=1.0, epsilon=0.1, shrinking=True, cache_size=200, max_iter=-1):
+        self.kernel, self.degree, self.gamma, self.coef0 = kernel, degree, gamma, coef0
+        self.tol, self.C, self.epsilon = tol, C, epsilon
+        self.shrinking, self.cache_size, self.max_iter = shrinking, cache_size, max_iter
+
+
+class NuSVR(_KernelRegressor):
+    """Learn the tube width on dense, sparse or precomputed rows.
+
+    ``nu`` in (0, 1] fixes the dual mass on each side of the tube.
+    ``sample_weight`` sets relative row penalties. ``cache_size`` is in
+    MiB and ``max_iter=-1`` allows up to 100,000 pair updates.
+    """
+    _params = ("nu", "C", "kernel", "degree", "gamma", "coef0", "shrinking", "tol",
+               "cache_size", "max_iter")
+    _tube_parameter = "nu"
+
+    def __init__(self, *, nu=0.5, C=1.0, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
+                 shrinking=True, tol=1e-3, cache_size=200, max_iter=-1):
+        self.nu, self.C, self.kernel, self.degree = nu, C, kernel, degree
+        self.gamma, self.coef0, self.tol = gamma, coef0, tol
+        self.shrinking, self.cache_size, self.max_iter = shrinking, cache_size, max_iter
+
+    @property
+    def epsilon_(self) -> float:
+        """Fitted nonnegative half-width from the two kernel optimality levels."""
+        return self._fitted().epsilon
 
 
 class OneClassSVM(_SupportExpansion):

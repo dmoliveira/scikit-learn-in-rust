@@ -1,13 +1,14 @@
 """Vocabulary models, configurable TF-IDF, feature hashing and image patches."""
-from collections.abc import Iterable, Mapping
-from numbers import Integral
-from typing import Any, TypeVar
+from collections.abc import Callable, Hashable, Iterable, Mapping, MutableMapping
+from numbers import Integral, Number
+from typing import Any, Literal, Protocol, SupportsIndex, TypeVar, overload
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _check_real, _features, _integer, _not_fitted, _seed, _Transformer, _unpack
+from ._base import _check_real, _Estimator, _features, _integer, _not_fitted, _seed, _Transformer, _unpack
+from ._row_types import _Rows, _SparseRows
 from ._text_analysis import WORD_PATTERN, _DocumentAnalysis
 from ._vocabulary import _declared_terms, _Text
 from .preprocessing import Normalizer, _OneToOne
@@ -114,28 +115,72 @@ class TfidfTransformer(_Tfidf, _OneToOne):
         return _output(self._fitted(), _features(X), self.sparse_output)
 
 
-def _expanded_record(row, separator):
+_Dictionary = TypeVar("_Dictionary", bound="DictVectorizer")
+_Record = TypeVar("_Record", bound=MutableMapping[Any, Any])
+_Mappings = Mapping[Any, object] | Iterable[Mapping[Any, object]]
+
+
+class _DictionaryCSR(_SparseRows, Protocol):
+    @property
+    def format(self) -> Literal["csr"]: ...
+
+    @property
+    def nnz(self) -> int: ...
+
+    def toarray(self) -> NDArray[np.generic]: ...
+
+
+_Encoded = NDArray[np.generic] | _DictionaryCSR
+
+
+def _expanded_record(row, separator, *, fit_only=False, legacy=False, integer=None, known=None):
     """Map categorical values to numeric indicators; repeated tags count."""
     result = {}
+
+    def add(name, value):
+        if fit_only:
+            result[name] = 0.
+        elif known is None or name in known:
+            if integer is None:
+                number = np.nan if value is None else float(value)
+                result[name] = result[name] + number if name in result else number
+            else:
+                # Apply NumPy's scalar conversion to *each* contribution.
+                # A numeric key can collide with an expanded tag. Sum in
+                # the requested dtype, then hand Rust an exact Python int.
+                number = integer(value)
+                if name in result:
+                    number = np.add(result[name], number, dtype=integer)
+                result[name] = int(number)
+
     for key, value in row.items():
-        if isinstance(value, Mapping):
-            raise TypeError(f"Nested mappings are not supported for {key}")
-        if isinstance(value, str) or isinstance(value, Iterable):
-            for item in [value] if isinstance(value, str) else value:
-                if not isinstance(item, str):
-                    raise TypeError(f"Expected strings in the values for {key}")
-                name = f"{key}{separator}{item}"
-                result[name] = result.get(name, 0.) + 1.
-        else:
-            name = str(key)
-            number = np.nan if value is None else float(value)
-            result[name] = result[name] + number if name in result else number
+        if isinstance(value, (Number, np.bool_)) or value is None:
+            name = str(key) if legacy else key
+            if name is not None:
+                add(name, value)
+            continue
+        if isinstance(value, Mapping) and fit_only:
+            raise TypeError(f"Unsupported value type {type(value)} for {key}: {value}.\n"
+                            "Mapping objects are not supported.")
+        if isinstance(value, Mapping) or not isinstance(value, Iterable):
+            raise TypeError(f"Unsupported value Type {type(value)} for {key}: {value}.\n"
+                            f"{type(value)} objects are not supported.")
+        for item in (value,) if isinstance(value, str) else value:
+            if not isinstance(item, str):
+                raise TypeError(f"Unsupported type {type(item)} in iterable value. "
+                                "Only iterables of string are supported.")
+            add(f"{key}{separator}{item}", 1)
     return result
 
 
-class DictVectorizer(_Transformer):
+class DictVectorizer(_Estimator):
     """Encode numeric features, categories and lists of tags. CSR by default."""
     _params = ("dtype", "separator", "sparse", "sort")
+    feature_names_: list[Hashable]
+    vocabulary_: dict[Hashable, int]
+    _columns: NDArray[np.intp] | None
+    _tokens: dict[Hashable, str] | None = None
+    _legacy_keys = False
 
     def __init__(self, *, dtype=np.float64, separator="=", sparse=True, sort=True):
         self.dtype = dtype
@@ -143,39 +188,93 @@ class DictVectorizer(_Transformer):
         self.sparse = sparse
         self.sort = sort
 
-    def _encode(self, X, method, *args, fitting=False):
-        if isinstance(X, Mapping):
-            rows = [X]
-        elif isinstance(X, (list, tuple)):
-            rows = X
-        else:
-            # An iterator may refill and yield the same mapping each time.
-            rows = [dict(row) for row in X]
-        if not self.sort and fitting:
-            rows = [_expanded_record(row, self.separator) for row in rows]
-            names = list(dict.fromkeys(key for row in rows for key in row))
-            return method(rows, *args), names
-        try:
-            # Let PyO3 unpack ordinary numeric dictionaries directly.
-            return method(rows, *args), None
-        except TypeError:
-            expanded = [_expanded_record(row, self.separator) for row in rows]
-            return method(expanded, *args), None
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.dict = True
+        tags.input_tags.two_d_array = False
+        return tags
 
-    def _finish(self, model, names, encoded=None):
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        # Older wrappers stringified numeric keys before learning columns.
+        # The original key types cannot be recovered without refitting.
+        if "_model" in state and "_tokens" not in state:
+            self._legacy_keys = True
+        self.__dict__.pop("n_features_in_", None)
+
+    def _encode(self, X, method, *args, fitting=False):
+        rows = [X] if isinstance(X, Mapping) else X
+        fit_only = fitting and not args
+        dtype = None if fit_only else np.dtype(self.dtype)
+        integer = dtype.type if dtype is not None and dtype.kind in "iu" else None
+        if integer is not None:
+            args = (*args, dtype.kind)
+        # Rust accepts full-width Python integers directly. Narrow types
+        # need NumPy's scalar bounds checks before any repeated tags add.
+        direct = integer is None or dtype.itemsize == 8
+        if direct and type(rows) in (list, tuple) and (self.sort if fitting else self._tokens is None):
+            try:
+                # Ordinary string-key numeric dictionaries go straight to Rust.
+                return method(rows, *args), None, None
+            except TypeError:
+                pass
+        # Finish each mapping and its nested iterables before advancing a
+        # generator that may reuse the same record or tag list.
+        expanded = (_expanded_record(row, self.separator, fit_only=fit_only,
+                                     legacy=not fitting and self._legacy_keys, integer=integer,
+                                     known=None if fitting else self.vocabulary_) for row in rows)
+        if not fitting:
+            if self._tokens is not None:
+                encoded = self._intern(expanded, self._tokens)
+            else:
+                # An unknown integer 1 must not hit a training key "1".
+                encoded = [{str.__str__(k): v for k, v in row.items() if isinstance(k, str)}
+                           for row in expanded]
+            return method(encoded, *args), None, None
+
+        # A fit without output only needs the distinct keys. With output,
+        # retain each record once until its internal column IDs are known.
+        records = expanded if fit_only else list(expanded)
+        names = list(dict.fromkeys(key for row in records for key in row))
+        if self.sort:
+            names.sort()
+        tokens = None
+        if not all(type(k) is str for k in names):
+            # Only Python knows key equality. Intern all keys, including
+            # strings resembling IDs. Pad IDs to keep lexical order numeric.
+            digits = len(str(len(names) - 1))
+            tokens = {key: str(i).zfill(digits) for i, key in enumerate(names)}
+        model = _native.DictVec.from_names(names if tokens is None else list(tokens.values()))
+        if fit_only:
+            return model, names, tokens
+        if tokens is not None:
+            records = self._intern(records, tokens)
+        return (model, model.transform(records, *args)), names, tokens
+
+    @staticmethod
+    def _intern(records, tokens):
+        return [{tokens[k]: v for k, v in row.items() if k in tokens} for row in records]
+
+    def _publish(self, model, names, columns, tokens):
+        vocabulary = {name: i for i, name in enumerate(names)}
+        self._model, self._columns, self._tokens = model, columns, tokens
+        self.feature_names_ = names
+        self.vocabulary_ = vocabulary
+
+    def _finish(self, model, names, tokens, encoded=None):
         ordered = model.vocabulary()
         columns = None
         if names is None:
             names = ordered
         else:
-            index = {key: j for j, key in enumerate(ordered)}
-            columns = np.asarray([index[key] for key in names], dtype=np.intp)
+            internal = names if tokens is None else [tokens[key] for key in names]
+            if internal != ordered:
+                positions = {key: j for j, key in enumerate(ordered)}
+                columns = np.asarray([positions[key] for key in internal], dtype=np.intp)
         if encoded is not None:
             result = self._output(encoded, columns)
-        self._model, self._columns = model, columns
-        self.feature_names_ = names
-        self.vocabulary_ = {name: i for i, name in enumerate(names)}
-        self.n_features_in_ = len(names)
+        self._publish(model, names, columns, tokens)
+        self._legacy_keys = False
         return self if encoded is None else result
 
     def _output(self, encoded, columns):
@@ -186,21 +285,78 @@ class DictVectorizer(_Transformer):
                 out.sort_indices()
         return out.astype(self.dtype, copy=False)
 
-    def fit(self, X, y=None):
-        model, names = self._encode(X, _native.DictVec, fitting=True)
-        return self._finish(model, names)
+    def fit(self: _Dictionary, X: _Mappings, y: object = None) -> _Dictionary:
+        return self._finish(*self._encode(X, _native.DictVec, fitting=True))
 
-    def fit_transform(self, X, y=None):
-        (model, encoded), names = self._encode(X, _native.DictVec.fit_transform, self.sparse, fitting=True)
-        return self._finish(model, names, encoded)
+    def fit_transform(self, X: _Mappings, y: object = None) -> _Encoded:
+        (model, encoded), names, tokens = self._encode(
+            X, _native.DictVec.fit_transform, self.sparse, fitting=True)
+        return self._finish(model, names, tokens, encoded)
 
-    def transform(self, X):
-        encoded, _ = self._encode(X, self._fitted().transform, self.sparse)
+    def transform(self, X: _Mappings) -> _Encoded:
+        encoded, _, _ = self._encode(X, self._fitted().transform, self.sparse)
         return self._output(encoded, self._columns)
 
-    def get_feature_names_out(self, input_features=None):
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         self._fitted()
-        return np.asarray(self.feature_names_, dtype=object)
+        return np.asarray([str(name) for name in self.feature_names_], dtype=object)
+
+    def restrict(self: _Dictionary, support: Iterable[SupportsIndex | np.bool_],
+                 indices: bool = False) -> _Dictionary:
+        """Keep a mask or ordered column indices, updating this estimator in place."""
+        model = self._fitted()
+        width = len(self.feature_names_)
+        if indices:
+            positions = range(width)
+            chosen = [positions[int(i) if isinstance(i, np.bool_) else i] for i in support]
+        else:
+            mask = np.asarray(support if isinstance(support, np.ndarray) else list(support))
+            if mask.shape != (width,):
+                raise ValueError("Expected a mask with one entry per feature")
+            chosen = np.flatnonzero(mask).tolist()
+        internal = chosen if self._columns is None else self._columns[chosen].tolist()
+        compact, order = model.restrict(internal)
+        names = [self.feature_names_[j] for j in chosen]
+        tokens = None if self._tokens is None else {key: self._tokens[key] for key in names}
+        columns = None if order == list(range(len(order))) else np.asarray(order, dtype=np.intp)
+        self._publish(compact, names, columns, tokens)
+        return self
+
+    @overload
+    def inverse_transform(self, X: _Rows) -> list[dict[Hashable, np.generic]]: ...
+
+    @overload
+    def inverse_transform(self, X: _Rows, dict_type: Callable[[], _Record]) -> list[_Record]: ...
+
+    def inverse_transform(self, X: _Rows, dict_type: Callable[[], Any] = dict) -> list[Any]:
+        """Recover nonzero features, keeping expanded categories and their counts."""
+        self._fitted()
+        names = self.feature_names_
+        x = self._checked_matrix(X, len(names))
+        if x.dtype.kind == "O":
+            x = x.astype(np.float64)
+        if x.dtype.kind not in "biuf":
+            raise ValueError("Expected numeric features")
+        sparse = hasattr(x, "tocsr")
+        if sparse:
+            x = x.tocsr()
+            if not x.has_canonical_format:
+                x = x.copy()
+                x.sum_duplicates()
+        if not np.isfinite(x.data if sparse else x).all():
+            raise ValueError("Expected finite feature values")
+        result = []
+        for i in range(x.shape[0]):
+            row = dict_type()
+            if sparse:
+                for k in range(x.indptr[i], x.indptr[i + 1]):
+                    if x.data[k] != 0:
+                        row[names[x.indices[k]]] = x.data[k]
+            else:
+                for j in np.flatnonzero(x[i]):
+                    row[names[j]] = x[i, j]
+            result.append(row)
+        return result
 
 
 class FeatureHasher(_Transformer):

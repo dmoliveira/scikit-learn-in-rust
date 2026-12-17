@@ -5,7 +5,7 @@
 | How does Rust compare with scikit-learn? | [Seven workloads](#seven-default-experiments) · [Fit, inference and memory](#what-this-early-run-shows) · [How to read the comparison](#how-the-comparison-works) |
 | What changes on larger inputs? | [Public datasets](#opt-in-public-datasets) · [Sparse rows](#a-million-rows-of-sparse-preprocessing) · [Streaming](#when-rows-outgrow-memory) |
 | Did a code change help? | [Match two builds](#comparing-two-native-builds) · [Scaler layouts](#does-clipping-save-a-pass) · [Cross-validation](#what-does-an-integer-cv-search-keep-in-memory) · [HDBSCAN](#matched-fit-costs) |
-| How much does feature extraction cost? | [Hashed features](#does-streaming-feature-names-help) · [Learning a vocabulary](#which-part-of-learning-a-vocabulary-gets-faster) · [Dense queries](#how-much-memory-does-a-dense-query-need) · [Image patches](#can-we-copy-a-patch-one-row-at-a-time) |
+| How much does feature extraction cost? | [Dictionaries](#does-a-numeric-dictionary-need-the-training-values) · [Hashed features](#does-streaming-feature-names-help) · [Learning a vocabulary](#which-part-of-learning-a-vocabulary-gets-faster) · [Dense queries](#how-much-memory-does-a-dense-query-need) · [Image patches](#can-we-copy-a-patch-one-row-at-a-time) |
 | What does restoring a model cost? | [Copy or reload](#does-copying-a-fitted-model-need-a-file-format) · [Ridge](#how-much-does-the-new-ridge-reader-save) · [Neighbor searches](#what-does-one-extra-training-row-cost) |
 
 ## Native Rust vs Python scikit-learn
@@ -1805,6 +1805,189 @@ PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p s
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 PYTHONNOUSERSITE=1 PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" cargo run --release --locked -p sklearn-bench --features reference --example polynomial_binding -- --extension target/release/lib_native.dylib --rows 65536 --threads 1 --repeats 7 --rounds 6 --baseline target/polynomial-eager --output target/polynomial-powers.json
 # Return to the current revision for the logical byte counts.
 cargo xtask profile-summary target/polynomial-powers.json
+```
+
+### Does a numeric dictionary need the training values?
+
+**Only the names determine the columns.** Each of the 65,536 training
+mappings contains four readings. Even with 16 distinct names, the
+[previous fit](#can-two-selected-keys-fit-in-two-columns) copied all
+262,144 entries to Rust. The [new fit](bindings/src/features/dictionary.rs)
+collects distinct string keys and sorts those names. A query looks up
+each name before converting its value. For CSR it sorts the known
+entries of one row at a time. Short batches search the sorted names;
+batches at least as long as the vocabulary use a temporary index.
+
+**Fit used about 30 MiB less extra memory at both widths.** On an
+Apple M5 Pro, B was faster in all 40 fit and query pairs. A is
+`ea7d2e5b`, B is `98942542`. These are two builds of this project.
+Use ratios within this run: the earlier wrapper comparison shared
+one extension and had different absolute times.
+
+| Output | Phase | Median ms, A → B | Paired Δ ms | A/B [range] | A first | B first |
+|---|---|---:|---:|---:|---:|---:|
+| Dense, 16 | Fit | 23.6910 → 5.3617 | −18.2018 | 4.4464 [4.3697, 4.5401] | 4.4677 | 4.4418 |
+| Dense, 16 | Query | 6.2426 → 2.6556 | −3.6160 | 2.3357 [2.2865, 2.5532] | 2.3726 | 2.2361 |
+| CSR, 4,096 | Fit | 28.4788 → 7.5743 | −20.9506 | 3.7507 [3.7318, 3.8259] | 3.7361 | 3.8401 |
+| CSR, 4,096 | Query | 13.6264 → 3.7616 | −9.8710 | 3.6770 [3.5926, 3.7635] | 3.6900 | 3.6641 |
+
+Above one favors B in both launch orders. Each same-build control
+puts one wheel in both slots of the original schedule. The B/B range
+for CSR fit excludes one even though the build is identical. All four
+A/B ranges clear one **and** both control ranges before rounding.
+
+| Output | Phase | A/A [range] | B/B [range] |
+|---|---|---:|---:|
+| Dense, 16 | Fit | 1.0025 [0.9667, 1.0480] | 0.9845 [0.9247, 1.0355] |
+| Dense, 16 | Query | 0.9842 [0.9278, 1.0083] | 1.0005 [0.9736, 1.0088] |
+| CSR, 4,096 | Fit | 1.0165 [0.9634, 1.0473] | 1.0289 [1.0066, 1.0595] |
+| CSR, 4,096 | Query | 1.0110 [0.9836, 1.0367] | 1.0572 [0.9813, 1.0929] |
+
+**Why did extra query memory rise?** Each worker queried after
+fitting. B started the query about 32 MiB lower, leaving less resident
+memory to reuse. Extra RSS rose in all ten dense queries and nine CSR
+queries, even as peak RSS fell in every pair. These are process
+measurements; they cannot identify which allocations were reused.
+
+| Output | Phase | Start MiB, A → B | Peak MiB, A → B | Extra MiB, A → B | Paired Δ start | Paired Δ peak | Paired Δ extra |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Dense, 16 | Fit | 69.3047 → 69.2109 | 99.7578 → 69.4297 | 30.3750 → 0.2188 | −0.1172 | −30.1250 | −30.1484 |
+| Dense, 16 | Query | 102.2188 → 69.5000 | 104.3594 → 71.7031 | 2.1250 → 2.2031 | −32.5547 | −32.4844 | +0.0781 |
+| CSR, 4,096 | Fit | 90.0625 → 89.8594 | 120.0469 → 90.4453 | 30.2734 → 0.5000 | −0.0938 | −29.6250 | −29.8281 |
+| CSR, 4,096 | Query | 122.3203 → 90.5469 | 122.6172 → 91.6875 | 0.2109 → 1.2188 | −31.7500 | −30.8516 | +0.5938 |
+
+Calculate each change (B − A) and ratio (A/B) **within** a round,
+then take the median. For example, the paired increase in CSR query
+extra RSS is 0.5938 MiB, not the difference between the two medians.
+Seed 570 shuffles the cases and reverses launch order within each
+two-round block. Brackets span the middle 95% of all 3,125 resamples
+of the five blocks. They describe variation on this machine.
+
+**What was timed?** The [registered comparison](https://github.com/dmoliveira/scikit-learn-in-rust/issues/570#issuecomment-7818239557)
+uses default `float64`, sorted string keys and 16,385 separate query
+rows. Seeds 174 and 175 give the same inputs as the [original study](#feature-dictionaries).
+Each worker checked the fitted column order and all 61,684 known
+readings, including CSR positions or the number of nonzeros per dense
+row. The [integer cases](docs/fitted-state.md#can-a-counter-go-up-without-the-matrix-changing)
+check precision separately. These timings do not cover mixed keys,
+category expansion, streaming iterators or `fit_transform`.
+
+The [Rust driver](benchmarks/examples/dictionary_binding.rs) launched
+120 fresh single-threaded workers including controls. Each phase began
+with one untimed RSS pass (sampled every 0.5 ms and at return, so brief
+peaks can be missed), then seven timed calls. That is 240 RSS passes
+and 1,680 timed calls. Both release wheels used Rust 1.100.1, CPython
+3.12.16, NumPy 2.3.5 and SciPy 1.18.1. Only the extension and its
+adjacent wrapper changed in the per-worker evidence.
+
+**Check or repeat.** `cargo xtask dictionary-repeat --check` verifies
+the archived [A/B](docs/profiles/dictionary-98942542-ab.json),
+[A/A](docs/profiles/dictionary-98942542-aa.json) and
+[B/B](docs/profiles/dictionary-98942542-bb.json) files offline. Use
+`cargo xtask profile-summary FILE` for the launch splits and memory.
+For fresh measurements, [install two release wheels](#does-streaming-feature-names-help)
+with separate Cargo output and intermediate directories. Set `BEFORE`
+and `AFTER` to their `_native` files, each beside its own
+`feature_extraction.py`. Run from `98942542` with `PYTHONPATH` unset.
+All other Python modules come from the driver checkout. Keep the
+same compiled driver through both controls.
+
+```sh
+cargo xtask reference dictionary_reference
+export PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python" PYTHONHASHSEED=570
+export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 RAYON_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+export VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1 BLIS_NUM_THREADS=1
+cargo build --release --locked -p sklearn-bench --features reference --example dictionary_binding
+DRIVER=target/release/examples/dictionary_binding
+"$DRIVER" --installed --baseline "$BEFORE" --extension "$AFTER" --rows 65536 \
+  --threads 1 --repeats 7 --rounds 10 --order-seed 570 --output target/dict-ab.json
+cargo xtask dictionary-repeat target/dict-ab.json "$DRIVER" "$BEFORE" target/dict-aa.json
+cargo xtask dictionary-repeat target/dict-ab.json "$DRIVER" "$AFTER" target/dict-bb.json
+cargo xtask dictionary-repeat --check target/dict-ab.json target/dict-aa.json target/dict-bb.json
+```
+
+### Can two selected keys fit in two columns?
+
+**Yes, even if both are called `1`.** The keys `1` and `"1"` can hold
+different readings. A saved `DictVectorizer(sort=False)` now keeps them
+separate. [Put the text key first](docs/fitted-state.md#can-two-columns-both-be-called-1)
+and check the readings after a reload.
+
+**What gets smaller?** A 32,768 × 32,768 table of doubles would need
+8 GiB. The [Python check](tests/test_dict_vectorizer.py) decodes one
+stored reading per row from CSR and fails if the decoder requests a
+dense copy. After selection, the fitted Rust dictionary holds two keys.
+Its dense result needs **512 KiB**. These are logical sizes, not RSS.
+
+The [independent comparison](benchmarks/tests/dictionary_reference.rs)
+trains on a single mapping with 32,768 keys. Select the last key, then
+the first. The compact Rust vocabulary is sorted, so its permutation
+is `[1, 0]`. On 16,385 new mappings, both columns matched scikit-learn
+1.10.0, as did the coordinates and bits of all 16,384 stored readings.
+The two inverse transforms returned [12,288 nonzeros](docs/reliability/runs/dictionary-18fd7e3.txt):
+4,096 negative zeros were stored but absent from the recovered mappings.
+The [pinned Python suite](CONTRIBUTING.md#replay-the-encoder-suite) went
+from 4/38 to 38/38. A separate [integer precision case](https://github.com/dmoliveira/scikit-learn-in-rust/issues/571)
+found that this version rounded a reading of `2**53 + 1` before encoding it.
+
+**Did ordinary numeric dictionaries get slower?** The previous wrapper
+lacked selection, so the [40 workers](docs/profiles/dictionary-18fd7e35.json)
+time only the existing `fit` and `transform` on string keys. The dense
+fit was slower in seven pairs. Its range fell below one, but the two
+launch orders point in different directions. All three other ranges
+include one. The last block included unusually long fits on both sides:
+even omitting it, the dense fit ratio was 0.9748.
+
+| Output | Phase | Median ms, A → B | Paired Δ ms | B faster | A/B [range] | A first | B first |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Dense, 16 | Fit | 13.4281 → 14.4614 | +0.3388 | 3/10 | 0.9748 [0.9403, 0.9827] | 1.0027 | 0.9627 |
+| Dense, 16 | Query | 3.5608 → 3.7412 | +0.1079 | 3/10 | 0.9717 [0.9365, 1.0293] | 0.9939 | 0.9303 |
+| CSR, 4,096 | Fit | 12.6208 → 13.3397 | +0.3641 | 3/10 | 0.9725 [0.8601, 1.0462] | 0.9698 | 1.1172 |
+| CSR, 4,096 | Query | 6.7404 → 6.7125 | −0.0106 | 6/10 | 1.0015 [0.9809, 1.0177] | 0.9991 | 1.0333 |
+
+A is `767980eb`, B is `18fd7e35`. Above one favors B in both launch
+orders. The brackets span the middle 95% of all 3,125 resamples of five
+two-round blocks, each reversing order. Each worker measured RSS, then
+timed seven calls per phase. All 560 timings are in the archive.
+
+| Output | Phase | Start MiB | Peak MiB | Extra MiB | Paired Δ extra MiB |
+|---|---|---:|---:|---:|---:|
+| Dense, 16 | Fit | 68.8281 → 68.7812 | 99.2812 → 99.2344 | 30.4375 → 30.4375 | −0.0156 |
+| Dense, 16 | Query | 99.4062 → 99.9688 | 101.5156 → 102.2734 | 2.1094 → 2.3359 | 0.0000 |
+| CSR, 4,096 | Fit | 89.3672 → 89.0859 | 119.7109 → 119.6328 | 30.4453 → 30.5625 | +0.0703 |
+| CSR, 4,096 | Query | 119.7578 → 119.8750 | 119.9375 → 120.0312 | 0.1484 → 0.1406 | −0.0078 |
+
+Dense query extra RSS rose in four pairs, tied in five and fell in one.
+Subtracting the two medians would miss that the typical paired change
+was zero. The fit itself used about 30 MiB extra at **both** widths.
+[See the follow-up with two installed wheels](#does-a-numeric-dictionary-need-the-training-values).
+
+**Replay.** The [original generator](#feature-dictionaries) supplies
+65,536 training and 16,385 held-out mappings (seeds 174 and 175).
+Both input hashes match the earlier study. Each worker checked all
+61,684 known readings and their positions. On one Apple M5 Pro, both
+workers used Rust 1.100.1, CPython 3.12.16, NumPy 2.3.5, SciPy 1.18.1
+and the same B extension and remaining Python files. Only the frozen
+`feature_extraction.py` differs among the per-case evidence fields.
+
+```sh
+# From B, set A to an isolated checkout at 767980eb. See Comparing two native builds.
+cargo xtask reference dictionary_reference
+export PYO3_PYTHON="$PWD/benchmarks/.venv/bin/python"
+export CARGO_TARGET_DIR="$PWD/target/current" CARGO_BUILD_BUILD_DIR="$PWD/target/current/build"
+cargo build --release --locked -p sklearn-rust-python
+LIB="$PWD/target/current/release/lib_native.dylib"  # .so on Linux
+CARGO_TARGET_DIR="$A/target/base" CARGO_BUILD_BUILD_DIR="$A/target/base/build" \
+  cargo run --manifest-path "$A/Cargo.toml" --locked --release -p sklearn-bench \
+  --features reference --example dictionary_binding -- \
+  --extension "$LIB" --save-worker target/dict-base
+PYTHONHASHSEED=566 PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 \
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  cargo run --locked --release -p sklearn-bench --features reference \
+  --example dictionary_binding -- --extension "$LIB" --baseline target/dict-base \
+  --threads 1 --rounds 10 --repeats 7 --order-seed 566 --output target/dict-repeat.json
+cargo xtask profile-summary target/dict-repeat.json
 ```
 
 ### Feature dictionaries

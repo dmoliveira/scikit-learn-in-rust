@@ -83,6 +83,65 @@ between those fits was `1.10e-4` here and `1.98e-4` upstream at the
 default tolerance. Both fail the checks. At `tol=1e-10` the gaps fell
 to `1.03e-10` and `1.11e-10`, respectively.
 
+## How wide is a learned tube?
+
+`SVR` takes a half-width `epsilon`. `NuSVR` learns it. Give the first
+row zero weight and change just `nu`. Can both sides of the tube use
+the same observation?
+
+```python
+from scipy.sparse import csr_matrix
+from sklearn_rust import NuSVR
+
+x = csr_matrix([[2.], [-1.], [0.], [1.]])
+for nu in (.5, 1.):
+    fit = NuSVR(kernel="linear", nu=nu)
+    fit.fit(x, [4., -2., 0., 2.], sample_weight=[0., .25, .5, 1.])
+    print(fit.support_.tolist(), fit.dual_coef_.toarray().tolist())
+    print(fit.coef_[0, 0], fit.intercept_[0], fit.epsilon_)
+# [1, 2, 3] [[-0.25, -0.1875, 0.4375]]
+# 0.6875 0.65625 0.65625
+# [1, 2, 3] [[-0.25, -0.5, 0.75]]
+# 1.0 1.0 0.0
+```
+
+Each side has mass `C × nu × sum(weights) / 2`. A pair update moves
+mass **within** one side. At `nu = ½` the positive side puts all `7/16`
+at 1. The negative side can put only `¼` at −1, leaving `3/16` at 0.
+The slope is `7/16 + ¼ = 11/16`. The two uncapped rows at 0 and 1
+touch opposite edges: `bias − epsilon = 0` and
+`bias + epsilon = 2 − 11/16`. The bias and half-width are both `21/32`.
+
+At `nu = 1` each side holds `7/8`. The negative side now has `1/8`
+left after filling −1 and 0. It goes to 1, cancelling part of the
+positive coefficient there. The reported signed coefficients have
+absolute sum `3/2`, less than the combined mass `7/4`. The edges meet.
+
+Try the [pipeline search](../tests/test_nu_svr.py) with held-out points
+−2 and 2 and targets −2 and 2. At `nu = ¾` the validation line is
+`(58x + 35)/64`. The two errors give R² `15015/16384`. That candidate
+wins, and refitting on all six rows gives `y = x` with zero half-width.
+For a precomputed kernel keep a column for the unused row, even after
+reload. In scikit-learn 1.10.0 dropping its index can change the winner
+or just the refit, as in the [fixed-width example](#can-a-regressor-have-no-support-vectors).
+
+Both Python builds use Rust `NuSVR::fit_with_reference_updates` with
+`0 < nu <= 1` and the same kernels, cache budget, iteration warnings
+and input restrictions as `SVR` below. The [two working sets](../tests/svm_nu.rs)
+share kernel rows. Their initial masses cancel mathematically, but the
+order of floating-point additions can decide a tied first step. The
+solver checks the rounded starting gradients against the exact ones:
+if the rounding error alone could reach `tol` in a pair difference, it
+uses exact cancellation. This matters when a kernel entry near `1e20`
+would erase a target of 3. A constant target or zero update budget
+needs no initial kernel sum. For other inputs that sum can take
+quadratic work even with a short update budget.
+
+Integer weights and repeating rows still fail both scikit-learn 1.10.0
+weight-equivalence checks here and upstream. The maximum prediction
+gap is `3.05e-3` with the defaults, `7.73e-4` with `gamma=.5`, and
+`8.57e-9` with that fixed scale and `tol=1e-8`.
+
 ## Can a regressor have no support vectors?
 
 Fit `SVR(kernel="linear", max_iter=128)` to `x = [−1, 0, 1, 2]` and
