@@ -8,8 +8,14 @@ defaultTargets = [
     "Bounded", "NativeColumns", "PathWinners", "FoldMeans", "DeletedScores", "AdaptiveGrid",
     "IndexedTraining", "FoldWeights", "SparseCenter", "BranchLayout", "ParameterTable",
     "ThresholdCurves", "PooledCalibration", "IsotonicPool", "NestedParams", "FrozenSlots",
-    "ParameterKeys", "FoldColumns", "MemberLabels", "CallbackBuffers", "TargetUnits", "SparseVariance",
+    "ParameterKeys", "FoldColumns", "MemberLabels", "CallbackBuffers", "TargetUnits",
+    "SparseVariance", "FeatureMask",
 ]
+
+[[lean_lib]]
+name = "FeatureMask"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "SparseVariance"
