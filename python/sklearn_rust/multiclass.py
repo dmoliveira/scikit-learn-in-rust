@@ -24,8 +24,14 @@ def _binary_scores(values, rows):
     return scores
 
 
+def _response_input(model, x):
+    # A pipeline can scale in place even on its way to raising an unavailable
+    # margin. Each callback needs the original batch. Constants read only shape.
+    return x if isinstance(model, _ConstantBit) else x.copy()
+
+
 def _positive_probability(model, x):
-    probabilities = np.asarray(model.predict_proba(x))
+    probabilities = np.asarray(model.predict_proba(_response_input(model, x)))
     if probabilities.shape != (x.shape[0], 2):
         raise ValueError("Expected two probabilities per sample from a binary classifier")
     return probabilities[:, 1]
@@ -34,7 +40,7 @@ def _positive_probability(model, x):
 def _binary_response(model, x):
     """Return scores and the cutoff for the response that actually succeeded."""
     try:
-        scores = model.decision_function(x)
+        scores = model.decision_function(_response_input(model, x))
     except (AttributeError, NotImplementedError):
         return _array(_positive_probability(model, x)), .5
     return _array(_binary_scores(scores, x.shape[0])).reshape(-1), 0.
@@ -91,14 +97,14 @@ def _fit_indicator(estimator, x, targets, k):
         column[rows] = 1
     else:
         column = targets[:, k].astype(np.intp, copy=True)
-    return _fresh_estimator(estimator).fit(x, column)
+    return _fresh_estimator(estimator).fit(x.copy(), column)
 
 
 def _ovr_scores(model, x):
     """Choose the threshold from this response, independent of other labels."""
     kind = _estimator_type_of(model)
     if kind == "regressor" or not (hasattr(model, "decision_function") or hasattr(model, "predict_proba")):
-        return _binary_scores(model.predict(x), x.shape[0]).reshape(-1), .5
+        return _binary_scores(model.predict(x.copy()), x.shape[0]).reshape(-1), .5
     scores, threshold = _binary_response(model, x)
     return scores, threshold if kind == "classifier" else .5
 
@@ -179,7 +185,7 @@ class OneVsRestClassifier(_OneVs):
                 if multilabel:
                     model = _fit_indicator(estimator, x, y, k)
                 else:
-                    model = _fresh_estimator(estimator).fit(x, (codes == k).astype(np.intp))
+                    model = _fresh_estimator(estimator).fit(x.copy(), (codes == k).astype(np.intp))
                 if verbose >= 10:
                     stream.write(f"[OneVsRestClassifier] Fitted class index {k}\n")
                 return model
@@ -218,7 +224,8 @@ class OneVsRestClassifier(_OneVs):
     def decision_function(self, X):
         """Return one signed margin for two classes, or a column per class."""
         x = self._query(X)
-        columns = [_binary_scores(m.decision_function(x), x.shape[0]).copy() for m in self.estimators_]
+        columns = [_binary_scores(m.decision_function(_response_input(m, x)), x.shape[0]).copy()
+                   for m in self.estimators_]
         return columns[0] if len(columns) == 1 else np.column_stack(columns)
 
     def predict(self, X):
@@ -287,7 +294,8 @@ class OneVsOneClassifier(_OneVs):
         def responses():
             for k, model in enumerate(self.estimators_):
                 block = x if indices is None else x[:, indices[k]]
-                labels = np.asarray(model.predict(block))
+                # Even a precomputed slice is shared by the vote and its confidence.
+                labels = np.asarray(model.predict(block.copy()))
                 if labels.shape != (n,) or (labels.dtype.kind not in "biu"
                                             and not np.all((labels == 0) | (labels == 1))):
                     raise ValueError("Expected one binary prediction per sample")
@@ -370,7 +378,7 @@ class OutputCodeClassifier(_Multiclass):
         def train(bit):
             if np.all(bit == bit[0]):
                 return _ConstantBit(bit[0])
-            return _fresh_estimator(estimator).fit(x, bit[codes].astype(np.intp))
+            return _fresh_estimator(estimator).fit(x.copy(), bit[codes].astype(np.intp))
 
         estimators = _ordered_map(train, book.T, jobs)
         self.classes_, self.code_book_, self.estimators_ = classes, book, estimators

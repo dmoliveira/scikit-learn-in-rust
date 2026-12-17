@@ -25,6 +25,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python `OneVsRestClassifier`, `OneVsOneClassifier` and `OutputCodeClassifier`
+  give each binary fit and prediction its own feature batch. An
+  [in-place scaler](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py)
+  can no longer change the caller's rows or another model's vote.
 - Python `OneVsRestClassifier` rejects [empty queries for constant labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_multiclass.py),
   including when all training rows have the same label.
 - Python estimators now [validate empty NumPy slices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_reference.py)

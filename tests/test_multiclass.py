@@ -23,6 +23,52 @@ X = np.array([[1, 3], [1, 2], [-1, 3], [-2, 0], [0, 2], [3, -2]])
 Y = np.array([10, 10, 20, 20, 30, 30])
 
 
+@pytest.mark.parametrize("storage", [np.asarray, sparse.csr_array])
+@pytest.mark.parametrize("strategy", [sr.OneVsRestClassifier, sr.OneVsOneClassifier, sr.OutputCodeClassifier])
+def test_in_place_scaling_is_private_to_each_binary_fit_and_response(strategy, storage):
+    def fit(x, copy):
+        scale = sr.StandardScaler(copy=copy, with_mean=not sparse.issparse(x))
+        base = sr.Pipeline([("scale", scale), ("model", sr.LogisticRegression())])
+        opts = dict(random_state=2, code_size=4.) if strategy is sr.OutputCodeClassifier else {}
+        return strategy(base, **opts).fit(x, Y)
+
+    train = storage(X.astype(float))
+    query = train.copy()
+    ref = fit(train.copy(), True)
+    model = fit(train, False)
+    assert_array_equal(train.toarray() if sparse.issparse(train) else train, X)
+    for method in ("predict", "decision_function", "predict_proba"):
+        if hasattr(ref, method):
+            expected = getattr(ref, method)(query.copy())
+            assert_array_equal(getattr(model, method)(query), expected)
+            assert_array_equal(query.toarray() if sparse.issparse(query) else query, X)
+
+
+@pytest.mark.parametrize("storage", [np.asarray, sparse.csc_matrix])
+def test_parallel_indicator_members_can_write_features_and_targets(storage):
+    class InPlace(sr.Ridge):
+        def fit(self, x, y):
+            assert_array_equal(x, X)
+            self.label = y[0]
+            x.fill(0.)
+            y.fill(0)
+            return self
+
+        def predict(self, x):
+            assert_array_equal(x, X)
+            x.fill(self.label)
+            return x[:, 0]
+
+    x = X.astype(float)
+    bits = np.column_stack([Y == 10, Y == 20]).astype(np.intp)
+    y = storage(bits.copy())
+    model = sr.OneVsRestClassifier(InPlace(), n_jobs=2).fit(x, y)
+    out = model.predict(x)
+    assert_array_equal(out.toarray() if sparse.issparse(out) else out, [[1, 0]] * len(X))
+    assert_array_equal(x, X)
+    assert_array_equal(y.toarray() if sparse.issparse(y) else y, bits)
+
+
 @pytest.mark.parametrize("strategy", [OneVsRestClassifier, OneVsOneClassifier, OutputCodeClassifier])
 def test_parallel_binary_fits_preserve_class_pair_and_bit_order(strategy):
     workers = set()
@@ -175,6 +221,27 @@ def test_sparse_precomputed_pairs_restore_different_column_counts():
     assert [len(rows) for rows in restored.pairwise_indices_] == [7, 6, 5]
     assert_array_equal(restored.predict(sparse.csr_array(query)), [0, 1, 2])
     assert_array_equal(restored.decision_function(sparse.csc_matrix(query)), ref.decision_function(query))
+
+
+def test_precomputed_pair_vote_and_unavailable_margin_cannot_change_probability_input():
+    class InPlace(KNeighborsClassifier):
+        def predict(self, x):
+            votes = super().predict(x)
+            x.fill(0.)
+            return votes
+
+        def decision_function(self, x):
+            assert np.all(x > 0)
+            x.fill(0.)
+            raise NotImplementedError
+
+    positions = np.arange(len(X), dtype=float)
+    train = 1 + np.abs(positions[:, None] - positions)
+    query = train[[3, 1, 5]]
+    ref = OneVsOneClassifier(KNeighborsClassifier(1, metric="precomputed")).fit(train, Y)
+    model = sr.OneVsOneClassifier(InPlace(1, metric="precomputed")).fit(train, Y)
+    assert_array_equal(model.decision_function(query), ref.decision_function(query))
+    assert_array_equal(query, train[[3, 1, 5]])
 
 
 @pytest.mark.parametrize("strategy", [OneVsOneClassifier, OneVsRestClassifier])
