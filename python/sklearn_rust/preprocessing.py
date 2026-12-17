@@ -623,7 +623,11 @@ def _fold_assignments(splits, n):
 
 
 class TargetEncoder(_Transformer):
-    """Use cross-fitted category averages for training, full-data averages for prediction."""
+    """Use cross-fitted category averages for training, full-data averages for prediction.
+
+    With ``smooth="auto"``, each class has its own smoothing weight.
+    The columns for one multiclass feature can sum to less than one.
+    """
     _allow_nan = True
     _requires_y = True
     _params = ("categories", "target_type", "smooth", "cv", "shuffle", "random_state")

@@ -796,6 +796,46 @@ still supplies a weight. If a required scatter overflows, fitting reports
 `target moments overflow`. The [tests](../tests/target_encoding.rs) exercise
 both limits alongside independent refits.
 
+## Do target-encoded class columns sum to one?
+
+With a fixed `smooth`, yes, up to rounding. With `smooth="auto"`, they
+can sum to **less than one**. Each class gets a separate smoothing weight.
+The columns are features; rescaling them to sum to one changes their values.
+
+For example, train on three rows: red with class A, red with class B and
+blue with class C. Red has class frequencies `[1/2, 1/2, 0]` and the prior
+is `[1/3, 1/3, 1/3]`.
+
+| Smoothing | Red: A | Red: B | Red: C | Sum |
+|---|---:|---:|---:|---:|
+| `0` | 1/2 | 1/2 | 0 | 1 |
+| `1` | 4/9 | 4/9 | 1/9 | 1 |
+| `"auto"` | 11/25 | 11/25 | 0 | **22/25** |
+
+On the red rows, the class C indicator is always zero. Its local variance
+is zero, so adaptive smoothing gives it no prior contribution. For A and
+B, the local variance is `1/4` and the training variance is `2/9`. Their
+ratio, `9/8`, acts as the prior count for those two classes.
+
+For a known category with training examples, the [exact adaptive total](../proofs/TargetMass.lean)
+never exceeds one. It equals one precisely when **at least one** condition holds:
+
+- At most two classes occur in training.
+- All training examples of the category have the same class.
+- The category has the same class proportions as the training set.
+
+An unknown or empty category gets the prior, which sums to one. For
+`fit_transform`, apply these rules to [the rows outside the held fold](../proofs/TargetBlock.lean);
+for `transform`, use the full training set. A class seen only in the held
+fold has a zero column and does not count toward the two-class limit.
+
+**Can a tiny prior matter?** With `n` examples, local mean `g`, training
+mean `p` and fixed prior count `s`, the [blend](../proofs/TargetBlend.lean)
+is `(n*g + s*p)/(n+s)`. For `n=1`, `g=0`, `p=1e100` and `s=2**-55`,
+the answer is about `2.78e83`. Computing the prior share as `1 - n/(n+s)`
+would give zero. The encoder keeps both masses. [Numerical checks](../benchmarks/check_target_blend.py)
+compare held-out and later estimates with rational calculations from the original rows.
+
 ## Can a redundant probability change a prediction?
 
 Suppose one binary classifier reports `[0.25, 0.75]`. Call the second

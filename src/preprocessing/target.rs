@@ -16,9 +16,11 @@ pub enum TargetType {
     Multiclass,
 }
 
-/// Encode categories by a smoothed conditional mean or class probability.
+/// Encode categories by a smoothed conditional mean or class frequency.
 /// Use `fit_transform` for training rows: each output excludes its own fold.
 /// The returned map uses all rows for future queries. NaNs form a category.
+/// With adaptive smoothing, each class has its own weight. The columns for
+/// a multiclass feature can sum to less than one.
 ///
 /// ```
 /// use sklearn_rust::{array, preprocessing::{TargetEncoder, TargetType}};

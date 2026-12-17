@@ -15326,7 +15326,7 @@
       "tests": [
         "tests/target_encoding.rs", "tests/test_target_encoding.py", "tests/test_native_cv.py",
         "tests/test_label_identity.py", "tests/test_fitted_templates.py", "tests/test_declared_categories.py",
-        "benchmarks/check_category_pool.py"
+        "benchmarks/check_category_pool.py", "benchmarks/check_target_blend.py"
       ],
       "theorems": [
         {
@@ -15448,6 +15448,176 @@
           "name": "adaptive_weight",
           "path": "proofs/TargetEncoding.lean",
           "scope": "For positive counts and prior scatter and nonnegative local scatter, normalizing by prior scatter gives the same rational weight in (0,1] as the variance formula. The weight is one exactly at zero local scatter."
+        },
+        {
+          "name": "shares",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "For positive total mass, the direct two-product mean agrees with complementary shares in rational arithmetic. This identity need not survive rounding the local share first."
+        },
+        {
+          "name": "prior_only",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "A populated group with zero mean still has a strictly positive exact encoding when the prior and both masses are positive."
+        },
+        {
+          "name": "blend_bounds",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "With positive local mass and nonnegative prior mass the rational estimate stays between the two means, including for signed continuous targets."
+        },
+        {
+          "name": "common_scale",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "A common nonzero factor on both smoothing masses preserves the exact estimate."
+        },
+        {
+          "name": "cleared_counts",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "For positive counts, multiplying the prior scatter by the squared local count and the local scatter by the training count gives the same rational blend as dividing the scatters by their count denominators."
+        },
+        {
+          "name": "indicator_scatter",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "For a nonempty list of binary indicators the mean p is in [0,1] and its exact centered scatter is the list length times p(1-p)."
+        },
+        {
+          "name": "indicator_blend",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "For nonempty local and training indicator lists, adaptive smoothing reduces to their two frequencies and the local count, including the constant-prior branch."
+        },
+        {
+          "name": "variance_pos",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "A class present on some but not all training rows has strictly positive rational indicator variance."
+        },
+        {
+          "name": "adaptive_bounds",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "For positive local count and frequencies in [0,1], each adaptive class feature lies between the group and training frequencies in exact arithmetic."
+        },
+        {
+          "name": "fixed_mass",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "For two normalized class vectors and a common nonnegative prior count, smoothing a populated category preserves a total of one in rational arithmetic."
+        },
+        {
+          "name": "three_classes",
+          "path": "proofs/TargetBlend.lean",
+          "scope": "With group frequencies (1/2,1/2,0), a uniform three-class prior and positive count n, the exact adaptive total is (8n+6)/(8n+9)."
+        },
+        {
+          "name": "column_loss",
+          "path": "proofs/TargetMass.lean",
+          "scope": "For a nonconstant training indicator the scaled difference between common one-count smoothing and the adaptive answer factors through the squared frequency gap and one minus the two frequencies."
+        },
+        {
+          "name": "loss_complement",
+          "path": "proofs/TargetMass.lean",
+          "scope": "Replacing both indicator frequencies by their complements negates the exact signed loss relative to one-count smoothing."
+        },
+        {
+          "name": "small_loss",
+          "path": "proofs/TargetMass.lean",
+          "scope": "If a present class has group and training frequencies summing to less than one, its adaptive loss is nonnegative and vanishes exactly at matching frequencies."
+        },
+        {
+          "name": "split_loss",
+          "path": "proofs/TargetMass.lean",
+          "scope": "For unequal positive aggregate frequencies summing to less than one, splitting them among at least two classes of positive training frequency strictly increases the summed loss."
+        },
+        {
+          "name": "strict_loss",
+          "path": "proofs/TargetMass.lean",
+          "scope": "With at least three present classes, a mixed category whose normalized frequencies differ from training has strictly positive total loss even if one class has a negative term."
+        },
+        {
+          "name": "row_loss",
+          "path": "proofs/TargetMass.lean",
+          "scope": "For normalized frequencies on at least two present classes the exact adaptive shortfall from one is the summed signed loss times n/(n+1)."
+        },
+        {
+          "name": "two_classes",
+          "path": "proofs/TargetMass.lean",
+          "scope": "When at most two classes are present, their normalized adaptive block sums to one, including a training set with just one class."
+        },
+        {
+          "name": "unchanged",
+          "path": "proofs/TargetMass.lean",
+          "scope": "For a nonconstant training indicator the adaptive estimate equals its group frequency when that frequency is zero, one or equal to the prior."
+        },
+        {
+          "name": "drop_absent",
+          "path": "proofs/TargetMass.lean",
+          "scope": "Columns absent from both group and training contribute zero to the exact adaptive total. They may remain on the output axis."
+        },
+        {
+          "name": "adaptive_mass",
+          "path": "proofs/TargetMass.lean",
+          "scope": "Given normalized nonnegative frequencies with group support contained in training support, the rational adaptive total is at most one. Equality holds exactly with at most two training classes, a pure category or identical frequencies."
+        },
+        {
+          "name": "bit_sum",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "Summing one-vs-rest indicators counts every occurrence of the requested class ID, including repeated labels."
+        },
+        {
+          "name": "bit_mean",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "The rational moment reducer for a populated indicator column returns its class count divided by row count."
+        },
+        {
+          "name": "frequency",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "On a nonempty list a class frequency is in [0,1], is zero exactly for an absent class and is one exactly for a universal class."
+        },
+        {
+          "name": "class_total",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "On a distinct axis covering the observed IDs, class counts sum to the row count even when some columns are unused."
+        },
+        {
+          "name": "prior_mass",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "The exact prior used on a miss sums to one for a nonempty training sample and distinct covering class axis."
+        },
+        {
+          "name": "block_inputs",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "When all labels of a populated category occur in training, its frequencies and the training frequencies are normalized with nested supports on a distinct covering axis."
+        },
+        {
+          "name": "support_size",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "Counting columns with positive training frequency counts precisely the axis entries observed on the nonempty training side."
+        },
+        {
+          "name": "pure_iff",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "On a covering class axis, a populated category has only zero and one frequencies exactly when all its labels coincide."
+        },
+        {
+          "name": "matched_iff",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "Equality of all local and training frequencies can be checked by integer cross-products of class and row counts, without comparing rounded fractions."
+        },
+        {
+          "name": "adaptive_column",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "The adaptive moment callback on original group and training labels equals the exact class-frequency formula for each column."
+        },
+        {
+          "name": "fixed_column",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "The fixed-count moment callback blends the two class frequencies with the group size and supplied prior count."
+        },
+        {
+          "name": "fitted_mass",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "For a nonempty training set, distinct covering axis and category labels drawn from training, the exact block total is at most one. Misses, empty groups and nonnegative fixed smoothing always give one; adaptive smoothing follows the class-count criterion."
+        },
+        {
+          "name": "cross_fitted_mass",
+          "path": "proofs/TargetBlock.lean",
+          "scope": "With fold-sorted rows, a nonempty complement and a distinct covering class axis, the rational held-out callbacks return every column in order. The same total and equality criterion apply using just the complementary rows."
         },
         {
           "name": "target_exclude",
