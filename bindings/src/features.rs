@@ -1,20 +1,21 @@
 use super::{Classes, X, Y, invalid, state};
-use numpy::{IntoPyArray, PyArray2};
+use numpy::{IntoPyArray, PyArray2, PyReadonlyArray3, PyReadonlyArray4};
 use pyo3::prelude::*;
 use sklearn_rust::{
     Matrix,
     csr::{CsrMatrix, Features},
-    feature_extraction::{
-        CountVectorizer, DictVectorizer, PatchExtractor, Record, TfidfOptions, TfidfTransformer,
-        TfidfVectorizer,
-    },
+    feature_extraction::{PatchExtractor, PatchSelection, TfidfOptions, TfidfTransformer},
     preprocessing::Norm,
 };
 
+mod dictionary;
+pub use dictionary::DictVec;
 mod hashing;
 pub use hashing::hash_features;
 mod windows;
 pub use windows::TextWindows;
+mod vocabulary;
+pub use vocabulary::Vocabulary;
 
 pub(crate) enum Storage<const ALLOW_NAN: bool> {
     Dense(Matrix),
@@ -130,81 +131,6 @@ fn weighting((norm, use_idf, smooth_idf, sublinear_tf): Weighting<'_>) -> PyResu
     })
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-enum Words {
-    Counts(CountVectorizer),
-    Weighted(TfidfVectorizer),
-}
-
-#[pyclass(frozen, module = "sklearn_rust._native")]
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct Vocabulary(Words);
-
-#[pymethods]
-impl Vocabulary {
-    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
-        py.detach(|| Self(self.0.clone()))
-    }
-
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
-        state::reduce(py, self)
-    }
-
-    #[new]
-    fn new(py: Python<'_>, docs: Vec<String>, options: Option<Weighting<'_>>) -> PyResult<Self> {
-        let options = options.map(weighting).transpose()?;
-        py.detach(move || {
-            if let Some(options) = options {
-                TfidfVectorizer::fit_with_options(&docs, options).map(Words::Weighted)
-            } else {
-                CountVectorizer::fit(&docs).map(Words::Counts)
-            }
-        })
-        .map(Self)
-        .map_err(invalid)
-    }
-    fn terms(&self) -> Vec<String> {
-        match &self.0 {
-            Words::Counts(m) => m.dictionary.vocabulary.clone(),
-            Words::Weighted(m) => m.dictionary.vocabulary.clone(),
-        }
-    }
-    fn idf(&self) -> Option<Vec<f64>> {
-        match &self.0 {
-            Words::Counts(_) => None,
-            Words::Weighted(m) => Some(m.idf().to_vec()),
-        }
-    }
-    #[pyo3(signature = (docs, sparse, binary=false))]
-    fn transform<'py>(
-        &self,
-        py: Python<'py>,
-        docs: Vec<String>,
-        sparse: bool,
-        binary: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        // CountVectorizer accepts a zero-row query. Keep the native CSR
-        // positive-dimension invariant and use the fitted vocabulary width.
-        if docs.is_empty()
-            && let Words::Counts(m) = &self.0
-        {
-            let shape = (0, m.dictionary.vocabulary.len());
-            return if sparse {
-                sparse_output::<f64>(py, shape, (vec![0], vec![], vec![]))
-            } else {
-                Ok(Matrix::zeros(shape).into_pyarray(py).into_any())
-            };
-        }
-        let x = py
-            .detach(move || match &self.0 {
-                Words::Counts(m) => m.transform_sparse_with(&docs, binary),
-                Words::Weighted(m) => m.transform_sparse_with(&docs, binary),
-            })
-            .map_err(invalid)?;
-        output(py, x, sparse)
-    }
-}
-
 #[pyclass(frozen, module = "sklearn_rust._native")]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Tfidf(TfidfTransformer);
@@ -246,79 +172,29 @@ impl Tfidf {
     }
 }
 
-#[pyclass(frozen, module = "sklearn_rust._native")]
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct DictVec(DictVectorizer);
-
-#[pymethods]
-impl DictVec {
-    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
-        py.detach(|| Self(self.0.clone()))
-    }
-
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
-        state::reduce(py, self)
-    }
-
-    #[new]
-    fn new(py: Python<'_>, rows: Vec<Record>) -> Self {
-        py.detach(move || Self(DictVectorizer::fit(&rows)))
-    }
-
-    #[staticmethod]
-    fn fit_transform(
-        py: Python<'_>,
-        rows: Vec<Record>,
-        sparse: bool,
-    ) -> PyResult<(Self, Bound<'_, PyAny>)> {
-        let model = py.detach(|| Self(DictVectorizer::fit(&rows)));
-        let encoded = model.transform(py, rows, sparse)?;
-        Ok((model, encoded))
-    }
-
-    fn vocabulary(&self) -> Vec<String> {
-        self.0.vocabulary.clone()
-    }
-
-    #[pyo3(signature = (rows, sparse=false))]
-    fn transform<'py>(
-        &self,
-        py: Python<'py>,
-        rows: Vec<Record>,
-        sparse: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        if rows.is_empty() {
-            return Err(invalid("Sample sequence X is empty."));
-        }
-        if sparse {
-            let shape = (rows.len(), self.0.vocabulary.len());
-            let parts = py.detach(move || self.0.sparse_parts(&rows));
-            sparse_output(py, shape, parts)
-        } else {
-            let x = py.detach(move || self.0.transform(&rows));
-            Ok(x.into_pyarray(py).into_any())
-        }
-    }
-}
-
 #[pyfunction]
-#[pyo3(signature = (image, patch_size, channels=1, positions=None))]
 pub fn extract_patches<'py>(
     py: Python<'py>,
-    image: X<'_>,
+    images: PyReadonlyArray4<'_, f64>,
     patch_size: (usize, usize),
-    channels: usize,
-    positions: Option<Classes<'_>>,
+    sample: Option<(usize, u32)>,
+    positions: Option<PyReadonlyArray3<'_, usize>>,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let image = image.as_array().to_owned();
-    let positions = positions.map(|ids| ids.as_array().to_vec());
+    let images = images.as_array().as_standard_layout().into_owned();
+    let positions = positions.map(|x| x.as_array().to_owned());
+    let selection = match (sample, positions.as_ref()) {
+        (None, None) => PatchSelection::All,
+        (Some((max, seed)), None) => PatchSelection::Count { max, seed },
+        (None, Some(indices)) => PatchSelection::Positions(indices.view()),
+        _ => {
+            return Err(invalid(
+                "expected either a sample or explicit patch positions",
+            ));
+        }
+    };
     Ok(py
         .detach(|| {
-            PatchExtractor(patch_size.0, patch_size.1).transform_interleaved(
-                &image,
-                channels,
-                positions.as_deref(),
-            )
+            PatchExtractor(patch_size.0, patch_size.1).transform_batch(images.view(), selection)
         })
         .map_err(invalid)?
         .into_pyarray(py))

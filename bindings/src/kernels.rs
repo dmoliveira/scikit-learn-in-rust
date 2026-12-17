@@ -3,7 +3,7 @@ use super::{
     features::{Input, output},
     invalid, state,
 };
-use numpy::{IntoPyArray, PyArray2};
+use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::{
     csr::Features,
@@ -11,7 +11,31 @@ use sklearn_rust::{
     kernel_approximation::*,
     kernel_ridge::{KernelFit, KernelRidge},
     preprocessing::KernelCenterer,
+    svm::SupportModel,
 };
+
+pub(super) type SupportParameters<'py> = (
+    Bound<'py, PyArray1<usize>>,
+    Bound<'py, PyArray1<f64>>,
+    f64,
+    usize,
+    bool,
+    f64,
+);
+
+pub(super) fn support_parameters<'py>(
+    py: Python<'py>,
+    model: &SupportModel,
+) -> SupportParameters<'py> {
+    (
+        model.support.clone().into_pyarray(py),
+        model.dual_coef.clone().into_pyarray(py),
+        model.intercept,
+        model.status.n_iter,
+        model.status.converged,
+        model.status.violation,
+    )
+}
 
 pub(super) type Options = (String, Option<f64>, u32, f64);
 

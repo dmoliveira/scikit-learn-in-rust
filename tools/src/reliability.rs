@@ -302,6 +302,42 @@ fn mentions_identifier(contents: &str, name: &str) -> bool {
     })
 }
 
+// A Rust test log includes the module prefix. Resolve it only through a
+// declared path in the named suite and an independently checked test file.
+fn reference_test(tests: &[String], command: &str, test: &str) -> Result<bool> {
+    let Some(suite) = command.strip_prefix("cargo xtask reference ") else {
+        return Ok(false);
+    };
+    let identifier =
+        |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    let path = format!("benchmarks/tests/{suite}.rs");
+    if !identifier(suite) || !tests.contains(&path) {
+        return Ok(false);
+    }
+    let mut source = fs::read_to_string(root()?.join(path))?;
+    let function = if let Some((module, name)) = test.split_once("::") {
+        let file = format!("{suite}/{module}.rs");
+        let child = format!("benchmarks/tests/{file}");
+        if !identifier(module) || !tests.contains(&child) {
+            return Ok(false);
+        }
+        let attribute = format!("#[path = \"{file}\"]");
+        let declaration = format!("mod {module};");
+        if !source
+            .lines()
+            .zip(source.lines().skip(1))
+            .any(|(a, b)| a.trim() == attribute && b.trim() == declaration)
+        {
+            return Ok(false);
+        }
+        source = fs::read_to_string(root()?.join(child))?;
+        name
+    } else {
+        test
+    };
+    Ok(identifier(function) && source.contains(&format!("fn {function}()")))
+}
+
 fn benchmark_command(experiment: &Experiment) -> String {
     let mut command = format!(
         "cargo xtask benchmark {} --seed {} --threads {} --repeats {}",
@@ -566,20 +602,8 @@ fn build() -> Result<Dashboard> {
                 log.lines().any(|row| row == line),
                 "missing recorded result: {line}"
             );
-            let mut found = false;
-            for path in &tests {
-                if let Some(suite) = path
-                    .strip_prefix("benchmarks/tests/")
-                    .and_then(|s| s.strip_suffix(".rs"))
-                    && check.command == format!("cargo xtask reference {suite}")
-                    && fs::read_to_string(repo.join(path))?
-                        .contains(&format!("fn {}()", check.test))
-                {
-                    found = true;
-                }
-            }
             ensure!(
-                found,
+                reference_test(&tests, &check.command, &check.test)?,
                 "unknown reference test or reproduction command: {}",
                 check.test
             );
@@ -847,6 +871,12 @@ mod tests {
                 .all(|row| row.evidence.iter().any(|s| *s != "exported"))
         );
         for name in [
+            "NuSVR",
+            "SVR",
+            "OneClassSVM",
+            "RidgeClassifierCV",
+            "GridSearchCV",
+            "RandomizedSearchCV",
             "LinearSVC",
             "LinearSVR",
             "MLPClassifier",
@@ -875,6 +905,12 @@ mod tests {
                 .find(|e| e.name == name)
                 .unwrap();
             for report in [
+                "docs/reliability/runs/operations-e9d996c.json",
+                "docs/reliability/runs/operations-f5f2ec3.json",
+                "docs/reliability/runs/operations-6da7e9b.json",
+                "docs/reliability/runs/operations-f128103.json",
+                "docs/reliability/runs/operations-fc56490.json",
+                "docs/reliability/runs/operations-a8136a9.json",
                 "docs/reliability/runs/operations-4b44bc8.json",
                 "docs/reliability/runs/operations-e246193.json",
                 "docs/reliability/runs/operations-5d5d67c.json",
@@ -890,14 +926,26 @@ mod tests {
                 "docs/reliability/runs/operations-ab7a597.json",
                 "docs/reliability/runs/operations-d4599b3.json",
             ] {
-                let svm = report.ends_with("operations-4b44bc8.json");
+                let learned = report.ends_with("operations-e9d996c.json");
+                let tube = learned || report.ends_with("operations-f5f2ec3.json");
+                let supports = tube || report.ends_with("operations-6da7e9b.json");
+                let slopes = supports
+                    || report.ends_with("operations-f128103.json")
+                    || report.ends_with("operations-fc56490.json");
+                let search = slopes || report.ends_with("operations-a8136a9.json");
+                let svm = search || report.ends_with("operations-4b44bc8.json");
                 let mlp = svm
                     || report.ends_with("operations-e246193.json")
                     || report.ends_with("operations-5d5d67c.json");
                 let bayes = mlp || report.ends_with("operations-07f7910.json");
                 let text = bayes || report.ends_with("operations-327ad62.json");
                 let sparse = text || report.ends_with("operations-a818efc.json");
-                if (matches!(name, "LinearSVC" | "LinearSVR") && !svm)
+                if (name == "NuSVR" && !learned)
+                    || (name == "SVR" && !tube)
+                    || (name == "OneClassSVM" && !supports)
+                    || (name == "RidgeClassifierCV" && !slopes)
+                    || (name.ends_with("SearchCV") && !search)
+                    || (matches!(name, "LinearSVC" | "LinearSVR") && !svm)
                     || (name.starts_with("MLP") && !mlp)
                     || (name.ends_with("NB") && !bayes)
                     || (name == "MissingIndicator" && !sparse)
@@ -1032,6 +1080,30 @@ mod tests {
     fn source_references_match_whole_estimator_identifiers() {
         assert!(mentions_identifier("Ridge::new()", "Ridge"));
         assert!(!mentions_identifier("RidgeCV::new()", "Ridge"));
+    }
+
+    #[test]
+    fn nested_evidence_must_belong_to_the_recorded_suite() -> Result<()> {
+        let tests = [
+            "benchmarks/tests/text_restart_reference.rs".into(),
+            "benchmarks/tests/text_restart_reference/vocabulary.rs".into(),
+            "benchmarks/tests/hashing_reference.rs".into(),
+        ];
+        let command = "cargo xtask reference text_restart_reference";
+        let test = "vocabulary::filters_and_declared_columns_preserve_both_splits";
+        assert!(reference_test(&tests, command, test)?);
+        assert!(!reference_test(&tests[..1], command, test)?);
+        assert!(!reference_test(
+            &tests,
+            "cargo xtask reference hashing_reference",
+            test
+        )?);
+        assert!(!reference_test(
+            &tests,
+            command,
+            "vocabulary::restored_words_and_count_columns_agree_on_unseen_documents"
+        )?);
+        Ok(())
     }
 
     #[test]

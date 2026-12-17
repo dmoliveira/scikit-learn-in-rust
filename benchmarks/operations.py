@@ -25,12 +25,15 @@ from threadpoolctl import threadpool_limits
 
 import bayes_counts
 import empty_documents
+import epsilon_tube
 import linear_margins
 import mlp_restart
 import ridge_crossfit
+import ridge_slopes
 import ridge_weights
 import search_weights
 import sparse_readings
+import support_columns
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "benchmarks/requirements.txt"
@@ -73,6 +76,7 @@ def sparse_response(model, query, *learned):
 
 INVALID = {
     "RidgeClassifier": ("fit", "two weights for six rows"),
+    "RidgeClassifierCV": ("fit", "a missing reading before consuming the split"),
     "SimpleImputer": ("transform", "one column after fitting two"),
     "MissingIndicator": ("transform", "a new gap in a previously complete column"),
     "OneHotEncoder": ("transform", "unseen categories with handle_unknown=error"),
@@ -80,6 +84,9 @@ INVALID = {
     "TfidfVectorizer": ("fit", "empty vocabulary"),
     "CountVectorizer": ("fit", "empty vocabulary"),
     "NearestCentroid": ("predict", "one column after fitting two"),
+    "OneClassSVM": ("predict", "a missing zero-weight kernel column after reload"),
+    "SVR": ("predict", "a missing kernel column after reloading an empty tube"),
+    "NuSVR": ("fit", "zero total weight for both sides of the tube"),
     "TruncatedSVD": ("fit", "four components from three columns"),
     "RandomForestClassifier": ("fit", "five labels for six rows"),
     "RidgeCV": ("fit", "zero penalty in leave-one-out"),
@@ -96,6 +103,10 @@ INVALID = {
 def invalid_call(api, name, data):
     """Resolve the operation and complete every prerequisite outside the exception handler."""
     stage, _ = INVALID[name]
+    if name == support_columns.MODEL:
+        return support_columns.invalid_call(api, data)
+    if name == epsilon_tube.MODEL:
+        return epsilon_tube.invalid_call(api, data)
     if name in bayes_counts.MODELS:
         return bayes_counts.update_call(bayes_counts.restored(api, data), data)
     if name in mlp_restart.MODELS:
@@ -127,10 +138,16 @@ def invalid_call(api, name, data):
 
 
 def rejection(api, name, data):
+    if data.get("one_shot"):
+        folds = data["options"]["cv"]
+        iterator = iter(folds)
+        data = dict(data, options=dict(data["options"], cv=iterator))
     call = invalid_call(api, name, data)
     try:
         call()
     except ValueError as exc:
+        if data.get("one_shot") and list(iterator) != folds:
+            raise AssertionError("fit consumed the validation split before rejecting the input") from exc
         return f"{type(exc).__name__}: {exc}"
     return None
 
@@ -200,6 +217,7 @@ def responses(api, name, data):
 
 MODULES = {
     "RidgeClassifier": "linear_model", "RidgeCV": "linear_model",
+    "RidgeClassifierCV": "linear_model",
     "SimpleImputer": "impute", "OneHotEncoder": "preprocessing",
     "MissingIndicator": "impute", "StandardScaler": "preprocessing",
     "LogisticRegression": "linear_model", "TfidfVectorizer": "feature_extraction",
@@ -207,6 +225,7 @@ MODULES = {
     "TruncatedSVD": "decomposition", "RandomForestClassifier": "ensemble",
     "TargetEncoder": "preprocessing", "MiniBatchKMeans": "cluster",
     "Pipeline": "pipeline",
+    "OneClassSVM": "svm", **dict.fromkeys(epsilon_tube.MODELS, "svm"),
     **dict.fromkeys(bayes_counts.MODELS, "naive_bayes"),
     **dict.fromkeys(linear_margins.MODELS, "svm"),
     **dict.fromkeys(mlp_restart.MODELS, "neural_network"),
@@ -338,8 +357,12 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
     representation = "CSR" if data.get("csr") else "dense"
     if name in (*WORDS, "text", "documents"):
         representation = "documents → CSR"
-    if name == "NearestCentroid" and "layouts" in data:
+    if data.get("layouts") == ["dense", "CSR"]:
         representation = "dense and CSR"
+    if name == support_columns.GRID or name in epsilon_tube.GRIDS:
+        representation = "CSR linear" if data["kernel"] == "linear" else "dense precomputed"
+    if name in (support_columns.MODEL, *epsilon_tube.MODELS) and data["options"]["kernel"] == "precomputed":
+        representation = "dense precomputed"
     if name in ("tabular", "boundary"):
         representation = "dense → CSR"
     models = {"tabular": ["SimpleImputer", "OneHotEncoder", "LogisticRegression"],
@@ -347,7 +370,10 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
               "text": ["TfidfVectorizer", "TruncatedSVD"],
               "documents": ["CountVectorizer", "NearestCentroid"],
               "readings": ["SimpleImputer", "StandardScaler", "RidgeClassifier"],
-              "crossfit": ["TargetEncoder", "RidgeClassifier"]}.get(name, [name])
+              "crossfit": ["TargetEncoder", "RidgeClassifier"],
+              support_columns.GRID: ["Pipeline", support_columns.MODEL],
+              **{grid: ["GridSearchCV", "Pipeline", model]
+                 for grid, model in epsilon_tube.GRIDS.items()}}.get(name, [name])
     projection = data.get("csr") and name in ("SimpleImputer", "MissingIndicator")
     if projection and case != "invalid":
         representation = "CSR → CSC"
@@ -371,8 +397,14 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             details["rejection"]["rust" if api.rust else "reference"] = message
             values = [int(message is not None)]
         elif projection or name in (*bayes_counts.MODELS, *mlp_restart.MODELS, *search_weights.MODELS,
-                                     "boundary", "crossfit", "readings", "NearestCentroid", "documents"):
-            if name in search_weights.MODELS:
+                                     "boundary", "crossfit", "readings", "NearestCentroid", "documents",
+                                     "RidgeClassifierCV", support_columns.MODEL, support_columns.GRID,
+                                     *epsilon_tube.MODELS, *epsilon_tube.GRIDS):
+            if name in epsilon_tube.MODELS or name in epsilon_tube.GRIDS:
+                names, values = epsilon_tube.responses(api, fixture, tolerance, epsilon_tube.GRIDS.get(name, name))
+            elif name in (support_columns.MODEL, support_columns.GRID):
+                names, values = support_columns.responses(api, fixture)
+            elif name in search_weights.MODELS:
                 names, values = search_weights.responses(api, fixture, tolerance)
             elif name in bayes_counts.MODELS:
                 names, values = bayes_counts.responses(api, fixture, tolerance)
@@ -386,6 +418,8 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
                 names, values = sparse_readings.pipeline(api, fixture, tolerance)
             elif name in ("NearestCentroid", "documents"):
                 names, values = empty_documents.responses(api, fixture)
+            elif name == "RidgeClassifierCV":
+                names, values = ridge_slopes.responses(api, fixture, tolerance)
             else:
                 names, values = ridge_crossfit.responses(api, fixture, tolerance)
             if labels is not None and labels != names:
@@ -508,6 +542,13 @@ def run(rust, selected=None):
                "margins can have opposite signs. A gap of 1 means a changed label.")
     for name, case, data, operation, tolerance, reason in search_weights.cases():
         yield from compare(name, case, data, operation, tolerance, reason=reason)
+    for case, data in ridge_slopes.cases():
+        yield from compare("RidgeClassifierCV", case, data, ridge_slopes.OPERATION, 1e-14)
+    for name, case, data, operation, reason in support_columns.cases():
+        yield from compare(name, case, data, operation, 0, reason=reason)
+    for experiments in (epsilon_tube.cases, epsilon_tube.nu_cases):
+        for name, case, data, operation, tolerance, reason in experiments():
+            yield from compare(name, case, data, operation, tolerance, reason=reason)
 
 
 def main():
@@ -524,7 +565,8 @@ def main():
              "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
              "benchmarks/sparse_readings.py", "benchmarks/empty_documents.py",
              "benchmarks/bayes_counts.py", "benchmarks/mlp_restart.py", "benchmarks/linear_margins.py",
-             "benchmarks/search_weights.py", "benchmarks/requirements.txt"]
+             "benchmarks/search_weights.py", "benchmarks/ridge_slopes.py", "benchmarks/support_columns.py",
+             "benchmarks/epsilon_tube.py", "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")

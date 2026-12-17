@@ -173,6 +173,24 @@ restores the original imports before running the cases. It requires
 users. Keep [our own regression cases](tests/test_encoder_inputs.py) for
 boundaries the upstream suite misses, including checkpoint reloads.
 
+For `DictVectorizer`, run `--dictionary --upstream` and `--dictionary`
+in separate processes. Both must collect all 38 cases in the same
+order. The only supplied fixture is seed 566 for the vocabulary shuffle.
+Run `cargo xtask reference dictionary_reference` for wide numeric
+records and [test the Python key identities](tests/test_dict_vectorizer.py)
+after selection and reload. Display names alone can hide a swapped column.
+For integer output, compare the stored dtype and values **before** any
+float conversion. Try [two adjacent counters](docs/fitted-state.md#can-a-counter-go-up-without-the-matrix-changing),
+a tag that shares a numeric column, and an out-of-range unknown key.
+Check both the original CSR positions and the sum when tags repeat.
+
+For [dictionary timings](BENCHMARKS.md#does-a-numeric-dictionary-need-the-training-values),
+keep each wheel's `feature_extraction.py` beside its extension. Check
+the archived comparison with `cargo xtask dictionary-repeat --check`.
+For new timings use the same frozen driver for both wheels and both
+controls. Compare query starting RSS as well as its peak: memory left
+over from fitting can make the next call look unusually cheap.
+
 For `FeatureHasher`, pass `--feature-hasher` first. This mode runs the
 12 public cases without requiring pandas. It excludes the one test that
 only calls scikit-learn's private Cython seed function.
@@ -193,6 +211,32 @@ and 19 cases that receive its class or an instance. All 28 must pass.
 If the module fails to import, report that failure separately: no test
 cases ran. The [local checks](tests/test_hashing_vectorizer.py) also
 exercise borrowed streams, subclass analyzers and float32 rounding.
+
+For `CountVectorizer` and `TfidfVectorizer`, run `--vocabulary --upstream`
+and `--vocabulary` in separate processes, then `cargo xtask reference
+text_restart_reference`. The Rust runner selects 89 public cases from
+the pinned text suite. It checks both hashes and opts into CSR for our
+two classes before collection. It excludes the private SciPy column
+reindexer. Check that the import path points to the intended wheel.
+For changes to [vocabulary selection](docs/vocabulary.md), also exercise
+the dense default, narrow counters, empty batches and one-shot streams in
+[the local tests](tests/test_vocabulary.py). A suite import failure has
+no pass count.
+
+For [dense query changes](BENCHMARKS.md#how-much-memory-does-a-dense-query-need),
+compare the same fitted columns on mixed and all-absent notes. Sample RSS
+before inspecting the output: reading every zero can change residency.
+Keep each wheel's `_vocabulary.py` beside its extension. Run `cargo xtask
+query-repeat --check` for the archived controls. A new measurement needs
+both same-build replays from its own comparison, in the same launch order.
+
+For `PatchExtractor`, run `--patches --upstream` and `--patches`. The
+six pinned tests use a synthetic 768 × 1024 ramp and seed 561 in place
+of the two upstream fixtures. No image download is needed. The upstream
+downsampling and color conversion still run. The public tests mostly
+compare shapes. Use `cargo xtask reference patch_reference` for every
+pixel, and [the installed-wheel checks](tests/test_patches.py) for
+strided views, independent output, stream position and older pickles.
 
 ### How CI chooses checks
 
@@ -350,11 +394,21 @@ download once after one second. A `Retry-After` header, another HTTP error
 or a digest mismatch stops the check. Run the local recovery exercise with
 `cargo test --locked -p xtask --bin xtask playbook::published_file_recovery -- --ignored --exact`.
 
+Notebook charts use the same one-retry rule for their frame files.
+`cargo xtask lessons` simulates temporary and persistent failures on
+loopback. It checks the static preview, the **Retry** button and the
+linked frame after recovery. To run just this exercise after staging:
+`cargo test --locked -p xtask --bin xtask playbook::charts::notebook_chart_recovery -- --ignored --exact`.
+
 The stream audit checks each raw timing log once against `timings.json`.
 It compares the manifest the page actually loaded at each screen width
 with the checkout, then checks every pair, control and download link.
 To count the requests across all three layouts on loopback, run
 `cargo test --locked -p xtask --bin xtask playbook::stream_studies -- --ignored --exact --nocapture`.
+The browser clicks one forecast download per format and hashes the other
+linked files before decoding any text. To check a temporary error, a
+misdirected link and a byte mismatch on loopback, run
+`cargo test --locked -p xtask --bin xtask playbook::stream_download_recovery -- --ignored --exact`.
 
 Both preview and live checks open every operation in the evidence viewer,
 including the separate tree replays. To check just the viewer in Chrome

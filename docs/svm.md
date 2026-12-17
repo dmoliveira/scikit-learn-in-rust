@@ -83,6 +83,147 @@ between those fits was `1.10e-4` here and `1.98e-4` upstream at the
 default tolerance. Both fail the checks. At `tol=1e-10` the gaps fell
 to `1.03e-10` and `1.11e-10`, respectively.
 
+## How wide is a learned tube?
+
+`SVR` takes a half-width `epsilon`. `NuSVR` learns it. Give the first
+row zero weight and change just `nu`. Can both sides of the tube use
+the same observation?
+
+```python
+from scipy.sparse import csr_matrix
+from sklearn_rust import NuSVR
+
+x = csr_matrix([[2.], [-1.], [0.], [1.]])
+for nu in (.5, 1.):
+    fit = NuSVR(kernel="linear", nu=nu)
+    fit.fit(x, [4., -2., 0., 2.], sample_weight=[0., .25, .5, 1.])
+    print(fit.support_.tolist(), fit.dual_coef_.toarray().tolist())
+    print(fit.coef_[0, 0], fit.intercept_[0], fit.epsilon_)
+# [1, 2, 3] [[-0.25, -0.1875, 0.4375]]
+# 0.6875 0.65625 0.65625
+# [1, 2, 3] [[-0.25, -0.5, 0.75]]
+# 1.0 1.0 0.0
+```
+
+Each side has mass `C × nu × sum(weights) / 2`. A pair update moves
+mass **within** one side. At `nu = ½` the positive side puts all `7/16`
+at 1. The negative side can put only `¼` at −1, leaving `3/16` at 0.
+The slope is `7/16 + ¼ = 11/16`. The two uncapped rows at 0 and 1
+touch opposite edges: `bias − epsilon = 0` and
+`bias + epsilon = 2 − 11/16`. The bias and half-width are both `21/32`.
+
+At `nu = 1` each side holds `7/8`. The negative side now has `1/8`
+left after filling −1 and 0. It goes to 1, cancelling part of the
+positive coefficient there. The reported signed coefficients have
+absolute sum `3/2`, less than the combined mass `7/4`. The edges meet.
+[Switch between the two recorded fits](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=7ff3f97088800b993d77074a4f7da86ffc79e43934b37b0354663b6bf2f841bc&layout=CSR&nu=1).
+Here the unused row comes last, so the reported support indices agree.
+The reference half-width is [derived from the supports](reliability/README.md#can-both-sides-of-a-learned-tube-share-a-support).
+
+Try the [pipeline search](../tests/test_nu_svr.py) with held-out points
+−2 and 2 and targets −2 and 2. At `nu = ¾` the validation line is
+`(58x + 35)/64`. The two errors give R² `15015/16384`. That candidate
+wins, and refitting on all six rows gives `y = x` with zero half-width.
+For a precomputed kernel keep a column for the unused row, even after
+reload. In scikit-learn 1.10.0 dropping its index can change the winner
+or [just the refit](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=5837068a953dde2f624f41e52d6d5ff764582196aaa7877736250dbebd56b35a&zero=fourth&nu=0.75),
+as in the [fixed-width example](#can-a-regressor-have-no-support-vectors).
+
+Both Python builds use Rust `NuSVR::fit_with_reference_updates` with
+`0 < nu <= 1` and the same kernels, cache budget, iteration warnings
+and input restrictions as `SVR` below. The [two working sets](../tests/svm_nu.rs)
+share kernel rows. Their initial masses cancel mathematically, but the
+order of floating-point additions can decide a tied first step. The
+solver checks the rounded starting gradients against the exact ones:
+if the rounding error alone could reach `tol` in a pair difference, it
+uses exact cancellation. This matters when a kernel entry near `1e20`
+would erase a target of 3. A constant target or zero update budget
+needs no initial kernel sum. For other inputs that sum can take
+quadratic work even with a short update budget.
+
+Integer weights and repeating rows still fail both scikit-learn 1.10.0
+weight-equivalence checks here and upstream. The maximum prediction
+gap is `3.05e-3` with the defaults, `7.73e-4` with `gamma=.5`, and
+`8.57e-9` with that fixed scale and `tol=1e-8`.
+
+## Can a regressor have no support vectors?
+
+Fit `SVR(kernel="linear", max_iter=128)` to `x = [−1, 0, 1, 2]` and
+`y = 2x`. The previous `full` Python solver predicted four zeros. With
+the default `epsilon = 0.1`, both endpoints should touch opposite sides
+of the tube. The fitted values at −1 and 2 must be −1.9 and 3.9, so the
+slope is `5.8 / 3` and the intercept is `1 / 30`. The [new fit](../tests/test_kernel_svr.py)
+gives those values in either build.
+
+Now move **2** to the front, give it zero weight and cap the penalties
+on **−1** and **0**. When does a horizontal line become optimal?
+
+```python
+import numpy as np
+from scipy.sparse import csr_matrix
+from sklearn_rust import SVR
+
+x = np.array([[2.], [-1.], [0.], [1.]])
+y = 2 * x[:, 0]
+weights = [0., .25, .5, 1.]
+for width in (.25, 2.):
+    fit = SVR(kernel="linear", epsilon=width)
+    fit.fit(csr_matrix(x), y, sample_weight=weights)
+    print(fit.support_.tolist(), fit.dual_coef_.toarray().tolist())
+    print(fit.predict([[-2.], [2.]]).tolist())
+# [1, 2, 3] [[-0.25, -0.5, 0.75]]
+# [-1.25, 2.75]
+# [] [[]]
+# [0.0, 0.0]
+```
+
+At **¼**, the signed coefficients sum to zero. The slope is
+`−¼ × (−1) − ½ × 0 + ¾ × 1 = 1`. The last support is below its cap,
+so the line at 1 must equal `2 − ¼`. This fixes the intercept at ¾.
+At **2**, zero is within the tube for every positive-weight target.
+Both the penalty and the squared slope are zero: **no supports**.
+
+With a precomputed kernel, query columns still refer to the **original**
+training rows. In scikit-learn 1.10.0 the first fit reads columns 0, 1,
+2 after dropping the zero-weight row. This makes the slope
+`−¼ × 2 − ½ × (−1) + ¾ × 0 = 0`. Both predictions are ¾ instead.
+Putting the unused row last restores agreement. Compare the
+[one-class boundary](#can-moving-an-unused-row-change-a-prediction).
+
+For a [pipeline search](../tests/test_kernel_svr.py), hold out two new
+rows **−2, 2** with targets **−2, 2**. At width ¼ each error is ¾.
+The validation R² is `1 − 2 × (¾)² / 8 = 55/64`, the highest of the
+scores `[0, 11/16, 55/64, 3/4]` at widths `[2, 1, ¼, 0]`. Passing
+`reg__sample_weight` trains the step. The two held-out weights `1, 2`
+only enter the six-row refit, which changes the intercept to ¼.
+
+[Put the unused row fourth](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac&zero=fourth&epsilon=0.25).
+Both precomputed searches pick the same width, but they predict **2.25**
+and **3.25** at 2 after refitting. Move the unused row last or switch
+to CSR to see [which columns changed](reliability/README.md#same-svr-scores-same-refit).
+
+**Solver and limits.** Python uses `SVR::fit_with_reference_updates`
+for linear, RBF, polynomial, sigmoid and dense precomputed kernels.
+The signed variables have bounds `[0, C × weight]` and
+`[−C × weight, 0]` per row. Each side has its own gradient, but they
+share one `f32` training kernel row. Prediction uses `f64`.
+`cache_size` defaults to 200 MiB; a smaller-than-row budget streams
+values. Shrinking sets aside bound variables until a full check.
+`n_iter_` counts pair updates. Reaching an explicit `max_iter`, even
+zero, warns and sets `fit_status_ = 1`. The default `−1` uses a ceiling
+of 100,000 updates. Inspect `violation_` for the remaining gradient gap.
+For nonconvex kernels a small gap does not certify a global optimum.
+The ordinary Rust `fit` still uses the `f64` solver.
+
+Use finite targets and features, finite nonnegative weights with positive
+mass, and a symmetric positive semidefinite training Gram matrix when
+precomputing. Callable kernels, sparse precomputed matrices and `verbose`
+are unsupported. Both implementations fail the two integer-weight
+equivalence checks in scikit-learn 1.10.0. Repeating rows changes the
+variance behind `gamma="scale"`: the maximum prediction gap is `2.66e-3`
+at default tolerance. Fixing `gamma=.5` gives `6.59e-4`; tightening
+`tol` to `1e-8` at that fixed scale gives `5.98e-9`.
+
 ## Which class wins a tie?
 
 There are two `ash` rows and one `sky` row. Give the last `ash` row
@@ -171,6 +312,68 @@ point, as in the [negative-offset example](../tests/test_full_parity.py).
 Optional probability calibration uses FerroLearn. `NuSVC` reports
 `class_weight_` but its class masses remain fixed by `nu`.
 
+## Can moving an unused row change a prediction?
+
+Fit a line to the readings **0, 4, 1, 2**. Give the first row zero weight.
+Should moving it to the end change whether a new **2** is an outlier?
+
+```python
+import numpy as np
+from sklearn_rust import OneClassSVM
+
+x = np.array([[0.], [4.], [1.], [2.]])
+w = np.array([0., 1., .5, 1.5])
+q = np.array([[2.], [3.]])
+for order in ([0, 1, 2, 3], [1, 2, 3, 0]):
+    rows = x[order]
+    model = OneClassSVM(kernel="precomputed", nu=.5)
+    model.fit(rows @ rows.T, sample_weight=w[order])
+    print(model.support_, model.decision_function(q @ rows.T), model.predict(q @ rows.T))
+# [2 3] [0.  2.5] [-1  1]
+# [1 2] [0.  2.5] [-1  1]
+```
+
+**Only the indices should change.** The coefficients sum to
+`nu * sum(w) = 1.5`. Each is capped at its row's weight. With positive
+readings, minimizing the squared slope puts `.5` on **1** and the
+remaining `1` on **2**. The slope is `.5 × 1 + 1 × 2 = 2.5`. The
+coefficient at **2** is below its cap of `1.5`, so that row sets the
+offset to `2.5 × 2 = 5`. The decision is `score_samples − offset_`;
+only a strictly positive value predicts `+1`.
+
+Try `from sklearn.svm import OneClassSVM` with scikit-learn **1.10.0**.
+It numbers the supports after dropping the first row. For the first
+ordering the precomputed lookup uses columns 1 and 2, corresponding
+to **4** and **1**. At **2** that gives `.5 × 8 + 2 − 5 = 1` and
+flips the label. Moving the unused row to the end realigns the columns.
+Both linear fits use the correct support **values** in either order.
+In a [weighted pipeline search](../tests/test_one_class_svm.py), holding
+out **2** and **3** with labels `−1` and `+1` gives accuracies
+`[.5, 1, .5]` for `nu` in `[.75, .5, .125]` here. The upstream precomputed
+fit with the zero first scores `[.5, .5, .5]`, selecting `.75`.
+[Move the zero in the recorded grid](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.OneClassSVM&revision=6da7e9b02f65414248f2321ae12752e364d7f34b&fixture=1070f9623879bac74d2c30ef17e0e69954eac09ea6f67f484f1bdbd0b92838c3&zero=first&nu=0.5)
+or [reproduce the two lookups](reliability/README.md#can-an-unused-row-change-the-winning-ν).
+Both pipelines use scikit-learn's `GridSearchCV` with `scoring="accuracy"`.
+
+**What if every coefficient is at a bound?** Fit `kernel="linear"` to
+**3, 1, 2, 0** with unit weights and `nu=.5`. The capped rows score
+1 and 0; the unused rows score 3 and 2. The offset must lie between
+1 and 2. The previous Python fit averaged the capped scores, giving
+`0.5` and admitting **1**. The native solver uses the midpoint **1.5**.
+At `nu=1` every positive cap is full, so it uses the largest capped
+score. The pinned reference can reject this last case as nonfinite.
+
+Python accepts finite dense or sparse rows for `linear`, `rbf`, `poly`
+and `sigmoid`. Supply a dense symmetric positive semidefinite matrix
+for `precomputed`; the fit checks shape, symmetry and the diagonal.
+Weights must be finite and nonnegative with positive total mass.
+`gamma="scale"` uses **all** training values, including implicit zeros
+and zero-weight rows. The [two integer-weight checks](https://scikit-learn.org/stable/modules/generated/sklearn.utils.estimator_checks.check_estimator.html)
+also fail upstream: repeating rows changes this variance estimate.
+Even at fixed `gamma=.5`, the largest decision gap on those inputs fell
+from `5.24e-4` at the default tolerance to `6.36e-9` at `tol=1e-8`;
+two of 15 signs still differed.
+
 ## What if the curve bends down?
 
 [Play the two-row notebook](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/sigmoid-step.html)
@@ -210,13 +413,15 @@ coefficient keeps the difference, even when it is just one rounding unit.
 
 For this potentially nonconvex kernel, `status.converged` means the largest
 first-order violation is below tolerance. An iteration budget of zero
-returns the initial feasible coefficients and their scores. The optional
-`full` Python binding uses this solver for `OneClassSVM(kernel="sigmoid")`.
+returns the initial feasible coefficients and their scores. Both Python
+builds use `OneClassSVM::fit_with_reference_updates` for every kernel.
 `max_iter=-1` selects Rust's 100,000-update ceiling. Reaching an explicit
 budget, including zero, sets `fit_status_ = 1` and emits a `RuntimeWarning`;
-`n_iter_` counts updates. The native solver scans the full working set
-regardless of the Python `shrinking` option. The other Python one-class
-kernels use the backend solver.
+`n_iter_` counts updates. With `shrinking=True` the solver can set bound
+coordinates aside but checks the whole set again for `violation_` and
+the offset, even at the limit. Python `cache_size` budgets cached rows
+in MiB (default 200). A budget smaller than one row streams entries.
+The `verbose` option and callable kernels are unsupported.
 
 The [reference tests](../benchmarks/tests/svm_reference.rs) check the six
 datasets from [@wevonosky’s report](https://github.com/dmoliveira/scikit-learn-in-rust/issues/168),

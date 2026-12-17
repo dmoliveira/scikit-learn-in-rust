@@ -2,6 +2,7 @@ use sklearn_rust::{
     Axis, Matrix, Result, Vector, array,
     csr::{CsrMatrix, Features},
     linear_model::{Ridge, RidgeCV, RidgeClassifier, RidgeClassifierCV},
+    model_selection::Split,
 };
 
 #[test]
@@ -52,6 +53,113 @@ fn ridge_margins_handle_noncontiguous_labels_and_binary_ties() -> Result<()> {
     let other = RidgeClassifier::default().fit_with_sample_weight(&x, &y, &w)?;
     assert!((&fit.model.coef - &other.model.coef).mapv(f64::abs).sum() < 1e-10);
     assert!(cfg.fit(&x, &array![1, 1, 1, 1, 1]).is_err());
+    Ok(())
+}
+
+#[test]
+fn tied_signed_slopes_keep_the_first_class_and_first_penalty() -> Result<()> {
+    let x = array![[-1.], [0.], [-1.], [1.], [2.], [1.], [-1.]];
+    let y = array![3, 41, 97, 41, 3, 3, 97];
+    let csr = Features::from(&x).to_csr()?;
+    for design in [Features::from(&x), Features::from(&csr)] {
+        for train in [vec![0, 1, 2, 3, 4], vec![4, 1, 3, 0, 2]] {
+            // X'Y = [1, 1, -3], X'X = 7. Test at +1 and -1: the
+            // smaller tied label wins the first row for every penalty.
+            let split = Split {
+                train,
+                test: vec![5, 6],
+            };
+            let cv = RidgeClassifierCV {
+                fit_intercept: false,
+                ..RidgeClassifierCV::new([1., 2., 0.])
+            };
+            let fit = cv.fit_with_splits(design, &y, &[split], None)?;
+            assert_eq!(fit.scores, array![[1.], [1.], [1.]]);
+            assert_eq!(fit.alpha, array![1.]);
+            // Both test rows now contribute to the refit.
+            let refit = fit.model;
+            assert_eq!(refit.model.coef, array![[0.3], [0.1], [-0.5]]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn weighted_signed_slopes_keep_zero_and_distinguish_a_small_lead() -> Result<()> {
+    let x = array![[-2.], [7.], [-1.], [-4.], [-7.], [3.], [5.], [-3.]];
+    let w = array![5., 1., 5., 5., 6., 5., 5., 0.];
+    let y = array![41, 3, 3, 41, 3, 3, 3, 97];
+    let csr = Features::from(&x).to_csr()?;
+    let query = array![[1.], [-1.], [0.]];
+    let fixed = RidgeClassifier {
+        fit_intercept: false,
+        ..RidgeClassifier::new(3.)
+    };
+    let deleted = RidgeClassifierCV {
+        fit_intercept: false,
+        ..RidgeClassifierCV::new([3.])
+    };
+    for design in [Features::from(&x), Features::from(&csr)] {
+        let fit = fixed.fit_with_sample_weight(design, &y, &w)?;
+        let selected = deleted.fit_with_sample_weight(design, &y, &w)?;
+        for model in [&fit, &selected.model] {
+            // The zero-weight class is still a candidate. The two
+            // positive signed sums are both 30 and the denominator 621.
+            assert_eq!(model.predict(&query)?, array![3, 41, 3]);
+            assert_eq!(model.model.coef.column(0), array![30., -30., 30.] / 621.);
+        }
+    }
+    let x = array![[1.], [1.]];
+    let csr = Features::from(&x).to_csr()?;
+    let mass = (1_u64 << 51) as f64;
+    for design in [Features::from(&x), Features::from(&csr)] {
+        for (extra, expected) in [(0., 3), (1., 41)] {
+            let weights = array![mass, mass + extra];
+            let fit = fixed.fit_with_sample_weight(design, &array![3, 41], &weights)?;
+            assert_eq!(fit.predict(&query)?, array![expected, 3, 3]);
+            assert_eq!(fit.model.coef[[0, 0]], extra / (2. * mass + extra + 3.));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn signed_slopes_still_require_valid_weights_penalties_and_scales() -> Result<()> {
+    let y = array![3, 41];
+    for scale in [2_f64.powi(520), 2_f64.powi(-540)] {
+        // The slope is finite even when its naive denominator is ∞ or 0.
+        let x = array![[-scale], [scale]];
+        let csr = Features::from(&x).to_csr()?;
+        for design in [Features::from(&x), Features::from(&csr)] {
+            let fit = RidgeClassifier {
+                fit_intercept: false,
+                ..RidgeClassifier::new(0.)
+            }
+            .fit(design, &y)?;
+            assert!((fit.model.coef[[0, 0]] * scale - 1.).abs() < 1e-12);
+        }
+    }
+    for alpha in [-1., f64::NAN, f64::INFINITY] {
+        let cfg = RidgeClassifier {
+            fit_intercept: false,
+            ..RidgeClassifier::new(alpha)
+        };
+        assert!(cfg.fit(&array![[-1.], [1.]], &y).is_err());
+    }
+    let cv = RidgeClassifierCV {
+        fit_intercept: false,
+        ..RidgeClassifierCV::default()
+    };
+    let split = Split {
+        train: vec![0, 1],
+        test: vec![2],
+    };
+    let x = array![[1.], [-1.], [2.]];
+    let w = array![0., 0., 1.];
+    assert!(
+        cv.fit_with_splits(&x, &array![3, 41, 3], &[split], Some(&w))
+            .is_err()
+    );
     Ok(())
 }
 

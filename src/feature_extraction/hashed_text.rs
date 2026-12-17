@@ -42,7 +42,7 @@ impl Default for HashingOptions {
 }
 
 impl HashingOptions {
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         let (min, max) = self.ngram_range;
         if min == 0 || min > max {
             return Err("expected positive, ordered window lengths");
@@ -58,7 +58,7 @@ impl HashingOptions {
         Ok(tokens)
     }
 
-    fn visit(&self, document: &str, mut emit: impl FnMut(&str)) {
+    pub(super) fn visit(&self, document: &str, mut emit: impl FnMut(&str)) {
         let text = if self.lowercase {
             Cow::Owned(document.to_lowercase())
         } else {

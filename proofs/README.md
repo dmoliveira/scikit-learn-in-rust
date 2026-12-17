@@ -400,17 +400,17 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 2149 across 125 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **207 paths** (previously 55) to **1773 distinct declarations**
-(previously 143) through 3104 scoped links. Of the 2931 added links, 148 point
-to existing declarations and 2783 to new ones. A link can describe just one
+to 2180 across 127 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **207 paths** (previously 55) to **1778 distinct declarations**
+(previously 143) through 3109 scoped links. Of the 2936 added links, 148 point
+to existing declarations and 2788 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
-The [reference results](../docs/reliability/README.md) are independent: 110 paths
-have a recorded pass and 97 have mappings without recorded outcomes.
-The operation archives distinguish 23 directly
-compared paths, eleven exercised in pipelines and ten with known differences.
+The [reference results](../docs/reliability/README.md) are independent: 113 paths
+have a recorded pass and 94 have mappings without recorded outcomes.
+The operation archives distinguish 27 directly
+compared paths, 17 exercised in pipelines and 15 with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
 Metrics and other shared code can have proofs without a corresponding estimator.
@@ -418,7 +418,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | Source | Public theorems | Examples of scope |
 |---|---:|---|
 | [AdaptiveGrid](AdaptiveGrid.lean) | 18 | Stable refinement, cached likelihoods, repeated penalties, failed scores, adjacent bounds and empirical baseline |
-| [Baselines](Baselines.lean) | 63 | Split gains, bootstrap and feature draws, signed votes, fold coverage, tied ranks, kernel centering, wide integer ordering, declared vocabularies, pooled category collisions, binary stacking penalties, signed hash collisions and exact margins |
+| [Baselines](Baselines.lean) | 69 | Split gains, bootstrap and feature draws, signed votes, fold coverage, tied ranks, kernel centering, wide integer ordering, vocabulary budgets, dictionary recovery, patch channels, pooled category collisions, binary stacking penalties, signed hash collisions and exact margins |
 | [BatchExtrema](BatchExtrema.lean) | 16 | Missing batches, endpoints, indexed absolute maxima, quartile slots and zero interquartile range |
 | [BitMasks](BitMasks.lean) | 6 | Lowest set bit, bounded traversal, reversal, strict winners and cross-block tie budgets |
 | [Bounded](Bounded.lean) | 8 | Saturating batch ends, indexed completions, arbitrary ordered updates, first errors and exact work counts |
@@ -442,6 +442,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [CutoffGrid](CutoffGrid.lean) | 14 | Fold admission, exact ticks, rounded grid order, endpoint averages and the first winning interpolated cutoff |
 | [DeclaredKeys](DeclaredKeys.lean) | 21 | Direct and indirect index construction, old-key witnesses, field warnings and possible placements of missed labels |
 | [DeletedScores](DeletedScores.lean) | 10 | Masked deletion losses, shared and per-target optima, equality cases and Ridge refit lookup |
+| [DeviationRound](DeviationRound.lean) | 14 | Adjacent binary neighbors of an exact root, nearest-even midpoints and finite population deviations |
 | [DocumentCounts](DocumentCounts.lean) | 20 | Term multiplicities, shared CSR offsets, repeated counts, blank documents and direct versus staged IDF inputs |
 | [Elimination](Elimination.lean) | 15 | Original IDs, magnitude ties, removal dates, reachable widths, fold snapshots and first-best refitting |
 | [EpochClock](EpochClock.lean) | 10 | Minibatch indices and counts, step bounds after restart, sample limits and iteration reports |
@@ -509,6 +510,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [RowUnits](RowUnits.lean) | 19 | Strict integer and sparse thresholds, compensated mass, implicit zeros and unit lengths after rescaling |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [ScaleRecovery](ScaleRecovery.lean) | 16 | Optional statistics, affine recovery witnesses, stored zeros, active units and missing-batch moment transitions |
+| [ScoreSpread](ScoreSpread.lean) | 11 | Signed fold sums, permutation invariance, variance about the exact center, equality and range bounds |
 | [SearchRanks](SearchRanks.lean) | 14 | Stable ordering, tie-group scans, scattered ranks, missing scores, selected rows and full-budget enumeration |
 | [SegmentRound](SegmentRound.lean) | 11 | Signed distance weights, residual reconstruction, adjacent midpoints, even ties and conditional rounding decisions |
 | [Selection](Selection.lean) | 17 | Strict scans, stable tie groups, winning indices, cutoffs, bitmap, split and permutation validation, group isolation, time windows, label encoding and sparse decoding |

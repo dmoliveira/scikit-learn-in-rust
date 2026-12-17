@@ -1,5 +1,5 @@
 //! Prediction sum of squares (PRESS). A single eigensystem supplies all
-//! deleted residuals, penalties, responses and the final coefficient fit.
+//! deleted residuals, penalties, responses and the general coefficient fit.
 use super::{MultiLinearModel, RegressionData, RidgeCV, RidgeSelection};
 use crate::{
     Matrix, Result, Vector, covariance::symmetric_eigen, csr::Features,
@@ -123,6 +123,7 @@ fn coefficients(
 pub(super) fn fit(
     data: &RegressionData<'_>,
     opts: &RidgeCV,
+    refit: Option<super::SignedColumn>,
 ) -> Result<RidgeSelection<MultiLinearModel>> {
     let (n, p) = data.x.shape();
     let k = data.y.ncols();
@@ -233,6 +234,9 @@ pub(super) fn fit(
     let observations = if opts.alpha_per_target { n } else { n * k };
     let scores = totals.mapv(|sum| -sum.mean(observations));
     opts.finish(scores, errors, |alpha| {
+        if let Some(fit) = refit.and_then(|c| c.solve(alpha[0])) {
+            return Ok(fit);
+        }
         for ((j, t), v) in z.indexed_iter_mut() {
             *v /= values[j] + alpha[t % alpha.len()] / c.scale;
         }

@@ -6,7 +6,7 @@ use sklearn_rust::feature_extraction::{HashAnalyzer, HashingOptions, HashingVect
 use std::collections::HashSet;
 
 #[pyclass(frozen, module = "sklearn_rust._native")]
-pub struct TextWindows(HashingOptions);
+pub struct TextWindows(pub(super) HashingOptions);
 
 #[pymethods]
 impl TextWindows {
@@ -36,11 +36,31 @@ impl TextWindows {
         py.detach(|| self.0.analyze(doc)).map_err(invalid)
     }
 
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let analyzer = match self.0.analyzer {
+            HashAnalyzer::Word => "word",
+            HashAnalyzer::Char => "char",
+            HashAnalyzer::CharWb => "char_wb",
+        };
+        let args = (
+            analyzer,
+            self.0.lowercase,
+            self.0.ngram_range,
+            &self.0.stop_words,
+        );
+        Ok((py.get_type::<Self>(), args).into_pyobject(py)?.into_any())
+    }
+
     /// Match the sparse text kernel: square each reduced count in single
     /// precision, but accumulate and divide in double precision. The general
     /// Normalizer rescales first to protect unbounded real-valued features.
     #[staticmethod]
-    fn l2_float32(mut counts: PyReadwriteArray1<'_, f32>, offsets: Classes<'_>) -> PyResult<()> {
+    #[pyo3(signature = (counts, offsets, l1=false))]
+    fn normalize_float32(
+        mut counts: PyReadwriteArray1<'_, f32>,
+        offsets: Classes<'_>,
+        l1: bool,
+    ) -> PyResult<()> {
         let values = counts.as_slice_mut()?;
         let offsets = offsets.as_slice()?;
         if offsets.first() != Some(&0)
@@ -51,7 +71,11 @@ impl TextWindows {
         }
         for pair in offsets.windows(2) {
             let row = &mut values[pair[0]..pair[1]];
-            let length = row.iter().map(|v| f64::from(v * v)).sum::<f64>().sqrt();
+            let length = if l1 {
+                row.iter().map(|v| f64::from(v.abs())).sum()
+            } else {
+                row.iter().map(|v| f64::from(v * v)).sum::<f64>().sqrt()
+            };
             if length > 0. {
                 for v in row {
                     *v = (f64::from(*v) / length) as f32;

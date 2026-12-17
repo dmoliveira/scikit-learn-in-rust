@@ -1,0 +1,20 @@
+Rust 1.100.1 • scikit-learn 1.10.0 • NumPy 2.3.5 • SciPy 1.18.1 • CPython 3.12.16 • macOS arm64 • 2026-12-17
+Source revision: 3129430f712bf7ef30c038abaf6b514fc13be859
+cargo xtask reference patch_reference
+
+running 1 test
+test patch_pixels_match_in_image_row_column_channel_order ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+
+Same test executable, --ignored --nocapture --test-threads=1
+1 channels, 3x5: 73245 patches, 1098675 exact values
+1 channels, 4x6: 24158 patches, 579792 exact values
+1 channels, 17x4: 5140 patches, 349520 exact values
+1 channels, 7x23: 1285 patches, 206885 exact values
+1 channels, 17x23: 0 patches, 0 exact values
+3 channels, 3x5: 73245 patches, 3296025 exact values
+3 channels, 4x6: 24158 patches, 1739376 exact values
+3 channels, 17x4: 5140 patches, 1048560 exact values
+3 channels, 7x23: 1285 patches, 620655 exact values
+3 channels, 17x23: 0 patches, 0 exact values

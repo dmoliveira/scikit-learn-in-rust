@@ -10,6 +10,9 @@ use sklearn_rust::{
     preprocessing::{Norm, PolynomialFeatures, PolynomialMap},
 };
 
+#[path = "text_restart_reference/vocabulary.rs"]
+mod vocabulary;
+
 fn documents(rows: usize, seed: u64, training: bool) -> Vec<String> {
     let mut rng = StdRng::seed_from_u64(seed);
     (0..rows)
@@ -29,6 +32,10 @@ fn documents(rows: usize, seed: u64, training: bool) -> Vec<String> {
 }
 
 fn compare(actual: CsrMatrix, expected: &Bound<'_, PyAny>) -> Result<()> {
+    compare_at(actual, expected, 1e-12).map(|_| ())
+}
+
+fn compare_at(actual: CsrMatrix, expected: &Bound<'_, PyAny>, tolerance: f64) -> Result<f64> {
     expected.call_method0("sort_indices")?;
     assert_eq!(actual.shape(), expected.getattr("shape")?.extract()?);
     let (offsets, indices, data) = actual.into_parts();
@@ -42,10 +49,13 @@ fn compare(actual: CsrMatrix, expected: &Bound<'_, PyAny>) -> Result<()> {
     );
     let values: Vec<f64> = expected.getattr("data")?.extract()?;
     assert_eq!(data.len(), values.len());
+    let mut largest = 0_f64;
     for (v, w) in data.iter().zip(values) {
-        assert!((v - w).abs() < 1e-12, "{v} vs {w}");
+        let difference = (v - w).abs();
+        assert!(difference <= tolerance, "{v} vs {w}");
+        largest = largest.max(difference);
     }
-    Ok(())
+    Ok(largest)
 }
 
 #[test]

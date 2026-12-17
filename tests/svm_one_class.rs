@@ -55,6 +55,74 @@ fn weighted_caps_saturation_and_duplicate_rows() {
 }
 
 #[test]
+fn reference_pair_order_and_bias_at_each_budget() -> sklearn_rust::Result<()> {
+    let x = array![[3.], [1.], [2.], [0.]];
+    let csr = Features::from(&x).to_csr()?;
+    let mut solver = OneClassSVM::default().with_kernel(Kernel::Linear);
+    for (limit, supports, offset, gap) in [
+        (0, [0, 1], 6., 12.),
+        (1, [0, 3], 6., 6.),
+        (2, [1, 3], 1.5, 0.),
+    ] {
+        solver.options.max_iter = limit;
+        let fit = solver.fit_with_reference_updates(&csr, None, true)?;
+        assert_eq!(fit.model.status.n_iter, limit);
+        assert_eq!(fit.model.status.violation, gap);
+        assert_eq!(fit.model.support, supports);
+        assert_eq!(fit.model.dual_coef, array![1., 1.]);
+        assert_eq!(fit.offset(), offset);
+    }
+    // At convergence the capped rows score 1 and 0; the unused rows score
+    // 3 and 2. The offset is halfway between 1 and 2, not between 1 and 0.
+    let fit = solver.fit_with_reference_updates(&x, None, false)?;
+    assert_eq!(fit.predict(&csr)?, array![1, -1, 1, -1]);
+    let w = array![1., 0.5, 1.5, 0.];
+    let free = solver.fit_with_reference_updates(&csr, Some(&w), false)?;
+    assert_eq!(free.model.support, [1, 2]);
+    assert_eq!(free.model.dual_coef, array![0.5, 1.]);
+    assert_eq!(free.decision_function(&x)?, array![2.5, -2.5, 0., -5.]);
+    assert_eq!(free.predict(&x)?, array![1, -1, -1, -1]);
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn restore_the_support_expansion_and_check_its_indices() -> sklearn_rust::Result<()> {
+    use sklearn_rust::svm::OneClassSVMFit;
+    let x = array![[3.], [1.], [2.], [0.]];
+    let gram = Kernel::Linear.gram(&x)?;
+    let csr = Features::from(&x).to_csr()?;
+    for (input, kernel) in [
+        (Features::from(&x), Kernel::Linear),
+        (Features::from(&csr), Kernel::Linear),
+        (Features::from(&gram), Kernel::Precomputed),
+    ] {
+        let fit = OneClassSVM::default()
+            .with_kernel(kernel)
+            .fit_with_reference_updates(input, None, true)?;
+        let data = serde_json::to_value(&fit).unwrap();
+        let saved: OneClassSVMFit = serde_json::from_value(data.clone()).unwrap();
+        assert_eq!(saved.shape_fit(), input.shape());
+        assert_eq!(
+            saved.decision_function(input)?,
+            array![1.5, -0.5, 0.5, -1.5]
+        );
+        for field in [
+            ("support", serde_json::json!([1, 1])),
+            ("support", serde_json::json!([1, 4])),
+            ("support", serde_json::json!([1])),
+            ("shape", serde_json::json!([4, 2])),
+            ("kernel", serde_json::json!("Cosine")),
+        ] {
+            let mut bad = data.clone();
+            bad[field.0] = field.1;
+            assert!(serde_json::from_value::<OneClassSVMFit>(bad).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn concave_sigmoid_step_uses_the_feasible_endpoint() -> sklearn_rust::Result<()> {
     let x = array![[2.], [1.]];
     let kernel = Kernel::Sigmoid {

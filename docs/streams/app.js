@@ -20,8 +20,7 @@ const pilotHashes = {
   'pilot-2026-12-16-long/replay.json': '3b0e65624d8cf8ac2daba99ed042a24562d21940d5b9c1718577e850e69ea430'
 };
 
-async function load(path) {
-  const res = await fetch(path);
+async function decodeRecording(path, res) {
   if (!res.ok) throw Error(`${path}: ${res.status}`);
   if (pilotHashes[path]) {
     const bytes = await res.arrayBuffer();
@@ -1278,9 +1277,24 @@ function compareTrials(studies) {
 // Keep the replay usable without any of the optional studies. Share in-flight
 // reads (e.g. the same log feeds two charts), but allow a failed read to retry.
 const studies = new Map();
+const recovered = new Map();
+
+async function loadStudy(path) {
+  const response = await fetch(path);
+  if (![502, 503, 504].includes(response.status) || response.headers.has('Retry-After')) {
+    return decodeRecording(path, response);
+  }
+  // Keep the delay and second read inside the shared promise. A chart
+  // opening during the delay joins the same request.
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  const data = await decodeRecording(path, await fetch(path, {cache: 'reload'}));
+  recovered.set(path, response.status);
+  return data;
+}
+
 function request(path) {
   if (!studies.has(path)) {
-    studies.set(path, load(path).catch(error => {
+    studies.set(path, loadStudy(path).catch(error => {
       studies.delete(path);
       throw error;
     }));
@@ -1312,7 +1326,10 @@ function study(id, paths, mount, available) {
         return;
       }
       panel.dataset.study = 'ready';
-      status.hidden = true;
+      const retried = paths.filter(path => recovered.has(path));
+      status.hidden = retried.length === 0;
+      status.textContent = retried.map(path =>
+        `${path} loaded on retry after HTTP ${recovered.get(path)}.`).join(' ');
       if (draw) window.removeEventListener('resize', draw);
       draw = mount(...data);
       source = feed();
@@ -1447,7 +1464,7 @@ async function main() {
   }
   const [meta, reports, timeline] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json'
-  ].map(load));
+  ].map(async path => decodeRecording(path, await fetch(path))));
   window.addEventListener('resize', replay(reports, timeline));
   recordingStatus(meta, reports);
   document.body.dataset.ready = 'true';

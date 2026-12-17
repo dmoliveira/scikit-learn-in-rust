@@ -1,0 +1,15 @@
+Rust 1.100.1 • scikit-learn 1.10.0 • NumPy 2.3.5 • SciPy 1.18.1 • CPython 3.12.16 • macOS arm64 • 2026-12-17
+Source revision: 62131dc246a6960acbae119f97049e67d0ceadc0
+cargo xtask reference text_restart_reference
+
+running 3 tests
+test restored_quadratic_columns_beyond_u32_match_scipy_indices ... ok
+test restored_words_and_count_columns_agree_on_unseen_documents ... ok
+test vocabulary::filters_and_declared_columns_preserve_both_splits ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.39s
+
+Same test executable, --ignored --nocapture vocabulary::filters_and_declared_columns_preserve_both_splits
+word: 12144 columns, 126579 training and 29590 query entries; max absolute error 2.220446049250313e-16
+char_wb: 6396 columns, 527233 training and 123903 query entries; max absolute error 1.6653345369377348e-16
+declared: 4097 columns, 63414 training and 22384 query entries; max absolute error 2.220446049250313e-16

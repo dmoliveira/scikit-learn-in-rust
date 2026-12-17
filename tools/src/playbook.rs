@@ -4,6 +4,7 @@ use image::imageops::FilterType;
 use serde_json::{Value, json};
 use std::fs;
 
+mod charts;
 mod timings;
 
 fn gallery(browser: &mut Browser) -> Result<Vec<String>> {
@@ -206,11 +207,9 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
         )?;
         ensure!(ridge == true, "ridge residuals failed");
         for (id, _) in BOOKS {
+            charts::ready(browser, id)?;
             let probe=format!("const id={}, firstLayout={};",json!(id), width==1280) + "
                 const card=el('book-'+id), img=card.querySelector('img');
-                card.scrollIntoView({block:'center'});await frame();
-                const end=performance.now()+5000;
-                while(!card.querySelector('.play') && performance.now()<end) await frame();
                 await img.decode();
                 const control=card.querySelector('.play'), input=card.querySelector('input');
                 const {initial,frames}=await (await fetch('notebooks/'+id+'.json')).json();
@@ -229,7 +228,9 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
                         throw Error('wrong frame '+id+' '+i);
                     if(link.hash!==`#result-${id}-${i}`) throw Error('stale result link '+id+' '+i);
                 }
-                if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
+                if(control.textContent!=='Replay') throw Error('missing Replay for '+id);
+                if(card.scrollWidth>card.clientWidth)
+                    throw Error(`${id} chart is ${card.scrollWidth}px wide in a ${card.clientWidth}px card`);
                 if (id==='calibration-gap') {
                     if (card.querySelector('[data-lab]')) throw Error('unexpected 3D model');
                     return [id,card.querySelector('a').getAttribute('href')];
@@ -625,8 +626,9 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 if(document.documentElement.scrollWidth>innerWidth) throw Error('row check overflow');
             }
             filter('search','RidgeClassifier'); filter('scope','directly compared');
-            if(cards.children.length !== 1 || !['Pipeline','Direct · difficult','Fixture SHA-256',
-                'decision_function','scikit-learn 1.10.0'].every(s=>cards.textContent.includes(s)))
+            const standalone=cards.querySelector('[data-model="linear_model.RidgeClassifier"]')?.closest('article');
+            if(cards.children.length !== 2 || !['Pipeline','Direct · difficult','Fixture SHA-256',
+                'decision_function','scikit-learn 1.10.0'].every(s=>standalone?.textContent.includes(s)))
                 throw Error('missing standalone or composition evidence');
             for(const detail of cards.querySelectorAll('details')) detail.open=true;
             await frame();
@@ -694,10 +696,15 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const mlp=rev=>bayes(rev) && !rev.startsWith('07f7910');
             const svm=rev=>mlp(rev) && !['5d5d67c','e246193'].some(id=>rev.startsWith(id));
             const searches=rev=>svm(rev) && !rev.startsWith('4b44bc8');
-            const direct=rev=>searches(rev)?23:svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8','a8136a9'].every(id=>revisions.some(r=>r.startsWith(id))))
+            const slopes=rev=>searches(rev) && !rev.startsWith('a8136a9');
+            const supports=rev=>slopes(rev) && !['fc56490','f128103'].some(id=>rev.startsWith(id));
+            const tube=rev=>supports(rev) && !rev.startsWith('6da7e9b');
+            const learned=rev=>tube(rev) && !rev.startsWith('f5f2ec3');
+            const direct=rev=>learned(rev)?27:tube(rev)?26:supports(rev)?25:slopes(rev)?24:searches(rev)?23:svm(rev)?21:mlp(rev)?19:bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62','07f7910','5d5d67c','e246193','4b44bc8','a8136a9','fc56490','f128103','6da7e9b','f5f2ec3','e9d996c']
+                .every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==23 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
+            if(cards.children.length!==27 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -727,23 +734,36 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                         models.has(`naive_bayes.${name}NB`)!==bayes(rev)) ||
                      ['Classifier','Regressor'].some(name=>models.has(`neural_network.MLP${name}`)!==mlp(rev)) ||
                       ['LinearSVC','LinearSVR'].some(name=>models.has(`svm.${name}`)!==svm(rev)) ||
-                      ['Grid','Randomized'].some(name=>models.has(`model_selection.${name}SearchCV`)!==searches(rev)) ||
+                       ['Grid','Randomized'].some(name=>models.has(`model_selection.${name}SearchCV`)!==searches(rev)) ||
+                    models.has('linear_model.RidgeClassifierCV')!==slopes(rev) ||
+                     models.has('svm.OneClassSVM')!==supports(rev) ||
+                      models.has('svm.SVR')!==tube(rev) ||
+                      models.has('svm.NuSVR')!==learned(rev) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
-                if(cards.children.length!==direct(rev)+Number(sparse(rev)) || records.some(node=>node.dataset.revision!==rev) ||
+                if(cards.children.length!==direct(rev)+Number(sparse(rev))+Number(supports(rev)) ||
+                   records.some(node=>node.dataset.revision!==rev) ||
                    cards.querySelectorAll('details').length!==records.length ||
                    cards.textContent.includes('Not recorded in this log'))
                     throw Error('mixed historical results at '+rev);
                 filter('scope','directly compared');
-                if(cards.children.length!==models.size || cards.querySelector('[data-model="preprocessing.StandardScaler"]'))
-                    throw Error('pipeline-only scaler counted as direct evidence at '+rev);
+                if(cards.children.length!==models.size ||
+                   cards.querySelector('[data-model="preprocessing.StandardScaler"], [data-model="pipeline.Pipeline"]'))
+                    throw Error('pipeline-only path counted as direct evidence at '+rev);
                 filter('scope','tested in a pipeline');
-                if(cards.children.length!==(svm(rev)?11:text(rev)?10:sparse(rev)?8:current?7:5) ||
+                const hasBoth=()=>['svm.OneClassSVM','pipeline.Pipeline'].every(
+                    name=>!!cards.querySelector(`[data-model="${name}"]`)===supports(rev));
+                const hasTube=()=>!!cards.querySelector('[data-model="svm.SVR"]')===tube(rev) &&
+                    !!cards.querySelector('[data-model="svm.NuSVR"]')===learned(rev);
+                if(cards.children.length!==(learned(rev)?16:tube(rev)?15:supports(rev)?13:svm(rev)?11:text(rev)?10:sparse(rev)?8:current?7:5) ||
+                   !hasBoth() || !hasTube() || !!cards.querySelector('[data-model="model_selection.GridSearchCV"]')!==tube(rev) ||
                    cards.textContent.includes('LinearSVC')!==svm(rev) || cards.textContent.includes('LinearSVR'))
                     throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
-                const gap=rev.startsWith('5d5d67c');
-                if(cards.children.length!==(searches(rev)?9:svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                const gap=rev.startsWith('5d5d67c'), splitTie=rev.startsWith('fc56490');
+                if(cards.children.length!==(learned(rev)?13:tube(rev)?12:supports(rev)?11:splitTie?10:searches(rev)?9:svm(rev)?7:gap?6:bayes(rev)?5:text(rev)?4:current?3:1) ||
+                   !hasBoth() || !hasTube() || !cards.textContent.includes('RandomForestClassifier') ||
+                   cards.textContent.includes('RidgeClassifierCV')!==splitTie ||
                    ['GridSearchCV','RandomizedSearchCV'].some(name=>cards.textContent.includes(name)!==searches(rev)) ||
                    ['LinearSVC','OneHotEncoder'].some(name=>cards.textContent.includes(name)!==svm(rev)) ||
                    cards.textContent.includes('MLPRegressor')!==gap ||
@@ -828,7 +848,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         el('revision').value='';
         el('search').value='RidgeClassifier';el('search').dispatchEvent(new Event('input'));
         const rows=[...document.querySelectorAll('details[data-fixture]')].filter(
-            node=>node.querySelector('summary').textContent.includes('difficult'));
+            node=>node.dataset.model==='linear_model.RidgeClassifier' &&
+                node.querySelector('summary').textContent.includes('difficult'));
         if (new Set(rows.map(n=>n.dataset.revision)).size !== el('revision').options.length-1)
             throw Error('lost the earlier comparison');
         return rows.find(n=>n.textContent.includes('--fixture')).querySelector('a[href*="fixture="]').href;
@@ -963,11 +984,316 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     check_restarts(browser)?;
     check_margins(browser)?;
     check_searches(browser)?;
+    check_ridge_slopes(browser)?;
+    check_support_columns(browser)?;
+    check_tube(browser, false)?;
+    check_tube(browser, true)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP, 14 margin and 8 search settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid, 9 Bayes, 19 MLP, 14 margin, 8 search, 16 Ridge CV, 28 one-class, 78 SVR and 96 NuSVR settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_tube(browser: &mut Browser, learned: bool) -> Result<()> {
+    let (example, expected) = if learned {
+        ("learned-example", "CSR, ν 1. Half-width: Rust 0, Python 0.")
+    } else {
+        (
+            "tube-example",
+            "Selected ε: Rust 0.25, Python 0.25. Refit at 2: Rust 2.25, Python 3.25.",
+        )
+    };
+    let link = browser.eval(&format!("return el('{example}').href"))?;
+    let link = link.as_str().context("missing SVR example")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        check_operation_link(browser, link, expected)?;
+        let links = browser.eval(r#"
+            const revision=el('revision').value, cards=el('cards');
+            const learned=revision.startsWith('e9d996c');
+            const [ordinary,shifted,invalid,csr,kernel]=learned?
+                ['7ff3f97','fda06b7','8cb710f','f76156e','5837068']:
+                ['11a6e57','1859163','1c6d7b7','06d9939','f4deab3'];
+            el('search').value='';
+            el('search').dispatchEvent(new Event('input'));
+            const details=[...cards.querySelectorAll('details[data-fixture]')].filter(
+                d=>[ordinary,shifted,invalid,csr,kernel].includes(d.dataset.fixture.slice(0,7)));
+            for(const d of details) d.open=true;
+            const end=performance.now()+5000;
+            while(details.some(d=>!d.querySelector('.record table')) && performance.now()<end) await frame();
+            const panels=cards.querySelectorAll(learned?'.nu-svr-tube':'.svr-tube');
+            if(details.length!==9 || panels.length!==8 ||
+               !details.find(d=>d.dataset.fixture.startsWith(invalid))?.textContent.includes(
+                   learned?'Checked call: fit':'Checked call: predict'))
+                throw Error('missing SVR evidence');
+            const links=new Map(), swaps=[];
+            for(const panel of panels) {
+                const {model,fixture}=panel.closest('details[data-fixture]').dataset;
+                const [mode,setting]=panel.querySelectorAll('select'), raw=panel.querySelector('details');
+                const line=fixture.startsWith(ordinary), moved=fixture.startsWith(shifted);
+                const grid=!line && !moved, gram=fixture.startsWith(kernel);
+                const choices=moved?[null]:learned?(grid?['0.125','0.25','0.5','0.75','1']:['0.5','1']):
+                    grid?['2','1','0.25','0']:['0.1','3'];
+                const modes=line?['dense','CSR']:grid?['first','fourth','last']:['first','last'];
+                const n=learned?(grid?147:line?52:26):(grid?78:line?32:20);
+                raw.open=true;
+                if(!mode.labels.length || mode.length!==modes.length ||
+                   (moved?!!setting:!setting?.labels.length || setting.length!==choices.length) ||
+                   raw.querySelectorAll('tbody tr').length!==n ||
+                   raw.querySelectorAll('tr.outside').length!==(gram?(learned?23:17):moved?5:0) ||
+                   learned && !panel.textContent.includes('reference width is derived'))
+                    throw Error('missing SVR controls or outputs');
+                for(const value of modes) for(const e of choices) {
+                    mode.value=value; mode.dispatchEvent(new Event('change'));
+                    if(setting) {setting.value=e; setting.dispatchEvent(new Event('change'))}
+                    const expected=i=>{
+                        const first=value==='first', python=i===2;
+                        const wrong=gram && python && first, late=gram && python && value==='fourth';
+                        if(learned) {
+                            const nu=Number(e??.5), mass=7*nu/8, full=nu===1;
+                            if(!grid) {
+                                const id=first && !python?1:0;
+                                if(full) return [3,1,0,mass,1/8,0,-.25,1,-.5,2,.75,-1,3];
+                                return [3,21/32,21/32,mass,0,id,-.25,id+1,-3/16,id+2,7/16,
+                                    ...(first && python?[41/32,1/32]:[-23/32,65/32])];
+                            }
+                            const trial=nu<.5?[2,0,2-2*mass,mass,0,...(wrong?[4*mass,-4*mass]:[-4*mass,4*mass])]:
+                                nu===.5?[3,21/32,21/32,mass,0,...(wrong?[41/32,1/32]:[-23/32,65/32])]:
+                                nu===.75?[3,35/64,35/64,mass,0,...(wrong?[47/64,23/64]:[-81/64,151/64])]:
+                                [3,1,0,mass,1/8,...(wrong?[1,1]:[-1,3])];
+                            const scores=wrong?[-497/1024,-273/256,-3401/4096,-4441/16384,-.25,1,-.25]:
+                                [399/1024,175/256,3255/4096,15015/16384,.75,.75,15015/16384];
+                            const refit=wrong?19/8:57/32, prediction=wrong?1/8:late?3:2;
+                            return trial.concat(scores,[4,0,0,refit,refit-1,-prediction,prediction]);
+                        }
+                        if(line) return e==='3'?[0,1,1,1,1,1]:[2,1/30,0,-29/45,3,29/45,-1.9,1/30,59/30,3.9];
+                        if(moved) {
+                            const id=first && !python?1:0;
+                            return [3,.75,id,-.25,id+1,-.5,id+2,.75,...(first && python?[.75,.75]:[-1.25,2.75])];
+                        }
+                        const trial=e==='2'?[0,0,0,0]:e==='1'?[2,.5,...(wrong?[1.5,-.5]:[-.5,1.5])]:
+                            e==='0.25'?[3,.75,...(wrong?[.75,.75]:[-1.25,2.75])]:[3,1,...(wrong?[1,1]:[-1,3])];
+                        return trial.concat(wrong?[0,-21/16,-9/64,-.25,2,0,0,0,0,0]:
+                            [0,11/16,55/64,.75,.25,55/64,5,.25,...(late?[-2.75,3.25]:[-1.75,2.25])]);
+                    };
+                    for(const i of [1,2]) {
+                        const column=[...panel.querySelector('tbody').rows].map(r=>Number(r.cells[i].textContent));
+                        const target=expected(i);
+                        if(column.length!==target.length || column.some((v,k)=>!(Math.abs(v-target[k])<=(line?1e-14:0))) ||
+                           document.documentElement.scrollWidth>innerWidth) throw Error(`wrong SVR ${value} ${e}: ${column}`);
+                    }
+                    const url=fixture=>new URL('?'+new URLSearchParams({model,revision,fixture,
+                        [line?'layout':'zero']:value,...(setting?{[learned?'nu':'epsilon']:e}:{})}),location).href;
+                    const [share,swap]=panel.querySelectorAll('a');
+                    if(share.href!==url(fixture)) throw Error('wrong SVR share link');
+                    if(grid) {
+                        const other=new URL(swap.href).searchParams.get('fixture');
+                        if(other===fixture || swap.href!==url(other)) throw Error('SVR layout swap lost a setting');
+                        swaps.push(swap.href);
+                    }
+                    links.set(share.href,panel.querySelector('[role=status]').textContent);
+                }
+            }
+            if(links.size!==(learned?96:78) || swaps.length!==(learned?90:72) || swaps.some(url=>!links.has(url)))
+                throw Error('unpaired SVR controls');
+            return [...links];
+        "#)?;
+        for (href, status) in serde_json::from_value::<Vec<(String, String)>>(links)? {
+            check_operation_link(browser, &href, &status)?;
+        }
+        let bad_links = if learned {
+            [
+                link.replace("layout=CSR", "layout=COO"),
+                link.replace("&nu=1", ""),
+                link.replace("nu=1", "nu=1.0"),
+                format!("{link}&zero=first"),
+                format!("{link}&nu=0.5"),
+                format!("{link}&layout=dense"),
+                format!("{link}&epsilon=1"),
+            ]
+        } else {
+            [
+                link.replace("zero=fourth", "zero=second"),
+                link.replace("&epsilon=0.25", ""),
+                link.replace("epsilon=0.25", "epsilon=0.250"),
+                format!("{link}&zero=first"),
+                format!("{link}&epsilon=1"),
+                format!("{link}&layout=CSR"),
+                format!("{link}&nu=0.5"),
+            ]
+        };
+        for bad in bad_links {
+            check_operation_link(
+                browser,
+                &bad,
+                if learned {
+                    "requested NuSVR layout, row position or ν is unavailable"
+                } else {
+                    "requested SVR layout, row position or ε is unavailable"
+                },
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn check_support_columns(browser: &mut Browser) -> Result<()> {
+    let link = browser.eval("return el('support-example').href")?;
+    let link = link.as_str().context("missing one-class example")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        check_operation_link(browser, link, "Selected ν: Rust 0.5, Python 0.75.")?;
+        let links = browser.eval(r#"
+            const revision=el('revision').value, cards=el('cards');
+            el('search').value='';
+            el('search').dispatchEvent(new Event('input'));
+            const details=[...cards.querySelectorAll('details[data-model="svm.OneClassSVM"],details[data-model="pipeline.Pipeline"]')];
+            for(const card of details) card.open=true;
+            const end=performance.now()+5000;
+            while(details.some(d=>!d.querySelector('.record table')) && performance.now()<end) await frame();
+            const panels=cards.querySelectorAll('.support-columns');
+            if(details.length!==7 || panels.length!==6 ||
+               !details.some(d=>d.querySelector('.record pre')?.textContent.includes('Checked call: predict')))
+                throw Error('incomplete one-class evidence');
+            const links=new Map(), swaps=[];
+            for(const panel of panels) {
+                const {model,fixture}=panel.closest('details[data-fixture]').dataset;
+                const [mode,nu]=panel.querySelectorAll('select'), raw=panel.querySelector('details');
+                const capped=fixture.startsWith('71c0e25'), gram=fixture.startsWith('1070f96');
+                raw.open=true;
+                if(!mode.labels.length || (nu && !nu.labels.length) || mode.length!==2 ||
+                   raw.querySelectorAll('tbody tr').length!==(nu?50:capped?28:22) ||
+                   raw.querySelectorAll('tr.outside').length!==(nu?(gram?14:0):capped?0:7))
+                    throw Error('missing support, score or label');
+                for(const value of (capped?['dense','CSR']:['first','last'])) {
+                    mode.value=value; mode.dispatchEvent(new Event('change'));
+                    for(const choice of (nu?['0.75','0.5','0.125']:[null])) {
+                        if(nu) {nu.value=choice; nu.dispatchEvent(new Event('change'))}
+                        const first=value==='first', lost=gram && first;
+                        const column=i=>[...panel.querySelector('tbody').rows].map(r=>+r.cells[i].textContent);
+                        const expected=i=>{
+                            if(capped) return [1,1,3,1,1.5,1.5,0,-1];
+                            if(!nu) return first && i===2 ? [1,.5,2,1,5,6,1,1]
+                                : [first?2:1,.5,first?3:2,1,5,5,0,-1];
+                            const wrong=lost && i===2;
+                            const fit=choice==='0.75'?[18,wrong?-11:-9,-1,-1]:
+                                choice==='0.5'?[5,wrong?1:0,wrong?1:-1,1]:[.375,wrong?2.625:.375,1,1];
+                            return fit.concat(wrong?[.5,.5,.5,.75,.5,30,-1,-1]:[.5,1,.5,.5,1,13.75,-1,1]);
+                        };
+                        if([1,2].some(i=>column(i).join()!==expected(i).join()) ||
+                           document.documentElement.scrollWidth>innerWidth) throw Error(`wrong one-class ${value} ${choice}`);
+                        const url=fixture=>new URL('?'+new URLSearchParams({model,revision,fixture,
+                            ...(capped?{layout:value}:{zero:value}),...(nu?{nu:choice}:{})}),location).href;
+                        const [share,swap]=panel.querySelectorAll('a');
+                        if(share.href!==url(fixture)) throw Error('wrong one-class share link');
+                        if(nu) {
+                            const other=new URL(swap.href).searchParams.get('fixture');
+                            if(other===fixture || swap.href!==url(other)) throw Error('kernel link changed another setting');
+                            swaps.push(swap.href);
+                        }
+                        links.set(share.href,panel.querySelector('[role=status]').textContent);
+                    }
+                }
+            }
+            if(links.size!==28 || swaps.length!==24 || swaps.some(url=>!links.has(url)))
+                throw Error('unpaired kernel controls');
+            return [...links];
+        "#)?;
+        for (href, status) in serde_json::from_value::<Vec<(String, String)>>(links)? {
+            check_operation_link(browser, &href, &status)?;
+        }
+        for bad in [
+            link.replace("zero=first", "zero=middle"),
+            link.replace("&nu=0.5", ""),
+            link.replace("nu=0.5", "nu=0.50"),
+            format!("{link}&nu=0.75"),
+            format!("{link}&layout=CSR"),
+        ] {
+            check_operation_link(
+                browser,
+                &bad,
+                "requested one-class layout, row position or ν is unavailable",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn check_ridge_slopes(browser: &mut Browser) -> Result<()> {
+    let link = browser.eval("return el('slope-example').href")?;
+    let link = link.as_str().context("missing Ridge fold example")?;
+    for width in [1280, 320] {
+        browser.resize(width, 900, 1.)?;
+        check_operation_link(
+            browser,
+            link,
+            "CSR, α 1 at +1: Rust 41, Python 3. Selected α: Rust 2, Python 1.",
+        )?;
+        let links = browser.eval(r#"
+            el('revision').value='';
+            el('revision').dispatchEvent(new Event('input'));
+            const cards=[...el('cards').querySelectorAll('details[data-fixture]')].filter(
+                d=>/^(fc56490|f128103)/.test(d.dataset.revision));
+            for(const card of cards) card.open=true;
+            const panels=()=>cards.flatMap(d=>[...d.querySelectorAll('.ridge-slopes')]);
+            const end=performance.now()+5000;
+            while(panels().length<4 && performance.now()<end) await frame();
+            if(cards.length!==6 || panels().length!==4) throw Error('missing Ridge fixtures');
+            const links=new Map(), related=[];
+            for(const panel of panels()) {
+                const card=panel.closest('details[data-fixture]');
+                const {model,revision,fixture}=card.dataset;
+                const older=revision.startsWith('fc56490'), tied=fixture.startsWith('61e1f0a');
+                const [layout,alpha]=panel.querySelectorAll('select'), raw=panel.querySelector('details');
+                raw.open=true;
+                if(!layout.labels.length || !alpha.labels.length || raw.querySelectorAll('tbody tr').length!==38 ||
+                   raw.querySelectorAll('tr.outside').length!==(older && tied ? 11 : 0))
+                    throw Error('missing Ridge scores or changed labels');
+                for(const mode of ['dense','CSR']) for(const penalty of ['1','2']) {
+                    layout.value=mode; alpha.value=penalty;
+                    alpha.dispatchEvent(new Event('change'));
+                    const rows=[...panel.querySelector('tbody').rows];
+                    const [share,weight,version]=[...panel.querySelectorAll('a')].map(a=>a.href);
+                    const lost=older && tied && (mode==='dense' || penalty==='1');
+                    const winner=older && tied && mode==='CSR' ? 2 : 1;
+                    const expected=`${mode}, α ${penalty} at +1: Rust ${lost?41:3}, Python 3. Selected α: Rust ${winner}, Python 1.`;
+                    const column=i=>rows.map(r=>+r.cells[i].textContent);
+                    const rust=column(1), python=column(2);
+                    const accuracies=older && tied ? [.5, mode==='dense' ? .5 : 1] : [1,1];
+                    if(rows.length!==9 || (rust[1]>rust[0])!==lost || (python[1]===python[0])!==tied ||
+                       rust.slice(2).join()!==[lost?41:3,97,...accuracies,winner,3,97].join() ||
+                       python.slice(2).join()!=='3,97,1,1,1,3,97' || panel.querySelector('[role=status]').textContent!==expected ||
+                       document.documentElement.scrollWidth>innerWidth) throw Error(`wrong Ridge trace: ${expected}`);
+                    const url=(rev,hash)=>new URL('?'+new URLSearchParams({model,revision:rev,fixture:hash,layout:mode,alpha:penalty}),location).href;
+                    const other=key=>cards.find(c=>c.dataset[key]!==card.dataset[key] &&
+                        c.querySelector('.ridge-slopes')).dataset[key];
+                    if(share!==url(revision,fixture) || weight!==url(revision,other('fixture')) ||
+                       version!==url(other('revision'),fixture)) throw Error('Ridge link changed two settings');
+                    links.set(share,expected);
+                    related.push(weight,version);
+                }
+            }
+            if(links.size!==16 || related.some(url=>!links.has(url))) throw Error('incomplete Ridge replay links');
+            return [...links];
+        "#)?;
+        for (href, status) in serde_json::from_value::<Vec<(String, String)>>(links)? {
+            check_operation_link(browser, &href, &status)?;
+        }
+        for bad in [
+            link.replace("layout=CSR", "layout=COO"),
+            link.replace("&alpha=1", ""),
+            format!("{link}&alpha=2"),
+            format!("{link}&weight=2"),
+        ] {
+            check_operation_link(
+                browser,
+                &bad,
+                "requested Ridge layout or penalty is unavailable",
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -1491,12 +1817,22 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         // Track only real requests, outside the two simulated failures below.
         // A rejected fetch has no HTTP status and often omits the path.
         const fetchPage = window.fetch;
+        const reads = new Map(), retries = new Map();
         const original = async (path,...args) => {
+            const count = reads.get(path) ?? 0;
+            if(count) {
+                const failure = requests.get(path);
+                if(count !== 1 || !/^HTTP 50[234]$/.test(failure) || args[0]?.cache !== 'reload')
+                    throw Error(`unexpected repeat of ${path} after ${failure ?? 'success'}`);
+                retries.set(path, failure);
+            }
+            reads.set(path, count+1);
             requests.set(path, 'pending');
             try {
                 const response = await fetchPage(path,...args);
                 if(response.ok) requests.delete(path);
-                else requests.set(path, `HTTP ${response.status}`);
+                else requests.set(path, `HTTP ${response.status}` +
+                    (response.headers.has('Retry-After') ? ' with Retry-After' : ''));
                 return response;
             } catch(error) {
                 requests.set(path, String(error));
@@ -1506,8 +1842,8 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         let attempts = 0, resume, recent;
         window.fetch = async (path, ...args) => {
             if(path === 'recent.json') {
-                if(++attempts === 1) return new Response('',{status:503});
-                await new Promise(resolve=>{ resume = resolve; });
+                if(++attempts === 1) return new Response('',{status:503,headers:{'Retry-After':'0'}});
+                if(attempts === 2) await new Promise(resolve=>{ resume = resolve; });
                 const response = await original(path, ...args);
                 if(response.ok) recent = response.clone().json();
                 return response;
@@ -1543,7 +1879,8 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         panel.open=true;
         await frame();
         selectFeed('traffic');
-        if(attempts!==2) throw Error('successful study fetched again');
+        if(attempts !== (retries.has('recent.json') ? 3 : 2))
+            throw Error('successful study fetched again');
         const pilot=el('replication-panel');
         window.fetch = async (path,...args) => path==='capture/replay-72d8c14.json'
             ? new Response('{"mode":"pilot"}') : original(path,...args);
@@ -1556,7 +1893,7 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         let timingBytes;
         window.fetch = async (path,...args) => {
             const response = await original(path,...args);
-            if(path==='timings.json') timingBytes = response.clone().arrayBuffer();
+            if(path==='timings.json' && response.ok) timingBytes = response.clone().arrayBuffer();
             return response;
         };
         pilot.querySelector('[role=status] button').click();
@@ -1571,7 +1908,8 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         }
         await until(()=>panels.every(ready),'load all studies',panels);
         window.fetch = fetchPage;
-        const once = file=>fetched().filter(r=>r.name.endsWith('/streams/'+file)).length===1;
+        const once = file=>reads.get(file) === (retries.has(file) ? 2 : 1) &&
+            fetched().filter(r=>r.name.endsWith('/streams/'+file) && r.responseStatus < 400).length===1;
         if(!['timings.json','holdout.json','paced/windows.jsonl','optimized/windows.jsonl','replication.json',
              'capture/replay-72d8c14.json','pilot-2026-12-16/replay.json','pilot-2026-12-16-long/replay.json'].every(once))
             throw Error('repeated shared study fetch');
@@ -1580,8 +1918,12 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32, manifest: &str) ->
         window.checkedTimings = JSON.parse(new TextDecoder().decode(bytes));
         window.scrollTo({top:0,behavior:'instant'});
         return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length,
-                Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')];
+                Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join(''),
+                Array.from(retries, ([path, failure])=>`${path}: ${failure}`).join('; ')];
     "#)?;
+    if let Some(recovered) = sizes[4].as_str().filter(|s| !s.is_empty()) {
+        eprintln!("Recovered optional studies at {width}px: {recovered}");
+    }
     ensure!(
         sizes[3] == manifest,
         "timings.json differs at {width}px: SHA-256 {}, expected {manifest}",
@@ -1621,21 +1963,102 @@ fn stale_stream_test_stops_before_opening_the_browser() -> Result<()> {
 }
 
 #[test]
+#[ignore = "requires Chrome; exercises the replay's per-file recovery policy"]
+fn stream_study_recovery() -> Result<()> {
+    let url = site::preview(super::root()?.join("docs"), 0)?;
+    let mut browser = Browser::launch()?;
+    browser.resize(1280, 900, 1.)?;
+    browser.open(&format!("{url}streams/"))?;
+    browser.eval(r#"
+        const until = async (check, label) => {
+            const end = performance.now() + 10000;
+            while(!check() && performance.now() < end) await frame();
+            if(!check()) throw Error(label);
+        };
+        await until(()=>document.body.dataset.ready==='true', 'core replay');
+        const original = window.fetch, calls = new Map();
+        window.fetch = async (path, options) => {
+            const times = calls.get(path) ?? [];
+            calls.set(path, times);
+            times.push(performance.now());
+            if(times.length === 1) {
+                if(path === 'waits.json') return new Response('',{status:503});
+                if(path === 'holdout.json') return new Response('',{status:502});
+                if(path === 'blend.json') return new Response('',{status:504});
+                if(path === 'changes.json') return new Response('',{status:503,headers:{'Retry-After':'30'}});
+                if(path === 'gaussian.json') return new Response('invalid body');
+                if(path === 'drift-seeds.json') return new Response('',{status:404});
+                if(path === 'drift-alarms.json') throw TypeError('network offline');
+            } else {
+                if(times.length !== 2 || options?.cache !== 'reload' || times[1]-times[0] < 950)
+                    throw Error('unexpected retry '+path);
+                if(path === 'blend.json') return new Response('',{status:502});
+            }
+            return original(path, options);
+        };
+        const success = ['wait','split','change','warning'];
+        const failed = ['blend','probability','gaussian','seed','alarm'];
+        const panel = key=>el(key+'-panel');
+        for(const key of [...success,...failed]) panel(key).open = true;
+        await until(()=>[...success,...failed].every(key=>
+            ['ready','error'].includes(panel(key).dataset.study)), 'panels not settled');
+        const status = key=>panel(key).querySelector(':scope > .study-status');
+        for(const key of success) {
+            const code = key === 'wait' ? '503' : '502';
+            if(panel(key).dataset.study !== 'ready' || status(key).hidden ||
+               !status(key).textContent.includes(`loaded on retry after HTTP ${code}`))
+                throw Error(`${key}: ${status(key).textContent}`);
+        }
+        for(const key of failed)
+            if(panel(key).dataset.study !== 'error' || !status(key).querySelector('button'))
+                throw Error('missing local retry: '+key);
+        if(!status('blend').textContent.includes('502')) throw Error('lost second response');
+        const twice = ['waits.json','holdout.json','blend.json'];
+        const once = ['waits-long.json','waits-burst.json','bursts.json','changes.json',
+                      'gaussian.json','drift-seeds.json','drift-alarms.json'];
+        for(const path of [...twice,...once])
+            if(calls.get(path)?.length !== (twice.includes(path) ? 2 : 1))
+                throw Error(`unexpected requests for ${path}: ${calls.get(path)}`);
+        window.fetch = original;
+        status('blend').querySelector('button').click();
+        await until(()=>panel('blend').dataset.study==='ready','manual retry after two HTTP errors');
+        if(!status('blend').hidden) throw Error('stale recovery note');
+        return true;
+    "#)?;
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires Chrome; injects failures into a shared optional study"]
 fn stream_study_failures() -> Result<()> {
-    let url = site::preview(super::root()?.join("docs"), 0)?;
+    let root = super::root()?.join("docs");
+    let manifest = sha256(&fs::read(root.join("streams/timings.json"))?);
+    let url = site::preview(root, 0)?;
     let mut browser = Browser::launch()?;
     browser.call(
         "Page.addScriptToEvaluateOnNewDocument",
         json!({"source":r#"
             const realFetch = window.fetch;
             window.fetch = async (path, ...args) => {
+                if(innerWidth === 390) {
+                    if(['recent.json','timings.json'].includes(path) && !args[0]?.cache)
+                        return new Response('', {status:503});
+                    return realFetch(path,...args);
+                }
                 if(path !== 'holdout.json') return realFetch(path,...args);
                 if(innerWidth === 320) throw TypeError('network offline');
                 return new Response('', {status:504});
             };
         "#}),
     )?;
+    // Fail the first real read after the manual retry, and the chart's
+    // manifest read. Check the exact recovered bytes, not the error body.
+    open_studies(&mut browser, &url, 390, &manifest)?;
+    ensure!(
+        browser
+            .eval("return ['recent.json','timings.json'].every(path=>recovered.get(path)===503)")?
+            == true
+    );
     for (width, failure) in [(1280, "HTTP 504"), (320, "TypeError: network offline")] {
         let error = open_studies(&mut browser, &url, width, "").unwrap_err();
         let message = format!("{error:#}");
@@ -2557,31 +2980,10 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "optimized/windows.jsonl",
         "unpaced/windows.jsonl",
     ];
+    let archive = super::root()?.join(files).join("streams");
     for path in downloads {
-        // Check one actual browser download per format. Chrome throttles
-        // bursts of downloads from a frame, so fetch the other links in place.
-        let link = format!("document.querySelector('a[download][href=\"{path}\"]')");
-        let bytes = if matches!(
-            path,
-            "horizon.json" | "series/traffic.csv" | "capture/events.jsonl"
-        ) {
-            browser
-                .download(&format!("{link}.click()"))
-                .with_context(|| format!("downloading {path}"))?
-        } else {
-            let text = browser.eval(&format!(
-                "const r=await fetch({link}.href,{{cache:'no-store'}});
-                 if(!r.ok)throw Error(r.url);return r.text()"
-            ))?;
-            text.as_str()
-                .context("expected a text download")?
-                .as_bytes()
-                .to_vec()
-        };
-        ensure!(
-            bytes == fs::read(format!("{files}/streams/{path}"))?,
-            "wrong stream download: {path}"
-        );
+        let expected = fs::read(archive.join(path)).with_context(|| format!("reading {path}"))?;
+        check_stream_download(browser, path, &expected)?;
     }
     let link = browser.eval(
         "el('pilot-horizon').value='5';
@@ -2634,13 +3036,80 @@ fn press(browser: &mut Browser, key: &str, code: u8) -> Result<()> {
     Ok(())
 }
 
+fn check_stream_download(browser: &mut Browser, path: &str, expected: &[u8]) -> Result<()> {
+    let selector = json!(format!(r#"a[download][href="{path}"]"#));
+    let link = format!("document.querySelector({selector})");
+    // Chrome throttles bursts of clicks. Exercise a real download per
+    // format, then hash the other linked bytes inside the browser.
+    if matches!(
+        path,
+        "horizon.json" | "series/traffic.csv" | "capture/events.jsonl"
+    ) {
+        let bytes = browser
+            .download(&format!("{link}.click()"))
+            .with_context(|| format!("downloading {path}"))?;
+        ensure!(bytes == expected, "wrong stream download: {path}");
+        return Ok(());
+    }
+    let href = browser.eval(&format!(
+        "const link={link};
+         if (link?.href===new URL({},location.href).href) return link.href;",
+        json!(path)
+    ))?;
+    let url = href
+        .as_str()
+        .with_context(|| format!("missing or misdirected stream download: {path}"))?;
+    check_published_digest(browser, url, &sha256(expected))
+}
+
+#[test]
+#[ignore = "requires Chrome; exercises linked downloads on loopback"]
+fn stream_download_recovery() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = "pilot/events.jsonl";
+    let bytes = b"\xff\n";
+    fs::create_dir(dir.path().join("pilot"))?;
+    fs::write(dir.path().join(path), bytes)?;
+    fs::write(
+        dir.path().join("index.html"),
+        format!(r#"<a download href="{path}">Events</a>"#),
+    )?;
+    let url = site::preview(dir.path().canonicalize()?, 0)?;
+    let mut browser = Browser::launch()?;
+    browser.open(&url)?;
+    browser.eval(
+        "const original=window.fetch;
+         window.reads=[];
+         window.fetch=(url,options)=>{
+            if (url!==document.querySelector('a').href || options.cache!=='no-store')
+                throw Error('unexpected download');
+            if (reads.push(url)===1) return Promise.resolve(new Response('',{status:503}));
+            return original(url,options);
+         }",
+    )?;
+    check_stream_download(&mut browser, path, bytes)?;
+    ensure!(browser.eval("return reads.length")? == 2);
+    // These would be indistinguishable after Response.text() decoding.
+    let err = check_stream_download(&mut browser, path, b"\xfe\n").unwrap_err();
+    ensure!(err.to_string().contains("SHA-256") && err.to_string().contains(path));
+    for change in [
+        "document.head.insertAdjacentHTML('beforeend','<base href=\"/elsewhere/\">')",
+        "document.querySelector('base').remove(); document.querySelector('a').remove()",
+    ] {
+        browser.eval(change)?;
+        let err = check_stream_download(&mut browser, path, bytes).unwrap_err();
+        ensure!(
+            err.to_string().contains("missing or misdirected") && err.to_string().contains(path)
+        );
+    }
+    ensure!(browser.eval("return reads.length")? == 3);
+    Ok(())
+}
+
 fn check_calibration_reader(browser: &mut Browser) -> Result<()> {
     browser.resize(320, 850, 1.)?;
     browser.eval(
         "const chart=el('chart');
-         chart.scrollIntoView({block:'center'});
-         const end=performance.now()+5000;
-         while(!chart.querySelector('input') && performance.now()<end) await frame();
          const slider=chart.querySelector('input');
          if (!matchMedia('(prefers-reduced-motion: reduce)').matches ||
              chart.querySelector('.playing') || document.querySelector('.solution').open ||
@@ -2719,6 +3188,7 @@ fn check_books(
     browser.resize(320, 850, 1.)?;
     for (id, _) in BOOKS {
         browser.open(&format!("{url}notebooks/{id}.html"))?;
+        charts::ready(browser, id)?;
         if id == "calibration-gap" {
             check_calibration_reader(browser)?;
         }
@@ -2746,11 +3216,9 @@ fn check_books(
                 throw Error('reading mode should hide only code cells');
             el('showCode').click();
             if (code.some(c=>!c.getClientRects().length)) throw Error('hidden Rust cell');
-            chart.scrollIntoView({block:'center'});
-            const end=performance.now()+5000;
-            while (!chart.querySelector('.play') && performance.now()<end) await frame();
-            if (!chart.querySelector('.play') || document.documentElement.scrollWidth>innerWidth)
-                throw Error('missing or overflowing notebook');
+            const width=document.documentElement.scrollWidth;
+            if (width>innerWidth)
+                throw Error(`${chart.dataset.chart} notebook is ${width}px wide at ${innerWidth}px`);
             await Promise.all([...document.querySelectorAll('.reader img')].map(el=>el.decode()));
             return code.map(el=>el.textContent.trimEnd())
         ",
@@ -2772,9 +3240,9 @@ fn check_books(
     // Load a link from a fresh document, below the chart's lazy-load threshold.
     for (id, frame) in [("variance-layout", 6), ("ridge-cv", 14)] {
         browser.open(&format!("{url}notebooks/{id}.html#result-{id}-{frame}"))?;
+        charts::ready(browser, id)?;
         let target = browser.eval(
-            "const chart=el('chart'), end=performance.now()+5000;
-             while(!chart.querySelector('input') && performance.now()<end) await frame();
+            "const chart=el('chart');
              const slider=chart.querySelector('input');
              if (chart.querySelector('img').alt!==slider.getAttribute('aria-valuetext') ||
                  chart.nextElementSibling.querySelector('a').hash!==location.hash)
@@ -2782,6 +3250,9 @@ fn check_books(
              return slider.valueAsNumber",
         )?;
         ensure!(target == frame, "wrong reopened setting for {id}: {target}");
+    }
+    if generated.is_some() {
+        charts::recovery(browser, url)?;
     }
     browser.open(&format!("{url}notebooks/kmeans-motion.svg"))?;
     ensure!(

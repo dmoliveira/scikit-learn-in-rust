@@ -2392,6 +2392,54 @@ days = [1, 0]  # wet, dry
 fit = BernoulliNB().partial_fit([[1.], [0.]], days, classes=[0, 1])
 fit.set_params(binarize=2., alpha=.5).partial_fit([[1.], [2.]], days)
 print(f"{fit.predict_proba([[3.]])[0, 1]:.1%} rain")  # 75.0%`
+  },
+  {
+    title: "Which word gets the only column?",
+    text: "Three notes mention a color. One says red three times. The others each say blue once. A fourth note is blank. If we count every mention, red wins 3 to 2. If each note gets one vote per color, blue wins 2 to 1. Binary counting changes which word we keep, even before we encode the next note.",
+    try: "Require a word to appear in at least half the notes. In Rust replace Count(1) with Fraction(0.5); in Python add min_df=0.5. Why do both runs now keep blue? Add another blank note and predict what happens.",
+    imports: "feature_extraction::{DocumentFrequency::*, HashingOptions, VocabularyBuilder}",
+    rust: `let notes = ["red red red", "blue", "blue", ""];
+for binary in [false, true] {
+    let mut words = VocabularyBuilder::new(None, binary, true)?;
+    for note in notes {
+        words.push(note, &HashingOptions::default())?;
+    }
+    let fit = words.finish(Count(1), Fraction(1.), Some(1))?;
+    let (terms, rows) = fit.into_parts()?;
+    println!("{terms:?}: {}", rows.unwrap().to_dense());
+}`,
+    python: `from sklearn_rust import CountVectorizer
+
+notes = ["red red red", "blue", "blue", ""]
+for binary in [False, True]:
+    words = CountVectorizer(binary=binary, max_features=1)
+    rows = words.fit_transform(iter(notes))
+    print(words.get_feature_names_out(), rows.ravel())
+# ['red'] [3 0 0 0]
+# ['blue'] [0 1 1 0]`
+  },
+  {
+    title: "Do four draws cover four patches?",
+    text: "Slide a two-by-two window over nine pixels. Its top-left pixel can be 0, 1, 3 or 4. Scanning visits each corner once. Sampling four times with seed 0 visits only 1 and 4, each twice. The two outputs have the same shape. Which pixels did the sampler never see?",
+    try: "Raise the cap to 10. Why do you still get four draws? Remove the cap to see all four windows. Then try a patch as tall as the image.",
+    imports: "Axis, feature_extraction::{PatchExtractor, PatchSelection::*}",
+    rust: `let image = array![[0., 1., 2.], [3., 4., 5.], [6., 7., 8.]];
+let batch = image.view().insert_axis(Axis(0)).insert_axis(Axis(3));
+let window = PatchExtractor(2, 2);
+for pick in [All, Count { max: 4, seed: 0 }] {
+    let rows = window.transform_batch(batch, pick)?;
+    println!("{:?}", rows.column(0).to_vec());
+}`,
+    python: `import numpy as np
+from sklearn_rust import PatchExtractor
+
+batch = np.arange(9).reshape(1, 3, 3)
+for cap in [None, 4]:
+    window = PatchExtractor(patch_size=(2, 2),
+                            max_patches=cap, random_state=0)
+    print(window.transform(batch)[:, 0, 0].tolist())
+# [0.0, 1.0, 3.0, 4.0]
+# [1.0, 4.0, 4.0, 1.0]`
   }
 ];
 

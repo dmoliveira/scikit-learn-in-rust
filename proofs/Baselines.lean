@@ -20,6 +20,61 @@ theorem binary_bucket_cancellation (pos neg : Nat) :
   dsimp only
   split <;> split <;> omega
 
+-- One count per document comes from the first occurrence. All other
+-- occurrences are repeats. Blank documents contribute zero to both sums.
+theorem term_frequency_split (rows : List Nat) :
+    rows.sum = (rows.map (fun n => if n = 0 then 0 else 1)).sum +
+      (rows.map (fun n => n - 1)).sum := by
+  induction rows with
+  | nil => rfl
+  | cons n ns ih =>
+    simp only [List.map_cons, List.sum_cons]
+    split <;> omega
+
+-- Suppose b occurs in more documents. With one slot and no tie,
+-- a wins by raw count exactly when its extra repeats erase that lead.
+theorem binary_budget_flip (a b : List Nat) :
+    let hits := fun (xs : List Nat) => (xs.map (fun n => if n = 0 then 0 else 1)).sum
+    let repeats := fun (xs : List Nat) => (xs.map (fun n => n - 1)).sum
+    hits a < hits b →
+      (b.sum < a.sum ↔ hits b - hits a + repeats b < repeats a) := by
+  have ha := term_frequency_split a
+  have hb := term_frequency_split b
+  dsimp only
+  omega
+
+-- A block of query rows writes exactly where the same rows would land
+-- in one dense matrix. Even a row with no hits advances the row count.
+theorem query_block_offset (before rows row col width : Nat)
+    (hr : row < rows) (hc : col < width) :
+    let start := before * width
+    let target := start + (row * width + col)
+    target = (before + row) * width + col ∧
+      start ≤ target ∧ target < start + rows * width := by
+  have bound := Nat.mul_le_mul_right width (Nat.succ_le_of_lt hr)
+  rw [Nat.succ_mul] at bound
+  dsimp only
+  rw [Nat.add_mul]
+  omega
+
+-- A patch row packs all channels of one pixel before moving to the
+-- next column. Quotients and remainders recover the three coordinates.
+theorem patch_channel_roundtrip (row col channel width channels : Nat)
+    (hx : col < width) (hc : channel < channels) :
+    let offset := (row * width + col) * channels + channel
+    offset / channels / width = row ∧
+      offset / channels % width = col ∧ offset % channels = channel := by
+  have unpack (outer inner stride : Nat) (h : inner < stride) :
+      (outer * stride + inner) / stride = outer ∧
+      (outer * stride + inner) % stride = inner := by
+    rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt h,
+        Nat.zero_add, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt h]
+    exact ⟨rfl, rfl⟩
+  dsimp only
+  obtain ⟨pixels, color⟩ := unpack (row * width + col) channel channels hc
+  rw [pixels]
+  exact ⟨(unpack row col width hx).1, (unpack row col width hx).2, color⟩
+
 -- Encoding consults the training vocabulary, not the numeric value.
 -- Looking up names again recovers precisely the known entries, including
 -- an explicit zero (or any other value), in the original record order.
@@ -36,6 +91,33 @@ theorem dictionary_known_entries {Key Value : Type} (row : List (Key × Value))
     cases h : index e.1 with
     | none => simp [h, ih]
     | some j => simp [h, trained e.1 j h, ih]
+
+-- A compact vocabulary can use a different internal order. Following
+-- the selected positions recovers exactly the nonzero readings, in
+-- requested order, provided each retained slot still names the same key.
+theorem dictionary_selected_nonzero {Key : Type} (chosen : List Nat)
+    (slot : Nat → Nat) (old small : Nat → Key × Int)
+    (aligned : ∀ j ∈ chosen, small (slot j) = old j) :
+    ((chosen.map slot).map small).filter (fun p => p.2 != 0) =
+      (chosen.filter (fun j => (old j).2 != 0)).map old := by
+  induction chosen with
+  | nil => rfl
+  | cons j js ih =>
+    have head := aligned j (by simp)
+    have tail := ih (fun k hk => aligned k (List.mem_cons_of_mem j hk))
+    simp only [List.map_cons, head, List.filter_cons]
+    split <;> simp only [List.map_cons, tail]
+
+-- A numeric key and a tag can land in one unsigned column. Provided
+-- the contributions are already integers, wrapping after each addition
+-- gives exactly the same residue as wrapping the final sum.
+theorem dictionary_unsigned_sum (readings : List Nat) (start modulus : Nat) :
+    readings.foldl (fun a b => (a + b) % modulus) (start % modulus) =
+      (start + readings.sum) % modulus := by
+  induction readings generalizing start with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.foldl_cons, Nat.mod_add_mod, ih, List.sum_cons, Nat.add_assoc]
 
 -- Two equal-width vocabularies can swap the columns of a fitted linear
 -- predictor. The score changes exactly when both counts and weights differ.

@@ -13,6 +13,8 @@ use ndarray::ArrayView2;
 mod cv;
 pub use cv::{RidgeCV, RidgeClassifierCV, RidgeSelection};
 mod press;
+mod slope;
+use slope::SignedColumn;
 
 impl Ridge {
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<LinearModel> {
@@ -56,8 +58,7 @@ impl Ridge {
         fit_intercept: bool,
     ) -> Result<MultiLinearModel> {
         let data = RegressionData::new(x.into(), y, weights)?;
-        let rows: Vec<_> = (0..y.nrows()).collect();
-        data.ridge(&rows, fit_intercept, tolerance(data.x), self.alpha)
+        data.full_ridge(fit_intercept, self.alpha)
     }
 
     /// Sparse Ridge with an explicit relative tolerance and step budget per
@@ -77,6 +78,13 @@ impl Ridge {
         let data = RegressionData::new(x.into(), y, weights)?;
         let rows: Vec<_> = (0..y.nrows()).collect();
         data.ridge_with_reports(&rows, fit_intercept, tol, self.alpha, Some(max_iter))
+    }
+}
+
+impl RegressionData<'_> {
+    fn full_ridge(&self, intercept: bool, alpha: f64) -> Result<MultiLinearModel> {
+        let rows: Vec<_> = (0..self.y.nrows()).collect();
+        self.ridge(&rows, intercept, tolerance(self.x), alpha)
     }
 }
 
@@ -195,8 +203,10 @@ impl RidgeClassifier {
             targets,
             weights,
         } = Signed::new(x.shape().0, y, w, self.balanced)?;
-        let model =
-            Ridge::new(self.alpha).solve(x, targets.view(), Some(&weights), self.fit_intercept)?;
+        let data = RegressionData::new(x, targets.view(), Some(&weights))?;
+        let model = SignedColumn::new(&data, self.fit_intercept, 0..y.len())
+            .and_then(|column| column.solve(self.alpha))
+            .map_or_else(|| data.full_ridge(self.fit_intercept, self.alpha), Ok)?;
         Ok(RidgeDecision { model, classes })
     }
 }

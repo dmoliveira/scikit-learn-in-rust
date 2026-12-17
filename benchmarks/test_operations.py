@@ -10,12 +10,185 @@ from ridge_crossfit import exact_features, exact_line, fixture, responses
 import bayes_counts
 import linear_margins
 import mlp_restart
+import ridge_slopes
 import search_weights
 import sparse_readings
 import empty_documents
+import epsilon_tube
+import support_columns
 
 
 class OperationControls(unittest.TestCase):
+    def test_learned_width_needs_a_feasible_pair_of_side_masses(self):
+        name, _, data, _, tol, _ = next(epsilon_tube.nu_cases())
+        labels, values = epsilon_tube.responses(API(), data, tol, name)
+        outputs = dict(zip(labels, values, strict=True))
+        for layout in data["layouts"]:
+            self.assertEqual(outputs[f"{layout} · ν 0.5 · Half-width"], 21/32)
+            self.assertEqual(outputs[f"{layout} · ν 1 · Half-width"], 0)
+            self.assertEqual(outputs[f"{layout} · ν 1 · Mass per side"], 7/8)
+            self.assertEqual(outputs[f"{layout} · ν 1 · Cancelled per side"], 1/8)
+
+        x, y, w = (np.asarray(data[k], float) for k in ("x", "y", "weights"))
+        model = API()(name, kernel="linear", nu=.5).fit(x, y, sample_weight=w)
+        # No changes to the signed coefficients, intercept or predictions.
+        # Half the budget cannot fund this fit. Twice the budget forces
+        # overlap and zero width, at which the old line is suboptimal.
+        for nu, reason in [(.25, "infeasible side mass"), (1, "nonoptimal")]:
+            model.nu = nu
+            with self.assertRaisesRegex(AssertionError, reason):
+                epsilon_tube.trace(API(), model, x, y, w, x, x)
+
+    def test_a_hidden_half_width_cannot_be_guessed_from_saturated_supports(self):
+        x = np.zeros((8, 1))
+        y = np.arange(8.) ** 2
+        model = API()("NuSVR", kernel="linear", nu=.25).fit(x, y)
+        # A range of widths is optimal. Two capped supports cannot tell
+        # us which width the reference used internally.
+        with self.assertRaisesRegex(AssertionError, "no unique"):
+            epsilon_tube.trace(API(), model, x, y, np.ones(8), x, x)
+
+    def test_learned_tube_search_separates_validation_and_refit_column_errors(self):
+        _, moved, invalid, features, gram = epsilon_tube.nu_cases()
+        self.assertIn("all samples", rejection(API(), invalid[0], invalid[2]))
+        self.assertIsNone(rejection(API(), invalid[0], dict(invalid[2], weights=[0, .25, .5, 1])))
+        self.assertEqual(dict(features[2], kernel="precomputed"), gram[2])
+        for name, _, data, _, tol, _ in (moved, features, gram):
+            model = epsilon_tube.GRIDS.get(name, name)
+            labels, values = epsilon_tube.responses(API(), data, tol, model)
+            out = dict(zip(labels, values, strict=True))
+            if name == model:
+                for pos in data["orders"]:
+                    self.assertEqual(out[f"{pos} · Half-width"], 21/32)
+                    self.assertEqual(out[f"{pos} · Prediction at 2"], (1 if pos == "first" else 65)/32)
+                continue
+            for pos in data["orders"]:
+                shifted = data["kernel"] == "precomputed" and pos != "last"
+                first = shifted and pos == "first"
+                self.assertEqual(out[f"{pos} · Selected ν"], 1 if first else .75)
+                self.assertEqual(out[f"{pos} · ν 0.75 · Half-width"], 35/64)
+                self.assertEqual(out[f"{pos} · ν 0.75 · R²"], (-4441 if first else 15015)/16384)
+                self.assertEqual(out[f"{pos} · Refit · Prediction at 2"],
+                                 1/8 if first else 3 if shifted else 2)
+
+    def test_a_constant_tube_needs_a_certificate_not_just_agreement(self):
+        (_, _, data, _, tol, _), *_ = epsilon_tube.cases()
+        labels, values = epsilon_tube.responses(API(), data, tol)
+        outputs = dict(zip(labels, values, strict=True))
+        for layout in data["layouts"]:
+            self.assertEqual(outputs[f"{layout} · ε 0.1 · Supports"], 2)
+            self.assertEqual(outputs[f"{layout} · ε 3 · Supports"], 0)
+            self.assertEqual(outputs[f"{layout} · ε 3 · Prediction at -1"], 1)
+        x, y = np.asarray(data["x"], float), np.asarray(data["y"], float)
+        model = API()("SVR", kernel="linear", epsilon=3).fit(x, y)
+        # Same zero coefficients, same predictions, but the endpoints
+        # no longer fit. A simple round trip would still pass.
+        model.epsilon = .1
+        with self.assertRaisesRegex(AssertionError, "nonoptimal"):
+            epsilon_tube.trace(API(), model, x, y, np.ones(4), x, x)
+
+    def test_the_kernel_lookup_can_change_only_after_refitting(self):
+        _, moved, _, features, gram = epsilon_tube.cases()
+        from sklearn import svm
+        with self.assertRaisesRegex(AssertionError, "support IDs"):
+            epsilon_tube.responses(API(svm), moved[2], 0)
+        self.assertEqual(dict(features[2], kernel="precomputed"), gram[2])
+        for _, _, data, _, tol, _ in (features, gram):
+            labels, values = epsilon_tube.responses(API(), data, tol)
+            outputs = dict(zip(labels, values, strict=True))
+            for pos in data["orders"]:
+                first = pos == "first" and data["kernel"] == "precomputed"
+                fourth = pos == "fourth" and data["kernel"] == "precomputed"
+                scores = [outputs[f"{pos} · ε {eps} · R²"] for eps in data["epsilon"]]
+                self.assertEqual(scores, [0, -21/16, -9/64, -1/4] if first else [0, 11/16, 55/64, 3/4])
+                self.assertEqual(outputs[f"{pos} · Selected ε"], 2 if first else .25)
+                self.assertEqual(outputs[f"{pos} · Refit · Prediction at 2"],
+                                 0 if first else 3.25 if fourth else 2.25)
+
+    def test_empty_supports_do_not_waive_the_kernel_width_check(self):
+        _, _, (name, _, data, *_), *_ = epsilon_tube.cases()
+        self.assertIn("expecting 4 features", rejection(API(), name, data))
+        self.assertIsNone(rejection(API(), name, dict(data, query=[[-4, 2, 0, -2]])))
+        with patch("epsilon_tube.pickle.loads", side_effect=ValueError("bad checkpoint")):
+            with self.assertRaisesRegex(ValueError, "bad checkpoint"):
+                rejection(API(), name, data)
+
+    def test_moving_the_zero_changes_the_lookup_but_not_the_dual(self):
+        from sklearn import svm
+
+        ordinary, difficult, *_ = support_columns.cases()
+        self.assertEqual(support_columns.exact([3, 1, 2, 0], [1] * 4, .5),
+                         ([1, 3], [1, 1], Fraction(3, 2)))
+        keys, values = support_columns.responses(API(), ordinary[2])
+        self.assertEqual(dict(zip(keys, values, strict=True))["CSR · Label at 1.5"], -1)
+        keys, values = support_columns.responses(API(), difficult[2])
+        outputs = dict(zip(keys, values, strict=True))
+        for position in ("first", "last"):
+            self.assertEqual([outputs[f"{position} · {name}"] for name in ("Dual 1", "Dual 2", "Offset")],
+                             [.5, 1., 5.])
+        self.assertEqual(outputs["first · Decision at 2"], 1.)
+        self.assertEqual(outputs["last · Decision at 2"], 0.)
+        # A reference implementation in place of the port must fail the
+        # original-ID check, even with correct coefficients and offset.
+        with self.assertRaises(AssertionError):
+            support_columns.responses(API(svm), difficult[2])
+
+    def test_grid_order_only_breaks_the_precomputed_tie_with_the_zero_first(self):
+        *_, features, gram = support_columns.cases()
+        self.assertEqual(dict(features[2], kernel="precomputed"), gram[2])
+        for _, _, data, _, _ in (features, gram):
+            for first, second in ((.75, .5), (.5, .75)):
+                keys, values = support_columns.responses(API(), dict(data, nu=[first, second, .125]))
+                outputs = dict(zip(keys, values, strict=True))
+                for pos in ("first", "last"):
+                    tied = pos == "first" and data["kernel"] == "precomputed"
+                    prefix = f"{pos} · "
+                    self.assertEqual(outputs[prefix + "Selected ν"], first if tied else .5)
+                    self.assertEqual(outputs[prefix + "Best score"], .5 if tied else 1.)
+
+    def test_missing_column_must_be_rejected_by_the_reloaded_predictor(self):
+        _, _, (name, _, data, _, _), *_ = support_columns.cases()
+        self.assertIn("expecting 4 features", rejection(API(), name, data))
+        self.assertIsNone(rejection(API(), name, dict(data, query=[[0, 8, 2, 4]])))
+        with self.assertRaisesRegex(ValueError, "square"):
+            rejection(API(), name, dict(data, x=data["x"][:-1], weights=data["weights"][:-1]))
+
+    def test_refitted_labels_hide_a_different_penalty(self):
+        (_, ordinary), (_, tied), _ = ridge_slopes.cases()
+        (train, test), = tied["options"]["cv"]
+        for alpha in (1, 2):
+            slopes, labels = ridge_slopes.exact(tied, train, test, alpha)
+            self.assertEqual(slopes, [Fraction(v, 7 + alpha) for v in (1, 1, -3)])
+            self.assertEqual(labels, [3, 97])
+            slopes, labels = ridge_slopes.exact(tied, range(7), test, alpha)
+            self.assertEqual(slopes, [Fraction(v, 9 + alpha) for v in (3, 1, -5)])
+            self.assertEqual(labels, [3, 97])
+        # With the +1 label flipped, both accuracies fall to 1/2. The
+        # first penalty still wins, including when we change its order.
+        ordinary["y"][5] = 41
+        ordinary["options"]["alphas"].reverse()
+        names, values = ridge_slopes.responses(API(), ordinary, 1e-14)
+        result = dict(zip(names, values, strict=True))
+        for layout in ordinary["layouts"]:
+            self.assertEqual(result[f"{layout} · Selected α"], 2)
+            self.assertEqual(result[f"{layout} · Best score"], .5)
+
+    def test_rejecting_a_reading_after_splitting_does_not_count(self):
+        _, (_, valid), (_, bad) = ridge_slopes.cases()
+        name = "RidgeClassifierCV"
+        self.assertIn("NaN", rejection(API(), name, bad))
+        self.assertIsNone(rejection(API(), name, dict(bad, x=valid["x"])))
+
+        def late_error(name, **options):
+            class Late:
+                def fit(self, *args, **kwargs):
+                    next(options["cv"])
+                    raise ValueError("input contains NaN")
+            return Late()
+
+        with self.assertRaisesRegex(AssertionError, "consumed"):
+            rejection(late_error, name, bad)
+
     def test_repeated_coordinates_reach_both_searches_before_any_reduction(self):
         for name, case, data, _, tol, _ in search_weights.cases():
             if case != "difficult":

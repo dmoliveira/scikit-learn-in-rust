@@ -1,0 +1,12 @@
+Rust 1.100.1 • scikit-learn 1.10.0 • NumPy 2.3.5 • SciPy 1.18.1 • CPython 3.12.16 • macOS arm64 • 2026-12-17
+Source revision: 18fd7e3523c16aa0155109541bc8191e9620a6a4
+cargo xtask reference dictionary_reference
+
+running 2 tests
+test dictionary_preserves_known_entries_including_signed_zero ... ok
+test selected_readings_round_trip_without_a_full_width_dense_matrix ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.27s
+
+Same test executable, --ignored --nocapture
+32,768 → 2 keys · 16,385 queries · 16384 stored entries · 12288 nonzero readings

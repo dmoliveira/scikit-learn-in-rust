@@ -71,6 +71,26 @@ def test_one_feature_explains_the_zero_weight_reversal(cls):
             assert_array_equal(fit.predict([[.5]]), [label])
 
 
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_array])
+def test_through_origin_slopes_keep_a_class_tie_across_penalties(rows, restore):
+    x = np.array([-1., 0., -1., 1., 2., 1., -1.])[:, None]
+    y = np.array([3, 41, 97, 41, 3, 3, 97])
+    train, test = [0, 1, 2, 3, 4], [5, 6]
+    options = dict(fit_intercept=False, alphas=[1., 2.], cv=[(train, test)])
+    selected = restore(rust.RidgeClassifierCV(**options).fit(rows(x), y))
+    oracle = ref.RidgeClassifierCV(**options).fit(rows(x), y)
+    assert selected.alpha_ == oracle.alpha_ == 1.
+    assert selected.best_score_ == oracle.best_score_ == 1.
+    assert_array_equal(selected.scores_.ravel(), [1., 1.])
+    assert_allclose(selected.coef_, oracle.coef_, rtol=0, atol=1e-14)
+    for alpha in options["alphas"]:
+        fit = rust.RidgeClassifier(alpha=alpha, fit_intercept=False).fit(rows(x[train]), y[train])
+        # At x = 1 the first two classes tie. A small coefficient error
+        # can still cost one of the two validation points.
+        assert_array_equal(fit.coef_[:, 0], np.array([1., 1., -3.]) / (7 + alpha))
+        assert_array_equal(fit.predict(rows(x[test])), y[test])
+
+
 @pytest.mark.parametrize("cls", ["RidgeClassifier", "RidgeClassifierCV"])
 @pytest.mark.parametrize("rows", [np.asarray, sparse.csr_matrix])
 def test_column_labels_and_a_scalar_weight_keep_the_class_order(cls, rows):

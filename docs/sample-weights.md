@@ -550,6 +550,53 @@ the three margins. The largest margin wins even if all are negative.
   difference over 120 margins was `7.77e-16` (rounded). Fixture SHA-256:
   `0751b27758e7fd1f3b72d95bbb56e9ed75d1239e429e9a4f2207241164acac32`.
 
+## Can the penalty break a class tie?
+
+Fit a line through the origin to each class's signed targets. Two
+classes have the same slope at penalty 1. Can penalty 2 separate them?
+Try the same seven rows as a dense array and as CSR.
+
+```python
+import numpy as np
+from scipy.sparse import csr_matrix
+from sklearn_rust import RidgeClassifierCV
+
+x = np.array([-1., 0., -1., 1., 2., 1., -1.])[:, None]
+y = [3, 41, 97, 41, 3, 3, 97]
+fold = [([0, 1, 2, 3, 4], [5, 6])]
+for rows in (x, csr_matrix(x)):
+    model = RidgeClassifierCV(alphas=[1., 2.], cv=fold, fit_intercept=False)
+    model.fit(rows, y)
+    np.testing.assert_array_equal(model.scores_[:, 0], [1., 1.])
+    assert model.alpha_ == 1.
+    np.testing.assert_array_equal(model.coef_[:, 0], [.3, .1, -.5])
+```
+
+**No.** Each slope is `sum(w x y) / (sum(w x²) + alpha)`. The penalty
+changes the same positive denominator for every class. The training
+rows have unit weights and `sum(x²) = 7`:
+
+| Class | Signed targets on the first five rows | Numerator | Slope at 1 | Slope at 2 |
+|---|---|---:|---:|---:|
+| 3 | `+ − − − +` | 1 | 1/8 | 1/9 |
+| 41 | `− + − + −` | 1 | 1/8 | 1/9 |
+| 97 | `− − + − −` | −3 | −3/8 | −3/9 |
+
+At `+1`, class 3 wins the tie with 41 by label order. At `−1`, class 97
+wins outright. Both penalties get both rows right, so the first penalty
+wins. **Why do the fitted slopes differ from the table?** Refitting adds
+the last two rows, giving numerators `[3, 1, −5]` and denominator 10.
+
+[Before the fix](https://github.com/dmoliveira/scikit-learn-in-rust/issues/555),
+the first two dense slopes at penalty 1 were `0.12499999999999994` and
+`0.125`. That cost one correct answer. CSR also lost the first tie but
+won the second, selecting penalty 2. The [one-column solve](../src/linear_model/ridge/slope.rs)
+checks that the weighted products and sums are exact before dividing.
+If a check fails, it uses the general solver. The same check applies to
+the final leave-one-out fit; deleted losses still use the spectrum.
+The [tests](../tests/ridge.rs) also give the larger label a real lead of
+`1 / (2^52 + 4)`. Treating nearby margins as ties would erase that lead.
+
 ## Is one positive weight enough for RANSAC?
 
 **RANSAC** fits on a random subset, then fits again on the winning

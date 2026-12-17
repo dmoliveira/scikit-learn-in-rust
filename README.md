@@ -33,6 +33,7 @@ project is experimental. APIs and numerical results may change.
 | [📉 What does regularization cost?](https://dmoliveira.github.io/scikit-learn-in-rust/#lab) | Increase the ridge penalty and watch the fitted line and residuals. |
 | [🧭 Why center the data?](https://dmoliveira.github.io/scikit-learn-in-rust/#projection) | Shift the points and compare PCA with truncated SVD. |
 | [⏱ Can a model beat the last reading?](https://dmoliveira.github.io/scikit-learn-in-rust/streams/) | Replay a sensor forecast. See how the model adapts when the rule changes. |
+| [🔎 Can four draws miss half the patches?](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook) | In lesson 108, slide a window over nine pixels. [Find the missing column](docs/patches.md) when you switch to sampling. |
 | [🦀 How do I implement it?](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook) | Switch between Rust and Python examples, then try changing the input locally. |
 
 [All visual notebooks](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks) ·
@@ -292,12 +293,16 @@ Try [a missing reading that becomes an outlier](examples/anomaly_forest.md#can-a
 [which tree and leaf produced a column](examples/anomaly_forest.md#which-tree-owns-column-three)
 with `get_feature_names_out()`. Choose `sparse_output=False` for dense NumPy output.
 
-`LinearSVR` and L2 one-vs-rest `LinearSVC` accept dense or sparse rows
-and sample weights in the default build. [Try both regression losses](docs/svm.md#can-a-zero-weight-row-overflow)
-or [predict which class wins a tie](docs/svm.md#which-class-wins-a-tie).
+`LinearSVR`, `SVR`, `NuSVR`, L2 one-vs-rest `LinearSVC` and `OneClassSVM` accept
+dense or sparse rows and sample weights in the default build. [Try both linear
+regression losses](docs/svm.md#can-a-zero-weight-row-overflow), [widen the
+epsilon tube](docs/svm.md#can-a-regressor-have-no-support-vectors),
+[learn its width](docs/svm.md#how-wide-is-a-learned-tube), [predict which class
+wins a tie](docs/svm.md#which-class-wins-a-tie) or [move a zero-weight
+row](docs/svm.md#can-moving-an-unused-row-change-a-prediction).
 
-To enable the 11 optional FerroLearn-backed estimators (the five kernel SVMs, Gaussian
-mixtures, `AdaBoost*`, `Bagging*`) and L1 or Crammer–Singer `LinearSVC`
+To enable the 8 optional FerroLearn-backed estimators (`SVC`, `NuSVC`,
+Gaussian mixtures, `AdaBoost*`, `Bagging*`) and L1 or Crammer–Singer `LinearSVC`
 training, install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and build with
 `maturin develop --release --features full`.
@@ -891,6 +896,9 @@ print(model.predict(words.transform(["rose bloom", "goal kick"])))
 
 `CountVectorizer`, `TfidfTransformer` and `TfidfVectorizer` return dense arrays
 by default. With `sparse_output=True` they return SciPy CSR matrices.
+New count vectorizers return `int64`. Use `dtype="float64"` for floating-point
+counts. In [lesson 107](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook),
+give the vocabulary just one column. [Which word wins?](docs/vocabulary.md)
 Pass the fitted count vectorizer's `get_feature_names_out()` to
 `TfidfTransformer.get_feature_names_out()` to keep the terms as labels.
 [Check the vocabulary order →](tests/test_text.py)
@@ -913,6 +921,8 @@ For named measurements, Python's `DictVectorizer` returns CSR by default.
 Use `sparse=False` for a NumPy array. Rust's `DictVectorizer::transform_sparse`
 keeps explicit zeros and skips unseen names. Try [lesson 105](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook)
 to tell a zero reading from an absent gauge.
+[Select two columns with the same display name](docs/fitted-state.md#can-two-columns-both-be-called-1)
+and recover their separate readings after reloading the model.
 
 ### Check word boundaries before training
 
@@ -1306,8 +1316,8 @@ the same Rust summaries.
 The default Rust build compiles imports for **all 207 paths** in scikit-learn
 1.10.0's [`all_estimators()` snapshot](docs/estimators.json). This includes
 transformers, selectors and meta-estimators. Python bindings export all
-**207 paths** (196 core and pure-Python estimators out of the box, plus
-11 optional FerroLearn-backed estimators when built with `--features full`
+**207 paths** (199 core and pure-Python estimators out of the box, plus
+8 optional FerroLearn-backed estimators when built with `--features full`
 and OpenBLAS).
 
 > [!IMPORTANT]

@@ -5,7 +5,8 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse import csc_array, csr_matrix  # type: ignore[import-untyped]
 from sklearn.model_selection import GroupKFold  # type: ignore[import-untyped]
-from sklearn_rust import LinearSVC, LogisticRegression, LogisticRegressionCV, RidgeClassifier, RidgeClassifierCV
+from sklearn_rust import (LinearSVC, LogisticRegression, LogisticRegressionCV, OneClassSVM,
+                          RidgeClassifier, RidgeClassifierCV)
 
 
 class Margins(RidgeClassifier):
@@ -25,6 +26,10 @@ class Paths(LogisticRegressionCV):
 
 
 class Boundary(LinearSVC):
+    pass
+
+
+class Support(OneClassSVM):
     pass
 
 
@@ -95,6 +100,17 @@ def check_classifiers() -> None:
     assert_type(svm.decision_function(query), NDArray[np.float64])
     assert_type(svm.predict(query), NDArray[Any])
     assert_type(svm.score(rows, labels, sample_weight=weights), float)
+
+    novelty = Support().set_params(kernel="linear").fit(train, sample_weight=weights)
+    assert_type(novelty, Support)
+    assert_type(novelty.support_, NDArray[np.intp])
+    assert_type(novelty.offset_, NDArray[np.float64])
+    assert_type(novelty.violation_, float)
+    assert_type(novelty.n_iter_, int)
+    assert_type(novelty.predict(query), NDArray[np.intp])
+    assert_type(novelty.decision_function(rows), NDArray[np.float64])
+    assert_type(novelty.score_samples(train), NDArray[np.float64])
+    assert_type(novelty.fit_predict(rows, sample_weight=1.), NDArray[np.intp])
 
 
 if __name__ == "__main__":

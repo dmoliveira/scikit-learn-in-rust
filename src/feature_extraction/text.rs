@@ -1,49 +1,34 @@
-use super::{DictVectorizer, tokenize};
+use super::{DictVectorizer, DocumentFrequency, HashingOptions, TermQuery, VocabularyBuilder};
 use crate::{
     Matrix, Result, Vector,
     csr::{CsrMatrix, Features},
     preprocessing::Norm,
     reduction::row_mass,
 };
-use std::collections::BTreeMap;
 
 #[cfg(feature = "serde")]
 mod checkpoint;
 
-// Keep a single document's token map and the vocabulary, not every tokenized row.
-fn vocabulary(docs: &[impl AsRef<str>]) -> Result<(DictVectorizer, Vector)> {
-    let mut df = BTreeMap::<String, f64>::new();
+fn vocabulary(docs: &[impl AsRef<str>]) -> Result<super::VocabularyFit> {
+    let mut builder = VocabularyBuilder::new(None, false, false)?;
+    let windows = HashingOptions::default();
     for doc in docs {
-        for term in tokenize(doc.as_ref()).into_keys() {
-            *df.entry(term).or_default() += 1.;
-        }
+        builder.push(doc.as_ref(), &windows)?;
     }
-    if df.is_empty() {
-        return Err("empty vocabulary");
-    }
-    let (vocabulary, counts): (Vec<_>, Vec<_>) = df.into_iter().unzip();
-    Ok((DictVectorizer { vocabulary }, Vector::from_vec(counts)))
+    builder.finish(
+        DocumentFrequency::Count(1),
+        DocumentFrequency::Fraction(1.),
+        None,
+    )
 }
 
 fn counts(dict: &DictVectorizer, docs: &[impl AsRef<str>], binary: bool) -> Result<CsrMatrix> {
-    let mut offsets = vec![0];
-    let mut indices = Vec::new();
-    let mut values = Vec::new();
+    let mut query = TermQuery::sorted(&dict.vocabulary, binary);
+    let windows = HashingOptions::default();
     for doc in docs {
-        for (term, count) in tokenize(doc.as_ref()) {
-            if let Ok(j) = dict.vocabulary.binary_search(&term) {
-                indices.push(j);
-                values.push(if binary { 1. } else { count });
-            }
-        }
-        offsets.push(indices.len());
+        query.push(doc.as_ref(), &windows)?;
     }
-    CsrMatrix::new(
-        (docs.len(), dict.vocabulary.len()),
-        offsets,
-        indices,
-        values,
-    )
+    query.finish()
 }
 
 /// Lowercase word unigrams with at least two alphanumeric or underscore characters.
@@ -55,8 +40,10 @@ pub struct CountVectorizer {
 
 impl CountVectorizer {
     pub fn fit(docs: &[impl AsRef<str>]) -> Result<Self> {
-        let (dictionary, _) = vocabulary(docs)?;
-        Ok(Self { dictionary })
+        let (vocabulary, _) = vocabulary(docs)?.into_parts()?;
+        Ok(Self {
+            dictionary: DictVectorizer { vocabulary },
+        })
     }
 
     pub fn transform_sparse(&self, docs: &[impl AsRef<str>]) -> Result<CsrMatrix> {
@@ -138,7 +125,7 @@ fn count_max(row: &[f64]) -> Result<f64> {
 }
 
 impl TfidfTransformer {
-    fn from_df(rows: usize, width: usize, df: Vector, options: TfidfOptions) -> Self {
+    pub(super) fn from_df(rows: usize, width: usize, df: Vector, options: TfidfOptions) -> Self {
         let smooth = f64::from(options.smooth_idf);
         let idf = if options.use_idf {
             df.mapv_into(|d| ((rows as f64 + smooth) / (d + smooth)).ln() + 1.)
@@ -150,6 +137,34 @@ impl TfidfTransformer {
             options,
             idf,
         }
+    }
+
+    /// Transfer fitted weights in feature order. Only an unsmoothed model
+    /// can assign positive infinity to a column missing from all documents.
+    pub fn from_idf(width: usize, options: TfidfOptions, idf: Vector) -> Result<Self> {
+        let range = 1.0..=1.0 + (usize::MAX as f64).ln_1p();
+        let expected = if options.use_idf { width } else { 0 };
+        if width == 0
+            || idf.len() != expected
+            || idf
+                .iter()
+                .any(|v| !range.contains(v) && (options.smooth_idf || *v != f64::INFINITY))
+        {
+            return Err("invalid inverse document frequencies");
+        }
+        Ok(Self {
+            width,
+            options,
+            idf,
+        })
+    }
+
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    pub fn options(&self) -> TfidfOptions {
+        self.options
     }
 
     pub fn fit<'a>(x: impl Into<Features<'a>>) -> Result<Self> {
@@ -296,7 +311,12 @@ impl TfidfTransformer {
     /// CSR interchange also represents infinite unnormalized weights, unlike
     /// the finite features accepted by [`CsrMatrix::new`].
     pub fn sparse_parts<'a>(&self, x: impl Into<Features<'a>>) -> Result<SparseParts> {
-        let x = self.prepare(x.into().to_csr()?)?;
+        self.weight_counts(x.into().to_csr()?)
+    }
+
+    /// Consume a freshly counted matrix without copying the CSR buffers.
+    pub fn weight_counts(&self, x: CsrMatrix) -> Result<SparseParts> {
+        let x = self.prepare(x)?;
         if self.options.norm.is_some() {
             return Ok(x.into_parts());
         }
@@ -334,11 +354,18 @@ impl TfidfVectorizer {
     }
 
     pub fn fit_with_options(docs: &[impl AsRef<str>], options: TfidfOptions) -> Result<Self> {
-        let (dictionary, df) = vocabulary(docs)?;
+        let fit = vocabulary(docs)?;
+        let weighting = fit.weighting(options)?;
+        let (vocabulary, _) = fit.into_parts()?;
         Ok(Self {
-            dictionary,
-            weighting: TfidfTransformer::from_df(docs.len(), df.len(), df, options),
+            dictionary: DictVectorizer { vocabulary },
+            weighting,
         })
+    }
+
+    /// Recover the ordered training terms and the exact fitted weighting.
+    pub fn into_parts(self) -> (Vec<String>, TfidfTransformer) {
+        (self.dictionary.vocabulary, self.weighting)
     }
 
     pub fn idf(&self) -> &Vector {

@@ -1,5 +1,10 @@
 {
   "operation_reports": [
+    "docs/reliability/runs/operations-e9d996c.json",
+    "docs/reliability/runs/operations-f5f2ec3.json",
+    "docs/reliability/runs/operations-6da7e9b.json",
+    "docs/reliability/runs/operations-f128103.json",
+    "docs/reliability/runs/operations-fc56490.json",
     "docs/reliability/runs/operations-a8136a9.json",
     "docs/reliability/runs/operations-4b44bc8.json",
     "docs/reliability/runs/operations-e246193.json",
@@ -21,6 +26,11 @@
     "report": "docs/profiles/forest-votes.json",
     "report_sha256": "a79b9beaf9ef87dc219f7d67bfdd6d4073f4b4d01b34d3acfa698fe89466a2c3",
     "compare_with": [
+      "e9d996c79b9410a6b3423e4ffbb78a7423101041",
+      "f5f2ec356c249b06512407ee8fde691e4dd54a2c",
+      "6da7e9b02f65414248f2321ae12752e364d7f34b",
+      "f128103954fcf58061c718e7f035d56b39796881",
+      "fc56490e75005066e199e13e0a3a52142ad15312",
       "a8136a907c1358f932828f9160bd1a6297510cea",
       "4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a",
       "e2461938dde54b1fafeee365f8c878329c47eb9f",
@@ -5458,12 +5468,25 @@
       "module": "feature_extraction",
       "name": "CountVectorizer",
       "source": [
-        "src/feature_extraction/text.rs", "src/feature_extraction.rs", "src/feature_extraction/text/checkpoint.rs",
-        "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"
+        "src/feature_extraction/text.rs",
+        "src/feature_extraction.rs",
+        "src/feature_extraction/text/checkpoint.rs",
+        "python/sklearn_rust/feature_extraction.py",
+        "bindings/src/features/vocabulary.rs",
+        "src/feature_extraction/vocabulary.rs",
+        "python/sklearn_rust/_vocabulary.py"
       ],
       "tests": [
-        "tests/csr.rs", "tests/text_state.rs", "tests/test_text.py", "tests/test_text_restart.py",
-        "tests/test_sparse_centroid.py", "benchmarks/tests/text_restart_reference.rs", "benchmarks/check_document_counts.py"
+        "tests/csr.rs",
+        "tests/text_state.rs",
+        "tests/test_text.py",
+        "tests/test_text_restart.py",
+        "tests/test_sparse_centroid.py",
+        "benchmarks/tests/text_restart_reference.rs",
+        "benchmarks/check_document_counts.py",
+        "tests/test_vocabulary.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/tests/text_restart_reference/vocabulary.rs"
       ],
       "theorems": [
         {
@@ -5520,14 +5543,44 @@
           "name": "swapped_word_gap",
           "path": "proofs/Baselines.lean",
           "scope": "For a downstream linear score on two integer counts, exchanging the corresponding vocabulary positions is invisible exactly when either the counts or their coefficients coincide."
+        },
+        {
+          "name": "binary_budget_flip",
+          "path": "proofs/Baselines.lean",
+          "scope": "Two terms, one column, natural counts. If blue occurs in more documents, red wins by count exactly when its advantage in repeated mentions exceeds that deficit."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference text_restart_reference",
+          "date": "2026-12-17",
+          "options": "Compare the one-pass Rust counter with CountVectorizer on training and 8,193 held-out notes. Exact names, CSR offsets, indices and counts for pruned words, binary padded character windows and a fixed order with one unseen term.",
+          "report": "docs/reliability/runs/vocabulary-62131dc.txt",
+          "samples": 32768,
+          "status": "passed",
+          "test": "vocabulary::filters_and_declared_columns_preserve_both_splits",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ]
     },
     {
       "module": "feature_extraction",
       "name": "DictVectorizer",
-      "source": ["src/feature_extraction.rs", "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"],
-      "tests": ["tests/features.rs", "tests/test_text.py", "benchmarks/tests/dictionary_reference.rs"],
+      "source": [
+        "src/feature_extraction.rs",
+        "python/sklearn_rust/feature_extraction.py",
+        "src/feature_extraction/dictionary.rs",
+        "bindings/src/features/dictionary.rs"
+      ],
+      "tests": [
+        "tests/features.rs",
+        "tests/test_text.py",
+        "benchmarks/tests/dictionary_reference.rs",
+        "tests/dict_vectorizer.rs",
+        "tests/test_dict_vectorizer.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/pipeline_types.py"
+      ],
       "theorems": [
         {
           "name": "dictionary_known_entries",
@@ -5568,6 +5621,16 @@
           "name": "named_cell",
           "path": "proofs/FeatureRows.lean",
           "scope": "With sort disabled, the same fitted gather selects both the original first-seen name and its optional payload in every query row."
+        },
+        {
+          "name": "dictionary_selected_nonzero",
+          "path": "proofs/Baselines.lean",
+          "scope": "For integer readings, if each selected slot preserves its key and value, reading the compact columns in the requested order and dropping zeros recovers exactly the selected nonzero readings."
+        },
+        {
+          "name": "dictionary_unsigned_sum",
+          "path": "proofs/Baselines.lean",
+          "scope": "For nonnegative integer contributions to a single column, reducing the running sum modulo the unsigned range at each addition agrees with reducing the total once."
         }
       ],
       "checks": [
@@ -5579,6 +5642,16 @@
           "samples": 32768,
           "status": "passed",
           "test": "dictionary_preserves_known_entries_including_signed_zero",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference dictionary_reference",
+          "date": "2026-12-17",
+          "options": "Learn 32,768 keys from one mapping. Keep columns 32,767 and 0 in that order. On 16,385 held-out mappings compare both dense columns, the coordinates and bits of 16,384 stored entries (including negative zeros), and 12,288 decoded nonzero readings.",
+          "report": "docs/reliability/runs/dictionary-18fd7e3.txt",
+          "samples": 1,
+          "status": "passed",
+          "test": "selected_readings_round_trip_without_a_full_width_dense_matrix",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ]
@@ -5710,10 +5783,21 @@
     {
       "module": "feature_extraction",
       "name": "PatchExtractor",
-      "source": ["src/feature_extraction.rs", "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"],
+      "source": [
+        "src/feature_extraction.rs",
+        "bindings/src/features.rs",
+        "python/sklearn_rust/feature_extraction.py",
+        "src/feature_extraction/patches.rs"
+      ],
       "tests": [
-        "tests/features.rs", "tests/test_patch_extractor.py", "tests/test_full_coverage.py",
-        "benchmarks/check_patch_layout.py"
+        "tests/features.rs",
+        "tests/test_patch_extractor.py",
+        "tests/test_full_coverage.py",
+        "benchmarks/check_patch_layout.py",
+        "tests/patches.rs",
+        "tests/test_patches.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/tests/patch_reference.rs"
       ],
       "theorems": [
         {
@@ -5800,6 +5884,24 @@
           "name": "selected_patch",
           "path": "proofs/WindowGrid.lean",
           "scope": "Directly extracting each selected ID gives the full scan's patch at that ID, even if it was already selected earlier."
+        },
+        {
+          "name": "patch_channel_roundtrip",
+          "path": "proofs/Baselines.lean",
+          "scope": "For a valid column and channel, integer division and remainder recover the local row, column and channel from a flattened patch offset."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference patch_reference",
+          "date": "2026-12-17",
+          "options": "Compare the bits of every pixel in 257 images of 17 × 23 pixels, with one and three channels. Check exhaustive order, fractions 0.375 and 0.5, capped draws with replacement, seeds 0 and 4294967295, single-position axes and zero output rows.",
+          "report": "docs/reliability/runs/patches-3129430.txt",
+          "samples": 257,
+          "scope": "stateless",
+          "status": "passed",
+          "test": "patch_pixels_match_in_image_row_column_channel_order",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ]
     },
@@ -5807,13 +5909,22 @@
       "module": "feature_extraction",
       "name": "TfidfTransformer",
       "source": [
-        "src/feature_extraction/text.rs", "src/feature_extraction/text/checkpoint.rs",
-        "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"
+        "src/feature_extraction/text.rs",
+        "src/feature_extraction/text/checkpoint.rs",
+        "bindings/src/features.rs",
+        "python/sklearn_rust/feature_extraction.py",
+        "bindings/src/features/vocabulary.rs"
       ],
       "tests": [
-        "tests/csr.rs", "tests/text_state.rs", "tests/test_text.py", "tests/test_text_restart.py",
-        "benchmarks/tests/text_restart_reference.rs", "benchmarks/check_document_counts.py",
-        "tests/preprocess.rs", "benchmarks/check_row_units.py"
+        "tests/csr.rs",
+        "tests/text_state.rs",
+        "tests/test_text.py",
+        "tests/test_text_restart.py",
+        "benchmarks/tests/text_restart_reference.rs",
+        "benchmarks/check_document_counts.py",
+        "tests/preprocess.rs",
+        "benchmarks/check_row_units.py",
+        "tests/vocabulary.rs"
       ],
       "theorems": [
         {
@@ -5876,18 +5987,44 @@
           "path": "proofs/RowUnits.lean",
           "scope": "For finite rational weighted counts of nonzero energy, dividing by a positive common scale preserves every squared L2 output and their sum is one. IDF evaluation and square roots are external."
         }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference text_restart_reference",
+          "date": "2026-12-17",
+          "options": "Pipeline check: fit on CountVectorizer counts, reload, then compare IDF and 1,031 held-out CSR rows with scikit-learn TfidfVectorizer. L2 smoothing, L1 with log counts, and unnormalized log counts without IDF. Absolute tolerance 1e-12.",
+          "scope": "pipeline",
+          "report": "docs/reliability/runs/vocabulary-62131dc.txt",
+          "samples": 8193,
+          "status": "passed",
+          "test": "restored_words_and_count_columns_agree_on_unseen_documents",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
       ]
     },
     {
       "module": "feature_extraction",
       "name": "TfidfVectorizer",
       "source": [
-        "src/feature_extraction/text.rs", "src/feature_extraction.rs", "src/feature_extraction/text/checkpoint.rs",
-        "bindings/src/features.rs", "python/sklearn_rust/feature_extraction.py"
+        "src/feature_extraction/text.rs",
+        "src/feature_extraction.rs",
+        "src/feature_extraction/text/checkpoint.rs",
+        "python/sklearn_rust/feature_extraction.py",
+        "bindings/src/features/vocabulary.rs",
+        "src/feature_extraction/vocabulary.rs",
+        "python/sklearn_rust/_vocabulary.py"
       ],
       "tests": [
-        "tests/features.rs", "tests/csr.rs", "tests/text_state.rs", "tests/test_text.py", "tests/test_text_restart.py",
-        "benchmarks/tests/text_restart_reference.rs", "benchmarks/check_document_counts.py"
+        "tests/features.rs",
+        "tests/csr.rs",
+        "tests/text_state.rs",
+        "tests/test_text.py",
+        "tests/test_text_restart.py",
+        "benchmarks/tests/text_restart_reference.rs",
+        "benchmarks/check_document_counts.py",
+        "tests/test_vocabulary.py",
+        "benchmarks/examples/encoder_suite.rs",
+        "benchmarks/tests/text_restart_reference/vocabulary.rs"
       ],
       "theorems": [
         {
@@ -5964,6 +6101,23 @@
           "name": "l2_unit",
           "path": "proofs/RowUnits.lean",
           "scope": "Given a nonzero vector of rational term weights, a common positive divisor leaves all squared L2 outputs unchanged and they sum to one. This assumes supplied weights."
+        },
+        {
+          "name": "term_frequency_split",
+          "path": "proofs/Baselines.lean",
+          "scope": "With natural counts, total occurrences equal the number of documents containing the term plus all mentions after the first in each document. The identity precedes any floating-point weighting."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference text_restart_reference",
+          "date": "2026-12-17",
+          "options": "Pruned words, binary padded character windows and a fixed order with a term first seen at query time. Exact names and CSR coordinates, smoothed IDF and normalized training and 8,193 query rows within 1e-13 absolute error.",
+          "report": "docs/reliability/runs/vocabulary-62131dc.txt",
+          "samples": 32768,
+          "status": "passed",
+          "test": "vocabulary::filters_and_declared_columns_preserve_both_splits",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ]
     },
@@ -17403,7 +17557,17 @@
       ],
       "module": "svm",
       "name": "NuSVR",
+      "source": [
+        "src/svm/nu.rs",
+        "src/svm/kernel.rs",
+        "src/svm/smo/reference.rs",
+        "bindings/src/kernel_svr.rs",
+        "python/sklearn_rust/svm.py"
+      ],
       "tests": [
+        "tests/svm_nu.rs",
+        "tests/test_nu_svr.py",
+        "tests/test_kernel_svr.py",
         "benchmarks/tests/svm_reference.rs"
       ],
       "theorems": [
@@ -17457,11 +17621,12 @@
       "source": [
         "src/svm/kernel.rs",
         "src/svm/smo/reference.rs",
-        "bindings/src/svm.rs",
+        "bindings/src/one_class.rs",
         "python/sklearn_rust/svm.py"
       ],
       "tests": [
         "tests/svm_one_class.rs",
+        "tests/test_one_class_svm.py",
         "tests/test_full_parity.py",
         "benchmarks/tests/svm_reference.rs"
       ],
@@ -17534,7 +17699,16 @@
       ],
       "module": "svm",
       "name": "SVR",
+      "source": [
+        "src/svm/kernel.rs",
+        "src/svm/smo/reference.rs",
+        "bindings/src/kernel_svr.rs",
+        "python/sklearn_rust/svm.py"
+      ],
       "tests": [
+        "tests/svm_epsilon.rs",
+        "tests/test_kernel_svr.py",
+        "tests/test_full_parity.py",
         "benchmarks/tests/svm_reference.rs"
       ],
       "theorems": [

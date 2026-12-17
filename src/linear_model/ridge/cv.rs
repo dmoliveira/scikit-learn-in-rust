@@ -2,7 +2,8 @@
 //! uses R² for regression and accuracy for classification. Only integer
 //! classification plans infer stratified folds.
 use super::{
-    LinearModel, MultiLinearModel, RegressionData, RidgeDecision, Signed, press, tolerance, winner,
+    LinearModel, MultiLinearModel, RegressionData, RidgeDecision, Signed, SignedColumn, press,
+    tolerance, winner,
 };
 use crate::{
     Axis, Labels, Matrix, Result, Vector, argmax,
@@ -180,15 +181,18 @@ impl RidgeCV {
                 "need two rows and finite nonnegative penalties, strictly positive for leave-one-out",
             );
         }
+        let refit =
+            labels.and_then(|_| SignedColumn::new(&data, self.fit_intercept, 0..data.y.nrows()));
         if let Some(count) = cv {
             if self.store_cv_results || self.alpha_per_target {
                 return Err(
                     "storing deleted errors and per-target selection require leave-one-out",
                 );
             }
-            self.fold_scores(&data, labels, Plan::new(data.y.nrows(), count, splits)?)
+            let plan = Plan::new(data.y.nrows(), count, splits)?;
+            self.fold_scores(&data, labels, plan, refit)
         } else {
-            press::fit(&data, self)
+            press::fit(&data, self, refit)
         }
     }
 
@@ -218,6 +222,7 @@ impl RidgeCV {
         data: &RegressionData<'_>,
         labels: Option<&Labels>,
         plan: Plan<'_>,
+        refit: Option<SignedColumn>,
     ) -> Result<RidgeSelection<MultiLinearModel>> {
         let n = data.y.nrows();
         let folds = plan.tests(labels)?;
@@ -250,8 +255,13 @@ impl RidgeCV {
                 return Err("each validation fold needs positive finite weight");
             }
             let mut pred = Matrix::zeros(truth.dim());
+            let column = labels
+                .and_then(|_| SignedColumn::new(data, self.fit_intercept, train.iter().copied()));
             for (a, &alpha) in self.alphas.iter().enumerate() {
-                let fit = solve(train, alpha)?;
+                let fit = column
+                    .as_ref()
+                    .and_then(|c| c.solve(alpha))
+                    .map_or_else(|| solve(train, alpha), Ok)?;
                 for (&i, mut row) in test.iter().zip(pred.rows_mut()) {
                     row.assign(&fit.intercept);
                     data.x
@@ -276,7 +286,9 @@ impl RidgeCV {
         }
         let scores = Matrix::from_shape_fn((totals.len(), 1), |(a, _)| totals[a].mean(plan.count));
         self.finish(scores, None, |alpha| {
-            solve(&(0..n).collect::<Vec<_>>(), alpha[0])
+            refit
+                .and_then(|c| c.solve(alpha[0]))
+                .map_or_else(|| data.full_ridge(self.fit_intercept, alpha[0]), Ok)
         })
     }
 }

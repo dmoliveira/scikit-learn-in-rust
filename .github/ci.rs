@@ -47,11 +47,35 @@ const REFERENCES: &[(&str, &[&str])] = &[
         &["src/ensemble/histogram.rs", "src/ensemble/histogram/"],
     ),
     (
+        "dictionary_reference",
+        &[
+            "src/feature_extraction.rs",
+            "src/feature_extraction/dictionary.rs",
+            "tests/dict_vectorizer.rs",
+        ],
+    ),
+    (
         "hashing_reference",
         &[
             "src/feature_extraction.rs",
             "src/feature_extraction/hashing.rs",
             "src/feature_extraction/hashed_text.rs",
+        ],
+    ),
+    (
+        "patch_reference",
+        &["src/feature_extraction/patches.rs", "tests/patches.rs"],
+    ),
+    (
+        "text_restart_reference",
+        &[
+            "src/feature_extraction.rs",
+            "src/feature_extraction/hashed_text.rs",
+            "src/feature_extraction/text.rs",
+            "src/feature_extraction/text/",
+            "src/feature_extraction/vocabulary.rs",
+            "tests/text_state.rs",
+            "tests/vocabulary.rs",
         ],
     ),
     (

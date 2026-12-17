@@ -1,81 +1,26 @@
-"""Vocabulary models, configurable TF-IDF and streamed feature hashing."""
-from collections.abc import Iterable, Mapping
-from numbers import Integral, Real
+"""Vocabulary models, configurable TF-IDF, feature hashing and image patches."""
+from collections.abc import Callable, Hashable, Iterable, Mapping, MutableMapping
+from numbers import Integral, Number
+from typing import Any, Literal, Protocol, SupportsIndex, TypeVar, overload
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _features, _integer, _seed, _Transformer, _unpack
+from ._base import _check_real, _Estimator, _features, _integer, _not_fitted, _seed, _Transformer, _unpack
+from ._row_types import _Rows, _SparseRows
 from ._sparse import numeric_entries
 from ._text_analysis import WORD_PATTERN, _DocumentAnalysis
+from ._vocabulary import _declared_terms, _Text
 from .preprocessing import Normalizer, _OneToOne
-
-
-def _documents(docs):
-    if hasattr(docs, "tocsr"):
-        raise ValueError("Expected an iterable of documents, not a sparse matrix")
-    if isinstance(docs, (str, bytes)):
-        raise ValueError("Pass an iterable of documents, not a single string")
-    return [doc.decode("utf-8") if isinstance(doc, bytes) else doc for doc in docs]
 
 
 def _output(model, x, sparse):
     return _unpack(model.transform(x, sparse))
 
 
-class _Text(_Transformer):
-    _transformer = False
-    _params: tuple[str, ...] = ("binary", "sparse_output")
-    binary = False  # Older pickles always used occurrence counts.
-
-    def __init__(self, *, binary=False, sparse_output=False):
-        self.binary = binary
-        self.sparse_output = sparse_output
-
-    def _binary(self):
-        if not isinstance(self.binary, (bool, np.bool_)):
-            raise ValueError("Expected a boolean for binary")
-        return bool(self.binary)
-
-    def __sklearn_tags__(self):
-        tags = super().__sklearn_tags__()
-        tags.input_tags.two_d_array = False
-        tags.input_tags.string = True
-        return tags
-
-    def _fit(self, raw_documents, *, transform):
-        binary = self._binary()
-        options = self._weighting() if self._weighted else None
-        sparse = self.sparse_output
-        # Both native passes must see the same documents, even when a list
-        # subclass supplies a different stream on a second traversal.
-        docs = _documents(raw_documents)
-        model = _native.Vocabulary(docs, options)
-        result = _unpack(model.transform(docs, sparse, binary)) if transform else self
-        vocabulary = {term: i for i, term in enumerate(model.terms())}
-        if self._weighted:
-            self._store_idf(model)
-        self.vocabulary_, self._model = vocabulary, model
-        return result
-
-    def fit(self, raw_documents, y=None):
-        return self._fit(raw_documents, transform=False)
-
-    def transform(self, raw_documents):
-        model = self._fitted()
-        binary, sparse = self._binary(), self.sparse_output
-        return _unpack(model.transform(_documents(raw_documents), sparse, binary))
-
-    def fit_transform(self, raw_documents, y=None):
-        return self._fit(raw_documents, transform=True)
-
-    def get_feature_names_out(self, input_features=None):
-        return np.asarray(self._fitted().terms(), dtype=object)
-
-
 class CountVectorizer(_Text):
-    """Count lowercase words of at least two characters, once per document if binary."""
-    _weighted = False
+    """Count text windows in learned or declared columns. Dense int64 by default."""
 
 
 class _Tfidf:
@@ -96,7 +41,6 @@ class _Tfidf:
         return (self.norm, *map(bool, flags))
 
     def _store_idf(self, model):
-        # The fitted vector is empty only when weighting was disabled.
         weights = model.idf()
         if weights:
             self.idf_ = np.asarray(weights)
@@ -107,13 +51,56 @@ class _Tfidf:
 class TfidfVectorizer(_Tfidf, _Text):
     """Weight word counts or binary presence with optional IDF and row normalization."""
     _weighted = True
-    _params = ("binary", *_Tfidf._params)
 
-    def __init__(self, *, binary=False, norm="l2", use_idf=True, smooth_idf=True,
+    def __init__(self, *, input="content", encoding="utf-8", decode_error="strict",
+                 strip_accents=None, lowercase=True, preprocessor=None, tokenizer=None,
+                 stop_words=None, token_pattern=WORD_PATTERN, ngram_range=(1, 1),
+                 analyzer="word", max_df=1.0, min_df=1, max_features=None, vocabulary=None,
+                 binary=False, dtype=np.float64, norm="l2", use_idf=True, smooth_idf=True,
                  sublinear_tf=False, sparse_output=False):
-        super().__init__(norm=norm, use_idf=use_idf, smooth_idf=smooth_idf,
-                         sublinear_tf=sublinear_tf, sparse_output=sparse_output)
-        self.binary = binary
+        _Text.__init__(self, input=input, encoding=encoding, decode_error=decode_error,
+                       strip_accents=strip_accents, lowercase=lowercase, preprocessor=preprocessor,
+                       tokenizer=tokenizer, stop_words=stop_words, token_pattern=token_pattern,
+                       ngram_range=ngram_range, analyzer=analyzer, max_df=max_df, min_df=min_df,
+                       max_features=max_features, vocabulary=vocabulary, binary=binary, dtype=dtype,
+                       sparse_output=sparse_output)
+        self.norm, self.use_idf = norm, use_idf
+        self.smooth_idf, self.sublinear_tf = smooth_idf, sublinear_tf
+
+    @property
+    def idf_(self):
+        if "idf_" not in self.__dict__:
+            raise _not_fitted()
+        return self.__dict__["idf_"]
+
+    @idf_.setter
+    def idf_(self, value):
+        settings = self._weighting()
+        if not self.use_idf:
+            raise ValueError("`idf_` cannot be set when `user_idf=False`.")
+        terms = _declared_terms(self.vocabulary)
+        fixed = terms is not None
+        if not fixed:
+            terms = self._fitted().terms()
+        idf = np.asarray(value)
+        if idf.shape != (len(terms),) or idf.dtype.kind not in "fiu":
+            raise ValueError("Expected one inverse document frequency per term")
+        idf = idf.astype(np.float32 if np.dtype(self.dtype) == np.float32 else np.float64)
+        model = _native.Vocabulary.declared(terms, (settings, idf))
+        self._publish(model, fixed, idf)
+
+    @property
+    def _tfidf(self):
+        """Expose the fitted weighting without copying its state on every fit."""
+        model = self._fitted()
+        norm, use, smooth, log = model.weighting()
+        transformer = TfidfTransformer(norm=norm, use_idf=use, smooth_idf=smooth, sublinear_tf=log,
+                                       sparse_output=self.sparse_output)
+        transformer._model = model.tfidf()
+        transformer.n_features_in_ = len(self.vocabulary_)
+        if use:
+            transformer.idf_ = self.idf_
+        return transformer
 
 
 class TfidfTransformer(_Tfidf, _OneToOne):
@@ -143,37 +130,76 @@ class TfidfTransformer(_Tfidf, _OneToOne):
         return _output(self._fitted(), self._input(X), self.sparse_output)
 
 
-def _expanded_record(row, separator):
+_Dictionary = TypeVar("_Dictionary", bound="DictVectorizer")
+_Record = TypeVar("_Record", bound=MutableMapping[Any, Any])
+_Mappings = Mapping[Any, object] | Iterable[Mapping[Any, object]]
+
+
+class _DictionaryCSR(_SparseRows, Protocol):
+    @property
+    def format(self) -> Literal["csr"]: ...
+
+    @property
+    def nnz(self) -> int: ...
+
+    def toarray(self) -> NDArray[np.generic]: ...
+
+
+_Encoded = NDArray[np.generic] | _DictionaryCSR
+
+
+def _expanded_record(row, separator, *, fit_only=False, legacy=False, integer=None, known=None):
     """Map categorical values to numeric indicators; repeated tags count."""
-    if type(row) is not dict and not isinstance(row, Mapping):
+    if not isinstance(row, Mapping):
         row = dict(row)
     result = {}
+
+    def add(name, value):
+        if fit_only:
+            result[name] = 0.
+        elif known is None or name in known:
+            if integer is None:
+                number = np.nan if value is None else float(value)
+                result[name] = result[name] + number if name in result else number
+            else:
+                # Apply NumPy's scalar conversion to *each* contribution.
+                # A numeric key can collide with an expanded tag. Sum in
+                # the requested dtype, then hand Rust an exact Python int.
+                number = integer(value)
+                if name in result:
+                    number = np.add(result[name], number, dtype=integer)
+                result[name] = int(number)
+
     for key, value in row.items():
-        # Plain numeric items need no expansion. A preceding tag can still
-        # have produced the same name, e.g. "pet"="cat" then "pet=cat".
-        if type(key) is str and (type(value) is float or type(value) is int) and key not in result:
-            result[key] = float(value)
-            continue
         if isinstance(value, np.ndarray) and value.ndim == 0:
             value = value.item()
-        if isinstance(value, Mapping):
-            raise TypeError(f"Nested mappings are not supported for {key}")
-        if isinstance(value, str) or isinstance(value, Iterable):
-            for item in [value] if isinstance(value, str) else value:
-                if not isinstance(item, str):
-                    raise TypeError(f"Expected strings in the values for {key}")
-                name = f"{key}{separator}{item}"
-                result[name] = result.get(name, 0.) + 1.
-        else:
-            name = str(key)
-            number = np.nan if value is None else float(value)
-            result[name] = result[name] + number if name in result else number
+        if isinstance(value, (Number, np.bool_)) or value is None:
+            name = str(key) if legacy else key
+            if name is not None:
+                add(name, value)
+            continue
+        if isinstance(value, Mapping) and fit_only:
+            raise TypeError(f"Unsupported value type {type(value)} for {key}: {value}.\n"
+                            "Mapping objects are not supported.")
+        if isinstance(value, Mapping) or not isinstance(value, Iterable):
+            raise TypeError(f"Unsupported value Type {type(value)} for {key}: {value}.\n"
+                            f"{type(value)} objects are not supported.")
+        for item in (value,) if isinstance(value, str) else value:
+            if not isinstance(item, str):
+                raise TypeError(f"Expected strings in iterable value, got {type(item)}.")
+            add(f"{key}{separator}{item}", 1)
     return result
 
 
-class DictVectorizer(_Transformer):
+class DictVectorizer(_Estimator):
     """Encode numeric features, categories and lists of tags. CSR by default."""
     _params = ("dtype", "separator", "sparse", "sort")
+    feature_names_: list[Hashable]
+    vocabulary_: dict[Hashable, int]
+    _keys: dict[Hashable, int]
+    _columns: NDArray[np.intp] | None
+    _tokens: dict[Hashable, str] | None = None
+    _legacy_keys = False
 
     def __init__(self, *, dtype=np.float64, separator="=", sparse=True, sort=True):
         self.dtype = dtype
@@ -181,42 +207,98 @@ class DictVectorizer(_Transformer):
         self.sparse = sparse
         self.sort = sort
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.dict = True
+        tags.input_tags.two_d_array = False
+        return tags
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        # Older wrappers stringified numeric keys before learning columns.
+        # The original key types cannot be recovered without refitting.
+        if "_model" in state and "_tokens" not in state:
+            self._legacy_keys = True
+        if "_model" in state and "_keys" not in state:
+            self._keys = {name: i for i, name in enumerate(self.feature_names_)}
+        self.__dict__.pop("n_features_in_", None)
+
     def _encode(self, X, method, *args, fitting=False):
-        separator, first_seen = self.separator, fitting and not self.sort
-        if isinstance(X, Mapping):
-            X = [X]
-        if not first_seen and type(X) in (list, tuple):
+        rows = [X] if isinstance(X, Mapping) else X
+        separator, sort = self.separator, self.sort
+        fit_only = fitting and not args
+        dtype = None if fit_only else np.dtype(self.dtype)
+        integer = dtype.type if dtype is not None and dtype.kind in "iu" else None
+        if integer is not None:
+            args = (*args, dtype.kind)
+        # Rust accepts full-width Python integers directly. Narrow types
+        # need NumPy's scalar bounds checks before any repeated tags add.
+        direct = integer is None or dtype.itemsize == 8
+        if direct and type(rows) in (list, tuple) and (sort if fitting else self._tokens is None):
             try:
-                # PyO3 can unpack a stable batch of numeric dictionaries directly.
-                return method(X, *args), None
+                # Ordinary string-key numeric dictionaries go straight to Rust.
+                return method(rows, *args), None, None
             except TypeError:
                 pass
-        # A shallow dictionary copy still borrows tag lists, iterators and
-        # boxed numbers. Finish each expansion before requesting another row.
-        rows = [_expanded_record(row, separator) for row in X]
-        names = list(dict.fromkeys(key for row in rows for key in row)) if first_seen else None
-        return method(rows, *args), names
+        # Finish each mapping and its nested iterables before advancing a
+        # generator that may reuse the same record or tag list.
+        legacy, known = not fitting and self._legacy_keys, None if fitting else self._keys
+        expanded = (_expanded_record(row, separator, fit_only=fit_only,
+                                     legacy=legacy, integer=integer, known=known) for row in rows)
+        if not fitting:
+            if self._tokens is not None:
+                encoded = self._intern(expanded, self._tokens)
+            else:
+                # An unknown integer 1 must not hit a training key "1".
+                encoded = [{str.__str__(k): v for k, v in row.items() if isinstance(k, str)}
+                           for row in expanded]
+            return method(encoded, *args), None, None
 
-    def _fit(self, X, transform):
-        dtype = self.dtype
-        if transform:
-            (model, encoded), names = self._encode(X, _native.DictVec.fit_transform, self.sparse,
-                                                   fitting=True)
-        else:
-            model, names = self._encode(X, _native.DictVec, fitting=True)
+        # A fit without output only needs the distinct keys. With output,
+        # retain each record once until its internal column IDs are known.
+        records = expanded if fit_only else list(expanded)
+        names = list(dict.fromkeys(key for row in records for key in row))
+        if sort:
+            names.sort()
+        tokens = None
+        if not all(type(k) is str for k in names):
+            # Only Python knows key equality. Intern all keys, including
+            # strings resembling IDs. Pad IDs to keep lexical order numeric.
+            digits = len(str(len(names) - 1))
+            tokens = {key: str(i).zfill(digits) for i, key in enumerate(names)}
+        model = _native.DictVec.from_names(names if tokens is None else list(tokens.values()))
+        if fit_only:
+            return model, names, tokens
+        if tokens is not None:
+            records = self._intern(records, tokens)
+        return (model, model.transform(records, *args)), names, tokens
+
+    @staticmethod
+    def _intern(records, tokens):
+        return [{tokens[k]: v for k, v in row.items() if k in tokens} for row in records]
+
+    def _publish(self, model, names, columns, tokens):
+        vocabulary = {name: i for i, name in enumerate(names)}
+        self._model, self._columns, self._tokens = model, columns, tokens
+        self.feature_names_ = names
+        self._keys = vocabulary
+        self.vocabulary_ = vocabulary.copy()
+
+    def _finish(self, model, names, tokens, encoded=None, dtype=None):
         ordered = model.vocabulary()
         columns = None
         if names is None:
             names = ordered
         else:
-            index = {key: j for j, key in enumerate(ordered)}
-            columns = np.asarray([index[key] for key in names], dtype=np.intp)
-        result = self._output(encoded, columns, dtype) if transform else self
-        self._model, self._columns = model, columns
-        self.feature_names_ = names
-        self.vocabulary_ = {name: i for i, name in enumerate(names)}
-        self.n_features_in_ = len(names)
-        return result
+            internal = names if tokens is None else [tokens[key] for key in names]
+            if internal != ordered:
+                positions = {key: j for j, key in enumerate(ordered)}
+                columns = np.asarray([positions[key] for key in internal], dtype=np.intp)
+        if encoded is not None:
+            result = self._output(encoded, columns, dtype)
+        self._publish(model, names, columns, tokens)
+        self._legacy_keys = False
+        return self if encoded is None else result
 
     @staticmethod
     def _output(encoded, columns, dtype):
@@ -227,20 +309,81 @@ class DictVectorizer(_Transformer):
                 out.sort_indices()
         return out.astype(dtype, copy=False)
 
-    def fit(self, X, y=None):
-        return self._fit(X, False)
+    def fit(self: _Dictionary, X: _Mappings, y: object = None) -> _Dictionary:
+        return self._finish(*self._encode(X, _native.DictVec, fitting=True))
 
-    def fit_transform(self, X, y=None):
-        return self._fit(X, True)
+    def fit_transform(self, X: _Mappings, y: object = None) -> _Encoded:
+        dtype = self.dtype
+        (model, encoded), names, tokens = self._encode(
+            X, _native.DictVec.fit_transform, self.sparse, fitting=True)
+        return self._finish(model, names, tokens, encoded, dtype)
 
-    def transform(self, X):
+    def transform(self, X: _Mappings) -> _Encoded:
         model, columns, dtype = self._fitted(), self._columns, self.dtype
-        encoded, _ = self._encode(X, model.transform, self.sparse)
+        encoded, _, _ = self._encode(X, model.transform, self.sparse)
         return self._output(encoded, columns, dtype)
 
-    def get_feature_names_out(self, input_features=None):
-        names = np.asarray(self._fitted().vocabulary(), dtype=object)
-        return names if self._columns is None else names[self._columns]
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        self._fitted()
+        return np.asarray([str(name) for name in self._keys], dtype=object)
+
+    def restrict(self: _Dictionary, support: Iterable[SupportsIndex | np.bool_],
+                 indices: bool = False) -> _Dictionary:
+        """Keep a mask or ordered column indices, updating this estimator in place."""
+        model = self._fitted()
+        fitted_names = list(self._keys)
+        width = len(fitted_names)
+        if indices:
+            positions = range(width)
+            chosen = [positions[int(i) if isinstance(i, np.bool_) else i] for i in support]
+        else:
+            mask = np.asarray(support if isinstance(support, np.ndarray) else list(support))
+            if mask.shape != (width,):
+                raise ValueError("Expected a mask with one entry per feature")
+            chosen = np.flatnonzero(mask).tolist()
+        internal = chosen if self._columns is None else self._columns[chosen].tolist()
+        compact, order = model.restrict(internal)
+        names = [fitted_names[j] for j in chosen]
+        tokens = None if self._tokens is None else {key: self._tokens[key] for key in names}
+        columns = None if order == list(range(len(order))) else np.asarray(order, dtype=np.intp)
+        self._publish(compact, names, columns, tokens)
+        return self
+
+    @overload
+    def inverse_transform(self, X: _Rows) -> list[dict[Hashable, np.generic]]: ...
+
+    @overload
+    def inverse_transform(self, X: _Rows, dict_type: Callable[[], _Record]) -> list[_Record]: ...
+
+    def inverse_transform(self, X: _Rows, dict_type: Callable[[], Any] = dict) -> list[Any]:
+        """Recover nonzero features, keeping expanded categories and their counts."""
+        self._fitted()
+        names = list(self._keys)
+        x = self._checked_matrix(X, len(names))
+        if x.dtype.kind == "O":
+            x = x.astype(np.float64)
+        if x.dtype.kind not in "biuf":
+            raise ValueError("Expected numeric features")
+        sparse = hasattr(x, "tocsr")
+        if sparse:
+            x = x.tocsr()
+            if not x.has_canonical_format:
+                x = x.copy()
+                x.sum_duplicates()
+        if not np.isfinite(x.data if sparse else x).all():
+            raise ValueError("Expected finite feature values")
+        result = []
+        for i in range(x.shape[0]):
+            row = dict_type()
+            if sparse:
+                for k in range(x.indptr[i], x.indptr[i + 1]):
+                    if x.data[k] != 0:
+                        row[names[x.indices[k]]] = x.data[k]
+            else:
+                for j in np.flatnonzero(x[i]):
+                    row[names[j]] = x[i, j]
+            result.append(row)
+        return result
 
 
 class FeatureHasher(_Transformer):
@@ -327,6 +470,7 @@ class HashingVectorizer(_DocumentAnalysis, _Transformer):
     tokenizer shares the Rust word vectorizers' Unicode boundaries.
     """
     _requires_fit = False
+    _freeze_decoder = True
     alternate_sign = True
     binary = False
     norm = "l2"
@@ -375,13 +519,6 @@ class HashingVectorizer(_DocumentAnalysis, _Transformer):
             raise ValueError("Complex data not supported for normalization")
         return hasher, width, dtype
 
-    @staticmethod
-    def _check_documents(X):
-        if isinstance(X, (str, bytes)):
-            raise ValueError("Iterable over raw text documents expected, string object received.")
-        if hasattr(X, "tocsr"):
-            raise ValueError("Expected an iterable of documents, not a sparse matrix")
-
     def partial_fit(self, X, y=None):
         self._settings()
         return self
@@ -395,15 +532,9 @@ class HashingVectorizer(_DocumentAnalysis, _Transformer):
     def transform(self, X):
         self._check_documents(X)
         hasher, width, dtype = self._settings()
-        # Stop-word checks, the source and analyzers can all run user code.
-        # Both normalization paths must use the layout selected above.
+        # The source or analyzer can change the estimator before returning.
         sparse, binary, norm = bool(hasher.sparse_output), bool(self.binary), self.norm
-        if type(self).build_analyzer is _DocumentAnalysis.build_analyzer:
-            prepare, analyze = self._analysis()
-            documents = map(prepare, X)
-        else:
-            analyze = self.build_analyzer()
-            documents = X
+        documents, analyze = self._document_stream(X)
         if dtype == np.float64 and isinstance(analyze, _native.TextWindows):
             settings = bool(hasher.alternate_sign), binary, norm
             return _unpack(analyze.hash(documents, width, sparse, settings))
@@ -414,22 +545,28 @@ class HashingVectorizer(_DocumentAnalysis, _Transformer):
             return counts
         if dtype == np.float32 and norm == "l2":
             if sparse:
-                _native.TextWindows.l2_float32(counts.data, counts.indptr.astype(np.uintp, copy=False))
+                _native.TextWindows.normalize_float32(counts.data, counts.indptr.astype(np.uintp, copy=False))
             else:
                 offsets = np.arange(counts.shape[0] + 1, dtype=np.uintp) * width
-                _native.TextWindows.l2_float32(counts.ravel(), offsets)
+                _native.TextWindows.normalize_float32(counts.ravel(), offsets)
             return counts
         return Normalizer(norm=norm, copy=False).transform(counts)
 
 
-class PatchExtractor(_Transformer):
-    """Gather overlapping patches in image order, optionally sampling with replacement.
+_Patches = TypeVar("_Patches", bound="PatchExtractor")
 
-    A 2D image returns flattened patches. Batches have shape (images,
-    height, width[, channels]) and retain patch axes and nontrivial channels.
+
+class PatchExtractor(_Transformer):
+    """Extract overlapping windows from (images, height, width[, channels]).
+
+    A positive count or fraction samples with replacement per image.
+    Omit max_patches for every position. A bare 2D image keeps the original
+    flattened output and half-size default; batches use tenths of each side.
     """
     _requires_fit = False
-    max_patches = random_state = None
+    # Older pickles only have patch_size.
+    max_patches = None
+    random_state = None
 
     def __init__(self, *, patch_size=None, max_patches=None, random_state=None):
         self.patch_size = patch_size
@@ -438,68 +575,73 @@ class PatchExtractor(_Transformer):
 
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
+        tags.input_tags.two_d_array = False
         tags.input_tags.three_d_array = True
         return tags
 
     def _settings(self):
-        size, limit, state = self.patch_size, self.max_patches, self.random_state
-        if size is not None:
-            if not isinstance(size, (list, tuple)) or len(size) != 2:
-                raise ValueError("patch_size must be a pair of positive integers")
-            size = tuple(_integer(v, "patch_size", 1) for v in size)
+        if self.patch_size is not None and not isinstance(self.patch_size, tuple):
+            raise ValueError("patch_size must be a tuple of two integers")
+        limit = self.max_patches
         if isinstance(limit, Integral):
             limit = _integer(limit, "max_patches", 1)
-        elif limit is not None and not (isinstance(limit, Real) and 0 < limit < 1):
-            raise ValueError("max_patches must be a positive integer or a fraction in (0, 1)")
+        elif limit is not None and not (isinstance(limit, float) and 0 < limit < 1):
+            raise ValueError("max_patches must be a positive count or a fraction in (0, 1)")
+        state = self.random_state
         if state is not None and not isinstance(state, np.random.RandomState):
             state = _seed(state)
-        return size, limit, state
+        return limit, state
 
-    def fit(self, X, y=None):
+    def fit(self: _Patches, X: Any, y: Any = None) -> _Patches:
         self._settings()
         return self
 
-    def transform(self, X):
-        size, limit, state = self._settings()
-        images = np.asarray(X)
-        if images.ndim not in (2, 3, 4) or not images.size:
-            raise ValueError("Expected a nonempty 2D image or a batch of images")
-        flat = images.ndim == 2
-        if flat:
-            images = images[None, ...]
-        n, height, width = images.shape[:3]
-        channels = images.shape[3] if images.ndim == 4 else 1
-        if size is None:
-            divisor = 2 if flat else 10
-            size = max(1, height // divisor), max(1, width // divisor)
-        h, w = size
-        if h > height or w > width:
-            raise ValueError("patch_size cannot exceed the image dimensions")
-        rows, cols = height - h + 1, width - w + 1
-        count = rows * cols
+    def fit_transform(self, X: ArrayLike, y: Any = None, **fit_params: Any) -> NDArray[np.float64]:
+        return self.fit(X, y, **fit_params).transform(X)
+
+    def transform(self, X: ArrayLike) -> NDArray[np.float64]:
+        limit, state = self._settings()
+        values = np.asarray(X)
+        _check_real(values)
+        single = values.ndim == 2
+        if values.ndim < 2 or not values.size or (not single and values.dtype.kind in "US"):
+            raise ValueError("Expected a nonempty image or batch of numeric images")
+        if single:
+            values = values[None, ...]
+        n, height, width = values.shape[:3]
+        images = np.asarray(values, dtype=np.float64).reshape(n, height, width, -1)
+        channels = images.shape[3]
+        if self.patch_size is None:
+            if single:
+                h, w = max(1, height // 2), max(1, width // 2)
+            else:
+                h, w = height // 10, width // 10
+        else:
+            if len(self.patch_size) != 2:
+                raise ValueError("patch_size must be a tuple of two integers")
+            h, w = (_integer(v, "patch_size", 1) for v in self.patch_size)
+        if not (0 < h <= height and 0 < w <= width):
+            raise ValueError("patch_size must be positive and fit inside the image")
+
+        sample = positions = None
         if limit is not None:
-            count = min(count, limit) if isinstance(limit, int) else int(limit * count)
-        # Validate every image before consuming the first random position.
-        images = self._checked_matrix(images.reshape(n * height, width * channels))
-        images = np.asarray(images, dtype=np.float64).reshape(n, height, width * channels)
-        if not np.isfinite(images).all():
-            raise ValueError("Expected finite image values")
-        rng = np.random if state is None else state
-        if isinstance(rng, int):
-            rng = np.random.RandomState(rng)
-        shape = (n * count, h, w) + ((channels,) if channels > 1 else ())
-        if n > 1:
-            out = np.empty((n, count, h * w * channels))
-        for i, image in enumerate(images):
-            ids = None
-            if limit is not None:
-                # The reference draws all vertical coordinates first,
-                # then all horizontal coordinates, for each image.
-                ids = rng.randint(rows, size=count) * cols
-                ids += rng.randint(cols, size=count)
-                ids = ids.astype(np.uintp, copy=False)
-            block = _native.extract_patches(image, size, channels, ids)
-            if n == 1:
-                return block if flat else block.reshape(shape)
-            out[i] = block
-        return out.reshape(shape)
+            ny, nx = height - h + 1, width - w + 1
+            count = min(limit, ny * nx) if isinstance(limit, int) else int(limit * (ny * nx))
+            if count and isinstance(state, int):
+                sample = count, state
+            else:
+                # Never replace an external stream by one seed. Validate
+                # the complete batch before advancing a caller's generator.
+                if not np.isfinite(images).all():
+                    raise ValueError("X must be finite")
+                rng = np.random if state is None else state
+                positions = np.empty((n, 2, count), dtype=np.uintp)
+                if count:
+                    for row, col in positions:
+                        row[:] = rng.randint(ny, size=count)
+                        col[:] = rng.randint(nx, size=count)
+        rows = _native.extract_patches(images, (h, w), sample, positions)
+        if single:
+            return rows
+        shape = (len(rows), h, w)
+        return rows.reshape(shape if channels == 1 else (*shape, channels))

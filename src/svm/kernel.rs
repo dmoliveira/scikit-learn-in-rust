@@ -1,6 +1,6 @@
 use super::{
     ClassWeight, Kernel, SolverStatus, classification, penalties, regression,
-    smo::{Solution, Variable, fill, solve, solve_reference},
+    smo::{Solution, Variable, fill, solve, solve_nu_reference, solve_reference},
     stopping,
 };
 use crate::{
@@ -9,12 +9,15 @@ use crate::{
     metrics::pairwise::{Basis, squared_distance, sum},
 };
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 #[derive(Clone, Copy, Debug)]
 pub struct KernelOptions {
     /// None selects RBF with gamma = 1 / (n_features * variance(X)).
     /// Also accepts linear, RBF, Laplacian and nonnegative polynomial
     /// kernels, or a caller-supplied positive semidefinite Gram matrix.
-    /// OneClassSVM and SVC with reference updates also accept sigmoid.
+    /// OneClassSVM and reference-update SVC, SVR and NuSVR also accept sigmoid.
     pub kernel: Option<Kernel>,
     /// Maximum cached kernel values in bytes, excluding linear workspace.
     /// A budget smaller than a row streams entries without caching.
@@ -107,6 +110,24 @@ impl KernelOptions {
 
     fn resolve(self, x: Features<'_>) -> Result<Kernel> {
         stopping(self.max_iter, self.tol)?;
+        self.resolve_kernel(x)
+    }
+
+    // Allow an explicit zero-update budget and nonconvex kernels.
+    fn resolve_reference(self, x: Features<'_>) -> Result<Kernel> {
+        if !self.tol.is_finite() || self.tol <= 0. {
+            return Err("expected finite positive tolerance");
+        }
+        match self.kernel {
+            Some(k @ (Kernel::Sigmoid { .. } | Kernel::Polynomial { .. } | Kernel::Rbf(_))) => {
+                k.validate(x)?;
+                Ok(k)
+            }
+            _ => self.resolve_kernel(x),
+        }
+    }
+
+    fn resolve_kernel(self, x: Features<'_>) -> Result<Kernel> {
         let (n, p) = x.shape();
         let Some(kernel) = self.kernel else {
             // Two passes avoid cancellation for nearly constant columns.
@@ -202,6 +223,7 @@ impl SupportModel {
 
 // Store the union of one-vs-one support rows once. Precomputed kernels
 // need only their training indices; an empty SVR expansion is valid too.
+#[derive(Clone)]
 struct Vectors {
     kernel: Kernel,
     width: usize,
@@ -532,10 +554,17 @@ impl Default for SVR {
     }
 }
 
+#[derive(Clone)]
 pub struct SVRFit {
     pub model: SupportModel,
     pub epsilon: f64,
     vectors: Vectors,
+    training_rows: usize,
+}
+
+pub(super) enum Regression {
+    Epsilon,
+    Nu(f64),
 }
 
 impl SVR {
@@ -552,7 +581,7 @@ impl SVR {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<SVRFit> {
-        self.train(x.into(), y, None, None)
+        self.train(x.into(), y, None, Regression::Epsilon, None)
     }
 
     pub fn fit_with_sample_weight<'a>(
@@ -561,7 +590,22 @@ impl SVR {
         y: &Vector,
         w: &Vector,
     ) -> Result<SVRFit> {
-        self.train(x.into(), y, Some(w), None)
+        self.train(x.into(), y, Some(w), Regression::Epsilon, None)
+    }
+
+    /// Use LIBSVM-style pair selection on the two sides of the epsilon
+    /// tube. Cache one f32 kernel row per sample and predict in f64.
+    /// A zero update budget returns a constant fit. `shrinking` can
+    /// exclude bound variables until a full scan. Sigmoid and negative
+    /// polynomial offsets do not guarantee a convex problem.
+    pub fn fit_with_reference_updates<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        weights: Option<&Vector>,
+        shrinking: bool,
+    ) -> Result<SVRFit> {
+        self.train(x.into(), y, weights, Regression::Epsilon, Some(shrinking))
     }
 
     pub(super) fn train(
@@ -569,28 +613,49 @@ impl SVR {
         x: Features<'_>,
         y: &Vector,
         w: Option<&Vector>,
-        nu: Option<f64>,
+        problem: Regression,
+        reference: Option<bool>,
     ) -> Result<SVRFit> {
-        if let Some(nu) = nu {
+        if let Regression::Nu(nu) = problem {
             validate_nu(nu)?;
         }
         let costs = regression(x, y, self.c, w, self.epsilon)?;
-        let kernel = self.options.resolve(x)?;
         let ids: Vec<_> = (0..y.len()).filter(|&i| costs[i] > 0.).collect();
         let mut vars = Vec::with_capacity(2 * ids.len());
-        for (row, &i) in ids.iter().enumerate() {
+        let variable =
+            |row, i, sign| Variable::new(row, y[i] - sign * self.epsilon, sign, costs[i]);
+        let kernel;
+        let solution = if let Some(shrinking) = reference {
+            kernel = self.options.resolve_reference(x)?;
+            // Two blocks in input order determine working-set ties.
             for sign in [1., -1.] {
-                vars.push(Variable::new(
-                    row,
-                    y[i] - sign * self.epsilon,
-                    sign,
-                    costs[i],
-                ));
+                vars.extend(
+                    ids.iter()
+                        .enumerate()
+                        .map(|(row, &i)| variable(row, i, sign)),
+                );
             }
-        }
-        let mass = nu.map(|v| v * costs.iter().sum::<f64>() / 2.);
-        let solution = solve(x, &ids, kernel, self.options, vars, mass)?;
-        let epsilon = if nu.is_some() {
+            match problem {
+                Regression::Epsilon => {
+                    solve_reference(x, &ids, kernel, self.options, vars, shrinking, None)?
+                }
+                Regression::Nu(nu) => {
+                    solve_nu_reference(x, &ids, kernel, self.options, vars, shrinking, nu)?
+                }
+            }
+        } else {
+            kernel = self.options.resolve(x)?;
+            for (row, &i) in ids.iter().enumerate() {
+                vars.push(variable(row, i, 1.));
+                vars.push(variable(row, i, -1.));
+            }
+            let mass = match problem {
+                Regression::Nu(nu) => Some(nu * costs.iter().sum::<f64>() / 2.),
+                _ => None,
+            };
+            solve(x, &ids, kernel, self.options, vars, mass)?
+        };
+        let epsilon = if matches!(problem, Regression::Nu(_)) {
             solution.half_difference.max(0.)
         } else {
             self.epsilon
@@ -601,11 +666,17 @@ impl SVR {
             model,
             epsilon,
             vectors,
+            training_rows: x.shape().0,
         })
     }
 }
 
 impl SVRFit {
+    /// Original training shape, including zero-weight rows.
+    pub fn shape_fit(&self) -> (usize, usize) {
+        (self.training_rows, self.vectors.width)
+    }
+
     pub fn kernel(&self) -> Kernel {
         self.vectors.kernel
     }
@@ -645,9 +716,11 @@ impl Default for OneClassSVM {
     }
 }
 
+#[derive(Clone)]
 pub struct OneClassSVMFit {
     pub model: SupportModel,
     vectors: Vectors,
+    training_rows: usize,
 }
 
 impl OneClassSVM {
@@ -664,7 +737,7 @@ impl OneClassSVM {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<OneClassSVMFit> {
-        self.train(x.into(), None)
+        self.train(x.into(), None, None)
     }
 
     pub fn fit_with_sample_weight<'a>(
@@ -672,22 +745,37 @@ impl OneClassSVM {
         x: impl Into<Features<'a>>,
         w: &Vector,
     ) -> Result<OneClassSVMFit> {
-        self.train(x.into(), Some(w))
+        self.train(x.into(), Some(w), None)
     }
 
-    fn train(&self, x: Features<'_>, w: Option<&Vector>) -> Result<OneClassSVMFit> {
+    /// Use LIBSVM-style pair selection, f32 training rows and an f64
+    /// prediction expansion. A zero update limit returns the initial point.
+    /// `shrinking` can set bound coordinates aside between full scans.
+    /// Negative polynomial offsets and sigmoid kernels are allowed here;
+    /// a stationary point then need not be a global minimum.
+    pub fn fit_with_reference_updates<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        weights: Option<&Vector>,
+        shrinking: bool,
+    ) -> Result<OneClassSVMFit> {
+        self.train(x.into(), weights, Some(shrinking))
+    }
+
+    fn train(
+        &self,
+        x: Features<'_>,
+        w: Option<&Vector>,
+        reference: Option<bool>,
+    ) -> Result<OneClassSVMFit> {
         validate_nu(self.nu)?;
         let weights = penalties(x, 1., w)?;
-        let kernel = match self.options.kernel {
-            Some(kernel @ Kernel::Sigmoid { .. }) => {
-                kernel.validate(x)?;
-                if !self.options.tol.is_finite() || self.options.tol <= 0. {
-                    return Err("expected finite positive tolerance");
-                }
-                kernel
-            }
-            _ => self.options.resolve(x)?,
-        };
+        let kernel =
+            if reference.is_some() || matches!(self.options.kernel, Some(Kernel::Sigmoid { .. })) {
+                self.options.resolve_reference(x)?
+            } else {
+                self.options.resolve(x)?
+            };
         let ids: Vec<_> = (0..weights.len()).filter(|&i| weights[i] > 0.).collect();
         let mut vars: Vec<_> = ids
             .iter()
@@ -695,14 +783,27 @@ impl OneClassSVM {
             .map(|(row, &i)| Variable::new(row, 0., 1., weights[i]))
             .collect();
         fill(&mut vars, self.nu * weights.iter().sum::<f64>())?;
-        let solution = solve(x, &ids, kernel, self.options, vars, None)?;
+        let solution = if let Some(shrinking) = reference {
+            solve_reference(x, &ids, kernel, self.options, vars, shrinking, None)?
+        } else {
+            solve(x, &ids, kernel, self.options, vars, None)?
+        };
         let mut model = SupportModel::new(&ids, solution);
         let vectors = Vectors::collect(x, kernel, std::slice::from_mut(&mut model))?;
-        Ok(OneClassSVMFit { model, vectors })
+        Ok(OneClassSVMFit {
+            model,
+            vectors,
+            training_rows: x.shape().0,
+        })
     }
 }
 
 impl OneClassSVMFit {
+    /// Original training shape, including rows with zero weight.
+    pub fn shape_fit(&self) -> (usize, usize) {
+        (self.training_rows, self.vectors.width)
+    }
+
     pub fn kernel(&self) -> Kernel {
         self.vectors.kernel
     }

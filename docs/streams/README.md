@@ -28,8 +28,11 @@ calendar and both fits against scikit-learn.
 The [replay](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#replay)
 starts with three files: the capture manifest, feed reports and timeline.
 Open a question to fetch its results. The drift and load charts load as
-you approach them. If one file is unavailable, use **Retry** there; the
-replay stays usable. A shared window log is fetched just once per page.
+you approach them. If a study file returns HTTP 502, 503 or 504 without
+`Retry-After`, the page tries that file once more after a second and
+reports a recovery beside the chart. Charts that use the same file share
+both attempts. If the file stays unavailable, use **Retry** in that
+panel. The replay stays usable.
 To work without a connection, use `cargo xtask streams view` below.
 
 With a cold browser at 390 px, the [earlier page](https://github.com/dmoliveira/scikit-learn-in-rust/commit/785cf26)

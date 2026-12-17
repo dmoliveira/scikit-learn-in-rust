@@ -183,7 +183,9 @@ pub(crate) fn sum(
                 let v = row.next_if(|&(l, _)| l == k).map_or(0., |(_, v)| v);
                 total += term(u, v);
             }
-            total + row.map(|(_, v)| term(0., v)).sum::<f64>()
+            // Keep adding in column order. Grouping the tail into a
+            // subtotal can make K(i,j) and K(j,i) round differently.
+            row.fold(total, |sum, (_, v)| sum + term(0., v))
         }
         _ => {
             let (a, b, swapped) = match (x, y) {
@@ -258,7 +260,7 @@ impl Pairs<'_> {
 }
 
 impl Kernel {
-    pub(crate) fn validate(self, x: Features<'_>) -> Result<()> {
+    pub(crate) fn validate_parameters(self) -> Result<()> {
         let valid = match self {
             Self::Rbf(g) | Self::Laplacian(g) | Self::Chi2(g) => g.is_finite() && g >= 0.,
             Self::Polynomial {
@@ -272,6 +274,11 @@ impl Kernel {
         if !valid {
             return Err("invalid kernel parameters");
         }
+        Ok(())
+    }
+
+    pub(crate) fn validate(self, x: Features<'_>) -> Result<()> {
+        self.validate_parameters()?;
         let nonnegative = matches!(self, Self::Chi2(_) | Self::AdditiveChi2);
         x.validate(|v| !nonnegative || *v >= 0.)
     }
