@@ -6,7 +6,7 @@ from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 from sklearn.preprocessing import OneHotEncoder as Reference
 
-from sklearn_rust import OneHotEncoder
+from sklearn_rust import OneHotEncoder, OrdinalEncoder
 
 
 @pytest.mark.parametrize("sparse", [True, False])
@@ -93,3 +93,52 @@ def test_dropping_all_constants_keeps_rows_and_checks_unknown_values(sparse):
             model.transform([[1, 3]])
         with pytest.raises(ValueError):
             model.transform([[1]])
+
+
+@pytest.mark.parametrize("layout", ["csr", "csc"])
+def test_zero_width_sparse_inverse_uses_the_fitted_baselines(layout):
+    model = OneHotEncoder(drop="first", handle_unknown="ignore").fit([[b"a\0", 7]])
+    z = model.transform([[b"a\0", 7], [b"b", 9], [b"a", 7]]).asformat(layout)
+    model.set_params(drop=None, handle_unknown="error")
+    assert z.shape == (3, 0) and z.nnz == 0
+    assert model.inverse_transform(z).tolist() == [[b"a\0", 7]] * 3
+    assert_array_equal(model.inverse_transform(z), model.inverse_transform(z.toarray()))
+    with pytest.raises(ValueError):
+        model.inverse_transform(z[:0])
+    with pytest.raises(ValueError):
+        OneHotEncoder().fit([[1]]).inverse_transform(z)
+
+
+@pytest.mark.parametrize("cls,options", [
+    (OrdinalEncoder, {}), (OneHotEncoder, dict(drop="first")),
+    (OneHotEncoder, dict(drop="if_binary", sparse_output=False)),
+])
+def test_single_pass_fit_transform_uses_each_categorical_row_at_its_yield(cls, options):
+    rows = [["b", 1, b"x"], ["a", 1, b"x\0"], ["b", 1, b"x\0"]]
+
+    def source():
+        work = []
+        for row in rows:
+            work[:] = row
+            yield iter(work)
+        work.clear()
+
+    model = cls(**options)
+    out = model.fit_transform(source())
+    assert model.inverse_transform(out).tolist() == rows
+    assert [c.tolist() for c in model.categories_] == [["a", "b"], [1], [b"x", b"x\0"]]
+    expected = cls(**options).fit(rows).transform(rows)
+    if hasattr(out, "tocsr"):
+        assert_array_equal(out.indptr, expected.indptr)
+        assert_array_equal(out.indices, expected.indices)
+        out, expected = out.toarray(), expected.toarray()
+    assert_array_equal(out, expected)
+
+
+def test_failed_indicator_conversion_does_not_publish_the_new_vocabulary():
+    model = OneHotEncoder(drop="first").fit([[1], [2]])
+    with pytest.raises(ValueError, match="dtype"):
+        model.set_params(dtype=np.float16, drop=None).fit_transform([[7], [8], [9]])
+    assert model.categories_[0].tolist() == [1, 2]
+    assert model.get_feature_names_out().tolist() == ["x0_2"]
+    assert_array_equal(model.set_params(dtype=bool).transform([[2]]).toarray(), [[True]])

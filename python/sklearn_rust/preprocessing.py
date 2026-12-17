@@ -545,7 +545,7 @@ class OrdinalEncoder(_OneToOne):
             return np.nan
         raise ValueError(f"{name} must be an integer or np.nan")
 
-    def fit(self, X, y=None):
+    def _fit(self, X, transform):
         if self.handle_unknown not in ("error", "use_encoded_value"):
             raise ValueError("handle_unknown must be 'error' or 'use_encoded_value'")
         output = np.dtype(self.dtype)
@@ -567,10 +567,19 @@ class OrdinalEncoder(_OneToOne):
         values = model.categories()
         dtype = _category_dtype(X, values)
         categories = [np.asarray(c, dtype=dtype) for c in values]
+        # Reuse the materialized rows: X or its rows may be single-pass.
+        result = model.transform(table).astype(output, copy=False) if transform else None
         self.categories_, self.n_features_in_ = categories, len(categories)
         self._numeric = isinstance(table, np.ndarray)
         self._dtype, self._model = dtype, model
+        return result
+
+    def fit(self, X, y=None):
+        self._fit(X, False)
         return self
+
+    def fit_transform(self, X, y=None):
+        return self._fit(X, True)
 
     def transform(self, X):
         model = self._fitted()
@@ -617,7 +626,7 @@ class OneHotEncoder(_Transformer):
             return lambda name, value: name + "_" + str(value)
         raise ValueError("feature_name_combiner must be 'concat' or a callable")
 
-    def fit(self, X, y=None):
+    def _fit(self, X, transform):
         self._name_combiner()
         table = _to_table_list(X)
         ignore = self.handle_unknown == "ignore"
@@ -626,10 +635,19 @@ class OneHotEncoder(_Transformer):
         model = _native.OneHotEnc(table, self.drop, ignore)
         values = model.categories()
         dtype = _category_dtype(X, values)
+        # Finish the requested conversion before publishing a replacement fit.
+        result = self._transform(model, table) if transform else None
         self.categories_ = [np.asarray(c, dtype=dtype) for c in values]
         self._model = model
         self.n_features_in_ = len(self.categories_)
+        return result
+
+    def fit(self, X, y=None):
+        self._fit(X, False)
         return self
+
+    def fit_transform(self, X, y=None):
+        return self._fit(X, True)
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Return one name per output column, excluding categories dropped at fit."""
@@ -645,11 +663,12 @@ class OneHotEncoder(_Transformer):
         return np.asarray(output, dtype=object)
 
     def transform(self, X):
-        model = self._fitted()
+        return self._transform(self._fitted(), _to_table_list(X))
+
+    def _transform(self, model, table):
         dtype = np.dtype(self.dtype)
         if dtype.kind not in "biufc" or dtype == np.float16:
             raise ValueError("Expected a numeric dtype supported by CSR indicators")
-        table = _to_table_list(X)
         if self.sparse_output and model.n_features_out() == 0:
             # Native CSR requires positive width. The zero-column dense path
             # allocates no data and still checks width and unknown values.
@@ -659,7 +678,12 @@ class OneHotEncoder(_Transformer):
         return out.astype(dtype, copy=False)
 
     def inverse_transform(self, X):
-        return np.asarray(self._fitted().inverse(_features(X)), dtype=object)
+        model = self._fitted()
+        if hasattr(X, "tocsr") and X.ndim == 2 and X.shape[1] == 0 and X.nnz == 0:
+            # Mirror the all-dropped transform. No cells to copy, and the
+            # native dense inverse still checks the row count and fitted width.
+            X = np.empty(X.shape)
+        return np.asarray(model.inverse(_features(X)), dtype=object)
 
 
 class FunctionTransformer(_Transformer):
