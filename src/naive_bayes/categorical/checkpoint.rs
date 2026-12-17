@@ -33,6 +33,7 @@ impl<'de> Deserialize<'de> for CategoricalModel {
             || n_categories.len() != width
             || batch_categories.len() != width
             || !valid_class_counts(&labels, &class_count)
+            || (config.alpha == 0. && class_count.iter().any(|&n| n == 0.))
         {
             return Err(D::Error::custom(
                 "invalid categorical Bayes dimensions or classes",

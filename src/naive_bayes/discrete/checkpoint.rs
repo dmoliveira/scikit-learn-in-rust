@@ -17,10 +17,8 @@ impl<'de> Deserialize<'de> for DiscreteOptions {
             alpha,
             fit_prior,
         } = Settings::deserialize(d)?;
-        if !alpha.is_finite()
-            || alpha <= 0.
-            || matches!(kind, Likelihood::Binary(Some(t)) if !t.is_finite())
-        {
+        super::super::check_alpha(alpha).map_err(D::Error::custom)?;
+        if matches!(kind, Likelihood::Binary(Some(t)) if !t.is_finite()) {
             return Err(D::Error::custom("invalid discrete Bayes settings"));
         }
         Ok(Self {

@@ -8,6 +8,7 @@ use crate::{
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
+mod centroid;
 mod exact;
 mod outlier;
 mod search;
@@ -127,6 +128,9 @@ impl NearestCentroid {
 
     /// Compare compressed queries directly with the fitted class means.
     pub fn predict_sparse(&self, x: &CsrMatrix) -> Result<Labels> {
+        if let Some(labels) = centroid::predict(self.centroids(), &self.labels, x) {
+            return Ok(labels);
+        }
         let nearest = self.index.kneighbors_sparse(x, None)?;
         Ok(Labels::from_iter(
             nearest.iter().map(|edges| self.labels[edges[0].0]),

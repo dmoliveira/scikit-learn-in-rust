@@ -23,13 +23,24 @@ one training transform; `fit_transform` still uses combined training methods.
   to see a document overturn a prior after a restart. `ComplementNB`
   also accepts `fit_prior`; it reports priors but omits them from scores
   when comparing two or more classes.
+- Choose `force_alpha=False` to floor scalar smoothing at `1e-10` on
+  the four count models. The default keeps the requested value, including
+  zero. See [when a tiny pseudocount changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-tiny-pseudocount-change-the-winner)
+  and when zero smoothing leaves no valid prediction.
 - Fit `NearestCentroid` on [sparse word counts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-an-empty-training-document-change-the-predicted-class)
   and predict on dense or compressed rows. Refit to use compensated class
   means in both layouts. Near a boundary, labels can differ from the CSR
   reference. [Compare fit memory and prediction time](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid.md).
+- Run `cargo xtask centroid-summary` to [replay the document study offline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid.md#reproduce).
+  Check when faster prediction repays a slower fit, one round at a time.
+  Add `--grid` to [compare sparse counts with the same queries containing a fraction](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid-grid-c71316e3/README.md#replay-the-measurements).
+  Use `--grid --details` for per-round crossovers, same-build controls and memory.
 - Try [adding a blank document](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=feature_extraction.CountVectorizer&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=565372c01e7cca7d93a26ee2173a28d62de2d80c29bb2d8c1581a9f17c6857f6&blank=omit&query=1)
   to a saved text classifier, then see why [switching to CSR at 0.16](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neighbors.NearestCentroid&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=dcfa8db4bf344e430431d065fe43d4fb6101e73a18127158ff47086bf96c75e3&layout=CSR&query=3)
   changes only the reference label.
+- Type check chained `NearestNeighbors` and `NearestCentroid` calls.
+  [Try both query forms](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#which-result-does-a-neighbor-query-return):
+  `return_distance=False` gives indices alone, while the default gives distances and indices.
 - Run `cargo xtask impute-repeat --check` to [compare two builds with each executable timed against itself](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/impute-storage.md#is-a-small-change-larger-than-the-controls).
   The row-major fit still cost 16–39 µs more by paired median on macOS,
   but none of the four comparisons established a slowdown beyond the controls.
@@ -125,6 +136,16 @@ one training transform; `fit_transform` still uses combined training methods.
 - `Lasso` and `ElasticNet` keep [tiny but influential training rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-tiny-weight-determine-the-slope)
   in dense and CSR fits, including joint responses and validation paths.
   Very large centered sums of squares can still exceed floating-point range.
+
+### Changed
+
+- `benchmarks/replication.py --pairs` now records the answer count and
+  SHA-256 in the summary, including warm-up. [Check answers and decisions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#can-the-clocks-match-when-the-scores-are-wrong)
+  with `benchmarks/check_replication.py` after regenerating older summaries.
+- `NearestCentroid` now reuses class norms for sparse batches when the
+  squared distances can be computed exactly. [Compare counts with fractions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/centroid-grid-c71316e3/README.md):
+  the wide count batch ran faster in 19 of 20 rounds, but fitting slowed
+  on Linux. Small batches and values such as 1/3 still use the direct scan.
 
 ## 0.8.0 — 2026-12-17
 

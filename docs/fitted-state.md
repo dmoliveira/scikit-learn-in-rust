@@ -72,7 +72,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
   affects new rows. `CategoricalNB` also keeps the range of valid codes,
   including those reserved but never observed. All four remember
-  [fixed class priors](#can-an-unseen-class-win).
+  [fixed class priors](#can-an-unseen-class-win) and the
+  [smoothing actually used](#can-a-tiny-pseudocount-change-the-winner).
 - `SGDRegressor`, `SGDClassifier`, `Perceptron` and `SGDOneClassSVM`
   retain their learning clocks. If averaging is paused, the next call can
   [resume the average](../tests/test_fitted_state.py) after loading.
@@ -1153,6 +1154,48 @@ Run `cargo test --locked --features serde --test discrete_state` to
 [reload the model](../tests/discrete_state.rs) and try the seventh word
 in CSR. The [binding tests](../tests/test_text.py) compare the four
 estimators with scikit-learn, including a change of prior after a restart.
+
+## Can a tiny pseudocount change the winner?
+
+Yes. Train `MultinomialNB` on two documents: class 7 contains `n` copies
+of “rose” and class 41 contains `n` copies of “goal”. Set the prior
+masses to `[1, 1e11]`. A query contains just **one** “rose”. Both
+classes have the same denominator `n + 2α`. Cancel it and compare:
+
+| Effective α | Class 7 score | Class 41 score | First `n` where 7 wins |
+|---|---:|---:|---:|
+| `1e-12` | `n + 1e-12` | 0.1 | 1 |
+| `1e-10` | `n + 1e-10` | 10 | 10 |
+
+Try `alpha=1e-12, force_alpha=False` on one copy of each word. The
+binding warns and uses `1e-10` for the fit. Class 41 wins. Now set
+`force_alpha=True`, save the model, then reload it. **41 still wins**:
+the saved counts and fitted smoothing reconstruct the same likelihoods.
+Add one more copy per class with `partial_fit`. The new smoothing
+applies to all counts, so **7 wins** with probability about `2 / 2.1`.
+The constructor's `alpha` reads `1e-12` throughout. Compare the
+[restart test](../tests/test_bayes_smoothing.py) with the exact
+thresholds in [`smoothing_switch`](../proofs/NaiveBayes.lean).
+
+The default `force_alpha=True` keeps the requested scalar, including
+zero. Setting it to `False` raises values below `1e-10` to that floor
+in all four count models. Rust takes the effective scalar directly.
+Per-feature smoothing arrays are not supported.
+
+With **zero smoothing**, a feature can be compulsory. If every document
+in a class has “rose”, `BernoulliNB` rules out that class when “rose”
+is missing. For CSR queries, Rust counts the required hits rather than
+adding infinite log odds to a negative-infinite score. See
+[`mandatory_hits`](../proofs/NaiveBayes.lean). A zero word count in
+a multinomial query contributes nothing, even for an impossible word.
+These rules can yield a finite result where the reference computes
+`0 × −∞` or `∞ − ∞` and returns NaN.
+
+Each fitted distribution needs a positive denominator. A normalized
+complement table also needs finite weights. Rust rejects a fit or
+update that fails these checks and keeps the previous fit usable.
+Predictions fail if every class is impossible or a complement score
+is infinite. Choose positive smoothing if such cases can arise.
 
 ## Does an unused category matter?
 

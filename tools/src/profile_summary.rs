@@ -9,6 +9,7 @@ use std::{
     fs,
 };
 
+pub(crate) mod centroid;
 pub(crate) mod curves;
 pub(crate) mod dbscan;
 mod fingerprint;
@@ -16,6 +17,7 @@ pub(crate) mod impute;
 mod loads;
 mod ratios;
 mod repeat;
+mod study;
 pub use repeat::Study;
 
 pub fn show(paths: &[&str]) -> Result<()> {

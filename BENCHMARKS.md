@@ -92,12 +92,22 @@ contain NaNs, others remain complete. Check each variance against the
 known spread and the [per-column divisor](docs/scaling.md#how-many-observations-does-a-sparse-column-have).
 The report counts missing training entries and retained held-out NaNs.
 
-Run `python3 benchmarks/studies/check_centroid.py` to check
+Run `cargo xtask centroid-summary` to check
 [when a cheaper fit loses the race](docs/research/centroid.md).
 The same 4,096 six-term documents fit in far less memory as CSR. At
 2,048 columns the reference recovered its extra fit time by the second
-batch of 512 queries. Check the 32 empty-query ties and the slower
-dense fits before comparing the two layouts.
+batch of 512 queries in every round. At 128 columns the projected
+crossover varied from 1 to 112 batches. The offline replay checks the
+32 empty-query ties, the old dense rounding error and both clocks.
+
+Does that crossover survive a change to prediction? Run
+`cargo xtask centroid-summary --grid` to
+[replay the follow-up](docs/research/centroid-grid-c71316e3/README.md).
+Reusing class norms sped up the wide count batch in 19/20 hosted rounds.
+Replace one count per document with 1/3: the labels stay the same,
+Rust uses the direct scan and scikit-learn wins all 20 rounds.
+Add `--details` for both widths, same-build controls, the slower Linux
+fit, and the first cheaper batch in each round.
 
 Run `cargo xtask impute-summary` to check [sparse imputation](docs/research/impute-storage.md)
 on the same 32,768 rows. Rust reconstructs the input and nine outputs,

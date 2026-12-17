@@ -77,8 +77,9 @@ The [offline tests](../../benchmarks/test_replication.py) check equality
 and the adjacent gains for all three feeds, and compare the endpoints on a
 21-day calendar with holes against independent decimal arithmetic.
 
-With the default wheel and benchmark pins installed, run the same six
-controls as CI. Only the full replay needs River.
+With the default wheel and benchmark pins installed, run just the six
+decision controls below. CI also runs the three pilot replays and
+[answer checks](#can-the-clocks-match-when-the-scores-are-wrong) with River.
 
 ```sh
 python benchmarks/test_replication.py ForecastDecisionTests
@@ -320,6 +321,9 @@ cargo xtask streams calendar target/study/????-??-?? --output target/study-calen
 python benchmarks/replication.py target/study/????-??-?? --evaluation \
   --calendar target/study-calendar.json --output target/study-summary.json \
   --pairs target/study-pairs.jsonl
+python benchmarks/check_replication.py target/study/????-??-?? \
+  --calendar target/study-calendar.json --summary target/study-summary.json \
+  --pairs target/study-pairs.jsonl
 ```
 
 Only `daily` contributes to evaluation. `outside_evaluation` provides
@@ -327,6 +331,56 @@ clock digests and persistence controls for development, follow-up and
 any extra days collected for other feeds. The audit covers these dates
 too. An altered development cohort aborts both outputs, even if every
 held-out timestamp agrees.
+
+### Can the clocks match when the scores are wrong?
+
+**Yes.** In the synthetic rehearsal, raise the five-step traffic residual model's
+31 December MAE and its difference from persistence by one vehicle/h.
+All 1,440 forecasts still have the same issue and receipt times. All
+216 calendar cells still agree. Which file tells you the error is wrong?
+
+The answer log records what each model predicted **before** the target
+arrived. Check its count and SHA-256 in the summary's `pair_log`. A
+checksum alone cannot detect a mistake made while generating the file.
+The [independent checker](../../benchmarks/check_replication.py) uses
+only Python 3.12 and NumPy 2.3.5. It reads the raw recordings and a
+fresh Rust calendar. It counts attempted polls by scheduled date,
+including failed requests, and checks for skipped slots and repeated
+readings at file boundaries. It indexes each target within the same
+continuous run as its question. The checker starts both regressions at
+zero and updates them using scalar arithmetic, checking even the warm-up
+answers. It keeps the fitted weights across source gaps but resets the
+change feature and the exponentially weighted mean.
+
+Try it on the short December 16 pilot after running the
+[replay commands](#reproduce-offline) above:
+
+```sh
+python benchmarks/check_replication.py docs/streams/pilot-2026-12-16 \
+  --calendar target/dec16-calendar.json --summary target/dec16-replay.json \
+  --pairs target/dec16-pairs.jsonl
+```
+
+Expect **86 warm-up + 398 scored answers**. Use fresh outputs for this
+check: the original pilot summaries predate `pair_log`. The checker
+requires exact agreement on each saved prediction, error, timestamp,
+feature and subgroup flag. It checks descriptive means and differences
+within `1e-9` absolute error. For evaluation it reconstructs the stopping
+week per feed, averages exact fractions by issue day, draws calendar
+slices with PCG64 and uses inclusive 40-quantiles for the interval ends.
+The primary daily differences, reported bounds and decisions must match
+exactly. Timing and memory are measurements, not replay targets.
+
+At [`30b21673`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/30b21673aaa20754a0d8e796cd742801c35bcc9d),
+the [36-day rehearsal](#rehearse-a-whole-study-without-a-network)
+produced the same 104,923,938 answer bytes as before adding the log
+digest: 86 warm-up and 215,886 scored answers across **all** periods,
+including development. SHA-256:
+`022f6ad5295fdbe73fae27ffabe784cb87f76afa50d3b657995ae53a681c55c0`.
+The checker reproduced all 36 interval endpoints and six negative
+decisions. The tests reject a changed daily loss, a different seasonal
+score and a warm-up forecast moved to the next representable number,
+even with its error and digest updated.
 
 ### Are both implementations scoring the same questions?
 

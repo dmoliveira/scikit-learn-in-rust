@@ -1,12 +1,16 @@
 //! Replay the unique-coordinate DBSCAN study without loading either wheel.
 //! Verify the graph and what was returned before considering any timings.
-use super::{fingerprint::hex, ratios, sha256};
+use super::{
+    fingerprint::hex,
+    sha256,
+    study::{self, Orders, Pool, Recorded, Worker},
+};
 use anyhow::{Context, Result, ensure};
 use graph::{Buffers, GRAPHS, GROUPS, ROWS, WIDTH};
-use serde::{Deserialize, Deserializer, de};
+use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fmt::Write, fs};
+use std::{fmt::Write, fs};
 
 mod gap;
 mod graph;
@@ -22,53 +26,7 @@ const ENGINES: [&str; 5] = [
     "sklearn_csr",
 ];
 
-// The runner writes object members in execution order. Reading via
-// serde_json::Value would sort the keys and silently fold duplicates.
-struct Recorded<T>(Vec<(String, T)>);
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Recorded<T> {
-    fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
-        struct Entries<T>(std::marker::PhantomData<T>);
-        impl<'de, T: Deserialize<'de>> de::Visitor<'de> for Entries<T> {
-            type Value = Recorded<T>;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a map in measurement order")
-            }
-
-            fn visit_map<M: de::MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
-                let mut entries = Vec::new();
-                while let Some(entry) = map.next_entry()? {
-                    entries.push(entry);
-                }
-                Ok(Recorded(entries))
-            }
-        }
-        input.deserialize_map(Entries(std::marker::PhantomData))
-    }
-}
-
-#[derive(Deserialize, PartialEq)]
-struct Pool {
-    internal_api: String,
-    num_threads: usize,
-    version: Option<String>,
-    architecture: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Report {
-    revision: String,
-    files: BTreeMap<String, String>,
-    threads: usize,
-    pools: Vec<Pool>,
-    platform: String,
-    python: String,
-    numpy: String,
-    scipy: String,
-    sklearn: String,
-    results: Study,
-}
+type Report = study::Report<Study>;
 
 #[derive(Deserialize)]
 struct Baseline {
@@ -88,7 +46,7 @@ struct Study {
     clusters: usize,
     core: usize,
     noise: usize,
-    orders: [[String; 5]; 10],
+    orders: Orders,
     cases: Recorded<Case>,
     baseline: Baseline,
     library: Value,
@@ -102,7 +60,7 @@ struct Study {
 struct Case {
     source: String,
     buffers: Buffers,
-    trials: [Recorded<trials::Worker>; 10],
+    trials: [Recorded<Worker>; 10],
     ratios: trials::Comparisons,
 }
 
@@ -116,51 +74,19 @@ impl Report {
     fn check(&self, archive: &Self) -> Result<()> {
         let run = &self.results;
         let pinned = &archive.results;
+        self.check_environment(archive, &run.baseline.library, &run.library)?;
         ensure!(
-            self.revision == archive.revision
-                && self.files == archive.files
-                && run.baseline.revision == pinned.baseline.revision
+            run.baseline.revision == pinned.baseline.revision
                 && run.baseline.density_sha256 == pinned.baseline.density_sha256,
             "different study revisions or sources"
         );
-        ensure!(
-            self.python.starts_with("3.12.")
-                && self.numpy == archive.numpy
-                && self.scipy == archive.scipy
-                && self.sklearn == archive.sklearn
-                && run.psutil == pinned.psutil,
-            "different reference environment"
-        );
-        ensure!(
-            self.threads == 1
-                && !self.pools.is_empty()
-                && self.pools.iter().all(|p| p.num_threads == 1),
-            "expected one thread per pool"
-        );
-        ensure!(
-            run.baseline.library != run.library
-                && [&run.baseline.library, &run.library].into_iter().all(|id| {
-                    sha256(id).is_ok_and(|s| !s.bytes().any(|b| b.is_ascii_uppercase()))
-                }),
-            "expected distinct extension SHA-256 digests"
-        );
+        ensure!(run.psutil == pinned.psutil, "different RSS sampler");
         ensure!(
             (run.groups, run.shape, run.nnz, run.eps, run.min_samples)
                 == (GROUPS, [ROWS, WIDTH], 3 * ROWS, 1, 3),
             "different input shape, storage, radius or minimum mass"
         );
-        ratios::check_orders(&run.orders, ENGINES, true)?;
-        ensure!(run.orders == pinned.orders, "different seed-42 schedule");
-        // Every forward round is a distinct rotation of the first one.
-        // With the reversals this places each engine twice in each slot.
-        let mut first = run.orders[0].clone();
-        for _ in 0..ENGINES.len() {
-            ensure!(
-                run.orders.iter().step_by(2).any(|order| *order == first),
-                "incomplete set of launch rotations"
-            );
-            first.rotate_left(1);
-        }
+        study::rotations(&run.orders, &pinned.orders, ENGINES)?;
         let gap = self.revision == gap::REVISION;
         ensure!(
             run.cases.0.len() == if gap { 4 } else { 3 },

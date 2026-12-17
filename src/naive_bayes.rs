@@ -27,6 +27,17 @@ fn declared_classes(ids: &[usize]) -> Result<Vec<usize>> {
     Ok(labels)
 }
 
+// The binding resolves the optional floor before passing a scalar to Rust.
+// An unsmoothed table still needs a positive total for every distribution.
+fn check_alpha(alpha: f64) -> Result<()> {
+    if !alpha.is_finite() || alpha < 0. {
+        return Err("alpha must be finite and nonnegative");
+    }
+    Ok(())
+}
+
+const EMPTY_LIKELIHOOD: &str = "zero likelihood denominator; use a positive alpha";
+
 // Discrete estimators expose the logs of the supplied masses, even if
 // they don't sum to one. Normalization happens after scoring a query.
 fn check_prior(prior: Option<&[f64]>, classes: usize) -> Result<()> {
@@ -66,6 +77,9 @@ fn valid_class_counts(labels: &[usize], counts: &crate::Vector) -> bool {
 
 fn normalize_log(mut scores: ArrayViewMut1<'_, f64>) -> Result<()> {
     let best = scores[argmax(scores.view())];
+    if best == f64::NEG_INFINITY {
+        return Err("no class gives this observation positive probability");
+    }
     if !best.is_finite() {
         return Err("score overflow; rescale counts");
     }

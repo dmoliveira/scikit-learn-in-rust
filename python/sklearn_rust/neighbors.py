@@ -1,12 +1,33 @@
 """Exact neighborhoods. Only the graph methods require SciPy."""
 import warnings
 from numbers import Real
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, overload
+
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import (_array, _Classifier, _Estimator, _features, _integer, _label_array, _label_pair,
                     _Regressor, _seed, _Transformer)
+
+
+class _SparseRows(Protocol):
+    """Allow sparse matrices and arrays without requiring SciPy to import this module."""
+    @property
+    def shape(self) -> tuple[int, ...]: ...
+
+    def tocsr(self) -> object: ...
+
+
+_Rows = ArrayLike | _SparseRows
+_Count = int | np.integer[Any]
+_Radius = float | np.floating[Any] | np.integer[Any]
+_Indices = NDArray[np.intp]
+_Nearest = tuple[NDArray[np.float64], _Indices]
+_Ragged = NDArray[np.object_]
+_Within = tuple[_Ragged, _Ragged]
+_Index = TypeVar("_Index", bound="NearestNeighbors")
+_Centroid = TypeVar("_Centroid", bound="NearestCentroid")
 
 
 def _rows(values, ptr):
@@ -30,6 +51,9 @@ def _search_rows(X, allow_sparse):
 
 
 class _Neighbors(_Estimator):
+    n_samples_fit_: int
+    effective_metric_: str
+
     def _store(self, model, x, metric="euclidean"):
         self.n_samples_fit_ = x.shape[0]
         self.effective_metric_ = metric
@@ -41,7 +65,7 @@ class _Neighbors(_Estimator):
         return d, j.view(np.intp), ptr.view(np.intp)
 
     def _graph(self, X, mode, **kwargs):
-        from scipy.sparse import csr_matrix
+        from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
         if mode not in ("connectivity", "distance"):
             raise ValueError("Expected mode='connectivity' or 'distance'")
         d, j, ptr = self._query(X, **kwargs)
@@ -54,7 +78,24 @@ class _KQuery(_Neighbors):
     def _k(self, k=None):
         return _integer(self.n_neighbors if k is None else k, "n_neighbors", 1)
 
-    def kneighbors(self, X=None, n_neighbors=None, return_distance=True):
+    @overload
+    def kneighbors(self, X: _Rows | None = ..., n_neighbors: _Count | None = ...,
+                   return_distance: Literal[True] = ...) -> _Nearest: ...
+
+    @overload
+    def kneighbors(self, X: _Rows | None, n_neighbors: _Count | None,
+                   return_distance: Literal[False]) -> _Indices: ...
+
+    @overload
+    def kneighbors(self, X: _Rows | None = ..., n_neighbors: _Count | None = ...,
+                   *, return_distance: Literal[False]) -> _Indices: ...
+
+    @overload
+    def kneighbors(self, X: _Rows | None = ..., n_neighbors: _Count | None = ...,
+                   return_distance: bool | np.bool_ = ...) -> _Nearest | _Indices: ...
+
+    def kneighbors(self, X: _Rows | None = None, n_neighbors: _Count | None = None,
+                   return_distance: bool | np.bool_ = True) -> _Nearest | _Indices:
         """Omit X to exclude each training row from its own neighborhood."""
         k = self._k(n_neighbors)
         d, j, _ = self._query(X, k=k)
@@ -66,7 +107,24 @@ class _KQuery(_Neighbors):
 
 
 class _RadiusQuery(_Neighbors):
-    def radius_neighbors(self, X=None, radius=None, return_distance=True, sort_results=False):
+    @overload
+    def radius_neighbors(self, X: _Rows | None = ..., radius: _Radius | None = ...,
+                         return_distance: Literal[True] = ..., sort_results: bool = ...) -> _Within: ...
+
+    @overload
+    def radius_neighbors(self, X: _Rows | None, radius: _Radius | None,
+                         return_distance: Literal[False], sort_results: bool = ...) -> _Ragged: ...
+
+    @overload
+    def radius_neighbors(self, X: _Rows | None = ..., radius: _Radius | None = ...,
+                         *, return_distance: Literal[False], sort_results: bool = ...) -> _Ragged: ...
+
+    @overload
+    def radius_neighbors(self, X: _Rows | None = ..., radius: _Radius | None = ...,
+                         return_distance: bool | np.bool_ = ..., sort_results: bool = ...) -> _Within | _Ragged: ...
+
+    def radius_neighbors(self, X: _Rows | None = None, radius: _Radius | None = None,
+                         return_distance: bool | np.bool_ = True, sort_results: bool = False) -> _Within | _Ragged:
         if sort_results and not return_distance:
             raise ValueError("sort_results requires return_distance=True")
         d, j, ptr = self._query(X, radius=radius, sort=sort_results)
@@ -88,6 +146,7 @@ class NearestNeighbors(_KQuery, _RadiusQuery):
     """
     _sparse_input = True
     _params = ("n_neighbors", "radius", "metric", "p", "metric_params")
+    effective_metric_params_: dict[str, Any]
 
     def __init__(self, *, n_neighbors=5, radius=1., metric="minkowski", p=2, metric_params=None):
         self.n_neighbors = n_neighbors
@@ -129,7 +188,7 @@ class NearestNeighbors(_KQuery, _RadiusQuery):
             raise ValueError("Minkowski distance requires p=1 or p=2")
         return "manhattan" if p == 1 else "euclidean"
 
-    def fit(self, X, y=None):
+    def fit(self: _Index, X: _Rows, y: Any = None) -> _Index:
         metric = self._distance()
         x = _search_rows(X, self._sparse_input)
         model = _native.NeighborIndex(x, self._k(), self.radius, metric)
@@ -190,7 +249,7 @@ class _KNeighbors(_KQuery):
 
 
 class _RadiusNeighbors(_RadiusQuery):
-    _params = ("radius", "weights")
+    _params: tuple[str, ...] = ("radius", "weights")
 
     def __init__(self, radius=1., *, weights="uniform"):
         self.radius = radius
@@ -388,8 +447,10 @@ class NearestCentroid(_Classifier, _Estimator):
     Equal distances favor the first class in sorted order.
     """
     _sparse_input = True
+    classes_: NDArray[Any]
+    centroids_: NDArray[np.float64]
 
-    def fit(self, X, y):
+    def fit(self: _Centroid, X: _Rows, y: ArrayLike) -> _Centroid:
         from .linear_model import _linear_labels
 
         if y is None:
@@ -400,9 +461,13 @@ class NearestCentroid(_Classifier, _Estimator):
         self.classes_, self.centroids_ = classes, model.centroids()
         return self._store(model, x)
 
-    def predict(self, X):
+    def predict(self, X: _Rows) -> NDArray[Any]:
         codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
         return self.classes_[codes]
+
+    if TYPE_CHECKING:
+        # The inherited accuracy scorer sends X directly to this sparse-aware predict.
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
 
 class KernelDensity(_Estimator):

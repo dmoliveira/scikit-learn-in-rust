@@ -510,7 +510,7 @@ def test_train_only_text_pipeline_and_invalid_updates():
     with pytest.raises(ValueError):
         rust.BernoulliNB(binarize=None).fit(query, labels)
     with pytest.raises(ValueError):
-        rust.MultinomialNB(alpha=0).fit(query, labels)
+        rust.MultinomialNB(alpha=-1).fit(query, labels)
 
 
 def test_log_probabilities_survive_probability_underflow():

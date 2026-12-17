@@ -47,9 +47,7 @@ pub struct CategoricalModel {
 
 impl CategoricalNB {
     fn initial_widths(&self, width: usize) -> Result<Vec<usize>> {
-        if self.alpha <= 0. || !self.alpha.is_finite() {
-            return Err("alpha must be finite and positive");
-        }
+        super::check_alpha(self.alpha)?;
         match self.min_categories.as_slice() {
             [] => Ok(vec![0; width]),
             &[n] => Ok(vec![n; width]),
@@ -175,6 +173,15 @@ impl CategoricalModel {
                     .map_err(|_| "unknown label")
             })
             .collect::<Result<_>>()?;
+        if config.alpha == 0. && self.class_count.iter().any(|&n| n == 0.) {
+            let mut seen = self.class_count.mapv(|n| n > 0.);
+            for &k in &encoded {
+                seen[k] = true;
+            }
+            if seen.iter().any(|&hit| !hit) {
+                return Err(super::EMPTY_LIKELIHOOD);
+            }
+        }
         for (j, col) in x.columns().into_iter().enumerate() {
             sizes[j] = sizes[j].max(col.iter().copied().fold(0., f64::max) as usize + 1);
             if !(config.alpha * sizes[j].max(self.n_categories[j]) as f64).is_finite() {

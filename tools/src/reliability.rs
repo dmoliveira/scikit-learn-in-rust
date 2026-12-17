@@ -302,7 +302,7 @@ fn iso_date(seconds: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-fn valid_date(date: &str) -> bool {
+pub(crate) fn valid_date(date: &str) -> bool {
     if date.len() != 10
         || date.as_bytes()[4] != b'-'
         || date.as_bytes()[7] != b'-'

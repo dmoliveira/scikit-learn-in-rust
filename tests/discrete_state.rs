@@ -91,6 +91,69 @@ fn reject_impossible_counts_but_keep_dense_negative_cutoffs() -> Test {
 }
 
 #[test]
+fn restart_with_required_hits_then_restore_smoothing() -> Test {
+    let x = array![[1., 1., 0.], [0., 1., 0.], [0., 0., 0.]];
+    let y = array![7, 7, 41];
+    let plain = BernoulliNB::new(0.);
+    let mut model = BernoulliNB::default().fit(&x, &y)?;
+    model.partial_fit_with_config(&x, &y, plain)?;
+    let mut loaded: DiscreteModel = from_slice(&to_vec(&model)?)?;
+    let q = Features::from(&x).to_csr()?;
+    assert_eq!(loaded.predict(&q)?, y);
+    assert_eq!(loaded.predict_proba(&q)?, model.predict_proba(&x)?);
+    assert!(loaded.predict(&array![[1., 0., 0.]]).is_err());
+    loaded.partial_fit_with_config(&q, &y, BernoulliNB::default())?;
+    let all = Matrix::from_shape_fn((9, 3), |(i, j)| x[[i % 3, j]]);
+    let again = BernoulliNB::default().fit(&all, &array![7, 7, 41, 7, 7, 41, 7, 7, 41])?;
+    assert_eq!(loaded.predict_log_proba(&x)?, again.predict_log_proba(&q)?);
+    Ok(())
+}
+
+#[test]
+fn zero_denominators_and_infinite_normalizers_do_not_replace_a_fit() -> Test {
+    let x = array![[1., 0.], [0., 1.]];
+    let y = array![7, 41];
+    let ids = [7, 41, 99];
+    let mut counts = MultinomialNB::default().fit_with_classes(&x, &y, &ids)?;
+    let mut codes = CategoricalNB::default().fit_with_classes(&x, &y, &ids)?;
+    let mut complement = ComplementNB::default().fit(&x, &y)?;
+    let saved = [to_vec(&counts)?, to_vec(&codes)?, to_vec(&complement)?];
+    let norm = ComplementNB {
+        alpha: 0.,
+        norm: true,
+    };
+    assert!(
+        counts
+            .partial_fit_with_config(&x, &y, MultinomialNB::new(0.))
+            .is_err()
+    );
+    assert!(
+        codes
+            .partial_fit_with_config(&x, &y, CategoricalNB::new(0.))
+            .is_err()
+    );
+    assert!(complement.partial_fit_with_config(&x, &y, norm).is_err());
+    assert_eq!(
+        saved,
+        [to_vec(&counts)?, to_vec(&codes)?, to_vec(&complement)?]
+    );
+    reject::<DiscreteModel>(&to_value(&counts)?, &[("/options/alpha", json!(0.))]);
+    reject::<CategoricalModel>(&to_value(&codes)?, &[("/config/alpha", json!(0.))]);
+    let later = array![[1., 1.]];
+    counts.partial_fit_with_config(&later, &array![99], MultinomialNB::new(0.))?;
+    codes.partial_fit_with_config(&later, &array![99], CategoricalNB::new(0.))?;
+    assert_eq!(
+        from_slice::<DiscreteModel>(&to_vec(&counts)?)?.predict(&later)?,
+        array![99]
+    );
+    assert_eq!(
+        from_slice::<CategoricalModel>(&to_vec(&codes)?)?.predict(&later)?,
+        array![99]
+    );
+    Ok(())
+}
+
+#[test]
 fn a_declared_but_unseen_class_can_win_until_the_seventh_token() -> Test {
     let x = array![[0., 1.], [1., 0.], [1., 1.]];
     let y = array![41, 7, 7];

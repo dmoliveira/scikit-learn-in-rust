@@ -1,9 +1,9 @@
 //! The follow-up has different revisions, a fourth control and a decision
 //! requiring two specific hosts. Never pool them or substitute a later run.
-use super::{Pool, Report, graph, hex, show_repeats};
-use anyhow::{Context, Result, ensure};
-use sha2::{Digest, Sha256};
-use std::{fmt::Write, fs, path::Path};
+use super::super::study::pinned;
+use super::{Pool, Report, graph, show_repeats};
+use anyhow::{Result, ensure};
+use std::{fmt::Write, path::Path};
 
 pub(super) const REVISION: &str = "9808ff5e4c8989f3743152e0ace7c6cc726ee723";
 const BASELINE: &str = "e3d55e0aea668782f3a76e1b47048d9f916f6948";
@@ -35,16 +35,7 @@ const MACOS: Host = Host {
 
 impl Host {
     fn load(&self, dir: &Path, original: &Report) -> Result<Report> {
-        let read = |file: &str, digest: &str| -> Result<Vec<u8>> {
-            let path = dir.join(self.arch).join(file);
-            let bytes = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-            ensure!(
-                hex(Sha256::new().chain_update(&bytes)) == digest,
-                "changed archive: {}",
-                path.display()
-            );
-            Ok(bytes)
-        };
+        let read = |file: &str, digest| pinned(&dir.join(self.arch).join(file), digest);
         let report: Report = serde_json::from_slice(&read("dbscan.json", self.report)?)?;
         let pools: Vec<Pool> = serde_json::from_slice(&read("libraries.json", self.libraries)?)?;
         let compiler = String::from_utf8(read("toolchain.txt", self.compiler)?)?;
@@ -134,6 +125,7 @@ pub(super) fn show(original: &Report, paths: &[&str]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn fixtures() -> Result<(Report, Report, Report)> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

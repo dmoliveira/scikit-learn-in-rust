@@ -1,6 +1,7 @@
 //! Smoothing is dense even for sparse documents. Validate the small set of
 //! denominators first, then overwrite each class's existing output buffers.
 use super::{DiscreteModel, DiscreteOptions, Likelihood};
+use crate::naive_bayes::EMPTY_LIKELIHOOD;
 use crate::{Axis, Matrix, Result, Vector};
 use ndarray::{ArrayViewMut1, Zip};
 
@@ -10,7 +11,12 @@ const OVERFLOW: &str = "discrete likelihood overflow; rescale counts or smoothin
 // arguments only: fractional weights must take the ordinary logarithm.
 const CACHE: usize = 64;
 
-fn denominators(counts: &Matrix, totals: Option<&Vector>, alpha: f64) -> Result<Vector> {
+fn denominators(
+    counts: &Matrix,
+    totals: Option<&Vector>,
+    options: DiscreteOptions,
+) -> Result<Vector> {
+    let DiscreteOptions { kind, alpha, .. } = options;
     // Match ndarray's contiguous row reduction, including its order of
     // additions. Adding width * alpha after summation rounds differently.
     let mut scratch = Vector::zeros(counts.ncols());
@@ -21,12 +27,22 @@ fn denominators(counts: &Matrix, totals: Option<&Vector>, alpha: f64) -> Result<
                 .and(row)
                 .and(all)
                 .for_each(|v, &n, &t| *v = t - n + alpha);
+            if alpha == 0.
+                && matches!(kind, Likelihood::Complement(true))
+                && scratch.iter().any(|&v| v == 0.)
+            {
+                return Err("cannot normalize infinite complement weights; use a positive alpha");
+            }
         } else {
             Zip::from(&mut scratch)
                 .and(row)
                 .for_each(|v, &n| *v = n + alpha);
         }
-        *dst = scratch.sum().ln();
+        let total = scratch.sum();
+        if total == 0. {
+            return Err(EMPTY_LIKELIHOOD);
+        }
+        *dst = total.ln();
         if !dst.is_finite() {
             return Err(OVERFLOW);
         }
@@ -45,6 +61,9 @@ pub(super) fn tables(
     let totals = matches!(kind, Likelihood::Complement(_)).then(|| counts.sum_axis(Axis(0)));
     let denom = match kind {
         Likelihood::Binary(_) => {
+            if alpha == 0. && classes.iter().any(|&n| n == 0.) {
+                return Err(EMPTY_LIKELIHOOD);
+            }
             let d = classes.mapv(|n| (n + 2. * alpha).ln());
             if d.iter().any(|v| !v.is_finite()) {
                 return Err(OVERFLOW);
@@ -54,12 +73,10 @@ pub(super) fn tables(
         Likelihood::Complement(true) if counts.ncols() == 1 => {
             return Err("cannot normalize zero complement weights");
         }
-        _ => denominators(counts, totals.as_ref(), alpha)?,
+        _ => denominators(counts, totals.as_ref(), options)?,
     };
 
-    // Each smoothed term is positive and bounded by its finite row total.
-    // With at least two terms one log probability is strictly negative,
-    // so normalizing complement weights cannot divide by zero.
+    // All fallible checks must finish before reusing either fitted table.
     let (mut weights, mut odds) = match previous {
         Some(m) => (std::mem::take(&mut m.feature_log_prob), m.log_odds.take()),
         None => (
@@ -81,26 +98,32 @@ pub(super) fn tables(
                       mut odds: ArrayViewMut1<f64>,
                       bias: &mut f64| {
             let logs = |v: f64| {
-                (
-                    (v + alpha).ln() - denom[k],
-                    (classes[k] - v + alpha).ln() - denom[k],
-                )
+                let present = (v + alpha).ln() - denom[k];
+                let absent = (classes[k] - v + alpha).ln() - denom[k];
+                // A certain term has log odds +∞. Check it as a requirement
+                // at prediction instead of adding −∞ to every query.
+                let baseline = if absent == f64::NEG_INFINITY {
+                    0.
+                } else {
+                    absent
+                };
+                (present, present - absent, baseline)
             };
-            let mut cache = [(0., 0.); CACHE];
+            let mut cache = [(0., 0., 0.); CACHE];
             let size = if wide {
                 CACHE.min((classes[k] as usize).saturating_add(1))
             } else {
                 0
             };
-            for (i, pair) in cache[..size].iter_mut().enumerate() {
-                *pair = logs(i as f64);
+            for (i, entry) in cache[..size].iter_mut().enumerate() {
+                *entry = logs(i as f64);
             }
             for ((w, o), &n) in row.iter_mut().zip(&mut odds).zip(counts.row(k)) {
                 let i = n as usize; // Bernoulli counts are integers.
-                let (present, absent) = if i < size { cache[i] } else { logs(n) };
+                let (present, log_odds, baseline) = if i < size { cache[i] } else { logs(n) };
                 *w = present;
-                *o = present - absent;
-                *bias += absent;
+                *o = log_odds;
+                *bias += baseline;
             }
         };
         if parallel {

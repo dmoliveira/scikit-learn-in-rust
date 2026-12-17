@@ -891,7 +891,8 @@ Pass the fitted count vectorizer's `get_feature_names_out()` to
 [Check the vocabulary order →](tests/test_text.py)
 
 `TfidfTransformer`, `BernoulliNB`, `MultinomialNB` and `ComplementNB` accept
-sparse inputs directly. Discrete Bayes models use positive scalar smoothing.
+sparse inputs directly. Discrete Bayes models use nonnegative scalar
+smoothing. [See how a tiny floor can change the winner](docs/fitted-state.md#can-a-tiny-pseudocount-change-the-winner).
 `CategoricalNB` accepts dense nonnegative integer codes. A new smoothing
 value applies to accumulated counts. A new `BernoulliNB` cutoff changes
 which **incoming** signals count as hits. [Try the two rules in 3D →](https://dmoliveira.github.io/scikit-learn-in-rust/#models/rain-rule)

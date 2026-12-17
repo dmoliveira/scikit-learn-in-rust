@@ -480,6 +480,7 @@ def evaluate(args, output):
                    protocol_sha256=sha256(PROTOCOL_BYTES).hexdigest(),
                    transition_rule="absolute difference of recorded decimal levels >= threshold; false on reset",
                    captures=manifests, feeds={})
+    log_hash, answered = sha256(), 0
     for feed, cfg in PLAN["feeds"].items():
         runs = {h: replay(feed, h, readings[feed]) for h in cfg["horizons"]}
         result = summarize(feed, runs, polls, manifests, not args.evaluation)
@@ -492,7 +493,13 @@ def evaluate(args, output):
         if output is not None:
             for horizon, (pairs, _, _) in runs.items():
                 for pair in pairs:
-                    print(json.dumps(dict(feed=feed, horizon=horizon, **pair), allow_nan=False), file=output)
+                    record = dict(feed=feed, horizon=horizon, **pair)
+                    line = (json.dumps(record, allow_nan=False) + "\n").encode()
+                    output.write(line)
+                    log_hash.update(line)
+                answered += len(pairs)
+    if output is not None:
+        summary["pair_log"] = {"answered": answered, "sha256": log_hash.hexdigest()}
     if args.calendar:
         audit = args.calendar.read_bytes()
         summary["calendar"] = dict(sha256=sha256(audit).hexdigest(),
@@ -522,7 +529,7 @@ def main():
         # and the Rust audit have both succeeded. Never replace a prior run.
         with tempfile.TemporaryDirectory(dir=args.pairs.parent) as tmp:
             staged = Path(tmp) / "pairs.jsonl"
-            with staged.open("x") as out:
+            with staged.open("xb") as out:
                 summary = evaluate(args, out)
             args.pairs.hardlink_to(staged)
     else:

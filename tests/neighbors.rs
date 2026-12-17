@@ -91,6 +91,30 @@ fn nearest_mean_keeps_sparse_ids_and_resolves_ties() -> Result<()> {
 }
 
 #[test]
+fn distinct_exact_squares_can_round_to_the_same_centroid_distance() -> Result<()> {
+    // One dense query in a mostly empty batch. Both squared distances
+    // are exactly representable, but comparing them before sqrt picks 99.
+    let limit = (1_u64 << 22) as f64;
+    let mut centers = Matrix::zeros((2, 128));
+    let mut queries = Matrix::zeros((64, 128));
+    for j in 0..126 {
+        centers.column_mut(j).fill(limit);
+        queries[[0, j]] = -limit;
+    }
+    centers[[0, 127]] = 1.;
+    let squared = 126. * (2. * limit).powi(2);
+    assert!(squared < squared + 1.);
+    assert_eq!(squared.sqrt(), (squared + 1.).sqrt());
+    let model = NearestCentroid::fit(&centers, &array![7, 99])?;
+    let compressed = csr::Features::from(&queries).to_csr()?;
+    let labels = model.predict_sparse(&compressed)?;
+    assert_eq!(labels[0], 7);
+    assert_eq!(labels[1], 99);
+    assert_eq!(labels, model.predict(&queries)?);
+    Ok(())
+}
+
+#[test]
 fn centroid_counts_omitted_zeros_and_preserves_a_small_residual() -> Result<()> {
     use csr::{CsrMatrix, Features};
 

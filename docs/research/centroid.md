@@ -13,6 +13,16 @@ new dense binding. At 2,048 columns it saved a paired median **63.922
 MiB** of growth, with a 95% interval of **[63.898, 63.938]**. Sparse
 storage used less in every pair at both widths.
 
+Run `cargo xtask centroid-summary` from the repository root to rebuild
+the inputs and replay the [raw measurements](centroid-a78092bc.json)
+offline. The command uses Rust only. Start with the two rows under
+**When does the cheaper fit lose?** Each entry in the last column
+comes from a different pair of processes.
+
+**Follow-up:** Does the two-batch crossover survive a faster sparse
+prediction path? [Replay the count and fractional queries](centroid-grid-c71316e3/README.md#replay-the-measurements)
+with `cargo xtask centroid-summary --grid`.
+
 ## Check the classification first
 
 Each of eight classes has 512 six-term documents. One term identifies
@@ -24,7 +34,7 @@ equidistant, so label 7 must win. The other labels are 44, 81, 118, 155,
 192, 229 and 266. This tests storage and computation, not language accuracy.
 
 The [runner](../../benchmarks/studies/centroid.py) checks every fit and
-prediction, including warm-ups. The [offline replay](../../benchmarks/studies/check_centroid.py)
+prediction, including warm-ups. The [offline replay](../../tools/src/profile_summary/centroid/fixture.rs)
 instead adds integer term counts and compares distances multiplied by
 512². It checks all 32 ties per width, sorted labels, input and result
 hashes, launch order, trial medians and intervals. All decisions agreed.
@@ -33,8 +43,8 @@ most `2.7755575615628914e-16` (allowed `1e-12`).
 
 On a different input, rounding **can** change a decision. Try
 [the query at 0.16](../fitted-state.md#can-an-empty-training-document-change-the-predicted-class)
-or run `python -m pytest -q tests/test_sparse_centroid.py` with the
-benchmark pins and the new binding. The two layouts now use the same
+or compare the [dense and sparse reference cases](../../tests/test_sparse_centroid.py).
+The two layouts now use the same
 compensated sums in Rust. That correction has a cost on dense input.
 
 ## Fit and predict separately
@@ -78,7 +88,13 @@ coordinates per batch, although only 2,880 query values are stored.
 
 For each round compare `fit + batches × predict` for the two CSR
 implementations, using the measured medians in that round. These are
-projected totals, not a second end-to-end measurement. At 128 columns
+projected totals, not a second end-to-end measurement. Use integer
+nanoseconds: if fitting saves 20 and each batch costs 10 more, two
+batches tie and the third is the first loss. The replay prints `0` if
+the reference fit already costs less and `never` if the reference
+starts behind or tied and cannot catch up.
+
+At 128 columns
 the first cheaper scikit-learn batch was **5, 112, 28, 55, 6, 18, 12,
 1, 17, 6** in launch order. There is no stable cutoff there. At 2,048
 it was **2** every time.
@@ -108,11 +124,23 @@ allocations retained by the process.
 
 ## Reproduce
 
-From the repository root, no third-party packages are needed for replay:
+The [Rust checker](../../tools/src/profile_summary/centroid.rs) pins the
+published bytes. Supply one or more fresh reports from the same study
+to get a separate table for each host:
 
 ```sh
-python3 benchmarks/studies/check_centroid.py
+cargo xtask centroid-summary
+cargo xtask centroid-summary target/fresh.json
 ```
+
+Keep the JSON keys in launch order. The checker matches the study and
+binding revisions, source hashes, reference versions and seed-42 order
+against the archive. Two rebuilt extensions may have new digests but
+must still be distinct. Each of the 100 workers contributes separate
+fit and prediction samples. The replay checks five wall and CPU times
+per stage and recomputes all 32 recorded ratio endpoints. The earlier
+[independent checker](../../benchmarks/studies/check_centroid.py) is
+also available for comparison.
 
 [Raw trials](centroid-a78092bc.json) · SHA-256
 `0762badeccbd14783825eb26bce35c718ccb6a121588a9c8221efa491a574658`.
@@ -133,7 +161,7 @@ done
 cd ../centroid-study
 .venv/bin/python benchmarks/studies/centroid.py --before-python ../centroid-before/.venv/bin/python --output target/fresh.json
 cd -
-python3 benchmarks/studies/check_centroid.py ../centroid-study/target/fresh.json
+cargo xtask centroid-summary ../centroid-study/target/fresh.json
 ```
 
 The run used macOS 26.4.1 arm64, rustc 1.100.1, CPython 3.12.16 and

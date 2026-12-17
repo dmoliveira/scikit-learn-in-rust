@@ -168,6 +168,8 @@ discrete!(ComplementNB, norm: false);
 /// regardless of batch count. Dense and CSR batches can be mixed. With
 /// `serde`, only settings, labels and counts are saved. Reloading builds
 /// the prediction tables with the same smoothing as the last update.
+/// `alpha = 0` disables smoothing. Each distribution must have positive
+/// total mass and prediction requires a normalizable set of class scores.
 #[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct DiscreteModel {
@@ -183,6 +185,9 @@ pub struct DiscreteModel {
     feature_log_prob: Matrix,
     #[cfg_attr(feature = "serde", serde(skip))]
     log_odds: Option<Matrix>,
+    // Only unsmoothed Bernoulli can require a feature to occur in a query.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    required: Option<Vec<usize>>,
     #[cfg_attr(feature = "serde", serde(skip))]
     bias: Vector,
 }
@@ -254,9 +259,7 @@ impl DiscreteModel {
         previous: Option<&mut Self>,
     ) -> Result<Self> {
         let DiscreteOptions { kind, alpha, .. } = options;
-        if alpha <= 0. || !alpha.is_finite() {
-            return Err("alpha must be finite and positive");
-        }
+        super::check_alpha(alpha)?;
         let (nrows, width) = x.shape();
         if nrows != y.len()
             || previous
@@ -311,6 +314,16 @@ impl DiscreteModel {
         let mut bias = prior.clone();
         let (weights, log_odds) =
             likelihood::tables(options, &class_count, &feature_count, &mut bias, previous)?;
+        let required = log_odds
+            .as_ref()
+            .filter(|_| options.alpha == 0.)
+            .map(|odds| {
+                odds.rows()
+                    .into_iter()
+                    .map(|row| row.iter().filter(|&&v| v == f64::INFINITY).count())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|hits| hits.iter().any(|&n| n > 0));
         Ok(Self {
             options,
             labels,
@@ -320,6 +333,7 @@ impl DiscreteModel {
             class_log_prior: prior,
             feature_log_prob: weights,
             log_odds,
+            required,
             bias,
         })
     }
@@ -334,11 +348,42 @@ impl DiscreteModel {
         kind.validate(x)?;
         let weights = self.log_odds.as_ref().unwrap_or(&self.feature_log_prob);
         let mut out = Matrix::zeros((n, self.labels.len()));
-        out.axis_iter_mut(Axis(0))
+        let rows = out
+            .axis_iter_mut(Axis(0))
             .into_par_iter()
             .with_min_len(128)
-            .enumerate()
-            .try_for_each(|(i, mut row)| {
+            .enumerate();
+        if let Some(required) = &self.required {
+            // Canonical CSR visits each column at most once. Count off
+            // required hits in O(classes) scratch, including empty queries.
+            rows.try_for_each_init(
+                || required.clone(),
+                |left, (i, mut row)| {
+                    left.copy_from_slice(required);
+                    row.assign(&self.bias);
+                    x.visit(i, |j, v| {
+                        if kind.value(v) != 0. {
+                            for ((s, needed), &w) in
+                                row.iter_mut().zip(&mut *left).zip(weights.column(j))
+                            {
+                                if w == f64::INFINITY {
+                                    *needed -= 1;
+                                } else {
+                                    *s += w;
+                                }
+                            }
+                        }
+                    });
+                    for (s, &missing) in row.iter_mut().zip(left.iter()) {
+                        if missing > 0 {
+                            *s = f64::NEG_INFINITY;
+                        }
+                    }
+                    super::normalize_log(row)
+                },
+            )?;
+        } else {
+            rows.try_for_each(|(i, mut row)| {
                 row.assign(&self.bias);
                 x.visit(i, |j, v| {
                     let value = kind.value(v);
@@ -348,8 +393,17 @@ impl DiscreteModel {
                         }
                     }
                 });
+                if self.options.alpha == 0.
+                    && matches!(kind, Likelihood::Complement(false))
+                    && row.iter().any(|&v| v == f64::INFINITY)
+                {
+                    return Err(
+                        "cannot normalize infinite complement scores; use a positive alpha",
+                    );
+                }
                 super::normalize_log(row)
             })?;
+        }
         Ok(out)
     }
 

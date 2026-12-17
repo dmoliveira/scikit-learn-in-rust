@@ -13,6 +13,7 @@ import tempfile
 import unittest
 
 from replication import DAY, ROOT, START, day
+from check_replication import check as check_answers
 
 
 def synthetic_capture(directory, index):
@@ -64,9 +65,11 @@ class CalendarStudy(unittest.TestCase):
             subprocess.run([binary, "streams", "calendar", *series, "--output", calendar],
                            check=True, timeout=90)
             report = base / "scores.json"
+            answers = base / "answers.jsonl"
             command = [sys.executable, ROOT / "benchmarks/replication.py", *series,
                        "--calendar", calendar, "--evaluation", "--output", report]
-            subprocess.run(command, check=True, timeout=120)
+            subprocess.run([*command, "--pairs", answers], check=True, timeout=120)
+            check_answers(series, calendar, report, answers)
             result = json.loads(report.read_bytes())
             self.assertEqual(result["calendar"]["checked_days_by_feed_horizon"], 36 * 6)
             weather, traffic, bikes = (result["feeds"][f] for f in ("weather", "traffic", "bikes"))
@@ -86,6 +89,14 @@ class CalendarStudy(unittest.TestCase):
                         self.assertEqual(row["seasonal_intersection"]["mae"]["seasonal"], 1.)
                     last = list(row["daily"].values())[-1]
                     self.assertEqual(last["scored_received_later_day"], int(h))
+            # The calendar alone has no seasonal baseline. A wrong seasonal
+            # loss can still have the right issue times and paired difference.
+            seasonal = weather["horizons"]["3"]["seasonal_intersection"]
+            for key in ("mae", "paired_minus_last"):
+                seasonal[key]["seasonal"] -= 1.
+            report.write_text(json.dumps(result))
+            with self.assertRaisesRegex(ValueError, "seasonal_intersection seasonal MAE"):
+                check_answers(series, calendar, report, answers)
             # Alter a development cohort only. Correct evaluation clocks and
             # counts alone cannot establish that the model saw the same past.
             altered = json.loads(calendar.read_bytes())

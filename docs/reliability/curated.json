@@ -10248,7 +10248,7 @@
     {
       "module": "naive_bayes",
       "name": "BernoulliNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py", "tests/test_label_identity.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
         {
           "name": "class_count",
@@ -10264,6 +10264,11 @@
           "name": "rejected_batch",
           "path": "proofs/LabelIdentity.lean",
           "scope": "A changed sorted vocabulary or unknown batch target cannot advance the modeled counts."
+        },
+        {
+          "name": "mandatory_hits",
+          "path": "proofs/NaiveBayes.lean",
+          "scope": "Without smoothing, every feature with zero absence mass is present exactly when the count of such hits equals the number required."
         },
         {
           "name": "retained_hits",
@@ -10307,7 +10312,7 @@
     {
       "module": "naive_bayes",
       "name": "CategoricalNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py", "tests/test_label_identity.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
         {
           "name": "class_count",
@@ -10356,7 +10361,7 @@
     {
       "module": "naive_bayes",
       "name": "ComplementNB",
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/test_text.py", "tests/test_label_identity.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
         {
           "name": "class_count",
@@ -10535,7 +10540,7 @@
       "module": "naive_bayes",
       "name": "MultinomialNB",
       "source": ["src/naive_bayes/discrete.rs", "python/sklearn_rust/naive_bayes.py"],
-      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_text.py", "tests/test_label_identity.py"],
+      "tests": ["benchmarks/tests/declared_classes_reference.rs", "benchmarks/tests/continuation_reference.rs", "tests/discrete.rs", "tests/discrete_state.rs", "tests/test_bayes_smoothing.py", "tests/test_text.py", "tests/test_label_identity.py"],
       "theorems": [
         {
           "name": "padding_collision",
@@ -10566,6 +10571,11 @@
           "name": "rejected_batch",
           "path": "proofs/LabelIdentity.lean",
           "scope": "If any target is unknown or the sorted class declaration changes, the modeled counts cannot advance."
+        },
+        {
+          "name": "smoothing_switch",
+          "path": "proofs/NaiveBayes.lean",
+          "scope": "With disjoint two-word counts and prior odds 1:10¹¹, raising smoothing from 10⁻¹² to 10⁻¹⁰ moves the first win from one training token per class to ten."
         },
         {
           "name": "seventh_token",
@@ -10748,9 +10758,14 @@
     {
       "module": "neighbors",
       "name": "NearestCentroid",
-      "source": ["src/neighbors.rs", "bindings/src/neighbors.rs", "python/sklearn_rust/neighbors.py"],
+      "source": ["src/neighbors.rs", "src/neighbors/centroid.rs", "bindings/src/neighbors.rs", "python/sklearn_rust/neighbors.py"],
       "tests": ["tests/neighbors.rs", "tests/neighbor_state.rs", "tests/test_sparse_centroid.py"],
       "theorems": [
+        {
+          "name": "centroid_replacements",
+          "path": "proofs/Neighbors.lean",
+          "scope": "With an integer square budget of 2⁵³, replacing each stored column's old square by its new square never underflows or exceeds the budget and gives the direct sum. Conversion and rounded square roots are tested separately."
+        },
         {
           "name": "centroid_step",
           "path": "proofs/Streaming.lean",

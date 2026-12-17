@@ -33,6 +33,48 @@ theorem panel_distance {n : Nat} {α : Type} [Add α] [Mul α]
     simp only [List.foldl_cons, List.map_cons]
     exact ih (fun i => sums i + d i * d i)
 
+-- In scaled squared units, each stored column contributes a pair:
+-- its old square in the class norm and its new square in the distance.
+-- Each step must remove a term still present and stay within 2^53.
+def safeReplacements : List (Nat × Nat) → Nat → Prop
+  | [], s => s ≤ 2^53
+  | p :: ps, s => p.1 ≤ s ∧ s ≤ 2^53 ∧ safeReplacements ps (s - p.1 + p.2)
+
+private theorem old_squares_bound (terms : List (Nat × Nat)) (bound : Nat)
+    (small : ∀ p ∈ terms, p.1 ≤ bound ∧ p.2 ≤ bound) :
+    (terms.map Prod.fst).sum ≤ terms.length * bound := by
+  induction terms with
+  | nil => simp
+  | cons p ps ih =>
+    simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul]
+    have head := small p (by simp)
+    have rest := ih (fun q h => small q (List.mem_cons_of_mem p h))
+    omega
+
+-- `fixed` is the sum for omitted columns. The budget includes room for
+-- either square at every stored coordinate. This proves the integer
+-- invariant, not floating-point conversion or the final square root.
+theorem centroid_replacements (terms : List (Nat × Nat)) (fixed bound : Nat)
+    (small : ∀ p ∈ terms, p.1 ≤ bound ∧ p.2 ≤ bound)
+    (budget : fixed + terms.length * bound ≤ 2^53) :
+    let start := fixed + (terms.map Prod.fst).sum
+    safeReplacements terms start ∧
+      terms.foldl (fun s p => s - p.1 + p.2) start =
+        fixed + (terms.map Prod.snd).sum := by
+  induction terms generalizing fixed with
+  | nil => simpa [safeReplacements] using budget
+  | cons p ps ih =>
+    have head := small p (by simp)
+    have rest : ∀ q ∈ ps, q.1 ≤ bound ∧ q.2 ≤ bound :=
+      fun q h => small q (List.mem_cons_of_mem p h)
+    have boundTail := old_squares_bound ps bound rest
+    simp only [List.length_cons, Nat.succ_mul] at budget
+    have step := ih (fixed + p.2) rest (by omega)
+    simp only [List.map_cons, List.sum_cons, List.foldl_cons, safeReplacements]
+    rw [show fixed + (p.1 + (ps.map Prod.fst).sum) - p.1 + p.2 =
+        fixed + p.2 + (ps.map Prod.fst).sum by omega, ← Nat.add_assoc fixed p.2]
+    exact ⟨⟨by omega, by omega, step.1⟩, step.2⟩
+
 def before (query candidate : Nat × Nat) : Bool :=
   decide (candidate.1 < query.1 ∨
     (candidate.1 = query.1 ∧ candidate.2 < query.2))

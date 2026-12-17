@@ -254,10 +254,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1160 across 64 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **194 paths** (previously 55) to **1099 distinct declarations**
-(previously 143) through 1842 scoped links. Of the 1669 added links, 148 point
-to existing declarations and 1521 to new ones. A link can describe just one
+to 1163 across 64 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **194 paths** (previously 55) to **1102 distinct declarations**
+(previously 143) through 1845 scoped links. Of the 1672 added links, 148 point
+to existing declarations and 1524 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -305,9 +305,9 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [MemberLabels](MemberLabels.lean) | 13 | Frozen vocabulary selection, ambiguous tokens, mixed votes, hard features, output decoding and margin orientation |
 | [MemberOrder](MemberOrder.lean) | 21 | Worker limits, indexed outcomes, first errors, named slots, weight alignment, stacked columns and refit rejection |
 | [MissingFlags](MissingFlags.lean) | 19 | Fixed indicator order, new-gap errors, observed counts, dropped values, mask collisions and appended sparse columns |
-| [NaiveBayes](NaiveBayes.lean) | 10 | Class counts, prior odds, likelihoods, discriminants and topic mass |
+| [NaiveBayes](NaiveBayes.lean) | 12 | Class counts, prior odds, smoothing switches, mandatory hits, likelihoods, discriminants and topic mass |
 | [NativeColumns](NativeColumns.lean) | 11 | Fit order, weighted predictions, packed fold paths, stack addresses, class indicators and response domains |
-| [Neighbors](Neighbors.lean) | 24 | Pruning, strict radius gaps, ordered folds over sparse rows, exact votes, radius fallback labels, probability columns and density |
+| [Neighbors](Neighbors.lean) | 25 | Pruning, strict radius gaps, ordered folds over sparse rows, centroid corrections, exact votes, radius fallback labels, probability columns and density |
 | [NestedParams](NestedParams.lean) | 21 | Declared slots, metadata, replacement precedence, routing by prefix, independent branches and winning candidate replay |
 | [NewtonGain](NewtonGain.lean) | 10 | Step differences, optimal leaf costs, regularized gain, shrinkage and baseline sensitivity |
 | [Normalization](Normalization.lean) | 27 | Support, zero-mass policies, fold averages, scaling, binary tails, block rates, missing positives and scaled margins |
@@ -372,7 +372,7 @@ per-estimator assumptions.
 | feature_selection | `RFE`, `RFECV` | `removal_rule`, `removal_rank`, `cv_width`, `cv_snapshot` | Show when a sign change or a change of importance scale preserves an entire path, given the same comparisons at every reached subset. [Selectors](../tests/selectors.rs) |
 | feature_selection | `SelectFromModel`, `SequentialFeatureSelector` | `projection_blocks`, `allocation`, `projected_fold`, `paired_rows` | Check threshold ties under a feature cap and temporary mask restoration after each forward or backward trial. [Model-based selection](../tests/test_feature_selection.py), [candidate order](../tests/selectors.rs) |
 | linear_model | `SGDClassifier`, `SGDRegressor`, `SGDOneClassSVM` | `pending_restart`, `paused_buffers`, `sample_clock_history`, `staged_class_update`, `sparse_average_update`, `sgd_opposite_steps` | Lift the single-coordinate correction to the whole lazy sum across flushes, distinguishing arithmetic and reference L1 updates. [Restarts](../tests/online_classifier_restart.rs), [signed rows](../docs/sample-weights.md#do-opposite-sgd-steps-cancel) |
-| naive_bayes | `BernoulliNB`, `CategoricalNB`, `ComplementNB`, `MultinomialNB` | `class_count`, `continued_batch`, `declared_class_counts`, `retained_hits`, `seventh_token` | Extending categories or observing a previously absent class preserves prior counts in their original columns. [Discrete updates](../tests/discrete.rs), [fixed priors](../docs/fitted-state.md#can-an-unseen-class-win) |
+| naive_bayes | `BernoulliNB`, `CategoricalNB`, `ComplementNB`, `MultinomialNB` | `class_count`, `continued_batch`, `declared_class_counts`, `retained_hits`, `mandatory_hits`, `smoothing_switch`, `seventh_token` | Extending categories or observing a previously absent class preserves prior counts in their original columns. [Discrete updates](../tests/discrete.rs), [smoothing](../tests/test_bayes_smoothing.py), [fixed priors](../docs/fitted-state.md#can-an-unseen-class-win) |
 | naive_bayes | `GaussianNB` | `class_count`, `rejected_batch`, `gaussian_append`, `restored_question`, `pending_restart` | Separate stored variance from smoothing when merging a batch with a missing class. [Online Gaussian](../tests/online_gaussian.rs) |
 | neighbors | `NearestNeighbors`, `KNeighborsClassifier`, `KNeighborsRegressor`, `KNeighborsTransformer` | `cutoff_safe`, `prune_far_branch` | Match exhaustive sorting by distance and training index through every prune, including self-exclusion. [Neighbors](../tests/neighbors.rs) |
 | neighbors | `RadiusNeighborsClassifier`, `RadiusNeighborsRegressor`, `RadiusNeighborsTransformer` | `prune_far_branch`, `ignore_distant`, `retained_vote`, `fallback_mass`, `frequent_fallback` | Return every eligible boundary point exactly once; isolate empty neighborhoods from zero-distance matches. [Radius cases](../tests/neighbors.rs) |
@@ -420,7 +420,7 @@ leaves stopping tolerances and finite-precision convergence to tests.
 | linear_model | `LassoLars`, `LassoLarsIC`, `OrthogonalMatchingPursuit` | `qr_rotation`, `equiangular_join`, `pursuit_energy` | Preserve the active-column map through insertions and, for Lasso paths, deletions. [Active sets](../tests/lars.rs), [pursuit](../tests/pursuit.rs) |
 | linear_model | `HuberRegressor`, `QuantileRegressor`, `RANSACRegressor` | `huber_clipped`, `signed_huber_unbounded`, `pinball_support`, `consensus_pruning` | Check equality at clipping, pinball and inlier boundaries; compare pruning with exhaustive scoring. [Huber counterexample](../docs/sample-weights.md#can-a-solver-stop-at-the-wrong-point), [quantiles](../tests/quantile.rs), [consensus](../tests/ransac.rs) |
 | multiclass | `OneVsOneClassifier`, `OneVsRestClassifier`, `OutputCodeClassifier` | `pairwise_vote_lead`, `first_best` | Prove pair enumeration and class decoding with missing classes, constant bits and duplicate code words. [Reductions](../tests/multiclass.rs) |
-| neighbors | `LocalOutlierFactor`, `NearestCentroid` | `density_ratio`, `centroid_step` | Verify self-exclusion and duplicate handling for density; derive centroid distances from sufficient statistics. [Neighbors](../tests/neighbors.rs) |
+| neighbors | `LocalOutlierFactor`, `NearestCentroid` | `density_ratio`, `centroid_step`, `centroid_replacements` | Verify self-exclusion and duplicate handling for density; check when a compressed query needs the direct distance scan. [Neighbors](../tests/neighbors.rs) |
 | neural_network | `MLPClassifier`, `MLPRegressor` | `mlp_epoch_weighting`, `mlp_shuffle_resume`, `training_only`, `single_label_restore` | Model the optimizer and shuffle clock across rejected epochs and restarts, including a restored validation checkpoint. [Continuation](../tests/mlp.rs) |
 | preprocessing | `KBinsDiscretizer`, `PolynomialFeatures`, `SplineTransformer` | `bin_midpoint`, `read_packed`, `quadratic_column_rank`, `spline_split` | Extend local formulas to all valid feature IDs and boundary knots. [Bins](../tests/discretization.rs), [monomials](../tests/polynomial.rs), [splines](../tests/splines.rs) |
 | preprocessing | `KernelCenterer`, `QuantileTransformer` | `centered_linear`, `centered_cross_kernel`, `quantile_roundtrip`, `tied_rank_center` | Relate the saved kernel summaries to each worker's centered query block; characterize quantile inverses on plateaus and clipped endpoints. [Centering](../tests/test_kernel_map_state.py), [ties](../docs/fitted-state.md#which-rank-does-a-tie-get) |

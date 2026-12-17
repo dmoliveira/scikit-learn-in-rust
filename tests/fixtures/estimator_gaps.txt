@@ -109,10 +109,6 @@ multioutput.ClassifierChain chain_method cv estimator verbose
 multioutput.MultiOutputClassifier n_jobs
 multioutput.MultiOutputRegressor n_jobs
 multioutput.RegressorChain cv estimator verbose
-naive_bayes.BernoulliNB force_alpha
-naive_bayes.CategoricalNB force_alpha
-naive_bayes.ComplementNB force_alpha
-naive_bayes.MultinomialNB force_alpha
 neighbors.KNeighborsClassifier algorithm leaf_size metric metric_params n_jobs p
 neighbors.KNeighborsRegressor algorithm leaf_size metric metric_params n_jobs p
 neighbors.KNeighborsTransformer algorithm leaf_size metric metric_params n_jobs p

@@ -1,4 +1,7 @@
 """Incremental naive Bayes models in fitted class order."""
+from numbers import Real
+import warnings
+
 import numpy as np
 
 from . import _native
@@ -86,6 +89,25 @@ class GaussianNB(_BaseNB):
 
 
 class _IncrementalNB(_BaseNB):
+    def __setstate__(self, state):
+        # Earlier models stored the effective smoothing in the native fit.
+        # Keep using the supplied value on the next batch as well.
+        state.setdefault("force_alpha", True)
+        state.setdefault("class_prior", None)
+        state.setdefault("fit_prior", True)
+        self.__dict__.update(state)
+
+    def _alpha(self):
+        if not isinstance(self.force_alpha, (bool, np.bool_)):
+            raise ValueError("force_alpha must be a boolean")
+        if not isinstance(self.alpha, Real):
+            raise ValueError("alpha must be a nonnegative scalar")
+        if not self.force_alpha and 0 <= self.alpha < 1e-10:
+            warnings.warn("alpha too small will result in numeric errors, setting alpha = "
+                          "1.0e-10. Use `force_alpha=True` to keep alpha unchanged.", stacklevel=3)
+            return 1e-10
+        return self.alpha
+
     def _prior(self):
         if self.class_prior is None:
             return None
@@ -94,20 +116,21 @@ class _IncrementalNB(_BaseNB):
             raise ValueError("Expected a vector of class priors")
         return masses
 
-    def _start(self, X, labels, codes):
+    def _start(self, X, labels, codes, alpha):
         x = self._input(X)
-        model = self._factory(x, codes, len(labels), self._settings(), self._prior())
+        model = self._factory(x, codes, len(labels), self._settings(alpha), self._prior())
         self.classes_ = labels
         return self._store(model, x)
 
     def fit(self, X, y):
-        return self._start(X, *self._labels(y))
+        return self._start(X, *self._labels(y), self._alpha())
 
     def partial_fit(self, X, y, classes=None):
         labels, codes = self._batch_labels(y, classes)
+        alpha = self._alpha()
         if not hasattr(self, "_model"):
-            return self._start(X, labels, codes)
-        self._model.update(self._input(X), codes, self._settings(), self._prior())
+            return self._start(X, labels, codes, alpha)
+        self._model.update(self._input(X), codes, self._settings(alpha), self._prior())
         return self
 
     @property
@@ -118,22 +141,23 @@ class _IncrementalNB(_BaseNB):
 class CategoricalNB(_IncrementalNB):
     """Dense nonnegative integer category codes, one code per feature."""
     _factory = _native.Categories
-    _params = ("alpha", "fit_prior", "class_prior", "min_categories")
+    _params = ("alpha", "force_alpha", "fit_prior", "class_prior", "min_categories")
 
-    def __init__(self, *, alpha=1.0, fit_prior=True, class_prior=None, min_categories=None):
+    def __init__(self, *, alpha=1.0, force_alpha=True, fit_prior=True, class_prior=None, min_categories=None):
         self.alpha = alpha
+        self.force_alpha = force_alpha
         self.fit_prior = fit_prior
         self.class_prior = class_prior
         self.min_categories = min_categories
 
-    def _settings(self):
+    def _settings(self, alpha):
         sizes = ()
         if self.min_categories is not None:
             n = np.atleast_1d(self.min_categories)
             if n.ndim != 1 or n.dtype.kind not in "iu" or not n.size or np.any(n < 0):
                 raise ValueError("Expected nonnegative integer category counts")
             sizes = tuple(n.tolist())
-        return self.alpha, self.fit_prior, sizes
+        return alpha, self.fit_prior, sizes
 
     @property
     def n_categories_(self):
@@ -156,42 +180,45 @@ class _DiscreteNB(_IncrementalNB):
 class BernoulliNB(_DiscreteNB):
     """Use presence and absence. Set binarize=None for already binary inputs."""
     _sparse_input = True
-    _params = ("alpha", "binarize", "fit_prior", "class_prior")
+    _params = ("alpha", "force_alpha", "binarize", "fit_prior", "class_prior")
 
-    def __init__(self, *, alpha=1.0, binarize=0.0, fit_prior=True, class_prior=None):
+    def __init__(self, *, alpha=1.0, force_alpha=True, binarize=0.0, fit_prior=True, class_prior=None):
         self.alpha = alpha
+        self.force_alpha = force_alpha
         self.binarize = binarize
         self.fit_prior = fit_prior
         self.class_prior = class_prior
 
-    def _settings(self):
-        return "binary", self.alpha, self.fit_prior, self.binarize, False
+    def _settings(self, alpha):
+        return "binary", alpha, self.fit_prior, self.binarize, False
 
 
 class MultinomialNB(_DiscreteNB):
     """Train on nonnegative feature counts or fractional weights."""
     _sparse_input = True
-    _params = ("alpha", "fit_prior", "class_prior")
+    _params = ("alpha", "force_alpha", "fit_prior", "class_prior")
 
-    def __init__(self, *, alpha=1.0, fit_prior=True, class_prior=None):
+    def __init__(self, *, alpha=1.0, force_alpha=True, fit_prior=True, class_prior=None):
         self.alpha = alpha
+        self.force_alpha = force_alpha
         self.fit_prior = fit_prior
         self.class_prior = class_prior
 
-    def _settings(self):
-        return "counts", self.alpha, self.fit_prior, None, False
+    def _settings(self, alpha):
+        return "counts", alpha, self.fit_prior, None, False
 
 
 class ComplementNB(_DiscreteNB):
     """Score from counts outside each class. Multiclass scores omit the fitted prior."""
     _sparse_input = True
-    _params = ("alpha", "fit_prior", "class_prior", "norm")
+    _params = ("alpha", "force_alpha", "fit_prior", "class_prior", "norm")
 
-    def __init__(self, *, alpha=1.0, fit_prior=True, class_prior=None, norm=False):
+    def __init__(self, *, alpha=1.0, force_alpha=True, fit_prior=True, class_prior=None, norm=False):
         self.alpha = alpha
+        self.force_alpha = force_alpha
         self.fit_prior = fit_prior
         self.class_prior = class_prior
         self.norm = norm
 
-    def _settings(self):
-        return "complement", self.alpha, self.fit_prior, None, self.norm
+    def _settings(self, alpha):
+        return "complement", alpha, self.fit_prior, None, self.norm

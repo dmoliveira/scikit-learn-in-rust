@@ -216,3 +216,41 @@ cargo test --locked --features serde --test csr --test features --test classifie
 python -m mypy --follow-imports=silent benchmarks/pipeline_types.py
 python benchmarks/pipeline_checks.py --record target/my-pipeline-checks.json
 ```
+
+## Which result does a neighbor query return?
+
+With the current Python wheel, change one flag and ask your type checker
+what the next line can use:
+
+```python
+from sklearn_rust import NearestNeighbors
+
+points = [[0.], [1.], [3.]]
+index = NearestNeighbors(n_neighbors=1).fit(points)
+distances, indices = index.kneighbors()              # float64 and intp arrays
+only_indices = index.kneighbors(return_distance=False)
+assert only_indices.tolist() == indices.tolist() == [[1], [0], [1]]
+```
+
+Omitting `X` excludes each training row from its own query. A radius can
+find different numbers of neighbors per row, so `radius_neighbors`
+returns object arrays of row arrays. When the flag is determined at run
+time, checkers see a union of the two return forms. `fit` preserves the
+concrete subclass. For `NearestCentroid`, centers are float64 but the
+prediction array can contain strings, wide integers or other class labels.
+The annotation leaves the label dtype open.
+
+To check the installed distribution on Python 3.12, run these commands
+from the current repository root in a fresh environment:
+
+```sh
+uv pip install . -r benchmarks/requirements.txt 'mypy==2.4.1'
+python -I -m mypy --follow-imports=silent benchmarks/neighbor_types.py benchmarks/pipeline_types.py
+```
+
+The [neighbor](../../benchmarks/neighbor_types.py) and
+[pipeline](../../benchmarks/pipeline_types.py) examples check the types
+visible to callers, including sparse queries and nested settings.
+`--follow-imports=silent` reads package types and reports diagnostics in
+the examples. Array annotations do not check feature counts, fitted
+state or the number of neighbors available at runtime.

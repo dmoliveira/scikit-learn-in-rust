@@ -32,6 +32,14 @@ theorem seventh_token (k : Nat) :
         rw [Nat.add_succ, Nat.pow_succ, Nat.pow_succ]
         omega
 
+-- Each class has n tokens, all different from those of the other class.
+-- A single first-class word scores n+alpha versus 10^11*alpha after
+-- dropping the common denominator. Use units of 10^(-12) for both fits.
+theorem smoothing_switch (n : Nat) :
+    (10^11 < n * 10^12 + 1 ↔ 1 ≤ n) ∧
+    (10^11 * 100 < n * 10^12 + 100 ↔ 10 ≤ n) := by
+  omega
+
 -- Adding alpha to each count increases the multinomial denominator by
 -- exactly alpha times the vocabulary size, including terms with count zero.
 theorem smoothed_total (counts : List Nat) (alpha : Nat) :
@@ -82,6 +90,27 @@ structure Term where
 def dense (t : Term) := if t.seen then t.yes else t.no
 def numerator (t : Term) := if t.seen then t.yes else 1
 def denominator (t : Term) := if t.seen then t.no else 1
+
+-- If absence has zero mass, a present feature is required. The sparse
+-- scorer visits only hits. No requirement remains exactly when every
+-- such feature was visited.
+theorem mandatory_hits (ts : List Term) :
+    (ts.filter (fun t => t.seen && t.no == 0)).length =
+      (ts.filter (fun t => t.no == 0)).length ↔
+    ∀ t ∈ ts, t.no = 0 → t.seen = true := by
+  induction ts with
+  | nil => simp
+  | cons t ts ih =>
+    by_cases required : t.no = 0
+    · cases h : t.seen
+      · have bound : (ts.filter (fun t => t.seen && t.no == 0)).length ≤
+            (ts.filter (fun t => t.no == 0)).length := by
+          rw [← List.filter_filter]
+          exact List.length_filter_le _ _
+        simp [required, h]
+        omega
+      · simp [required, h, ih]
+    · simp [required, ih]
 
 -- Multiply the absent baseline by yes/no odds only for observed terms.
 -- Clearing the denominators proves equality to visiting every feature.

@@ -55,6 +55,9 @@ Usage: cargo xtask <command>
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
   impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline
   dbscan-summary [--gap] [FILE...]  Replay signed graphs; --gap checks the two-host follow-up
+  centroid-summary [FILE...]        Rebuild document means and check fit vs prediction costs
+  centroid-summary --grid [--details] [FILE|DIR ...]
+                                   Check sparse predictions, fallbacks and same-build controls
   forest-replay [QUERY]             Check the archived housing forests and trace a test row
   profile-hdbscan [OPTIONS]          Compare HDBSCAN on five blobs and outliers; --scaling for 1–4k rows
   profile-histogram [OPTIONS]        Compare histogram fits and predictions on cached Adult and Bike
@@ -212,6 +215,7 @@ fn main() -> Result<()> {
         ["curve-summary", paths @ ..] => profile_summary::curves::show(paths),
         ["impute-summary", paths @ ..] => profile_summary::impute::show(paths),
         ["dbscan-summary", paths @ ..] => profile_summary::dbscan::show(paths),
+        ["centroid-summary", paths @ ..] => profile_summary::centroid::show(paths),
         ["serve"] | ["serve", _] => {
             let port = args.get(1).map_or(Ok(8000), |s| s.parse::<u16>())?;
             println!("Preview: {}", site::serve(port)?);

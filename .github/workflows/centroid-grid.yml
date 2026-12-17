@@ -1,0 +1,106 @@
+name: Matched sparse centroid predictions
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, reopened]
+    paths:
+      - .github/workflows/centroid-grid.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x86_64
+          - runner: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      BASELINE: 8b1845d5d7c8888a80cfe6926ce8ad9001879102
+      CANDIDATE: c71316e369020dc22d575d6cf1628f4a1c7d8593
+      CARGO_INCREMENTAL: 0
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      RAYON_NUM_THREADS: 1
+      VECLIB_MAXIMUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+      BLIS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          path: target/study
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          save-cache: false
+      - name: Build isolated wheels and check the treatment boundary
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          test "$(git -C target/study rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git -C target/study rev-parse HEAD~2)" = "$BASELINE"
+          git -C target/study worktree add --detach "$PWD/target/before" "$BASELINE"
+          git -C target/study diff --exit-code "$BASELINE" "$CANDIDATE" -- \
+            Cargo.toml Cargo.lock bindings python pyproject.toml benchmarks/requirements.txt \
+            benchmarks/studies/common.py benchmarks/studies/centroid.py benchmarks/workload_curve.py
+          test "$(git -C target/study diff --name-only "$BASELINE" "$CANDIDATE" -- src)" = \
+            "$(printf '%s\n' src/neighbors.rs src/neighbors/centroid.rs)"
+          rustc --version --verbose > target/toolchain.txt
+          for side in before study; do
+            (
+              cd "target/$side"
+              uv venv --python 3.12 .venv
+              py="$PWD/.venv/bin/python"
+              uv pip install --python "$py" -r benchmarks/requirements.txt psutil==7.2.2 maturin==1.16.0
+              export CARGO_TARGET_DIR="$PWD/target"
+              export CARGO_BUILD_BUILD_DIR="$PWD/target/build"
+              .venv/bin/maturin build --release --locked -i "$py" --out target/wheels
+              uv pip install --python "$py" --no-deps target/wheels/*.whl
+              "$py" -IB - <<'PY' >> ../builds.jsonl
+          import hashlib, json, pathlib, sklearn_rust
+          path = pathlib.Path
+          wheel, = path("target/wheels").glob("*.whl")
+          extension = path(sklearn_rust._native.__file__).resolve()
+          assert extension.is_relative_to((path.cwd() / ".venv").resolve())
+          sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+          print(json.dumps(dict(side=path.cwd().name, wheel=sha(wheel), library=sha(extension))))
+          PY
+            )
+          done
+      - name: Measure both builds, repeats and the reference on the same inputs
+        working-directory: target/study
+        run: |
+          .venv/bin/python -m threadpoolctl -i numpy scipy.linalg sklearn > ../libraries.json
+          .venv/bin/python benchmarks/studies/centroid_grid.py \
+            --before-python "$PWD/../before/.venv/bin/python" --output ../centroid-grid.json
+      - name: Verify inputs, decisions, schedules, paired intervals and crossovers
+        run: |
+          python benchmarks/studies/check_centroid_grid.py target/centroid-grid.json \
+            --builds target/builds.jsonl >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: centroid-grid-${{ matrix.arch }}-${{ env.CANDIDATE }}
+          path: |
+            target/toolchain.txt
+            target/builds.jsonl
+            target/libraries.json
+            target/centroid-grid.json
+          if-no-files-found: error
+          retention-days: 30

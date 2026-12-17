@@ -165,7 +165,33 @@ fn binary_absences_influence_empty_documents() -> Result<()> {
     // P(00|3) = 1/16; P(00|8) = 3/8. Equal priors give P(3|00) = 1/7.
     assert!((probabilities[[0, 0]] - 1. / 7.).abs() < 1e-13);
     assert_eq!(model.predict(&query)?, array![8, 3]);
-    assert!(MultinomialNB::new(0.).fit(&train, &y).is_err());
+    assert!(MultinomialNB::new(-1.).fit(&train, &y).is_err());
     assert!(ComplementNB::default().fit(&(-train), &y).is_err());
+    Ok(())
+}
+
+#[test]
+fn unsmoothed_counts_exclude_only_classes_that_miss_a_required_event() -> Result<()> {
+    let x = array![[0., 0.], [0., 1.], [1., 1.], [1., 1.]];
+    let y = array![8, 8, 3, 3];
+    let q = array![[0., 0.], [1., 1.], [0., 1.]];
+    let csr = Features::from(&q).to_csr()?;
+    let bernoulli = BernoulliNB::new(0.).fit(&x, &y)?;
+    let categorical = CategoricalNB::new(0.).fit(&x, &y)?;
+    let multinomial = MultinomialNB::new(0.).fit(&x, &y)?;
+    let probs = array![[0., 1.], [1., 0.], [0., 1.]];
+    assert_eq!(bernoulli.predict_proba(&csr)?, probs);
+    assert_eq!(bernoulli.predict_proba(&q)?, probs);
+    assert_eq!(categorical.predict_proba(&q)?, probs);
+    let impossible = array![[1., 0.]];
+    assert!(bernoulli.predict_proba(&impossible).is_err());
+    assert!(categorical.predict_proba(&impossible).is_err());
+    // The absence of word 1 has no cost in a multinomial model.
+    assert_eq!(multinomial.predict(&impossible)?, array![3]);
+    assert_eq!(
+        multinomial.predict_proba(&csr)?,
+        multinomial.predict_proba(&q)?
+    );
+    assert_eq!(multinomial.predict_proba(&q)?.row(0), array![0.5, 0.5]);
     Ok(())
 }

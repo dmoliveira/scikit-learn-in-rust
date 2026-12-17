@@ -12,6 +12,17 @@ pub(super) fn compressed(
     groups: impl IntoIterator<Item = impl IntoIterator<Item = (usize, f64)>>,
     boolean: bool,
 ) -> (usize, Sha256) {
+    let mut hash = Sha256::new();
+    let bytes = append_compressed(&mut hash, groups, boolean);
+    (bytes, hash)
+}
+
+// A supervised workload may hash training CSR, labels, then query CSR.
+pub(super) fn append_compressed(
+    hash: &mut Sha256,
+    groups: impl IntoIterator<Item = impl IntoIterator<Item = (usize, f64)>>,
+    boolean: bool,
+) -> usize {
     let mut offsets = Vec::from(0_i32.to_le_bytes());
     let mut indices = Vec::new();
     let mut values = Vec::new();
@@ -26,7 +37,6 @@ pub(super) fn compressed(
         }
         offsets.extend(((indices.len() / 4) as i32).to_le_bytes());
     }
-    let mut hash = Sha256::new();
     for (dtype, n, bytes) in [
         ("<i4", offsets.len() / 4, &offsets),
         ("<i4", indices.len() / 4, &indices),
@@ -39,5 +49,5 @@ pub(super) fn compressed(
         hash.update(format!("{dtype}:({n},):"));
         hash.update(bytes);
     }
-    (offsets.len() + indices.len() + values.len(), hash)
+    offsets.len() + indices.len() + values.len()
 }
