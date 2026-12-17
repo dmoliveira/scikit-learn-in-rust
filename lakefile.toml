@@ -8,8 +8,13 @@ defaultTargets = [
     "Bounded", "NativeColumns", "PathWinners", "FoldMeans", "DeletedScores", "AdaptiveGrid",
     "IndexedTraining", "FoldWeights", "SparseCenter", "BranchLayout", "ParameterTable",
     "ThresholdCurves", "PooledCalibration", "IsotonicPool", "NestedParams", "FrozenSlots",
-    "ParameterKeys", "FoldColumns",
+    "ParameterKeys", "FoldColumns", "MemberLabels",
 ]
+
+[[lean_lib]]
+name = "MemberLabels"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "FoldColumns"
