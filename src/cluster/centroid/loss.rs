@@ -1,5 +1,6 @@
 //! Nonnegative squared distances and weighted sums. Only the public score
 //! should round a positive loss to zero: a restart or a leaf can still win.
+use crate::Result;
 use std::cmp::Ordering;
 
 // One shift enlarges a length by 2^640 and its square by 2^1280.
@@ -29,12 +30,77 @@ impl Squared {
         self.0 != 0.
     }
 
+    pub fn minimum(self, square: f64, enlarge: impl FnOnce() -> f64) -> Self {
+        if square >= f64::MIN_POSITIVE {
+            // A negative tag always wins against an ordinary positive square.
+            return Self(self.0.min(square));
+        }
+        let next = Self::enlarged(enlarge());
+        if next.loss().compare(self.loss()).is_lt() {
+            next
+        } else {
+            self
+        }
+    }
+
     pub fn loss(self) -> Loss {
         Loss {
             value: self.0.abs(),
             shifts: usize::from(self.0 < 0.),
         }
     }
+}
+
+// K-means++ draws use a common unit for all prefixes. Compare trials by
+// range first: a new center may remove the only large contribution.
+pub fn potential(
+    distances: &[Squared],
+    weights: &[f64],
+    mut prefix: impl FnMut(usize, f64),
+) -> Result<(i8, f64)> {
+    let pairs = distances.iter().zip(weights).enumerate();
+    let mut sum = LossSum::default();
+    for (i, (&d, &w)) in pairs.clone() {
+        sum.push(d, w);
+        prefix(i, sum.total);
+    }
+    if !sum.total.is_finite() {
+        // Overflow is allowed only for a temporary sampling mass. After
+        // division by 2^1280 even 2^64 maximal products fit, and a tagged
+        // square times any weight is smaller than the least subnormal.
+        let mut total = 0.;
+        for (i, (&d, &w)) in pairs {
+            if !d.0.is_finite() {
+                return Err("expected finite squared distances for k-means++");
+            }
+            total += (d.0.max(0.) / SCALE) * (w / SCALE);
+            prefix(i, total);
+        }
+        return Ok((1, total));
+    }
+    if sum.tiny == 0. && sum.smallest == 0. {
+        // An exact fit ranks ahead of every positive trial.
+        return Ok((if sum.total == 0. { i8::MIN } else { 0 }, sum.total));
+    }
+    let cost = sum.finish();
+    if cost.value < 1. || cost.shifts != 0 {
+        // Rebuild only a draw that can depend on the smaller terms. Put
+        // the prefixes halfway between two adjacent ranges so multiplying
+        // by the uniform variate preserves precision on either side.
+        let mut total = 0.;
+        for (i, (&d, &w)) in pairs {
+            let term = d.loss().weighted(w);
+            total += if term.shifts == cost.shifts {
+                term.value * SCALE
+            } else if term.shifts == cost.shifts + 1 {
+                term.value / SCALE
+            } else {
+                0.
+            };
+            prefix(i, total);
+        }
+    }
+    Ok((-(cost.shifts as i8), cost.value))
 }
 
 #[derive(Clone, Copy, Default)]

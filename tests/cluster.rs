@@ -206,6 +206,72 @@ fn separated_clouds_and_degenerate_rows() -> Result<()> {
 }
 
 #[test]
+fn greedy_seeding_ranks_trials_even_when_every_square_rounds_to_zero() -> Result<()> {
+    // Seed 2 starts at 1, then draws 0 and 4 (probabilities 1/10 and
+    // 9/10). The second trial leaves one unit of loss instead of nine.
+    let u = 2_f64.powi(-700);
+    let x = array![[0.], [u], [4. * u]];
+    let csr = Features::from(&x).to_csr()?;
+    for rows in [Features::from(&x), Features::from(&csr)] {
+        let mini = MiniBatchKMeans {
+            seed: 2,
+            reassignment_ratio: 0.,
+            ..MiniBatchKMeans::new(2)
+        }
+        .partial_fit(rows)?;
+        assert_eq!(mini.centers(), &array![[0.5 * u], [4. * u]]);
+        assert_eq!(mini.labels, Some(array![0, 0, 1]));
+        assert_eq!(mini.inertia, Some(0.));
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_and_normal_squares_share_the_same_draw() -> Result<()> {
+    // Seed 1 starts at zero. The far point is 2^29 times farther away,
+    // but its mass is half that of the near point. Both are tried, in
+    // that order. The near point wins and takes the far point with it.
+    let u = 2_f64.powi(-539);
+    let x = array![[0.], [u], [2_f64.powi(-510)]];
+    let w = 2_f64.powi(59);
+    let weights = array![w, w, 1.];
+    let cfg = KMeans {
+        seed: 1,
+        max_iter: 1,
+        ..KMeans::new(2)
+    };
+    let csr = Features::from(&x).to_csr()?;
+    for rows in [Features::from(&x), Features::from(&csr)] {
+        let fit = cfg.fit_with_sample_weight(rows, &weights)?;
+        assert_eq!(fit.centers / u, array![[0.], [1. + 2_f64.powi(-30)]]);
+        assert_eq!(fit.labels, array![0, 1, 1]);
+    }
+    Ok(())
+}
+
+#[test]
+fn subnormal_weights_keep_the_first_draw_and_later_positive_mass() -> Result<()> {
+    let tiny = f64::from_bits(1);
+    let cfg = MiniBatchKMeans {
+        reassignment_ratio: 0.,
+        ..MiniBatchKMeans::new(2)
+    };
+    // The first uniform is 0.5488...: pick the middle of three equal
+    // weights. Rounding the target to two subnormal units picks the last.
+    let fit =
+        cfg.partial_fit_with_sample_weight(&array![[0.], [1.], [4.]], &Vector::from_elem(3, tiny))?;
+    assert_eq!(fit.centers(), &array![[0.5], [4.]]);
+
+    // Once zero has been drawn, the only positive contribution is
+    // 2^-3222. A large distance with zero weight must not set the scale.
+    let x = array![[0.], [tiny], [2_f64.powi(500)]];
+    let fit = cfg.partial_fit_with_sample_weight(&x, &array![1., tiny, 0.])?;
+    assert_eq!(fit.centers(), &array![[0.], [tiny]]);
+    assert_eq!(fit.counts(), &array![1., tiny]);
+    Ok(())
+}
+
+#[test]
 fn weighted_seeding_keeps_three_pairs_when_the_sampling_units_change() -> Result<()> {
     // Seed 0 picks 1, -7 and 7. After one Lloyd update each center must
     // be the midpoint of its pair, regardless of the common weight.

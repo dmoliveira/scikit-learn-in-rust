@@ -13,7 +13,7 @@ use rayon::prelude::*;
 
 mod loss;
 pub(super) use loss::{Loss, LossSum};
-use loss::{SCALE, Squared};
+use loss::{SCALE, Squared, potential};
 
 #[derive(Clone, Debug, Default)]
 pub enum CentroidInit {
@@ -89,8 +89,16 @@ pub(super) struct Batch<'a> {
 
 pub(super) fn draw(cumulative: &[f64], rng: &mut Mt19937) -> usize {
     let total = cumulative[cumulative.len() - 1];
+    // Rounding a uniform draw to a handful of subnormal weight units
+    // changes which interval owns it. Scale both sides of the search.
+    let scale = if total < f64::MIN_POSITIVE * 2_f64.powi(53) {
+        SCALE
+    } else {
+        1.
+    };
+    let total = total * scale;
     let target = (rng.uniform() * total).min(total.next_down());
-    cumulative.partition_point(|&v| v <= target)
+    cumulative.partition_point(|&v| v * scale <= target)
 }
 
 pub(super) fn cdf(values: impl Iterator<Item = f64>) -> Result<Vec<f64>> {
@@ -105,47 +113,6 @@ pub(super) fn cdf(values: impl Iterator<Item = f64>) -> Result<Vec<f64>> {
         return Err("expected positive finite sampling mass");
     }
     Ok(out)
-}
-
-// K-means++ needs prefix sums for drawing candidates and just the final
-// sum for ranking them. A candidate can remove the one large contribution,
-// so compare the range first, then the total in that range's units.
-fn potential(
-    distances: &[f64],
-    weights: &[f64],
-    mut prefix: impl FnMut(usize, f64),
-) -> Result<(i8, f64)> {
-    let pairs = distances.iter().zip(weights).enumerate();
-    let mut total = 0.;
-    for (i, (d, w)) in pairs.clone() {
-        total += d * w;
-        prefix(i, total);
-    }
-    // Account for a whole prefix of individually subnormal products.
-    if total.is_finite() && total >= f64::MIN_POSITIVE * distances.len() as f64 {
-        return Ok((0, total));
-    }
-
-    // Scale both factors *before* multiplying. The smallest nonzero
-    // product is 2^-2148; even 2^64 maximal products sum to less than
-    // 2^2112. Shifting by 2 * 576 brings either extreme into normal range.
-    let (range, unit) = if total.is_finite() {
-        (-1, 2_f64.powi(576))
-    } else {
-        (1, 2_f64.powi(-576))
-    };
-    total = 0.;
-    for (i, (&d, &w)) in pairs {
-        // A zero contribution can have an arbitrarily large other factor.
-        if !d.is_finite() {
-            return Err("expected finite squared distances for k-means++");
-        }
-        if d != 0. && w != 0. {
-            total += (d * unit) * (w * unit);
-        }
-        prefix(i, total);
-    }
-    Ok((range, total))
 }
 
 // Use a common power-of-two divisor for the weights and their sum. Leave
@@ -332,7 +299,7 @@ impl<'a> Batch<'a> {
         let trials = 2 + (k as f64).ln() as usize;
         let mut cumulative = cdf(weights.iter().copied())?;
         let mut chosen = draw(&cumulative, rng);
-        let mut closest = vec![f64::INFINITY; self.len()];
+        let mut closest = vec![Squared::ordinary(f64::INFINITY); self.len()];
         let mut trial = closest.clone();
         let mut best = closest.clone();
         for j in 0..k {
@@ -340,15 +307,26 @@ impl<'a> Batch<'a> {
             if j + 1 == k {
                 break;
             }
-            let distances = |id: usize, output: &mut [f64], prev: &[f64]| {
+            let distances = |id: usize, output: &mut [Squared], prev: &[Squared]| {
                 let center = self.row(id);
                 output
                     .par_iter_mut()
                     .with_min_len(512)
                     .enumerate()
                     .for_each(|(i, v)| {
-                        let d = squared_distance(self.x, self.row(i), self.x, center);
-                        *v = d.min(prev[i]);
+                        // A row already covered by a chosen center cannot
+                        // get any closer. This includes repeated samples.
+                        if !prev[i].positive() {
+                            *v = prev[i];
+                            return;
+                        }
+                        let row = self.row(i);
+                        let d = squared_distance(self.x, row, self.x, center);
+                        *v = prev[i].minimum(d, || {
+                            pairwise::sum(self.x, row, self.x, center, |a, b| {
+                                ((a - b) * SCALE).powi(2)
+                            })
+                        });
                     });
             };
             if j == 0 {
