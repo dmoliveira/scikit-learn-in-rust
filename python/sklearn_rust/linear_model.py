@@ -248,7 +248,7 @@ def _linear_labels(y):
     labels = _label_array(y)
     if labels.ndim == 2 and labels.shape[1] == 1:
         try:
-            from sklearn.exceptions import DataConversionWarning
+            from sklearn.exceptions import DataConversionWarning  # type: ignore[import-untyped]
         except ImportError:
             DataConversionWarning = UserWarning
         warnings.warn("A column-vector y was passed when a 1d array was expected; "
@@ -327,8 +327,9 @@ class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
 
 
 class _Bayesian(_Regressor, _Estimator):
-    _params = ("max_iter", "tol", "alpha_1", "alpha_2", "lambda_1", "lambda_2",
-               "compute_score", "fit_intercept")
+    _params: tuple[str, ...] = (
+        "max_iter", "tol", "alpha_1", "alpha_2", "lambda_1", "lambda_2", "compute_score", "fit_intercept",
+    )
 
     def __init__(self, max_iter, tol, alpha_1, alpha_2, lambda_1, lambda_2,
                  compute_score, fit_intercept):
@@ -394,7 +395,7 @@ class ARDRegression(_Bayesian):
 
 
 class _Generalized(_Linear):
-    _params = ("alpha", "l1_ratio", "fit_intercept", "solver", "max_iter", "tol", "warm_start")
+    _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "solver", "max_iter", "tol", "warm_start")
     link = "log"
 
     def __init__(self, *, alpha=1., l1_ratio=0., fit_intercept=True, solver="auto",
@@ -503,7 +504,7 @@ class _Coordinate(_Linear):
 class ElasticNet(_Coordinate):
     """Cyclic coordinate descent for positive alpha and a mix of L1 and L2 penalties."""
     _sparse_input = True
-    _params = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol", "positive")
+    _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol", "positive")
 
     def __init__(self, alpha=1.0, *, l1_ratio=0.5, fit_intercept=True, max_iter=1000,
                  tol=1e-4, positive=False):
@@ -538,7 +539,7 @@ class Lasso(ElasticNet):
 class MultiTaskElasticNet(ElasticNet):
     """Joint regression with a feature-wise Euclidean norm penalty."""
     _sparse_input = True
-    _params = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol")
+    _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol")
     _joint = True
 
     def __init__(self, alpha=1., *, l1_ratio=.5, fit_intercept=True, max_iter=1000, tol=1e-4):
@@ -562,8 +563,9 @@ class ElasticNetCV(_Coordinate):
     https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
     """
     _sparse_input = True
-    _params = ("l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv",
-               "positive", "n_jobs")
+    _params: tuple[str, ...] = (
+        "l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "positive", "n_jobs",
+    )
 
     def __init__(self, *, l1_ratio=.5, eps=1e-3, alphas=100, fit_intercept=True, max_iter=1000,
                  tol=1e-4, cv=None, positive=False, n_jobs=None):
@@ -616,7 +618,7 @@ class MultiTaskElasticNetCV(ElasticNetCV):
     https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
     """
     _sparse_input = True
-    _params = ("l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "n_jobs")
+    _params: tuple[str, ...] = ("l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "n_jobs")
     _joint = True
 
     def __init__(self, *, l1_ratio=.5, eps=1e-3, alphas=100, fit_intercept=True,
@@ -787,7 +789,7 @@ class LassoLars(_Angle):
 
 class LarsCV(_Angle):
     """Compare least-angle paths at the union of the validation knots."""
-    _params = ("fit_intercept", "max_iter", "max_n_alphas", "cv")
+    _params: tuple[str, ...] = ("fit_intercept", "max_iter", "max_n_alphas", "cv")
 
     def __init__(self, *, fit_intercept=True, max_iter=500, max_n_alphas=1000, cv=None):
         self.fit_intercept, self.max_iter = fit_intercept, max_iter
@@ -840,7 +842,7 @@ class LogisticRegression(_Classifier, _Estimator):
     or the older inverse strength C. Use class weights or 'balanced'.
     """
     _sparse_input = True
-    _params = ("alpha", "C", "fit_intercept", "max_iter", "tol", "class_weight")
+    _params: tuple[str, ...] = ("alpha", "C", "fit_intercept", "max_iter", "tol", "class_weight")
 
     def __init__(self, *, alpha=1.0, C="deprecated", fit_intercept=True, max_iter=100,
                  tol=1e-4, class_weight=None):

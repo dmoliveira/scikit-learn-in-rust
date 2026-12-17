@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod bayes;
 mod documents;
 mod forest;
 mod impute;
@@ -67,7 +68,7 @@ pub(super) struct Operation {
     forest_replay: Option<ForestReplay>,
 }
 
-fn hex_id(value: &str, size: usize) -> bool {
+pub(super) fn hex_id(value: &str, size: usize) -> bool {
     value.len() == size && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -94,7 +95,13 @@ impl Measurement {
             Some(
                 "impute.SimpleImputer" | "impute.MissingIndicator" | "preprocessing.OneHotEncoder",
             ) => "transform",
-            Some("cluster.MiniBatchKMeans") => "partial_fit",
+            Some(
+                "cluster.MiniBatchKMeans"
+                | "naive_bayes.BernoulliNB"
+                | "naive_bayes.MultinomialNB"
+                | "naive_bayes.ComplementNB"
+                | "naive_bayes.CategoricalNB",
+            ) => "partial_fit",
             Some("neighbors.NearestCentroid") => "predict",
             Some("preprocessing.TargetEncoder") => "fit_transform",
             _ => "fit",
@@ -223,6 +230,7 @@ pub(super) fn load(
         ridge::verify(&report.records)?;
         impute::verify(&report.records).with_context(|| path.clone())?;
         documents::verify(&report).with_context(|| path.clone())?;
+        bayes::verify(&report).with_context(|| path.clone())?;
         for item in report.records {
             item.verify_format(format).with_context(|| path.clone())?;
             let outcome = item.outcome()?;

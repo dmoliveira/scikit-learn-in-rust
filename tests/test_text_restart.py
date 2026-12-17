@@ -21,19 +21,21 @@ def text_pipeline():
                           ("svd", rust.TruncatedSVD(random_state=42))])
 
 
-def test_reloaded_text_projection_keeps_training_coordinates_in_a_new_process():
+@pytest.mark.parametrize("binary", [False, True])
+def test_reloaded_text_projection_keeps_training_coordinates_in_a_new_process(binary):
     from sklearn.decomposition import TruncatedSVD
     from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.pipeline import Pipeline
 
-    pipeline = text_pipeline().fit(iter(DOCS))
-    reference = Pipeline([("vector", TfidfVectorizer()),
+    pipeline = text_pipeline().set_params(vector__binary=binary).fit(iter(DOCS))
+    reference = Pipeline([("vector", TfidfVectorizer(binary=binary)),
                           ("svd", TruncatedSVD(random_state=42))]).fit(DOCS)
-    test = pipeline.transform(iter(QUERY))
-    expected = reference.transform(QUERY)
+    query = [*QUERY, "red red red blue"]
+    test = pipeline.transform(iter(query))
+    expected = reference.transform(query)
     # A new fit may flip a singular vector. Reloading must not.
     assert_allclose(test @ test.T, expected @ expected.T, atol=1e-12)
-    assert_array_equal(test[2:], np.zeros((2, 2)))
+    assert_array_equal(test[2:4], np.zeros((2, 2)))
     assert_array_equal(pipeline.get_feature_names_out(), reference.get_feature_names_out())
 
     def project(model, query):
@@ -42,7 +44,7 @@ def test_reloaded_text_projection_keeps_training_coordinates_in_a_new_process():
 
     with joblib.parallel_config(backend="loky", inner_max_num_threads=1):
         (pid, words, idf, coordinates), = joblib.Parallel(n_jobs=2)(
-            [joblib.delayed(project)(pipeline, QUERY)])
+            [joblib.delayed(project)(pipeline, query)])
     assert pid != os.getpid()
     assert_array_equal(words, reference.named_steps["vector"].get_feature_names_out())
     assert_allclose(idf, reference.named_steps["vector"].idf_)

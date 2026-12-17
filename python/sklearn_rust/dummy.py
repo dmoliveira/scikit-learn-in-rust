@@ -115,7 +115,7 @@ class DummyClassifier(_Dummy, _Classifier):
                 yield result
 
     def _sparse_predictions(self, X):
-        from scipy.sparse import csc_matrix
+        from scipy.sparse import csc_matrix  # type: ignore[import-untyped]
         from .model_selection import _sample_positions
 
         n = _shape(X)[0]

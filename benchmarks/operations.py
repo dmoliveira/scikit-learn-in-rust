@@ -23,6 +23,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from threadpoolctl import threadpool_limits
 
+import bayes_counts
 import empty_documents
 import ridge_crossfit
 import ridge_weights
@@ -81,12 +82,15 @@ INVALID = {
     "RidgeCV": ("fit", "zero penalty in leave-one-out"),
     "TargetEncoder": ("fit_transform", "two targets for six rows"),
     "MiniBatchKMeans": ("partial_fit", "one initial row for two clusters"),
+    **dict.fromkeys(bayes_counts.MODELS, ("partial_fit", "all-zero weights after reload")),
 }
 
 
 def invalid_call(api, name, data):
     """Resolve the operation and complete every prerequisite outside the exception handler."""
     stage, _ = INVALID[name]
+    if name in bayes_counts.MODELS:
+        return bayes_counts.update_call(bayes_counts.restored(api, data), data)
     if name in WORDS:
         model = api(name, sparse_output=True) if api.rust else api(name)
         return partial(model.fit, data["x"])
@@ -188,6 +192,7 @@ MODULES = {
     "TruncatedSVD": "decomposition", "RandomForestClassifier": "ensemble",
     "TargetEncoder": "preprocessing", "MiniBatchKMeans": "cluster",
     "Pipeline": "pipeline",
+    **dict.fromkeys(bayes_counts.MODELS, "naive_bayes"),
 }
 
 
@@ -341,8 +346,10 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             message = rejection(api, name, fixture)
             details["rejection"]["rust" if api.rust else "reference"] = message
             values = [int(message is not None)]
-        elif projection or name in ("crossfit", "readings", "NearestCentroid", "documents"):
-            if projection:
+        elif projection or name in (*bayes_counts.MODELS, "crossfit", "readings", "NearestCentroid", "documents"):
+            if name in bayes_counts.MODELS:
+                names, values = bayes_counts.responses(api, fixture, tolerance)
+            elif projection:
                 names, values = sparse_readings.projection(api, name, fixture)
             elif name == "readings":
                 names, values = sparse_readings.pipeline(api, fixture, tolerance)
@@ -455,6 +462,8 @@ def run(rust, selected=None):
         "median with or without flags → scale → reload → ridge margins and labels", 1e-12)
     yield from compare("documents", "pipeline", empty_documents.fixture(),
         "word counts with or without a blank document → reload → class means and labels", 0)
+    for name, case, data, operation, reason in bayes_counts.cases():
+        yield from compare(name, case, data, operation, 1e-14, reason=reason)
 
 
 def main():
@@ -469,7 +478,8 @@ def main():
             raise SystemExit(f"install benchmarks/requirements.txt: expected {pin}")
     paths = ["src", "bindings", "python", "Cargo.toml", "Cargo.lock", "benchmarks/fixtures",
              "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
-             "benchmarks/sparse_readings.py", "benchmarks/empty_documents.py", "benchmarks/requirements.txt"]
+             "benchmarks/sparse_readings.py", "benchmarks/empty_documents.py",
+             "benchmarks/bayes_counts.py", "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")

@@ -462,6 +462,12 @@ impl DiscreteModel {
         } else {
             rows.try_for_each(|(i, mut row)| {
                 row.assign(&self.bias);
+                // Normalized complement weights sum to one per class. A
+                // constant row adds the same score everywhere. Cancel it
+                // before rounded products can break the tie or overflow.
+                if matches!(kind, Likelihood::Complement(true)) && x.is_constant_row(i) {
+                    return super::normalize_log(row);
+                }
                 x.visit(i, |j, v| {
                     let value = kind.value(v);
                     if value != 0. {

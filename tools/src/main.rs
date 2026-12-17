@@ -64,6 +64,8 @@ Usage: cargo xtask <command>
   profile-neighbors                 Time exact distance, selection and voting on digits and MNIST
   profile-mlp [OPTIONS]              Compare ordered MLP training on cached MNIST or Fashion-MNIST
   profile-pca [OPTIONS]              Measure centered CSR PCA on the cached Reuters RCV1 split
+  profile-extrema --check            Replay the archived MinMaxScaler layout comparisons
+  profile-extrema [--packed] NEW_DIR Measure the layout change or its packed clipping follow-up
   profile-scaling [OPTIONS]          Check held-out sensor reconstruction with new or reused storage
   profile-stacking [OPTIONS]         Measure native stacking on the cached YearPredictionMSD split
   streams bench                     Compare short offline sensor and drift trials
@@ -210,6 +212,16 @@ fn main() -> Result<()> {
         ["figures", "--write", ids @ ..] => playbook::figures(ids, true),
         ["figures", ids @ ..] => playbook::figures(ids, false),
         ["site"] => site::stage(),
+        ["profile-extrema", "--check"] => {
+            print!("{}", profile_summary::extrema::archive()?);
+            Ok(())
+        }
+        ["profile-extrema", dir] if !dir.starts_with('-') => {
+            profile_summary::extrema::run(dir, false)
+        }
+        ["profile-extrema", "--packed", dir] if !dir.starts_with('-') => {
+            profile_summary::extrema::run(dir, true)
+        }
         ["profile-summary", paths @ ..] => profile_summary::show(paths),
         ["weight-repeat", args @ ..] => profile_summary::Study::Weights.run(args),
         ["impute-repeat", args @ ..] => profile_summary::Study::Impute.run(args),

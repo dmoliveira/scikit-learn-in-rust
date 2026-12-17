@@ -9,19 +9,10 @@ from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import (_array, _class_indices, _features, _input_names, _integer, _label_array,
-                    _seed, _Transformer, _unpack, _valid_label_numbers, _wide_id)
+                    _names, _OneToOne as _OneToOne, _seed, _Transformer, _unpack,
+                    _valid_label_numbers, _wide_id)
+from ._row_transform import Binarizer as Binarizer, Normalizer as Normalizer
 from ._sparse import combine_duplicates, numeric_entries
-
-
-def _names(model: _Transformer, input_features: ArrayLike | None) -> NDArray[np.object_]:
-    model._fitted()
-    return _input_names(model.n_features_in_, input_features)
-
-
-class _OneToOne(_Transformer):
-    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
-        """Return one name per fitted column, using x0, x1, … by default."""
-        return _names(self, input_features)
 
 
 def _float_dtype(x):
@@ -222,7 +213,7 @@ class MaxAbsScaler(_Extrema):
             out /= self._units[0]
 
     def _sparse(self, x, inverse, clip, batch):
-        from scipy.sparse import csr_array, sparray
+        from scipy.sparse import csr_array, sparray  # type: ignore[import-untyped]
 
         if self._narrow:
             out = x.astype(_float_dtype(x), copy=True).tocsr()
@@ -1058,7 +1049,7 @@ class OneHotEncoder(_Transformer):
         if self.sparse_output and model.n_features_out() == 0:
             # Native CSR requires positive width. The zero-column dense path
             # allocates no data and still checks width and unknown values.
-            from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
+            from scipy.sparse import csr_matrix
             return csr_matrix(model.transform(table, False), dtype=dtype)
         out = _unpack(model.transform(table, bool(self.sparse_output)))
         return out.astype(dtype, copy=False)

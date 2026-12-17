@@ -12,6 +12,7 @@ use std::{
 pub(crate) mod centroid;
 pub(crate) mod curves;
 pub(crate) mod dbscan;
+pub(crate) mod extrema;
 mod fingerprint;
 pub(crate) mod impute;
 mod loads;
@@ -220,6 +221,10 @@ fn worker_hashes(report: &Value) -> Result<[&str; 2]> {
 }
 
 fn summarize(report: &Value) -> Result<String> {
+    if report["study"] == "extrema-v1" || report["runs"][0]["result"].get("scaler_sha256").is_some()
+    {
+        return extrema::summarize(report);
+    }
     let control = report.get("repeat").is_some();
     let identity = if control {
         repeat::identity(report)?

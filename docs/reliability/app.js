@@ -105,7 +105,7 @@ async function showReport(panel, load, prefix = "") {
 // is local to one experiment, even when two cards share a fixture.
 const params = new URLSearchParams(location.search);
 const settingKeys = ["weight", "query", "trace", "counts", "training", "alpha", "flags", "reading",
-  "blank", "layout"];
+  "blank", "layout", "batch"];
 const hasSettings = settingKeys.some(key => params.has(key));
 const uniqueResult = ["model", "revision", "fixture"].every(key => params.getAll(key).length === 1);
 function checkSettings(pin, required, name) {
@@ -290,6 +290,73 @@ function inspectReadings(model, item, fixture, outputs, pin) {
   return panel;
 }
 
+function inspectBayes(model, item, fixture, outputs, pin) {
+  const codes = model === "naive_bayes.CategoricalNB";
+  checkSettings(pin, codes ? ["batch", "query"] : ["query"], "Bayes comparison");
+  const panel = text("div", "", "votes bayes");
+  const controls = text("div", "", "vote-controls");
+  const field = text("label", codes ? "Recorded fit and query" : "Copies of each word");
+  const select = document.createElement("select");
+  // Code 3 was only queried after the update. Offer exactly the observed
+  // combinations, so a shared link can never switch to another training set.
+  const stages = codes ? [
+    ["omit", `${fixture.train_sizes[0]} rows`, "Omit row", fixture.query],
+    ["include", `${fixture.train_sizes[1]} rows`, "Zero weight", fixture.query],
+    ["update", "Update", "Update", fixture.update.query],
+  ] : [[null, "Fit", "", fixture.query]];
+  const choices = stages.flatMap(([batch, prefix, title, queries]) => queries.map((x, i) => ({
+    batch, prefix, query:String(i+1), label:codes ? `${title} · code ${x[0]}` : `[${x.join(", ")}]`
+  })));
+  choices.forEach(({label}, i) => select.add(new Option(label, String(i))));
+  select.selectedIndex = pin ? choices.findIndex(({batch, query}) =>
+    batch === pin.get("batch") && query === pin.get("query")) : (codes ? 0 : 1);
+  if (select.selectedIndex < 0) throw Error("The requested Bayes comparison is unavailable.");
+  field.append(select);
+  controls.append(field);
+  const status = text("p", ""), result = text("div", "");
+  status.setAttribute("role", "status");
+  const raw = document.createElement("details");
+  raw.append(text("summary", "All recorded counts and predictions at full precision"),
+    outputTable(outputs, item.tolerance, String));
+  const share = text("a", "Link to this comparison");
+  const rows = new Map(outputs.map(([key, ...values]) => [key, values]));
+  function draw() {
+    const {batch, prefix, query, label} = choices[select.selectedIndex];
+    const fit = name => [name, ...rows.get(`${prefix} · ${name}`)];
+    const response = name => [name, ...rows.get(`${prefix} · query ${query} · ${name}`)];
+    const winner = response("Label"), first = response("P(7)"), second = response("P(41)");
+    const selected = [fit("Mass 7"), fit("Mass 41")];
+    const params = new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256});
+    let detail;
+    if (codes) {
+      const width = fit("Batch width 1");
+      const retained = batch === "update" ? rows.get(`${stages[1][1]} · Batch width 1`)[0] : width[1];
+      detail = `Batch width ${width[1]}. Retained width ${retained}.`;
+      selected.push(["Batch width", ...width.slice(1)]);
+      params.set("batch", batch);
+    } else {
+      const sum = i => number(first[i] + second[i]);
+      detail = `Probability sum: Rust ${sum(1)}, Python ${sum(2)}.`;
+    }
+    status.textContent = `${label}: Rust ${winner[1]}, Python ${winner[2]}. ${detail}`;
+    result.replaceChildren(outputTable([...selected, winner, first, second], item.tolerance, String));
+    params.set("query", query);
+    share.href = `?${params}`;
+  }
+  select.onchange = draw;
+  draw();
+  panel.append(text("strong", codes ? "Can a zero-weight row change the winner?" : "Can repeating both words break a tie?"),
+    text("p", codes
+      ? "Class 7 has code 0 and mass 1. Class 41 has code 1 and mass 3. Ask for code 0. Now add code 3 with zero weight. Which class wins?"
+      : "Class 7 saw only the second word. Class 41 saw neither. Try three of each word, then seven, then 1e100. Both normalized weight vectors sum to one."),
+    controls, status, result,
+    text("p", codes
+      ? "Smoothing reserves every code through the largest, even with zero weight. The update adds half a row of code 0 to class 7. Its batch spans one code, but code 3 still works."
+      : "Equal counts give equal scores. Rust cancels the common term and selects the first class. Rounding can change the reference winner. At 1e100 the reference loses the correction needed for probabilities to sum to one."),
+    raw, share, " · ", link("benchmarks/bayes_counts.py", "Check the calculation", item.revision));
+  return panel;
+}
+
 function inspectCentroids(model, item, fixture, outputs, pin) {
   const documents = !!fixture.train_sizes;
   const key = documents ? "blank" : "layout";
@@ -430,7 +497,9 @@ async function inspectOperation(panel, model, item) {
   const pin = uniqueResult && hasSettings && params.get("model") === model &&
     params.get("revision") === item.revision && params.get("fixture") === item.fixture_sha256 ? params : null;
   const centroids = record.models.at(-1) === "neighbors.NearestCentroid" && (fixture.train_sizes || fixture.layouts);
-  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !item.forest_replay)
+  const bayes = item.case === "difficult" && ((model === "naive_bayes.CategoricalNB" && fixture.train_sizes) ||
+    (model === "naive_bayes.ComplementNB" && fixture.options?.norm));
+  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !item.forest_replay)
     throw Error("The requested setting is unavailable for this comparison.");
   const outputs = record.rust.map((v, i) => [
     record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
@@ -459,6 +528,7 @@ async function inspectOperation(panel, model, item) {
   const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs, pin)
     : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, pin)
     : fixture.flags ? inspectReadings(model, item, fixture, outputs, pin)
+    : bayes ? inspectBayes(model, item, fixture, outputs, pin)
     : centroids ? inspectCentroids(model, item, fixture, outputs, pin)
     : outputTable(outputs, item.tolerance);
   const input = document.createElement("details");
@@ -479,7 +549,7 @@ async function inspectOperation(panel, model, item) {
 }
 
 // An earlier operation report cannot borrow a later pipeline, discrepancy
-// or pass. Legacy logs do not identify a revision and stay in the full view.
+// or pass. Text logs lack per-fixture digests and stay in the full view.
 function atRevision(row, revision) {
   if (!revision) return row;
   const operations = row.operations?.filter(item => item.revision === revision);
@@ -552,11 +622,12 @@ function render(row, runs, operations, revision) {
   }
   for (const item of row.checks) {
     const details = document.createElement("details");
-    const scope = item.scope === "pipeline" ? "Pipeline" : "Archived check";
+    const stateless = item.scope === "stateless";
+    const scope = stateless ? "Stateless transform" : item.scope === "pipeline" ? "Pipeline" : "Archived check";
     details.append(text("summary", `${scope} · ${item.test} · ${item.status} · ${item.date}`));
     for (const [label, value] of [
-      ["Source revision", "Not recorded in this log"],
-      ["Test", item.test], ["Version", item.version], ["Training rows", String(item.samples)],
+      ["Source revision", item.revision ?? "Not recorded in this log"],
+      ["Test", item.test], ["Version", item.version], [stateless ? "Input rows" : "Training rows", String(item.samples)],
       ["Options", item.options], ["Command", item.command],
     ]) details.append(text("p", `${label}: ${value}`, "detail"));
     details.append(link(item.report, "Recorded test output"));

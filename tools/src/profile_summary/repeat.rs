@@ -123,7 +123,7 @@ fn weight_schedule(report: &Value) -> Result<()> {
     Ok(())
 }
 
-fn check_rate(phase: &Value, rows: u64) -> Result<()> {
+pub(super) fn check_rate(phase: &Value, rows: u64) -> Result<()> {
     let time = phase["median_ms"].as_f64().context("missing median")?;
     let rate = phase["rows_per_second"]
         .as_f64()

@@ -50,6 +50,18 @@ theorem extrema_resume_gap (q a u : Int) (query : 0 < q)
     ite_eq_right (Int.ne_of_gt reading), ite_eq_right (Int.ne_of_gt positive)]
   exact ⟨rfl, Int.mul_lt_mul_of_pos_left inside query⟩
 
+-- In the layout study the training grid uses even ticks, the held-out
+-- grid odd ones. Changing the origin or positive unit preserves separation.
+-- A constant column has training tick zero and uses a unit divisor.
+theorem extrema_disjoint_ticks (origin unit a b : Int) (positive : 0 < unit) :
+    origin + unit * (2*a) ≠ origin + unit * (2*b - 1023) := by
+  by_cases h : 2*a < 2*b - 1023
+  · have := Int.mul_lt_mul_of_pos_left h positive
+    omega
+  · have rev : 2*b - 1023 < 2*a := by omega
+    have := Int.mul_lt_mul_of_pos_left rev positive
+    omega
+
 -- Clear the positive training span b-a. Two different readings at or
 -- above b have distinct scaled values, but clipping maps both to hi.
 -- No inverse, even with access to the fitted model, can recover both.
@@ -721,6 +733,32 @@ theorem mlp_class_target (left right : List Nat) (label : Nat)
   obtain ⟨sl, dl⟩ := skip left (by simp_all)
   obtain ⟨sr, dr⟩ := skip right (by simp_all)
   simp [List.sum_append, sl, dl, sr, dr]
+
+-- None means no stored entry. Applying a pointwise rule only at the
+-- stored coordinates is valid for every sparse row exactly when f fixes
+-- zero. The one-cell empty row already forces the necessary condition.
+theorem sparse_row_map_iff {α β : Type} [Zero α] [Zero β] (f : α → β) :
+    (∀ row : List (Option α),
+      row.map (fun x => (x.map f).getD 0) =
+      row.map (fun x => f (x.getD 0))) ↔ f 0 = 0 := by
+  constructor
+  · intro h
+    simpa using (h [none]).symm
+  · intro h row
+    apply List.map_congr_left
+    intro x _
+    cases x <;> simp [h]
+
+-- In integer ticks, a threshold equal to zero is safe because the
+-- comparison is strict. A negative threshold makes every gap a one.
+theorem sparse_threshold (t : Int) :
+    let bit := fun x : Int => if x > t then 1 else 0
+    (∀ row : List (Option Int),
+      row.map (fun x => (x.map bit).getD 0) =
+      row.map (fun x => bit (x.getD 0))) ↔ 0 ≤ t := by
+  dsimp only
+  rw [sparse_row_map_iff]
+  split <;> omega
 
 -- CSR stores only xs. Each of z implicit zeros contributes -m to
 -- the residual sum and m² to the sum of squares. Include them without

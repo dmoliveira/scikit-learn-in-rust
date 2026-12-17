@@ -19,7 +19,7 @@ def _metric(name, params, p=2):
 class ClassicalMDS(_Estimator):
     """Principal coordinates from a double-centered dissimilarity matrix."""
     _transformer = False
-    _params = ("n_components", "metric", "metric_params")
+    _params: tuple[str, ...] = ("n_components", "metric", "metric_params")
 
     def __init__(self, n_components=2, *, metric="euclidean", metric_params=None):
         self.n_components, self.metric, self.metric_params = n_components, metric, metric_params

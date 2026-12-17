@@ -606,6 +606,18 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             filter('module','');filter('status','');filter('search','higgs');
             if(cards.querySelectorAll('a[href^="runs/higgs"]').length!==6 || cards.textContent.includes('SUSY'))
                 throw Error('scaling series filter');
+            filter('scope','archived check');
+            for(const name of ['Binarizer','Normalizer']) {
+                filter('search',`preprocessing.${name}`);
+                const detail=cards.querySelector('details');
+                if(cards.children.length!==1 || !detail?.textContent.includes('Stateless transform') ||
+                   !detail.textContent.includes('Input rows: 32771') || detail.textContent.includes('Training rows') ||
+                   !detail.textContent.includes('Source revision: a9b1f6cb'))
+                    throw Error(`incorrect row transform evidence: ${name}`);
+                detail.open=true;
+                await frame();
+                if(document.documentElement.scrollWidth>innerWidth) throw Error('row check overflow');
+            }
             filter('search','RidgeClassifier'); filter('scope','directly compared');
             if(cards.children.length !== 1 || !['Pipeline','Direct · difficult','Fixture SHA-256',
                 'decision_function','scikit-learn 1.10.0'].every(s=>cards.textContent.includes(s)))
@@ -672,10 +684,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const previous=[...legacy,'ab9c0a3','dc69065','ab7a597','d4599b3'];
             const sparse=rev=>!previous.some(id=>rev.startsWith(id));
             const text=rev=>sparse(rev) && !rev.startsWith('a818efc');
-            const direct=rev=>text(rev)?13:sparse(rev)?11:10;
-            if(![...previous,'a818efc','327ad62'].every(id=>revisions.some(r=>r.startsWith(id))))
+            const bayes=rev=>text(rev) && !rev.startsWith('327ad62');
+            const direct=rev=>bayes(rev)?17:text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62','07f7910'].every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==13 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
+            if(cards.children.length!==17 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -701,6 +714,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 if(models.size!==direct(rev) || models.has('impute.MissingIndicator')!==sparse(rev) ||
                    models.has('feature_extraction.CountVectorizer')!==text(rev) ||
                    models.has('neighbors.NearestCentroid')!==text(rev) ||
+                   ['Bernoulli','Multinomial','Complement','Categorical'].some(name=>
+                       models.has(`naive_bayes.${name}NB`)!==bayes(rev)) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
                 if(cards.children.length!==direct(rev)+Number(sparse(rev)) || records.some(node=>node.dataset.revision!==rev) ||
@@ -713,7 +728,8 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 filter('scope','tested in a pipeline');
                 if(cards.children.length!==(text(rev)?10:sparse(rev)?8:current?7:5)) throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
-                if(cards.children.length!==(text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                if(cards.children.length!==(bayes(rev)?5:text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                   cards.textContent.includes('ComplementNB')!==bayes(rev) ||
                    cards.textContent.includes('NearestCentroid')!==text(rev))
                     throw Error('wrong known differences at '+rev);
             }
@@ -925,11 +941,91 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     }
     check_sparse_readings(browser)?;
     check_centroids(browser)?;
+    check_bayes(browser)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse and 16 centroid settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse, 16 centroid and 9 Bayes settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_bayes(browser: &mut Browser) -> Result<()> {
+    for example in ["category-example", "tie-example"] {
+        let link = browser.eval(&format!("return el('{example}').href"))?;
+        let link = link.as_str().context("missing Bayes link")?;
+        for width in [1280, 320] {
+            browser.resize(width, 900, 1.)?;
+            browser.open(link)?;
+            let shared = browser.eval(r#"
+                const end=performance.now()+5000;
+                while(!document.querySelector('.bayes select') && performance.now()<end) await frame();
+                const panel=document.querySelector('.bayes');
+                const select=panel?.querySelector('select');
+                const codes=new URLSearchParams(location.search).has('batch');
+                if(!select?.labels.length || select.selectedIndex!==(codes?0:1))
+                    throw Error('lost Bayes setting or accessible label');
+                const raw=panel.querySelector('details');
+                raw.open=true;
+                if(raw.querySelectorAll('tbody tr').length!==(codes?27:23) ||
+                   raw.querySelectorAll('.outside').length!==(codes?0:3))
+                    throw Error('incomplete Bayes comparison');
+                const p=1/(1+Math.exp(Math.log(2)/(2*Math.log(4.5))));
+                const expected=codes?[10/19,14/29,35/57,7/18]:[0.5,0.5,p,1-p,0.5];
+                if(select.length!==expected.length) throw Error('missing Bayes settings');
+                for(const [i,chance] of expected.entries()) {
+                    select.selectedIndex=i;
+                    select.dispatchEvent(new Event('change'));
+                    const rows=[...panel.querySelector('tbody').rows];
+                    const [label,first,second]=rows.slice(-3);
+                    const share=new URL(panel.querySelector('a').href).searchParams;
+                    const status=panel.querySelector('[role=status]').textContent;
+                    const rust=chance>=0.5?7:41, python=!codes && i===1?41:rust;
+                    const extreme=!codes && i===4;
+                    const near=(cell,x)=>Math.abs(Number(cell.textContent)-x)<1e-14;
+                    if(!near(rows[0].cells[1],codes && i>=2?1.5:1) || !near(rows[1].cells[1],codes?3:0.5) ||
+                       !near(label.cells[1],rust) || !near(label.cells[2],python) ||
+                       !near(first.cells[1],chance) || !near(first.cells[2],extreme?1:chance) ||
+                       !near(second.cells[1],1-chance) || !near(second.cells[2],extreme?1:1-chance) ||
+                       !status.includes(`Rust ${rust}, Python ${python}.`) ||
+                       !status.includes(codes?`Batch width ${[2,4,1,1][i]}. Retained width ${i?4:2}.`:
+                           `Probability sum: Rust 1, Python ${extreme?2:1}.`) ||
+                       share.get('batch')!==(codes?['omit','include','update','update'][i]:null) ||
+                       share.get('query')!==String(codes?(i===3?2:1):i+1) ||
+                       document.documentElement.scrollWidth>innerWidth)
+                        throw Error(`wrong Bayes result: ${select.selectedOptions[0].text}`);
+                }
+                return panel.querySelector('a').href;
+            "#)?;
+            let shared = shared.as_str().context("missing Bayes setting")?;
+            let codes = example == "category-example";
+            let query = if codes { "query=2" } else { "query=5" };
+            let expected = if codes {
+                "Update · code 3: Rust 41, Python 41. Batch width 1. Retained width 4."
+            } else {
+                "Probability sum: Rust 1, Python 2."
+            };
+            check_operation_link(browser, shared, expected)?;
+            for bad in [
+                shared.replace(query, "query=01"),
+                format!("{shared}&query=1"),
+                format!("{shared}&batch=omit"),
+                format!("{shared}&weight=0"),
+                if codes {
+                    shared.replace("batch=update", "batch=omit")
+                } else {
+                    shared.replace(query, "query=6")
+                },
+                if codes {
+                    shared.replace("&batch=update", "")
+                } else {
+                    shared.replace(query, "batch=include")
+                },
+            ] {
+                check_operation_link(browser, &bad, "requested Bayes comparison is unavailable")?;
+            }
+        }
+    }
     Ok(())
 }
 

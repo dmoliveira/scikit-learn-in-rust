@@ -97,6 +97,55 @@ for these inputs. `StandardScaler` retains its finite, single-count row,
 merge and rebasing operations. The Python binding promotes a complete fit
 on the first sparse or incomplete update, preserving the stored scatter.
 
+### When can we skip the zeros?
+
+Take the row `[-3, 0, 4, 0]`. Store the first three readings and leave
+the last cell empty. Both zeros have the same value. Does it matter
+which one takes space?
+
+| Rule | Result | Stored entries |
+|---|---|---:|
+| Normalize by L2 length, `√(9 + 16) = 5` | `[-0.6, 0, 0.8, 0]` | 3 |
+| Keep values strictly above 3 | `[0, 0, 1, 0]` | 1 |
+| Keep values strictly above 4 | `[0, 0, 0, 0]` | 0 |
+| Keep values strictly above −1 | `[0, 1, 1, 1]` | Dense input only |
+
+In the last row, skipping the empty cell would lose a **one**. Even a
+completely empty row would turn into all ones. This is why `Binarizer`
+rejects a negative threshold on sparse input. Zero itself is safe:
+`0 > 0` is false. The [Lean argument](../proofs/Streaming.lean)
+`sparse_row_map_iff` uses just one empty cell to prove the condition
+`f(0) = 0` is necessary. `sparse_threshold` applies it to integer ticks.
+
+For `Normalizer`, zeros contribute nothing to the sum of absolute values,
+the sum of squares or the maximum absolute value. Once the divisor is
+known, division keeps zero fixed. A zero-length row stays as it is.
+[Rust](../src/preprocessing.rs) first divides by the largest magnitude:
+`[-3e300, 4e300]` becomes `[-0.75, 1]`, whose length is `1.25`. This
+avoids squaring the original numbers. For extreme magnitudes the result
+can differ from a reference that overflows or underflows.
+
+Both transforms work before `fit`. Fitting records the expected width.
+Use `transform_sparse` in Rust, or `transform_sparse_inplace` for a
+mutable normalizer input. In Python, `transform(X, copy=False)` overrides
+the constructor for that call. After validation, compatible writable
+arrays and canonical CSR inputs can receive the result. `Binarizer`
+can also write back to CSC; normalization needs rows. Repeated columns
+are summed on a private copy before either rule runs. Two threes at one
+column therefore survive a threshold of three as a single one.
+
+The [reference run](reliability/runs/preprocessing-reference-2026-12-17.txt)
+uses **32,771 × 262,147** cells but stores only **114,696** entries.
+It compares every row boundary and column index, including 4,097 empty
+rows. [Normalization](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.Normalizer)
+keeps the stored zeros. [Thresholds](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.Binarizer)
+of 0, 1.5 and 20 leave 40,451, 26,516 and zero entries.
+
+```sh
+cargo test --locked --test row_transforms
+cargo xtask reference preprocessing_reference
+```
+
 ### How much does the precision check cost?
 
 The first fix made a borrowed eight-feature update slower: **25.65 →

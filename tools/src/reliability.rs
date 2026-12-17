@@ -55,6 +55,9 @@ struct CheckRecord {
     test: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     scope: Option<String>,
+    // Only the original reference log can identify the measured sources.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    revision: Option<String>,
     status: String,
     date: String,
     version: String,
@@ -62,6 +65,21 @@ struct CheckRecord {
     options: String,
     command: String,
     report: String,
+}
+
+fn log_revision(log: &str) -> Result<Option<String>> {
+    let mut ids = log
+        .lines()
+        .filter_map(|s| s.strip_prefix("Source revision:"));
+    let Some(id) = ids.next() else {
+        return Ok(None);
+    };
+    let id = id.trim();
+    ensure!(
+        operations::hex_id(id, 40) && ids.next().is_none(),
+        "expected one full source revision in the reference log"
+    );
+    Ok(Some(id.to_owned()))
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -424,7 +442,7 @@ fn build() -> Result<Dashboard> {
         let theorems = curated
             .as_ref()
             .map_or_else(Vec::new, |row| row.theorems.clone());
-        let checks = curated
+        let mut checks = curated
             .as_ref()
             .map_or_else(Vec::new, |row| row.checks.clone());
         let mut benchmarks = Vec::new();
@@ -457,9 +475,12 @@ fn build() -> Result<Dashboard> {
             );
         }
         let mut recorded = BTreeSet::new();
-        for check in &checks {
+        for check in &mut checks {
             ensure!(
-                check.scope.as_deref().is_none_or(|s| s == "pipeline"),
+                matches!(
+                    check.scope.as_deref(),
+                    None | Some("pipeline" | "stateless")
+                ),
                 "unknown legacy reference scope"
             );
             ensure!(
@@ -490,6 +511,7 @@ fn build() -> Result<Dashboard> {
             };
             let line = format!("test {} ... {outcome}", check.test);
             let log = fs::read_to_string(repo.join(&check.report))?;
+            check.revision = log_revision(&log)?;
             ensure!(
                 log.lines().any(|row| row == line),
                 "missing recorded result: {line}"
@@ -629,7 +651,10 @@ fn build() -> Result<Dashboard> {
         if operations.iter().any(|op| op.outcome == "known difference") {
             evidence.push("known difference");
         }
-        if checks.iter().any(|c| c.scope.is_none()) {
+        if checks
+            .iter()
+            .any(|c| c.scope.as_deref() != Some("pipeline"))
+        {
             evidence.push("archived check");
         }
         if operations.is_empty() && checks.is_empty() {
@@ -725,6 +750,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn archived_revisions_cannot_be_inferred_from_a_date_or_combined_runs() {
+        let log = "Source revision: a9b1f6cbc86cc81ee5d31b6168d9b0df3094ce3c\n";
+        assert_eq!(log_revision("Rust 1.100.1 • 2026-12-17").unwrap(), None);
+        assert!(log_revision("Source revision: a9b1f6c").is_err());
+        assert!(log_revision(&format!("{log}Source revision: {}\n", "a".repeat(40))).is_err());
+    }
+
+    #[test]
     fn checked_in_evidence_is_complete_and_referenceable() {
         let mut dashboard = build().unwrap();
         assert_eq!(dashboard.inventory_count, 207);
@@ -735,6 +768,10 @@ mod tests {
                 .all(|row| row.evidence.iter().any(|s| *s != "exported"))
         );
         for name in [
+            "BernoulliNB",
+            "MultinomialNB",
+            "ComplementNB",
+            "CategoricalNB",
             "RidgeClassifier",
             "SimpleImputer",
             "MissingIndicator",
@@ -755,6 +792,7 @@ mod tests {
                 .find(|e| e.name == name)
                 .unwrap();
             for report in [
+                "docs/reliability/runs/operations-07f7910.json",
                 "docs/reliability/runs/operations-327ad62.json",
                 "docs/reliability/runs/operations-a818efc.json",
                 "docs/reliability/runs/operations-f9bf942.json",
@@ -766,9 +804,11 @@ mod tests {
                 "docs/reliability/runs/operations-ab7a597.json",
                 "docs/reliability/runs/operations-d4599b3.json",
             ] {
-                let text = report.ends_with("operations-327ad62.json");
+                let bayes = report.ends_with("operations-07f7910.json");
+                let text = bayes || report.ends_with("operations-327ad62.json");
                 let sparse = text || report.ends_with("operations-a818efc.json");
-                if (name == "MissingIndicator" && !sparse)
+                if (name.ends_with("NB") && !bayes)
+                    || (name == "MissingIndicator" && !sparse)
                     || (matches!(name, "CountVectorizer" | "NearestCentroid") && !text)
                 {
                     assert!(!row.operations.iter().any(|op| op.report == report));
@@ -854,6 +894,7 @@ mod tests {
             checks: vec![CheckRecord {
                 test: "test".into(),
                 scope: None,
+                revision: None,
                 status: "passed".into(),
                 date: "2026-12-14".into(),
                 version: "1".into(),

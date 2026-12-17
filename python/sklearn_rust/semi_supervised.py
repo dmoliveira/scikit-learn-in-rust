@@ -19,7 +19,7 @@ def _partial_labels(y, n):
 class LabelPropagation(_Classifier, _Estimator):
     """Diffuse labels across an RBF or nearest-neighbor graph, fixing known labels."""
     _sparse_input = True
-    _params = ("kernel", "gamma", "n_neighbors", "max_iter", "tol")
+    _params: tuple[str, ...] = ("kernel", "gamma", "n_neighbors", "max_iter", "tol")
     alpha = None
 
     def __init__(self, kernel="rbf", *, gamma=20., n_neighbors=7, max_iter=1000, tol=1e-3):

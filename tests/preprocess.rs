@@ -184,6 +184,44 @@ fn column_order_does_not_change_the_map_or_fill_a_missing_column() -> Result<()>
 }
 
 #[test]
+fn clipping_packed_and_strided_rows_preserves_endpoint_bits_and_missing_values() -> Result<()> {
+    let mut training = Matrix::zeros((2, 33));
+    training.row_mut(1).fill(1.);
+    training.column_mut(1).assign(&array![1e15, 1e15 + 3.]);
+    training.column_mut(2).fill(f64::NAN);
+    training[[1, 32]] = 0.5;
+    let fit = MinMaxScaler::fit_with_range(&training, (-0., 1.))?;
+    let mut held = Matrix::from_shape_fn((5, 33), |(i, j)| {
+        [0., 1_f64.next_down(), 1., 1_f64.next_up(), f64::NAN][(i + j) % 5]
+    });
+    held[[0, 0]] = -0.;
+    held[[0, 1]] = 1e15 + 1.;
+    held[[0, 32]] = f64::MAX;
+    // Two passes give an independent check on the packed loop, including
+    // saturation of an overflowing product in the last column.
+    let expected = fit.transform(&held)?.mapv(|v| v.clamp(0., 1.));
+    assert_eq!(expected[[0, 0]].to_bits(), (-0_f64).to_bits());
+    assert_eq!(expected[[0, 1]], 0.3125);
+    assert!(expected.column(2).iter().all(|v| v.is_nan()));
+    assert_eq!(expected[[0, 32]], 1.);
+    let mut padded = Matrix::from_elem((5, 66), f64::INFINITY);
+    padded.slice_mut(ndarray::s![..;-1, ..;2]).assign(&held);
+    for x in [held, padded.slice_move(ndarray::s![..;-1, ..;2])] {
+        let actual = fit.transform_with(&x, Some((0., 1.)))?;
+        for (&v, &want) in actual.iter().zip(&expected) {
+            assert!(v.to_bits() == want.to_bits() || v.is_nan() && want.is_nan());
+        }
+    }
+    for bad in [
+        Matrix::zeros((1, 32)),
+        Matrix::from_elem((1, 33), f64::INFINITY),
+    ] {
+        assert!(fit.transform_with(&bad, Some((0., 1.))).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn clipping_sparse_readings_preserves_stored_zeros_gaps_and_signs() -> Result<()> {
     let fit = MaxAbsScaler::fit(&array![[3., 0., -2.]])?;
     let held = CsrMatrix::with_missing(

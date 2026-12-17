@@ -41,7 +41,7 @@ def _inverse_rows(x):
     # COO.tocsr() sums duplicates in the input dtype, so two True entries
     # can look like one and a tiny nonzero residual can disappear. Group
     # by row without reducing or promoting the other branches' values.
-    from scipy.sparse import csr_matrix
+    from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
     order = np.argsort(x.row, kind="stable")
     offsets = np.r_[0, np.bincount(x.row, minlength=x.shape[0]).cumsum()]
     return csr_matrix((x.data[order], x.col[order], offsets), shape=x.shape)

@@ -46,6 +46,10 @@ const REFERENCES: &[(&str, &[&str])] = &[
         "histogram_reference",
         &["src/ensemble/histogram.rs", "src/ensemble/histogram/"],
     ),
+    (
+        "preprocessing_reference",
+        &["src/preprocessing.rs", "tests/row_transforms.rs"],
+    ),
 ];
 
 // Accept one filename only. Unknown paths, including odd bytes and newlines,

@@ -7,9 +7,8 @@ from numbers import Integral, Real
 import numpy as np
 
 from . import _native
-from ._base import _array, _features, _unpack
+from ._base import _array, _features, _OneToOne, _unpack
 from ._sparse import combine_duplicates, numeric_entries
-from .preprocessing import _OneToOne
 
 
 class _Stateless(_OneToOne):
@@ -23,22 +22,27 @@ class _Stateless(_OneToOne):
         if not isinstance(copy, (bool, np.bool_)):
             raise ValueError("copy must be boolean")
         width = None if learn else getattr(self, "n_features_in_", None)
-        x, values, mode, cut = self._prepare(X, width)
+        x, values, mode, cut = self._prepare(X, width, apply)
         result = self
         if hasattr(values, "tocsr"):
-            batch = _features(values)
+            # Pointwise decisions and validation can use compressed columns
+            # directly. Converting a tall CSC would allocate one offset per row.
+            columns = x.format == "csc" and (not apply or mode == "binary")
+            batch = _features(values.T if columns else values)
             if apply:
                 result = _unpack(_native.sparse_row_transform(batch, mode, cut))
+                if columns:
+                    result = result.T
         else:
             batch = _array(values)
             if apply:
                 result = _native.row_transform(batch, mode, cut)
             elif not np.isfinite(batch).all():
-                raise ValueError("Expected a finite feature matrix")
+                raise ValueError("X must be finite (no NaN or infinity)")
         if apply:
             result = _output(x, result, mode == "binary", copy)
         if learn:
-            self._store(True, batch)
+            self._store(True, x)
         return result
 
     def fit(self, X, y=None):
@@ -66,21 +70,21 @@ def _output(x, result, binary, copy):
                 return x
         return result.astype(dtype, copy=False)
 
-    from scipy.sparse import csr_array, sparray
+    from scipy.sparse import csc_array, csr_array, sparray  # type: ignore[import-untyped]
 
     if isinstance(x, sparray):
-        result = csr_array(result)
-    if binary and x.format == "csc":
-        result = result.tocsc()
+        result = csc_array(result) if result.format == "csc" else csr_array(result)
     result.data = result.data.astype(dtype, copy=False)
     if (not copy and x.format == result.format and x.has_canonical_format
             and x.dtype == dtype and x.data.flags.writeable):
         if result.nnz == x.nnz:
             x.data[...] = result.data
-        else:
+        elif x.indices.flags.writeable and x.indptr.flags.writeable:
             # Thresholding shrank the support. Install all three buffers
             # together rather than editing possibly shared index arrays.
             x.data, x.indices, x.indptr = result.data, result.indices, result.indptr
+        else:
+            return result
         return x
     return result
 
@@ -139,19 +143,26 @@ class Binarizer(_Stateless):
         self.threshold = threshold
         self.copy = copy
 
-    def _prepare(self, X, width):
-        threshold, cut = _threshold(self.threshold)
+    def _prepare(self, X, width, apply):
+        requested = self.threshold
+        threshold, cut = _threshold(requested)
         large_cut = abs(threshold) >= 2**53
         if large_cut and isinstance(X, (list, tuple)):
             # A signed/unsigned join can round away the deciding bit
             # even before the call to the native binary64 kernel.
             X = np.asarray(X, dtype=object)
         x = self._checked_matrix(X, width)
+        if apply and hasattr(x, "tocsr") and threshold < 0:
+            raise ValueError("Sparse binarization requires a nonnegative threshold")
+        if x.dtype in (np.float16, np.float32) and isinstance(requested, (int, float, np.number)):
+            # Python scalars compare at the array's precision, whereas an
+            # explicitly wider NumPy scalar can promote the comparison.
+            dtype = np.result_type(x.dtype, requested)
+            if dtype.kind == "f" and dtype.itemsize < 8 and abs(threshold) <= np.finfo(dtype).max:
+                threshold = cut = float(dtype.type(threshold))
         wide = ((x.dtype.kind in "iu" and x.dtype.itemsize == 8 and large_cut)
                 or (x.dtype.kind == "f" and x.dtype.itemsize > 8))
         if hasattr(x, "tocsr"):
-            if threshold < 0:
-                raise ValueError("Sparse binarization requires a nonnegative threshold")
             values = x if x.format in ("csr", "csc", "coo") else x.tocoo()
             if not values.has_canonical_format:
                 # Decide on the exact sum, not a rounded value which may
@@ -165,6 +176,9 @@ class Binarizer(_Stateless):
                 return x, bits, "binary", 0.
         elif wide or x.dtype.kind == "O":
             return x, _bits(x, threshold, cut), "binary", 0.
+        elif x.dtype.kind in "biu" and isinstance(requested, (np.float16, np.float32)):
+            with np.errstate(over="ignore"):
+                return x, x.astype(requested.dtype) > requested, "binary", 0.
         return x, x, "binary", cut
 
 
@@ -175,7 +189,7 @@ class Normalizer(_Stateless):
         self.norm = norm
         self.copy = copy
 
-    def _prepare(self, X, width):
+    def _prepare(self, X, width, apply):
         norm = self.norm
         if not isinstance(norm, str) or norm not in ("l1", "l2", "max"):
             raise ValueError("norm must be 'l1', 'l2' or 'max'")

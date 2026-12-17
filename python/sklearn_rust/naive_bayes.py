@@ -1,14 +1,22 @@
 """Incremental naive Bayes models in fitted class order."""
 from numbers import Real
+from typing import TYPE_CHECKING, Any, TypeVar
 import warnings
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import _array, _Classifier, _features, _weight_vector
+from ._row_types import _Rows
+
+_Gaussian = TypeVar("_Gaussian", bound="GaussianNB")
+_Count = TypeVar("_Count", bound="_IncrementalNB")
+_Discrete = TypeVar("_Discrete", bound="_DiscreteNB")
 
 
 class _BaseNB(_Classifier):
+    classes_: NDArray[Any]
     _input = staticmethod(_array)
 
     def _batch_labels(self, y, classes):
@@ -16,16 +24,16 @@ class _BaseNB(_Classifier):
         return labels, self._known_labels(y, labels)
 
     @property
-    def class_count_(self):
+    def class_count_(self) -> NDArray[np.float64]:
         return np.asarray(self._fitted().class_count())
 
-    def predict_log_proba(self, X):
+    def predict_log_proba(self, X: ArrayLike) -> NDArray[np.float64]:
         return self._fitted().probabilities(self._input(X), True)
 
-    def predict_proba(self, X):
+    def predict_proba(self, X: ArrayLike) -> NDArray[np.float64]:
         return self._fitted().probabilities(self._input(X), False)
 
-    def predict(self, X):
+    def predict(self, X: ArrayLike) -> NDArray[Any]:
         codes = self.predict_log_proba(X).argmax(axis=1)
         return self.classes_[codes]
 
@@ -57,10 +65,12 @@ class GaussianNB(_BaseNB):
         self.classes_ = labels
         return self._store(model, x)
 
-    def fit(self, X, y, sample_weight=None):
+    def fit(self: _Gaussian, X: ArrayLike, y: ArrayLike,
+            sample_weight: ArrayLike | None = None) -> _Gaussian:
         return self._start(X, *self._labels(y), sample_weight)
 
-    def partial_fit(self, X, y, classes=None, sample_weight=None):
+    def partial_fit(self: _Gaussian, X: ArrayLike, y: ArrayLike, classes: ArrayLike | None = None,
+                    sample_weight: ArrayLike | None = None) -> _Gaussian:
         labels, codes = self._batch_labels(y, classes)
         if not hasattr(self, "_model"):
             return self._start(X, labels, codes, sample_weight)
@@ -69,26 +79,30 @@ class GaussianNB(_BaseNB):
         return self
 
     @property
-    def class_prior_(self):
+    def class_prior_(self) -> NDArray[np.float64]:
         return self._fitted().class_prior()
 
     @property
-    def theta_(self):
+    def theta_(self) -> NDArray[np.float64]:
         return self._fitted().mean()
 
     @property
-    def var_(self):
+    def var_(self) -> NDArray[np.float64]:
         return self._fitted().variance()
 
     @property
-    def epsilon_(self):
+    def epsilon_(self) -> float:
         return self._fitted().epsilon()
 
-    def predict_joint_log_proba(self, X):
+    def predict_joint_log_proba(self, X: ArrayLike) -> NDArray[np.float64]:
         return self._fitted().joint_log_proba(_array(X))
 
 
 class _IncrementalNB(_BaseNB):
+    if TYPE_CHECKING:
+        # Each concrete model packs its own settings for the native update.
+        def _settings(self, alpha: float) -> tuple[object, ...]: ...
+
     def _input(self, X, *, reset=False):
         x = self._checked_matrix(X, None if reset else self.n_features_in_)
         if self._sparse_input:
@@ -131,11 +145,12 @@ class _IncrementalNB(_BaseNB):
         self.classes_ = labels
         return self._store(model, x)
 
-    def fit(self, X, y, sample_weight=None):
+    def fit(self: _Count, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _Count:
         """Count rows with optional nonnegative weights of positive finite total."""
         return self._start(X, *self._labels(y), self._alpha(), sample_weight)
 
-    def partial_fit(self, X, y, classes=None, sample_weight=None):
+    def partial_fit(self: _Count, X: ArrayLike, y: ArrayLike, classes: ArrayLike | None = None,
+                    sample_weight: ArrayLike | None = None) -> _Count:
         """Add this batch's weighted counts. Declare all classes on the first call."""
         labels, codes = self._batch_labels(y, classes)
         alpha = self._alpha()
@@ -146,7 +161,7 @@ class _IncrementalNB(_BaseNB):
         return self
 
     @property
-    def class_log_prior_(self):
+    def class_log_prior_(self) -> NDArray[np.float64]:
         return np.asarray(self._fitted().class_log_prior())
 
 
@@ -177,19 +192,31 @@ class CategoricalNB(_IncrementalNB):
         return alpha, self.fit_prior, sizes
 
     @property
-    def n_categories_(self):
+    def n_categories_(self) -> NDArray[np.intp]:
         return np.asarray(self._fitted().n_categories(), dtype=np.intp)
 
 
 class _DiscreteNB(_IncrementalNB):
     _factory = _native.Discrete
 
+    if TYPE_CHECKING:
+        # Only the three word-count models also accept sparse training and
+        # query rows. They share the dense implementations through _input.
+        def fit(self: _Discrete, X: _Rows, y: ArrayLike,
+                sample_weight: ArrayLike | None = None) -> _Discrete: ...
+        def partial_fit(self: _Discrete, X: _Rows, y: ArrayLike, classes: ArrayLike | None = None,
+                        sample_weight: ArrayLike | None = None) -> _Discrete: ...
+        def predict(self, X: _Rows) -> NDArray[Any]: ...
+        def predict_log_proba(self, X: _Rows) -> NDArray[np.float64]: ...
+        def predict_proba(self, X: _Rows) -> NDArray[np.float64]: ...
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
     @property
-    def feature_count_(self):
+    def feature_count_(self) -> NDArray[np.float64]:
         return self._fitted().feature_count()
 
     @property
-    def feature_log_prob_(self):
+    def feature_log_prob_(self) -> NDArray[np.float64]:
         return self._fitted().feature_log_prob()
 
 

@@ -1,0 +1,10 @@
+Rust 1.100.1 • scikit-learn 1.10.0 • NumPy 2.3.5 • SciPy 1.18.1 • CPython 3.12.16 • macOS arm64 • 2026-12-17
+Source revision: a9b1f6cbc86cc81ee5d31b6168d9b0df3094ce3c
+cargo xtask reference preprocessing_reference
+
+running 3 tests
+test row_maps_match_csr_pointers_indices_and_values ... ok
+test standard_scaler_constant_column_matches_sklearn ... ok
+test standard_scaler_constant_to_varying_partial_fit_matches_sklearn ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.21s

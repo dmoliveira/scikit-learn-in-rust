@@ -166,11 +166,13 @@ impl Vocabulary {
             Words::Weighted(m) => Some(m.idf().to_vec()),
         }
     }
+    #[pyo3(signature = (docs, sparse, binary=false))]
     fn transform<'py>(
         &self,
         py: Python<'py>,
         docs: Vec<String>,
         sparse: bool,
+        binary: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         // CountVectorizer accepts a zero-row query. Keep the native CSR
         // positive-dimension invariant and use the fitted vocabulary width.
@@ -186,8 +188,8 @@ impl Vocabulary {
         }
         let x = py
             .detach(move || match &self.0 {
-                Words::Counts(m) => m.transform_sparse(&docs),
-                Words::Weighted(m) => m.transform_sparse(&docs),
+                Words::Counts(m) => m.transform_sparse_with(&docs, binary),
+                Words::Weighted(m) => m.transform_sparse_with(&docs, binary),
             })
             .map_err(invalid)?;
         output(py, x, sparse)

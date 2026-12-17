@@ -25,7 +25,7 @@ fn vocabulary(docs: &[impl AsRef<str>]) -> Result<(DictVectorizer, Vector)> {
     Ok((DictVectorizer { vocabulary }, Vector::from_vec(counts)))
 }
 
-fn counts(dict: &DictVectorizer, docs: &[impl AsRef<str>]) -> Result<CsrMatrix> {
+fn counts(dict: &DictVectorizer, docs: &[impl AsRef<str>], binary: bool) -> Result<CsrMatrix> {
     let mut offsets = vec![0];
     let mut indices = Vec::new();
     let mut values = Vec::new();
@@ -33,7 +33,7 @@ fn counts(dict: &DictVectorizer, docs: &[impl AsRef<str>]) -> Result<CsrMatrix> 
         for (term, count) in tokenize(doc.as_ref()) {
             if let Ok(j) = dict.vocabulary.binary_search(&term) {
                 indices.push(j);
-                values.push(count);
+                values.push(if binary { 1. } else { count });
             }
         }
         offsets.push(indices.len());
@@ -60,7 +60,16 @@ impl CountVectorizer {
     }
 
     pub fn transform_sparse(&self, docs: &[impl AsRef<str>]) -> Result<CsrMatrix> {
-        counts(&self.dictionary, docs)
+        self.transform_sparse_with(docs, false)
+    }
+
+    /// Use one per present word instead of its occurrence count when `binary` is true.
+    pub fn transform_sparse_with(
+        &self,
+        docs: &[impl AsRef<str>],
+        binary: bool,
+    ) -> Result<CsrMatrix> {
+        counts(&self.dictionary, docs, binary)
     }
 
     pub fn transform(&self, docs: &[impl AsRef<str>]) -> Result<Matrix> {
@@ -337,7 +346,18 @@ impl TfidfVectorizer {
     }
 
     pub fn transform_sparse(&self, docs: &[impl AsRef<str>]) -> Result<CsrMatrix> {
-        self.weighting.finite(counts(&self.dictionary, docs)?)
+        self.transform_sparse_with(docs, false)
+    }
+
+    /// With `binary`, replace positive counts by one *before* log TF, IDF and
+    /// normalization. Fitted document frequencies already count each word once.
+    pub fn transform_sparse_with(
+        &self,
+        docs: &[impl AsRef<str>],
+        binary: bool,
+    ) -> Result<CsrMatrix> {
+        self.weighting
+            .finite(counts(&self.dictionary, docs, binary)?)
     }
 
     pub fn transform(&self, docs: &[impl AsRef<str>]) -> Matrix {

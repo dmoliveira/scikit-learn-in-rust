@@ -362,6 +362,7 @@ changes its term count, **not** its document frequency.
 | Default smoothed IDF | `[2, 1 + ln(3/2)]` |
 | `smooth_idf=False` | `[2, 1 + ln(2)]` |
 | `sublinear_tf=True` | `[1 + ln(2), 1 + ln(3/2)]` |
+| `binary=True` with or without log TF | `[1, 1 + ln(3/2)]` |
 | `use_idf=False` | `[2, 1]` |
 
 Use `norm=None` to see those numbers. With `norm="l1"` the last row
@@ -417,6 +418,47 @@ same token streams and exact counters. The [comparison](../benchmarks/check_docu
 checks the actual logarithms, normalization and saved columns. Python
 `fit_transform` reads the training input once and publishes the new
 vocabulary or weights only after the requested output succeeds.
+
+### Can counting a word once change the winner?
+
+Train on `goal` for class 7 with weight two, and `rose rose` for class
+41 with weight one. Ask about **goal rose rose**. Which class wins if
+the second `rose` counts only during training? What if it never counts?
+
+```python
+from sklearn.base import clone
+from sklearn_rust import CountVectorizer, MultinomialNB, Pipeline
+
+docs, y = ["goal", "rose rose"], [7, 41]
+query = ["goal rose rose"]
+pipe = Pipeline([("words", CountVectorizer(sparse_output=True)),
+                 ("nb", MultinomialNB())])
+pipe.fit(docs, y, nb__sample_weight=[2, 1])
+print(pipe.predict_proba(query)[0, 0])       # 2/5
+pipe.set_params(words__binary=True)
+print(pipe.predict_proba(query)[0, 0])       # 2/3
+refit = clone(pipe).fit(docs, y, nb__sample_weight=[2, 1])
+print(refit.predict_proba(query)[0, 0])      # 27/43
+```
+
+The columns stay `[goal, rose]`. The first fit gives weighted word counts
+`[2, 0]` and `[0, 2]`. With one pseudocount per word the two classes
+assign probabilities `[3/4, 1/4]` and `[1/4, 3/4]`. For the original
+query `[1, 2]` the odds for 7 are `2 × 3 × (1/3)² = 2/3`, so **41**
+wins. Switch just the query to `[1, 1]` and the word likelihoods cancel.
+The prior gives **7** probability `2/3`.
+
+Refitting on presence changes the second class's counts to `[0, 1]`.
+Now the odds are `2 × (3/4 × 1/4) / (1/3 × 2/3) = 27/16`, giving
+**7** probability `27/43`. [Check the three predictions and the reload](../tests/test_word_presence.py).
+
+`CountVectorizer` and `TfidfVectorizer` read `binary` on each transform.
+It replaces positive counts with one **before** any log TF, IDF or
+normalization. The fitted IDF stays the same. In Rust, call
+`transform_sparse_with(&docs, true)` on either vectorizer.
+`TfidfTransformer` accepts numeric counts directly.
+For the scikit-learn comparison, use its `CountVectorizer()` without
+`sparse_output`: it already returns sparse counts.
 
 ### What crosses the process boundary?
 
@@ -1133,6 +1175,8 @@ the reading passed the maximum. `Streaming.clipping_loses_distance`
 exact arithmetic. A constant column instead uses a divisor of one.
 Run `cargo test --locked --test preprocess clipping` to check both
 [the dense and sparse examples](../tests/preprocess.rs).
+When timing the inverse, prepare the scores separately. Even identical
+numbers can be [stored in a different order](../BENCHMARKS.md#does-clipping-save-a-pass).
 
 In Python, `MinMaxScaler((-1, 1), clip=True)` gives the second row.
 Clipping uses the current bounds. The multiplier and offset change only
@@ -1450,12 +1494,51 @@ fit or update. `class_log_prior_` exposes the logs of the masses without
 rescaling. Pass one finite, nonnegative mass per class with at least one
 positive entry. `fit_prior=False` without fixed masses gives equal priors.
 **Exception:** `ComplementNB` reports the same priors but omits them from
-scores when comparing two or more classes.
+scores when comparing two or more classes. That matters when
+[every word occurs equally often](#can-repeating-every-word-break-a-tie).
 
 Run `cargo test --locked --features serde --test discrete_state` to
 [reload the model](../tests/discrete_state.rs) and try the seventh word
 in CSR. The [binding tests](../tests/test_text.py) compare the four
 estimators with scikit-learn, including a change of prior after a restart.
+
+## Can repeating every word break a tie?
+
+Train on one occurrence of the second word for class 7 and an empty
+document for class 41. With `norm=True`, which class wins if you ask
+for three copies of **each** word? What about seven copies?
+
+```python
+from sklearn_rust import ComplementNB
+
+model = ComplementNB(norm=True).fit([[0, 1], [0, 0]], [7, 41])
+print(model.predict([[3, 3], [7, 7], [4, 3], [3, 4]]))  # [ 7  7 41  7]
+print(model.predict_proba([[7, 7]]))                    # [[0.5 0.5]]
+```
+
+Each class uses the counts **outside** that class. After smoothing and
+normalization the score weights are `(1/2, 1/2)` for 7 and approximately
+`(0.7304, 0.2696)` for 41. Both pairs sum to one. At `[c, c]` both
+scores are `c`, so the first sorted class wins. One extra copy of the
+first word favors 41; one extra copy of the second favors 7.
+
+On Apple Silicon, the [previous Rust build](https://github.com/dmoliveira/scikit-learn-in-rust/tree/2a5e74793a2a29374913b13ee087dd90573d1e26)
+chose 41 at both three and seven copies. Replace `sklearn_rust` with
+`sklearn.naive_bayes`: scikit-learn 1.10.0 chose 7 then 41 on the same
+host. Rounding each product before summing can make one score slightly larger.
+Rust now cancels the common term before multiplying. This also prevents
+overflow at the largest finite count. Try `model.predict_proba([[1e100, 1e100]])`:
+the earlier Rust result was `[0, 1]` and the reference returned `[1, 1]`.
+The common offset is so large that adding `log(2)` to it in binary64
+loses the entire correction. Cancel first and the result is `[0.5, 0.5]`.
+
+The [dense and CSR checks](../tests/discrete.rs) require exact equality
+across the entire query. Even one omitted word counts as a zero.
+Near ties still depend on floating-point arithmetic. With `norm=False`
+the weights need not sum to one: `[3, 3]` really does favor 41.
+Try [changing that setting across a restart](../tests/test_bayes_weights.py).
+In the [recorded CSR comparison](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.ComplementNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=a9d1dc3e9a73ae418056ef28a09850cd05bfe2b4c08cc5b5022f9dd8b8a3e0fa&query=2),
+the empty document has half weight. It still contributes no words.
 
 ## Can a tiny pseudocount change the winner?
 
@@ -1504,6 +1587,9 @@ is infinite. Choose positive smoothing if such cases can arise.
 Fit `CategoricalNB` on code 0 for class 7 and code 1 for class 41.
 Give the second row three times the weight. Query code 0. What changes
 if you add a third row with **code 3 and weight zero**?
+
+[Try the two recorded fits](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.CategoricalNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca&batch=omit&query=1)
+and [inspect the next batch](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.CategoricalNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca&batch=update&query=1).
 
 ```python
 import pickle

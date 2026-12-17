@@ -76,6 +76,34 @@ fn new_threshold_only_counts_new_rows_but_smoothing_applies_to_both_batches() ->
 }
 
 #[test]
+fn normalized_complements_tie_only_for_a_full_constant_query_in_two_words() -> Result<()> {
+    let x = array![[0., 1.], [0., 0.]];
+    let y = array![7, 41];
+    let model = ComplementNB {
+        norm: true,
+        ..Default::default()
+    }
+    .fit(&x, &y)?;
+    // For 7 the weights are equal. For 41 the first has greater weight.
+    // The sums are both one, even when multiplying rounded weights by
+    // the common count would overflow.
+    let q = array![[3., 3.], [7., 7.], [f64::MAX, f64::MAX], [0., -0.]];
+    let sparse = Features::from(&q).to_csr()?;
+    for rows in [Features::from(&q), Features::from(&sparse)] {
+        assert_eq!(model.predict(rows)?, array![7, 7, 7, 7]);
+        assert_eq!(model.predict_proba(rows)?, Matrix::from_elem((4, 2), 0.5));
+    }
+    // An omitted column is a zero, not another copy of the stored value.
+    let near = array![[3. + 1e-12, 3.], [3., 3. + 1e-12], [3., 0.], [0., 3.]];
+    let csr = Features::from(&near).to_csr()?;
+    assert_eq!(model.predict(&csr)?, array![41, 7, 41, 7]);
+    assert_eq!(model.predict_proba(&near)?, model.predict_proba(&csr)?);
+    let raw = ComplementNB::default().fit(&x, &y)?;
+    assert_eq!(raw.predict(&array![[3., 3.]])?, array![41]);
+    Ok(())
+}
+
+#[test]
 fn rejected_normalizers_leave_all_likelihood_tables_available() -> Result<()> {
     let x = array![[1., 0.], [0., 1.]];
     let y = array![0, 1];

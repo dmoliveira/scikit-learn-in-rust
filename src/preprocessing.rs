@@ -113,10 +113,14 @@ impl Normalizer {
     /// column indices are preserved; implicit zeros contribute no mass.
     pub fn transform_sparse(&self, x: &CsrMatrix) -> CsrMatrix {
         let mut out = x.clone();
-        for i in 0..out.shape().0 {
-            self.normalize(ArrayViewMut1::from(out.row_mut(i).1));
-        }
+        self.transform_sparse_inplace(&mut out);
         out
+    }
+
+    pub fn transform_sparse_inplace(&self, x: &mut CsrMatrix) {
+        for i in 0..x.shape().0 {
+            self.normalize(ArrayViewMut1::from(x.row_mut(i).1));
+        }
     }
 
     fn normalize(&self, mut row: ArrayViewMut1<'_, f64>) {

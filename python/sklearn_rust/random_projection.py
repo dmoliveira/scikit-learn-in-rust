@@ -12,7 +12,7 @@ def johnson_lindenstrauss_min_dim(n_samples, *, eps=0.1):
 
 
 class _Projection(_Transformer):
-    _params = ("n_components", "eps", "compute_inverse_components", "random_state")
+    _params: tuple[str, ...] = ("n_components", "eps", "compute_inverse_components", "random_state")
     _sparse = False
     dense_output = True
 

@@ -61,6 +61,34 @@ fn document_frequency_ignores_repetition_and_held_out_terms() -> Result<()> {
 }
 
 #[test]
+fn word_presence_precedes_log_tf_and_preserves_fitted_document_frequencies() -> Result<()> {
+    let docs = ["goal goal rose", "goal"];
+    let query = ["ROSE goal goal goal", "", "new", "rose rose"];
+    let model = CountVectorizer::fit(&docs)?;
+    let (offsets, columns, values) = model.transform_sparse_with(&query, true)?.into_parts();
+    assert_eq!(offsets, [0, 2, 2, 2, 3]);
+    assert_eq!(columns, [0, 1, 1]);
+    assert_eq!(values, [1., 1., 1.]);
+    assert_eq!(model.transform_sparse(&query)?.into_parts().2, [3., 1., 2.]);
+
+    let weighted = TfidfVectorizer::fit_with_options(
+        &docs,
+        TfidfOptions {
+            norm: None,
+            sublinear_tf: true,
+            ..Default::default()
+        },
+    )?;
+    let rose = 1. + 1.5_f64.ln();
+    assert_eq!(
+        weighted.transform_sparse_with(&query, true)?.into_parts().2,
+        [1., rose, rose]
+    );
+    assert_eq!(weighted.transform(&query)[[0, 0]], 1. + 3_f64.ln());
+    Ok(())
+}
+
+#[test]
 fn default_weighting_checks_the_whole_row_without_changing_counts() -> Result<()> {
     let row = |values| CsrMatrix::new((1, 11), vec![0, 11], (0..11).collect(), values);
     let model = TfidfTransformer::fit(&row(vec![1.; 11])?)?;

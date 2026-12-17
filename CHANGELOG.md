@@ -23,27 +23,15 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
+- Follow `TruncatedSVD`, `PCA`, `IncrementalPCA` and `KernelPCA` from
+  sparse inputs to dense coordinates in a Python type checker.
+  [Which word disappears in a two-axis projection?](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/contracts.md#can-a-known-word-disappear-in-a-projection)
 - Save fitted `PoissonRegressor`, `GammaRegressor` and `TweedieRegressor`
   models with Rust `serde` or Python pickle. Restored models retain the
   fitted link, diagnostics and warm-start coefficients.
 - `PatchExtractor` supports interleaved channels and repeated positions.
   Python `max_patches` samples per image with replacement, even when the
   requested count covers [every possible window](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#does-a-full-patch-budget-visit-every-window).
-- `Binarizer` and `Normalizer` accept sparse input in Rust and Python.
-  Python also supports `copy=False`. See [why the threshold comes before
-  rounding](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-rounding-erase-a-positive-bit)
-  for wide integers and repeated sparse coordinates.
-- `BernoulliNB`, `MultinomialNB`, `ComplementNB` and `CategoricalNB`
-  accept `sample_weight` on `fit` and `partial_fit`, including after a
-  restart. [See how a zero-weight category flips the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-zero-weight-row-change-the-winner).
-- Run `cargo xtask streams decisions` to replay delayed forecasts in Rust.
-  [Skip one failed weather request](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/replication.md#replay-the-decision-in-rust)
-  to see two synthetic wins disappear with every prediction intact.
-  `--rehearsal` runs a 36-day study offline. `--check-pairs FILE` compares
-  each answer with a reference log, including warm-up.
-- Choose a `feature_range` for `MinMaxScaler`. Both it and `MaxAbsScaler`
-  support `clip` and Python `copy=False`. [Try two readings beyond the training maximum](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-the-inverse-recover-a-clipped-reading)
-  to see why the inverse can recover only one endpoint after clipping.
 - Use Rust `OneHotEncoder::inverse_partial` to [recover only identifiable
   levels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lineage.md#how-can-we-check-a-recovered-category).
   With ignored unknowns an empty block yields `None` even if a level was dropped.
@@ -81,9 +69,8 @@ one training transform; `fit_transform` still uses combined training methods.
   from small entries in long rows. Python `Binarizer` and `Normalizer`
   read training inputs once, reject complex data and preserve the prior
   fitted width if the training transform fails.
-- `MinMaxScaler` now multiplies before adding the offset, and sparse
-  `MaxAbsScaler` uses the rounded reciprocal. This matches [scikit-learn’s operation order](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/tests/continuation_reference/numeric.rs)
-  and can change rounded results, especially for readings near a large common origin.
+- Python `Binarizer` compares wide integer counts and repeated sparse
+  coordinates [before rounding can erase a positive bit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-rounding-erase-a-positive-bit).
 - `NeighborhoodComponentsAnalysis` can [compare neighbors whose squared
   distances overflow](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-distant-neighbor-still-win).
   Python uses one training batch for `fit_transform` and resumes from the
@@ -172,6 +159,84 @@ one training transform; `fit_transform` still uses combined training methods.
 - `Lasso` and `ElasticNet` keep [tiny but influential training rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-tiny-weight-determine-the-slope)
   in dense and CSR fits, including joint responses and validation paths.
   Very large centered sums of squares can still exceed floating-point range.
+
+## 0.10.0 — 2026-12-17
+
+Can a row with **zero weight** change a prediction?
+[Try the two-row fit](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.CategoricalNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca&batch=omit&query=1)
+and add code 3 with weight zero. The class counts stay at 1 and 3,
+but `CategoricalNB` now smooths
+over four codes instead of two. The probability of class 7 drops from
+**10/19 to 14/29**, so class 41 wins. You can now follow weighted counts
+through a restart, try sparse row transforms and replay the comparisons
+in Rust.
+
+### Added
+
+- `BernoulliNB`, `MultinomialNB`, `ComplementNB` and `CategoricalNB`
+  accept `sample_weight` on `fit` and `partial_fit`, including after a
+  restart. [Work through the fractions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/docs/fitted-state.md#can-a-zero-weight-row-change-the-winner)
+  or [add half a sample after reloading](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.CategoricalNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca&batch=update&query=1).
+- Set `binary=True` on `CountVectorizer` or `TfidfVectorizer` to count
+  each word once per document, before weighting and normalization.
+  [Compare changing only the query with refitting the pipeline](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/docs/fitted-state.md#can-counting-a-word-once-change-the-winner).
+- Python type checkers now track all five Naive Bayes classifiers through
+  `fit` and `partial_fit`. [Find the right probability column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/docs/research/contracts.md#which-column-holds-the-probability-of-rose)
+  after two weighted batches.
+- `Normalizer` and `Binarizer` now accept sparse rows in Rust and Python.
+  Python also supports `copy=False` for either transform.
+  [Try a threshold of −1](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/docs/scaling.md#when-can-we-skip-the-zeros)
+  to see why sparse thresholds must be nonnegative.
+- Choose a `feature_range` for `MinMaxScaler`. Both it and `MaxAbsScaler`
+  support `clip` and Python `copy=False`. [Try two readings beyond the training maximum](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/docs/fitted-state.md#can-the-inverse-recover-a-clipped-reading)
+  to see why the inverse recovers only one endpoint after clipping.
+- Run `cargo xtask streams decisions` to replay delayed forecasts in Rust.
+  [Skip one failed weather request](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/docs/streams/replication.md#replay-the-decision-in-rust)
+  to see two synthetic wins disappear with every prediction intact.
+  `--rehearsal` runs a 36-day study offline. `--check-pairs FILE` compares
+  each answer with a reference log, including warm-up.
+- Run `cargo xtask profile-extrema --check` to replay the
+  [MinMaxScaler layout experiments](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/BENCHMARKS.md#does-clipping-save-a-pass).
+  Twelve recordings separate training, extrapolation, clipping and
+  inverse transforms on identical inputs.
+
+### Changed
+
+- In the [33-feature comparison](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/BENCHMARKS.md#can-two-single-pass-loops-take-different-times),
+  `MinMaxScaler` clipped packed rows faster in all 44 hosted pairs.
+  Median paired speed ratios were 1.18–1.21 on Linux and 1.51–1.57 on
+  a virtual M1. Column clipping was inconclusive. One Linux inverse run
+  lost 4.1 µs per batch. Try `cargo xtask profile-extrema --packed NEW_DIR`.
+- Python `Binarizer` keeps integer input dtypes. Both row transforms and
+  both extrema scalers preserve `float32` inputs. Use `float64` for
+  fitting and queries if downstream code needs double precision.
+
+### Fixed
+
+- `ComplementNB(norm=True)` now gives equal probabilities when every
+  word has the [same count](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/docs/fitted-state.md#can-repeating-every-word-break-a-tie).
+  The [recorded label](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.ComplementNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=a9d1dc3e9a73ae418056ef28a09850cd05bfe2b4c08cc5b5022f9dd8b8a3e0fa&query=2)
+  differs from scikit-learn when rounding breaks a mathematical tie.
+- `MinMaxScaler` now multiplies before adding the offset, and sparse
+  `MaxAbsScaler` uses the rounded reciprocal. This matches [scikit-learn’s operation order](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/benchmarks/tests/continuation_reference/numeric.rs)
+  and can change rounded results, especially for readings near a large common origin.
+
+### Upgrading
+
+- Python models saved in v0.9.0 keep their defaults: vectorizers count
+  occurrences, row transforms copy, and extrema scalers extrapolate.
+  Older scalers did not save the training row count. Refit if you need
+  `n_samples_seen_`.
+- Use v0.10.0 to read new checkpoints with fractional Bayes counts.
+  Each weighted batch needs finite, nonnegative weights with a positive
+  finite sum. `CategoricalNB` still requires dense integer codes.
+
+Thanks to @wevonosky for the parity reports
+[#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162),
+[#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166) and
+[#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+This experimental, community-driven release includes AI-assisted work
+and [Lean proofs about implicit zeros and clipping](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.10.0/proofs/Streaming.lean).
 
 ## 0.9.0 — 2026-12-17
 

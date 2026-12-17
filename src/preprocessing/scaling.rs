@@ -166,6 +166,24 @@ impl MinMaxScaler {
         // the training minimum first can differ at large common offsets.
         if let Some((lo, hi)) = clip_to {
             range_width((lo, hi))?;
+            // On packed rows, give the multiply, add and clamp contiguous
+            // slices instead of two broadcast views. Keep the column walk
+            // and general strided map below for other layouts.
+            if x.ncols() > 1
+                && let (Some(values), Some(scale), Some(offset)) =
+                    (x.as_slice(), self.scale.as_slice(), self.offset.as_slice())
+            {
+                check(x, scale.len())?;
+                let mut out = Matrix::zeros(x.dim());
+                let rows = values.chunks_exact(x.ncols());
+                let dest = out.as_slice_mut().unwrap().chunks_exact_mut(x.ncols());
+                for (src, dst) in rows.zip(dest) {
+                    for (((d, &v), &s), &b) in dst.iter_mut().zip(src).zip(scale).zip(offset) {
+                        *d = (v * s + b).clamp(lo, hi);
+                    }
+                }
+                return Ok(out);
+            }
             self.map(x, |v, s, b| (v * s + b).clamp(lo, hi))
         } else {
             self.map(x, |v, s, b| v * s + b)

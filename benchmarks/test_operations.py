@@ -6,11 +6,40 @@ import numpy as np
 
 from operations import API, cases, encode_fixture, rejection
 from ridge_crossfit import exact_features, exact_line, fixture, responses
+import bayes_counts
 import sparse_readings
 import empty_documents
 
 
 class OperationControls(unittest.TestCase):
+    def test_a_later_batch_does_not_rewrite_the_recorded_fit(self):
+        for name, case, data, _, _ in bayes_counts.cases():
+            if case != "difficult" or "update" not in data:
+                continue
+            names, parts = bayes_counts.responses(API(), data, 1e-14)
+            values = dict(zip(names, np.concatenate([np.ravel(p) for p in parts]), strict=True))
+            if name == "CategoricalNB":
+                for stage, mass, width, p in [("2 rows", 1., 2, 10/19), ("3 rows", 1., 4, 14/29),
+                                               ("Update", 1.5, 1, 35/57)]:
+                    self.assertEqual(values[f"{stage} · Mass 7"], mass)
+                    self.assertEqual(values[f"{stage} · Batch width 1"], width)
+                    self.assertAlmostEqual(values[f"{stage} · query 1 · P(7)"], p)
+            else:
+                self.assertEqual(values["Fit · Mass 99"], 0)
+                self.assertEqual(values["Fit · Count 99 · word 1"], 0)
+                self.assertEqual(values["Update · Mass 99"], .5)
+                self.assertEqual(values["Update · Count 99 · word 1"],
+                                 .5 if name == "BernoulliNB" else 1.5)
+
+    def test_only_the_zero_mass_update_is_rejected(self):
+        for name, case, data, _, _ in bayes_counts.cases():
+            if case == "invalid":
+                self.assertIn("non-zero", rejection(API(), name, data))
+                with self.assertRaises(ValueError):
+                    rejection(API(), name, dict(data, weights=[0] * len(data["x"])))
+                fixed = dict(data, update=dict(data["update"], weights=[0, 1]))
+                self.assertIsNone(rejection(API(), name, fixed))
+
     def test_centroid_rejection_requires_a_fitted_two_column_model(self):
         bad = next(row[-1] for row in cases() if row[0] == "NearestCentroid")
         self.assertIn("expecting 2 features", rejection(API(), "NearestCentroid", bad))

@@ -158,6 +158,11 @@ pub(super) fn clipping(py: Python<'_>) -> PyResult<()> {
             model.setattr("clip", clip)?;
             let expected = model.call_method1("transform", (held.to_pyarray(py),))?;
             close(&actual, &expected, 0.)?;
+            if name == "MinMaxScaler" && clip {
+                let rows = held.as_standard_layout().into_owned();
+                let packed = range.transform_with(&rows, Some(bounds)).unwrap();
+                close(&packed, &expected, 0.)?;
+            }
             let inverse = if name == "MinMaxScaler" {
                 range.inverse_transform(&actual).unwrap()
             } else {

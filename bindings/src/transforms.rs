@@ -359,7 +359,10 @@ pub fn row_transform<'py>(
         "binary" => Binarizer(threshold).transform_inplace(&mut x),
         _ => normalizer(mode)?.transform_inplace(&mut x),
     })
-    .map_err(invalid)?;
+    .map_err(|reason| match reason {
+        "X must be finite" => invalid("X must be finite (no NaN or infinity)"),
+        _ => invalid(reason),
+    })?;
     Ok(x.into_pyarray(py))
 }
 

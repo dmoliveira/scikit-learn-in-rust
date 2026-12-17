@@ -73,6 +73,32 @@ def test_integer_weights_repeat_rows_with_a_fixed_vocabulary(name):
     _compare(weighted, repeated, X)
 
 
+def test_normalized_complement_ties_use_the_fitted_setting_after_reload(restore):
+    # The weighted first class contains one token and the second is empty.
+    # The reported prior cannot break a tie in multiclass ComplementNB.
+    train = sparse.csr_array([[0., 2.], [0., 0.]])
+    model = rust.ComplementNB(norm=True, class_prior=[0., 1.]).fit(train, [7, 41], [.5, 2.])
+    saved = restore(model.set_params(norm=False))
+    levels = np.array([0., 3., 7., 1e100, np.finfo(float).max])
+    equal = np.column_stack((levels, levels))
+    for query in (equal, sparse.csc_array(equal)):
+        assert_array_equal(saved.predict(query), np.full(len(levels), 7))
+        assert_array_equal(saved.predict_proba(query), np.full(equal.shape, .5))
+    saved.partial_fit([[0., 0.]], [41])
+    assert_array_equal(saved.feature_count_, model.feature_count_)
+    assert_array_equal(saved.predict([[3., 3.]]), [41])
+    assert_array_equal(model.predict([[3., 3.]]), [7])
+
+
+def test_equal_stored_counts_need_not_make_a_constant_query():
+    model = rust.ComplementNB(norm=True, alpha=0.).fit(
+        [[1, 2, 1], [3, 1, 1], [1, 1, 4]], [7, 41, 99], sample_weight=[.5, 1., 2.])
+    rows = sparse.csr_array(([1., 1., 1., 0., 1., 0.], [0, 1, 0, 1, 2, 2], [0, 2, 5, 6]),
+                            shape=(3, 3))
+    assert_array_equal(model.predict(rows), [41, 99, 7])
+    assert_array_equal(model.predict_proba(rows), model.predict_proba(rows.toarray()))
+
+
 @pytest.mark.parametrize("name", MODELS)
 def test_invalid_weight_never_replaces_the_last_fit(name):
     model = getattr(rust, name)().fit(X, Y, sample_weight=.25)

@@ -22,6 +22,8 @@ cargo test --locked --test grid_search --test validation_plans
 cargo test --locked --test polynomial
 cargo test --locked --features serde --test encoding --test discretization --test column_recovery
 cargo test --locked --features serde --test preprocess --test observed_scaler --test online_scaler --test scaler_units
+cargo test --locked --test row_transforms
+cargo xtask reference preprocessing_reference
 cargo xtask reference continuation_reference
 cargo test --locked --test lars --test pursuit --test ridge
 cargo test --locked --lib -- parallel::tests:: ensemble::tests::bounded_voting
@@ -300,17 +302,17 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1369 across 77 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **207 paths** (previously 55) to **1308 distinct declarations**
-(previously 143) through 2112 scoped links. Of the 1939 added links, 148 point
-to existing declarations and 1791 to new ones. A link can describe just one
+to 1372 across 77 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **207 paths** (previously 55) to **1310 distinct declarations**
+(previously 143) through 2114 scoped links. Of the 1941 added links, 148 point
+to existing declarations and 1793 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
-The [reference results](../docs/reliability/README.md) are independent: 104 paths
-have a recorded pass and 103 have mappings without recorded outcomes.
-The operation archives distinguish 13 directly
-compared paths, ten exercised in pipelines and four with known differences.
+The [reference results](../docs/reliability/README.md) are independent: 106 paths
+have a recorded pass and 101 have mappings without recorded outcomes.
+The operation archives distinguish 17 directly
+compared paths, ten exercised in pipelines and five with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
 Metrics and other shared code can have proofs without a corresponding estimator.
@@ -387,7 +389,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [StepUp](StepUp.lean) | 8 | Sorted ranks, bounded recounts, fallback, discovery masks and strict thresholds |
 | [Stopping](Stopping.lean) | 18 | Histogram stopping windows, patience, validation counts, retained histories and staged prediction |
 | [Stratified](Stratified.lean) | 15 | First appearance, distinct keys, cyclic allocation, shuffling, per-row ID writes, class survival and exact fold sizes |
-| [Streaming](Streaming.lean) | 143 | Merges, feature masks, imputed means, clipping, clustering, online state, ranks and metrics |
+| [Streaming](Streaming.lean) | 146 | Merges, feature masks, imputed means, sparse row maps, clipping, clustering, online state, ranks and metrics |
 | [TargetEncoding](TargetEncoding.lean) | 15 | Fold runs, reverse slices, prior and category exclusion, rational refits and adaptive weights |
 | [TargetUnits](TargetUnits.lean) | 7 | Affine inversion, detecting changed or repeated inverses, constant targets and per-output decoding |
 | [ThresholdCurves](ThresholdCurves.lean) | 20 | Binary response orientation, sorted class counts, tied decisions and first winning cutoff |

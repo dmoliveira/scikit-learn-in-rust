@@ -112,6 +112,17 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
     ] {
         route(&[path], &JOBS, &["histogram_reference"]);
     }
+    for path in [
+        "src/preprocessing.rs",
+        "benchmarks/tests/preprocessing_reference.rs",
+    ] {
+        route(&[path], &JOBS, &["preprocessing_reference"]);
+    }
+    route(
+        &["tests/row_transforms.rs"],
+        &["native", "benchmarks"],
+        &["preprocessing_reference"],
+    );
     route(
         &[
             "Cargo.toml",

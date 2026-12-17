@@ -151,14 +151,19 @@ attach the weights to different words.
 
 In the [seven-document check](../../tests/test_text_restart.py), `blue 東京`
 has nonzero columns 0 and 6; `green café` has 1 and 2. A blank document and
-one with no known words leave the last two rows empty. The resulting CSR
-offsets are `[0, 2, 4, 4, 4]`. **Across fits** we compare the Gram matrices
+one with no known words leave rows three and four empty. The CSR offsets
+for these four queries are `[0, 2, 4, 4, 4]`. **Across fits** we compare the Gram matrices
 because a singular vector can flip sign. **After reload** we require exact
 coordinates, even in a fresh Python process. Copying the pipeline preserves
 shared references within the copy, while refitting the original vocabulary
 cannot change the copy. Counts followed by a separate IDF transform give
 the same rows. For dictionary records, the test also checks a signed stored
 zero and a non-alphabetic column order.
+
+The projection check adds `red red red blue` as a fifth query. It repeats
+the fresh-process comparison with `vector__binary=True`, so `red` and
+`blue` each count once before weighting. [Try switching this parameter
+after fitting a classifier](../fitted-state.md#can-counting-a-word-once-change-the-winner).
 
 ## Which scikit-learn checks still fail?
 
@@ -245,16 +250,54 @@ from the current repository root in a fresh environment:
 
 ```sh
 uv pip install . -r benchmarks/requirements.txt 'mypy==2.4.1'
-python -I -m mypy --follow-imports=silent benchmarks/cluster_types.py benchmarks/neighbor_types.py benchmarks/pipeline_types.py
+python -I -m mypy --follow-imports=silent \
+  benchmarks/bayes_types.py benchmarks/cluster_types.py \
+  benchmarks/neighbor_types.py benchmarks/pipeline_types.py \
+  benchmarks/projection_types.py
 ```
 
-The [cluster](../../benchmarks/cluster_types.py),
-[neighbor](../../benchmarks/neighbor_types.py) and
-[pipeline](../../benchmarks/pipeline_types.py) examples check the types
+The [Bayes](../../benchmarks/bayes_types.py), [cluster](../../benchmarks/cluster_types.py),
+[neighbor](../../benchmarks/neighbor_types.py), [pipeline](../../benchmarks/pipeline_types.py)
+and [projection](../../benchmarks/projection_types.py) examples check the types
 visible to callers, including sparse queries and nested settings.
 `--follow-imports=silent` reads package types and reports diagnostics in
 the examples. Array annotations do not check feature counts, fitted
 state or the number of neighbors available at runtime.
+
+## Can a known word disappear in a projection?
+
+Train on three words and keep two axes. Which of `rose` and `snow`
+will the inverse transform recover?
+
+```python
+import numpy as np
+from sklearn_rust import CountVectorizer, TruncatedSVD
+
+words = CountVectorizer(sparse_output=True)
+rows = words.fit_transform(["goal goal goal", "rain rain", "rose"])
+topics = TruncatedSVD(2, random_state=42).fit(rows)
+query = words.transform(["rose", "snow"])
+assert query.toarray().tolist() == [[0, 0, 1], [0, 0, 0]]
+axes = topics.transform(query)
+assert axes.shape == (2, 2) and axes.dtype == np.float64
+np.testing.assert_allclose(axes, 0, atol=1e-12)
+np.testing.assert_allclose(topics.inverse_transform(axes), 0, atol=1e-12)
+```
+
+**Neither.** The vocabulary drops `snow`. The training matrix is diagonal
+with singular values 3, 2 and 1, so the two leading axes drop `rose`.
+`inverse_transform` reconstructs three columns but cannot restore that
+distinction. To try the same example in scikit-learn, import the classes
+from `sklearn.feature_extraction.text` and `sklearn.decomposition` and
+use `CountVectorizer()` for sparse output.
+
+`TruncatedSVD`, `PCA`, `IncrementalPCA` and `KernelPCA` return dense
+`float64` coordinates even for sparse rows. A type checker can follow
+your subclass through `fit` and `set_params`. `IncrementalPCA.fit` can
+read sparse rows in batches; `partial_fit` takes a dense batch and
+returns the same instance. All four inverse methods take dense coordinates.
+For `KernelPCA`, train on dense rows with `fit_inverse_transform=True`
+to enable reconstruction.
 
 ## Can we predict without saved cluster labels?
 
@@ -293,3 +336,40 @@ and inertia. Call `predict` to obtain an `intp` array. Across `KMeans`,
 there are no cores `components_` is an empty dense matrix. The
 [runtime comparisons](../../tests/test_cluster.py) check those cases
 against scikit-learn.
+
+## Which column holds the probability of rose?
+
+The columns count “rose” and “goal”, in that order. Declare `"rose"`
+first, train on sparse word counts and add two more documents.
+Does probability column zero mean “rose”?
+
+```python
+from scipy.sparse import csc_array, csr_matrix
+from sklearn_rust import MultinomialNB
+
+rows = csr_matrix([[2, 0], [0, 1], [1, 0], [0, 2]])
+labels = ["rose", "goal", "rose", "goal"]
+first = MultinomialNB(alpha=.5).partial_fit(
+    rows, labels, classes=["rose", "goal"], sample_weight=[1., 2., .5, 1.])
+assert first.classes_.tolist() == ["goal", "rose"]
+assert first.class_count_.tolist() == [3., 1.5]
+batch = csc_array([[0, 1], [1, 0]])
+updated = first.partial_fit(batch, ["goal", "rose"], sample_weight=.25)
+assert updated is first and updated.class_count_.tolist() == [3.25, 1.75]
+print(updated.predict([[1, 0], [0, 0]]))              # ['rose' 'goal']
+print(updated.predict_proba([[1, 0], [0, 0]])[:, 1])  # [0.83050847 0.35]
+```
+
+“Rose” is **feature zero** but **class index one** in sorted order. For the
+empty query, its probability is the prior `1.75/5 = 0.35`. For one
+“rose” token, multiply each class mass by the smoothed chance of that
+word: `1.75 × 3.25/3.75` for rose and `3.25 × 0.5/5.25` for goal.
+Normalizing gives **49/59** for rose.
+
+Across all five Bayes classifiers, `fit` and `partial_fit` preserve your
+subclass. Counts and posterior arrays are `float64`; `classes_` and
+`predict` retain the label dtype, so the checker leaves that dtype open.
+`BernoulliNB`, `MultinomialNB` and `ComplementNB` accept sparse rows.
+`GaussianNB` and `CategoricalNB` take dense rows. Only `GaussianNB`
+exposes `predict_joint_log_proba`. The [weighted checks](../../tests/test_bayes_weights.py)
+also cover changing the prior after a restart.

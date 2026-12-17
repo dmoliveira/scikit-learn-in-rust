@@ -73,12 +73,11 @@ from .neighbors import (
 from .neural_network import BernoulliRBM, MLPClassifier, MLPRegressor
 from .pipeline import FeatureUnion, Pipeline
 from .preprocessing import (
-    FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
-    MaxAbsScaler, MinMaxScaler, OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
+    Binarizer, FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
+    MaxAbsScaler, MinMaxScaler, Normalizer, OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
     SplineTransformer, TargetEncoder, _OneToOne,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
-from ._row_transform import Binarizer, Normalizer
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
 from .svm import LinearSVC, LinearSVR, NuSVC, NuSVR, OneClassSVM, SVC, SVR
 from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
@@ -238,7 +237,7 @@ class StandardScaler(_OneToOne):
         return self._stats(x)
 
     def _sparse(self, model, x, data, copy, inverse):
-        from scipy.sparse import csr_array, sparray
+        from scipy.sparse import csr_array, sparray  # type: ignore[import-untyped]
 
         parts = model.transform_sparse(data, bool(self.with_std), inverse)
         out = _unpack(parts)

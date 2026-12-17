@@ -173,7 +173,7 @@ class SimpleImputer(_Imputer):
     def _output(self, X, result):
         if not isinstance(result, tuple):
             return result
-        from scipy.sparse import csc_array, sparray
+        from scipy.sparse import csc_array, sparray  # type: ignore[import-untyped]
 
         out = _unpack(result)
         if X.dtype == np.float32:

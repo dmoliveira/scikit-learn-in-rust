@@ -277,6 +277,26 @@ impl Features<'_> {
         }
     }
 
+    /// Compare every column of a validated row, including implicit zeros.
+    pub(crate) fn is_constant_row(self, i: usize) -> bool {
+        match self {
+            Self::Dense(x) => {
+                let row = x.row(i);
+                row.iter().all(|&v| v == row[0])
+            }
+            Self::Sparse(x) => {
+                let stored = &x.values[x.offsets[i]..x.offsets[i + 1]];
+                // Distinct in-range indices cover the row iff none are missing.
+                let level = if stored.len() == x.width {
+                    stored[0]
+                } else {
+                    0.
+                };
+                stored.iter().all(|&v| v == level)
+            }
+        }
+    }
+
     pub fn to_csr(self) -> Result<CsrMatrix> {
         if let Self::Sparse(x) = self {
             return Ok(x.clone());

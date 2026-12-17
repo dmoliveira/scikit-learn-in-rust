@@ -9,7 +9,9 @@ from .covariance import EmpiricalCovariance
 
 
 class _Discriminant(_Classifier):
-    _params = ("solver", "shrinkage", "priors", "store_covariance", "tol", "covariance_estimator")
+    _params: tuple[str, ...] = (
+        "solver", "shrinkage", "priors", "store_covariance", "tol", "covariance_estimator",
+    )
 
     def _regularization(self):
         estimator = self.covariance_estimator

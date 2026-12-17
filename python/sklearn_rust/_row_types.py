@@ -1,4 +1,4 @@
-"""Dense and sparse row inputs shared by clusterers and neighbor searches."""
+"""Dense and sparse row inputs shared by estimators."""
 from typing import Protocol
 
 from numpy.typing import ArrayLike

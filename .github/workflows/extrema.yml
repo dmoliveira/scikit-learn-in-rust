@@ -1,0 +1,57 @@
+name: Matched MinMaxScaler layouts
+on:
+  workflow_dispatch:
+    inputs:
+      packed:
+        description: Measure packed row clipping instead of the original layout change
+        type: boolean
+        default: false
+  pull_request:
+    types: [opened, reopened]
+    paths:
+      - .github/workflows/extrema.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.body, '[profile-extrema]') || contains(github.event.pull_request.body, '[profile-packed]')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+      RAYON_NUM_THREADS: 1
+      STUDY: ${{ (inputs.packed || contains(github.event.pull_request.body, '[profile-packed]')) && 'packed' || 'layouts' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+      - name: Cache locked crates before going offline
+        run: cargo fetch --locked
+      - name: Compare the original layouts with independent inverse inputs
+        if: env.STUDY == 'layouts'
+        env:
+          CARGO_NET_OFFLINE: true
+        run: cargo xtask profile-extrema target/layouts >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare broadcast views with packed rows on the same launches
+        if: env.STUDY == 'packed'
+        env:
+          CARGO_NET_OFFLINE: true
+        run: cargo xtask profile-extrema --packed target/layouts >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: extrema-${{ env.STUDY }}-${{ matrix.runner }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: target/layouts/
+          if-no-files-found: error
+          retention-days: 30

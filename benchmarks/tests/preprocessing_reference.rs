@@ -5,7 +5,69 @@ use numpy::{
     ndarray::{ArrayView, Dimension},
 };
 use pyo3::prelude::*;
-use sklearn_rust::{array, preprocessing::StandardScaler};
+use sklearn_rust::{
+    array,
+    csr::CsrMatrix,
+    preprocessing::{Binarizer, Norm, Normalizer, StandardScaler},
+};
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn row_maps_match_csr_pointers_indices_and_values() -> PyResult<()> {
+    // Over eight billion logical cells. Check all stored results in order,
+    // including explicit zeros and the row pointers on either side of a gap.
+    let shape = (32_771, 262_147);
+    let mut offsets = vec![0];
+    let mut indices = Vec::new();
+    let mut values = Vec::new();
+    for i in 0..shape.0 {
+        if i % 8 != 0 {
+            let j = i * 37 % 65_536;
+            indices.extend([j, j + 65_536, j + 131_072, j + 196_608]);
+            values.extend([0., (i % 41) as f64 - 20., (i % 13) as f64 / 4., -2.5]);
+        }
+        offsets.push(indices.len());
+    }
+    let x = CsrMatrix::new(shape, offsets, indices, values).unwrap();
+    Python::initialize();
+    Python::attach(|py| {
+        assert!(py.import("sklearn")?.getattr("__version__")?.eq("1.10.0")?);
+        let (rows, cols, data) = x.clone().into_parts();
+        let query = py
+            .import("scipy.sparse")?
+            .getattr("csr_matrix")?
+            .call1(((data, cols, rows), shape))?;
+        let api = py.import("sklearn.preprocessing")?;
+        let compare = |ours: CsrMatrix, model: Bound<'_, PyAny>, tol: f64| -> PyResult<()> {
+            let expected = model.call_method1("transform", (&query,))?;
+            assert_eq!(
+                ours.shape(),
+                expected.getattr("shape")?.extract::<(usize, usize)>()?
+            );
+            let (rows, cols, data) = ours.into_parts();
+            assert_eq!(rows, expected.getattr("indptr")?.extract::<Vec<usize>>()?);
+            assert_eq!(cols, expected.getattr("indices")?.extract::<Vec<usize>>()?);
+            let expected = expected
+                .getattr("data")?
+                .extract::<PyReadonlyArray1<f64>>()?;
+            assert_eq!(data.len(), expected.as_array().len());
+            for (&a, &b) in data.iter().zip(expected.as_array()) {
+                assert!((a - b).abs() <= tol, "{a} vs {b}");
+            }
+            Ok(())
+        };
+        for (norm, name) in [(Norm::L1, "l1"), (Norm::L2, "l2"), (Norm::Max, "max")] {
+            let model = api.getattr("Normalizer")?.call1((name,))?;
+            compare(Normalizer(norm).transform_sparse(&x), model, 1e-15)?;
+        }
+        for t in [0., 1.5, 20.] {
+            let model = api.getattr("Binarizer")?.call0()?;
+            model.setattr("threshold", t)?;
+            compare(Binarizer(t).transform_sparse(&x).unwrap(), model, 0.)?;
+        }
+        Ok(())
+    })
+}
 
 #[test]
 #[ignore = "requires the pinned scikit-learn reference environment"]

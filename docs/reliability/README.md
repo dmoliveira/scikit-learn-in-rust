@@ -31,7 +31,7 @@ revision; general source links follow the main branch.
 
 **Share a setting.** Use the link inside the experiment to include the
 weight and query, training mode and penalty, flag and reading, blank row
-or storage layout and query, or tree replay, counts and query.
+or storage layout and query, Bayes batch and query, or tree replay, counts and query.
 A repeated, missing or mixed setting can change
 the answer. For example, query 4 gives class 41 at weight `0.000010`
 but 97 at `0.000011`. A link specifying both weights is rejected. If
@@ -132,6 +132,67 @@ See [which fitted state survives a restart](../fitted-state.md). With all rows
 and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
+
+### Does zero weight mean the row is gone?
+
+Ask `CategoricalNB` about **code 0**. Class 7 has one example of that
+code; class 41 has a single example of code 1 with weight three.
+[Omit the last row](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.CategoricalNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca&batch=omit&query=1),
+then [include code 3 at zero weight](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.CategoricalNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca&batch=include&query=1).
+The class masses stay put. Which label wins?
+
+| Recorded step | Masses (7, 41) | Batch width | Retained width | P(7 given code 0) | Winner |
+|---|---:|---:|---:|---:|---:|
+| Omit the row | 1, 3 | 2 | 2 | 10/19 | 7 |
+| Keep it with zero weight | 1, 3 | 4 | 4 | 14/29 | 41 |
+| Reload, add half a row of code 0 to class 7 | 1.5, 3 | 1 | 4 | 35/57 | 7 |
+
+Smoothing gives one pseudocount to every code through the largest,
+including unused code 2. [Calculate both denominators](../fitted-state.md#can-a-zero-weight-row-change-the-winner)
+to see why the smaller class pays more. `n_categories_` describes the last
+batch. The experiment infers the retained width from the full history.
+[Ask for code 3 after the update](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.CategoricalNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca&batch=update&query=2):
+both models still accept it and give class 7 probability **7/18**.
+
+For sparse words, give **class 99** zero mass, reload and add a document
+containing three copies of word one at half weight. The class gains
+`0.5` in [Bernoulli presence counts](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.BernoulliNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=bd0e41bd995a4b70e28dfc63e13db8e1273c21b94a34648fb61393a1c93ca5c7)
+but `1.5` in [multinomial word counts](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.MultinomialNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=6f49f376d4e310b4644f34c50d375fd68edd9e3dec7451bb2901f8cf3a628fd1).
+Ask for the same document. Only the multinomial label changes, from
+7 to 99. The recorder copies the counts before `partial_fit` can change
+them in place. A **whole batch** of zero weights raises `ValueError` in
+all four models. The initial fit and reload must succeed first.
+
+**Where do the engines disagree?** With [seven copies of both words](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.ComplementNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=a9d1dc3e9a73ae418056ef28a09850cd05bfe2b4c08cc5b5022f9dd8b8a3e0fa&query=2),
+normalized `ComplementNB` ties mathematically. Rust picks 7. On this
+host the rounded scikit-learn scores select 41. The gap of 34 is a
+difference between **class IDs**. At [10¹⁰⁰ copies each](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=naive_bayes.ComplementNB&revision=07f79102cc5d9eb961340d359872ca5912312d66&fixture=a9d1dc3e9a73ae418056ef28a09850cd05bfe2b4c08cc5b5022f9dd8b8a3e0fa&query=5),
+both pick 7, but the reference returns `[1, 1]`. Rust subtracts the
+[common score](../fitted-state.md#can-repeating-every-word-break-a-tie)
+before multiplying and returns `[0.5, 0.5]`.
+
+The [eleventh archive](runs/operations-07f7910.json) repeats all 48
+records of `327ad62` exactly. Twelve new comparisons add 216 paired
+values: **60 comparisons, 1,013 pairs, 56 passes and four known
+differences**. Three of the new pairs exceed `1e-14`, all in the
+complement example. The other 213 agree within `5.56e-16`.
+The [offline validator](../../tools/src/reliability/operations/bayes.rs)
+checks both sides against independent scores. Direct coverage rises
+from **13 to 17 of 207**. Pipeline coverage stays at ten. Five paths
+have known differences; a pipeline can count toward more than one path.
+All four Bayes models already had archived checks. No test links were added.
+
+From [`07f79102`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/07f79102cc5d9eb961340d359872ca5912312d66)
+with the benchmark pins installed, reproduce the fractions, the two
+interventions and the full comparison:
+
+```sh
+python benchmarks/bayes_counts.py
+python benchmarks/operations.py --fixture d3345aa750b985f138e7c67ebacad4262618870a8614b8994eb219fd22f2f3ca
+python benchmarks/operations.py --fixture a9d1dc3e9a73ae418056ef28a09850cd05bfe2b4c08cc5b5022f9dd8b8a3e0fa
+python benchmarks/test_operations.py
+RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/operations.py
+```
 
 ### Can an empty document change the winner?
 
@@ -403,7 +464,14 @@ as `../estimators.json`. Each estimator may contain:
 | `tests` | Repository-relative test file paths. A test-file link is not a test result. |
 | `theorems` | Objects with a Lean `path`, exact declaration `name` and plain-language `scope`. The validator checks the declaration text. Run `cargo xtask proofs` to build the proofs and validate the dashboard together. |
 | `benchmarks` | Objects with the exact `case` identifier from a report. Optional `report` selects an archived `docs/reliability/runs/<name>.json`; when omitted it uses `../benchmarks/report.json`. Include `revision` for a matched before/after comparison. The report's estimator name must match the inventory entry. |
-| `checks` | Dated outcomes. Each requires a Rust `test` function, `status` (`passed` or `failed`), ISO date, tool/library `version`, positive `samples` (training rows), `options`, exact `cargo xtask reference SUITE` command and raw test output `report`. The test must exist in a listed suite and its result line must match the log. Optional `scope: "pipeline"` labels composition evidence. Missing revisions remain unknown. |
+| `checks` | Dated outcomes. Each requires a Rust `test` function, `status` (`passed` or `failed`), ISO date, tool/library `version`, positive `samples` (training rows), `options`, exact `cargo xtask reference SUITE` command and raw test output `report`. The test must exist in a listed suite and its result line must match the log. Use `scope: "pipeline"` for composition or `scope: "stateless"` for a transform without fitting. The latter counts input rows. |
+
+For new text logs, run the reference check on committed sources and put
+`Source revision: ` followed by the full 40-character commit ID on a line
+of its own, as in the [sparse row comparison](runs/preprocessing-reference-2026-12-17.txt).
+The viewer reads the revision from the log. Older logs without that line
+keep an unknown revision. The operation selector still filters only
+reports with per-fixture digests and paired outputs.
 
 All paths are checked offline and must resolve to files inside the checkout.
 Archived reports are restricted to `docs/reliability/runs/`. Benchmark
