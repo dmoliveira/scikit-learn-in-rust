@@ -49,7 +49,11 @@ class _Extrema(_OneToOne):
             # A finite double-precision fit may be unrepresentable after
             # rounding to the batch dtype. Stage those updates privately.
             model = self._model
-            if self._kind == "range" and batch_dtype != np.float64:
+            # Combining duplicate sparse entries can also exceed the
+            # original dtype even if every stored value was finite.
+            if ((self._kind == "range" and batch_dtype != np.float64)
+                    or (dtype != np.float64 and hasattr(x, "tocsr")
+                        and not getattr(x, "has_canonical_format", False))):
                 model = deepcopy(model)
             model.update(batch, bounds)
         else:
@@ -165,11 +169,11 @@ class MaxAbsScaler(_Extrema):
 
     def _stats(self, stats, dtype, batch_dtype, bounds):
         maximum, scale = stats
-        self.max_abs_ = np.asarray(maximum, dtype=dtype)
-        self.scale_ = np.asarray(scale, dtype=dtype)
+        maximum, scale = np.asarray(maximum, dtype=dtype), np.asarray(scale, dtype=dtype)
         self._narrow = dtype != np.float64
         if self._narrow:
-            self.scale_[self.max_abs_ < 10 * np.finfo(dtype).eps] = 1
+            scale[maximum < 10 * np.finfo(dtype).eps] = 1
+        self.max_abs_, self.scale_ = maximum, scale
 
     def _apply_typed(self, out, inverse):
         if inverse:
@@ -186,13 +190,19 @@ class MaxAbsScaler(_Extrema):
             if np.isinf(out.data).any():
                 raise ValueError("X must not contain infinity")
             factors = self.scale_ if inverse else 1. / self.scale_
-            out.data *= factors[out.indices]
+            with np.errstate(over="ignore"):
+                out.data *= factors[out.indices]
             if clip:
                 np.clip(out.data, -1., 1., out=out.data)
         else:
             out = _unpack(self._model.transform(_features(x, allow_nan=True), inverse, clip))
             if x.dtype == np.float32:
-                out.data = out.data.astype(np.float32)
+                with np.errstate(over="ignore"):
+                    out.data = out.data.astype(np.float32)
+        # Clipping can bring an overflowing intermediate back into range.
+        # Reject a remaining infinity before committing to the input buffer.
+        if (self._narrow or x.dtype == np.float32) and np.isinf(out.data).any():
+            raise ValueError("max-abs scaling overflow")
         # Coalescing duplicates changes both positions and count. Only
         # write back when each value has exactly one original destination.
         if (not self.copy and x.format in ("csr", "csc") and x.has_canonical_format

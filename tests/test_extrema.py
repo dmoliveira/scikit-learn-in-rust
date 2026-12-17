@@ -100,6 +100,32 @@ def test_duplicate_sparse_entries_are_combined_before_clipping():
     assert_array_equal(q.data, [9., -7., 2.])
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_sparse_overflow_is_checked_after_clipping_and_before_writeback(dtype):
+    model = rust.MaxAbsScaler(copy=False).fit(np.array([[0.5, 2.]], dtype))
+    limit = np.finfo(np.float32).max
+    q = sparse.csr_array(np.array([[limit, limit]], np.float32))
+    for call in (model.transform, model.inverse_transform):
+        with pytest.raises(ValueError, match="overflow"):
+            call(q)
+        assert_array_equal(q.data, [limit, limit])
+    assert model.set_params(clip=True).transform(q) is q
+    assert_array_equal(q.data, [1., 1.])
+
+
+def test_duplicate_sum_overflow_leaves_the_previous_extrema_intact():
+    model = rust.MaxAbsScaler().fit(np.array([[2.]], np.float32))
+    values = np.full(2, np.finfo(np.float32).max)
+    x = sparse.csr_array((values, [0, 0], [0, 2]), shape=(1, 1))
+    for call in (model.partial_fit, model.fit):
+        with pytest.raises(ValueError):
+            call(x)
+        assert model.n_samples_seen_ == 1
+        assert_array_equal(model.max_abs_, [2.])
+    model.partial_fit([[3.]])
+    assert_array_equal(model.max_abs_, [3.])
+
+
 def test_rejected_float16_readout_does_not_commit_the_double_precision_update():
     model = rust.MinMaxScaler().fit(np.array([[1.], [2.]], np.float16))
     for bounds in ((1., 1.0001), (-40000., 40000.)):
