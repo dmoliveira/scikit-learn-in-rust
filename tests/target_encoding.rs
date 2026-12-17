@@ -355,6 +355,30 @@ fn a_small_prior_survives_a_local_weight_that_rounds_to_one() -> Result<()> {
 }
 
 #[test]
+fn absent_pair_rounds_the_prior_only_after_including_the_smoothing_mass() -> Result<()> {
+    // The second half holds out the only (red, 1). Both red and class 1
+    // survive in training. For s = 3 units the held estimate s/(2*(1+s))
+    // is just below 1.5 units, not a tie that rounds to two.
+    let x = array![["red"], ["blue"], ["red"], ["blue"]];
+    let y = array![0., 1., 1., 0.];
+    let folds = array![0, 0, 1, 1];
+    for units in [1, 3, 7, 9, (1 << 52) - 1, (1 << 53) - 1] {
+        for target_type in [TargetType::Binary, TargetType::Multiclass] {
+            let cfg = TargetEncoder {
+                target_type,
+                smooth: Some(f64::from_bits(units)),
+                ..Default::default()
+            };
+            let (map, held) = cfg.fit_transform_with_folds(&x, &y, &folds)?;
+            let c = held.ncols() - 1;
+            assert_eq!(held[[2, c]].to_bits(), units / 2);
+            assert_eq!(map.transform(&array![["red"]])?[[0, c]], 0.5);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn adaptive_smoothing_keeps_the_small_within_category_scatter() -> Result<()> {
     let x = array![[0], [0], [1], [1], [0], [0], [1], [1]];
     let folds = array![0, 0, 0, 0, 1, 1, 1, 1];

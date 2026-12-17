@@ -315,6 +315,24 @@ struct Count {
 impl Summary for Count {
     type Scratch = Vec<usize>;
 
+    fn estimate(self, prior: Self, smooth: Option<f64>) -> Result<f64> {
+        if self.n != 0
+            && self.hits == 0
+            && let Some(s) = smooth
+            && s > 0.
+            && s < 2. * f64::MIN_POSITIVE
+        {
+            // Here the positive bit pattern is s in units of 2^-1074.
+            // The exact answer in those units is a / (b + prior.n*s).
+            // With <2^53 units and <2^64 rows, the extra denominator
+            // breaks halfway ties down but cannot cross any other midpoint.
+            let a = u128::from(s.to_bits()) * prior.hits as u128;
+            let b = self.n as u128 * prior.n as u128;
+            return Ok(f64::from_bits(((a + (b - 1) / 2) / b) as u64));
+        }
+        self.stats().estimate(prior.stats(), smooth)
+    }
+
     fn stats(self) -> Stats {
         if self.n == 0 {
             return Stats::default();
