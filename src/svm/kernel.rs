@@ -1,6 +1,6 @@
 use super::{
     ClassWeight, Kernel, SolverStatus, classification, penalties, regression,
-    smo::{Solution, Variable, fill, solve, solve_reference},
+    smo::{Solution, Variable, fill, solve, solve_nu_reference, solve_reference},
     stopping,
 };
 use crate::{
@@ -17,7 +17,7 @@ pub struct KernelOptions {
     /// None selects RBF with gamma = 1 / (n_features * variance(X)).
     /// Also accepts linear, RBF, Laplacian and nonnegative polynomial
     /// kernels, or a caller-supplied positive semidefinite Gram matrix.
-    /// OneClassSVM and SVC with reference updates also accept sigmoid.
+    /// OneClassSVM and reference-update SVC, SVR and NuSVR also accept sigmoid.
     pub kernel: Option<Kernel>,
     /// Maximum cached kernel values in bytes, excluding linear workspace.
     /// A budget smaller than a row streams entries without caching.
@@ -111,6 +111,20 @@ impl KernelOptions {
     fn resolve(self, x: Features<'_>) -> Result<Kernel> {
         stopping(self.max_iter, self.tol)?;
         self.resolve_kernel(x)
+    }
+
+    // Allow an explicit zero-update budget and nonconvex kernels.
+    fn resolve_reference(self, x: Features<'_>) -> Result<Kernel> {
+        if !self.tol.is_finite() || self.tol <= 0. {
+            return Err("expected finite positive tolerance");
+        }
+        match self.kernel {
+            Some(k @ (Kernel::Sigmoid { .. } | Kernel::Polynomial { .. } | Kernel::Rbf(_))) => {
+                k.validate(x)?;
+                Ok(k)
+            }
+            _ => self.resolve_kernel(x),
+        }
     }
 
     fn resolve_kernel(self, x: Features<'_>) -> Result<Kernel> {
@@ -540,10 +554,17 @@ impl Default for SVR {
     }
 }
 
+#[derive(Clone)]
 pub struct SVRFit {
     pub model: SupportModel,
     pub epsilon: f64,
     vectors: Vectors,
+    training_rows: usize,
+}
+
+pub(super) enum Regression {
+    Epsilon,
+    Nu(f64),
 }
 
 impl SVR {
@@ -560,7 +581,7 @@ impl SVR {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<SVRFit> {
-        self.train(x.into(), y, None, None)
+        self.train(x.into(), y, None, Regression::Epsilon, None)
     }
 
     pub fn fit_with_sample_weight<'a>(
@@ -569,7 +590,22 @@ impl SVR {
         y: &Vector,
         w: &Vector,
     ) -> Result<SVRFit> {
-        self.train(x.into(), y, Some(w), None)
+        self.train(x.into(), y, Some(w), Regression::Epsilon, None)
+    }
+
+    /// Use LIBSVM-style pair selection on the two sides of the epsilon
+    /// tube. Cache one f32 kernel row per sample and predict in f64.
+    /// A zero update budget returns a constant fit. `shrinking` can
+    /// exclude bound variables until a full scan. Sigmoid and negative
+    /// polynomial offsets do not guarantee a convex problem.
+    pub fn fit_with_reference_updates<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        weights: Option<&Vector>,
+        shrinking: bool,
+    ) -> Result<SVRFit> {
+        self.train(x.into(), y, weights, Regression::Epsilon, Some(shrinking))
     }
 
     pub(super) fn train(
@@ -577,28 +613,49 @@ impl SVR {
         x: Features<'_>,
         y: &Vector,
         w: Option<&Vector>,
-        nu: Option<f64>,
+        problem: Regression,
+        reference: Option<bool>,
     ) -> Result<SVRFit> {
-        if let Some(nu) = nu {
+        if let Regression::Nu(nu) = problem {
             validate_nu(nu)?;
         }
         let costs = regression(x, y, self.c, w, self.epsilon)?;
-        let kernel = self.options.resolve(x)?;
         let ids: Vec<_> = (0..y.len()).filter(|&i| costs[i] > 0.).collect();
         let mut vars = Vec::with_capacity(2 * ids.len());
-        for (row, &i) in ids.iter().enumerate() {
+        let variable =
+            |row, i, sign| Variable::new(row, y[i] - sign * self.epsilon, sign, costs[i]);
+        let kernel;
+        let solution = if let Some(shrinking) = reference {
+            kernel = self.options.resolve_reference(x)?;
+            // Two blocks in input order determine working-set ties.
             for sign in [1., -1.] {
-                vars.push(Variable::new(
-                    row,
-                    y[i] - sign * self.epsilon,
-                    sign,
-                    costs[i],
-                ));
+                vars.extend(
+                    ids.iter()
+                        .enumerate()
+                        .map(|(row, &i)| variable(row, i, sign)),
+                );
             }
-        }
-        let mass = nu.map(|v| v * costs.iter().sum::<f64>() / 2.);
-        let solution = solve(x, &ids, kernel, self.options, vars, mass)?;
-        let epsilon = if nu.is_some() {
+            match problem {
+                Regression::Epsilon => {
+                    solve_reference(x, &ids, kernel, self.options, vars, shrinking, None)?
+                }
+                Regression::Nu(nu) => {
+                    solve_nu_reference(x, &ids, kernel, self.options, vars, shrinking, nu)?
+                }
+            }
+        } else {
+            kernel = self.options.resolve(x)?;
+            for (row, &i) in ids.iter().enumerate() {
+                vars.push(variable(row, i, 1.));
+                vars.push(variable(row, i, -1.));
+            }
+            let mass = match problem {
+                Regression::Nu(nu) => Some(nu * costs.iter().sum::<f64>() / 2.),
+                _ => None,
+            };
+            solve(x, &ids, kernel, self.options, vars, mass)?
+        };
+        let epsilon = if matches!(problem, Regression::Nu(_)) {
             solution.half_difference.max(0.)
         } else {
             self.epsilon
@@ -609,11 +666,17 @@ impl SVR {
             model,
             epsilon,
             vectors,
+            training_rows: x.shape().0,
         })
     }
 }
 
 impl SVRFit {
+    /// Original training shape, including zero-weight rows.
+    pub fn shape_fit(&self) -> (usize, usize) {
+        (self.training_rows, self.vectors.width)
+    }
+
     pub fn kernel(&self) -> Kernel {
         self.vectors.kernel
     }
@@ -707,22 +770,12 @@ impl OneClassSVM {
     ) -> Result<OneClassSVMFit> {
         validate_nu(self.nu)?;
         let weights = penalties(x, 1., w)?;
-        let kernel = if reference.is_some()
-            || matches!(self.options.kernel, Some(Kernel::Sigmoid { .. }))
-        {
-            if !self.options.tol.is_finite() || self.options.tol <= 0. {
-                return Err("expected finite positive tolerance");
-            }
-            match self.options.kernel {
-                Some(k @ (Kernel::Sigmoid { .. } | Kernel::Polynomial { .. } | Kernel::Rbf(_))) => {
-                    k.validate(x)?;
-                    k
-                }
-                _ => self.options.resolve_kernel(x)?,
-            }
-        } else {
-            self.options.resolve(x)?
-        };
+        let kernel =
+            if reference.is_some() || matches!(self.options.kernel, Some(Kernel::Sigmoid { .. })) {
+                self.options.resolve_reference(x)?
+            } else {
+                self.options.resolve(x)?
+            };
         let ids: Vec<_> = (0..weights.len()).filter(|&i| weights[i] > 0.).collect();
         let mut vars: Vec<_> = ids
             .iter()

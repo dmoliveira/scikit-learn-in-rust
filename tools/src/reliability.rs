@@ -792,6 +792,8 @@ mod tests {
                 .all(|row| row.evidence.iter().any(|s| *s != "exported"))
         );
         for name in [
+            "NuSVR",
+            "SVR",
             "OneClassSVM",
             "RidgeClassifierCV",
             "GridSearchCV",
@@ -824,6 +826,8 @@ mod tests {
                 .find(|e| e.name == name)
                 .unwrap();
             for report in [
+                "docs/reliability/runs/operations-e9d996c.json",
+                "docs/reliability/runs/operations-f5f2ec3.json",
                 "docs/reliability/runs/operations-6da7e9b.json",
                 "docs/reliability/runs/operations-f128103.json",
                 "docs/reliability/runs/operations-fc56490.json",
@@ -843,7 +847,9 @@ mod tests {
                 "docs/reliability/runs/operations-ab7a597.json",
                 "docs/reliability/runs/operations-d4599b3.json",
             ] {
-                let supports = report.ends_with("operations-6da7e9b.json");
+                let learned = report.ends_with("operations-e9d996c.json");
+                let tube = learned || report.ends_with("operations-f5f2ec3.json");
+                let supports = tube || report.ends_with("operations-6da7e9b.json");
                 let slopes = supports
                     || report.ends_with("operations-f128103.json")
                     || report.ends_with("operations-fc56490.json");
@@ -855,7 +861,9 @@ mod tests {
                 let bayes = mlp || report.ends_with("operations-07f7910.json");
                 let text = bayes || report.ends_with("operations-327ad62.json");
                 let sparse = text || report.ends_with("operations-a818efc.json");
-                if (name == "OneClassSVM" && !supports)
+                if (name == "NuSVR" && !learned)
+                    || (name == "SVR" && !tube)
+                    || (name == "OneClassSVM" && !supports)
                     || (name == "RidgeClassifierCV" && !slopes)
                     || (name.ends_with("SearchCV") && !search)
                     || (matches!(name, "LinearSVC" | "LinearSVR") && !svm)

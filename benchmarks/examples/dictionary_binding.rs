@@ -1,5 +1,5 @@
-//! Compare frozen DictVectorizer wrappers using one extension. Sparse
-//! queries exercise a wide vocabulary; the dense control has 16 columns.
+//! Compare frozen DictVectorizer wrappers on one extension, or two installed
+//! extensions and their matching wrappers on one frozen driver.
 use anyhow::{Result, ensure};
 use clap::Parser;
 use numpy::PyReadonlyArray2;
@@ -10,7 +10,7 @@ use pyo3::{
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sklearn_bench::{Phase, binding, measure};
+use sklearn_bench::{Phase, binding, builds, measure};
 use std::{collections::BTreeMap, path::PathBuf};
 
 mod paired;
@@ -23,6 +23,10 @@ const SEED: u64 = 174;
 struct Args {
     #[arg(long)]
     extension: PathBuf,
+    /// Both --extension and --baseline name installed libraries beside
+    /// feature_extraction.py. Otherwise --baseline names a frozen driver.
+    #[arg(long)]
+    installed: bool,
     #[arg(long, default_value_t = 65_536)]
     rows: usize,
     #[command(flatten)]
@@ -35,7 +39,22 @@ struct Job {
     width: usize,
     sparse: bool,
     repeats: usize,
-    extension: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extension: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Request {
+    Installed(PathBuf, String, Job),
+    Frozen(Job),
+}
+
+#[derive(Serialize, Deserialize)]
+struct Installed {
+    extension_sha256: String,
+    vocabulary_sha256: String,
+    versions: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -46,6 +65,8 @@ struct Trial {
     wrapper_sha256: String,
     inputs_and_values_sha256: String,
     known_entries: usize,
+    #[serde(flatten)]
+    installed: Option<Installed>,
 }
 
 #[derive(Default)]
@@ -105,80 +126,145 @@ fn records<'py>(
     Ok((data, expected))
 }
 
-fn worker(job: Job) -> Result<Trial> {
-    binding::with_module(
-        &job.extension,
-        "feature_extraction.py",
-        WRAPPER,
-        |py, lib, package_sha256| {
-            let mut digest = Sha256::new();
-            let (x, _) = records(py, job.rows, job.width, true, &mut digest)?;
-            let (q, expected) = records(py, HOLDOUT, job.width, false, &mut digest)?;
-            let class = lib.getattr("DictVectorizer")?;
-            let opts = PyDict::new(py);
-            opts.set_item("sparse", job.sparse)?;
-            if job.sparse {
-                py.import("scipy.sparse")?;
-            }
-            let (fit, model) = measure(job.rows, job.repeats, || {
-                Ok(class.call((), Some(&opts))?.call_method1("fit", (&x,))?)
-            })?;
-            let (transform, z) = measure(HOLDOUT, job.repeats, || {
-                Ok(model.call_method1("transform", (&q,))?)
-            })?;
-            let shape: (usize, usize) = z.getattr("shape")?.extract()?;
-            ensure!(shape == (HOLDOUT, job.width));
-            if job.sparse {
-                ensure!(z.getattr("format")?.eq("csr")?);
-                ensure!(z.getattr("indptr")?.extract::<Vec<usize>>()? == expected.offsets);
-                ensure!(z.getattr("indices")?.extract::<Vec<usize>>()? == expected.indices);
-                ensure!(z.getattr("data")?.extract::<Vec<f64>>()? == expected.values);
-            } else {
-                let z: PyReadonlyArray2<'_, f64> = z.extract().map_err(PyErr::from)?;
-                for (i, row) in z.as_array().rows().into_iter().enumerate() {
-                    let range = expected.offsets[i]..expected.offsets[i + 1];
-                    ensure!(row.iter().filter(|&&v| v != 0.).count() == range.len());
-                    for k in range {
-                        ensure!(row[expected.indices[k]] == expected.values[k]);
-                    }
-                }
-            }
-            Ok(Trial {
-                fit,
-                transform,
-                package_sha256,
-                wrapper_sha256: paired::hex(Sha256::new().chain_update(WRAPPER)),
-                inputs_and_values_sha256: paired::hex(digest),
-                known_entries: expected.values.len(),
+fn worker(request: Request) -> Result<Trial> {
+    const MODULE: &str = "feature_extraction.py";
+    match request {
+        Request::Installed(path, expected, job) => {
+            ensure!(job.extension.is_none());
+            binding::with_sibling_module(&path, &expected, MODULE, |py, lib, shared, wrapper| {
+                run(py, lib, &job, shared, wrapper, Some(expected.clone()))
             })
-        },
-    )
+        }
+        Request::Frozen(job) => {
+            let path = job
+                .extension
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("missing extension"))?;
+            binding::with_module(path, MODULE, WRAPPER, |py, lib, shared| {
+                let wrapper = paired::hex(Sha256::new().chain_update(WRAPPER));
+                run(py, lib, &job, shared, wrapper, None)
+            })
+        }
+    }
+}
+
+fn run(
+    py: Python<'_>,
+    lib: Bound<'_, PyModule>,
+    job: &Job,
+    package_sha256: String,
+    wrapper_sha256: String,
+    extension: Option<String>,
+) -> Result<Trial> {
+    let mut digest = Sha256::new();
+    let (x, _) = records(py, job.rows, job.width, true, &mut digest)?;
+    let (q, expected) = records(py, HOLDOUT, job.width, false, &mut digest)?;
+    let class = lib.getattr("DictVectorizer")?;
+    let opts = PyDict::new(py);
+    opts.set_item("sparse", job.sparse)?;
+    if job.sparse {
+        py.import("scipy.sparse")?;
+    }
+    let (fit, model) = measure(job.rows, job.repeats, || {
+        Ok(class.call((), Some(&opts))?.call_method1("fit", (&x,))?)
+    })?;
+    let (transform, z) = measure(HOLDOUT, job.repeats, || {
+        Ok(model.call_method1("transform", (&q,))?)
+    })?;
+    let shape: (usize, usize) = z.getattr("shape")?.extract()?;
+    ensure!(shape == (HOLDOUT, job.width));
+    ensure!(z.getattr("dtype")?.getattr("name")?.eq("float64")?);
+    if job.sparse {
+        ensure!(z.getattr("format")?.eq("csr")?);
+        ensure!(z.getattr("indptr")?.extract::<Vec<usize>>()? == expected.offsets);
+        ensure!(z.getattr("indices")?.extract::<Vec<usize>>()? == expected.indices);
+        ensure!(z.getattr("data")?.extract::<Vec<f64>>()? == expected.values);
+    } else {
+        let z: PyReadonlyArray2<'_, f64> = z.extract().map_err(PyErr::from)?;
+        for (i, row) in z.as_array().rows().into_iter().enumerate() {
+            let range = expected.offsets[i]..expected.offsets[i + 1];
+            ensure!(row.iter().filter(|&&v| v != 0.).count() == range.len());
+            for k in range {
+                ensure!(row[expected.indices[k]] == expected.values[k]);
+            }
+        }
+    }
+    // Validate learned columns after both clocks: building a second
+    // vocabulary before the query changes its starting residency.
+    let installed = if let Some(extension_sha256) = extension {
+        let names = model.getattr("feature_names_")?.extract::<Vec<String>>()?;
+        ensure!(names.len() == job.width);
+        let columns = model.getattr("vocabulary_")?;
+        ensure!(columns.len()? == job.width);
+        for (j, name) in names.iter().enumerate() {
+            ensure!(*name == format!("sensor-{j:04}") && columns.get_item(name)?.eq(j)?);
+        }
+        let versions = format!(
+            "CPython {} · NumPy {} · SciPy {}",
+            py.import("platform")?.call_method0("python_version")?,
+            py.import("numpy")?.getattr("__version__")?,
+            py.import("scipy")?.getattr("__version__")?
+        );
+        Some(Installed {
+            extension_sha256,
+            versions,
+            vocabulary_sha256: paired::hex(Sha256::new().chain_update(names.concat())),
+        })
+    } else {
+        None
+    };
+    Ok(Trial {
+        fit,
+        transform,
+        package_sha256,
+        wrapper_sha256,
+        inputs_and_values_sha256: paired::hex(digest),
+        known_entries: expected.values.len(),
+        installed,
+    })
 }
 
 fn main() -> Result<()> {
     if paired::worker(worker)? {
         return Ok(());
     }
-    let args = Args::parse();
+    let mut args = Args::parse();
     ensure!((1_024..=1_000_000).contains(&args.rows));
+    let mut report = serde_json::json!({"seeds":[SEED, SEED+1], "holdout":HOLDOUT});
+    if args.installed {
+        args.pairs.extension = Some(args.extension.clone());
+        let sources = Sha256::new()
+            .chain_update(include_bytes!("dictionary_binding.rs"))
+            .chain_update(include_bytes!("paired/mod.rs"))
+            .chain_update(include_bytes!("../src/binding.rs"))
+            .chain_update(include_bytes!("../src/builds.rs"))
+            .chain_update(include_bytes!("../src/lib.rs"));
+        report["study"] = serde_json::json!("dictionary-v1");
+        report["host"] = serde_json::json!(builds::system()?);
+        report["runner_sources_sha256"] = serde_json::json!(paired::hex(sources));
+    }
     let jobs = [(16, false), (4096, true)].map(|(width, sparse)| Job {
         rows: args.rows,
         width,
         sparse,
         repeats: args.pairs.repeats.get(),
-        extension: args.extension.clone(),
+        extension: (!args.installed).then(|| args.extension.clone()),
     });
     let mut package = None;
+    let mut versions = None;
     let mut wrappers = BTreeMap::new();
     let mut controls = BTreeMap::new();
     args.pairs.run(
         &jobs,
-        serde_json::json!({"seeds":[SEED, SEED+1], "holdout":HOLDOUT}),
+        report,
         |build, round, job, t: &Trial| {
             ensure!(*package.get_or_insert_with(|| t.package_sha256.clone()) == t.package_sha256);
             let hash = wrappers.entry(build.to_owned()).or_insert_with(|| t.wrapper_sha256.clone());
             ensure!(*hash == t.wrapper_sha256);
-            if let (Some(a), Some(b)) = (wrappers.get("baseline"), wrappers.get("current")) {
+            ensure!(args.installed == t.installed.is_some(), "wrong comparison mode");
+            if let Some(installed) = &t.installed {
+                ensure!(*versions.get_or_insert_with(|| installed.versions.clone()) == installed.versions);
+            } else if let (Some(a), Some(b)) = (wrappers.get("baseline"), wrappers.get("current")) {
                 ensure!(a != b, "identical dictionary wrappers");
             }
             let control = controls.entry(job.width).or_insert_with(|| t.inputs_and_values_sha256.clone());

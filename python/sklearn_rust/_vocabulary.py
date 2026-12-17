@@ -5,6 +5,7 @@ from copy import copy
 from functools import partial
 from math import fsum
 from numbers import Integral, Real
+from types import MethodType
 
 import numpy as np
 
@@ -224,11 +225,21 @@ class _Text(_DocumentAnalysis, _Transformer):
             dtype = np.dtype(np.float64)
         return dtype
 
-    def _stream(self, documents):
-        prepared, analyze = self._document_stream(documents)
+    def _stream(self, documents, *, direct=False):
+        if direct and type(self).build_analyzer is _DocumentAnalysis.build_analyzer:
+            prepare, analyze = self._analysis()
+            # Only the default content decoder is an identity on plain str.
+            # Rust can borrow these rows and call back for any other object.
+            if (isinstance(analyze, _native.TextWindows) and self.input == "content"
+                    and isinstance(prepare, MethodType) and prepare.__self__ is self
+                    and prepare.__func__ is _DocumentAnalysis.decode):
+                return documents, analyze, prepare
+            prepared = map(prepare, documents)
+        else:
+            prepared, analyze = self._document_stream(documents)
         if isinstance(analyze, _native.TextWindows):
-            return prepared, analyze
-        return map(analyze, prepared), None
+            return prepared, analyze, None
+        return map(analyze, prepared), None, None
 
     def _publish(self, model, fixed, idf=None):
         vocabulary = {term: i for i, term in enumerate(model.terms())}
@@ -297,8 +308,15 @@ class _Text(_DocumentAnalysis, _Transformer):
         dtype = self._settings(raw_documents, False)
         model = self._fitted() if self._weighted else self._columns()
         single = self._weighted and dtype == np.float32
-        encoded = model.transform(self._stream(raw_documents), bool(self.binary),
-                                  bool(single or self.sparse_output), single)
+        # Only trust built-in container sizes as allocation hints. Iterators
+        # and custom collections need neither __len__ nor a second pass.
+        dense = None
+        if (not self.sparse_output and dtype in (np.int64, np.float64)
+                and type(raw_documents) in (list, tuple)):
+            dense = len(raw_documents), dtype == np.int64
+        stream = self._stream(raw_documents, direct=dense is not None)
+        encoded = model.transform(stream, bool(self.binary),
+                                  bool(single or self.sparse_output), single, dense)
         if single:
             return _single_output(encoded, model.weighting(), getattr(self, "idf_", None),
                                   self.sparse_output)

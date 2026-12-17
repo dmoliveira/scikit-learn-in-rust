@@ -1,10 +1,9 @@
 //! Numeric dictionaries, text and image features.
-use crate::{Matrix, Result, csr::CsrMatrix};
-use std::collections::{BTreeMap, HashSet};
-
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess as backend;
 
+mod dictionary;
+pub use dictionary::{DictVectorizer, Record};
 mod hashing;
 pub use hashing::FeatureHasher;
 mod hashed_text;
@@ -15,82 +14,6 @@ mod text;
 pub use text::{CountVectorizer, TfidfOptions, TfidfTransformer, TfidfVectorizer};
 mod vocabulary;
 pub use vocabulary::{DocumentFrequency, TermIndex, TermQuery, VocabularyBuilder, VocabularyFit};
-
-pub type Record = BTreeMap<String, f64>;
-#[derive(Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(transparent))]
-pub struct DictVectorizer {
-    pub vocabulary: Vec<String>,
-}
-
-#[cfg(feature = "serde")]
-impl<'de> serde::Deserialize<'de> for DictVectorizer {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        let vocabulary = Vec::<String>::deserialize(d)?;
-        // Queries use binary search. Sorting at load time would silently
-        // change the mapping to downstream features and their weights.
-        if !vocabulary.is_sorted_by(|a, b| a < b) {
-            return Err(serde::de::Error::custom("expected distinct sorted keys"));
-        }
-        Ok(Self { vocabulary })
-    }
-}
-
-impl DictVectorizer {
-    pub fn fit(rows: &[Record]) -> Self {
-        // Borrow repeated names and copy only the distinct training keys.
-        let terms: HashSet<_> = rows.iter().flat_map(|row| row.keys()).collect();
-        let mut vocabulary: Vec<_> = terms.into_iter().cloned().collect();
-        vocabulary.sort_unstable();
-        Self { vocabulary }
-    }
-
-    fn entries<'a>(&'a self, row: &'a Record) -> impl Iterator<Item = (usize, f64)> + 'a {
-        row.iter()
-            .filter_map(|(key, &value)| self.vocabulary.binary_search(key).ok().map(|j| (j, value)))
-    }
-
-    pub fn transform(&self, rows: &[Record]) -> Matrix {
-        let mut x = Matrix::zeros((rows.len(), self.vocabulary.len()));
-        for (i, row) in rows.iter().enumerate() {
-            for (j, value) in self.entries(row) {
-                x[[i, j]] = value;
-            }
-        }
-        x
-    }
-
-    /// Row offsets, column indices and values for interchange. Both the
-    /// vocabulary and the record keys are sorted. No per-row sort or dense
-    /// scratch is needed. This also represents a zero-width vocabulary and
-    /// non-finite observations, unlike a validated [`CsrMatrix`].
-    pub fn sparse_parts(&self, rows: &[Record]) -> (Vec<usize>, Vec<usize>, Vec<f64>) {
-        let mut offsets = Vec::with_capacity(rows.len() + 1);
-        let mut indices = Vec::new();
-        let mut values = Vec::new();
-        offsets.push(0);
-        for row in rows {
-            for (j, value) in self.entries(row) {
-                indices.push(j);
-                values.push(value);
-            }
-            offsets.push(indices.len());
-        }
-        (offsets, indices, values)
-    }
-
-    /// Encode known keys without losing explicitly stored zeros. Unknown
-    /// keys are skipped; an empty observation still contributes a row.
-    pub fn transform_sparse(&self, rows: &[Record]) -> Result<CsrMatrix> {
-        let (offsets, indices, values) = self.sparse_parts(rows);
-        CsrMatrix::new(
-            (rows.len(), self.vocabulary.len()),
-            offsets,
-            indices,
-            values,
-        )
-    }
-}
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric() && c != '_')

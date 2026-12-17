@@ -4,12 +4,12 @@ use pyo3::prelude::*;
 use sklearn_rust::{
     Matrix,
     csr::{CsrMatrix, Features},
-    feature_extraction::{
-        DictVectorizer, PatchExtractor, PatchSelection, Record, TfidfOptions, TfidfTransformer,
-    },
+    feature_extraction::{PatchExtractor, PatchSelection, TfidfOptions, TfidfTransformer},
     preprocessing::Norm,
 };
 
+mod dictionary;
+pub use dictionary::DictVec;
 mod hashing;
 pub use hashing::hash_features;
 mod windows;
@@ -168,61 +168,6 @@ impl Tfidf {
         } else {
             let z = py.detach(|| self.0.transform(x.view())).map_err(invalid)?;
             Ok(z.into_pyarray(py).into_any())
-        }
-    }
-}
-
-#[pyclass(frozen, module = "sklearn_rust._native")]
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct DictVec(DictVectorizer);
-
-#[pymethods]
-impl DictVec {
-    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
-        py.detach(|| Self(self.0.clone()))
-    }
-
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
-        state::reduce(py, self)
-    }
-
-    #[new]
-    fn new(py: Python<'_>, rows: Vec<Record>) -> Self {
-        py.detach(move || Self(DictVectorizer::fit(&rows)))
-    }
-
-    #[staticmethod]
-    fn fit_transform(
-        py: Python<'_>,
-        rows: Vec<Record>,
-        sparse: bool,
-    ) -> PyResult<(Self, Bound<'_, PyAny>)> {
-        let model = py.detach(|| Self(DictVectorizer::fit(&rows)));
-        let encoded = model.transform(py, rows, sparse)?;
-        Ok((model, encoded))
-    }
-
-    fn vocabulary(&self) -> Vec<String> {
-        self.0.vocabulary.clone()
-    }
-
-    #[pyo3(signature = (rows, sparse=false))]
-    fn transform<'py>(
-        &self,
-        py: Python<'py>,
-        rows: Vec<Record>,
-        sparse: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        if rows.is_empty() {
-            return Err(invalid("Sample sequence X is empty."));
-        }
-        if sparse {
-            let shape = (rows.len(), self.0.vocabulary.len());
-            let parts = py.detach(move || self.0.sparse_parts(&rows));
-            sparse_output(py, shape, parts)
-        } else {
-            let x = py.detach(move || self.0.transform(&rows));
-            Ok(x.into_pyarray(py).into_any())
         }
     }
 }

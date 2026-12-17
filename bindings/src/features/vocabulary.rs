@@ -1,13 +1,14 @@
 //! One document at a time, with a hash index rebuilt from checked column names.
 use super::{TextWindows, Tfidf, Weighting, invalid, output, sparse_output, state, weighting};
-use numpy::IntoPyArray;
+use bytemuck::{Zeroable, allocation::try_zeroed_vec};
+use numpy::{Element, IntoPyArray, ndarray::Array2};
 use pyo3::{prelude::*, types::PyString};
 use serde::{Deserialize, Serialize};
 use sklearn_rust::{
     Matrix, Vector,
     csr::CsrMatrix,
     feature_extraction::{
-        CountVectorizer, DocumentFrequency, HashingOptions, TermIndex, TfidfTransformer,
+        CountVectorizer, DocumentFrequency, HashingOptions, TermIndex, TermQuery, TfidfTransformer,
         TfidfVectorizer, VocabularyBuilder, VocabularyFit,
     },
     preprocessing::Norm,
@@ -84,28 +85,31 @@ impl<'de> Deserialize<'de> for Vocabulary {
     }
 }
 
-type Documents<'py> = (Bound<'py, PyAny>, Option<Bound<'py, TextWindows>>);
+type Documents<'py> = (
+    Bound<'py, PyAny>,
+    Option<Bound<'py, TextWindows>>,
+    Option<Bound<'py, PyAny>>,
+);
 
 // Built-in windows borrow a decoded string. For a callback, finish its
 // token iterator before the outer iterator can refill the document.
-fn documents<T: Send>(
-    input: Documents<'_>,
+fn documents<'py, T: Send>(
+    docs: impl Iterator<Item = PyResult<Bound<'py, PyAny>>>,
+    windows: Option<&TextWindows>,
     mut sink: T,
     push: impl Fn(&mut T, &str, &HashingOptions) -> sklearn_rust::Result<()> + Sync,
     tokens: impl Fn(&mut T, Vec<String>),
 ) -> PyResult<T> {
-    let (docs, windows) = input;
     if let Some(windows) = windows {
-        let windows = windows.get();
-        for doc in docs.try_iter()? {
+        for doc in docs {
             let doc = doc?;
             let text = doc.cast::<PyString>()?.to_str()?;
-            docs.py()
+            doc.py()
                 .detach(|| push(&mut sink, text, &windows.0))
                 .map_err(invalid)?;
         }
     } else {
-        for row in docs.try_iter()? {
+        for row in docs {
             let words = row?
                 .try_iter()?
                 .map(|word| word?.extract())
@@ -114,6 +118,19 @@ fn documents<T: Send>(
         }
     }
     Ok(sink)
+}
+
+fn scatter<T>(
+    out: &mut [T],
+    width: usize,
+    (offsets, columns, values): (Vec<usize>, Vec<usize>, Vec<f64>),
+    convert: impl Fn(f64) -> T,
+) {
+    for (row, pair) in out.chunks_exact_mut(width).zip(offsets.windows(2)) {
+        for k in pair[0]..pair[1] {
+            row[columns[k]] = convert(values[k]);
+        }
+    }
 }
 
 fn frequency(value: &Bound<'_, PyAny>) -> PyResult<DocumentFrequency> {
@@ -183,17 +200,69 @@ impl Vocabulary {
         if sparse {
             return sparse_output(py, shape, parts);
         }
-        let (offsets, columns, data) = parts;
         let matrix = py.detach(move || {
             let mut out = Matrix::zeros(shape);
-            for (i, pair) in offsets.windows(2).enumerate() {
-                for k in pair[0]..pair[1] {
-                    out[[i, columns[k]]] = data[k];
-                }
-            }
+            scatter(out.as_slice_mut().unwrap(), shape.1, parts, |v| v);
             out
         });
         Ok(matrix.into_pyarray(py).into_any())
+    }
+
+    // Keep one block of sorted counts alongside the final typed array.
+    // Weighting is row-local, so it uses exactly the sparse reduction order.
+    fn dense_query<'py, 'a, T: Element + Zeroable + Copy + Send>(
+        &self,
+        py: Python<'py>,
+        rows: usize,
+        mut read: impl FnMut(usize) -> PyResult<TermQuery<'a>>,
+        convert: impl Fn(f64) -> T + Sync,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        const BLOCK: usize = 256;
+        let width = self.index.width();
+        let too_large = "dense document matrix too large";
+        // Request zeroed storage once. Clearing every block explicitly
+        // would touch even the pages containing only unknown or empty rows.
+        let len = rows.checked_mul(width).ok_or_else(|| invalid(too_large))?;
+        let mut out = try_zeroed_vec::<T>(len).map_err(|_| invalid(too_large))?;
+        let mut written = 0usize;
+        loop {
+            let query = read(BLOCK)?;
+            let n = query.rows();
+            if n == 0 {
+                break;
+            }
+            py.detach(|| {
+                let counts = query.finish()?;
+                let parts = match &self.weights {
+                    Some(weights) => weights.weight_counts(counts)?,
+                    None => counts.into_parts(),
+                };
+                // An analyzer may change the list. Derive the shape from
+                // the documents actually read, not the allocation hint.
+                let end = n
+                    .checked_mul(width)
+                    .and_then(|size| written.checked_add(size))
+                    .ok_or(too_large)?;
+                if end > out.len() {
+                    out.try_reserve(end - out.len()).map_err(|_| too_large)?;
+                    out.resize(end, T::zeroed());
+                }
+                scatter(&mut out[written..end], width, parts, &convert);
+                written = end;
+                Ok(())
+            })
+            .map_err(invalid)?;
+            if n < BLOCK {
+                break;
+            }
+        }
+        out.truncate(written);
+        if out.is_empty() && self.weights.is_some() {
+            return Err(invalid("expected at least one document for TF-IDF"));
+        }
+        let result = Array2::from_shape_vec((out.len() / width, width), out)
+            .map_err(|_| invalid(too_large))?;
+        Ok(result.into_pyarray(py).into_any())
     }
 }
 
@@ -246,8 +315,10 @@ impl Vocabulary {
         let ranking = ranking.filter(|_| terms.is_none());
         let retain = sparse.is_some() || ranking.as_ref().is_some_and(|r| r.1);
         let counter = VocabularyBuilder::new(terms, binary, retain).map_err(invalid)?;
+        let (docs, windows, _) = input;
         let counter = documents(
-            input,
+            docs.try_iter()?,
+            windows.as_ref().map(Bound::get),
             counter,
             VocabularyBuilder::push,
             VocabularyBuilder::push_tokens,
@@ -324,13 +395,49 @@ impl Vocabulary {
         binary: bool,
         sparse: bool,
         raw: bool,
+        dense: Option<(usize, bool)>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let query = documents(
-            input,
-            self.index.query(binary),
-            |q, doc, windows| q.push(doc, windows),
-            |q, terms| q.push_tokens(terms),
-        )?;
+        let (docs, windows, decode) = input;
+        // The default content decoder returns plain strings unchanged.
+        // Once a row can run Python (e.g. a bytes subclass), honor any
+        // changes it makes to the input mode, even across block boundaries.
+        let mut plain = true;
+        let mut iter = docs.try_iter()?.map(|doc| {
+            let doc = doc?;
+            if let Some(decode) = &decode {
+                plain = plain && doc.is_exact_instance_of::<PyString>();
+                if !plain {
+                    return decode.call1((doc,));
+                }
+            }
+            Ok(doc)
+        });
+        let mut read = |limit| {
+            documents(
+                iter.by_ref().take(limit),
+                windows.as_ref().map(Bound::get),
+                self.index.query(binary),
+                |q, doc, windows| q.push(doc, windows),
+                |q, terms| q.push_tokens(terms),
+            )
+        };
+        // Normalizing an unseen unsmoothed term can fail. In that case
+        // finish consuming the input before applying any weights, as before.
+        if !sparse
+            && !raw
+            && let Some((rows, integer)) = dense
+            && self
+                .weights
+                .as_ref()
+                .is_none_or(|w| w.options().smooth_idf || w.options().norm.is_none())
+        {
+            return if integer && self.weights.is_none() {
+                self.dense_query(py, rows, read, |count| count as i64)
+            } else {
+                self.dense_query(py, rows, read, |v| v)
+            };
+        }
+        let query = read(usize::MAX)?;
         if query.rows() == 0 {
             return self.empty_counts(py, sparse);
         }

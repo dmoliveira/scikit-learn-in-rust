@@ -56,15 +56,66 @@ export function player(button,slider,render) {
   return {play,pause,reset};
 }
 
-// Preview images and downloads work before the animation data arrives.
-async function chart(box) {
+// Keep the saved figure and links usable even when the frames are offline.
+function chart(box) {
   const id = box.dataset.chart;
-  const response = await fetch(new URL(`notebooks/${id}.json`,import.meta.url));
-  if (!response.ok) return;
-  const {initial,frames} = await response.json();
-  const image = box.querySelector("img");
+  const url = new URL(`notebooks/${id}.json`,import.meta.url);
   const controls = document.createElement("div");
   controls.className = "timeline";
+
+  async function load(manual) {
+    let data, failure = "Unavailable";
+    try {
+      let response = await fetch(url,manual ? {cache:"reload"} : {});
+      if (!manual && [502,503,504].includes(response.status) && !response.headers.has("Retry-After")) {
+        box.dataset.retry = response.status;
+        await new Promise(resolve=>setTimeout(resolve,1000));
+        response = await fetch(url,{cache:"reload"});
+      }
+      if (!response.ok) return unavailable(`HTTP ${response.status}`);
+      failure = "Invalid data";
+      data = await response.json();
+      const {frames,initial} = data;
+      if (!Array.isArray(frames) || !Number.isInteger(initial) || !frames[box.dataset.frame ?? initial] ||
+          !frames.every(pair=>Array.isArray(pair) && typeof pair[0]==="string" && typeof pair[1]==="string"))
+        return unavailable(failure);
+    } catch {
+      return unavailable(failure);
+    }
+    const focused = controls.contains(document.activeElement);
+    controls.replaceChildren();
+    box.append(controls);
+    playback(box,controls,data);
+    if (focused) controls.querySelector(".play").focus();
+  }
+
+  function unavailable(reason) {
+    const status = document.createElement("span");
+    status.setAttribute("role","status");
+    status.textContent = `Preview only · ${reason}`;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "chart-retry";
+    retry.textContent = "Retry";
+    retry.setAttribute("aria-label",`Retry ${id.replaceAll("-"," ")} chart`);
+    retry.onclick = () => {
+      if (retry.hasAttribute("aria-disabled")) return;
+      retry.setAttribute("aria-disabled","true");
+      delete box.dataset.retry;
+      status.textContent = "Loading animation…";
+      load(true);
+    };
+    const focused = controls.contains(document.activeElement);
+    controls.replaceChildren(status,retry);
+    box.append(controls);
+    if (focused) retry.focus();
+  }
+  load(false);
+}
+
+function playback(box,controls,{initial,frames}) {
+  const id = box.dataset.chart;
+  const image = box.querySelector("img");
   const button = document.createElement("button");
   button.className = "play";
   button.dataset.subject = `${id.replaceAll("-"," ")} chart`;
@@ -84,7 +135,6 @@ async function chart(box) {
     if (link) link.hash = `result-${id}-${slider.value}`;
   }
   controls.append(button,slider);
-  box.append(controls);
   slider.oninput = render;
   slider.setAttribute("aria-valuetext",frames[slider.valueAsNumber][0]);
   player(button,slider,render);
@@ -106,11 +156,11 @@ async function chart(box) {
 const visible = new IntersectionObserver(entries=>{
   for (const {target,isIntersecting} of entries) if (isIntersecting) {
     visible.unobserve(target);
-    chart(target).catch(()=>{}); // Retain the saved figure when offline.
+    chart(target);
   }
 },{rootMargin:"480px"});
 document.querySelectorAll("[data-chart]").forEach(box=>{
-  if (box.id === "chart" && location.hash.startsWith("#result-")) chart(box).catch(()=>{});
+  if (box.id === "chart" && location.hash.startsWith("#result-")) chart(box);
   else visible.observe(box);
 });
 for (const row of document.querySelectorAll(".lab .timeline")) {

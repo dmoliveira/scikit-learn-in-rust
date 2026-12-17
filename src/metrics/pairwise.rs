@@ -260,7 +260,7 @@ impl Pairs<'_> {
 }
 
 impl Kernel {
-    pub(crate) fn validate(self, x: Features<'_>) -> Result<()> {
+    pub(crate) fn validate_parameters(self) -> Result<()> {
         let valid = match self {
             Self::Rbf(g) | Self::Laplacian(g) | Self::Chi2(g) => g.is_finite() && g >= 0.,
             Self::Polynomial {
@@ -274,6 +274,11 @@ impl Kernel {
         if !valid {
             return Err("invalid kernel parameters");
         }
+        Ok(())
+    }
+
+    pub(crate) fn validate(self, x: Features<'_>) -> Result<()> {
+        self.validate_parameters()?;
         let nonnegative = matches!(self, Self::Chi2(_) | Self::AdditiveChi2);
         x.validate(|v| !nonnegative || *v >= 0.)
     }

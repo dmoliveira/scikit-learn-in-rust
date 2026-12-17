@@ -269,8 +269,10 @@ the examples. Array annotations do not check feature counts, fitted
 state or the number of neighbors available at runtime.
 
 For `GridSearchCV` and `RandomizedSearchCV`, follow `best_estimator_`
-to see which model was refitted. With `LinearSVR`, `predict` returns
-`float64` values. With `KMeans`, the same call returns `intp` cluster
+to see which model was refitted. With `LinearSVR` or [kernel `SVR`](../svm.md#can-a-regressor-have-no-support-vectors),
+`predict` returns `float64` values. The [weighted search](../../benchmarks/search_types.py)
+also checks that a `Tube(SVR)` subclass survives `set_params`, `fit` and
+selection, with `intp` support IDs. With `KMeans`, the same call returns `intp` cluster
 indices. The checker uses the estimator's own annotations, so an untyped
 method still gives `Any`. It cannot check a dynamically named parameter
 such as `svm__sample_weight`, infer a replacement estimator type from

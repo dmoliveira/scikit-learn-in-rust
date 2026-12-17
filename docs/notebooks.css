@@ -17,6 +17,9 @@
 .chart .timeline{margin-bottom:-53px}
 .timeline{display:flex;align-items:center;gap:16px;margin-top:15px}
 .timeline input[type=range]{flex:1;min-width:0;margin:0;height:36px}
+.chart .timeline [role=status]{font-size:14px;color:var(--muted);line-height:1.3}
+.chart-retry{margin-left:auto;color:var(--mint);padding:6px 10px;font-size:15px;border:1px solid #91e8d052;border-radius:20px}
+.chart-retry[aria-disabled]{color:var(--muted);cursor:wait}
 .play:not([hidden]){
   display:inline-flex;flex:none;align-items:center;justify-content:center;gap:9px;
   height:38px;width:94px;font:500 14px Space,sans-serif;background:#91e8d012;

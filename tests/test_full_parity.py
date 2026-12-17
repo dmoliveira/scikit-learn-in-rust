@@ -196,14 +196,13 @@ def test_weighted_linear_svc_solver_choices():
         assert cls("l1", dual=False).fit(X, y).score(X, y) > .9
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 def test_svr_parity():
     rng = np.random.default_rng(11)
     X = rng.normal(size=(40, 4))
     y = 2.5 * X[:, 0] - 1.2 * X[:, 1] + 0.3 * np.sin(X[:, 2])
     m_rust = sr.SVR(kernel="rbf", C=2.0, epsilon=0.1).fit(X, y)
     m_sk = sk_svm.SVR(kernel="rbf", C=2.0, epsilon=0.1).fit(X, y)
-    assert_allclose(m_rust.predict(X), m_sk.predict(X), atol=1e-2)
+    assert_allclose(m_rust.predict(X), m_sk.predict(X), rtol=0., atol=1e-8)
 
 
 def test_isotonic_parity():
@@ -376,22 +375,12 @@ def test_svc_poly_finishes_quickly():
 
 @pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 def test_svm_unbounded_hang_guards():
-    X, y = datasets.make_regression(50, 4, noise=1, random_state=0)
     Xc, yc = datasets.make_classification(50, 4, random_state=0)
     for bad_max_iter in (-1, 0):
-        for est in [
-            sr.SVR(kernel="linear", max_iter=bad_max_iter),
-            sr.SVR(kernel="poly", max_iter=bad_max_iter),
-            sr.NuSVR(kernel="linear", max_iter=bad_max_iter),
-            sr.NuSVR(kernel="poly", max_iter=bad_max_iter),
-        ]:
-            with pytest.raises(ValueError, match="requires a positive max_iter"):
-                est.fit(X, y)
         with pytest.raises(ValueError, match="requires a positive max_iter"):
             sr.SVC(kernel="sigmoid", max_iter=bad_max_iter).fit(Xc, yc)
 
     # Explicit max_iter finishes quickly without hanging
-    sr.SVR(kernel="linear", max_iter=500).fit(X, y)
     sr.SVC(kernel="sigmoid", max_iter=500).fit(Xc, yc)
 
 

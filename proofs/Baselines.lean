@@ -43,6 +43,20 @@ theorem binary_budget_flip (a b : List Nat) :
   dsimp only
   omega
 
+-- A block of query rows writes exactly where the same rows would land
+-- in one dense matrix. Even a row with no hits advances the row count.
+theorem query_block_offset (before rows row col width : Nat)
+    (hr : row < rows) (hc : col < width) :
+    let start := before * width
+    let target := start + (row * width + col)
+    target = (before + row) * width + col ∧
+      start ≤ target ∧ target < start + rows * width := by
+  have bound := Nat.mul_le_mul_right width (Nat.succ_le_of_lt hr)
+  rw [Nat.succ_mul] at bound
+  dsimp only
+  rw [Nat.add_mul]
+  omega
+
 -- A patch row packs all channels of one pixel before moving to the
 -- next column. Quotients and remainders recover the three coordinates.
 theorem patch_channel_roundtrip (row col channel width channels : Nat)
@@ -77,6 +91,33 @@ theorem dictionary_known_entries {Key Value : Type} (row : List (Key × Value))
     cases h : index e.1 with
     | none => simp [h, ih]
     | some j => simp [h, trained e.1 j h, ih]
+
+-- A compact vocabulary can use a different internal order. Following
+-- the selected positions recovers exactly the nonzero readings, in
+-- requested order, provided each retained slot still names the same key.
+theorem dictionary_selected_nonzero {Key : Type} (chosen : List Nat)
+    (slot : Nat → Nat) (old small : Nat → Key × Int)
+    (aligned : ∀ j ∈ chosen, small (slot j) = old j) :
+    ((chosen.map slot).map small).filter (fun p => p.2 != 0) =
+      (chosen.filter (fun j => (old j).2 != 0)).map old := by
+  induction chosen with
+  | nil => rfl
+  | cons j js ih =>
+    have head := aligned j (by simp)
+    have tail := ih (fun k hk => aligned k (List.mem_cons_of_mem j hk))
+    simp only [List.map_cons, head, List.filter_cons]
+    split <;> simp only [List.map_cons, tail]
+
+-- A numeric key and a tag can land in one unsigned column. Provided
+-- the contributions are already integers, wrapping after each addition
+-- gives exactly the same residue as wrapping the final sum.
+theorem dictionary_unsigned_sum (readings : List Nat) (start modulus : Nat) :
+    readings.foldl (fun a b => (a + b) % modulus) (start % modulus) =
+      (start + readings.sum) % modulus := by
+  induction readings generalizing start with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.foldl_cons, Nat.mod_add_mod, ih, List.sum_cons, Nat.add_assoc]
 
 -- Two equal-width vocabularies can swap the columns of a fitted linear
 -- predictor. The score changes exactly when both counts and weights differ.

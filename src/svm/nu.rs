@@ -91,7 +91,7 @@ impl NuSVR {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<SVRFit> {
-        self.train(x.into(), y, None)
+        self.train(x.into(), y, None, None)
     }
 
     pub fn fit_with_sample_weight<'a>(
@@ -100,15 +100,36 @@ impl NuSVR {
         y: &Vector,
         w: &Vector,
     ) -> Result<SVRFit> {
-        self.train(x.into(), y, Some(w))
+        self.train(x.into(), y, Some(w), None)
     }
 
-    fn train(&self, x: Features<'_>, y: &Vector, w: Option<&Vector>) -> Result<SVRFit> {
+    /// Use second-order pair selection within each fixed-mass block,
+    /// with f32 training kernel rows and an f64 prediction expansion.
+    /// A zero update budget returns the initial constant predictor.
+    /// `shrinking` temporarily excludes bound coordinates. For indefinite
+    /// kernels a stationary point need not be a global minimum.
+    pub fn fit_with_reference_updates<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        weights: Option<&Vector>,
+        shrinking: bool,
+    ) -> Result<SVRFit> {
+        self.train(x.into(), y, weights, Some(shrinking))
+    }
+
+    fn train(
+        &self,
+        x: Features<'_>,
+        y: &Vector,
+        w: Option<&Vector>,
+        reference: Option<bool>,
+    ) -> Result<SVRFit> {
         SVR {
             c: self.c,
             epsilon: 0.,
             options: self.options,
         }
-        .train(x, y, w, Some(self.nu))
+        .train(x, y, w, super::kernel::Regression::Nu(self.nu), reference)
     }
 }

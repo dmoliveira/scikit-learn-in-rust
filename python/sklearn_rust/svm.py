@@ -15,6 +15,7 @@ from .linear_model import _linear_labels
 _SVC = TypeVar("_SVC", bound="LinearSVC")
 _SVR = TypeVar("_SVR", bound="LinearSVR")
 _OneClass = TypeVar("_OneClass", bound="OneClassSVM")
+_KernelSVR = TypeVar("_KernelSVR", bound="_KernelRegressor")
 
 
 def _gamma_args(gamma):
@@ -151,30 +152,19 @@ class SVC(_ClassificationSvm):
         return self._store(model, x)
 
 
-class SVR(_Regressor, _KernelSvm):
-    """Epsilon-Support Vector Regression."""
-    _params = _KernelSvm._params + ("epsilon",)
-
-    def __init__(self, *, kernel="rbf", degree=3, gamma="scale", coef0=0.0, tol=1e-3,
-                 C=1.0, epsilon=0.1, shrinking=True, max_iter=-1):
-        self.kernel, self.degree, self.gamma, self.coef0 = kernel, degree, gamma, coef0
-        self.tol, self.C, self.epsilon, self.shrinking, self.max_iter = tol, C, epsilon, shrinking, max_iter
-
-    def fit(self, X, y):
-        _require_full("SVR")
-        if self.kernel in ("linear", "poly") and self.max_iter <= 0:
-            raise ValueError(
-                f"SVR(kernel={self.kernel!r}) requires a positive max_iter "
-                "(upstream solver does not converge with max_iter <= 0)"
-            )
-        x = _array(X)
-        g_val, g_mode = _gamma_args(self.gamma)
-        model = _native.FerroSvr(
-            x, _array(y), self.kernel, float(self.C), float(self.epsilon),
-            _integer(self.degree, "degree", 1), g_val, g_mode, float(self.coef0),
-            bool(self.shrinking), float(self.tol), self._max_iter(),
-        )
-        return self._store(model, x)
+def _svr_target(y, rows):
+    target = _real_array(y)
+    if target.ndim == 2 and target.shape[1] == 1:
+        try:
+            from sklearn.exceptions import DataConversionWarning  # type: ignore[import-untyped]
+        except ImportError:
+            DataConversionWarning = UserWarning
+        warnings.warn("A column-vector y was passed when a 1d array was expected; "
+                      "use y.ravel() for a single target.", DataConversionWarning, stacklevel=3)
+        target = target[:, 0]
+    if target.shape != (rows,):
+        raise ValueError("Expected one target per row")
+    return target
 
 
 def _linear_solver(model):
@@ -317,17 +307,7 @@ class LinearSVR(_Regressor, _Estimator):
             raise ValueError("epsilon must be a real number")
         solver = _linear_solver(self)
         x = _features(self._checked_matrix(X))
-        target = _real_array(y)
-        if target.ndim == 2 and target.shape[1] == 1:
-            try:
-                from sklearn.exceptions import DataConversionWarning  # type: ignore[import-untyped]
-            except ImportError:
-                DataConversionWarning = UserWarning
-            warnings.warn("A column-vector y was passed when a 1d array was expected; "
-                          "use y.ravel() for a single target.", DataConversionWarning, stacklevel=2)
-            target = target[:, 0]
-        if target.shape != (x.shape[0],):
-            raise ValueError("Expected one target per row")
+        target = _svr_target(y, x.shape[0])
         weights = _svm_sample_weights(sample_weight, x.shape[0])
         loss = (float(self.C), float(self.epsilon), self.loss == "squared_epsilon_insensitive")
         model, steps, violation, converged = _native.Linear.svr(x, target, loss, solver, weights)
@@ -376,33 +356,7 @@ class NuSVC(_ClassificationSvm):
         return self._store_classifier(model, x, classes, weights)
 
 
-class NuSVR(_Regressor, _KernelSvm):
-    """Nu-Support Vector Regression."""
-    _params = ("nu", "C", "kernel", "degree", "gamma", "coef0", "tol", "max_iter")
-
-    def __init__(self, *, nu=0.5, C=1.0, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
-                 tol=1e-3, max_iter=-1):
-        self.nu, self.C, self.kernel, self.degree = nu, C, kernel, degree
-        self.gamma, self.coef0, self.tol, self.max_iter = gamma, coef0, tol, max_iter
-
-    def fit(self, X, y):
-        _require_full("NuSVR")
-        if self.kernel in ("linear", "poly") and self.max_iter <= 0:
-            raise ValueError(
-                f"NuSVR(kernel={self.kernel!r}) requires a positive max_iter "
-                "(upstream solver does not converge with max_iter <= 0)"
-            )
-        x = _array(X)
-        g_val, g_mode = _gamma_args(self.gamma)
-        model = _native.FerroNuSvr(
-            x, _array(y), self.kernel, float(self.nu), float(self.C),
-            _integer(self.degree, "degree", 1), g_val, g_mode, float(self.coef0),
-            float(self.tol), self._max_iter(),
-        )
-        return self._store(model, x)
-
-
-def _one_class_gamma(x, kernel, gamma):
+def _kernel_gamma(x, kernel, gamma):
     if isinstance(gamma, Real) and 0. <= float(gamma) < np.inf:
         return float(gamma)
     if not isinstance(gamma, str) or gamma not in ("scale", "auto"):
@@ -429,41 +383,28 @@ def _one_class_gamma(x, kernel, gamma):
     return float(scale)
 
 
-class OneClassSVM(_Estimator):
-    """Estimate a weighted support boundary on dense or sparse rows.
-
-    A positive decision is an inlier. Zero belongs to the outliers.
-    ``cache_size`` limits cached kernel rows in MiB. ``max_iter=-1``
-    uses the native ceiling of 100,000 pair updates.
-    """
-    _estimator_type = "outlier_detector"
+class _SupportExpansion(_Estimator):
+    """One signed kernel expansion on original training row IDs."""
+    kernel: str
+    max_iter: int
     _pairwise_input = property(lambda self: self.kernel == "precomputed")
     _sparse_input = property(lambda self: not self._pairwise_input)
-    _params = ("kernel", "degree", "gamma", "coef0", "tol", "nu", "shrinking", "cache_size", "max_iter")
     support_: NDArray[np.intp]
     support_vectors_: NDArray[np.float64] | _SparseRows
     dual_coef_: NDArray[np.float64] | _SparseRows
     n_support_: NDArray[np.int32]
-    offset_: NDArray[np.float64]
     intercept_: NDArray[np.float64]
     n_iter_: int
     fit_status_: int
     violation_: float
     shape_fit_: tuple[int, int]
 
-    def __init__(self, *, kernel="rbf", degree=3, gamma="scale", coef0=0.0, tol=1e-3,
-                 nu=0.5, shrinking=True, cache_size=200, max_iter=-1):
-        self.kernel, self.degree, self.gamma, self.coef0 = kernel, degree, gamma, coef0
-        self.tol, self.nu, self.shrinking, self.max_iter = tol, nu, shrinking, max_iter
-        self.cache_size = cache_size
-
-    def fit(self: _OneClass, X: _Rows, y: object = None,
-            sample_weight: ArrayLike | None = None) -> _OneClass:
+    def _prepare(self, X, sample_weight, *loss_params):
         if self.kernel not in ("linear", "rbf", "poly", "sigmoid", "precomputed"):
             raise ValueError("Expected a linear, rbf, poly, sigmoid or precomputed kernel")
         if not isinstance(self.shrinking, (bool, np.bool_)):
             raise ValueError("shrinking must be boolean")
-        for name in ("nu", "tol", "coef0", "cache_size"):
+        for name in (*loss_params, "tol", "coef0", "cache_size"):
             value = getattr(self, name)
             if not isinstance(value, Real) or not np.isfinite(float(value)):
                 raise ValueError(f"{name} must be a finite real number")
@@ -487,26 +428,33 @@ class OneClassSVM(_Estimator):
                 x.sum_duplicates()
         else:
             x = np.ascontiguousarray(x, dtype=np.float64)
-        gamma = _one_class_gamma(x, self.kernel, self.gamma)
+        gamma = _kernel_gamma(x, self.kernel, self.gamma)
         kernel = (self.kernel, gamma, degree, float(self.coef0))
-        solver = (float(self.nu), float(self.tol), None if limit < 0 else limit,
+        solver = (float(self.tol), None if limit < 0 else limit,
                   bool(self.shrinking), int(float(self.cache_size) * (1 << 20)))
-        model = _native.OneClass(_features(x), kernel, solver, weights)
-        support, dual, offset, iterations, converged, violation = model.parameters()
-        limited = not converged or iterations == limit
+        return x, kernel, solver, weights
+
+    def _store_expansion(self, model, x, gamma):
+        support, dual, intercept, iterations, converged, violation = model.parameters()
+        limited = not converged or iterations == self.max_iter
         if limited:
             warnings.warn(f"Solver terminated early (max_iter={self.max_iter})",
-                          RuntimeWarning, stacklevel=2)
+                          RuntimeWarning, stacklevel=3)
         support = support.view(np.intp)
         vectors = np.empty((0, 0)) if self._pairwise_input else x[support]
-        self.dual_coef_ = csr_matrix(dual[None, :]) if sparse else dual[None, :]
+        self.dual_coef_ = type(x)(dual[None, :]) if hasattr(x, "tocsr") else dual[None, :]
         self.support_, self.support_vectors_ = support, vectors
         self.n_support_ = np.array([len(support)], dtype=np.int32)
-        self.offset_ = np.array([offset])
-        self.intercept_ = -self.offset_
+        self.intercept_ = np.array([intercept])
         self.n_iter_, self.fit_status_, self.violation_ = iterations, int(limited), violation
         self.shape_fit_, self._gamma, self._kernel = x.shape, gamma, self.kernel
-        return self._store(model, x)
+        self._store(model, x)
+
+    def _query(self, X):
+        x = self._checked_matrix(X, self.n_features_in_)
+        if self._kernel == "precomputed" and hasattr(x, "tocsr"):
+            raise ValueError("Sparse precomputed kernels are not supported")
+        return _features(x)
 
     @property
     def coef_(self) -> NDArray[np.float64] | _SparseRows:
@@ -528,6 +476,95 @@ class OneClassSVM(_Estimator):
                        shape=(1, vectors.shape[1]))
         return dual @ vectors
 
+
+class _KernelRegressor(_Regressor, _SupportExpansion):
+    C: float
+    _tube_parameter: str
+
+    def fit(self: _KernelSVR, X: _Rows, y: ArrayLike,
+            sample_weight: ArrayLike | None = None) -> _KernelSVR:
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
+        param = self._tube_parameter
+        x, kernel, solver, weights = self._prepare(X, sample_weight, "C", param)
+        target = _svr_target(y, x.shape[0])
+        loss = (float(self.C), float(getattr(self, param)))
+        train = _native.KernelSvr.nu if param == "nu" else _native.KernelSvr
+        model = train(_features(x), target, kernel, loss, solver, weights)
+        self._store_expansion(model, x, kernel[1])
+        return self
+
+    def predict(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().predict(self._query(X))
+
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
+
+class SVR(_KernelRegressor):
+    """Epsilon-insensitive regression on dense, sparse or precomputed rows.
+
+    ``sample_weight`` scales each row's penalty on both sides of the
+    tube. ``cache_size`` is in MiB; ``max_iter=-1`` allows 100,000 updates.
+    """
+    _params = _KernelSvm._params + ("epsilon", "cache_size")
+    _tube_parameter = "epsilon"
+
+    def __init__(self, *, kernel="rbf", degree=3, gamma="scale", coef0=0.0, tol=1e-3,
+                 C=1.0, epsilon=0.1, shrinking=True, cache_size=200, max_iter=-1):
+        self.kernel, self.degree, self.gamma, self.coef0 = kernel, degree, gamma, coef0
+        self.tol, self.C, self.epsilon = tol, C, epsilon
+        self.shrinking, self.cache_size, self.max_iter = shrinking, cache_size, max_iter
+
+
+class NuSVR(_KernelRegressor):
+    """Learn the tube width on dense, sparse or precomputed rows.
+
+    ``nu`` in (0, 1] fixes the dual mass on each side of the tube.
+    ``sample_weight`` sets relative row penalties. ``cache_size`` is in
+    MiB and ``max_iter=-1`` allows up to 100,000 pair updates.
+    """
+    _params = ("nu", "C", "kernel", "degree", "gamma", "coef0", "shrinking", "tol",
+               "cache_size", "max_iter")
+    _tube_parameter = "nu"
+
+    def __init__(self, *, nu=0.5, C=1.0, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
+                 shrinking=True, tol=1e-3, cache_size=200, max_iter=-1):
+        self.nu, self.C, self.kernel, self.degree = nu, C, kernel, degree
+        self.gamma, self.coef0, self.tol = gamma, coef0, tol
+        self.shrinking, self.cache_size, self.max_iter = shrinking, cache_size, max_iter
+
+    @property
+    def epsilon_(self) -> float:
+        """Fitted nonnegative half-width from the two kernel optimality levels."""
+        return self._fitted().epsilon
+
+
+class OneClassSVM(_SupportExpansion):
+    """Estimate a weighted support boundary on dense or sparse rows.
+
+    A positive decision is an inlier. Zero belongs to the outliers.
+    ``cache_size`` limits cached kernel rows in MiB. ``max_iter=-1``
+    uses the native ceiling of 100,000 pair updates.
+    """
+    _estimator_type = "outlier_detector"
+    _params = ("kernel", "degree", "gamma", "coef0", "tol", "nu", "shrinking", "cache_size", "max_iter")
+    offset_: NDArray[np.float64]
+
+    def __init__(self, *, kernel="rbf", degree=3, gamma="scale", coef0=0.0, tol=1e-3,
+                 nu=0.5, shrinking=True, cache_size=200, max_iter=-1):
+        self.kernel, self.degree, self.gamma, self.coef0 = kernel, degree, gamma, coef0
+        self.tol, self.nu, self.shrinking, self.max_iter = tol, nu, shrinking, max_iter
+        self.cache_size = cache_size
+
+    def fit(self: _OneClass, X: _Rows, y: object = None,
+            sample_weight: ArrayLike | None = None) -> _OneClass:
+        x, kernel, solver, weights = self._prepare(X, sample_weight, "nu")
+        model = _native.OneClass(_features(x), kernel, (float(self.nu), *solver), weights)
+        self._store_expansion(model, x, kernel[1])
+        self.offset_ = -self.intercept_
+        return self
+
     def fit_predict(self, X: _Rows, y: object = None, *,
                     sample_weight: ArrayLike | None = None) -> NDArray[np.intp]:
         return self.fit(X, y, sample_weight=sample_weight).predict(X)
@@ -536,11 +573,7 @@ class OneClassSVM(_Estimator):
         return np.where(self.decision_function(X) > 0., 1, -1)
 
     def _scores(self, X: _Rows, decision: bool) -> NDArray[np.float64]:
-        model = self._fitted()
-        x = self._checked_matrix(X, self.n_features_in_)
-        if self._kernel == "precomputed" and hasattr(x, "tocsr"):
-            raise ValueError("Sparse precomputed kernels are not supported")
-        return model.scores(_features(x), decision)
+        return self._fitted().scores(self._query(X), decision)
 
     def decision_function(self, X: _Rows) -> NDArray[np.float64]:
         return self._scores(X, True)

@@ -7,15 +7,6 @@ use sklearn_rust::svm::{OneClassSVM, OneClassSVMFit};
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct OneClass(OneClassSVMFit);
 
-type Parameters<'py> = (
-    Bound<'py, PyArray1<usize>>,
-    Bound<'py, PyArray1<f64>>,
-    f64,
-    usize,
-    bool,
-    f64,
-);
-
 #[pymethods]
 impl OneClass {
     fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
@@ -48,16 +39,8 @@ impl OneClass {
             .map_err(invalid)
     }
 
-    fn parameters<'py>(&self, py: Python<'py>) -> Parameters<'py> {
-        let model = &self.0.model;
-        (
-            model.support.clone().into_pyarray(py),
-            model.dual_coef.clone().into_pyarray(py),
-            self.0.offset(),
-            model.status.n_iter,
-            model.status.converged,
-            model.status.violation,
-        )
+    fn parameters<'py>(&self, py: Python<'py>) -> kernels::SupportParameters<'py> {
+        kernels::support_parameters(py, &self.0.model)
     }
 
     fn scores<'py>(

@@ -67,6 +67,7 @@ class Pipeline(_Estimator):
         if inputs:
             # The vectorizer consumes documents even if its output is CSR.
             tags.input_tags.string = inputs[0].string
+            tags.input_tags.dict = inputs[0].dict
             tags.input_tags.two_d_array = inputs[0].two_d_array
             tags.input_tags.three_d_array = inputs[0].three_d_array
             # A scaler can preserve NaNs. Only stop checking at a step that

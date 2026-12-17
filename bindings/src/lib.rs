@@ -36,6 +36,7 @@ mod hierarchy;
 mod histogram;
 mod isolation;
 mod isotonic;
+mod kernel_svr;
 mod kernels;
 mod latent;
 mod logistic;
@@ -489,6 +490,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<kernels::DualRidge>()?;
     m.add_class::<kernels::KernelAxes>()?;
     m.add_class::<one_class::OneClass>()?;
+    m.add_class::<kernel_svr::KernelSvr>()?;
     m.add_function(wrap_pyfunction!(kernels::pairwise, m)?)?;
     m.add_function(wrap_pyfunction!(baselines::dummy_priors, m)?)?;
     m.add_function(wrap_pyfunction!(baselines::dummy_constant, m)?)?;
@@ -563,10 +565,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "full")]
     {
         m.add_class::<svm::FerroSvc>()?;
-        m.add_class::<svm::FerroSvr>()?;
         m.add_function(wrap_pyfunction!(svm::ferro_linear_svc, m)?)?;
         m.add_class::<svm::FerroNuSvc>()?;
-        m.add_class::<svm::FerroNuSvr>()?;
         m.add_class::<mixture::FerroGmm>()?;
         m.add_class::<mixture::FerroBayesianGmm>()?;
         m.add_class::<neural::FerroMlpClassifier>()?;
