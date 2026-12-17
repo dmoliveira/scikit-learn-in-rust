@@ -681,14 +681,35 @@
       ],
       "module": "compose",
       "name": "ColumnTransformer",
-      "source": ["src/compose.rs", "python/sklearn_rust/compose.py"],
+      "source": ["src/compose.rs", "python/sklearn_rust/compose.py", "python/sklearn_rust/_base.py"],
       "tests": [
         "tests/mixed_pipeline.rs",
         "tests/test_column_transformer.py",
         "tests/test_composed_names.py",
+        "tests/test_fitted_templates.py",
         "benchmarks/tests/selection_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "slot_layout",
+          "path": "proofs/NestedParams.lean",
+          "scope": "In the Python declaration, applying named replacements preserves the sequence of branch names paired with their original selectors."
+        },
+        {
+          "name": "slot_at",
+          "path": "proofs/NestedParams.lean",
+          "scope": "At any branch position, the named replacement or previous transformer occupies the same slot and keeps that slot's selector."
+        },
+        {
+          "name": "installed_lookup",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Reading a name after batch installation agrees with looking up the name in the selected layout and changing only the transformer of a found entry."
+        },
+        {
+          "name": "removed_member",
+          "path": "proofs/NestedParams.lean",
+          "scope": "A nonconstructor name missing from a replacement transformers list cannot be reinstated by a simultaneous named edit."
+        },
         {
           "name": "position_alias",
           "path": "proofs/BranchLayout.lean",
@@ -2634,12 +2655,28 @@
         "tests/test_cv_splits.py",
         "tests/test_class_columns.py",
         "tests/test_ensemble_members.py",
+        "tests/test_fitted_templates.py",
         "tests/test_label_identity.py",
         "tests/test_native_cv.py",
         "tests/test_stacking.py",
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "replacement_layout",
+          "path": "proofs/NestedParams.lean",
+          "scope": "When the Python base list changes, a name disjoint from the constructor fields resolves only in the newly supplied classifier slots."
+        },
+        {
+          "name": "named_replacement",
+          "path": "proofs/NestedParams.lean",
+          "scope": "For distinct base names, each declared name selects its own replacement or original classifier before any nested settings."
+        },
+        {
+          "name": "independent_branch",
+          "path": "proofs/NestedParams.lean",
+          "scope": "With the same base list and the same edits under one base name, other settings cannot change that classifier's resolved paths. Assumes independent templates."
+        },
         {
           "name": "indexed_batch",
           "path": "proofs/Bounded.lean",
@@ -2939,11 +2976,27 @@
         "tests/test_cv_splits.py",
         "tests/test_class_columns.py",
         "tests/test_ensemble_members.py",
+        "tests/test_fitted_templates.py",
         "tests/test_native_cv.py",
         "tests/test_stacking.py",
         "benchmarks/tests/stacking_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "replacement_layout",
+          "path": "proofs/NestedParams.lean",
+          "scope": "A whole-list replacement determines the available nonconstructor names before the Python stack applies individual regressor replacements."
+        },
+        {
+          "name": "nested_lookup",
+          "path": "proofs/NestedParams.lean",
+          "scope": "The bucket for one base regressor contains exactly the settings with that head and a nonempty suffix, excluding the replacement itself."
+        },
+        {
+          "name": "independent_branch",
+          "path": "proofs/NestedParams.lean",
+          "scope": "For independent templates, changing only other bases or the final estimator preserves every resolved path of a fixed base under the same list."
+        },
         {
           "name": "batch_range",
           "path": "proofs/Bounded.lean",
@@ -3175,11 +3228,27 @@
       "tests": [
         "benchmarks/tests/ensemble_meta_reference.rs",
         "tests/test_ensemble_members.py",
+        "tests/test_fitted_templates.py",
         "tests/test_label_identity.py",
         "tests/test_voting.py",
         "tests/test_class_columns.py"
       ],
       "theorems": [
+        {
+          "name": "slot_at",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Replacing a Python classifier by name retains its declared position, including when the previous setting was a drop marker."
+        },
+        {
+          "name": "named_replacement",
+          "path": "proofs/NestedParams.lean",
+          "scope": "With unique member names, looking up a declared voter after batch installation retrieves its replacement or its own prior value."
+        },
+        {
+          "name": "replaced_subtree",
+          "path": "proofs/NestedParams.lean",
+          "scope": "After replacing both the classifier list and a member in it, descendant settings start at the newly supplied classifier."
+        },
         {
           "name": "valid_codes",
           "path": "proofs/LabelIdentity.lean",
@@ -3390,9 +3459,25 @@
         "benchmarks/tests/ensemble_meta_reference.rs",
         "tests/compose.rs",
         "tests/test_ensemble_members.py",
+        "tests/test_fitted_templates.py",
         "tests/test_voting.py"
       ],
       "theorems": [
+        {
+          "name": "slot_layout",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Named regressor replacements preserve declaration order, so each original position still names the same voter before filtering drops."
+        },
+        {
+          "name": "named_replacement",
+          "path": "proofs/NestedParams.lean",
+          "scope": "For a valid distinct-name layout, reading a member after all replacements retrieves the value assigned to its exact name or the previous regressor."
+        },
+        {
+          "name": "route_order",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Reordering unique replacement and nested keys preserves the resolved settings of independent Python regressor templates."
+        },
         {
           "name": "batch_order",
           "path": "proofs/Bounded.lean",
@@ -4554,6 +4639,44 @@
           "status": "passed",
           "test": "variance_mask_uses_ordinary_population_variance_at_a_positive_threshold",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
+      "module": "frozen",
+      "name": "FrozenEstimator",
+      "source": ["src/frozen.rs", "python/sklearn_rust/frozen.py"],
+      "tests": [
+        "tests/compose.rs",
+        "tests/test_frozen_composition.py",
+        "tests/test_fitted_templates.py",
+        "tests/test_fitted_state.py"
+      ],
+      "theorems": [
+        {
+          "name": "isolation_iff",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "Distinct editable wrapper addresses disjoint from live addresses are necessary and sufficient for independent reads and preservation under every two-payload retargeting trace. Fitted payloads can be shared."
+        },
+        {
+          "name": "local_value",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "Given private wrappers, each occurrence retains the last replacement at its path, or the initial fitted model reference if untouched."
+        },
+        {
+          "name": "live_wrapper",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "Writes confined to private wrappers preserve every live binding, even when a new search stops after only a prefix of the edits."
+        },
+        {
+          "name": "candidate_value",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "After copying references into separate wrappers and applying distinct edits, each read matches an independent lookup, including multiple occurrences of the same source wrapper."
+        },
+        {
+          "name": "previous_fit",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "A wrapper kept live by every subsequent configuration attempt still points to the same fitted model. This does not cover mutation of the model itself."
         }
       ]
     },
@@ -7536,11 +7659,68 @@
       "tests": [
         "tests/grid_search.rs",
         "tests/test_cv_splits.py",
+        "tests/test_fitted_templates.py",
+        "tests/test_frozen_composition.py",
         "tests/test_search_results.py",
         "tests/test_native_cv.py",
         "benchmarks/tests/selection_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "binding",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "For unique dictionary keys with lawful equality, a lookup returns a setting exactly when that key and value form an entry."
+        },
+        {
+          "name": "distinct_paths",
+          "path": "proofs/ParameterKeys.lean",
+          "scope": "Given distinct full key strings, decoding them into component IDs with fixed spellings cannot collapse two names into one path."
+        },
+        {
+          "name": "parsed_keys",
+          "path": "proofs/NestedParams.lean",
+          "scope": "An injective path parser preserves unique keys within an exhaustive candidate, before grouping by the leading name."
+        },
+        {
+          "name": "path_resolution",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Resolving independent replacement templates by grouping nested settings recursively agrees at every depth with following the full keys in the candidate dictionary."
+        },
+        {
+          "name": "read_back",
+          "path": "proofs/NestedParams.lean",
+          "scope": "If every path resolves and keys are distinct, each supplied value is selected at its destination before applying descendant edits. This does not check solver parameter ranges."
+        },
+        {
+          "name": "route_order",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Permuting unique keys within one grid candidate preserves every destination, including missing names. Permuting the grid rows can still change a tied winner."
+        },
+        {
+          "name": "valid_order",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Reordering distinct parsed keys does not affect whether every supplied setting has a destination in the resulting layout."
+        },
+        {
+          "name": "recovered_routes",
+          "path": "proofs/NestedParams.lean",
+          "scope": "With injective parsing and faithful column storage, replaying one reconstructed dictionary preserves all nested destinations and whether they are valid."
+        },
+        {
+          "name": "winner_routes",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Given stable score order, a nonempty grid, unique keys, lossless columns and injective parsing, the first rank-one row and its masked-column reconstruction select identical templates at every path."
+        },
+        {
+          "name": "routed_payload",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "For private wrappers and effective writes drawn from a valid unique-key candidate, a changed wrapper selects the fitted reference specified by that full path."
+        },
+        {
+          "name": "previous_fit",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "When previously published wrappers remain live and every subsequent attempt writes only private slots, no configuration prefix can redirect the earlier winner."
+        },
         {
           "name": "residual_pair",
           "path": "proofs/FoldMeans.lean",
@@ -7792,12 +7972,59 @@
       "tests": [
         "src/model_selection/randomized.rs",
         "tests/test_cv_splits.py",
+        "tests/test_fitted_templates.py",
+        "tests/test_frozen_composition.py",
         "tests/test_search_results.py",
         "tests/test_search_stream.py",
         "tests/test_native_cv.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "distinct_paths",
+          "path": "proofs/ParameterKeys.lean",
+          "scope": "Distinct sampled keys remain distinct paths after parsing with a common spelling for each component ID."
+        },
+        {
+          "name": "nested_binding",
+          "path": "proofs/NestedParams.lean",
+          "scope": "For unique keys, a nested bucket returns a suffix and setting exactly when the corresponding full path was supplied by the draw."
+        },
+        {
+          "name": "lookup_order",
+          "path": "proofs/NestedParams.lean",
+          "scope": "With unique keys, reading a parsed setting gives the same value for any permutation, including reversed key insertion in finite mixed-radix decoding."
+        },
+        {
+          "name": "route_order",
+          "path": "proofs/NestedParams.lean",
+          "scope": "A sampled candidate and its exhaustive counterpart with the same distinct settings resolve identically, even when their insertion orders differ. Templates are independent."
+        },
+        {
+          "name": "recovered_routes",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Reconstructing one draw up to key order preserves its resolved paths and their validity under lossless storage and injective parsing."
+        },
+        {
+          "name": "winner_routes",
+          "path": "proofs/NestedParams.lean",
+          "scope": "For a nonempty sample with distinct keys per draw, injective parsing and faithful storage, stable mean ordering recovers the first winning draw's score and nested destinations together."
+        },
+        {
+          "name": "candidate_value",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "A private wrapper initialized with a captured fitted reference selects that model or its own unique replacement independently of other slots sharing the source."
+        },
+        {
+          "name": "live_wrapper",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "A captured wrapper kept live during a later candidate's private writes retains its binding. The Python tests check actual snapshots from a distribution reusing its wrapper."
+        },
+        {
+          "name": "previous_fit",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "Attempts using private wrapper slots preserve a previous refit's live bindings even if a later draw fails during configuration."
+        },
         {
           "name": "scaled_fold",
           "path": "proofs/FoldMeans.lean",
@@ -9711,10 +9938,26 @@
       "tests": [
         "tests/composition.rs",
         "tests/test_composed_names.py",
+        "tests/test_fitted_templates.py",
         "tests/test_frozen_composition.py",
         "benchmarks/tests/composition_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "slot_layout",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Installing a batch of Python branch replacements preserves the declaration order of the selected transformer list."
+        },
+        {
+          "name": "removed_member",
+          "path": "proofs/NestedParams.lean",
+          "scope": "An old branch name absent from a replacement list is unavailable for a simultaneous edit, provided it is not a constructor field."
+        },
+        {
+          "name": "independent_branch",
+          "path": "proofs/NestedParams.lean",
+          "scope": "For independent transformer templates, the same list and same edits under one branch guarantee the same descendant settings, regardless of edits to other names."
+        },
         {
           "name": "width_budget",
           "path": "proofs/BranchLayout.lean",
@@ -9802,12 +10045,82 @@
       ],
       "module": "pipeline",
       "name": "Pipeline",
-      "source": ["src/pipeline.rs", "src/pipeline/classification.rs"],
+      "source": ["src/pipeline.rs", "src/pipeline/classification.rs", "python/sklearn_rust/pipeline.py", "python/sklearn_rust/_base.py"],
       "tests": [
         "tests/classifier_pipeline.rs",
         "tests/composition.rs",
+        "tests/test_fitted_templates.py",
+        "tests/test_frozen_composition.py",
+        "tests/test_workflow_contracts.py",
         "benchmarks/tests/multi_reference.rs",
         "benchmarks/tests/selection_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "plain_key",
+          "path": "proofs/ParameterKeys.lean",
+          "scope": "A direct step name without a double underscore parses as a whole replacement, including a single trailing underscore."
+        },
+        {
+          "name": "first_cut",
+          "path": "proofs/ParameterKeys.lean",
+          "scope": "For a legal step name followed by a nested key, the first separator overlaps the step name exactly when that name ends in an underscore."
+        },
+        {
+          "name": "declared_prefix",
+          "path": "proofs/ParameterKeys.lean",
+          "scope": "A declared step ending in an underscore is recovered with its suffix exactly when its shorter prefix is undeclared. Other declared step names always split at their separator."
+        },
+        {
+          "name": "key_recovery",
+          "path": "proofs/ParameterKeys.lean",
+          "scope": "Rejoining the parsed head, separator if present and remainder preserves every character, independently of whether the resulting setting is accepted."
+        },
+        {
+          "name": "exported_path",
+          "path": "proofs/ParameterKeys.lean",
+          "scope": "A nonempty exported path of legal components decodes at arbitrary depth if each nonterminal step is declared and unshadowed in its own layout."
+        },
+        {
+          "name": "path_recovery",
+          "path": "proofs/ParameterKeys.lean",
+          "scope": "Joining the spelled components of a parsed path recovers the original full key, even when the layout changes between levels."
+        },
+        {
+          "name": "nested_lookup",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Grouping Python edits by step removes exactly one path component and never forwards a whole-step replacement as an empty setting."
+        },
+        {
+          "name": "child_resolution",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Installing all named replacements before descent agrees with reading just the selected child from the chosen constructor layout and applying its replacement."
+        },
+        {
+          "name": "replaced_subtree",
+          "path": "proofs/NestedParams.lean",
+          "scope": "When both steps and a member in the new list are supplied, every descendant path of that member starts at the replacement estimator."
+        },
+        {
+          "name": "path_resolution",
+          "path": "proofs/NestedParams.lean",
+          "scope": "For independent templates, recursively applying the grouped settings chooses the same templates as following full keys in the original dictionary."
+        },
+        {
+          "name": "applied_setting",
+          "path": "proofs/NestedParams.lean",
+          "scope": "Every supplied nonempty path that resolves selects its specified value before further edits below it. Python setter side effects are outside the model."
+        },
+        {
+          "name": "route_order",
+          "path": "proofs/NestedParams.lean",
+          "scope": "A permutation of unique parsed keys preserves all replacement and nested destinations for independent Python steps."
+        },
+        {
+          "name": "candidate_value",
+          "path": "proofs/FrozenSlots.lean",
+          "scope": "In a search pipeline, two occurrences can share a frozen source and take independent settings when the copied wrapper addresses are private and edits have unique paths."
+        }
       ]
     },
     {
@@ -10209,8 +10522,13 @@
       "module": "preprocessing",
       "name": "TargetEncoder",
       "source": ["src/preprocessing/target.rs", "python/sklearn_rust/preprocessing.py"],
-      "tests": ["tests/target_encoding.rs", "tests/test_target_encoding.py", "tests/test_native_cv.py", "tests/test_label_identity.py"],
+      "tests": ["tests/target_encoding.rs", "tests/test_target_encoding.py", "tests/test_native_cv.py", "tests/test_label_identity.py", "tests/test_fitted_templates.py"],
       "theorems": [
+        {
+          "name": "opaque_values",
+          "path": "proofs/NestedParams.lean",
+          "scope": "With no declared estimator collection, a nonconstructor name never resolves, even when a category list consists entirely of string pairs."
+        },
         {
           "name": "class_count",
           "path": "proofs/LabelIdentity.lean",

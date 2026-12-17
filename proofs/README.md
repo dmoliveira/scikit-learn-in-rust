@@ -10,7 +10,7 @@ trusted implementation on difficult inputs usually buys more confidence.
 |---|---:|---:|---|
 | [P1: Prove first](#p1-prove-first) | 66 | 66 | A shared rule has a precise specification and a mistake can look like a valid result. Examples: group isolation, sparse column maps and online state. |
 | [P2: Prove on change](#p2-prove-on-change) | 81 | 77 | A local identity justifies a shortcut or a solver step. Compare against a simple implementation on small inputs. |
-| [P3: Test first](#p3-test-first) | 60 | 42 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
+| [P3: Test first](#p3-test-first) | 60 | 44 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
 
 ## What is checked
 
@@ -53,6 +53,7 @@ class order, calibration and histogram histories:
 
 ```sh
 python -m pytest -q tests/test_cv_splits.py tests/test_native_cv.py tests/test_search_results.py tests/test_search_stream.py
+python -m pytest -q tests/test_fitted_templates.py tests/test_workflow_contracts.py tests/test_fitted_state.py
 python -m pytest -q tests/test_threshold_curves.py
 python -m pytest -q tests/test_covariance.py
 python -m pytest -q tests/test_column_transformer.py tests/test_composed_names.py tests/test_frozen_composition.py
@@ -81,6 +82,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [ParameterTable](ParameterTable.lean) · `column_keys`, `write_order`, `stored_cell`, `missing_key`, `faithful_cell`, `integer_columns` | Each column receives one write per supplied key at that row. Only an absent key is masked. Reading the cell agrees with the original lookup iff the setting survives encoding. The integer storage proof covers signed, unsigned and object columns. | On 2,700 [mixed parameter tables](../docs/model_selection.md#was-the-default-supplied-or-omitted), the old conversion rejected 300, changed 5,760 payloads or scalar kinds and lost 960 presence bits. All 35,250 cells now match the original rows. |
 | `recover_row`, `recovered_winner` | With distinct dictionary keys and round-tripping settings, unmasked cells reconstruct each dictionary up to key order. A stable mean-key order recovers the first rank-one dictionary together with its score. | On 432 [Python searches](../tests/test_search_results.py), the old table rejected 48 and misreported 1,440 rows, including 240 winning rows. All 3,816 rows now agree. On 144 ordinary controls both versions matched scikit-learn 1.10.0 on all 288 columns, including types and masks. |
 | `capture_order`, `capture_at`, `sample_stream`, `sample_at`, `sampled_field` | Given the dictionary choice and field transitions, a pure snapshot after each draw preserves the next stream state. Replaying just the preceding calls and this field recovers its setting even if later draws overwrite every view. | On 384 [shared-buffer searches](../tests/test_search_stream.py), 2,682 incorrect scores, 252 wrong winning indices and 189 wrong refits fell to zero. All 2,688 draws matched direct replay, as did the same number with fresh buffers. Both versions preserved the next Gaussian and integer draws. |
+| [ParameterKeys](ParameterKeys.lean) · `declared_prefix`, `exported_path`, `path_recovery`, `distinct_paths` | Decoding an exported path recovers every component when each nonterminal name is declared and unshadowed. A trailing underscore overlaps the separator; the shorter prefix wins if both are declared. Rejoining any parsed path recovers the original key. | Across 584 [nested paths](../tests/test_workflow_contracts.py) through depth three, the first split rejected 500 settings, 500 weighted fits and 104 of 144 searches. All now match independent Ridge settings and predictions. The ordinary 84 paths and 40 searches agreed both times. |
+| [NestedParams](NestedParams.lean) · `slot_layout`, `replacement_layout`, `replaced_subtree`, `opaque_values` | Apply constructor fields before named replacements. Follow the new member's settings while retaining declaration order and selectors. Only a designated collection supplies names. | Across seven [composition families](../tests/test_fitted_templates.py), 8,064 rejected list or mixed updates and 144 false acceptances of category keys fell to zero. All 36,288 slots including tuple controls agreed. On 2,592 paired updates in six families, settings and order matched scikit-learn 1.10.0. |
+| `path_resolution`, `read_back`, `independent_branch`, `route_order`, `winner_routes` | For independent templates, routing by head agrees with following full keys. Reordering unique keys preserves every destination. With stable score order, injective parsing and faithful storage, the reconstructed first rank-one row has those same destinations. | Of 192 [Python searches](../docs/model_selection.md#which-step-gets-the-setting), 128 previously failed. All 3,456 scores, 192 winners and 768 predictions now match separate fits. Replacing and configuring all 512 voters in reverse replacement order took 0.58 ms instead of 40.86 ms (local medians, 15 updates after two warmups per development wheel). |
+| [FrozenSlots](FrozenSlots.lean) · `isolation_iff`, `candidate_value`, `routed_payload`, `previous_fit` | Distinct editable wrappers disjoint from live ones are necessary and sufficient for independent reads under every two-payload trace. With fixed fitted models, later private writes preserve a published winner, even on an aborted attempt. | On 800 [frozen searches](../tests/test_frozen_composition.py), 1,200 wrong fold scores, 400 wrong winners and 400 previous fits lost on failed retries fell to zero. All 160 ordinary controls matched both times. Across 496 repeated-source fits, 912 wrong bindings fell to zero of 2,064. Capturing reused wrappers at draw time fixed 132 reported cells and 24 winners in 48 randomized searches. |
 | [Sampling](Sampling.lean) · `sample_mask`, `signed_support`, `local_positions`, `shuffled_ids` | A mask recovers every distinct sampled ID. Sorting column/value pairs preserves the value attached to each draw. Local supports map through distinct original IDs without collisions, and shuffling a filtered list preserves its contents. | [Bagging](../src/ensemble/bagging.rs) checks ten masks after feature draws. [Sparse projection](../tests/random_projection.rs) fixes signs before sorting. [Landmarks](../tests/kernels.rs) include identical rows. [FastMCD](../tests/test_covariance.py) reconstructs multivariate raw moments from original support rows, including 640 and 1,531 row fits. |
 | `permutation_order`, `sweep_resume`, `active_sweep` | Replaying the same bounded swaps from the saved order matches uninterrupted sweeps. Filtering inactive rows before the swaps agrees with shuffling compact coordinates and mapping them back. This assumes the same costs and draws. | [Linear SVM tests](../tests/svm_linear.rs) check all 63 nonempty six-row masks, two seeds, two sweep limits and both losses. The sparse and compact fits agree exactly for 504 regression and 392 binary classification cases. The other 112 classification cases lose a class and are rejected. [MLP restarts](../tests/mlp.rs) also test rejected epochs. |
 | `cutoff_interval` | For distinct labels and `lo ≤ hi`, the inclusive rules disagree somewhere iff a response lies in `[lo, hi)`. The positive label can be the smaller one. | [Thresholds](../src/model_selection/threshold.rs) use `>=`. Binary label decoding uses `>` and has a separate [boundary test](../tests/encoding.rs). |
@@ -196,16 +201,16 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 887 across 46 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **185 paths** (previously 55) to **829 distinct declarations**
-(previously 143) through 1377 scoped links. Of the 1204 added links, 148 point
-to existing declarations and 1056 to new ones. A link can describe just one
+to 922 across 49 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **187 paths** (previously 55) to **864 distinct declarations**
+(previously 143) through 1435 scoped links. Of the 1262 added links, 148 point
+to existing declarations and 1114 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
 The [reference results](../docs/reliability/README.md) are independent: 99 paths
-have a recorded pass (95 also have a theorem link), 90 have mappings without
-outcomes, and 18 are uncurated. The operation archives distinguish 10 directly
+have a recorded pass (96 also have a theorem link), 91 have mappings without
+outcomes, and 17 are uncurated. The operation archives distinguish 10 directly
 compared paths, seven exercised in pipelines and three with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
@@ -227,6 +232,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [FoldBuffers](FoldBuffers.lean) | 15 | Rolling splits, stratified capacity, column projection, target alignment, first errors and copy counts |
 | [FoldMeans](FoldMeans.lean) | 12 | Exact correction arithmetic, fractional divisors, rescaled totals, mean comparisons, bounds and averaging saved fold winners |
 | [FoldWeights](FoldWeights.lean) | 12 | Mean-one training weights, active origins, zero rows, sign cancellation, validation mass and weighted joint errors |
+| [FrozenSlots](FrozenSlots.lean) | 6 | Wrapper aliasing criterion, shared model references, local writes and previous refit preservation |
 | [Histogram](Histogram.lean) | 13 | Byte bins, missingness, cached split decisions, best-first layout, packed prediction and stage order |
 | [Holdout](Holdout.lean) | 16 | Quota rounding bounds, shuffled ties, residual counts, training isolation and single-logit validation |
 | [IndexedTraining](IndexedTraining.lean) | 17 | Tiled gathers, indexed CSR transpose, complete columns, path size, warm starts, ratio resets and gap isolation |
@@ -238,10 +244,12 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [NaiveBayes](NaiveBayes.lean) | 9 | Class counts, likelihoods, discriminants and topic mass |
 | [NativeColumns](NativeColumns.lean) | 11 | Fit order, weighted predictions, packed fold paths, stack addresses, class indicators and response domains |
 | [Neighbors](Neighbors.lean) | 23 | Pruning, ordered folds over sparse rows, exact votes, radius fallback labels, probability columns and density |
+| [NestedParams](NestedParams.lean) | 21 | Declared slots, metadata, replacement precedence, routing by prefix, independent branches and winning candidate replay |
 | [NewtonGain](NewtonGain.lean) | 10 | Step differences, optimal leaf costs, regularized gain, shrinkage and baseline sensitivity |
 | [Normalization](Normalization.lean) | 27 | Support, zero-mass policies, fold averages, scaling, binary tails, block rates, missing positives and scaled margins |
 | [OutputColumns](OutputColumns.lean) | 13 | Checked output matrices, independent prediction recovery, chain features and whole-row scores |
-| [ParameterTable](ParameterTable.lean) | 17 | Masked parameter columns, exact integer storage, dictionary recovery, winning settings and mutable distribution draws |
+| [ParameterKeys](ParameterKeys.lean) | 7 | Double-underscore separators, overlapping prefixes, exported key recovery and distinct path identities |
+| [ParameterTable](ParameterTable.lean) | 18 | Masked parameter columns, exact integer storage, dictionary recovery, winning settings and mutable distribution draws |
 | [PathWinners](PathWinners.lean) | 13 | Rectangular candidate order, two-index tie rules, saving winning coefficients and common pursuit budgets |
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
 | [PooledCalibration](PooledCalibration.lean) | 16 | Validation coverage, original-row scatter, label alignment, binary projection, target exclusion and single full-data refit |
@@ -264,10 +272,10 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 The next shared checks, in order:
 
-1. **Nested replacements.** Check that [search candidates](../tests/test_fitted_templates.py)
-   configure the replacement estimator even when its nested setting comes first.
-2. **Sparse feature masks.** Check that a retained [feature column](../tests/variance_threshold.rs)
+1. **Sparse feature masks.** Check that a retained [feature column](../tests/variance_threshold.rs)
    has the same identity across missing values, stored zeros and block boundaries.
+2. **Pairwise search inputs.** Check when a [frozen step](../tests/test_frozen_composition.py)
+   needs its original reference columns instead of a fold's training columns.
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -277,7 +285,7 @@ per-estimator assumptions.
 
 | Module | Estimators | Linked now | Next property and test companion |
 |---|---|---|---|
-| model_selection | `GridSearchCV`, `RandomizedSearchCV` | `rank_table`, `recover_row`, `recovered_winner`, `sampled_field`, `ordered_evaluation` | Check whole-estimator replacements together with nested settings on the same candidate, independent of key insertion order. [Fitted templates](../tests/test_fitted_templates.py) |
+| model_selection | `GridSearchCV`, `RandomizedSearchCV` | `rank_table`, `recover_row`, `sampled_field`, `route_order`, `winner_routes`, `previous_fit` | Relate each candidate's input contract to fold slicing, including a frozen precomputed model with external reference columns. [Pairwise splits](../tests/test_native_cv.py), [frozen templates](../tests/test_frozen_composition.py) |
 | model_selection | `FixedThresholdClassifier`, `TunedThresholdClassifierCV` | `oriented_labels`, `curve_counts`, `curve_winner`, `same_decisions`, `coalesced_winner` | Check endpoint extension and interpolation on automatic grids, including nearly constant folds and repeated grid points. [Threshold curves](../tests/test_threshold_curves.py) |
 | calibration | `CalibratedClassifierCV` | `pooled_curve`, `excluded_target`, `single_refit`, `count_stack`, `plateau_winner`, `calibrated_ensemble` | Check that removing interior knots on a constant plateau preserves all interpolated probabilities and boundary labels. [Calibration](../tests/test_calibration.py) |
 | covariance | `GraphicalLassoCV` | `refinement_cache`, `cached_means`, `chosen_row`, `next_bracket`, `selected_payload` | Characterize when nearly repeated penalties can change the next bracket. Compare matched grids before comparing adaptive solutions. [Covariance](../tests/test_covariance.py) |
@@ -286,11 +294,11 @@ per-estimator assumptions.
 | linear_model | `RidgeCV`, `RidgeClassifierCV`, `LogisticRegressionCV` | `ridge_deleted_residual`, `deleted_mean`, `separate_optima`, `logistic_winner`, `winner_average` | Check dual versus primal predictions at the sample/feature boundary, and class-major to solver-major indexing when initializing the logistic refit. [Ridge](../tests/ridge.rs), [logistic](../tests/logistic_cv.rs) |
 | ensemble | `StackingClassifier`, `StackingRegressor` | `stack_holdout`, `stacked_column`, `held_out_target`, `stack_methods`, `stack_address`, `one_hot_cell`, `final_classes`, `failed_final` | Check the first error across held-out calls and full refits under both training schedules, including a later member failing in an earlier fold. [Stacking](../tests/stacking.rs) |
 | multioutput | `ClassifierChain`, `RegressorChain` | `chain_order`, `chain_prefix`, `chain_readout`, `chain_design`, `column_hits`, `rolling_gather`, `scatter_gather` | Check constant-response substitution in a single-class fold, including hard labels, margins and probabilities. [Chains](../tests/chains.rs) |
-| compose | `ColumnTransformer` | `signed_positions`, `remainder_columns`, `named_slice`, `sparse_local`, `name_and_value` | Characterize the fitted density cutoff with stored zeros, empty branches and full dense blocks. [Density](../tests/test_full_coverage.py) |
+| compose | `ColumnTransformer` | `slot_layout`, `signed_positions`, `remainder_columns`, `named_slice`, `sparse_local`, `name_and_value` | Characterize the fitted density cutoff with stored zeros, empty branches and full dense blocks. [Density](../tests/test_full_coverage.py) |
 | pipeline | `FeatureUnion` | `same_boundaries`, `unique_owner`, `nested_widths`, `nested_slice`, `name_and_value` | Relate weighted query blocks to independently fitted branches under an explicit input and output ownership contract. [Composition](../tests/test_composed_names.py) |
 | preprocessing | `LabelBinarizer`, `OneHotEncoder`, `OrdinalEncoder` | `sparse_argmax`, `bin_disjoint`, `ordinal_roundtrip` | Characterize exactly when dropping a category makes an unknown indistinguishable from the baseline. [Encoding](../tests/encoding.rs) |
 | preprocessing | `LabelEncoder`, `MultiLabelBinarizer` | `checked_lookup`, `batch_roundtrip`, `decode_roundtrip`, `multilabel_columns` | Connect per-row membership to CSR offsets across consecutive empty rows and deduplicated labels. [Empty and repeated labels](../tests/encoding.rs) |
-| preprocessing | `TargetEncoder` | `target_isolation`, `encoding_refit`, `stratified_prior`, `adaptive_weight` | Check per-class bounds and when blending preserves a multiclass row sum of one. Adaptive weights can differ by class. [Held-out means](../tests/target_encoding.rs), [class labels](../tests/test_target_encoding.py) |
+| preprocessing | `TargetEncoder` | `opaque_values`, `target_isolation`, `encoding_refit`, `stratified_prior`, `adaptive_weight` | Check per-class bounds and when blending preserves a multiclass row sum of one. Adaptive weights can differ by class. [Held-out means](../tests/target_encoding.rs), [class labels](../tests/test_target_encoding.py) |
 | preprocessing | `StandardScaler` | `corrected_scatter`, `rebase_coordinate` | Compose feature rebasing with the intercept correction to preserve a full affine score. [Rebasing](../tests/online_rebase.rs) |
 | feature_extraction | `DictVectorizer`, `FeatureHasher`, `HashingVectorizer` | `dictionary_known_entries`, `signed_bucket` | Preserve row boundaries and distinguish retained zeros from cancelled collisions under each storage policy. [Dictionaries](../tests/features.rs), [text](../tests/test_text.py) |
 | feature_selection | `GenericUnivariateSelect`, `SelectFdr`, `SelectFpr`, `SelectFwe` | `fdr_search`, `fdr_support`, `strict_cutoffs`, `ordered_support` | Show that raising the significance level cannot shrink the selected set for fixed tests, including ties and undefined values. [P-values](../tests/feature_selection.rs) |
@@ -373,7 +381,7 @@ does not control eigensolver accuracy or convergence.
 | dummy | `DummyClassifier`, `DummyRegressor` | `majority_errors`, `checked_lookup`, `column_hits`, `mean_excess`, `median_minimizes_pairs` | Compare dense and sparse prior draws, zero-weight quantile boundaries and stream positions after reload. [Baselines](../tests/test_dummy.py) |
 | ensemble | `IsolationForest` | — | Seeded subsampling, path lengths and contamination thresholds. [Anomalies](../tests/anomaly_forest.rs) |
 | feature_extraction | `PatchExtractor` | — | Patch order, legal image boundaries and output shape. [Features](../tests/features.rs) |
-| frozen | `FrozenEstimator` | — | Fitting preserves the wrapped estimator and its predictions. [Frozen fit](../tests/compose.rs) |
+| frozen | `FrozenEstimator` | `isolation_iff`, `candidate_value`, `previous_fit` | Verify identity of the wrapped model across refits, saved state and third-party clone hooks. [Frozen fit](../tests/compose.rs), [search clones](../tests/test_frozen_composition.py) |
 | gaussian_process | `GaussianProcessClassifier`, `GaussianProcessRegressor` | `laplace_newton_row`, `gp_variance_square` | Duplicate points, ill-conditioning and approximate posterior probabilities. [GP](../tests/test_gaussian_process.py) |
 | impute | `IterativeImputer` | `imputation_bounds`, `shuffled_ids` | Convergence, column order, all-missing features and clipping. [Imputation](../tests/imputation.rs) |
 | kernel_approximation | `Nystroem` | `permutation_prefix` | Check Gram reconstruction for repeated or nearly dependent landmarks. [Landmarks](../tests/kernels.rs) |
@@ -386,7 +394,7 @@ does not control eigensolver accuracy or convergence.
 | multioutput | `MultiOutputClassifier`, `MultiOutputRegressor` | `independent_output`, `output_entry`, `label_outputs`, `subset_coding`, `full_score` | Compare per-output R² and the uniform aggregate with separate fits on constant, varying and singleton targets. [Multi-output](../tests/multioutput.rs) |
 | neighbors | `KernelDensity`, `NeighborhoodComponentsAnalysis` | — | Log-density tails, bandwidth and gradient checks. [Neighbors](../tests/neighbors.rs) |
 | neural_network | `BernoulliRBM` | `rbm_flip_logit` | Seeded sampling, persistent chains and minibatch boundaries. [RBM](../tests/test_neural_network.py) |
-| pipeline | `Pipeline` | — | Actual fit/transform dispatch, training-only state and invalid shapes. [Integration](../tests/classifier_pipeline.rs) |
+| pipeline | `Pipeline` | `exported_path`, `replaced_subtree`, `path_resolution`, `route_order` | Actual fit/transform dispatch, training-only state and invalid shapes. [Integration](../tests/classifier_pipeline.rs), [weight routing](../tests/test_workflow_contracts.py) |
 | preprocessing | `Binarizer`, `FunctionTransformer`, `MaxAbsScaler`, `MinMaxScaler`, `Normalizer`, `RobustScaler` | — | Strict thresholds, arbitrary callbacks, zero scales and sparse layout. [Scaling](../tests/preprocess.rs), [callbacks](../tests/test_full_coverage.py) |
 | preprocessing | `PowerTransformer` | `power_score_shift` | Stability near limiting powers and fitted likelihood agreement. [Power](../tests/power.rs) |
 | random_projection | `GaussianRandomProjection`, `SparseRandomProjection` | `projection_energy`, `sparse_sign_energy`, `signed_support` | Measured distortion across seeds and densities; expected energy assumes moments and gives no tail bound. [Projections](../tests/random_projection.rs) |
