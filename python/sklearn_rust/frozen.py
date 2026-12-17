@@ -1,8 +1,35 @@
 """Wrap an already-fitted estimator so fit is a no-op."""
 import copy
+import sys
 
 from ._base import (_Estimator, _estimator_type_of, _not_fitted, _pairwise_input_of,
                     _tags_of, _wrapped_is_fitted)
+
+
+def _frozen(estimator):
+    # An upstream wrapper necessarily has its module loaded already.
+    reference = getattr(sys.modules.get("sklearn.frozen"), "FrozenEstimator", ())
+    return isinstance(estimator, (FrozenEstimator, reference))
+
+
+def _isolate_frozen(value):
+    """Give a clone its own editable wrapper, sharing the trained payload."""
+    if _frozen(value):
+        return copy.copy(value)
+    # An external clone hook may have cloned an entire composition itself.
+    # Follow constructor fields only, stopping at the first frozen wrapper.
+    if type(value) in (list, tuple):
+        items = [_isolate_frozen(item) for item in value]
+        return value if all(a is b for a, b in zip(items, value)) else type(value)(items)
+    if type(value) is dict:
+        items = {k: _isolate_frozen(v) for k, v in value.items()}
+        return value if all(items[k] is v for k, v in value.items()) else items
+    if not isinstance(value, type) and hasattr(value, "get_params") and hasattr(value, "set_params"):
+        updates = {k: new for k, v in value.get_params(deep=False).items()
+                   if (new := _isolate_frozen(v)) is not v}
+        if updates:
+            return copy.copy(value).set_params(**updates)
+    return value
 
 
 class FrozenEstimator(_Estimator):

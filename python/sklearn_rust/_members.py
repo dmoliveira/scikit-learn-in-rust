@@ -5,7 +5,8 @@ from time import perf_counter
 
 import numpy as np
 
-from ._base import _input_names, _not_fitted, _tags_of, _Transformer
+from ._base import _fresh_estimator, _input_names, _not_fitted, _tags_of, _Transformer
+from .frozen import _isolate_frozen
 
 
 def _member_jobs(n_jobs):
@@ -38,6 +39,12 @@ def _ordered_map(function, items, n_jobs, *, count=None):
         while pending:
             results.append(pending.popleft().result())
     return results
+
+
+def _fresh_member(estimator):
+    # A later template edit must not retarget an already fitted member
+    # or change the meaning of its saved response columns.
+    return _fresh_estimator(estimator, _isolate_frozen)
 
 
 class _NamedEstimators(dict):

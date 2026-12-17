@@ -10,10 +10,10 @@ import numpy as np
 
 from . import _native
 from ._base import (
-    _array, _Classifier, _estimator_type_of, _fresh_estimator, _matrix, _member_response,
+    _array, _Classifier, _estimator_type_of, _matrix, _member_response,
     _not_fitted, _pairwise_input_of, _seed, _tags_of,
 )
-from ._members import _member_jobs, _ordered_map
+from ._members import _fresh_member, _member_jobs, _ordered_map
 from .preprocessing import LabelBinarizer, _binarizer_input
 
 
@@ -97,7 +97,7 @@ def _fit_indicator(estimator, x, targets, k):
         column[rows] = 1
     else:
         column = targets[:, k].astype(np.intp, copy=True)
-    return _fresh_estimator(estimator).fit(x.copy(), column)
+    return _fresh_member(estimator).fit(x.copy(), column)
 
 
 def _ovr_scores(model, x):
@@ -185,7 +185,7 @@ class OneVsRestClassifier(_OneVs):
                 if multilabel:
                     model = _fit_indicator(estimator, x, y, k)
                 else:
-                    model = _fresh_estimator(estimator).fit(x.copy(), (codes == k).astype(np.intp))
+                    model = _fresh_member(estimator).fit(x.copy(), (codes == k).astype(np.intp))
                 if verbose >= 10:
                     stream.write(f"[OneVsRestClassifier] Fitted class index {k}\n")
                 return model
@@ -271,7 +271,7 @@ class OneVsOneClassifier(_OneVs):
             yb = (codes[rows] == j).astype(np.intp)
             # A pairwise column identifies a training row, not a feature.
             subset = np.ix_(rows, rows) if pairwise else rows
-            model = _fresh_estimator(estimator).fit(x[subset], yb)
+            model = _fresh_member(estimator).fit(x[subset], yb)
             return (model, rows) if pairwise else model
 
         pairs = itertools.combinations(range(len(classes)), 2)
@@ -378,7 +378,7 @@ class OutputCodeClassifier(_Multiclass):
         def train(bit):
             if np.all(bit == bit[0]):
                 return _ConstantBit(bit[0])
-            return _fresh_estimator(estimator).fit(x.copy(), bit[codes].astype(np.intp))
+            return _fresh_member(estimator).fit(x.copy(), bit[codes].astype(np.intp))
 
         estimators = _ordered_map(train, book.T, jobs)
         self.classes_, self.code_book_, self.estimators_ = classes, book, estimators

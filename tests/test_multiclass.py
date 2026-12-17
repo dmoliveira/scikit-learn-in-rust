@@ -10,10 +10,12 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn.base import clone
 from sklearn.dummy import DummyClassifier
+from sklearn.frozen import FrozenEstimator
 from sklearn.linear_model import RidgeClassifier
 from sklearn.model_selection import cross_val_score
 from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier
 from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import Pipeline
 from sklearn.utils import get_tags
 
 import sklearn_rust as sr
@@ -67,6 +69,28 @@ def test_parallel_indicator_members_can_write_features_and_targets(storage):
     assert_array_equal(out.toarray() if sparse.issparse(out) else out, [[1, 0]] * len(X))
     assert_array_equal(x, X)
     assert_array_equal(y.toarray() if sparse.issparse(y) else y, bits)
+
+
+@pytest.mark.parametrize("freeze", [sr.FrozenEstimator, FrozenEstimator])
+@pytest.mark.parametrize("pipeline", [None, sr.Pipeline, Pipeline])
+@pytest.mark.parametrize("strategy", [sr.OneVsRestClassifier, sr.OneVsOneClassifier, sr.OutputCodeClassifier])
+def test_frozen_binary_members_share_a_fit_but_not_template_edits(strategy, pipeline, freeze):
+    original = sr.LogisticRegression().fit(X, Y == 10)
+    replacement = sr.LogisticRegression().fit(X, Y != 10)
+    frozen = freeze(original)
+    template = pipeline([("last", frozen)]) if pipeline else frozen
+    opts = dict(random_state=2, code_size=4.) if strategy is sr.OutputCodeClassifier else {}
+    model = strategy(template, n_jobs=2, **opts).fit(X, Y)
+    # Skip constant code bits, which did not fit a classifier.
+    members = [m.named_steps["last"] if pipeline else m for m in model.estimators_
+               if isinstance(m, pipeline or freeze)]
+    assert len(members) >= 2
+    frozen.set_params(estimator=replacement)
+    assert all(m.estimator is original for m in members)
+    assert_array_equal(members[0].predict(X), original.predict(X))
+    members[0].set_params(estimator=replacement)
+    assert all(m.estimator is original for m in members[1:])
+    assert_array_equal(members[1].predict(X), original.predict(X))
 
 
 @pytest.mark.parametrize("strategy", [OneVsRestClassifier, OneVsOneClassifier, OutputCodeClassifier])

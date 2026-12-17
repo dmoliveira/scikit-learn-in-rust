@@ -303,17 +303,18 @@ def _tags_of(estimator: Any) -> Tags:
     return get_tags(estimator)
 
 
-def _fresh_estimator(estimator: Any) -> Any:
+def _fresh_estimator(estimator: Any, on_clone: Callable[[Any], Any] | None = None) -> Any:
     """Clone configuration without trying to pickle fitted native state."""
     # Pipeline steps and ensemble members are themselves estimator templates.
     if type(estimator) in (tuple, list):
-        return type(estimator)(_fresh_estimator(item) for item in estimator)
+        return type(estimator)(_fresh_estimator(item, on_clone) for item in estimator)
     if type(estimator) is dict:
-        return {key: _fresh_estimator(value) for key, value in estimator.items()}
+        return {key: _fresh_estimator(value, on_clone) for key, value in estimator.items()}
     if hasattr(estimator, "__sklearn_clone__"):
-        return estimator.__sklearn_clone__()
+        model = estimator.__sklearn_clone__()
+        return model if on_clone is None else on_clone(model)
     if isinstance(estimator, _Estimator):
-        return type(estimator)(**_fresh_estimator(estimator.get_params(deep=False)))
+        return type(estimator)(**_fresh_estimator(estimator.get_params(deep=False), on_clone))
     return copy.deepcopy(estimator)
 
 
