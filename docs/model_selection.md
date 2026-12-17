@@ -25,9 +25,18 @@ different IDs give four one-hot columns with four stored entries in 16
 cells. At the default `sparse_threshold=0.3`, `ColumnTransformer` chooses
 CSR because `4/16 < 0.3`. Pass through a dense column of zeros and all
 four of its cells count as stored: `8/20` now gives a dense result.
-The fitted `sparse_output_` decision applies to later queries, even if
-every ID is unknown. `FeatureUnion` returns CSR whenever any branch is
-sparse. [Try the weighted, mixed and wide examples](../tests/test_full_coverage.py).
+The fitted decision reported by `sparse_output_` applies to later queries,
+even if every ID is unknown. A zero-width result is dense. `FeatureUnion`
+instead returns CSR whenever any active branch is sparse, including one
+of width zero. [Try the mixed and wide examples](../tests/test_full_coverage.py).
+
+**Why can a sparse result contain fewer entries than the cutoff counted?**
+Suppose one row has eight columns, with `100` and `60` stored at the same
+position and an explicit zero elsewhere. The density for fitting is `3/8`.
+A threshold of `3/8` gives dense output; `0.4` gives CSR. Either way,
+assembly sums the repeated entries to **160**, even if both were stored
+as signed bytes. The CSR result has two stored positions, including the
+zero. [Check the cutoff and sums](../tests/test_branch_storage.py).
 
 **What happens to unselected columns?** Python `ColumnTransformer` drops
 them by default. Set `remainder="passthrough"` to append their original
@@ -86,9 +95,20 @@ returned training block directly, including cross-fitted values. An in-place
 scaler receives a separate dense or sparse array so a passthrough branch
 still returns the original features.
 
+Weights apply to the sum at each sparse coordinate. A zero weight keeps
+the branch's columns, so a following passthrough still starts in the same
+place. Integer weights widen integer storage when needed. A product outside
+the available 64-bit ranges, or a join that would round an integer ID to a
+different value, raises an error. The [placement proof](../proofs/BranchStorage.lean)
+uses exact arithmetic; the [Python checks](../benchmarks/check_branch_storage.py)
+also cover cancellation, narrow thresholds and mixed dtypes.
+
 Both Python composers give supervised branches private targets. If a
 branch centers `[1, 2, 3]` in place, the next branch still sees a mean
 of **2**. This also holds for a transformer fitted on remaining columns.
+Editing a selector in `transformers_`, rearranging the fitted lists or
+overwriting the reported storage choice does not redirect queries, feature
+names or column recovery. The fitted transformer objects themselves are shared.
 Changing a frozen template affects the next successful fit, including
 when the frozen step is [inside a pipeline](../tests/test_frozen_composition.py).
 

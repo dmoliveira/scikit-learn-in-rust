@@ -383,7 +383,7 @@ def _fit_transform(step: Any, x: Any, y: Any, /, **fit_params: Any) -> Any:
 
 
 def _stack_blocks(named: list[tuple[str, Any]], rows: int, *, sparse: bool | None = None) -> Any:
-    """A union follows any sparse branch; a column transformer supplies its fitted policy."""
+    """FeatureUnion follows any sparse branch; ColumnTransformer supplies its fitted policy."""
     if not named:
         return np.empty((rows, 0))
     # The cutoff counts the original stored positions, including explicit

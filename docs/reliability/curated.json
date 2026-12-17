@@ -706,7 +706,7 @@
       "name": "ColumnTransformer",
       "source": [
         "src/compose.rs", "python/sklearn_rust/compose.py", "python/sklearn_rust/_base.py",
-        "python/sklearn_rust/_column_inverse.py"
+        "python/sklearn_rust/_column_inverse.py", "python/sklearn_rust/_sparse.py"
       ],
       "tests": [
         "tests/mixed_pipeline.rs",
@@ -717,11 +717,63 @@
         "benchmarks/check_clipped_recovery.py",
         "tests/test_column_transformer.py",
         "tests/test_composed_names.py",
+        "tests/test_branch_storage.py",
+        "benchmarks/check_branch_storage.py",
         "tests/test_fitted_templates.py",
         "tests/test_frozen_composition.py",
         "benchmarks/tests/selection_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "original_counts",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "Scanning active training blocks counts all cells of each dense block and every stored sparse position before consolidation, including duplicates and zeros."
+        },
+        {
+          "name": "count_perm",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "Reordering fixed training blocks preserves area, charged entries and the presence of sparse storage. Column positions can still change."
+        },
+        {
+          "name": "fitted_cut",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "For the supplied comparison, Python selects CSR exactly when a sparse branch exists, the training area is positive and the original counts pass that comparison. Scalar rounding is tested separately."
+        },
+        {
+          "name": "empty_output",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "Zero total width gives dense output even when a fitted branch returns an empty sparse matrix."
+        },
+        {
+          "name": "exact_cut",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "For an exact rational threshold with positive denominator, the strict density comparison equals a cross-product budget. Equality selects dense output."
+        },
+        {
+          "name": "dense_padding",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "At a rational cutoff between zero and one, adding a fully charged dense block cannot turn a dense decision into CSR, even if the new values are all zero."
+        },
+        {
+          "name": "early_reduction",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "At fixed widths and a rational cutoff, reducing sparse entries too early changes dense to CSR exactly when the strict budget separates the two counts."
+        },
+        {
+          "name": "combined_run",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "Combining a run at one repeated coordinate before column placement preserves every exact rational cell value, independently of the earlier storage decision."
+        },
+        {
+          "name": "inside_span",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "Local column bounds ensure that all shifted entries of a group stay inside its half-open output range, including explicit zeros."
+        },
+        {
+          "name": "fitted_cell",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "At fitted widths, with unit weights and valid local coordinates, each assembled cell reads exactly the corresponding branch sum. The arithmetic model uses rationals."
+        },
         {
           "name": "immediate_read",
           "path": "proofs/CallbackBuffers.lean",
@@ -12499,15 +12551,70 @@
       ],
       "module": "pipeline",
       "name": "FeatureUnion",
-      "source": ["src/pipeline.rs", "src/pipeline/union.rs", "python/sklearn_rust/pipeline.py"],
+      "source": [
+        "src/pipeline.rs", "src/pipeline/union.rs", "python/sklearn_rust/pipeline.py",
+        "python/sklearn_rust/_base.py", "python/sklearn_rust/_sparse.py"
+      ],
       "tests": [
         "tests/composition.rs",
         "tests/test_composed_names.py",
+        "tests/test_branch_storage.py",
+        "benchmarks/check_branch_storage.py",
         "tests/test_fitted_templates.py",
         "tests/test_frozen_composition.py",
         "benchmarks/tests/composition_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "union_sparse",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "The Python union chooses CSR iff at least one active output is sparse, even for zero width or zero weight."
+        },
+        {
+          "name": "stored_sites",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "Scaling a list of stored entries changes no coordinates. Placement shifts each column by the branch start, even at weight zero."
+        },
+        {
+          "name": "placed_value",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "At each shifted site, the sum of exact weighted contributions equals the weight times the sum at the original site."
+        },
+        {
+          "name": "combined_run",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "For exact rational arithmetic, reducing a run to one reading before weighting preserves every local cell. Floating-point overflow and cancellation are checked separately."
+        },
+        {
+          "name": "join_append",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "The next group starts after the combined width of earlier branches, regardless of their weights, empty outputs or numbers of stored entries."
+        },
+        {
+          "name": "inside_span",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "A group of valid local entries contributes only within its own half-open span. Empty groups cannot supply even a stored zero."
+        },
+        {
+          "name": "weighted_cell",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "Every cell inside a placed block equals its exact weighted local sum. Valid prefix and suffix blocks cannot contribute to it."
+        },
+        {
+          "name": "fitted_cell",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "For valid coordinates and query widths matching training, each fitted slice reads the weighted branch values at their original local positions. This assumes exact arithmetic."
+        },
+        {
+          "name": "zero_then_raw",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "With finite rational values, a zero-weight branch contributes zeros across its full width. A following unit-weight passthrough retains all its readings at the shifted positions."
+        },
+        {
+          "name": "product_range",
+          "path": "proofs/BranchStorage.lean",
+          "scope": "An integer weight maps a nonempty integer interval into a storage range iff both endpoint products fit, for either sign of the weight."
+        },
         {
           "name": "saved_prefix",
           "path": "proofs/CallbackBuffers.lean",

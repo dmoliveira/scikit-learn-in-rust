@@ -80,7 +80,11 @@ def numeric_entries(x, *, allow_nan=False):
 
 
 def logical_entries(x, *, allow_nan=False):
-    """Combine repeated real coordinates, preserving unrelated integer keys and explicit zeros."""
+    """Combine repeated real coordinates, preserving unrelated integer keys and explicit zeros.
+
+    ColumnTransformer counts storage before this step. FeatureUnion needs
+    the resulting readings before multiplying a branch by its weight.
+    """
     if getattr(x, "has_canonical_format", True) or x.dtype.kind not in "biuf":
         return x
     # COO does not promise uniqueness, even for a simple unsorted list.
