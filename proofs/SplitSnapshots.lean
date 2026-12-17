@@ -346,8 +346,21 @@ theorem candidate_replay {n i : Nat} {ps : List (Pair S)} {s : S} {p : Pair S}
     List.getElem?_map, row]
   rfl
 
+-- Keep the fold available to the callback: some candidates project
+-- columns by its training rows. Except stops at the first error.
+theorem ordered_requests (cs : List C) (plan : List Fold)
+    (step : A → C → Fold → Except E A) (state : A) :
+    cs.foldlM (fun a c => plan.foldlM (fun v f => step v c f) a) state =
+    (requests cs plan).foldlM (fun a cf => step a cf.1 cf.2) state := by
+  induction cs generalizing state with
+  | nil => rfl
+  | cons c cs ih =>
+    rw [show requests (c :: cs) plan = plan.map (Prod.mk c) ++ requests cs plan from rfl]
+    simp only [List.foldlM_cons, List.foldlM_append, List.foldlM_map]
+    exact congrArg (fun k => Bind.bind _ k) (funext ih)
+
 -- Compare nested evaluation with a flat, independent ordered gather.
--- Arbitrary state can record every call. Except stops at the first error.
+-- Arbitrary state can record every call.
 abbrev Data (X Y : Type) := List (X × Y) × List (X × Y)
 
 def direct (x : Nat → X) (y : Nat → Y) (f : Fold) : Data X Y :=
@@ -358,13 +371,8 @@ theorem ordered_evaluation (cs : List C) (plan : List Fold) (x : Nat → X) (y :
     cs.foldlM (fun a c => plan.foldlM
       (fun v f => call v c (pairs (gather x y f) y)) a) state =
     (requests cs plan).foldlM (fun a cf => call a cf.1 (direct x y cf.2)) state := by
-  induction cs generalizing state with
-  | nil => rfl
-  | cons c cs ih =>
-    rw [show requests (c :: cs) plan = plan.map (Prod.mk c) ++ requests cs plan from rfl]
-    simp only [List.foldlM_cons, List.foldlM_append, List.foldlM_map, paired_rows, direct]
-    simp only [paired_rows] at ih
-    exact congrArg (fun k => Bind.bind _ k) (funext ih)
+  simp only [paired_rows, direct]
+  exact ordered_requests cs plan (fun a c f => call a c (direct x y f)) state
 
 -- GraphicalLassoCV computes fixed statistics once per fold, then runs
 -- a path on each cached pair every round. The next grid may depend on
