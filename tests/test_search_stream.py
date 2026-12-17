@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy.stats import uniform
+from sklearn.base import BaseEstimator
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import ParameterSampler, RandomizedSearchCV
 
@@ -63,6 +64,45 @@ def test_custom_distribution_consumes_the_callers_stream_in_sorted_key_order():
     reference = list(ParameterSampler(space(expected), 5, random_state=expected))
     assert list(_parameter_samples(space(actual), 5, actual)) == reference
     _same_next_draws(actual, expected)
+
+
+def test_mutable_draw_is_captured_before_a_second_key_or_candidate_reuses_it():
+    class Shared:
+        def __init__(self):
+            self.buffer = np.empty(1, dtype=np.int64)
+
+        def rvs(self, random_state):
+            self.buffer[0] = random_state.randint(100)
+            return self.buffer
+
+    class Pair(BaseEstimator):
+        def __init__(self, a=None, b=None):
+            self.a, self.b = a, b
+
+        def fit(self, x, y):
+            return self
+
+        def score(self, x, y):
+            return 100 * self.a[0] + self.b[0]
+
+    expected, actual = _warm(), _warm()
+    pairs = []
+    for _ in range(7):
+        expected.randint(1)  # choice of dictionary
+        pairs.append([expected.randint(100), expected.randint(100)])
+    dist = Shared()
+    model = rust.RandomizedSearchCV(Pair(), {"b": dist, "a": dist}, n_iter=len(pairs),
+                                    cv=2, random_state=actual).fit(np.arange(8)[:, None], np.arange(8))
+    dist.buffer[:] = -1
+    _same_next_draws(actual, expected)
+    scores = [100 * a + b for a, b in pairs]
+    assert_array_equal(model.cv_results_["mean_test_score"], scores)
+    assert model.best_index_ == np.argmax(scores)
+    assert model.best_estimator_.score(None, None) == max(scores)
+    for i, pair in enumerate(pairs):
+        for key, value in zip(("a", "b"), pair):
+            assert_array_equal(model.cv_results_["params"][i][key], [value])
+            assert_array_equal(model.cv_results_["param_" + key][i], [value])
 
 
 def test_invalid_grid_does_not_advance_a_supplied_stream():

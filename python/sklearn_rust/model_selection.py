@@ -433,7 +433,9 @@ def _parameter_samples(space, n_iter, random_state):
         blocks = [sorted(grid.items()) for grid in grids]
         for _ in range(n_iter):
             block = blocks[rng.randint(len(blocks))]
-            yield {k: v.rvs(random_state=rng) if hasattr(v, "rvs")
+            # The next key may use the same distribution and scratch array.
+            # Capture each draw before advancing; finite choices are templates.
+            yield {k: _fresh_estimator(v.rvs(random_state=rng)) if hasattr(v, "rvs")
                    else v[rng.randint(len(v))] for k, v in block}
         return
 
