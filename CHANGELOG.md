@@ -7,6 +7,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Fixed
+
+- Power-zero Tweedie deviance recovers [finite mean squared losses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-masked-row-still-overflow)
+  when individual squares overflow or tiny residuals round away before averaging.
+
 ## 0.7.0 — 2026-12-17
 
 Which rows shaped a prediction, and which rows judged it? Try changing

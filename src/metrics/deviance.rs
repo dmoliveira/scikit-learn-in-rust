@@ -1,6 +1,8 @@
 //! Unit deviances shared by regression scores and generalized linear models.
+use super::batch_errors::Loss;
 use crate::{
     Result, Vector, array_all,
+    reduction::roundoff,
     sample_weight::{self, Rules},
 };
 
@@ -112,11 +114,73 @@ impl<'a> Targets<'a> {
         {
             return Err("expected one finite prediction per target, positive for nonzero power");
         }
-        let result = 2. * self.half_loss(predicted);
+        let mut result = 2. * self.half_loss(predicted);
+        // Even a normal mean can consist of subnormal weighted half-squares.
+        let tiny = result < 2. * f64::MIN_POSITIVE * self.y.len() as f64;
+        if self.power == 0. && (tiny || !result.is_finite()) {
+            result = match self.weights {
+                None => Loss::Mse.score(self.y, predicted).unwrap_or(f64::INFINITY),
+                Some(weights) => self.rescaled_square(predicted, weights, tiny),
+            };
+        }
         if !result.is_finite() {
             return Err("deviance overflow; rescale targets");
         }
         Ok(result)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn subnormal_square(&self, raw: f64, delta: f64) -> f64 {
+        // A nonzero subnormal ratio may retain just one significant bit.
+        // Raise its numerator by 54 bits and offset that in the residual.
+        let w = (raw * 2_f64.powi(54)) / self.mass;
+        let d = delta * 2_f64.powi(-27);
+        (w * d) * d
+    }
+
+    #[cold]
+    fn rescaled_square(&self, predicted: &Vector, weights: &Vector, tiny: bool) -> f64 {
+        // On overflow even the subtraction can fail. Quarter both inputs
+        // first, then apply the weight before the second multiplication.
+        // For tiny losses subtract first so equal large values still cancel.
+        let unit = if tiny { 2_f64.powi(-600) } else { 4. };
+        let (mut sum, mut correction) = (0., 0.);
+        for ((&y, &mu), &raw) in self.y.iter().zip(predicted).zip(weights) {
+            let w = raw / self.mass;
+            if w == 0. || y == mu {
+                continue;
+            }
+            let d = if tiny {
+                (y - mu) / unit
+            } else {
+                y / unit - mu / unit
+            };
+            let term = if w.is_subnormal() {
+                self.subnormal_square(raw, d)
+            } else {
+                (w * d) * d
+            };
+            let next = sum + term;
+            correction += roundoff(sum, term, next);
+            sum = next;
+        }
+        (sum + correction) * unit * unit
+    }
+
+    #[inline]
+    fn weighted_half(&self, raw: f64, y: f64, mu: f64, power: f64) -> f64 {
+        let w = raw / self.mass;
+        if w < f64::MIN_POSITIVE {
+            if w == 0. {
+                // Even finite inputs can overflow on subtraction.
+                return 0.;
+            }
+            if power == 0. {
+                return 0.5 * self.subnormal_square(raw, y - mu);
+            }
+        }
+        w * half(y, mu, power)
     }
 
     // All rows have passed the domain checks, including any excluded below.
@@ -133,20 +197,13 @@ impl<'a> Targets<'a> {
                 if raw == 0. {
                     continue;
                 }
-                // Division can itself round to zero. Skip the residual
-                // then too: even finite inputs can overflow on subtraction.
-                let w = raw / self.mass;
-                if w > 0. {
-                    loss += w * half(target, prediction, 0.);
-                }
+                loss += self.weighted_half(raw, target, prediction, 0.);
             }
             return loss;
         }
         for i in 0..self.y.len() {
-            let w = self.weight(i);
-            if w > 0. {
-                loss += w * half(self.y[i], predicted[i], self.power);
-            }
+            let raw = self.weights.map_or(1., |w| w[i]);
+            loss += self.weighted_half(raw, self.y[i], predicted[i], self.power);
         }
         loss
     }

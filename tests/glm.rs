@@ -106,6 +106,83 @@ fn weighted_squared_deviance_preserves_logical_order_and_d2() -> Result<()> {
 }
 
 #[test]
+fn a_finite_weighted_square_can_outlive_its_residual() -> Result<()> {
+    let zero = Vector::zeros(2);
+    for exponent in [513, 530, 535, 537] {
+        let large = 2_f64.powi(exponent);
+        let y = array![0., large];
+        // The small normalized weight is still nonzero, down to 2^-1074.
+        // The exact mean is 1 / (1 + 2^(-2*exponent)), which rounds to 1.
+        let w = array![large, large.recip()];
+        for sign in [1., -1.] {
+            let weights = &w * sign;
+            let loss = |y, w| mean_tweedie_deviance_with_sample_weight(y, &zero, 0., w);
+            assert_eq!(loss(&y, &weights)?, 1.);
+            let reversed = |v: &Vector| v.clone().slice_move(ndarray::s![..;-1]);
+            assert_eq!(loss(&reversed(&y), &reversed(&weights))?, 1.);
+        }
+    }
+    // Even the subtraction overflows here, but 2^-1074 * (2^1024)^2 fits.
+    let edge = 2_f64.powi(1023);
+    let w = array![1., f64::from_bits(1)];
+    let y = array![0., edge];
+    let p = array![0., -edge];
+    assert_eq!(
+        mean_tweedie_deviance_with_sample_weight(&y, &p, 0., &w)?,
+        2_f64.powi(974)
+    );
+    assert!(mean_tweedie_deviance(&y, &p, 0.).is_err());
+    // One square is 2^1026, but averaging it over eight rows fits.
+    let mut y = Vector::zeros(8);
+    y[7] = 2_f64.powi(513);
+    assert_eq!(
+        mean_tweedie_deviance(&y, &Vector::zeros(8), 0.)?,
+        2_f64.powi(1023)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_subnormal_weight_ratio_can_still_set_a_normal_loss() -> Result<()> {
+    let large = 2_f64.powi(512);
+    let y = array![0., large];
+    let p = Vector::zeros(2);
+    // Dividing 2^-1074 by 1.5 rounds back to 2^-1074. Using that
+    // rounded ratio in the square would overstate the result by 50%.
+    let w = array![1.5, f64::from_bits(1)];
+    let expected = 2_f64.powi(-50) / 1.5;
+    assert_eq!(
+        mean_tweedie_deviance_with_sample_weight(&y, &p, 0., &w)?,
+        expected
+    );
+    Ok(())
+}
+
+#[test]
+fn squared_deviance_rounds_after_averaging_tiny_residuals() -> Result<()> {
+    let x = 2_f64.powi(-537);
+    let tiny = f64::from_bits(1);
+    let zero = Vector::zeros(2);
+    // In units of the least subnormal, these are 1/2, 5/8 and 3/4.
+    assert_eq!(mean_tweedie_deviance(&array![x, 0.], &zero, 0.)?, 0.);
+    assert_eq!(mean_tweedie_deviance(&array![x, x / 2.], &zero, 0.)?, tiny);
+    let y = array![f64::MAX, x];
+    let p = array![f64::MAX, 0.];
+    assert_eq!(
+        mean_tweedie_deviance_with_sample_weight(&y, &p, 0., &array![-1., -3.])?,
+        tiny
+    );
+    // A normal mean can still consist entirely of subnormal terms.
+    let x = 1.25 * 2_f64.powi(-511);
+    let y = Vector::from_elem(257, x);
+    let p = Vector::zeros(y.len());
+    let weighted = mean_tweedie_deviance_with_sample_weight(&y, &p, 0., &Vector::ones(y.len()))?;
+    assert_eq!(mean_tweedie_deviance(&y, &p, 0.)?, x * x);
+    assert!((weighted - x * x).abs() <= tiny); // One ulp for division by 257.
+    Ok(())
+}
+
+#[test]
 fn masks_exclude_unrepresentable_residuals_but_not_invalid_inputs() -> Result<()> {
     let mut y = array![-f64::MAX, -f64::MAX, 2., 3.];
     let mut p = array![f64::MAX, f64::MAX, 5., 4.];

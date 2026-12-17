@@ -656,9 +656,20 @@ For example, the smallest positive `f64` divided by 16 disappears.
 The [boundary cases](../tests/glm.rs) check both kinds of zero, common
 negative weights, and an infinite prediction on an excluded row.
 
-For packed vectors the loop reads slices in logical order. It keeps
-`w / sum(w)` and `0.5 × residual × residual` in the original order and
-adds terms one by one. This matters: multiplying by a rounded reciprocal
+What if the normalized weight is still nonzero? For targets `[0, 2^530]`,
+predictions `[0, 0]` and weights `[2^530, 2^-530]`, the exact mean squared
+loss is `1 / (1 + 2^-1060)`, which rounds to 1. Squaring the second
+residual first overflows. If the ordinary power-zero loss overflows or
+its average half-loss contribution is subnormal or zero, the metric
+retries the reduction. For weighted inputs it scales the residuals and
+applies the weight before the second multiplication. This also lets tiny
+residuals contribute to a representable mean. For a nonzero subnormal
+weight ratio, it shifts 54 bits from the square into the numerator before dividing.
+A weight that normalizes to zero is still excluded.
+
+For packed vectors the loop reads slices in logical order. For ordinary
+values it keeps `w / sum(w)` and `0.5 × residual × residual` in the
+original order and adds terms one by one. Multiplying by a rounded reciprocal
 or summing partial blocks can change the last bit. Strided vectors use
 the general solver. Loss and D² matched bit for bit across the tested
 layouts; the [independent comparison](../benchmarks/tests/sample_weight_reference.rs)
