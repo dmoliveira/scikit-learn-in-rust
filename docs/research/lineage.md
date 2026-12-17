@@ -55,6 +55,10 @@ print(part.reasons)  # {0: 'unknown or ambiguous all-zero category'}
   `StandardScaler(with_mean=False)`, a [missing mean](../fitted-state.md#can-a-missing-mean-still-give-a-usable-scale)
   can coexist with a usable divisor. An ordinary NaN passing through defined
   units remains a recoverable NaN.
+* With `clip=True`, `MinMaxScaler` and `MaxAbsScaler` can map an outlier
+  and a boundary reading to [the same endpoint](../fitted-state.md#which-clipped-fields-can-a-column-transformer-restore).
+  The partial inverse masks those cells while keeping interior readings.
+  Keep the clipping settings used to produce the matrix.
 * Joining integer passthrough columns to floating indicators can turn
   `2**53 + 1` into `2**53`. Python rejects a lossy join while it still has
   both values. Supply a correctly typed input array: rounding **before**

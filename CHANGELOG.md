@@ -71,6 +71,10 @@ one training transform; `fit_transform` still uses combined training methods.
   recovery or narrow `StandardScaler` queries. The four affine scalers
   use one training input in `fit_transform` and keep the prior fit on
   output errors. Sparse scaling preserves repeated readings under cancellation.
+- With clipping enabled, `ColumnTransformer.inverse_transform` rejects
+  [ambiguous endpoints](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#which-clipped-fields-can-a-column-transformer-restore).
+  Use `partial=True` to keep the recoverable cells. Both column transformers
+  and feature unions can join dense `float16` values to sparse indicators.
 - Python `CountVectorizer`, `TfidfVectorizer` and `TfidfTransformer` use
   one training snapshot in `fit_transform` and keep the prior fit on output
   errors. [Repeated sparse counts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#when-does-adding-nothing-change-a-weight)

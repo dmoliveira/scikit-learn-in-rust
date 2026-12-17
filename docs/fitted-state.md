@@ -1029,6 +1029,37 @@ to writable floating arrays. Canonical CSR and CSC can also be reused
 by `MaxAbsScaler`. Read-only, integer or duplicate-coordinate inputs
 get separate storage. [Compare these cases with scikit-learn](../tests/test_extrema.py).
 
+### Which clipped fields can a column transformer restore?
+
+The standalone inverse above returns the reading at the boundary.
+`ColumnTransformer` asks for the **original** reading. Even a genuine
+training maximum is ambiguous once clipping is on:
+
+```python
+from sklearn_rust import ColumnTransformer, MinMaxScaler
+
+columns = ColumnTransformer([
+    ("level", MinMaxScaler((-1, 1), clip=True), [1]),
+], remainder="passthrough").fit([[1., 10.], [2., 14.]])
+z = columns.transform([[3., 12.], [4., 14.], [5., 20.]])
+part = columns.inverse_transform(z, partial=True)
+assert part.values.tolist() == [[3., 12.], [4., None], [5., None]]
+assert part.missing[:, 1].tolist() == [False, True, True]
+```
+
+The default strict inverse raises for this batch. With defined units, an
+interior reading or a genuine NaN survives. Use the **same clipping
+settings** as when producing the matrix. If another branch widened the
+output, even `0.699999988079071` can be the `float32` endpoint for `0.7`.
+The decoder checks that exact rounded value only if the whole scaled block
+could have had that precision. A wider join can leave the precision
+ambiguous, so this check is conservative.
+
+[Lean](../proofs/ClippedRecovery.lean) characterizes the possible sources
+for a fixed exact affine map and supplied bounds. The
+[independent check](../benchmarks/check_clipped_recovery.py) groups
+complete dense and sparse outputs and compares the inputs in each group.
+
 ### Does an absent pixel change the scale?
 
 For `MaxAbsScaler`, an absent CSR entry is an observed zero. Try two
