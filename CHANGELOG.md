@@ -13,6 +13,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   could turn a sloped `SVR` fit into a constant and change the winning
   `epsilon`. `SVR` and `NuSVR` now keep small target differences through
   fitting, prediction and reload in both Rust and Python.
+- [Notebook charts](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
+  retry one temporary HTTP failure. If playback is still unavailable,
+  the saved figure stays visible. Use **Retry** to load just that chart
+  and return to the linked frame.
 
 ## 0.13.0 — 2026-12-17
 

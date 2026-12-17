@@ -19,6 +19,58 @@ import support_columns
 
 
 class OperationControls(unittest.TestCase):
+    def test_learned_width_needs_a_feasible_pair_of_side_masses(self):
+        name, _, data, _, tol, _ = next(epsilon_tube.nu_cases())
+        labels, values = epsilon_tube.responses(API(), data, tol, name)
+        outputs = dict(zip(labels, values, strict=True))
+        for layout in data["layouts"]:
+            self.assertEqual(outputs[f"{layout} · ν 0.5 · Half-width"], 21/32)
+            self.assertEqual(outputs[f"{layout} · ν 1 · Half-width"], 0)
+            self.assertEqual(outputs[f"{layout} · ν 1 · Mass per side"], 7/8)
+            self.assertEqual(outputs[f"{layout} · ν 1 · Cancelled per side"], 1/8)
+
+        x, y, w = (np.asarray(data[k], float) for k in ("x", "y", "weights"))
+        model = API()(name, kernel="linear", nu=.5).fit(x, y, sample_weight=w)
+        # No changes to the signed coefficients, intercept or predictions.
+        # Half the budget cannot fund this fit. Twice the budget forces
+        # overlap and zero width, at which the old line is suboptimal.
+        for nu, reason in [(.25, "infeasible side mass"), (1, "nonoptimal")]:
+            model.nu = nu
+            with self.assertRaisesRegex(AssertionError, reason):
+                epsilon_tube.trace(API(), model, x, y, w, x, x)
+
+    def test_a_hidden_half_width_cannot_be_guessed_from_saturated_supports(self):
+        x = np.zeros((8, 1))
+        y = np.arange(8.) ** 2
+        model = API()("NuSVR", kernel="linear", nu=.25).fit(x, y)
+        # A range of widths is optimal. Two capped supports cannot tell
+        # us which width the reference used internally.
+        with self.assertRaisesRegex(AssertionError, "no unique"):
+            epsilon_tube.trace(API(), model, x, y, np.ones(8), x, x)
+
+    def test_learned_tube_search_separates_validation_and_refit_column_errors(self):
+        _, moved, invalid, features, gram = epsilon_tube.nu_cases()
+        self.assertIn("all samples", rejection(API(), invalid[0], invalid[2]))
+        self.assertIsNone(rejection(API(), invalid[0], dict(invalid[2], weights=[0, .25, .5, 1])))
+        self.assertEqual(dict(features[2], kernel="precomputed"), gram[2])
+        for name, _, data, _, tol, _ in (moved, features, gram):
+            model = epsilon_tube.GRIDS.get(name, name)
+            labels, values = epsilon_tube.responses(API(), data, tol, model)
+            out = dict(zip(labels, values, strict=True))
+            if name == model:
+                for pos in data["orders"]:
+                    self.assertEqual(out[f"{pos} · Half-width"], 21/32)
+                    self.assertEqual(out[f"{pos} · Prediction at 2"], (1 if pos == "first" else 65)/32)
+                continue
+            for pos in data["orders"]:
+                shifted = data["kernel"] == "precomputed" and pos != "last"
+                first = shifted and pos == "first"
+                self.assertEqual(out[f"{pos} · Selected ν"], 1 if first else .75)
+                self.assertEqual(out[f"{pos} · ν 0.75 · Half-width"], 35/64)
+                self.assertEqual(out[f"{pos} · ν 0.75 · R²"], (-4441 if first else 15015)/16384)
+                self.assertEqual(out[f"{pos} · Refit · Prediction at 2"],
+                                 1/8 if first else 3 if shifted else 2)
+
     def test_a_constant_tube_needs_a_certificate_not_just_agreement(self):
         (_, _, data, _, tol, _), *_ = epsilon_tube.cases()
         labels, values = epsilon_tube.responses(API(), data, tol)

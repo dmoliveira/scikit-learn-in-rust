@@ -33,8 +33,8 @@ revision; general source links follow the main branch.
 weight and query, training mode and penalty, flag and reading, blank row
 or storage layout and query, Bayes batch and query, MLP step (and query
 for a classifier), SVM tolerance and query, search weight destination or
-storage type, Ridge CV layout and penalty, one-class layout or zero-weight
-position (and ν in a grid), or tree replay, counts and query.
+storage type, Ridge CV layout and penalty, support layout or zero-weight
+position (and ε or ν where recorded), or tree replay, counts and query.
 A repeated, missing or mixed setting can change
 the answer. For example, query 4 gives class 41 at weight `0.000010`
 but 97 at `0.000011`. A link specifying both weights is rejected. If
@@ -135,6 +135,66 @@ See [which fitted state survives a restart](../fitted-state.md). With all rows
 and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
+
+### Can both sides of a learned tube share a support?
+
+Open [NuSVR on CSR rows](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=7ff3f97088800b993d77074a4f7da86ffc79e43934b37b0354663b6bf2f841bc&layout=CSR&nu=0.5).
+Fit `y = 2x` on `−1, 0, 1, 2` with weights `¼, ½, 1, 0` and `C = 1`.
+At ν = ½ each side has mass `ν × sum(weights) / 2 = 7/16`.
+The signed coefficients are `−¼, −3/16, 7/16`. Their absolute values
+sum to `7/8`. [Raise ν to 1](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=7ff3f97088800b993d77074a4f7da86ffc79e43934b37b0354663b6bf2f841bc&layout=dense&nu=1).
+Why does the sum rise to `3/2` instead of doubling to `7/4`?
+
+Both sides now use `x = 1`. Subtracting their coefficients cancels
+`1/8` **on each side**. The [half-width](../svm.md#how-wide-is-a-learned-tube)
+falls from `21/32` to zero. Rust exposes `epsilon_`. Scikit-learn 1.10.0
+does not, so its column shows a **reconstruction**. Overlap forces the
+width to zero. Otherwise, in these fits a support strictly inside its cap
+touches an edge, fixing the width. The recorder refuses to guess when all
+supports are capped and the width could be ambiguous. The two mass rows
+are derived for both engines. [Zero total weight](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=8cb710fe1a7eccfbe742236d36ded90aad9e660fee8be6f6e5f8d37f15a682ef)
+is rejected at fit.
+
+**Can a correct width give a wrong prediction?** [Move the unused row first](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=fda06b7b93724553efddbfb12ce41cbc4b8f5b323b017646bdb47fccf7733d10&zero=first).
+At ν = ½ the training optimum is unchanged. At query 2 the kernel row is
+`[4, −2, 0, 2]`. Rust reads columns 1, 2, 3 and predicts `65/32`.
+The reference reads 0, 1, 2 and predicts `1/32`.
+
+Now hold out `−2, 2` with targets `−2, 2`. Route `reg__sample_weight`
+only to the regression step. Their weights `1, 2` enter the refit, not
+the validation score. At ν = ¾ the validation line `(58x + 35)/64`
+gives R² `1 − ((47/64)² + (23/64)²) / 8 = 15015/16384`.
+
+| Inputs and unused row | R² at ν = ⅛, ¼, ½, ¾, 1 | Winner | Refit at −2, 2 |
+|---|---|---:|---|
+| [CSR](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=pipeline.Pipeline&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=f76156e7d3b1e1a1ff66cfa5c8792f33e12902a5222bf1032d1f7a6e57bd06a4&zero=first&nu=0.75), both engines, all three orders | 399/1024, 175/256, 3255/4096, 15015/16384, ¾ | ¾ | −2, 2 |
+| Precomputed, Rust all three orders or Python [last](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=5837068a953dde2f624f41e52d6d5ff764582196aaa7877736250dbebd56b35a&zero=last&nu=0.75) | Same as CSR | ¾ | −2, 2 |
+| Precomputed, Python [fourth](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=5837068a953dde2f624f41e52d6d5ff764582196aaa7877736250dbebd56b35a&zero=fourth&nu=0.75) | Same as CSR | ¾ | −3, 3 |
+| Precomputed, Python [first](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=model_selection.GridSearchCV&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=5837068a953dde2f624f41e52d6d5ff764582196aaa7877736250dbebd56b35a&zero=first&nu=1) | −497/1024, −273/256, −3401/4096, −4441/16384, −¼ | 1 | −⅛, ⅛ |
+
+Fourth is last during validation. Only the refit has supports after
+the unused row. Reading `2, −2` instead of `−2, 2` for coefficients
+`−5/16, −7/16` changes the slope by `−20/16 + 28/16 = ½`.
+These refit predictions are in-sample. Inspecting a different ν in
+the viewer changes the candidate, not the recorded winner.
+
+The [recorder](../../benchmarks/epsilon_tube.py) checks signed feasibility
+and exact primal–dual equality. The [offline check](../../tools/src/reliability/operations/epsilon.rs)
+fills the two weighted tails, reconstructs each edge and evaluates both
+column lookups. Use the [pinned environment](../../benchmarks/requirements.txt)
+at `e9d996c79b9410a6b3423e4ffbb78a7423101041`:
+
+```sh
+python benchmarks/operations.py --fixture 5837068a953dde2f624f41e52d6d5ff764582196aaa7877736250dbebd56b35a
+python benchmarks/test_operations.py
+```
+
+The [twentieth archive](runs/operations-e9d996c.json) repeats the previous
+92 comparisons and adds 373 pairs. **97 comparisons, 2,171 paired values,
+84 passes, 13 known differences.** Direct coverage rises from **26 to 27
+of 207**. This run has 16 pipeline paths and 13 paths with differences.
+Across the twenty runs those counts are 17 and 15. The earlier native
+`NuSVR` check already counted toward imported coverage.
 
 ### Same SVR scores, same refit?
 
