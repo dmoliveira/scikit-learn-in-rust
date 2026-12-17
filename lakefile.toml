@@ -20,8 +20,13 @@ defaultTargets = [
     "TargetBlock", "RankBits", "RankGuard", "TargetTable", "TargetCells", "TargetLayout",
     "SplitInputs", "TargetSplits", "TargetRefits", "FeatureRows", "HashRows",
     "CheckpointRead", "MetricRestore", "TargetFolds", "ClassRuns", "TargetStream", "FoldReplay",
-    "BrierRange", "BrierBin",
+    "BrierRange", "BrierBin", "KnotCurve",
 ]
+
+[[lean_lib]]
+name = "KnotCurve"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "BrierBin"
