@@ -723,6 +723,108 @@ fn sparse_center_distance_keeps_the_fractional_part_of_an_unshared_square() -> R
 }
 
 #[test]
+fn tiny_squared_losses_survive_weighting_and_accumulation() -> Result<()> {
+    let u = 2_f64.powi(-900);
+    let w = 2_f64.powi(1020);
+    let x = array![[-u], [u]];
+    let sparse = Features::from(&x).to_csr()?;
+    let weights = array![w, w];
+    let init = CentroidInit::Centers(array![[0.]]);
+    for rows in [Features::from(&x), Features::from(&sparse)] {
+        let fit = KMeans::new(1).fit_with_options(rows, Some(&weights), &init, None, 0.)?;
+        // Each u² rounds to zero, but 2 × w × u² = 2^-779.
+        let expected = 2_f64.powi(-779);
+        assert_eq!(fit.inertia, expected);
+        assert_eq!(fit.score_with_sample_weight(rows, &weights)?, -expected);
+        let online = MiniBatchKMeans {
+            init: init.clone(),
+            ..MiniBatchKMeans::new(1)
+        }
+        .partial_fit_with_sample_weight(rows, &weights)?;
+        assert_eq!(online.inertia, Some(expected));
+        // Ten quarters of the smallest subnormal round to two, ties to even.
+        let tiny = Matrix::from_elem((10, 1), 2_f64.powi(-538));
+        assert_eq!(fit.score(&tiny)?, -f64::from_bits(2));
+        // Here the square itself is normal; the weight makes each term tiny.
+        let normal = Matrix::from_elem((10, 1), 2_f64.powi(-400));
+        let light = Vector::from_elem(10, 2_f64.powi(-276));
+        assert_eq!(
+            fit.score_with_sample_weight(&normal, &light)?,
+            -f64::from_bits(2)
+        );
+        // A normal contribution must not absorb four three-quarter ULPs.
+        let mut mixed = Matrix::from_elem((5, 1), 2_f64.powi(-537));
+        mixed[[0, 0]] = 2_f64.powi(-511);
+        let weights = array![1., 0.75, 0.75, 0.75, 0.75];
+        assert_eq!(
+            fit.score_with_sample_weight(&mixed, &weights)?,
+            -(f64::MIN_POSITIVE + f64::from_bits(3))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_inertia_still_ranks_restarts_splits_and_online_steps() -> Result<()> {
+    // Random initialization draws the same indices regardless of scale.
+    // At 2^-700 every candidate's *reported* inertia is zero.
+    let x = array![[0.], [1.], [2.], [4.], [6.], [8.], [10.], [16.]];
+    for u in [1., 2_f64.powi(-700)] {
+        let data = &x * u;
+        let fit =
+            KMeans::new(3).fit_with_options(&data, None, &CentroidInit::Random, Some(6), 0.)?;
+        // The last point alone saves more than grouping it with 10.
+        assert_eq!(fit.centers, array![[1.75], [8.], [16.]] * u);
+        assert_eq!(fit.inertia, 16.75 * u * u);
+        // A light weight can underflow even the enlarged squares.
+        let weights = Vector::from_elem(data.nrows(), 2_f64.powi(-1000));
+        let light = KMeans::new(3).fit_with_options(
+            &data,
+            Some(&weights),
+            &CentroidInit::Random,
+            Some(6),
+            0.,
+        )?;
+        assert_eq!(light.labels, fit.labels);
+
+        let split = BisectingKMeans {
+            tol: 0.,
+            ..BisectingKMeans::new(3)
+        }
+        .fit(&data)?;
+        // The right leaf {8, 10, 16} has more scatter than {0, 1, 2, 4, 6}.
+        assert_eq!(split.labels, array![0, 0, 0, 0, 0, 2, 2, 1]);
+        let mini = MiniBatchKMeans {
+            init: CentroidInit::Random,
+            n_init: Some(1),
+            batch_size: 4,
+            max_no_improvement: Some(3),
+            reassignment_ratio: 0.,
+            ..MiniBatchKMeans::new(3)
+        }
+        .fit(&data)?;
+        assert_eq!(mini.n_steps, 7);
+        assert_eq!(mini.centers(), &(array![[3.0625], [9.75], [16.]] * u));
+    }
+    Ok(())
+}
+
+#[test]
+fn donor_order_survives_a_zero_rounded_loss() -> Result<()> {
+    let u = 2_f64.powi(-700);
+    let x = array![[u], [0.], [2. * u]];
+    let sparse = Features::from(&x).to_csr()?;
+    for rows in [Features::from(&x), Features::from(&sparse)] {
+        let init = CentroidInit::Centers(Matrix::zeros((3, 1)));
+        let fit = KMeans::new(3).fit_with_options(rows, None, &init, None, 0.)?;
+        assert_eq!(fit.centers, array![[0.], [2. * u], [u]]);
+        assert_eq!(fit.labels, array![2, 0, 1]);
+        assert_eq!(fit.inertia, 0.);
+    }
+    Ok(())
+}
+
+#[test]
 fn distinct_centers_can_have_zero_squared_distance() -> Result<()> {
     // At the smallest spacing even the whole triangle has zero rounded
     // squared length. The common coordinate must cancel before scaling.

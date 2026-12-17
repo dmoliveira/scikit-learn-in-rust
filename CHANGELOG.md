@@ -29,6 +29,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- K-means [keeps tiny losses](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  until after weighting and summation. They can decide a restart, a split
+  or a mini-batch stopping step even when the reported inertia rounds to zero.
 - K-means [assignments and transforms](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
   distinguish nearby centers even when squaring their distances rounds
   to zero. The reported squared loss can still be zero.

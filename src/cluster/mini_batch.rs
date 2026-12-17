@@ -1,7 +1,7 @@
 //! Weighted mini-batch updates. `fit` samples row indices with replacement;
 //! `partial_fit` uses the supplied batch once, applying weights directly.
 use super::centroid::{
-    Batch, CentroidInit, ShiftLimit, cdf, draw, nearest_labels, restarts, transform,
+    Batch, CentroidInit, Loss, ShiftLimit, cdf, draw, nearest_labels, restarts, transform,
 };
 use crate::{Labels, Matrix, Result, Vector, csr::Features, mt19937::Mt19937};
 
@@ -191,7 +191,7 @@ impl MiniBatchKMeans {
         // run draws its IDs to keep subsequent seeded batches reproducible.
         let validation = if online { vec![] } else { sample(&mut rng) };
         let mut best = None;
-        let mut lowest = f64::INFINITY;
+        let mut lowest = Loss::ordinary(f64::INFINITY);
         for _ in 0..if online { 1 } else { runs } {
             let ids;
             let batch = if init_size < n {
@@ -206,7 +206,7 @@ impl MiniBatchKMeans {
                 break;
             }
             let loss = data.subset(&validation, false).assign(&centers)?.inertia;
-            if loss < lowest {
+            if loss.compare(lowest).is_lt() {
                 lowest = loss;
                 best = Some(centers);
             }
@@ -247,7 +247,9 @@ impl MiniBatchKMeans {
         let cumulative = data.weights.map(|w| cdf(w.iter().copied())).transpose()?;
         let mut ids = vec![0; size];
         let alpha = (2. * size as f64 / (n as f64 + 1.)).min(1.);
-        let (mut smoothed, mut best, mut stale) = (0., f64::INFINITY, 0);
+        let mut smoothed = Loss::default();
+        let mut best = Loss::ordinary(f64::INFINITY);
+        let mut stale = 0;
         for i in 0..steps {
             // The draw already accounts for weights: apply unit weights here.
             for id in &mut ids {
@@ -257,11 +259,11 @@ impl MiniBatchKMeans {
                 };
             }
             let (inertia, converged) = model.step(data.subset(&ids, true), false, limit)?;
-            let mean = inertia / size as f64;
+            let mean = inertia.mean(size);
             smoothed = if i < 2 {
                 mean
             } else {
-                (1. - alpha) * smoothed + alpha * mean
+                smoothed.weighted(1. - alpha).add(mean.weighted(alpha))
             };
             if i == 0 {
                 continue;
@@ -269,7 +271,7 @@ impl MiniBatchKMeans {
             if converged {
                 break;
             }
-            if smoothed < best {
+            if smoothed.compare(best).is_lt() {
                 best = smoothed;
                 stale = 0;
             } else {
@@ -284,9 +286,10 @@ impl MiniBatchKMeans {
         if self.compute_labels {
             let final_rows = data.assign(&model.centers)?;
             model.labels = Some(final_rows.labels());
-            model.inertia = Some(final_rows.inertia);
+            model.inertia = Some(final_rows.inertia.rounded());
         } else {
-            let estimate = smoothed * data.weights.map_or(n as f64, |w| w.sum());
+            let mass = data.weights.map_or(n as f64, |w| w.sum());
+            let estimate = smoothed.weighted(mass).rounded();
             if !estimate.is_finite() {
                 return Err("inertia overflow; rescale X or weights");
             }
@@ -347,7 +350,7 @@ impl MiniBatchClusters {
         batch: Batch<'_>,
         label: bool,
         limit: Option<ShiftLimit>,
-    ) -> Result<(f64, bool)> {
+    ) -> Result<(Loss, bool)> {
         let steps = self.n_steps.checked_add(1).ok_or("step count overflow")?;
         let assignments = batch.assign(&self.centers)?;
         let (mut centers, mut counts) =
@@ -368,7 +371,7 @@ impl MiniBatchClusters {
         };
         // Commit only after validation, including predictions on the new centers.
         self.labels = result.as_ref().map(|a| a.labels());
-        self.inertia = result.map(|a| a.inertia);
+        self.inertia = result.map(|a| a.inertia.rounded());
         self.n_steps = steps;
         self.since = since;
         self.rng = rng;
@@ -383,16 +386,14 @@ impl MiniBatchClusters {
         transform(x.into(), &self.centers)
     }
     pub fn score<'a>(&self, x: impl Into<Features<'a>>) -> Result<f64> {
-        Ok(-Batch::new(x.into(), None)?.assign(&self.centers)?.inertia)
+        Batch::new(x.into(), None)?.score(&self.centers)
     }
     pub fn score_with_sample_weight<'a>(
         &self,
         x: impl Into<Features<'a>>,
         w: &Vector,
     ) -> Result<f64> {
-        Ok(-Batch::new(x.into(), Some(w))?
-            .assign(&self.centers)?
-            .inertia)
+        Batch::new(x.into(), Some(w))?.score(&self.centers)
     }
 }
 

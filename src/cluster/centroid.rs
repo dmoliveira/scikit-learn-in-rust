@@ -11,6 +11,10 @@ use crate::{
 };
 use rayon::prelude::*;
 
+mod loss;
+pub(super) use loss::{Loss, LossSum};
+use loss::{SCALE, Squared};
+
 #[derive(Clone, Debug, Default)]
 pub enum CentroidInit {
     /// Greedy weighted k-means++ with 2 + floor(log(k)) trials per center.
@@ -200,7 +204,7 @@ impl<'a> Batch<'a> {
     #[cold]
     fn small_variance_limit(self, tol: f64) -> ShiftLimit {
         // Scale differences, not values: a constant column can be huge.
-        let scale = 2_f64.powi(640);
+        let scale = SCALE;
         let scaled = self.mean_variance(|v, origin| (v - origin) * scale);
         if scaled == 0. {
             return ShiftLimit::absolute(0.);
@@ -336,11 +340,15 @@ impl<'a> Batch<'a> {
 
     pub fn assign(self, centers: &Matrix) -> Result<Assignments> {
         let mut assigned = Assignments {
-            rows: vec![(0, 0.); self.len()],
-            inertia: 0.,
+            rows: vec![(0, Squared::default()); self.len()],
+            inertia: Loss::default(),
         };
         self.reassign(centers, &mut assigned)?;
         Ok(assigned)
+    }
+
+    pub fn score(self, centers: &Matrix) -> Result<f64> {
+        Ok(-self.assign(centers)?.inertia.rounded())
     }
 
     // Compare labels before overwriting them. Lloyd needs only one row
@@ -359,13 +367,18 @@ impl<'a> Batch<'a> {
             })
             // Do not short-circuit: every distance is needed for the update.
             .reduce(|| false, |a, b| a | b);
-        assigned.inertia = assigned
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(i, &(_, d))| self.weight(i) * d)
-            .sum();
-        if !assigned.inertia.is_finite() {
+        let mut sum = LossSum::default();
+        if self.weights.is_none() {
+            for &(_, d) in &assigned.rows {
+                sum.push_unit(d);
+            }
+        } else {
+            for (i, &(_, d)) in assigned.rows.iter().enumerate() {
+                sum.push(d, self.weight(i));
+            }
+        }
+        assigned.inertia = sum.finish();
+        if !assigned.inertia.rounded().is_finite() {
             return Err("inertia overflow; rescale X or weights");
         }
         Ok(changed)
@@ -405,7 +418,7 @@ impl<'a> Batch<'a> {
         for (i, &(j, d)) in assignments.rows.iter().enumerate() {
             if self.weight(i) > 0. {
                 size[j] += 1;
-                if d > 0. {
+                if d.positive() {
                     far.push(i);
                 }
             }
@@ -413,7 +426,8 @@ impl<'a> Batch<'a> {
         far.sort_unstable_by(|&a, &b| {
             assignments.rows[b]
                 .1
-                .total_cmp(&assignments.rows[a].1)
+                .loss()
+                .compare(assignments.rows[a].1.loss())
                 .then(a.cmp(&b))
         });
         let mut far = far.into_iter();
@@ -547,8 +561,8 @@ impl<'a> Batch<'a> {
 }
 
 pub(super) struct Assignments {
-    pub rows: Vec<(usize, f64)>,
-    pub inertia: f64,
+    pub rows: Vec<(usize, Squared)>,
+    pub inertia: Loss,
 }
 
 impl Assignments {
@@ -610,7 +624,7 @@ impl<'a> Distances<'a> {
         Ok(Self { x, centers, energy })
     }
 
-    fn nearest(&self, i: usize) -> (usize, f64) {
+    fn nearest(&self, i: usize) -> (usize, Squared) {
         let (j, d) = if let Features::Dense(x) = self.x
             && let Some(data) = x.as_slice()
             && let Some(centers) = self.centers.as_slice()
@@ -624,7 +638,13 @@ impl<'a> Distances<'a> {
                     // One coordinate needs no sum of squares. Compare
                     // lengths directly, including exact matches.
                     let (j, d) = closest(centers.iter().map(|a| (x - a).abs()));
-                    return (j, d * d);
+                    let square = d * d;
+                    let loss = if square < f64::MIN_POSITIVE && d != 0. {
+                        Squared::enlarged((d * SCALE).powi(2))
+                    } else {
+                        Squared::ordinary(square)
+                    };
+                    return (j, loss);
                 }
                 [x, y] => closest(
                     centers
@@ -652,15 +672,14 @@ impl<'a> Distances<'a> {
         if d < f64::MIN_POSITIVE {
             self.refine(i, j)
         } else {
-            (j, d)
+            (j, Squared::ordinary(d))
         }
     }
 
     // Subtract before scaling: shared coordinates can be arbitrarily large.
     // Even the smallest nonzero difference then squares to a normal 2^-868.
     fn enlarged(&self, i: usize, j: usize) -> f64 {
-        let scale = 2_f64.powi(640);
-        let square = |x: f64, y: f64| ((x - y) * scale).powi(2);
+        let square = |x: f64, y: f64| ((x - y) * SCALE).powi(2);
         if let Features::Sparse(a) = self.x {
             // A coincident sparse row should not require a dense scan.
             let center = self.centers.row(j);
@@ -677,10 +696,10 @@ impl<'a> Distances<'a> {
     }
 
     #[cold]
-    fn refine(&self, i: usize, best: usize) -> (usize, f64) {
+    fn refine(&self, i: usize, best: usize) -> (usize, Squared) {
         let first = self.enlarged(i, best);
         if first == 0. {
-            return (best, 0.);
+            return (best, Squared::default());
         }
         // Distant centers can overflow in these units, but at least
         // one center is known to be close. Keep the original tie order.
@@ -691,8 +710,7 @@ impl<'a> Distances<'a> {
                 self.enlarged(i, j)
             }
         }));
-        let scale = 2_f64.powi(640);
-        (j, (d / scale) / scale)
+        (j, Squared::enlarged(d))
     }
 
     pub fn nearer_child(&self, i: usize, j: usize) -> Result<usize> {
@@ -765,7 +783,7 @@ pub(super) fn nearest_labels(x: Features<'_>, centers: &Matrix) -> Result<Labels
             for (i, label) in rows.iter_mut().enumerate() {
                 let (j, d) = metric.nearest(block * size + i);
                 *label = j;
-                total += d;
+                total += d.loss().rounded();
             }
             total
         })
@@ -787,7 +805,7 @@ pub(super) fn transform(x: Features<'_>, centers: &Matrix) -> Result<Matrix> {
         .for_each(|(i, mut row)| {
             for (j, square) in metric.distances(i).enumerate() {
                 row[j] = if square < f64::MIN_POSITIVE {
-                    metric.enlarged(i, j).sqrt() / 2_f64.powi(640)
+                    metric.enlarged(i, j).sqrt() / SCALE
                 } else {
                     square.sqrt()
                 };
@@ -806,16 +824,14 @@ impl Clusters {
         transform(x.into(), &self.centers)
     }
     pub fn score<'a>(&self, x: impl Into<Features<'a>>) -> Result<f64> {
-        Ok(-Batch::new(x.into(), None)?.assign(&self.centers)?.inertia)
+        Batch::new(x.into(), None)?.score(&self.centers)
     }
     pub fn score_with_sample_weight<'a>(
         &self,
         x: impl Into<Features<'a>>,
         w: &Vector,
     ) -> Result<f64> {
-        Ok(-Batch::new(x.into(), Some(w))?
-            .assign(&self.centers)?
-            .inertia)
+        Batch::new(x.into(), Some(w))?.score(&self.centers)
     }
 }
 
@@ -839,7 +855,7 @@ impl ShiftLimit {
     // If the product alone is tiny, enlarge the factors before multiplying.
     #[cold]
     fn small_product(a: f64, b: f64) -> Self {
-        let scale = 2_f64.powi(640);
+        let scale = SCALE;
         Self {
             threshold: (a * scale) * (b * scale),
             scale,
@@ -909,15 +925,17 @@ impl KMeans {
         let limit = batch.tolerance(tol)?;
         let seed: u32 = self.seed.try_into().map_err(|_| "expected 32-bit seed")?;
         let mut rng = Mt19937::new(seed);
-        let mut best: Option<Clusters> = None;
+        let mut best = None;
+        let mut lowest = Loss::ordinary(f64::INFINITY);
         for _ in 0..restarts(init, n_init, 10)? {
             let start = batch.initialize(init, self.n_clusters, &mut rng)?;
             let (centers, assigned, iterations) = batch.lloyd(start, self.max_iter, limit)?;
-            if best.as_ref().is_none_or(|m| assigned.inertia < m.inertia) {
+            if assigned.inertia.compare(lowest).is_lt() {
+                lowest = assigned.inertia;
                 best = Some(Clusters {
                     centers,
                     labels: assigned.labels(),
-                    inertia: assigned.inertia,
+                    inertia: assigned.inertia.rounded(),
                     iterations,
                 });
             }

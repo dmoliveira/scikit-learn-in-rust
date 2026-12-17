@@ -1,6 +1,6 @@
 //! Divisive clustering. Working leaves partition a single set of row IDs;
 //! only the two child centroids at each split are needed for routing.
-use super::centroid::{Batch, CentroidInit, Clusters, Distances, ShiftLimit};
+use super::centroid::{Batch, CentroidInit, Clusters, Distances, Loss, LossSum, ShiftLimit};
 use crate::{Labels, Matrix, Result, Vector, csr::Features, mt19937::Mt19937};
 use rayon::prelude::*;
 
@@ -79,7 +79,7 @@ impl std::ops::Deref for BisectingClusters {
 struct Leaf {
     node: usize,
     ids: Vec<usize>,
-    inertia: f64,
+    inertia: Loss,
 }
 
 impl BisectingKMeans {
@@ -124,32 +124,31 @@ impl BisectingKMeans {
         let mut active = vec![Leaf {
             node: 0,
             ids: (0..n).collect(),
-            inertia: 0.,
+            inertia: Loss::default(),
         }];
         let mut iterations = 0;
         for _ in 1..k {
             // Keep left-to-right leaf order for deterministic equal scores.
-            let score = |leaf: &Leaf| match self.strategy {
-                BisectingStrategy::BiggestInertia => leaf.inertia,
-                BisectingStrategy::LargestCluster => leaf.ids.len() as f64,
-            };
             let index = active
                 .iter()
                 .enumerate()
                 .rev()
                 .filter(|(_, l)| l.ids.len() >= 2)
-                .max_by(|(_, a), (_, b)| score(a).total_cmp(&score(b)))
+                .max_by(|(_, a), (_, b)| match self.strategy {
+                    BisectingStrategy::BiggestInertia => a.inertia.compare(b.inertia),
+                    BisectingStrategy::LargestCluster => a.ids.len().cmp(&b.ids.len()),
+                })
                 .unwrap()
                 .0;
             let parent = active.remove(index);
             let batch = data.subset(&parent.ids, false);
             let mut best = None;
-            let mut loss = f64::INFINITY;
+            let mut loss = Loss::ordinary(f64::INFINITY);
             for _ in 0..self.n_init {
                 let initial = batch.initialize(&self.init, 2, &mut rng)?;
                 let (centers, assigned, steps) =
                     batch.lloyd(initial, self.max_iter, ShiftLimit::absolute(self.tol))?;
-                if assigned.inertia < loss * (1. - 1e-6) {
+                if assigned.inertia.compare(loss.weighted(1. - 1e-6)).is_lt() {
                     loss = assigned.inertia;
                     best = Some((centers, assigned, steps));
                 }
@@ -164,18 +163,22 @@ impl BisectingKMeans {
                 Leaf {
                     node: left + side,
                     ids: vec![],
-                    inertia: 0.,
+                    inertia: Loss::default(),
                 }
             });
+            let mut sums = [LossSum::default(), LossSum::default()];
             for (id, (side, d)) in parent.ids.into_iter().zip(assigned.rows) {
                 pair[side].ids.push(id);
-                pair[side].inertia += data.weight(id) * d;
+                sums[side].push(d, data.weight(id));
+            }
+            for (leaf, sum) in pair.iter_mut().zip(sums) {
+                leaf.inertia = sum.finish();
             }
             active.splice(index..index, pair);
         }
         let mut centers = Matrix::zeros((k, p));
         let mut labels = Labels::zeros(n);
-        let mut inertia = 0.;
+        let mut inertia = Loss::default();
         if k == 1 {
             // The unsplit root is the feature mean, as in scikit-learn.
             for i in 0..n {
@@ -189,9 +192,10 @@ impl BisectingKMeans {
                 for id in leaf.ids {
                     labels[id] = label;
                 }
-                inertia += leaf.inertia;
+                inertia = inertia.add(leaf.inertia);
             }
         }
+        let inertia = inertia.rounded();
         if !inertia.is_finite() {
             return Err("inertia overflow; rescale X or weights");
         }
