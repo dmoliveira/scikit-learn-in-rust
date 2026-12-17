@@ -6,6 +6,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.calibration import CalibratedClassifierCV as Reference
 from sklearn.frozen import FrozenEstimator
 from sklearn.linear_model import LogisticRegression, RidgeClassifier
+from sklearn.model_selection import StratifiedKFold
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.utils import get_tags
 
@@ -189,6 +190,30 @@ def test_calibration_pairwise_replays_each_training_column_order(method, ensembl
     with pytest.raises(ValueError, match="square"):
         model.fit(distances[:, :-1], y)
     assert_array_equal(actual.predict_proba(q), before)
+
+
+@pytest.mark.parametrize("ensemble", [False, True])
+def test_automatic_pairwise_replay_preserves_rare_classes_and_query_columns(ensemble):
+    # The minority class has fewer entries than folds but survives every
+    # training complement, even though its two IDs wrap around zero.
+    x = np.random.default_rng(219).normal(size=16)
+    y = np.array([8] * 14 + [3, 3])
+    distances = abs(x[:, None] - x)
+    q = abs(np.linspace(-2, 2, 31)[:, None] - x)
+    base = KNeighborsClassifier(3, metric="precomputed")
+    with pytest.warns(UserWarning, match="least populated"):
+        folds = list(StratifiedKFold(5).split(x, y))
+    opts = dict(estimator=base, method="isotonic", ensemble=ensemble)
+    expected = rust.CalibratedClassifierCV(cv=folds, **opts).fit(distances, y).predict_proba(q)
+    model = rust.CalibratedClassifierCV(cv=5, **opts)
+    with pytest.warns(UserWarning, match="least populated"):
+        model.fit(distances, y)
+    y[14] = 8
+    model.set_params(cv=2)
+    assert_array_equal(model.predict_proba(q), expected)
+    with pytest.warns(UserWarning, match="least populated"), pytest.raises(ValueError, match="every class"):
+        model.fit(distances, y)
+    assert_array_equal(model.predict_proba(q), expected)
 
 
 @pytest.mark.parametrize("invalid", [np.full(2, -1e-30), np.array([.5+1j, .2+2j])])

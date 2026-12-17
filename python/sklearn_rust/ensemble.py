@@ -239,7 +239,8 @@ class GradientBoostingClassifier(_Classifier, _Boosting):
 
 def _stack_partition(splits, n):
     """The final estimator needs exactly one held-out prediction per row."""
-    if isinstance(splits, _native.PlainFolds):
+    from .model_selection import _StratifiedFolds
+    if isinstance(splits, (_native.PlainFolds, _StratifiedFolds)):
         return splits  # Already a partition; each member can replay the compact plan.
     # _cv_splits has already checked the row bounds and mask lengths.
     owner = np.full(n, -1, dtype=np.intp)

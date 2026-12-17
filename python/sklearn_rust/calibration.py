@@ -6,7 +6,7 @@ from ._base import (_array, _class_positions, _Classifier, _Estimator, _fresh_es
                     _label_array, _not_fitted)
 from .frozen import _frozen
 from .linear_model import LogisticRegression
-from .model_selection import _cv_splits, _pairwise_indices, _row_indices
+from .model_selection import _cv_splits, _pairwise_indices, _row_indices, _StratifiedFolds
 from .pipeline import _pairwise_input_of
 
 
@@ -52,6 +52,12 @@ def _calibration_folds(cv, x, y, groups, codes, width, ensemble):
     if hasattr(cv, "split"):
         x, y = x.copy(), y.copy()
     splits = _cv_splits(cv, x, y, class_codes=codes, groups=groups)
+    if isinstance(splits, _StratifiedFolds):
+        # The cyclic deal puts the first two occurrences of each class
+        # in different folds. Only a singleton can disappear from training.
+        if (np.bincount(codes.view(np.intp), minlength=width) < 2).any():
+            raise ValueError("Each training fold must contain every class")
+        return splits
     checked = []
     seen = None if ensemble else np.zeros(len(codes), dtype=bool)
     for a, b in splits:
@@ -126,7 +132,7 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
         class_ids = list(range(len(classes)))
         pool = None if ensemble else np.empty((len(x), len(classes)), dtype=np.float64)
         pooled_response = None
-        for train, test in splits:
+        for f, (train, test) in enumerate(splits):
             fit_idx, score_idx = _pairwise_indices(x, train, test) if pairwise else (train, test)
             model = _fresh_estimator(base).fit(x[fit_idx], y_arr[train])
             response = _response_method(model)
@@ -140,7 +146,12 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
                 calibration = _native.CalibrationMap(scores, codes[test], class_ids, method,
                                                      response == "predict_proba")
                 calibrated.append((model, calibration))
-                inputs.append((response, train if pairwise else None))
+                # Automatic training columns are always in row order.
+                # Explicit splitters can supply a different order per fit.
+                columns = train if pairwise else None
+                if pairwise and isinstance(splits, _StratifiedFolds):
+                    columns = (splits, f)
+                inputs.append((response, columns))
         if pool is not None:
             calibration = _native.CalibrationMap(pool, codes, class_ids, method,
                                                  pooled_response == "predict_proba")
@@ -164,6 +175,9 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
         probs = np.zeros((len(x), len(self.classes_)), dtype=np.float64)
         for (model, calibration), (response, columns) in zip(self.calibrated_classifiers_, self._response_inputs):
             # Each fold gets its original training columns and a private batch.
+            if isinstance(columns, tuple):
+                plan, fold = columns
+                columns = plan.training_mask(fold)
             query = x.copy() if columns is None else x[:, columns]
             scores = _responses(model, query, self.classes_, response)
             probs += calibration.predict_proba(scores)
