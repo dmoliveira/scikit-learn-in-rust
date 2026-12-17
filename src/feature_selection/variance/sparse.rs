@@ -1,7 +1,8 @@
 //! CSR statistics for [`VarianceThreshold`](super::VarianceThreshold).
-//! Two visits per stored value and O(width) workspace. Absent entries
-//! are observed zeros. Only explicitly stored NaNs reduce the divisor.
-use crate::{Result, Vector, csr::CsrMatrix, preprocessing::sparse_scatter};
+//! Two passes (plus a retry on overflow) and O(width) workspace. Absent
+//! entries are observed zeros. Only stored NaNs reduce the divisor.
+use crate::{Result, Vector, csr::CsrMatrix, preprocessing::sparse_scatter, reduction::FoldSum};
+use std::collections::HashMap;
 
 // Keep the fields accessed together in each pass in one cache-friendly
 // record. The extrema are no longer needed once the range is known.
@@ -43,18 +44,62 @@ struct Centered {
     scatter: f64,
 }
 
-impl Centered {
-    fn statistic(self, count: usize, bound: f64) -> Result<f64> {
-        if count == 0 {
-            return Ok(f64::NAN);
+struct Retry {
+    count: usize,
+    zeros: usize,
+    mean: f64,
+    sum: FoldSum,
+    squares: FoldSum,
+}
+
+// A finite variance can have an infinite sum of squares, and even a
+// constant column can overflow its sum. Repeat only the failed columns'
+// arithmetic, preserving ordinary rounding at strict cutoffs elsewhere.
+#[cold]
+fn rescaled<const ALLOW_NAN: bool>(
+    x: &CsrMatrix<ALLOW_NAN>,
+    mut retry: HashMap<usize, Retry>,
+    output: &mut [f64],
+) -> Result<()> {
+    // Each input is below 2^424 in magnitude. The sum of up to 2^64
+    // squared deviations fits, and the range bound stays in raw units.
+    let unit = 2_f64.powi(600);
+    let scale = unit.recip();
+    for (j, v) in x.entries() {
+        if !v.is_nan()
+            && let Some(col) = retry.get_mut(&j)
+        {
+            col.sum.add(v * scale);
         }
-        let scatter = sparse_scatter(self.scatter, self.residual, self.mean, self.zeros, count);
-        let variance = scatter / count as f64;
-        if !variance.is_finite() {
+    }
+    for col in retry.values_mut() {
+        col.mean = col.sum.mean(col.count);
+        col.sum = FoldSum::ZERO;
+    }
+    for (j, v) in x.entries() {
+        if !v.is_nan()
+            && let Some(col) = retry.get_mut(&j)
+        {
+            let d = v * scale - col.mean;
+            col.sum.add(d);
+            col.squares.add(d * d);
+        }
+    }
+    for (j, col) in retry {
+        let scatter = sparse_scatter(
+            col.squares.mean(1),
+            col.sum.mean(1),
+            col.mean,
+            col.zeros,
+            col.count,
+        );
+        let variance = scatter / col.count as f64 * unit * unit;
+        output[j] = variance.min(output[j]);
+        if !output[j].is_finite() {
             return Err("feature moments overflow");
         }
-        Ok(variance.min(bound))
     }
+    Ok(())
 }
 
 pub(super) fn variances<const ALLOW_NAN: bool>(
@@ -120,8 +165,31 @@ pub(super) fn variances<const ALLOW_NAN: bool>(
         col.residual += d;
         col.scatter += d * d;
     }
+    let mut retry = HashMap::new();
     for (j, col) in centered.into_iter().enumerate() {
-        output[j] = col.statistic(observed(j), output[j])?;
+        let count = observed(j);
+        if count == 0 {
+            output[j] = f64::NAN;
+            continue;
+        }
+        let scatter = sparse_scatter(col.scatter, col.residual, col.mean, col.zeros, count);
+        if scatter.is_finite() {
+            output[j] = (scatter / count as f64).min(output[j]);
+        } else {
+            retry.insert(
+                j,
+                Retry {
+                    count,
+                    zeros: col.zeros,
+                    mean: 0.,
+                    sum: FoldSum::ZERO,
+                    squares: FoldSum::ZERO,
+                },
+            );
+        }
+    }
+    if !retry.is_empty() {
+        rescaled(x, retry, &mut output)?;
     }
     Ok(output.into())
 }

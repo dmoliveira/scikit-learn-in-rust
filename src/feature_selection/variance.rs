@@ -19,7 +19,9 @@ mod sparse;
 /// range undefined, so even at zero the variance alone decides. A column
 /// with no observations reports NaN and is never retained.
 /// For CSR, implicit zeros count as observations and variance uses
-/// corrected two-pass scatter. Neither training nor projection densifies.
+/// corrected two-pass scatter. On overflow, retry affected columns in
+/// smaller units before applying the range cap. An unrepresentable final
+/// statistic is an error. Neither training nor projection densifies.
 ///
 /// ```
 /// use sklearn_rust::{array, feature_selection::VarianceThreshold};

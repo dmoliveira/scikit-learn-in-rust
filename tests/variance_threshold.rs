@@ -325,6 +325,64 @@ fn sparse_scatter_corrects_roundoff_and_only_pads_incomplete_columns() -> Result
 }
 
 #[test]
+fn sparse_overflow_retry_uses_original_units_and_preserves_other_columns() -> Result<()> {
+    let high = 2_f64.powi(513);
+    let base = 2_f64.powi(564);
+    let train = Matrix::from_shape_fn((8, 4), |(i, j)| match j {
+        0 if i == 0 => high,
+        0 => 0.,
+        1 if i % 2 == 0 => base,
+        1 => base.next_up(),
+        2 => f64::MAX,
+        _ => (i % 3) as f64,
+    });
+    let sparse = Features::from(&train).to_csr()?;
+    let control = Features::from(&train.select(Axis(1), &[3])).to_csr()?;
+    let ordinary = VarianceThreshold(0.).fit(&control)?.variances()[0];
+    let capped = VarianceThreshold(0.).fit(&sparse)?;
+    assert_eq!(capped.indices(), [0, 1, 3]);
+    assert_eq!(
+        capped.variances(),
+        &array![high, base.next_up() - base, 0., ordinary]
+    );
+    // Seven zeros give 7/64 of high². The two adjacent readings
+    // differ by 2^512, so their balanced variance is 2^1022.
+    let tie = 2_f64.powi(1022);
+    let strict = VarianceThreshold(tie).fit(&sparse)?;
+    assert_eq!(strict.indices(), [0]);
+    assert_eq!(
+        strict.variances(),
+        &array![7. * 2_f64.powi(1020), tie, 0., ordinary]
+    );
+    assert_eq!(
+        VarianceThreshold(tie.next_down()).fit(&sparse)?.indices(),
+        [0, 1]
+    );
+    Ok(())
+}
+
+#[test]
+fn sparse_extreme_range_cap_requires_a_complete_column_and_zero_cutoff() -> Result<()> {
+    let train = CsrMatrix::with_missing(
+        (3, 3),
+        vec![0, 3, 5, 7],
+        vec![0, 1, 2, 0, 1, 0, 1],
+        vec![-1e154, f64::MAX, 1e200, 1e154, f64::MAX, f64::NAN, f64::NAN],
+    )?;
+    let mask = VarianceThreshold(0.).fit_sparse(&train)?;
+    assert_eq!(mask.variances(), &array![1e308, 0., 1e200]);
+    assert_eq!(mask.indices(), [0, 2]);
+    assert!(VarianceThreshold(1.).fit_sparse(&train).is_err());
+    let incomplete =
+        CsrMatrix::with_missing((3, 1), vec![0, 1, 1, 2], vec![0, 0], vec![1e200, f64::NAN])?;
+    assert_eq!(
+        VarianceThreshold(0.).fit_sparse(&incomplete).err(),
+        Some("feature moments overflow")
+    );
+    Ok(())
+}
+
+#[test]
 fn variance_pipeline_learns_only_from_training_and_restores_zero_columns() -> Result<()> {
     let train = array![[1., 7., 2.], [2., 7., -3.], [4., 7., 1.]];
     let y = array![4., 2., 9.];
