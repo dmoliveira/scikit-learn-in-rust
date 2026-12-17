@@ -45,6 +45,30 @@ pub(crate) fn correct_scatter(sum: f64, residual: f64, n: f64) -> f64 {
     }
 }
 
+/// Complete a two-pass scatter with the residuals of the unstored zeros.
+/// Call only for a nonempty set of observations (including those zeros).
+pub(crate) fn sparse_scatter(
+    mut sum: f64,
+    mut residual: f64,
+    mean: f64,
+    zeros: usize,
+    count: usize,
+) -> f64 {
+    // A fully stored column need never square its (possibly huge) mean.
+    if zeros != 0 {
+        let z = zeros as f64;
+        residual -= z * mean;
+        // The arm64 reference rounds mean², then contracts the weighted
+        // addition. A separate rounding of z*mean² can break a strict tie.
+        sum = if cfg!(target_arch = "aarch64") {
+            z.mul_add(mean * mean, sum)
+        } else {
+            sum + z * (mean * mean)
+        };
+    }
+    correct_scatter(sum, residual, count as f64)
+}
+
 /// scikit-learn's `_is_constant_feature` bounds the uncertainty of a
 /// two-pass variance. Use the same units for features and response columns
 /// without replacing their measured scatter.

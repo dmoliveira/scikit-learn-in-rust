@@ -235,6 +235,24 @@ def test_variance_missing_columns_and_nonfinite_inverse():
 
 
 @pytest.mark.parametrize("layout", ["csr", "csc"])
+def test_implicit_zero_scatter_at_a_strict_variance_tie(layout):
+    from sklearn.preprocessing import StandardScaler as ReferenceScaler
+    from sklearn_rust import StandardScaler
+
+    # The first column has one 1 and five implicit zeros. Rounding the
+    # contribution of the five zeros separately can move the cutoff by one ULP.
+    x = csr_matrix([[1., 4., 1.]] + [[0.] * 3] * 5 + [[np.nan, np.nan, 0.]]).asformat(layout)
+    expected = ReferenceScaler(with_mean=False).fit(x).var_
+    assert_array_equal(StandardScaler(with_mean=False).fit(x).var_, expected)
+    tie = expected[0]
+    for cutoff, indices in [(np.nextafter(tie, 0.), [0, 1]), (tie, [1])]:
+        model = rust.VarianceThreshold(cutoff).fit(x)
+        assert_array_equal(model.variances_, ref.VarianceThreshold(cutoff).fit(x).variances_)
+        assert_array_equal(model.get_support(True), indices)
+        assert_array_equal(model.transform(x).toarray(), x.toarray()[:, indices])
+
+
+@pytest.mark.parametrize("layout", ["csr", "csc"])
 def test_variance_distinguishes_stored_nans_from_absent_zeros(layout):
     x = csr_matrix([[np.nan, 2., 0., -10.], [4., 1., 3., 10.], [0., 0., 0., np.nan]])
     train = x.asformat(layout)

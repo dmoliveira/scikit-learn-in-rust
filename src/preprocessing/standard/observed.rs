@@ -4,7 +4,7 @@ use super::StandardScaler;
 use crate::{
     Matrix, Result, Vector, check_shape,
     csr::CsrMatrix,
-    preprocessing::{correct_scatter, standard_divisor},
+    preprocessing::{sparse_scatter, standard_divisor},
 };
 use ndarray::Zip;
 
@@ -127,16 +127,10 @@ impl ObservedStandardScaler {
             }
         }
         for j in 0..width {
-            // An absent zero contributes -mean to the centered sum. Avoid
-            // squaring an extreme mean in a completely stored column.
-            if implicit[j] > 0 {
-                residual[j] -= implicit[j] as f64 * mean[j];
-                m2[j] += implicit[j] as f64 * mean[j].powi(2);
-            }
             if counts[j] == 0 {
                 m2[j] = f64::NAN;
             } else {
-                m2[j] = correct_scatter(m2[j], residual[j], counts[j] as f64);
+                m2[j] = sparse_scatter(m2[j], residual[j], mean[j], implicit[j], counts[j]);
                 if !m2[j].is_finite() {
                     return Err("feature moments overflow");
                 }

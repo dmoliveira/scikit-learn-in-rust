@@ -1,7 +1,7 @@
 //! CSR statistics for [`VarianceThreshold`](super::VarianceThreshold).
 //! Two visits per stored value and O(width) workspace. Absent entries
 //! are observed zeros. Only explicitly stored NaNs reduce the divisor.
-use crate::{Result, Vector, csr::CsrMatrix, preprocessing::correct_scatter};
+use crate::{Result, Vector, csr::CsrMatrix, preprocessing::sparse_scatter};
 
 // Keep the fields accessed together in each pass in one cache-friendly
 // record. The extrema are no longer needed once the range is known.
@@ -44,18 +44,12 @@ struct Centered {
 }
 
 impl Centered {
-    fn statistic(mut self, count: usize, bound: f64) -> Result<f64> {
+    fn statistic(self, count: usize, bound: f64) -> Result<f64> {
         if count == 0 {
             return Ok(f64::NAN);
         }
-        // Add the implicit residuals in one step. When the column is
-        // fully stored, avoid 0 * mean²: the square alone can overflow.
-        if self.zeros != 0 {
-            self.residual -= self.zeros as f64 * self.mean;
-            self.scatter += self.zeros as f64 * self.mean.powi(2);
-        }
-        let n = count as f64;
-        let variance = correct_scatter(self.scatter, self.residual, n) / n;
+        let scatter = sparse_scatter(self.scatter, self.residual, self.mean, self.zeros, count);
+        let variance = scatter / count as f64;
         if !variance.is_finite() {
             return Err("feature moments overflow");
         }
