@@ -1,5 +1,5 @@
 use sklearn_rust::{
-    Result, array,
+    Matrix, Result, array,
     impute::{
         ImputationOrder, IterativeImputer, KNNImputer, MissingIndicator, SimpleImputer, Strategy,
     },
@@ -151,6 +151,22 @@ fn each_feature_has_its_own_donors_and_imputed_values_never_affect_distance() ->
     }
     .fit(&train)?;
     assert_eq!(fit.transform(&array![[0., NA]])?, array![[0., 2.]]);
+    Ok(())
+}
+
+#[test]
+fn exact_donors_keep_small_residuals_and_large_constant_values() -> Result<()> {
+    let q = array![[0., NA]];
+    let x = array![[0., 1e20], [0., 1.], [0., -1e20], [1., 7.]];
+    let model = KNNImputer {
+        weights: Weights::Distance,
+        ..KNNImputer::new(4)
+    };
+    assert_eq!(model.fit(&x)?.transform(&q)?[[0, 1]], 1. / 3.);
+    let mut large = Matrix::zeros((17, 2));
+    large.column_mut(1).fill(f64::MAX);
+    let imputed = KNNImputer::new(17).fit(&large)?.transform(&q)?;
+    assert_eq!(imputed[[0, 1]], f64::MAX);
     Ok(())
 }
 

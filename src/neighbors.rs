@@ -6,7 +6,7 @@ mod exact;
 mod outlier;
 mod search;
 pub use crate::cluster::DistanceMetric;
-pub(crate) use exact::weighted;
+pub(crate) use exact::neighbor_mean;
 pub use exact::{
     FittedKNeighborsClassifier, FittedKNeighborsRegressor, FittedRadiusNeighborsClassifier,
     FittedRadiusNeighborsRegressor, KNeighborsClassifier, KNeighborsRegressor,

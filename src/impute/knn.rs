@@ -2,7 +2,7 @@ use super::{MissingIndicator, SimpleImputer, Strategy, validate};
 use crate::{
     Axis, Matrix, Result, Vector,
     metrics::pairwise::nan_distance,
-    neighbors::{Weights, finish_neighbors, push_neighbor, weighted},
+    neighbors::{Weights, finish_neighbors, neighbor_mean, push_neighbor},
 };
 use rayon::prelude::*;
 
@@ -147,9 +147,7 @@ impl NeighborImputation {
                         continue;
                     }
                     finish_neighbors(list, k);
-                    let votes = weighted(list, self.config.weights);
-                    let sum: f64 = votes.clone().map(|(_, w)| w).sum();
-                    row[j] = votes.map(|(r, w)| self.train[[r, col]] * (w / sum)).sum();
+                    row[j] = neighbor_mean(list, self.config.weights, |r| self.train[[r, col]]);
                     if !row[j].is_finite() {
                         return Err("imputed value overflow; rescale features");
                     }

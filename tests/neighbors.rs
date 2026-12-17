@@ -113,6 +113,61 @@ fn exact_matches_override_distant_rows_and_ties_use_original_ids() -> Result<()>
 }
 
 #[test]
+fn neighbor_means_preserve_constants_and_opposing_targets() -> Result<()> {
+    let q = array![[0.]];
+    let half = f64::MAX / 2.;
+    let small = 2_f64.powi(969);
+    let large = 1e150;
+    for (y, expected) in [
+        (Vector::from_elem(17, f64::MAX), f64::MAX),
+        (Vector::from_elem(2, f64::from_bits(1)), f64::from_bits(1)),
+        (array![1e20, 1., -1e20], 1. / 3.),
+        // Rounding the third large addition leaves a correction which
+        // itself dwarfs the last observation.
+        (
+            array![
+                -large, -large, -large, -large, large, large, large, large, 1.
+            ],
+            1. / 9.,
+        ),
+        (array![f64::MAX, f64::MAX, 1., -f64::MAX, -f64::MAX], 0.2),
+        // Only adding the two low terms to MAX overflows; the mean
+        // rounds to the next power of two, well below either large term.
+        (array![half, half, small, small], 2_f64.powi(1022)),
+    ] {
+        let x = Matrix::zeros((y.len(), 1));
+        for weights in [Weights::Uniform, Weights::Distance] {
+            let k = KNeighborsRegressor::new()
+                .with_n_neighbors(y.len())
+                .with_weights(weights);
+            let ball = RadiusNeighborsRegressor::new().with_weights(weights);
+            assert_eq!(k.fit(&x, &y)?.predict(&q)?[0], expected);
+            assert_eq!(ball.fit(&x, &y)?.predict(&q)?[0], expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn inverse_distance_scales_the_target_before_a_tiny_weight_disappears() -> Result<()> {
+    let rule = KNeighborsRegressor::new().with_weights(Weights::Distance);
+    let q = array![[0.]];
+    // The two distances differ by a factor of 2^1200. The relative
+    // weight rounds to zero, but its contribution to the mean is 2^-300.
+    let x = array![[2_f64.powi(-600)], [2_f64.powi(600)]];
+    let y = array![0., 2_f64.powi(900)];
+    let k = rule.with_n_neighbors(2).fit(&x, &y)?;
+    assert_eq!(k.predict(&q)?[0], 2_f64.powi(-300));
+    assert_eq!(k.predict(&array![[x[[0, 0]]]])?[0], 0.);
+
+    // Weights 1, 1 and 1/2 leave just the middle target in the numerator.
+    let x = array![[2.], [2.], [4.]];
+    let y = array![1e25, 1., -2e25];
+    assert_eq!(rule.with_n_neighbors(3).fit(&x, &y)?.predict(&q)?[0], 0.4);
+    Ok(())
+}
+
+#[test]
 fn top_k_matches_full_sort_across_many_cutoffs() -> Result<()> {
     let train = Matrix::from_shape_fn((1001, 1), |(i, _)| ((1000 - i) % 317) as f64);
     for k in [1, 3, 20, 501, 1001] {

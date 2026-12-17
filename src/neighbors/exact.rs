@@ -1,5 +1,7 @@
 use super::{Graph, Index};
-use crate::{Labels, Matrix, Result, Vector, argmax, check, classes, supervised};
+use crate::{
+    Labels, Matrix, Result, Vector, argmax, check, classes, reduction::roundoff, supervised,
+};
 use ndarray::ArrayViewMut1;
 
 #[cfg(feature = "full")]
@@ -246,19 +248,65 @@ radius_options!(
 
 // Scale inverse distances by the smallest one to keep all weights in [0, 1].
 // With exact matches, only those rows receive weight, including duplicates.
-pub(crate) fn weighted(
+fn weight(weights: Weights, nearest: f64, distance: f64) -> f64 {
+    if weights == Weights::Uniform || distance == 0. {
+        1.
+    } else {
+        nearest / distance
+    }
+}
+
+// Both regression and imputation supply nonempty, distance-ordered rows.
+pub(crate) fn neighbor_mean(
     edges: &[(usize, f64)],
     weights: Weights,
-) -> impl Iterator<Item = (usize, f64)> + Clone {
-    let min = edges[0].1;
-    edges.iter().map(move |&(i, d)| {
-        let w = if weights == Weights::Uniform || d == 0. {
-            1.
-        } else {
-            min / d
-        };
-        (i, w)
-    })
+    value: impl Fn(usize) -> f64,
+) -> f64 {
+    let nearest = edges[0].1;
+    let reduce = |scale: f64| {
+        let (mut sum, mut tail, mut residual, mut mass) = (0., 0., 0., 0.);
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for &(i, d) in edges {
+            let w = weight(weights, nearest, d);
+            if w == 0. && nearest == 0. {
+                break; // Only exact matches contribute.
+            }
+            let y = value(i);
+            lo = lo.min(y);
+            hi = hi.max(y);
+            mass += w;
+            // A tiny relative weight can round to zero even when its
+            // product with a large target is significant.
+            let term = if w.is_normal() {
+                y * w
+            } else {
+                let ratio = y / d;
+                if ratio.is_finite() {
+                    ratio * nearest
+                } else {
+                    (y * nearest) / d
+                }
+            } * scale;
+            let next = sum + term;
+            // Repeated large terms can leave opposing errors in sum and
+            // tail. Keep a small target even if it rounds out of both.
+            let error = roundoff(sum, term, next);
+            let corrected = tail + error;
+            residual += roundoff(tail, error, corrected);
+            tail = corrected;
+            sum = next;
+        }
+        // Divide once, after recovering small terms between opposing values.
+        ((sum + tail + residual) / (mass * scale), lo, hi)
+    };
+    let (mut mean, lo, hi) = reduce(1.);
+    if !mean.is_finite() {
+        // Retry overflowing partial or corrected sums in power-of-two units.
+        mean = reduce(0.5 / edges.len().next_power_of_two() as f64).0;
+    }
+    // Roundoff in the weight mass must not move a convex mean outside
+    // the range of the contributing targets, even at the finite limit.
+    mean.clamp(lo, hi)
 }
 
 impl KNeighborsClassifier {
@@ -307,8 +355,8 @@ impl FittedKNeighborsClassifier {
     }
 
     fn add_votes(&self, edges: &[(usize, f64)], mut votes: ArrayViewMut1<f64>) {
-        for (i, w) in weighted(edges, self.weights) {
-            votes[self.encoded[i]] += w;
+        for &(i, d) in edges {
+            votes[self.encoded[i]] += weight(self.weights, edges[0].1, d);
         }
     }
 
@@ -389,9 +437,7 @@ impl FittedKNeighborsRegressor {
                 if edges.is_empty() {
                     return f64::NAN;
                 }
-                let neighbors = weighted(edges, self.weights);
-                let total: f64 = neighbors.clone().map(|(_, w)| w).sum();
-                neighbors.map(|(i, w)| self.targets[i] * (w / total)).sum()
+                neighbor_mean(edges, self.weights, |i| self.targets[i])
             })
             .map(Vector::from_vec)
     }

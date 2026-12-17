@@ -30,6 +30,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `KNeighborsRegressor`, `RadiusNeighborsRegressor` and `KNNImputer` preserve
+  [large constants and small residuals](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/neighbors.rs)
+  when averaging neighbors. Results can differ from an uncorrected sum
+  when large positive and negative targets cancel.
 - Python `Pipeline` exposes the final step's supported responses by name.
   Scikit-learn scorers can select the right binary probability or margin.
   Cloning also preserves subclass constructor settings
