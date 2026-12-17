@@ -165,6 +165,20 @@ def test_voting_uses_only_active_input_capabilities_and_preserves_csr():
     assert trees.fit_transform([[1.], [2.], [np.nan]], [0., 1., 2.]).shape == (3, 1)
 
 
+@pytest.mark.parametrize("storage", [np.asarray, csr_array])
+def test_soft_vote_with_in_place_scaling_keeps_the_raw_member_input(storage):
+    raw = np.arange(1., 25.).reshape(12, 2)
+    y = np.arange(len(raw)) % 2
+    x = storage(raw.copy())
+    scaled = rust.Pipeline([("scale", rust.StandardScaler(copy=False, with_mean=False)),
+                            ("model", rust.MultinomialNB())])
+    members = [("scaled", scaled), ("raw", rust.MultinomialNB())]
+    vote = rust.VotingClassifier(members, voting="soft").fit(x, y)
+    expected = rust.MultinomialNB().fit(storage(raw), y).predict_proba(storage(raw))
+    assert_allclose(vote.transform(x)[:, 2:], expected, atol=1e-14)
+    assert_array_equal(x.toarray() if hasattr(x, "toarray") else x, raw)
+
+
 @pytest.mark.parametrize("labels", [np.array([True, False, True]),
                                     np.array([2**64 - 1, 1, 2**63], dtype=np.uint64)])
 def test_voting_encoder_preserves_label_dtype_and_range(labels):

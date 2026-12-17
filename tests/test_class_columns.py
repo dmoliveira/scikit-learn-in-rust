@@ -99,6 +99,37 @@ def test_single_class_binary_links_put_all_mass_on_the_only_training_label():
     assert_array_equal(model.transform(x), np.hstack([m.predict_proba(x)[:, 1:] for m in model.estimators_]))
 
 
+def test_missing_class_evidence_precedes_splitter_and_member_edits():
+    x = np.arange(1., 17.).reshape(8, 2)
+    y = np.array(["a", "b"] * 4)
+    groups = np.arange(8) % 2
+    even = groups == 0
+
+    class Splitter:
+        def split(self, X, target, groups):
+            X[:] = 0.
+            target[:] = "a"
+            groups[:] = 0
+            yield even, ~even
+            yield ~even, even
+
+    class Rewrites(_Columns):
+        def fit(self, X, y):
+            super().fit(X, y)
+            y[:] = 1 - y
+            return self
+
+    original = x.copy()
+    stack = rust.StackingClassifier([("member", Rewrites([0, 1], [0, 1]))],
+                                    _Recorder(), cv=Splitter(), passthrough=True)
+    with pytest.warns(RuntimeWarning, match="missing classes"):
+        stack.fit(x, y, groups=groups)
+    assert_array_equal(stack.final_estimator_.inputs_, np.column_stack([even, original]))
+    assert_array_equal(x, original)
+    assert_array_equal(y, ["a", "b"] * 4)
+    assert_array_equal(groups, np.arange(8) % 2)
+
+
 @pytest.mark.parametrize("flat", [False, True])
 def test_soft_voters_use_encoded_columns_before_transform_and_weighting(flat):
     x = np.array([[1., 2., 5.], [2., 5., 1.], [4., 3., 1.]])

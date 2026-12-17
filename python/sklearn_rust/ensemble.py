@@ -8,7 +8,7 @@ from ._base import (_array, _class_feature, _class_indices, _class_positions, _c
                     _input_names, _integer, _label_array, _not_fitted, _Regressor, _require_full,
                     _seed, _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
-from ._members import _EnsembleMembers, _is_drop, _original_labels
+from ._members import _EnsembleMembers, _fit_member, _is_drop, _member_input, _original_labels
 from ._voting import VotingClassifier, VotingRegressor
 from .tree import _class_weights, _minimum, _TreeClassification, _TreeRegression, _TreeSettings
 
@@ -307,7 +307,7 @@ def _stack_predictions(model, x, method, classes, train_y=None, *, prefit=False)
 def _stack_query(model, x, method, classes, *, prefit):
     # Fold results are written straight to cols[test]. Full batches must
     # survive other members that return views of the same scratch array.
-    return _stack_predictions(model, x, method, classes, prefit=prefit).copy()
+    return _stack_predictions(model, _member_input(x), method, classes, prefit=prefit).copy()
 
 
 def _stack_columns(blocks, x, passthrough):
@@ -348,7 +348,6 @@ class _Stacking(_EnsembleMembers):
         weight = _weight_vector(sample_weight, n)
         if weight is not None and weight.shape != (n,):
             raise ValueError("Expected one sample weight per row")
-        params = {} if weight is None else {"sample_weight": weight}
         classifier = isinstance(self, _Classifier)
         if self.final_estimator is None:
             from .linear_model import LogisticRegression, RidgeCV
@@ -363,7 +362,13 @@ class _Stacking(_EnsembleMembers):
             if groups is not None:
                 raise ValueError("groups requires a cv splitter")
         else:
-            splits = _cv_splits(self.cv, x, y, classifier=classifier, groups=groups)
+            # An external splitter can modify its arguments before yielding.
+            cv = self.cv
+            if hasattr(cv, "split"):
+                splits = _cv_splits(cv, _member_input(x), y.copy(), classifier=classifier,
+                                    groups=_member_input(groups))
+            else:
+                splits = _cv_splits(cv, x, y, classifier=classifier, groups=groups)
             splits = _stack_partition(splits, n)
             rows = x.tocsr() if hasattr(x, "tocsr") else x
 
@@ -379,7 +384,7 @@ class _Stacking(_EnsembleMembers):
                     raise _not_fitted()
                 method = _stack_method(name, est, requested)
                 return est, method, _stack_query(est, x, method, classes, prefit=True), classes
-            fitted = _fresh_estimator(est).fit(x, y, **params)
+            fitted = _fit_member(est, x, y, weight)
             method = _stack_method(name, fitted, requested)
             keys = classes if _original_labels(fitted, classes) else encoded
             cols = None
@@ -389,7 +394,10 @@ class _Stacking(_EnsembleMembers):
                 fit_idx, predict_idx = _fold_indices(est, rows, train, test)
                 fold_params = {} if weight is None else {"sample_weight": weight[train]}
                 train_y = y[train]
-                m = _fresh_estimator(est).fit(rows[fit_idx], train_y, **fold_params)
+                # Indexing already owns the fold rows and weights. Check
+                # missing classes against the targets before a fit can edit them.
+                target = train_y.copy() if classifier else train_y
+                m = _fresh_estimator(est).fit(rows[fit_idx], target, **fold_params)
                 pred = _stack_predictions(m, rows[predict_idx], method, keys, train_y)
                 if cols is None:
                     cols = np.empty((n, pred.shape[1]), dtype=np.float64)
@@ -400,7 +408,8 @@ class _Stacking(_EnsembleMembers):
 
         results = self._map_members(active, fit_member, "Stacking")
         fitted, methods, blocks, member_classes = zip(*results)
-        final.fit(_stack_columns(blocks, x, passthrough), y, **params)
+        params = {} if weight is None else {"sample_weight": weight.copy()}
+        final.fit(_stack_columns(blocks, x, passthrough), y.copy(), **params)
         original = _original_labels(final, classes)
         # Publish the complete schema only after every fit has succeeded.
         self._store_members(named, active, fitted)

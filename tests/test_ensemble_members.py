@@ -121,6 +121,46 @@ def test_reused_prediction_arrays_do_not_change_an_earlier_vote():
     assert_array_equal(vote.predict_proba(x), np.tile([.75, .25], (len(x), 1)))
 
 
+@pytest.mark.parametrize("kind", ensembles)
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_in_place_members_cannot_rewrite_siblings_or_passthrough(kind, jobs):
+    target = np.arange(12.) % 2
+    design = np.column_stack([target, np.arange(12.)])
+    weights = np.arange(1., 13.)
+    x, y, w = design.copy(), target.copy(), weights.copy()
+
+    class Member(_Constant):
+        def fit(self, X, y, sample_weight):
+            self.seen_ = X.copy(), y.copy(), sample_weight.copy()
+            if self.label:
+                X[:] = 1.
+                y[:] = 1
+                sample_weight[:] = 0.
+            return super().fit(X, y)
+
+        def predict(self, X):
+            if self.label:
+                X[:] = 1.
+            return X[:, 0].astype(np.intp)
+
+    stack = kind in (rust.StackingClassifier, rust.StackingRegressor)
+    opts = dict(cv=3, passthrough=True, final_estimator=Member(1)) if stack else {}
+    model = kind([("edit", Member(1)), ("read", Member(0))], n_jobs=jobs, **opts).fit(
+        x, y, sample_weight=w)
+    for member in model.estimators_:
+        for actual, expected in zip(member.seen_, (design, target, weights)):
+            assert_array_equal(actual, expected)
+    block = np.column_stack([np.ones(len(x)), target])
+    if stack:
+        block = np.column_stack([block, design])
+        for actual, expected in zip(model.final_estimator_.seen_, (block, target, weights)):
+            assert_array_equal(actual, expected)
+    assert_array_equal(model.transform(x), block)
+    assert_array_equal(x, design)
+    assert_array_equal(y, target)
+    assert_array_equal(w, weights)
+
+
 @pytest.mark.parametrize("jobs", [1, 2])
 @pytest.mark.parametrize("passthrough", [False, True])
 def test_stack_keeps_the_method_and_inputs_requested_at_fit(jobs, passthrough):

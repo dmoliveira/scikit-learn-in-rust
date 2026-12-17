@@ -1,16 +1,32 @@
 """Shared member validation and bounded training for voting and stacking."""
+from copy import deepcopy
 from numbers import Integral
 import os
 from time import perf_counter
 
 import numpy as np
 
-from ._base import _class_positions, _input_names, _label_array, _not_fitted, _tags_of, _Transformer
+from ._base import (_class_positions, _fresh_estimator, _input_names, _label_array, _not_fitted,
+                    _tags_of, _Transformer)
 from .pipeline import _frozen_output
 
 
 def _is_drop(est):
     return isinstance(est, str) and est == "drop"
+
+
+def _member_input(value):
+    """Give in-place pipelines a private batch, preserving sparse and named inputs."""
+    if isinstance(value, np.ndarray):
+        return value.copy(order="K")
+    if isinstance(value, (list, tuple, dict)):
+        return deepcopy(value)
+    return value.copy() if hasattr(value, "copy") else value
+
+
+def _fit_member(estimator, x, y, sample_weight):
+    params = {} if sample_weight is None else {"sample_weight": _member_input(sample_weight)}
+    return _fresh_estimator(estimator).fit(_member_input(x), y.copy(), **params)
 
 
 def _original_labels(model, classes):

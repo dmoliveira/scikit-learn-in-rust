@@ -3,8 +3,8 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _class_indices, _class_probabilities, _Classifier, _estimator_type_of,
-                    _fresh_estimator, _label_array, _Regressor)
-from ._members import _EnsembleMembers, _is_drop, _original_labels
+                    _label_array, _Regressor)
+from ._members import _EnsembleMembers, _fit_member, _is_drop, _member_input, _original_labels
 from .preprocessing import LabelEncoder
 
 
@@ -40,10 +40,9 @@ class _Voting(_EnsembleMembers):
                     or not callable(getattr(est, "predict", None))):
                 raise ValueError(f"Expected a {self._estimator_type} for {name!r}")
         self._active_weights(named)
-        params = {} if sample_weight is None else {"sample_weight": sample_weight}
 
         def train(name, est):
-            return _fresh_estimator(est).fit(X, y, **params)
+            return _fit_member(est, X, y, sample_weight)
 
         fitted = self._map_members(active, train, "Voting")
         original = tuple(_original_labels(est, classes) for est in fitted)
@@ -62,7 +61,7 @@ class _Voting(_EnsembleMembers):
             votes = np.empty((rows, len(members)), dtype=np.intp)
         columns = []
         for j, (est, original) in enumerate(zip(members, self._original_labels, strict=True)):
-            values = est.predict(X)
+            values = est.predict(_member_input(X))
             column = _label_array(values) if classifier else np.asarray(values)
             if column.shape not in ((rows,), (rows, 1)):
                 raise ValueError("Expected one prediction per sample from each voter")
@@ -126,7 +125,7 @@ class VotingClassifier(_Classifier, _Voting):
     def _probabilities(self, X):
         members = self._members()
         codes = np.arange(len(self.classes_))
-        return [_class_probabilities(est, X, self.classes_ if original else codes).copy()
+        return [_class_probabilities(est, _member_input(X), self.classes_ if original else codes).copy()
                 for est, original in zip(members, self._original_labels, strict=True)]
 
     @property
