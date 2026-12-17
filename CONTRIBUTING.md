@@ -394,6 +394,12 @@ download once after one second. A `Retry-After` header, another HTTP error
 or a digest mismatch stops the check. Run the local recovery exercise with
 `cargo test --locked -p xtask --bin xtask playbook::published_file_recovery -- --ignored --exact`.
 
+Notebook charts use the same one-retry rule for their frame files.
+`cargo xtask lessons` simulates temporary and persistent failures on
+loopback. It checks the static preview, the **Retry** button and the
+linked frame after recovery. To run just this exercise after staging:
+`cargo test --locked -p xtask --bin xtask playbook::charts::notebook_chart_recovery -- --ignored --exact`.
+
 The stream audit checks each raw timing log once against `timings.json`.
 It compares the manifest the page actually loaded at each screen width
 with the checkout, then checks every pair, control and download link.

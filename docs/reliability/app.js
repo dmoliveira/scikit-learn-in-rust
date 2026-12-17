@@ -384,29 +384,41 @@ function inspectSupports(model, item, fixture, outputs, pin, report) {
 
 function inspectTube(model, item, fixture, outputs, pin, report) {
   const grid = item.case === "pipeline", line = item.case === "ordinary";
-  function rows(row, mode, epsilon, status, why) {
-    const fit = epsilon ? name => row(`ε ${epsilon} · ${name}`) : row;
+  const learned = "nu" in fixture || fixture.options?.nu !== undefined;
+  const parameter = learned ? "nu" : "epsilon", symbol = learned ? "ν" : "ε";
+  const measures = read => learned ? ["Half-width", "Mass per side", "Cancelled per side"].map(read) : [];
+  function rows(row, mode, value, status, why) {
+    const fit = value ? name => row(`${symbol} ${value} · ${name}`) : row;
     const count = fit("Supports"), bias = fit("Intercept"), right = fit("Prediction at 2");
     if (grid) {
-      const winner = row("Selected ε"), final = row("Refit · Prediction at 2");
+      const winner = row(`Selected ${symbol}`), final = row("Refit · Prediction at 2");
       status.textContent = `${item.representation}, unused row ${mode}. ` +
-        `At ε ${epsilon}, validation prediction at 2: Rust ${right[1]}, Python ${right[2]}. ` +
-        `Selected ε: Rust ${winner[1]}, Python ${winner[2]}. ` +
+        `At ${symbol} ${value}, validation prediction at 2: Rust ${right[1]}, Python ${right[2]}. ` +
+        `Selected ${symbol}: Rust ${winner[1]}, Python ${winner[2]}. ` +
         `Refit at 2: Rust ${final[1]}, Python ${final[2]}.`;
       why.textContent = fixture.kernel === "linear"
         ? "The CSR fits store the support rows. Their positions in the original table do not affect prediction."
         : mode === "fourth" ? "The unused row comes last in the fold. In the refit it precedes both new rows. " +
           "Python reads columns 3 and 4 for those supports instead of 4 and 5. The slope changes from 1 to 1.5."
         : mode === "first" ? "Dropping the first row shifts the Python column lookup during validation. " +
-          "Only the constant model scores above the three negative R² values. Its refit has no supports."
-        : "The unused row follows all five supports. The column numbers agree in both fits.";
-      return [count, bias, fit("Prediction at -2"), right, ...fixture.epsilon.map(e => row(`ε ${e} · R²`)),
+          (learned ? "All five Python scores are negative. At ν = 1, both predictions are 1 and R² is −¼, the best of the five."
+            : "Only the constant model scores above the three negative R² values. Its refit has no supports.")
+        : "The unused row follows every support. The column numbers agree in both fits.";
+      return [count, bias, ...measures(fit), fit("Prediction at -2"), right,
+        ...fixture[parameter].map(v => row(`${symbol} ${v} · R²`)),
         winner, row("Best score"), row("Refit · Supports"), row("Refit · Intercept"),
+        ...measures(name => row(`Refit · ${name}`)),
         row("Refit · Prediction at -2"), final];
     }
     const supports = Array.from({length: count[1]}, (_, j) => j + 1);
-    if (line) {
-      status.textContent = `${mode}, ε ${epsilon}. Supports: Rust ${count[1]}, Python ${count[2]}.`;
+    if (line && learned) {
+      const width = fit("Half-width");
+      status.textContent = `${mode}, ν ${value}. Half-width: Rust ${width[1]}, Python ${width[2]}.`;
+      why.textContent = value === "1"
+        ? "Each side holds ⅞. At x = 1, ⅛ on the negative side cancels ⅛ on the positive side. The edges meet."
+        : "Each side holds 7/16. The line touches opposite edges at 0 and 1. Its intercept and half-width are both 21/32.";
+    } else if (line) {
+      status.textContent = `${mode}, ε ${value}. Supports: Rust ${count[1]}, Python ${count[2]}.`;
       why.textContent = count[1] === 0
         ? "The constant 1 misses each endpoint by exactly 3. There is no penalty and the slope is zero."
         : "At −1 and 2 the line touches opposite sides of the tube. Its slope is (3.9 + 1.9) / 3.";
@@ -418,19 +430,25 @@ function inspectTube(model, item, fixture, outputs, pin, report) {
       why.textContent = `Kernel row for 2: [${values.join(", ")}]. Use zero-based columns, then add the intercept. ` +
         `Rust: ${sum(1)} = ${right[1]}. Python: ${sum(2)} = ${right[2]}.`;
     }
-    return [count, bias, ...supports.flatMap(j => [fit(`Support ${j}`), fit(`Dual ${j}`)]),
+    return [count, bias, ...measures(fit), ...supports.flatMap(j => [fit(`Support ${j}`), fit(`Dual ${j}`)]),
       ...fixture.query.map(([x]) => fit(`Prediction at ${x}`))];
   }
+  const intro = grid ? `${item.representation}. Hold out −2 and 2 with targets −2 and 2. ` +
+    `Only the regression step receives weights. Inspect one ${symbol}, compare all R² scores, ` +
+    "then check the winner on all six rows. Try the unused row fourth."
+    : line ? learned ? "Fit y = 2x at −1, 0, 1, 2 with weights ¼, ½, 1, 0. Raise ν from ½ to 1."
+      : "Fit y = 2x at −1, 0, 1, 2. Widen the error allowance ε from 0.1 to 3."
+    : `Fit y = 2x at 2, −1, 0, 1 with weights 0, ¼, ½, 1 and ${learned ? "ν = ½" : "ε = ¼"}. ` +
+      "Move the unused 2 to the end.";
   return supportPanel(model, item, fixture, outputs, pin, report, {
-    id: "svr-tube", problem: "SVR layout, row position or ε",
-    parameter: "epsilon", symbol: "ε", initial: grid ? "0.25" : "0.1", rows,
+    id: learned ? "nu-svr-tube" : "svr-tube",
+    problem: `${learned ? "NuSVR" : "SVR"} layout, row position or ${symbol}`,
+    parameter, symbol, initial: learned ? (grid ? "0.75" : "0.5") : (grid ? "0.25" : "0.1"), rows,
     title: grid ? "Same validation scores, same refit?"
+      : line && learned ? "Can the two sides share a support?"
       : line ? "Can a constant fit all four targets?" : "Which columns give the signed prediction?",
-    intro: grid ? `${item.representation}. Hold out −2 and 2 with targets −2 and 2. ` +
-      "Only the regression step receives weights. Inspect one width, compare all four R² scores, " +
-      "then check the winner on all six rows. Try the unused row fourth."
-      : line ? "Fit y = 2x at −1, 0, 1, 2. Widen the error allowance ε from 0.1 to 3."
-      : "Fit y = 2x at 2, −1, 0, 1 with weights 0, ¼, ½, 1 and ε = ¼. Move the unused 2 to the end.",
+    intro: learned ? intro + " Rust reports the half-width. The Python reference width is derived from " +
+      "the fitted supports. Both mass columns are calculated from ν, weights and signed coefficients." : intro,
     source: "benchmarks/epsilon_tube.py", action: "Check the optimal fit"
   });
 }
@@ -892,7 +910,7 @@ async function inspectOperation(panel, model, item) {
     (fixture.storage || fixture.routes);
   const slopes = item.case !== "invalid" && model === "linear_model.RidgeClassifierCV" && fixture.layouts;
   const supports = record.models.at(-1) === "svm.OneClassSVM" && (fixture.layouts || fixture.orders);
-  const tube = record.models.at(-1) === "svm.SVR" && (fixture.layouts || fixture.orders);
+  const tube = ["svm.SVR", "svm.NuSVR"].includes(record.models.at(-1)) && (fixture.layouts || fixture.orders);
   if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !bayes && !restart && !margins && !search && !slopes && !supports && !tube && !item.forest_replay)
     throw Error("The requested setting is unavailable for this comparison.");
   const outputs = record.rust.map((v, i) => [
