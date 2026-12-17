@@ -1076,11 +1076,63 @@ class OneHotEncoder(_Transformer):
         return np.asarray(values, dtype=object), missing
 
 
+def _function_entries(x):
+    """Combine repeated real coordinates before a callback can round or wrap them."""
+    if getattr(x, "has_canonical_format", True) or x.dtype.kind not in "biuf":
+        return x
+    # COO does not promise uniqueness, even for a simple unsorted list.
+    # Keep the original format and integer precision if nothing repeats.
+    counts = copy(x)
+    counts.data = np.ones(x.data.shape, dtype=np.intp)
+    rows = counts.tocsr(copy=True)
+    rows.sum_duplicates()
+    if rows.nnz == x.nnz:
+        return x
+    if x.dtype.kind in "biu":
+        # A repeated small integer must not promote an unrelated 64-bit
+        # reading to double. Only the final sum needs to fit the storage.
+        dtype = np.int64 if x.dtype.kind == "i" else np.uint64
+        try:
+            entries = combine_duplicates(x, int, dtype=dtype)
+        except OverflowError as exc:
+            raise ValueError("Sparse integer total exceeds 64-bit storage") from exc
+        if x.dtype.itemsize < 8:
+            lo, hi = (0, 1) if x.dtype.kind == "b" else (np.iinfo(x.dtype).min, np.iinfo(x.dtype).max)
+            if entries.data.min() >= lo and entries.data.max() <= hi:
+                entries.data = entries.data.astype(x.dtype)
+    else:
+        entries = numeric_entries(x)
+    rows = entries.tocsr(copy=True)
+    rows.sum_duplicates()
+    return rows.asformat(x.format)
+
+
+def _same_readings(sample, result):
+    """Compare equal shapes, never a broadcast expansion of the inverse."""
+    if hasattr(sample, "tocsr") != hasattr(result, "tocsr"):
+        return False
+    if hasattr(sample, "tocsr"):
+        if sample.shape != result.shape:
+            return False
+        a, b = sample.tocsr(copy=True), _function_entries(result).tocsr(copy=True)
+        for matrix in (a, b):
+            matrix.sum_duplicates()
+            matrix.eliminate_zeros()
+        if not (np.array_equal(a.indptr, b.indptr) and np.array_equal(a.indices, b.indices)):
+            return False
+        sample, result = a.data, b.data
+    else:
+        sample, result = np.asarray(sample), np.asarray(result)
+    return sample.shape == result.shape and np.allclose(sample, result, rtol=1e-7, atol=1e-9)
+
+
 class FunctionTransformer(_Transformer):
     """Apply a callable, optionally naming its output columns.
 
     ``feature_names_out="one-to-one"`` passes input names through. A naming
     callable receives this transformer and the input names in column order.
+    Inverse checks probe a private sample. The stride is the larger of
+    one and ``n_samples // 100``; unprobed rows can still fail.
     """
     _requires_fit = False
     accept_sparse = False
@@ -1109,65 +1161,91 @@ class FunctionTransformer(_Transformer):
     def _checked(self, X):
         if not self.validate:
             return X
-        if hasattr(X, "tocsr"):
-            if not self.accept_sparse:
-                raise TypeError("Sparse input requires accept_sparse=True")
-            x = X
+        if hasattr(X, "tocsr") and not self.accept_sparse:
+            raise TypeError("Sparse input requires accept_sparse=True")
+        x = self._checked_matrix(X)
+        if hasattr(x, "tocsr"):
+            x = _function_entries(x)
             values = x.tocsr().data
         else:
-            x = np.asarray(X)
             if x.dtype.kind == "O":
                 x = _array(x)
-            if x.dtype.kind not in "biuf":
-                raise ValueError("Expected numeric features")
             values = x
-        if x.ndim != 2 or not all(x.shape) or not np.isfinite(values).all():
-            raise ValueError("Expected a nonempty, finite feature matrix")
+        if values.dtype.kind not in "biuf" or not np.isfinite(values).all():
+            raise ValueError("Expected finite numeric features")
         return x
 
     def _check_round_trip(self, x):
         if not hasattr(x, "shape"):
             x = np.asarray(x)
         if hasattr(x, "tocsr"):
-            x = x.tocsr()
-        sample = x[::max(1, x.shape[0] // 100)]
-        dtype = sample.dtype if hasattr(sample, "dtype") else np.asarray(sample).dtype
-        if not np.issubdtype(dtype, np.number):
+            x = _function_entries(x).tocsr()
+        if not x.shape:
+            raise ValueError("check_inverse requires a sample axis")
+        sample = x[::max(1, x.shape[0] // 100)].copy()
+        expected = sample.copy() if hasattr(sample, "tocsr") else np.array(sample, copy=True)
+        if not np.issubdtype(expected.dtype, np.number):
             raise ValueError("check_inverse requires numeric data")
         result = self.inverse_transform(self._apply(sample))
-        if hasattr(sample, "tocsr") and hasattr(result, "tocsr"):
-            a, b = sample.tocsr(copy=True), result.tocsr(copy=True)
-            for matrix in (a, b):
-                matrix.sum_duplicates()
-                matrix.eliminate_zeros()
-            same = (a.shape == b.shape and np.array_equal(a.indptr, b.indptr)
-                    and np.array_equal(a.indices, b.indices) and np.allclose(a.data, b.data))
-        elif hasattr(sample, "tocsr") or hasattr(result, "tocsr"):
-            same = False
-        else:
-            same = np.allclose(sample, result)
-        if not same:
-            warnings.warn("The provided functions are not strictly inverse of each other.", stacklevel=3)
+        if not _same_readings(expected, result):
+            warnings.warn("The provided functions are not strictly inverse of each other.", stacklevel=4)
+
+    def _plan(self):
+        # Bind the functions, flags and keyword mappings for the entire
+        # operation before the probe can call back into this estimator.
+        plan = copy(self)
+        for key in ("validate", "accept_sparse", "check_inverse"):
+            if not isinstance(getattr(plan, key), (bool, np.bool_)):
+                raise ValueError(f"{key} must be boolean")
+        for key in ("func", "inverse_func"):
+            value = getattr(plan, key)
+            if value is not None and not callable(value):
+                raise ValueError(f"{key} must be callable or None")
+        for key in ("kw_args", "inv_kw_args"):
+            values = getattr(plan, key)
+            if values is not None:
+                if not isinstance(values, dict):
+                    raise ValueError(f"{key} must be a dictionary or None")
+                setattr(plan, key, dict(values))
+        policy = plan.feature_names_out
+        if (policy is not None and not callable(policy)
+                and not (isinstance(policy, str) and policy == "one-to-one")):
+            raise ValueError("Expected feature_names_out=None, 'one-to-one' or a callable")
+        return plan
+
+    def _learn(self, X, *, transform):
+        plan = self._plan()
+        x = plan._checked(X)
+        width = None
+        if getattr(x, "ndim", None) == 2:
+            width = x.shape[1]
+        elif isinstance(x, (list, tuple)) and x and isinstance(x[0], (list, tuple, np.ndarray)):
+            width = len(x[0])
+        columns = getattr(X, "columns", None)
+        names = None
+        if columns is not None and width is not None:
+            columns = list(columns)
+            if all(isinstance(name, str) for name in columns):
+                names = _input_names(width, columns)
+        if plan.validate and transform and plan.func is not None:
+            x = x.copy()
+        if plan.check_inverse and plan.func is not None and plan.inverse_func is not None:
+            plan._check_round_trip(x)
+        result = plan._apply(x) if transform else self
+        # Both the probe and the full transform may raise. Publish the
+        # complete input schema only after the last successful callback.
+        for key, value in (("n_features_in_", width), ("feature_names_in_", names)):
+            if value is None:
+                self.__dict__.pop(key, None)
+            else:
+                setattr(self, key, value)
+        return result
 
     def fit(self, X, y=None):
-        policy = self.feature_names_out
-        if policy is not None and policy != "one-to-one" and not callable(policy):
-            raise ValueError("Expected feature_names_out=None, 'one-to-one' or a callable")
-        x = self._checked(X)
-        if self.check_inverse and self.func is not None and self.inverse_func is not None:
-            self._check_round_trip(x)
-        if getattr(x, "ndim", None) == 2:
-            self.n_features_in_ = x.shape[1]
-        elif isinstance(x, (list, tuple)) and x and isinstance(x[0], (list, tuple, np.ndarray)):
-            self.n_features_in_ = len(x[0])
-        else:
-            self.__dict__.pop("n_features_in_", None)
-        columns = getattr(X, "columns", None)
-        if columns is not None and all(isinstance(name, str) for name in columns):
-            self.feature_names_in_ = np.asarray(columns, dtype=object)
-        else:
-            self.__dict__.pop("feature_names_in_", None)
-        return self
+        return self._learn(X, transform=False)
+
+    def fit_transform(self, X, y=None):
+        return self._learn(X, transform=True)
 
     def _apply(self, x):
         return x if self.func is None else self.func(x, **(self.kw_args or {}))
@@ -1189,16 +1267,19 @@ class FunctionTransformer(_Transformer):
         return self._output_names
 
     def _output_names(self, input_features=None):
+        if input_features is not None:
+            input_features = np.array(input_features, dtype=object, copy=True)
         if hasattr(self, "n_features_in_"):
             if hasattr(self, "feature_names_in_"):
                 if input_features is not None and not np.array_equal(input_features, self.feature_names_in_):
                     raise ValueError("input_features does not match feature_names_in_")
-                input_features = self.feature_names_in_
+                input_features = self.feature_names_in_.copy()
             input_features = _input_names(self.n_features_in_, input_features)
-        elif input_features is not None:
-            input_features = np.asarray(input_features, dtype=object)
         if callable(self.feature_names_out):
-            return np.asarray(self.feature_names_out(self, input_features), dtype=object)
+            names = np.array(self.feature_names_out(self, input_features), dtype=object, copy=True)
+            if names.ndim != 1:
+                raise ValueError("Expected a vector of output feature names")
+            return names
         if self.feature_names_out != "one-to-one":
             raise ValueError("Expected feature_names_out='one-to-one' or a callable")
         return np.asarray(input_features, dtype=object)
