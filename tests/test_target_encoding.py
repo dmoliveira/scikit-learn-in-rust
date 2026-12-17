@@ -117,6 +117,20 @@ def test_mixed_signed_declaration_cannot_round_an_absent_unsigned_key():
     assert_array_equal(model.transform([[-1], [key], [key+1], [2]])[:, 0], [1., 5., 5., 9.])
 
 
+@pytest.mark.parametrize("storage", [np.float32, np.float64, object])
+def test_query_misses_do_not_turn_into_numeric_or_missing_keys(storage):
+    from decimal import Decimal
+    from fractions import Fraction
+
+    x = np.array([[0.], [1.], [np.nan]] * 2, dtype=storage)
+    model = TargetEncoder(target_type="continuous", smooth=0.).fit(x, [0., 3., 12.] * 2)
+    model.categories_[0][:] = 17
+    misses = [None, "nan", "1", b"0", "new", 1 << 16384, -(1 << 16384),
+              Decimal("1.000000000000000001"), Fraction(2**54 + 1, 2**54)]
+    rows = [[v] for v in [*misses, np.nan, 1, np.bool_(False), Decimal("1.0"), Fraction(0)]]
+    assert_array_equal(model.transform(rows)[:, 0], [5.] * len(misses) + [12., 3., 0., 3., 0.])
+
+
 def test_python_integer_labels_crossing_the_signed_limit():
     labels = [1, 2**63, 2**63 + 1]
     x = np.tile(np.arange(3), 2)[:, None]

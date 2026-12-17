@@ -580,6 +580,28 @@ def _numeric_target_keys(raw, levels):
     return levels is None or all(c.dtype.kind != "O" and not _wide_ids(c) for c in levels)
 
 
+def _target_query_key(value):
+    # The numeric path only learns finite keys strictly inside ±2**53
+    # and NaN. Infinity therefore always reads the full-data prior, even
+    # if the declaration contains an unused row for it.
+    key = _category_key(value)
+    if isinstance(key, float):
+        return key
+    if isinstance(key, int):
+        return key if abs(key) < 2**53 else np.inf
+    if not isinstance(key, (numbers.Number, np.bool_)):
+        return np.inf  # Don't parse text or turn None into a learned NaN.
+    if isinstance(key, (complex, np.complexfloating)):
+        if key.imag:
+            return np.inf
+        key = key.real
+    try:
+        proposed = float(key)
+    except OverflowError:
+        return np.inf
+    return proposed if key == proposed else np.inf
+
+
 def _category_codes(x, lookups):
     if x.ndim != 2 or x.shape[1] != len(lookups):
         raise ValueError("Expected one column per vocabulary")
@@ -703,9 +725,15 @@ class TargetEncoder(_Transformer):
 
     def transform(self, X):
         model = self._fitted()
+        raw = _target_features(X)
         if self._lookups is not None:
-            return model.transform(_category_codes(_target_features(X), self._lookups))
-        return model.transform(_array(X))
+            return model.transform(_category_codes(raw, self._lookups))
+        # Rounding a 64-bit integer can only reach another unobserved
+        # key. Mixed cells need an identity check *before* conversion.
+        if raw.dtype.kind in "biuf" and raw.itemsize <= 8:
+            return model.transform(_array(raw))
+        keys = np.fromiter(map(_target_query_key, raw.flat), dtype=np.float64, count=raw.size)
+        return model.transform(keys.reshape(raw.shape))
 
     def get_feature_names_out(self, input_features=None):
         names = _names(self, input_features)
