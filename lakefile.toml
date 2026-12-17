@@ -21,8 +21,13 @@ defaultTargets = [
     "SplitInputs", "TargetSplits", "TargetRefits", "FeatureRows", "HashRows",
     "CheckpointRead", "MetricRestore", "TargetFolds", "ClassRuns", "TargetStream", "FoldReplay",
     "BrierRange", "BrierBin", "KnotCurve", "CutoffGrid", "CallbackMean",
-    "PlateauKnots", "PlateauRead", "SegmentRound", "TargetCounts", "TargetPairs",
+    "PlateauKnots", "PlateauRead", "SegmentRound", "TargetCounts", "TargetPairs", "PriorUnits",
 ]
+
+[[lean_lib]]
+name = "PriorUnits"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "TargetPairs"
