@@ -202,6 +202,27 @@ def test_promotion_cannot_quietly_round_passthrough_keys(sparse, dtype, key):
     assert identity.inverse_transform(identity.fit_transform(bad)).tolist() == bad.tolist()
 
 
+@pytest.mark.parametrize("threshold", [0., 1.])
+def test_sparse_passthrough_checks_logical_keys_before_float_promotion(threshold):
+    sp = pytest.importorskip("scipy.sparse")
+    # The two stored parts are each exactly representable. Their sum isn't.
+    parts = np.array([2**63, 1, 5], dtype=np.uint64)
+    bad = sp.csr_array((parts, [0, 0, 1], [0, 2, 3]))
+    good = sp.csr_array(np.array([[2**63, 0], [0, 5]], dtype=np.uint64))
+    model = rust.ColumnTransformer(
+        [("scale", rust.StandardScaler(with_mean=False), [1])],
+        remainder="passthrough", sparse_threshold=threshold,
+    ).fit(good)
+    for method in (model.transform, model.fit_transform):
+        with pytest.raises(ValueError, match="remainder.*lose integer precision"):
+            method(bad)
+        assert bad.nnz == 3
+        assert bad.data.tolist() == [2**63, 1, 5]
+    assert model.inverse_transform(model.transform(good)).tolist() == good.toarray().tolist()
+    identity = rust.ColumnTransformer([], remainder="passthrough", sparse_threshold=threshold)
+    assert identity.inverse_transform(identity.fit_transform(bad)).tolist() == [[2**63 + 1, 0], [0, 5]]
+
+
 def test_old_fitted_layout_needs_refit_only_for_recovery():
     model = rust.ColumnTransformer([], remainder="passthrough").fit([[1, 2]])
     del model.lineage_

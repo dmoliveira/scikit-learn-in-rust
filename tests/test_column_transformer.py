@@ -2,10 +2,12 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
 from sklearn import preprocessing
 from sklearn.compose import ColumnTransformer as Reference
 from sklearn.exceptions import NotFittedError
 from sklearn.model_selection import KFold
+from sklearn.utils import get_tags
 
 import sklearn_rust as rust
 
@@ -94,3 +96,63 @@ def test_invalid_remainder_or_query_cannot_change_the_fitted_schema():
     for invalid in (x[:, :2], np.c_[x, x], x[0]):
         with pytest.raises(ValueError):
             model.transform(invalid)
+
+
+@pytest.mark.parametrize("storage", [sparse.csr_matrix, sparse.csc_matrix,
+                                     sparse.csr_array, sparse.csc_array])
+@pytest.mark.parametrize("threshold", [.25, .5])
+def test_sparse_input_preserves_column_order_and_training_density(storage, threshold, restore):
+    def make(cls, lib):
+        scale = lib.StandardScaler(with_mean=False, copy=False)
+        return cls([("scaled", scale, [3, 1])], remainder="passthrough",
+                   sparse_threshold=threshold)
+
+    # Training density is exactly 1/4. All query entries are nonzero.
+    x = np.diag([4., 8., 12., 16.])
+    q = np.arange(1., 9.).reshape(2, 4)
+    train = storage(x)
+    model = make(rust.ColumnTransformer, rust)
+    ref = make(Reference, preprocessing)
+    assert get_tags(model).input_tags.sparse and get_tags(ref).input_tags.sparse
+    actual, expected = model.fit_transform(train), ref.fit_transform(storage(x))
+    assert_array_equal(train.toarray(), x)
+    assert model.sparse_output_ == ref.sparse_output_ == (threshold > .25)
+    model = restore(model)
+    assert_array_equal(model.get_feature_names_out(), ref.get_feature_names_out())
+    query = model.transform(storage(q))
+    for a, b in [(actual, expected), (query, ref.transform(storage(q)))]:
+        assert type(a) is type(b)
+        if sparse.issparse(b):
+            a, b = a.toarray(), b.toarray()
+        assert_allclose(a, b, rtol=1e-14)
+    assert_allclose(model.inverse_transform(query).astype(float), q, rtol=1e-14)
+    assert sparse.issparse(model.transform(q)) == model.sparse_output_
+
+
+def test_sparse_column_selection_never_expands_the_input(monkeypatch):
+    def forbid_dense(*args, **kwargs):
+        raise AssertionError("expanded a sparse feature matrix")
+
+    def choose(x):
+        assert sparse.issparse(x)
+        x.data[:] = -1
+        return [6, 1, 6]
+
+    x = sparse.csr_array(([3., 7.], ([0, 2], [1, 6])), shape=(4, 9))
+    model = rust.ColumnTransformer([("raw", "passthrough", choose)], sparse_threshold=1.)
+    monkeypatch.setattr(sparse.csr_array, "toarray", forbid_dense)
+    monkeypatch.setattr(sparse.csr_matrix, "toarray", forbid_dense)
+    model.fit(x)
+    assert_array_equal(x.data, [3., 7.])
+    result = model.transform(x)
+    assert isinstance(result, sparse.csr_array)
+    assert_array_equal(result.indptr, [0, 1, 1, 3, 3])
+    assert_array_equal(result.indices, [1, 0, 2])
+    assert_array_equal(result.data, [3., 7., 7.])
+    with pytest.raises(ValueError, match="feature count"):
+        model.transform(x[:, :-1])
+    model.set_params(remainder=rust.StandardScaler())
+    assert not get_tags(model).input_tags.sparse
+    with pytest.raises(ValueError, match="center sparse"):
+        model.fit(x)
+    assert_array_equal(model.transform(x).data, result.data)

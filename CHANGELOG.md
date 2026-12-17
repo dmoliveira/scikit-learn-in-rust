@@ -87,6 +87,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `FeatureUnion` reports sparse support from its branches and
   preserves SciPy sparse arrays when joining them with dense outputs
   ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
+- Python `ColumnTransformer` selects columns from sparse matrices and
+  arrays without expanding the input. Training density still decides
+  whether the joined output is dense or CSR
+  ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 
 ## 0.6.0 — 2026-12-17
 

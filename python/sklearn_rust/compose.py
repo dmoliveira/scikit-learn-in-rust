@@ -6,14 +6,26 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._base import (_Estimator, _feature_block, _fit_transform, _fresh_estimator, _input_names,
-                    _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
-                    _Transformer, _transform_names)
+                    _not_fitted, _Regressor, _responses, _sparse_branch, _stack_blocks,
+                    _stack_names, _tags_of, _Transformer, _transform_names)
 from .preprocessing import FunctionTransformer
 from ._column_inverse import (ColumnLineage as ColumnLineage, PartialColumns as PartialColumns,
                               _ColumnInverse)
 
 
 _ColumnT = TypeVar("_ColumnT", bound="ColumnTransformer")
+
+
+def _column_input(X):
+    if not hasattr(X, "tocsr"):
+        return np.asarray(X)
+    # Column indexing needs a subscriptable format. Combine duplicates in
+    # the original dtype before any branch can promote a split integer key.
+    arr = X if X.format in ("csr", "csc") else X.tocsr()
+    if not arr.has_canonical_format:
+        arr = arr.copy()
+        arr.sum_duplicates()
+    return arr
 
 
 def _stack_columns(blocks, rows, sparse, passthrough):
@@ -25,6 +37,8 @@ def _stack_columns(blocks, rows, sparse, passthrough):
         for name, block in passthrough:
             if block.dtype.kind not in "iu" or block.dtype.itemsize * 8 <= bits:
                 continue
+            if hasattr(block, "tocsr"):
+                block = block.data  # Implicit zeros are exact in every output dtype.
             if block.size and (int(block.max()) > 2**bits or int(block.min()) < -(2**bits)):
                 # Comparing arrays directly would promote both sides again.
                 original = block.astype(object)
@@ -42,6 +56,8 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
     ``lineage_`` maps their input columns to fitted output slices.
     Supervised encoders may return cross-fitted training values that differ
     from ``transform(X)``.
+    Sparse inputs stay sparse when selecting columns. Use compatible branches
+    such as ``StandardScaler(with_mean=False)`` for the selected columns.
     With a sparse branch, training density strictly below ``sparse_threshold``
     selects CSR for training and later queries. Dense branches count as full.
     """
@@ -55,6 +71,12 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         self.sparse_threshold = sparse_threshold
         self.verbose_feature_names_out = verbose_feature_names_out
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.sparse = (_sparse_branch(self.remainder) and
+                                  all(_sparse_branch(step) for _, step, _ in self.transformers))
+        return tags
+
     @staticmethod
     def _col_indices(arr, cols):
         n_cols = arr.shape[1]
@@ -67,9 +89,9 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
             return idx
 
         if callable(cols):
-            cols = cols(arr)
+            cols = cols(arr.copy())
         if isinstance(cols, slice):
-            return list(range(n_cols))[cols]
+            return list(range(n_cols)[cols])
         if isinstance(cols, (int, np.integer)) and not isinstance(cols, bool):
             return [_norm(cols)]
         seq = np.asarray(cols)
@@ -109,7 +131,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         verbose = self.verbose_feature_names_out
         if not isinstance(verbose, (bool, np.bool_, str)) and not callable(verbose):
             raise ValueError("verbose_feature_names_out must be a Boolean, format string or callable")
-        arr = np.asarray(X)
+        arr = _column_input(X)
         if arr.ndim != 2:
             raise ValueError("Expected a feature matrix")
         blocks = []
@@ -130,7 +152,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
             stored = sum(b.nnz if hasattr(b, "tocsr") else b.size for b in blocks)
             total = sum(b.shape[0] * b.shape[1] for b in blocks)
             sparse = total > 0 and stored / total < self.sparse_threshold
-        result = _stack_columns(blocks, len(arr), sparse, passthrough)
+        result = _stack_columns(blocks, arr.shape[0], sparse, passthrough)
         self.lineage_ = self._column_lineage(fitted, blocks)
         self.sparse_output_ = sparse
         self.transformers_ = fitted
@@ -164,7 +186,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
 
     def transform(self, X):
         branches = self._active_branches()
-        arr = np.asarray(X)
+        arr = _column_input(X)
         if arr.ndim != 2 or arr.shape[1] != self.n_features_in_:
             raise ValueError("Expected a matrix with matching feature count")
         blocks = []
@@ -178,7 +200,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
                 block = _feature_block(trans.transform(sub))
             self._check_width(i, name, block.shape[1])
             blocks.append(block)
-        return _stack_columns(blocks, len(arr), self.sparse_output_, passthrough)
+        return _stack_columns(blocks, arr.shape[0], self.sparse_output_, passthrough)
 
 
 class TransformedTargetRegressor(_Regressor, _Estimator):
