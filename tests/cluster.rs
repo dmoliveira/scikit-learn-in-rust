@@ -285,6 +285,7 @@ fn lloyd_keeps_distinct_centers_when_weighted_coordinates_vanish() -> Result<()>
     };
     for (unit, weight) in [
         (2_f64.powi(-250), 2_f64.powi(-850)),
+        (2_f64.powi(-500), 2_f64.powi(800)),
         (1., f64::from_bits(1)),
     ] {
         let x = array![[0.], [2.], [10.], [12.]] * unit;
@@ -350,6 +351,62 @@ fn mini_batch_keeps_counts_in_the_original_weight_units() -> Result<()> {
     assert_eq!(model.counts(), &before);
     assert_eq!(model.centers(), &same);
     assert_eq!(model.n_steps, 3);
+    Ok(())
+}
+
+#[test]
+fn nearby_centers_do_not_merge_after_a_common_translation() -> Result<()> {
+    let base = 2_f64.powi(52);
+    let centers = array![[base + 2.], [base + 3.]];
+    let x = centers.select(Axis(0), &[0, 1, 0, 1, 0, 1]);
+    let sparse = Features::from(&x).to_csr()?;
+    let init = CentroidInit::Centers(centers.clone());
+    let cfg = KMeans {
+        max_iter: 1,
+        ..KMeans::new(2)
+    };
+    for rows in [Features::from(&x), Features::from(&sparse)] {
+        let model = cfg.fit_with_options(rows, None, &init, None, 0.)?;
+        assert_eq!(model.centers, centers);
+        assert_eq!(model.labels, array![0, 1, 0, 1, 0, 1]);
+        assert_eq!(model.inertia, 0.);
+    }
+    Ok(())
+}
+
+#[test]
+fn relocating_a_distant_point_retains_the_donors_small_coordinate() -> Result<()> {
+    let x = array![[3.], [2_f64.powi(60)]];
+    let init = CentroidInit::Centers(Matrix::zeros((2, 1)));
+    let cfg = KMeans {
+        max_iter: 1,
+        ..KMeans::new(2)
+    };
+    for w in [1., f64::from_bits(1), 2_f64.powi(870)] {
+        let model = cfg.fit_with_options(&x, Some(&array![w, w]), &init, None, 0.)?;
+        assert_eq!(model.centers, x);
+        assert_eq!(model.inertia, 0.);
+    }
+    Ok(())
+}
+
+#[test]
+fn online_offsets_keep_the_prior_mass_and_implicit_zeros() -> Result<()> {
+    let x = 2_f64.powi(52);
+    let first = array![[x + 3., 4.]];
+    let next = array![[x + 4., 0.], [x + 5., 2.], [x + 6., 2.]];
+    let csr = Features::from(&next).to_csr()?;
+    let cfg = MiniBatchKMeans {
+        init: CentroidInit::Centers(first.clone()),
+        reassignment_ratio: 0.,
+        ..MiniBatchKMeans::new(1)
+    };
+    for rows in [Features::from(&next), Features::from(&csr)] {
+        let mut model = cfg.partial_fit_with_sample_weight(&first, &array![3.])?;
+        model.partial_fit(rows)?;
+        assert_eq!(model.centers(), &array![[x + 4., 16. / 6.]]);
+        assert_eq!(model.counts(), &array![6.]);
+    }
     Ok(())
 }
 

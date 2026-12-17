@@ -6,6 +6,7 @@ use crate::{
     distance2,
     metrics::pairwise::squared_distance,
     mt19937::Mt19937,
+    reduction::roundoff,
     sample_weight::{self, Rules},
 };
 use rayon::prelude::*;
@@ -111,17 +112,26 @@ fn center_unit(mass: f64) -> f64 {
     (power * 2_f64.powi(-128)).max(f64::from_bits(1))
 }
 
-fn contribution(weight: f64, unit: f64) -> impl Fn(f64) -> f64 {
+fn accumulate(sum: &mut f64, error: &mut f64, value: f64) {
+    let next = *sum + value;
+    *error += roundoff(*sum, value, next);
+    *sum = next;
+}
+
+fn contribution(weight: f64, unit: f64) -> impl Fn(&mut f64, &mut f64, f64) {
     let scaled = weight / unit;
     // A very light row can still determine a coordinate that is zero
     // everywhere else. Don't round away its weight while scaling down.
     let tiny = unit > 1. && scaled < f64::MIN_POSITIVE;
-    move |v| {
-        if tiny {
-            (v / unit) * weight
+    move |sum, error, v| {
+        let (x, w) = if tiny {
+            (v / unit, weight)
         } else {
-            v * scaled
-        }
+            (v, scaled)
+        };
+        let product = x * w;
+        *error += x.mul_add(w, -product);
+        accumulate(sum, error, product);
     }
 }
 
@@ -347,26 +357,41 @@ impl<'a> Batch<'a> {
     ) -> Result<(Matrix, Vector)> {
         let k = centers.nrows();
         let mut mass = Vector::zeros(k);
+        let mut mass_error = Vector::zeros(k);
         for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-            mass[j] += self.weight(i);
+            accumulate(&mut mass[j], &mut mass_error[j], self.weight(i));
         }
         let mut units: Vec<_> = (0..k)
             .map(|j| center_unit(mass[j] + previous.map_or(0., |v| v[j])))
             .collect();
         let mut sums = Matrix::zeros(centers.dim());
+        let mut errors = Matrix::zeros(centers.dim());
         if let Some(counts) = previous {
             for (j, &old) in counts.iter().enumerate() {
                 if mass[j] > 0. {
                     let term = contribution(old, units[j]);
-                    for (sum, &v) in sums.row_mut(j).iter_mut().zip(centers.row(j)) {
-                        *sum = term(v);
+                    for (c, &v) in centers.row(j).iter().enumerate() {
+                        term(&mut sums[[j, c]], &mut errors[[j, c]], v);
                     }
                 }
             }
         }
         for (i, &(j, _)) in assignments.rows.iter().enumerate() {
             let term = contribution(self.weight(i), units[j]);
-            self.x.visit(self.row(i), |c, v| sums[[j, c]] += term(v));
+            let mut row = sums.row_mut(j);
+            let mut low = errors.row_mut(j);
+            match self.x {
+                Features::Dense(x) => {
+                    for ((s, e), &v) in row.iter_mut().zip(&mut low).zip(x.row(self.row(i))) {
+                        term(s, e, v);
+                    }
+                }
+                Features::Sparse(x) => {
+                    for (c, v) in x.row(self.row(i)) {
+                        term(&mut row[c], &mut low[c], v);
+                    }
+                }
+            }
         }
         if previous.is_none() && mass.as_slice().unwrap().contains(&0.) {
             // Lloyd's empty-cluster repair moves the furthest observations.
@@ -392,32 +417,44 @@ impl<'a> Batch<'a> {
                 let w = self.weight(i);
                 let remove = contribution(w, units[from]);
                 self.x.visit(self.row(i), |c, v| {
-                    sums[[from, c]] -= remove(v);
+                    remove(&mut sums[[from, c]], &mut errors[[from, c]], -v);
                     sums[[j, c]] = v;
                 });
                 // The relocated sample is already its own mean.
                 units[j] = w;
-                mass[from] -= w;
+                accumulate(&mut mass[from], &mut mass_error[from], -w);
                 mass[j] = w;
             }
         }
         for (j, mut sum) in sums.rows_mut().into_iter().enumerate() {
             let added = mass[j];
-            mass[j] += previous.map_or(0., |v| v[j]);
+            if let Some(counts) = previous {
+                accumulate(&mut mass[j], &mut mass_error[j], counts[j]);
+            }
             if added > 0. {
                 let divisor = mass[j] / units[j];
-                if divisor != 1. {
-                    let factor = divisor.recip();
-                    sum.zip_mut_with(&centers.row(j), |s, &old| {
+                if divisor == 1. {
+                    // A remaining weight of one subnormal unit can leave
+                    // the donor's entire coordinate in the correction.
+                    sum += &errors.row(j);
+                } else {
+                    let tail = mass_error[j] / units[j];
+                    for (c, s) in sum.iter_mut().enumerate() {
+                        let old = centers[[j, c]];
                         // At this magnitude even one ULP of movement would
                         // have made the assignment's squared distance infinite.
                         *s = if old.abs() >= 2_f64.powi(565) {
                             old
                         } else {
-                            *s * factor
+                            // Adding the correction before dividing can lose it
+                            // again: three copies of 2^52 + 3 have an inexact sum.
+                            let mean = *s / divisor;
+                            let residual = (-mean).mul_add(divisor, *s) + errors[[j, c]];
+                            mean + (-mean).mul_add(tail, residual) / divisor
                         };
-                    });
+                    }
                 }
+                mass[j] += mass_error[j];
             } else if previous.is_some() {
                 sum.assign(&centers.row(j));
             }
