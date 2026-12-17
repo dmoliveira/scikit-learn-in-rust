@@ -813,7 +813,6 @@ class OneHotEncoder(_Transformer):
         result = self._transform(model, table) if transform else None
         self.categories_ = [np.asarray(c, dtype=dtype) for c in values]
         self._model = model
-        self._ignore_unknown = ignore
         self.n_features_in_ = len(self.categories_)
         return result
 
@@ -862,6 +861,10 @@ class OneHotEncoder(_Transformer):
             # native dense inverse still checks the row count and fitted width.
             X = np.empty(X.shape)
         return np.asarray(model.inverse(_indicator_input(X)), dtype=object)
+
+    def _inverse_partial(self, block):
+        values, missing = self._fitted().inverse_partial(_indicator_input(block))
+        return np.asarray(values, dtype=object), missing
 
 
 class FunctionTransformer(_Transformer):

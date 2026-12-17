@@ -33,23 +33,17 @@ def _capability(branch):
     return "unsupported"
 
 
-def _ambiguous_zeros(encoder, block):
-    """An ignored unknown is indistinguishable from a dropped reference."""
-    if hasattr(block, "tocsr"):
-        # There may be zero-width fields between the active ones. Map only
-        # nonzeros back through the fitted endpoints, skipping any tied ends.
-        ends = np.cumsum([len(levels) for levels in encoder._output_categories()])
-        missing = np.ones((len(ends), block.shape[0]), dtype=bool)
-        block.sum_duplicates()
-        rows, cols = block.nonzero()
-        missing[np.searchsorted(ends, cols, side="right"), rows] = False
-        yield from missing
-        return
-    start = 0
-    for categories in encoder._output_categories():
-        end = start + len(categories)
-        yield np.all(block[:, start:end] == 0, axis=1)
-        start = end
+def _inverse_rows(x):
+    """Keep repeated coordinates separate until their branch validates them."""
+    if x.format != "coo" or x.has_canonical_format:
+        return x.tocsr()
+    # COO.tocsr() sums duplicates in the input dtype, so two True entries
+    # can look like one and a tiny nonzero residual can disappear. Group
+    # by row without reducing or promoting the other branches' values.
+    from scipy.sparse import csr_matrix
+    order = np.argsort(x.row, kind="stable")
+    offsets = np.r_[0, np.bincount(x.row, minlength=x.shape[0]).cumsum()]
+    return csr_matrix((x.data[order], x.col[order], offsets), shape=x.shape)
 
 
 def _undefined_scales(step):
@@ -104,10 +98,12 @@ class _ColumnInverse:
             if hasattr(self, "transformers_"):
                 raise ValueError("Refit ColumnTransformer to record fitted output slices")
             raise _not_fitted()
-        values = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X)
+        values = X if hasattr(X, "tocsr") else np.asarray(X)
         width = self.lineage_[-1].output.stop if self.lineage_ else 0
         if values.ndim != 2 or not values.shape[0] or values.shape[1] != width:
             raise ValueError("Expected a nonempty matrix with the fitted output width")
+        if hasattr(values, "tocsr"):
+            values = _inverse_rows(values)
         shape = (values.shape[0], self.n_features_in_)
         decoded = np.full(shape, None, dtype=object)
         missing = np.ones(shape, dtype=bool)
@@ -133,16 +129,14 @@ class _ColumnInverse:
                 block = block.toarray()
             ambiguous = None
             lost = None
-            if kind != "passthrough":
+            if kind == "onehot":
+                # Decode and mark ambiguous cells in one native pass using
+                # the same fitted vocabulary, drop and unknown policies.
+                block, ambiguous = self.transformers_[i][1]._inverse_partial(block)
+            elif kind == "scale":
                 step = self.transformers_[i][1]
-                if kind == "onehot" and step._ignore_unknown:
-                    # Heterogeneous dense stacks can hold stringified 0 and 1.
-                    block = block.astype(np.float64, copy=False)
-                    ambiguous = list(_ambiguous_zeros(step, block))
-                if kind == "scale":
-                    lost = _undefined_scales(step)
-                    block = block.copy()  # StandardScaler(copy=False) can mutate a view.
-                block = step.inverse_transform(block)
+                lost = _undefined_scales(step)
+                block = step.inverse_transform(block.copy())  # StandardScaler(copy=False) can mutate a view.
             for j, col in enumerate(branch.inputs):
                 if counts[col] != 1:
                     continue
@@ -150,11 +144,9 @@ class _ColumnInverse:
                     reasons[col] = "undefined fitted scale or center"
                     continue
                 decoded[:, col] = block[:, j]
-                missing[:, col] = False
-                if ambiguous is not None and ambiguous[j].any():
+                missing[:, col] = False if ambiguous is None else ambiguous[:, j]
+                if missing[:, col].any():
                     reasons[col] = "unknown or ambiguous all-zero category"
-                    decoded[ambiguous[j], col] = None
-                    missing[ambiguous[j], col] = True
         if partial:
             return PartialColumns(decoded, missing, reasons)
         if reasons:

@@ -713,6 +713,8 @@ impl OrdinalEnc {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct OneHotEnc(OneHotEncoder<CatVal>);
 
+type Recovered<'py> = (Bound<'py, PyList>, Bound<'py, PyArray2<bool>>);
+
 #[pymethods]
 impl OneHotEnc {
     fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
@@ -780,5 +782,18 @@ impl OneHotEnc {
             .detach(|| self.0.inverse_transform(z.view()))
             .map_err(invalid)?;
         opt_table_to_py(py, decoded)
+    }
+
+    fn inverse_partial<'py>(&self, py: Python<'py>, z: &Input) -> PyResult<Recovered<'py>> {
+        let (decoded, missing) = py
+            .detach(|| {
+                self.0.inverse_partial(z.view()).map(|values| {
+                    // Some(CatVal::Null) is a fitted key, not a lost cell.
+                    let mask = values.map(Option::is_none);
+                    (values, mask)
+                })
+            })
+            .map_err(invalid)?;
+        Ok((opt_table_to_py(py, decoded)?, missing.into_pyarray(py)))
     }
 }

@@ -211,3 +211,64 @@ def test_old_fitted_layout_needs_refit_only_for_recovery():
         model.inverse_transform(values)
     model.fit([[1, 2]])
     assert model.inverse_transform(values).tolist() == [[3, 4]]
+
+
+@pytest.mark.parametrize("layout", ["coo", "csr", "csc"])
+@pytest.mark.parametrize("policy", ["ignore", "error"])
+def test_recovery_validates_each_indicator_before_sparse_conversion(layout, policy):
+    sp = pytest.importorskip("scipy.sparse")
+    step = rust.OneHotEncoder(drop="first", handle_unknown=policy)
+    model = rust.ColumnTransformer([("n", "passthrough", [0]), ("u", step, [1])])
+    model.fit([[4, 7], [9, 8]])
+    model.transformers_[1][1].set_params(handle_unknown="error", drop=None)
+
+    def matrix(parts):
+        # Repeated indicators in the first row, a legitimate non-binary
+        # passthrough and an all-zero indicator in the second.
+        n = len(parts)
+        data = np.array([3, 4, *parts])
+        if layout == "coo":
+            return sp.coo_matrix((data, ([0, 1] + [0] * n, [0, 0] + [1] * n)), shape=(2, 2))
+        if layout == "csc":
+            return sp.csc_matrix((data, [0, 1] + [0] * n, [0, 2, n + 2]), shape=(2, 2))
+        return sp.csr_matrix((np.array([3, *parts, 4]), [0] + [1] * n + [0], [0, n + 1, n + 2]),
+                             shape=(2, 2))
+
+    for parts in ([2**54 + 1, -(2**54)], [1e100, 1., -1e100], [1 + 2j, -2j]):
+        x = matrix(parts)
+        before = x.data.copy()
+        partial = model.inverse_transform(x, partial=True)
+        assert partial.values.tolist() == [[3, 8], [4, None if policy == "ignore" else 7]]
+        assert partial.missing.tolist() == [[False, False], [False, policy == "ignore"]]
+        np.testing.assert_array_equal(x.data, before)
+    for parts in ([1., np.nextafter(0., 1.)], [1 + 1j], [2**54 + 2, -(2**54)]):
+        with pytest.raises(ValueError):
+            model.inverse_transform(matrix(parts), partial=True)
+
+
+def test_coo_boolean_duplicates_are_two_positives_not_one():
+    sp = pytest.importorskip("scipy.sparse")
+    model = rust.ColumnTransformer([("u", rust.OneHotEncoder(), [0])]).fit([[1], [2]])
+    x = sp.coo_array(([True, True], ([0, 0], [0, 0])), shape=(1, 2))
+    with pytest.raises(ValueError):
+        model.inverse_transform(x, partial=True)
+
+
+@pytest.mark.parametrize("dtype", [bool, np.complex64])
+@pytest.mark.parametrize("storage", ["S", "U", object])
+def test_mixed_stack_keeps_boolean_and_complex_indicator_spellings(dtype, storage):
+    step = rust.OneHotEncoder(dtype=dtype, handle_unknown="ignore", sparse_output=False)
+    model = rust.ColumnTransformer([("u", step, [1])], remainder="passthrough")
+    x = np.array([["x", "A"], ["y", "B"]], dtype=storage)
+    z = model.fit_transform(x)
+    assert model.inverse_transform(z).tolist() == x.tolist()
+
+
+def test_fitted_mask_distinguishes_known_none_from_an_unrecoverable_key(restore):
+    step = rust.OneHotEncoder(handle_unknown="ignore")
+    model = rust.ColumnTransformer([("u", step, [0])])
+    fitted = restore(model.fit(np.array([[None], [1]], object)))
+    z = fitted.transform(np.array([[None], [7], [1]], object))
+    part = fitted.inverse_transform(z, partial=True)
+    assert part.values.tolist() == [[None], [None], [1]]
+    assert part.missing.tolist() == [[False], [True], [False]]
