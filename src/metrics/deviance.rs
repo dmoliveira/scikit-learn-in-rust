@@ -22,10 +22,24 @@ fn positive_mean_half(y: f64, mu: f64, power: f64) -> f64 {
     }
     if power == 1.5 {
         let root = mu.sqrt();
-        return 2. * (root - y.sqrt()).powi(2) / root;
+        let target = y.sqrt();
+        let mut gap = root - target;
+        // Nearby inputs can have identical rounded roots. Rationalize their
+        // difference, then divide before squaring to keep large gaps finite.
+        if gap.abs() < 0.5 * root {
+            gap = delta / (root + target);
+        }
+        return (2. * gap / root) * gap;
     }
     if power == 3. {
-        return 0.5 * (delta / mu).powi(2) / y;
+        let r = delta / mu;
+        // When y dominates mu, r² can overflow before division by y.
+        // For small residuals square first, especially at subnormal y.
+        return if r.abs() > 1. {
+            0.5 * r * (r / y)
+        } else {
+            0.5 * r * r / y
+        };
     }
     let (a, b) = (2. - power, 1. - power);
     if y <= 0. {

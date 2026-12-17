@@ -81,6 +81,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Forest sampling rescales extreme weight totals to avoid overflow while
   accumulating probabilities and preserve small draw intervals
   ([#432](https://github.com/dmoliveira/scikit-learn-in-rust/issues/432)).
+- `mean_tweedie_deviance` distinguishes adjacent values at power 1.5 and
+  avoids overflowing intermediate squares at powers 1.5 and 3. These
+  [extreme cases](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/glm.rs)
+  can differ from scikit-learn when its formula loses precision.
 
 ## 0.6.0 — 2026-12-17
 

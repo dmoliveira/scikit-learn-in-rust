@@ -140,6 +140,39 @@ fn poisson_l1_satisfies_the_active_and_zero_gradient_conditions() -> Result<()> 
 }
 
 #[test]
+fn distinct_targets_do_not_cancel_in_the_square_root_deviance() -> Result<()> {
+    // The two inputs have the same rounded square root. The leading
+    // deviance term at one is the squared residual, up to O(epsilon^3).
+    let y = array![1.];
+    let mu = array![1_f64.next_up()];
+    let loss = mean_tweedie_deviance(&y, &mu, 1.5)?;
+    assert!((loss / f64::EPSILON.powi(2) - 1.).abs() < 1e-15);
+    assert_eq!(mean_tweedie_deviance(&y, &y, 1.5)?, 0.);
+    assert_eq!(mean_tweedie_deviance(&array![0.], &array![4.], 1.5)?, 8.);
+    let close = array![1., 1_f64.next_up()];
+    assert_eq!(d2_tweedie_score(&close, &close, 1.5)?, 1.);
+    Ok(())
+}
+
+#[test]
+fn large_tweedie_residuals_can_have_finite_deviance() -> Result<()> {
+    // y dominates mu by hundreds of bits. The rounded results are
+    // 4*y/sqrt(mu) at power 1.5 and y/mu² at power 3.
+    for (power, actual, predicted, expected) in [(1.5, 1023, 400, 825), (3., 900, 300, 300)] {
+        let y = array![2_f64.powi(actual)];
+        let mu = array![2_f64.powi(predicted)];
+        let loss = mean_tweedie_deviance(&y, &mu, power)?;
+        assert!((loss / 2_f64.powi(expected) - 1.).abs() < 1e-15);
+        assert!(mean_tweedie_deviance(&y, &array![f64::MIN_POSITIVE], power).is_err());
+    }
+    for (power, mu) in [(1.5, 16.), (3., 1.)] {
+        let loss = mean_tweedie_deviance(&array![f64::MAX], &array![mu], power)?;
+        assert!((loss / f64::MAX - 1.).abs() < 1e-15);
+    }
+    Ok(())
+}
+
+#[test]
 fn deviance_limits_and_target_domains() -> Result<()> {
     let y = array![0.5, 1., 2.5, 7.];
     let mu = array![1., 1., 5., 3.5];
