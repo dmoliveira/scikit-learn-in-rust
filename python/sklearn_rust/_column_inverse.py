@@ -97,7 +97,7 @@ class _ColumnInverse:
         # Use actual training output widths. Recalling transform on this data
         # would be incorrect for cross-fitted target encoders.
         start = 0
-        widths = iter(block.shape[1] for block in blocks)
+        widths = iter(block.shape[1] for _, block in blocks)
         layout = []
         for name, step, cols in fitted:
             kind = _capability(step)

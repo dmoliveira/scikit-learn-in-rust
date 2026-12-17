@@ -18,22 +18,12 @@ from ._column_inverse import (ColumnLineage as ColumnLineage, PartialColumns as 
 _ColumnT = TypeVar("_ColumnT", bound="ColumnTransformer")
 
 
-def _stack_columns(blocks, rows, sparse, passthrough):
-    result = _stack_blocks(blocks, rows, sparse=sparse)
-    # Joining e.g. integer IDs to indicators can promote both to float.
-    # A rounded ID cannot be diagnosed later from the output alone.
-    if result.dtype.kind in "fc":
-        bits = np.finfo(result.dtype).nmant + 1
-        for name, block in passthrough:
-            if block.dtype.kind not in "iu" or block.dtype.itemsize * 8 <= bits:
-                continue
-            if block.size and (int(block.max()) > 2**bits or int(block.min()) < -(2**bits)):
-                # Comparing arrays directly would promote both sides again.
-                original = block.astype(object)
-                promoted = block.astype(result.dtype).astype(object)
-                if not np.array_equal(original, promoted):
-                    raise ValueError(f"Branch {name!r} would lose integer precision in {result.dtype}")
-    return result
+def _sparse_output(blocks, threshold):
+    if not any(hasattr(b, "tocsr") for _, b in blocks):
+        return False
+    stored = sum(int(b.nnz) if hasattr(b, "tocsr") else b.size for _, b in blocks)
+    total = sum(int(b.shape[0]) * int(b.shape[1]) for _, b in blocks)
+    return total > 0 and stored / total < threshold
 
 
 class ColumnTransformer(_ColumnInverse, _Transformer):
@@ -135,26 +125,19 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         y = _member_input(y)
         blocks = []
         fitted = []
-        passthrough = []
         # Resolve selectors and the remainder before any branch fits. A
         # callback can mutate the caller's list or a later selector in place.
         for name, trans, idx in self._branches(arr):
             if idx and trans != "drop":
                 sub = arr[:, idx]
-                if trans == "passthrough":
-                    passthrough.append((name, sub))
-                else:
+                if trans != "passthrough":
                     trans = _fresh_member(trans)
                     out = _fit_transform(trans, sub, _member_input(y))
                     sub = _feature_block(out, name, len(arr)).copy()
-                blocks.append(sub)
+                blocks.append((name, sub))
             fitted.append((name, trans, idx))
-        sparse = False
-        if any(hasattr(b, "tocsr") for b in blocks):
-            stored = sum(b.nnz if hasattr(b, "tocsr") else b.size for b in blocks)
-            total = sum(b.shape[0] * b.shape[1] for b in blocks)
-            sparse = total > 0 and stored / total < threshold
-        result = _stack_columns(blocks, len(arr), sparse, passthrough)
+        sparse = _sparse_output(blocks, threshold)
+        result = _stack_blocks(blocks, len(arr), sparse=sparse)
         layout = self._column_lineage(fitted, blocks)
         # Only skipped branches use the conventional 0:0 slice. Active
         # zero-width outputs retain their position in the fitted layout.
@@ -202,15 +185,12 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         if arr.ndim != 2 or arr.shape[1] != state.width:
             raise ValueError("Expected a matrix with matching feature count")
         blocks = []
-        passthrough = []
         for name, trans, idx, width in branches:
             sub = arr[:, idx]
-            if trans == "passthrough":
-                passthrough.append((name, sub))
-            else:
+            if trans != "passthrough":
                 sub = _feature_block(trans.transform(sub), name, len(arr), width).copy()
-            blocks.append(sub)
-        return _stack_columns(blocks, len(arr), state.sparse, passthrough)
+            blocks.append((name, sub))
+        return _stack_blocks(blocks, len(arr), sparse=state.sparse)
 
 
 class TransformedTargetRegressor(_Regressor, _Estimator):

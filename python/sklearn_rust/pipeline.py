@@ -13,6 +13,7 @@ from ._base import (_checked_steps, _Estimator, _estimator_type_of, _feature_blo
                     _wrapped_is_fitted)
 from ._members import _fresh_member, _member_input
 from .frozen import _frozen
+from ._sparse import logical_entries
 
 
 _PipelineT = TypeVar("_PipelineT", bound="Pipeline")
@@ -275,7 +276,13 @@ class FeatureUnion(_Transformer):
     @staticmethod
     def _capture(block, weight):
         # A second callback can overwrite the first one's scratch array.
-        return block.copy() if weight is None else block * weight
+        if weight is None:
+            return block.copy()
+        if hasattr(block, "tocsr"):
+            # Reduce before weighting: separately scaling two cancelling
+            # contributions can overflow even when their total is tiny.
+            block = logical_entries(block, allow_nan=True).tocsr()
+        return block * weight
 
     def _fit(self, X, y, *, combined):
         steps = _checked_steps(self.transformer_list, self._params)
@@ -312,7 +319,7 @@ class FeatureUnion(_Transformer):
             fitted.append((name, trans))
             active.append((name, trans, block.shape[1], weights.get(name)))
             if combined:
-                blocks.append(self._capture(block, weights.get(name)))
+                blocks.append((name, self._capture(block, weights.get(name))))
         result = _stack_blocks(blocks, rows) if combined else self
         # Text and dictionary inputs may have no original matrix width.
         if input_width is None:
@@ -332,7 +339,7 @@ class FeatureUnion(_Transformer):
         blocks = []
         for name, trans, width, weight in self._active_branches():
             out = X if trans == "passthrough" else trans.transform(_member_input(X))
-            blocks.append(self._capture(_feature_block(out, name, rows, width), weight))
+            blocks.append((name, self._capture(_feature_block(out, name, rows, width), weight)))
         return _stack_blocks(blocks, rows)
 
     def fit_transform(self, X, y=None):

@@ -12,7 +12,7 @@ from ._base import (_array, _class_indices, _features, _input_names, _integer, _
                     _names, _OneToOne as _OneToOne, _seed, _Transformer, _unpack,
                     _valid_label_numbers, _wide_id)
 from ._row_transform import Binarizer as Binarizer, Normalizer as Normalizer
-from ._sparse import combine_duplicates, numeric_entries
+from ._sparse import combine_duplicates, logical_entries, numeric_entries
 
 
 def _float_dtype(x):
@@ -1067,37 +1067,6 @@ class OneHotEncoder(_Transformer):
         return np.asarray(values, dtype=object), missing
 
 
-def _function_entries(x):
-    """Combine repeated real coordinates before a callback can round or wrap them."""
-    if getattr(x, "has_canonical_format", True) or x.dtype.kind not in "biuf":
-        return x
-    # COO does not promise uniqueness, even for a simple unsorted list.
-    # Keep the original format and integer precision if nothing repeats.
-    counts = copy(x)
-    counts.data = np.ones(x.data.shape, dtype=np.intp)
-    rows = counts.tocsr(copy=True)
-    rows.sum_duplicates()
-    if rows.nnz == x.nnz:
-        return x
-    if x.dtype.kind in "biu":
-        # A repeated small integer must not promote an unrelated 64-bit
-        # reading to double. Only the final sum needs to fit the storage.
-        dtype = np.int64 if x.dtype.kind == "i" else np.uint64
-        try:
-            entries = combine_duplicates(x, int, dtype=dtype)
-        except OverflowError as exc:
-            raise ValueError("Sparse integer total exceeds 64-bit storage") from exc
-        if x.dtype.itemsize < 8:
-            lo, hi = (0, 1) if x.dtype.kind == "b" else (np.iinfo(x.dtype).min, np.iinfo(x.dtype).max)
-            if entries.data.min() >= lo and entries.data.max() <= hi:
-                entries.data = entries.data.astype(x.dtype)
-    else:
-        entries = numeric_entries(x)
-    rows = entries.tocsr(copy=True)
-    rows.sum_duplicates()
-    return rows.asformat(x.format)
-
-
 def _same_readings(sample, result):
     """Compare equal shapes, never a broadcast expansion of the inverse."""
     if hasattr(sample, "tocsr") != hasattr(result, "tocsr"):
@@ -1105,7 +1074,7 @@ def _same_readings(sample, result):
     if hasattr(sample, "tocsr"):
         if sample.shape != result.shape:
             return False
-        a, b = sample.tocsr(copy=True), _function_entries(result).tocsr(copy=True)
+        a, b = sample.tocsr(copy=True), logical_entries(result).tocsr(copy=True)
         for matrix in (a, b):
             matrix.sum_duplicates()
             matrix.eliminate_zeros()
@@ -1156,7 +1125,7 @@ class FunctionTransformer(_Transformer):
             raise TypeError("Sparse input requires accept_sparse=True")
         x = self._checked_matrix(X)
         if hasattr(x, "tocsr"):
-            x = _function_entries(x)
+            x = logical_entries(x)
             values = x.tocsr().data
         else:
             if x.dtype.kind == "O":
@@ -1170,7 +1139,7 @@ class FunctionTransformer(_Transformer):
         if not hasattr(x, "shape"):
             x = np.asarray(x)
         if hasattr(x, "tocsr"):
-            x = _function_entries(x).tocsr()
+            x = logical_entries(x).tocsr()
         if not x.shape:
             raise ValueError("check_inverse requires a sample axis")
         sample = x[::max(1, x.shape[0] // 100)].copy()

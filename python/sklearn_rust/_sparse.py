@@ -77,3 +77,34 @@ def numeric_entries(x, *, allow_nan=False):
         if counts.tocsr().data.max(initial=0) <= 2:
             return x.astype(np.float64, copy=False)
     return combine_duplicates(x, _rounded, dtype=np.float64, min_run=3 if pair else 2, allow_nan=allow_nan)
+
+
+def logical_entries(x, *, allow_nan=False):
+    """Combine repeated real coordinates, preserving unrelated integer keys and explicit zeros."""
+    if getattr(x, "has_canonical_format", True) or x.dtype.kind not in "biuf":
+        return x
+    # COO does not promise uniqueness, even for a simple unsorted list.
+    # Count positions without adding any of the actual values.
+    counts = copy(x)
+    counts.data = np.ones(x.data.shape, dtype=np.intp)
+    rows = counts.tocsr(copy=True)
+    rows.sum_duplicates()
+    if rows.nnz == x.nnz:
+        return x
+    if x.dtype.kind in "biu":
+        # A repeated small integer must not promote an unrelated 64-bit
+        # reading to double. Only the final sum needs to fit the storage.
+        dtype = np.int64 if x.dtype.kind == "i" else np.uint64
+        try:
+            entries = combine_duplicates(x, int, dtype=dtype)
+        except OverflowError as exc:
+            raise ValueError("Sparse integer total exceeds 64-bit storage") from exc
+        if x.dtype.itemsize < 8:
+            lo, hi = (0, 1) if x.dtype.kind == "b" else (np.iinfo(x.dtype).min, np.iinfo(x.dtype).max)
+            if entries.data.min() >= lo and entries.data.max() <= hi:
+                entries.data = entries.data.astype(x.dtype)
+    else:
+        entries = numeric_entries(x, allow_nan=allow_nan)
+    rows = entries.tocsr(copy=True)
+    rows.sum_duplicates()
+    return rows.asformat(x.format)

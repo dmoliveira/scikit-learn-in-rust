@@ -11,6 +11,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native, metrics
+from ._sparse import logical_entries
 
 if TYPE_CHECKING:
     from sklearn.utils import Tags  # type: ignore[import-untyped]
@@ -381,19 +382,38 @@ def _fit_transform(step: Any, x: Any, y: Any, /, **fit_params: Any) -> Any:
     return step.fit(x, y, **fit_params).transform(x)
 
 
-def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -> Any:
+def _stack_blocks(named: list[tuple[str, Any]], rows: int, *, sparse: bool | None = None) -> Any:
     """A union follows any sparse branch; a column transformer supplies its fitted policy."""
-    if not blocks:
+    if not named:
         return np.empty((rows, 0))
+    # The cutoff counts the original stored positions, including explicit
+    # zeros and duplicates. Only now can we combine each logical reading.
+    blocks = [logical_entries(b, allow_nan=True) if hasattr(b, "tocsr") else b for _, b in named]
     if sparse is None:
         sparse = any(hasattr(block, "tocsr") for block in blocks)
     if sparse:
         from scipy.sparse import csr_matrix, hstack
         # SciPy builds each block before promoting the stack and rejects
         # float16 storage. Its values are all exactly representable in float32.
-        return hstack([csr_matrix(block.astype(np.float32) if block.dtype == np.float16 else block)
-                       for block in blocks], format="csr")
-    return np.hstack([block.toarray() if hasattr(block, "tocsr") else block for block in blocks])
+        result = hstack([csr_matrix(block.astype(np.float32) if block.dtype == np.float16 else block)
+                         for block in blocks], format="csr")
+    else:
+        result = np.hstack([block.toarray() if hasattr(block, "tocsr") else block for block in blocks])
+    # Joining an integer ID to even an empty floating block can round it.
+    # Validate the original keys without densifying a sparse branch.
+    if result.dtype.kind in "fc":
+        bits = np.finfo(result.dtype).nmant + 1
+        for (name, _), block in zip(named, blocks):
+            if block.dtype.kind not in "iu" or block.dtype.itemsize * 8 <= bits:
+                continue
+            values = block.tocsr().data if hasattr(block, "tocsr") else block
+            if values.size and (int(values.max()) > 2**bits or int(values.min()) < -(2**bits)):
+                # Comparing arrays directly would promote both sides again.
+                original = values.astype(object)
+                promoted = values.astype(result.dtype).astype(object)
+                if not np.array_equal(original, promoted):
+                    raise ValueError(f"Branch {name!r} would lose integer precision in {result.dtype}")
+    return result
 
 
 def _csr_rows(x: Any) -> Any:
