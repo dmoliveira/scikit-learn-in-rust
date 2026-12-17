@@ -17,10 +17,21 @@ from .frozen import _frozen
 _PipelineT = TypeVar("_PipelineT", bound="Pipeline")
 
 
+def _is_pipeline(estimator):
+    reference = getattr(sys.modules.get("sklearn.pipeline"), "Pipeline", ())
+    return isinstance(estimator, (Pipeline, reference))
+
+
+def _frozen_output(estimator):
+    """Only a frozen final predictor keeps its own fitted vocabulary."""
+    while _is_pipeline(estimator) and estimator.steps:
+        estimator = estimator.steps[-1][1]
+    return _frozen(estimator)
+
+
 def _first_active(estimator):
     """Find the input consumer even through a nested passthrough pipeline."""
-    reference = getattr(sys.modules.get("sklearn.pipeline"), "Pipeline", ())
-    if not isinstance(estimator, (Pipeline, reference)):
+    if not _is_pipeline(estimator):
         return estimator
     for _, step in estimator.steps:
         if step is not None and step != "passthrough":

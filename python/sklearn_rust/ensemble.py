@@ -8,7 +8,7 @@ from ._base import (_array, _class_feature, _class_indices, _class_positions, _c
                     _input_names, _integer, _label_array, _not_fitted, _Regressor, _require_full,
                     _seed, _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
-from ._members import _EnsembleMembers, _is_drop
+from ._members import _EnsembleMembers, _is_drop, _original_labels
 from ._voting import VotingClassifier, VotingRegressor
 from .tree import _class_weights, _minimum, _TreeClassification, _TreeRegression, _TreeSettings
 
@@ -280,7 +280,7 @@ def _stack_decision(model, x, classes, train_y=None):
     return aligned
 
 
-def _stack_predictions(model, x, method, classes, train_y=None):
+def _stack_predictions(model, x, method, classes, train_y=None, *, prefit=False):
     """Use the same column layout for held-out predictions and inference."""
     if method == "predict_proba":
         pred = _class_probabilities(model, x, classes, train_y)
@@ -296,8 +296,11 @@ def _stack_predictions(model, x, method, classes, train_y=None):
         if classes is not None:
             if pred.shape == (x.shape[0], 1):
                 pred = pred[:, 0]
-            # Prefit members may return original labels rather than codes.
-            pred = _class_feature(classes, _Classifier._known_labels(pred, classes))
+            # In a CV stack all members supply code features, including a
+            # frozen member that reports original labels. Explicit prefit
+            # stacking preserves the original numeric scale when lossless.
+            codes = _Classifier._known_labels(pred, classes)
+            pred = _class_feature(classes, codes) if prefit else codes.view(np.intp)
     return pred[:, None] if pred.ndim == 1 else pred
 
 
@@ -358,21 +361,21 @@ class _Stacking(_EnsembleMembers):
             splits = _stack_partition(splits, n)
             rows = x.tocsr() if hasattr(x, "tocsr") else x
 
-        classes = member_classes = None
+        classes = encoded = None
         if classifier:
             classes, codes = self._labels(y)
             y = codes.view(np.intp)
-            # Only prefit members were trained on the caller's original labels.
-            member_classes = classes if prefit else np.arange(len(classes))
+            encoded = np.arange(len(classes))
 
         def fit_member(name, est):
             if prefit:
                 if not _wrapped_is_fitted(est):
                     raise _not_fitted()
                 method = _stack_method(name, est, requested)
-                return est, method, _stack_predictions(est, x, method, classes)
+                return est, method, _stack_predictions(est, x, method, classes, prefit=True), classes
             fitted = _fresh_estimator(est).fit(x, y, **params)
             method = _stack_method(name, fitted, requested)
+            keys = classes if _original_labels(fitted, classes) else encoded
             cols = None
             for train, test in splits:
                 # One member may use a Gram matrix while another treats the
@@ -381,25 +384,28 @@ class _Stacking(_EnsembleMembers):
                 fold_params = {} if weight is None else {"sample_weight": weight[train]}
                 train_y = y[train]
                 m = _fresh_estimator(est).fit(rows[fit_idx], train_y, **fold_params)
-                pred = _stack_predictions(m, rows[predict_idx], method, member_classes, train_y)
+                pred = _stack_predictions(m, rows[predict_idx], method, keys, train_y)
                 if cols is None:
                     cols = np.empty((n, pred.shape[1]), dtype=np.float64)
                 elif cols.shape[1] != pred.shape[1]:
                     raise ValueError(f"Inconsistent prediction width for {name!r} across folds")
                 cols[test] = pred
-            return fitted, method, cols
+            return fitted, method, cols, keys
 
         results = self._map_members(active, fit_member, "Stacking")
-        fitted, methods, blocks = zip(*results)
+        fitted, methods, blocks, member_classes = zip(*results)
         final.fit(_stack_columns(blocks, x, passthrough), y, **params)
+        original = _original_labels(final, classes)
         # Publish the complete schema only after every fit has succeeded.
         self._store_members(named, active, fitted)
         self.stack_method_, self.final_estimator_ = list(methods), final
         self._n_feature_outs = [block.shape[1] for block in blocks]
         self._passthrough = passthrough
         self._member_classes = member_classes
+        self._prefit = prefit
         if classes is not None:
             self.classes_ = classes
+            self._original_final = original
         self.n_features_in_ = x.shape[1]
         return self
 
@@ -411,8 +417,8 @@ class _Stacking(_EnsembleMembers):
         x = X if hasattr(X, "tocsr") else _array(X)
         if x.ndim != 2 or x.shape[1] != self.n_features_in_:
             raise ValueError("Input width does not match the fitted stack")
-        blocks = [_stack_predictions(m, x, method, self._member_classes)
-                  for m, method in zip(members, self.stack_method_)]
+        blocks = [_stack_predictions(m, x, method, keys, prefit=self._prefit)
+                  for m, method, keys in zip(members, self.stack_method_, self._member_classes, strict=True)]
         if [b.shape[1] for b in blocks] != self._n_feature_outs:
             raise ValueError("Prediction widths do not match the fitted stack")
         return _stack_columns(blocks, x, self._passthrough)
@@ -459,10 +465,12 @@ class StackingClassifier(_Stacking, _Classifier):
 
     def predict(self, X):
         features = self.transform(X)
-        codes = _label_array(self.final_estimator_.predict(features))
-        if codes.shape != (features.shape[0],):
-            raise ValueError("Expected one class index per row from the final estimator")
-        return self.classes_[_class_indices(codes, len(self.classes_))]
+        values = _label_array(self.final_estimator_.predict(features))
+        if values.shape != (features.shape[0],):
+            raise ValueError("Expected one class index or label per row from the final estimator")
+        codes = (self._known_labels(values, self.classes_) if self._original_final
+                 else _class_indices(values, len(self.classes_)))
+        return self.classes_[codes]
 
     def _response(self, method):
         final = getattr(self, "final_estimator_", self.final_estimator)
@@ -472,10 +480,10 @@ class StackingClassifier(_Stacking, _Classifier):
         @self._response_name(method)
         def response(X):
             features = self.transform(X)
-            codes = np.arange(len(self.classes_))
+            keys = self.classes_ if self._original_final else np.arange(len(self.classes_))
             if method == "predict_proba":
-                return _class_probabilities(self.final_estimator_, features, codes)
-            return _stack_decision(self.final_estimator_, features, codes)
+                return _class_probabilities(self.final_estimator_, features, keys)
+            return _stack_decision(self.final_estimator_, features, keys)
         return response
 
     predict_proba = property(lambda self: self._response("predict_proba"))

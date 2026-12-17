@@ -5,6 +5,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.base import BaseEstimator
+from sklearn.frozen import FrozenEstimator
+from sklearn.pipeline import Pipeline
 
 import sklearn_rust as rust
 
@@ -161,6 +163,50 @@ class _Invalid(BaseEstimator):
         return np.full(len(X), self.classes_[0])
 
 
+@pytest.mark.parametrize("freeze", [rust.FrozenEstimator, FrozenEstimator])
+@pytest.mark.parametrize("encoded", [False, True])
+def test_single_hard_answer_cannot_choose_the_frozen_label_domain(freeze, encoded):
+    x = np.arange(12.)[:, None]
+    y = np.array([1, 2] * 6)
+    # The answer 1 is the first label but the second code. Only classes_
+    # disambiguates it, even with a single unique prediction over all rows.
+    base = rust.DummyClassifier(strategy="constant", constant=1).fit(x, y - int(encoded))
+    fixed = Pipeline([("skip", None), ("model", freeze(base))])
+    members = [("locked", fixed), ("off", "drop"), ("new", rust.DummyClassifier())]
+    expected = np.tile([int(encoded), 0], (len(x), 1))
+    vote = rust.VotingClassifier(members, weights=[3, 0, 1]).fit(x, y)
+    assert_array_equal(vote.transform(x), expected)
+    assert_array_equal(vote.predict(x[:1]), [1 + int(encoded)])
+    stack = rust.StackingClassifier(members, _Recorder(), stack_method="predict", cv=3).fit(x, y)
+    assert_array_equal(stack.final_estimator_.inputs_, expected)
+    stack.set_params(cv="prefit")
+    assert_array_equal(stack.transform(x[:1]), expected[:1])
+    final = rust.StackingClassifier([("new", rust.DummyClassifier())], fixed, cv=3).fit(x, y)
+    assert_array_equal(final.predict(x[:1]), [1 + int(encoded)])
+    assert_array_equal(final.predict_proba(x[:1]), [[int(not encoded), int(encoded)]])
+
+
+@pytest.mark.parametrize("keys", [["bee", "cat", "dog"], [2**62, 2**62 + 1, 2**62 + 2]])
+def test_reordered_frozen_probabilities_and_new_member_codes_share_columns(keys):
+    x = np.arange(1., 37.).reshape(12, 3)
+    y = np.array(keys * 4)
+    original = _Columns(keys, [2, 0, 1], unsigned=y.dtype.kind == "i").fit(x, y)
+    members = [("fixed", rust.FrozenEstimator(original)), ("new", _Columns([0, 1, 2], [1, 0, 2]))]
+    expected = np.tile(x / x.sum(axis=1, keepdims=True), (1, 2))
+    voter = rust.VotingClassifier(members, voting="soft").fit(x, y)
+    stack = rust.StackingClassifier(members, _Recorder(), cv=3).fit(x, y)
+    assert_array_equal(voter.transform(x), expected)
+    assert_array_equal(stack.final_estimator_.inputs_, expected)
+    assert_array_equal(stack.transform(x), expected)
+    # A rejected replacement must leave the old column interpretation intact.
+    for model in [voter, stack]:
+        for labels in ([0, 0, 1], [0, 1], [0, 1, 3]):
+            invalid = rust.FrozenEstimator(_Invalid(labels, (len(x), len(labels))).fit(x, y))
+            with pytest.raises(ValueError, match="class"):
+                model.set_params(estimators=[("bad", invalid)]).fit(x, y)
+            assert_array_equal(model.transform(x), expected)
+
+
 @pytest.mark.parametrize("labels,shape", [
     ([0, .9, 2], (3, 3)), ([0, 1, 3], (3, 3)), ([0, 0, 2], (3, 3)),
     ([0, 2], (3, 2)), ([0, 1, 2], (1, 3)), ([0, 1, 2], (3, 1)),
@@ -263,6 +309,16 @@ def test_binary_margins_keep_their_orientation_in_members_and_final_estimator():
         stack = rust.StackingClassifier([("margin", _Margin(member))], _Margin(final), cv=2).fit(x, y)
         assert_array_equal(stack.transform(x), x - .5)
         assert_array_equal(stack.decision_function(x), x[:, 0] - 1.)
+
+
+def test_frozen_margins_use_the_original_positive_key_at_both_levels():
+    x = np.arange(1, 9)[:, None] / 8.
+    y = np.repeat(["cold", "hot"], 4)
+    member = rust.FrozenEstimator(_Margin(True).fit(x, y))
+    final = rust.FrozenEstimator(_Margin(True).fit(x - .5, y))
+    stack = rust.StackingClassifier([("margin", member)], final, cv=2).fit(x, y)
+    assert_array_equal(stack.transform(x), x - .5)
+    assert_array_equal(stack.decision_function(x), x[:, 0] - 1.)
 
 
 @pytest.mark.parametrize("base", [_Margin, _Probability])

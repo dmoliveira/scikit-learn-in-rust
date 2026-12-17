@@ -4,7 +4,7 @@ import numpy as np
 from . import _native
 from ._base import (_array, _class_indices, _class_probabilities, _Classifier, _estimator_type_of,
                     _fresh_estimator, _label_array, _Regressor)
-from ._members import _EnsembleMembers, _is_drop
+from ._members import _EnsembleMembers, _is_drop, _original_labels
 from .preprocessing import LabelEncoder
 
 
@@ -32,7 +32,7 @@ class _Voting(_EnsembleMembers):
             raise ValueError("Expected finite voting weights")
         return weights
 
-    def _fit_members(self, X, y, sample_weight):
+    def _fit_members(self, X, y, sample_weight, classes=None):
         named, active = self._validate_members()
         for name, est in active:
             kind = _estimator_type_of(est)
@@ -45,7 +45,10 @@ class _Voting(_EnsembleMembers):
         def train(name, est):
             return _fresh_estimator(est).fit(X, y, **params)
 
-        self._store_members(named, active, self._map_members(active, train, "Voting"))
+        fitted = self._map_members(active, train, "Voting")
+        original = tuple(_original_labels(est, classes) for est in fitted)
+        self._store_members(named, active, fitted)
+        self._original_labels = original
 
     def fit_transform(self, X, y=None, *, sample_weight=None):
         return self.fit(X, y, sample_weight=sample_weight).transform(X)
@@ -55,14 +58,17 @@ class _Voting(_EnsembleMembers):
         members = self._members()
         rows = X.shape[0] if hasattr(X, "shape") else len(X)
         columns = []
-        for est in members:
+        for est, original in zip(members, self._original_labels, strict=True):
             values = est.predict(X)
             column = _label_array(values) if self._estimator_type == "classifier" else np.asarray(values)
             if column.shape not in ((rows,), (rows, 1)):
                 raise ValueError("Expected one prediction per sample from each voter")
             if self._estimator_type == "classifier":
                 # Mixing int64 and uint64 in column_stack would produce floats.
-                column = _class_indices(column, len(self.classes_))
+                if original:
+                    column = self._known_labels(column.reshape(-1), self.classes_).view(np.intp)
+                else:
+                    column = _class_indices(column, len(self.classes_))
             columns.append(column)
         return np.column_stack(columns)
 
@@ -107,15 +113,15 @@ class VotingClassifier(_Classifier, _Voting):
         classes, codes = self._labels(y)
         # Only the vocabulary crosses the Python-object encoder boundary.
         encoder = LabelEncoder().fit(classes)
-        self._fit_members(X, codes.view(np.intp), sample_weight)
+        self._fit_members(X, codes.view(np.intp), sample_weight, classes)
         self.classes_, self.le_ = classes, encoder
         return self
 
     def _probabilities(self, X):
         members = self._members()
-        # Each member was trained on codes, not the original labels.
         codes = np.arange(len(self.classes_))
-        return [_class_probabilities(est, X, codes) for est in members]
+        return [_class_probabilities(est, X, self.classes_ if original else codes)
+                for est, original in zip(members, self._original_labels, strict=True)]
 
     @property
     def predict_proba(self):

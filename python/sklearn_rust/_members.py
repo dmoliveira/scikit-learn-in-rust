@@ -5,11 +5,28 @@ from time import perf_counter
 
 import numpy as np
 
-from ._base import _input_names, _not_fitted, _tags_of, _Transformer
+from ._base import _class_positions, _input_names, _label_array, _not_fitted, _tags_of, _Transformer
+from .pipeline import _frozen_output
 
 
 def _is_drop(est):
     return isinstance(est, str) and est == "drop"
+
+
+def _original_labels(model, classes):
+    """Resolve a frozen output once, before seeing any prediction batch."""
+    if classes is None or not _frozen_output(model):
+        return False
+    # A model frozen outside the ensemble usually returns original labels.
+    # A previously fitted ensemble member can instead return codes. Require
+    # a full permutation: one hard prediction may belong to both domains.
+    reported = _label_array(getattr(model, "classes_", None))
+    try:
+        _class_positions(reported, classes)
+    except ValueError:
+        _class_positions(reported, np.arange(len(classes)))
+        return False
+    return True
 
 
 class _NamedEstimators(dict):
