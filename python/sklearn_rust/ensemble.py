@@ -10,6 +10,7 @@ from ._base import (_array, _class_feature, _class_indices, _class_positions, _c
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._members import (_EnsembleMembers, _fit_member, _fresh_member, _is_drop, _member_input,
                        _original_labels)
+from ._sparse import numeric_entries as _numeric_entries
 from ._voting import VotingClassifier, VotingRegressor
 from .tree import _class_weights, _minimum, _TreeClassification, _TreeRegression, _TreeSettings
 
@@ -530,21 +531,28 @@ class IsolationForest(_Estimator):
         self.random_state = random_state
 
     def _input(self, X, width=None):
-        return _features(self._checked_matrix(X, width), allow_nan=True)
+        x = self._checked_matrix(X, width)
+        return _features(_numeric_entries(x, allow_nan=True), allow_nan=True)
 
-    def fit(self, X, y=None):
+    def _fit(self, X, *, predict):
         x = self._input(X)
         ms = None if self.max_samples == "auto" else _integer(self.max_samples, "max_samples", 1)
         cont = None if self.contamination == "auto" else float(self.contamination)
         model = _native.Isolation(
             x, _integer(self.n_estimators, "n_estimators", 1), ms, cont, _seed(self.random_state)
         )
+        # Score the same owned rows that set the contamination percentile.
+        result = model.predict(x) if predict else self
         self.offset_ = model.offset
         self.max_samples_ = model.max_samples
-        return self._store(model, x)
+        self._store(model, x)
+        return result
+
+    def fit(self, X, y=None):
+        return self._fit(X, predict=False)
 
     def fit_predict(self, X, y=None):
-        return self.fit(X, y).predict(X)
+        return self._fit(X, predict=True)
 
     def predict(self, X):
         return self._fitted().predict(self._input(X, self.n_features_in_))

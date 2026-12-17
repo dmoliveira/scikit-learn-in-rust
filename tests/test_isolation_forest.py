@@ -41,6 +41,47 @@ def test_unsplittable_missing_values_and_singletons_match_reference():
         assert_array_equal(model.predict(q), [1, 1])
 
 
+def test_fit_predict_uses_the_same_rows_for_the_cutoff_and_the_labels():
+    x = np.array([[0.], [0.], [0.], [1.], [2.], [10.], [20.], [1000.]])
+
+    class Readings:
+        reads = 0
+
+        def __array__(self, dtype=None, copy=None):
+            self.reads += 1
+            return x if self.reads == 1 else np.zeros_like(x)
+
+    batch = Readings()
+    model = IsolationForest(n_estimators=23, contamination=.25, random_state=0)
+    labels = model.fit_predict(batch)
+    assert_array_equal(labels, model.predict(x))
+    assert np.count_nonzero(labels < 0) == 2
+    assert batch.reads == 1
+
+
+@pytest.mark.parametrize("layout", ["coo", "csr", "csc"])
+def test_duplicate_contributions_are_combined_before_drawing_a_split(layout):
+    def readings(data):
+        if layout == "coo":
+            return sparse.coo_array((data, ([0] * 3, [0] * 3)), shape=(4, 1))
+        if layout == "csr":
+            return sparse.csr_array((data, [0] * 3, [0, 3, 3, 3, 3]), shape=(4, 1))
+        return sparse.csc_array((data, [0] * 3, [0, 3]), shape=(4, 1))
+
+    x = readings([2.**60, 1., -2.**60])
+    dense = [[1.], [0.], [0.], [0.]]
+    model = IsolationForest(n_estimators=1, random_state=0)
+    assert_array_equal(model.fit_predict(x), [-1, 1, 1, 1])
+    assert_array_equal(model.predict(dense), [-1, 1, 1, 1])
+    expected = model.score_samples(dense)
+    assert_array_equal(model.score_samples(x), expected)
+    assert_array_equal(x.data, [2.**60, 1., -2.**60])
+    for method in (model.fit_predict, model.score_samples, model.decision_function, model.predict):
+        with pytest.raises(ValueError):
+            method(readings([np.nan, np.inf, 0.]))
+    assert_array_equal(model.score_samples(dense), expected)
+
+
 def test_isolation_reloads_missing_routes_and_contamination_threshold(restore):
     rng = np.random.default_rng(162)
     x = rng.normal(size=(123, 6))[:, ::-1]
