@@ -40,6 +40,51 @@
   },
   "shared_proofs": [
     {
+      "test": "benchmarks/check_split_inputs.py",
+      "paths": [
+        "covariance.GraphicalLassoCV", "linear_model.RidgeCV", "linear_model.RidgeClassifierCV",
+        "linear_model.LogisticRegressionCV", "linear_model.LarsCV", "linear_model.LassoLarsCV",
+        "linear_model.OrthogonalMatchingPursuitCV", "linear_model.ElasticNetCV",
+        "linear_model.LassoCV", "linear_model.MultiTaskElasticNetCV", "linear_model.MultiTaskLassoCV"
+      ],
+      "theorems": [
+        {
+          "name": "fold_borrow",
+          "path": "proofs/SplitInputs.lean",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "name": "refit_borrow",
+          "path": "proofs/SplitInputs.lean",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "name": "native_inputs",
+          "path": "proofs/SplitInputs.lean",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
+        }
+      ]
+    },
+    {
+      "test": "benchmarks/check_split_inputs.py",
+      "paths": [
+        "linear_model.ElasticNetCV", "linear_model.LassoCV",
+        "linear_model.MultiTaskElasticNetCV", "linear_model.MultiTaskLassoCV"
+      ],
+      "theorems": [
+        {
+          "name": "packed_triples",
+          "path": "proofs/SplitInputs.lean",
+          "scope": "With protected buffers and feature and response tiles covering the same ordered rows, the packed feature, target and unnormalized weight at each local position all come from the original row before splitting."
+        },
+        {
+          "name": "packed_sparse",
+          "path": "proofs/SplitInputs.lean",
+          "scope": "Given protected cells and a fixed logical CSR decoder, indexed scatter after splitting reproduces the transpose of the original gathered rows, including their local positions."
+        }
+      ]
+    },
+    {
       "test": "tests/chains.rs",
       "paths": ["multioutput.ClassifierChain", "multioutput.RegressorChain"],
       "theorems": [
@@ -9234,6 +9279,11 @@
           "name": "native_fold",
           "path": "proofs/SplitSnapshots.lean",
           "scope": "With representable indices and stable borrowed views, the native Ridge plan preserves the two ordered sides of each explicit fold, even when both are yielded from the same array."
+        },
+        {
+          "name": "unseen_write",
+          "path": "proofs/SplitInputs.lean",
+          "scope": "For a cell read in the full fit, a one-bit change alters the input but leaves every fold and option unchanged exactly when that address is absent from all their physical views. The seven-row slope comparison is numerical."
         },
         {
           "name": "safe_borrow",

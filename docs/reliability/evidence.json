@@ -2505,7 +2505,8 @@
       "tests": [
         "tests/covariance.rs",
         "tests/test_covariance.py",
-        "tests/test_native_cv.py"
+        "tests/test_native_cv.py",
+        "benchmarks/check_split_inputs.py"
       ],
       "theorems": [
         {
@@ -2622,6 +2623,21 @@
           "path": "proofs/AdaptiveGrid.lean",
           "name": "table_budget",
           "scope": "With positive fold count the division guard is equivalent to checking the dense byte budget for all rounds and one comparison row. Allocation success is separate."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
         }
       ],
       "checks": [],
@@ -15539,6 +15555,7 @@
       "tests": [
         "tests/multitask.rs",
         "tests/test_native_cv.py",
+        "benchmarks/check_split_inputs.py",
         "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
@@ -15651,6 +15668,31 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "The explicit split scan requires in-range, jointly unique training and test indices and restores the bitmap for reuse."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "packed_triples",
+          "scope": "With protected buffers and feature and response tiles covering the same ordered rows, the packed feature, target and unnormalized weight at each local position all come from the original row before splitting."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "packed_sparse",
+          "scope": "Given protected cells and a fixed logical CSR decoder, indexed scatter after splitting reproduces the transpose of the original gathered rows, including their local positions."
         },
         {
           "path": "proofs/RegressionScatter.lean",
@@ -15875,6 +15917,7 @@
         "tests/lars.rs",
         "tests/test_native_cv.py",
         "tests/validation_plans.rs",
+        "benchmarks/check_split_inputs.py",
         "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
@@ -15902,6 +15945,21 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "The explicit split scan accepts only jointly unique indices in range and resets the marks for the next split."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
         },
         {
           "path": "proofs/RegressionScatter.lean",
@@ -16034,6 +16092,7 @@
         "tests/multitask.rs",
         "tests/validation_plans.rs",
         "tests/test_native_cv.py",
+        "benchmarks/check_split_inputs.py",
         "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
@@ -16163,6 +16222,31 @@
           "scope": "For a fixed candidate using only the supplied rows, changes in omitted rows cannot affect that fold's score. An automatic grid can depend on other rows."
         },
         {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "packed_triples",
+          "scope": "With protected buffers and feature and response tiles covering the same ordered rows, the packed feature, target and unnormalized weight at each local position all come from the original row before splitting."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "packed_sparse",
+          "scope": "Given protected cells and a fixed logical CSR decoder, indexed scatter after splitting reproduces the transpose of the original gathered rows, including their local positions."
+        },
+        {
           "path": "proofs/RegressionScatter.lean",
           "name": "r2_permutation",
           "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
@@ -16233,6 +16317,7 @@
         "tests/lars.rs",
         "tests/test_native_cv.py",
         "tests/validation_plans.rs",
+        "benchmarks/check_split_inputs.py",
         "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
@@ -16260,6 +16345,21 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "The explicit split scan checks joint uniqueness and bounds independently per fold."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
         },
         {
           "path": "proofs/RegressionScatter.lean",
@@ -17702,7 +17802,8 @@
         "tests/logistic_cv.rs",
         "tests/validation_plans.rs",
         "tests/test_native_cv.py",
-        "tests/test_label_identity.py"
+        "tests/test_label_identity.py",
+        "benchmarks/check_split_inputs.py"
       ],
       "theorems": [
         {
@@ -17854,6 +17955,21 @@
           "path": "proofs/Coordinate.lean",
           "name": "mean_logit",
           "scope": "Averaging slopes and intercepts averages affine scores on a fixed query, not probabilities."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
         }
       ],
       "checks": [],
@@ -17978,6 +18094,7 @@
       "tests": [
         "tests/multitask.rs",
         "tests/test_native_cv.py",
+        "benchmarks/check_split_inputs.py",
         "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
@@ -18080,6 +18197,31 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "The shared explicit-fold scan checks row bounds and joint uniqueness across both sides, with a fresh bitmap per valid split."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "packed_triples",
+          "scope": "With protected buffers and feature and response tiles covering the same ordered rows, the packed feature, target and unnormalized weight at each local position all come from the original row before splitting."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "packed_sparse",
+          "scope": "Given protected cells and a fixed logical CSR decoder, indexed scatter after splitting reproduces the transpose of the original gathered rows, including their local positions."
         },
         {
           "path": "proofs/RegressionScatter.lean",
@@ -18230,6 +18372,7 @@
         "tests/multitask.rs",
         "tests/test_native_cv.py",
         "tests/validation_plans.rs",
+        "benchmarks/check_split_inputs.py",
         "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
@@ -18334,6 +18477,31 @@
           "scope": "In an explicit split the shared scan rejects repeated or out-of-range row indices and resets on success."
         },
         {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "packed_triples",
+          "scope": "With protected buffers and feature and response tiles covering the same ordered rows, the packed feature, target and unnormalized weight at each local position all come from the original row before splitting."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "packed_sparse",
+          "scope": "Given protected cells and a fixed logical CSR decoder, indexed scatter after splitting reproduces the transpose of the original gathered rows, including their local positions."
+        },
+        {
           "path": "proofs/RegressionScatter.lean",
           "name": "r2_permutation",
           "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
@@ -18419,6 +18587,7 @@
         "tests/pursuit.rs",
         "tests/test_native_cv.py",
         "tests/validation_plans.rs",
+        "benchmarks/check_split_inputs.py",
         "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
@@ -18446,6 +18615,21 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "For an explicit validation plan the scan checks joint row uniqueness and bounds, allowing reuse across splits."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
         },
         {
           "path": "proofs/RegressionScatter.lean",
@@ -19979,6 +20163,7 @@
         "tests/test_native_cv.py",
         "benchmarks/check_regression_scatter.py",
         "benchmarks/check_output_scores.py",
+        "benchmarks/check_split_inputs.py",
         "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
@@ -20098,6 +20283,11 @@
           "scope": "With representable indices and stable borrowed views, the native Ridge plan preserves the two ordered sides of each explicit fold, even when both are yielded from the same array."
         },
         {
+          "path": "proofs/SplitInputs.lean",
+          "name": "unseen_write",
+          "scope": "For a cell read in the full fit, a one-bit change alters the input but leaves every fold and option unchanged exactly when that address is absent from all their physical views. The seven-row slope comparison is numerical."
+        },
+        {
           "path": "proofs/SplitSnapshots.lean",
           "name": "safe_borrow",
           "scope": "A pair whose views stay valid through unpacking may be copied together before the next outer call, with the same trace and terminal state as copying at each yield."
@@ -20126,6 +20316,21 @@
           "path": "proofs/Coordinate.lean",
           "name": "ridge_dual_deletion",
           "scope": "A common nonzero regularization factor cancels in the dual residual-to-diagonal ratio."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
         },
         {
           "path": "proofs/RegressionScatter.lean",
@@ -21517,7 +21722,8 @@
       "tests": [
         "tests/ridge.rs",
         "tests/test_native_cv.py",
-        "tests/validation_plans.rs"
+        "tests/validation_plans.rs",
+        "benchmarks/check_split_inputs.py"
       ],
       "theorems": [
         {
@@ -21574,6 +21780,21 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "The shared explicit-fold scan enforces in-range and jointly unique row indices and clears its marks after a valid split."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "fold_borrow",
+          "scope": "For fixed ordered folds and physical views, preserving the options and both gathered sides for every possible bit write requires and suffices to save each writable cell they read. A grid computed from all rows needs separate protection."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "refit_borrow",
+          "scope": "With in-range indices and a full-batch read, the exact protection requirement extends to writable cells of all rows, including rows omitted by every fold. This is a statement about input equality, not sensitivity of a particular solver."
+        },
+        {
+          "path": "proofs/SplitInputs.lean",
+          "name": "native_inputs",
+          "scope": "Given representable indices, stable borrowed pairs and an accepted native plan, protecting every writable solver input before splitting gives the same settings, ordered batches and full data as replaying the yields against the original values. The splitter itself may mutate state."
         }
       ],
       "checks": [],
