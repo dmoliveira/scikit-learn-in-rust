@@ -39,11 +39,12 @@ to skip division; `var_` and `scale_` are then `None`. The mean is `None`
 only when both operations are off. All four choices can resume after a
 [reload](fitted-state.md).
 
-For a writable floating-point array, `copy=False` writes the result back
-to that array, including strided views. Validation and arithmetic can still
-use temporary storage. Integer and read-only inputs get a new floating-point
-array. The same rule applies to the values in canonical CSR. Other sparse
-formats and CSR with repeated indices may need a new CSR result.
+With `copy=False`, a writable floating-point array can receive the result
+even when its rows are strided or reversed. Overlapping windows need a
+copy: in `[[2, 4], [4, 6]]` the same `4` may need two different scores
+because the columns use different scales. Integer and read-only inputs
+also get a new floating-point array. The same rule applies to the values
+in canonical CSR. Other formats and repeated indices may need a new CSR result.
 
 Try **Spot a tiny signal** in the
 [playbook](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook).

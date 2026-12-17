@@ -75,6 +75,7 @@ from .preprocessing import (
     Binarizer, FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
     MaxAbsScaler, MinMaxScaler, Normalizer, OneHotEncoder, OrdinalEncoder, PolynomialFeatures,
     PowerTransformer, QuantileTransformer, RobustScaler, SplineTransformer, TargetEncoder, _OneToOne,
+    _writable_dense,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
@@ -249,7 +250,7 @@ class StandardScaler(_OneToOne):
                 raise ValueError("standardization overflow") from exc
         else:
             out = model.transform(_array(x), bool(self.with_mean), bool(self.with_std), inverse)
-        if not copy and x.dtype == out.dtype and x.flags.writeable:
+        if not copy and x.dtype == out.dtype and _writable_dense(x):
             x[...] = out
             return x
         return out

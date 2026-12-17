@@ -3,6 +3,7 @@ import numbers
 import warnings
 from collections.abc import Iterable, Mapping, Set
 from copy import deepcopy
+from math import gcd
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -24,6 +25,21 @@ class _OneToOne(_Transformer):
 
 def _float_dtype(x):
     return x.dtype if x.dtype in (np.float16, np.float32) else np.dtype(np.float64)
+
+
+def _writable_dense(x):
+    """Can every cell hold a separate result, even on a strided view?"""
+    if not x.flags.writeable:
+        return False
+    if x.flags.c_contiguous or x.flags.f_contiguous:
+        return True
+    rows, cols = x.shape
+    r, c = map(abs, x.strides)
+    step = gcd(r, c)
+    # Addresses lie on a grid spaced by step bytes. The smallest repeat
+    # spans c/step rows and r/step columns; at least one must be out of bounds.
+    # Fall back to a copy if even different addresses could share bytes.
+    return step >= x.itemsize and (c // step >= rows or r // step >= cols)
 
 
 class _Stateless(_OneToOne):
@@ -71,7 +87,7 @@ class _Stateless(_OneToOne):
                     values = x.astype(self.threshold.dtype) > self.threshold
                 threshold = 0.
             out = _native.row_transform(_array(values), mode, threshold).astype(dtype, copy=False)
-            if not copy and x.dtype == out.dtype and x.flags.writeable:
+            if not copy and x.dtype == out.dtype and _writable_dense(x):
                 x[...] = out
                 return x
             return out
@@ -217,7 +233,7 @@ class _Extrema(_OneToOne):
             self._apply_typed(out, inverse)
             if clip:
                 np.clip(out, *np.asarray(bounds, dtype=dtype), out=out)
-        if not self.copy and x.dtype == out.dtype and x.flags.writeable:
+        if not self.copy and x.dtype == out.dtype and _writable_dense(x):
             x[...] = out
             return x
         return out
@@ -423,7 +439,7 @@ class RobustScaler(_OneToOne):
                 op(out, self.center_, out=out)
             if not inverse and self.with_scaling:
                 out /= self.scale_
-        if not self.copy and x.dtype == out.dtype and x.flags.writeable:
+        if not self.copy and x.dtype == out.dtype and _writable_dense(x):
             if np.isinf(out).any():
                 raise ValueError("robust scaling overflow")
             x[...] = out
@@ -444,7 +460,7 @@ class _Marginals(_OneToOne):
 
     def _apply(self, X, inverse):
         out = _unpack(self._fitted().transform(_features(X), inverse))
-        if not self.copy and isinstance(X, np.ndarray) and X.dtype.kind == "f" and X.flags.writeable:
+        if not self.copy and isinstance(X, np.ndarray) and X.dtype.kind == "f" and _writable_dense(X):
             X[...] = out
             return X
         return out
