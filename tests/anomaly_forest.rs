@@ -22,6 +22,39 @@ fn known_paths_and_degenerate_samples() -> Result<()> {
 }
 
 #[test]
+fn finite_endpoints_can_split_even_if_their_difference_overflows() -> Result<()> {
+    let x = array![[1.], [-1.], [-1.], [-1.]];
+    let wide = &x * f64::MAX;
+    let probes = array![[-1.], [0.], [1.], [f64::NAN]];
+    let scaled = &probes * f64::MAX;
+    for seed in 0..16 {
+        let isolation = IsolationForest::new()
+            .with_n_estimators(7)
+            .with_random_state(seed)
+            .with_contamination(Some(0.25));
+        let reference = isolation.fit_with_replacement(&x)?;
+        let fit = isolation.fit_with_replacement(&wide)?;
+        assert_eq!(fit.offset, reference.offset);
+        assert_eq!(
+            fit.score_samples(&scaled)?,
+            reference.score_samples(&probes)?
+        );
+        let embedding = RandomTreesEmbedding::new()
+            .with_n_estimators(3)
+            .with_random_state(seed);
+        let fit = embedding.fit_with_replacement(&wide, 2)?;
+        assert_eq!(fit.n_features_out(), 6);
+        assert_eq!(
+            fit.apply_nodes(&scaled)?,
+            embedding
+                .fit_with_replacement(&x, 2)?
+                .apply_nodes(&probes)?
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn isolation_draws_distinguish_stored_nan_from_both_kinds_of_zero() -> Result<()> {
     // The first observation is missing. The next one explicitly stores
     // zero, the last two are empty. Neither sort of zero is missing.

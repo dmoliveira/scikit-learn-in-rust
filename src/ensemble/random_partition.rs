@@ -65,6 +65,18 @@ enum Draw {
     WithReplacement,
 }
 
+// Keep the original arithmetic and draw count unless two finite endpoints
+// straddle zero so widely that their difference cannot be represented.
+fn sampled_threshold(min: f64, max: f64, rng: &mut StdRng) -> f64 {
+    let u = rng.next_u64() as f64 / u64::MAX as f64;
+    let span = max - min;
+    if span.is_infinite() {
+        min * (1. - u) + max * u
+    } else {
+        min + u * span
+    }
+}
+
 fn isolation_cut(
     x: &impl Table,
     rows: &[usize],
@@ -97,8 +109,7 @@ fn isolation_cut(
             if t >= min && t < max { t } else { min }
         }
         Draw::WithReplacement => {
-            let u = rng.next_u64() as f64 / u64::MAX as f64;
-            let t = min + u * (max - min);
+            let t = sampled_threshold(min, max, rng);
             if !t.is_finite() || t < min || (t >= max && missing_left != Some(false)) {
                 return None;
             }
@@ -225,8 +236,7 @@ impl Tree {
                 if min >= max {
                     continue;
                 }
-                let u = rng.next_u64() as f64 / u64::MAX as f64;
-                let threshold = min + u * (max - min);
+                let threshold = sampled_threshold(min, max, rng);
                 // NaNs always route right. Without one we need a value
                 // strictly above the cut, even after rounding.
                 if min <= threshold && (threshold < max || missing) {
