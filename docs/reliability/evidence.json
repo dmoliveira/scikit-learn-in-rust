@@ -3277,6 +3277,11 @@
       ],
       "theorems": [
         {
+          "path": "proofs/KeyStorage.lean",
+          "name": "stored_keys",
+          "scope": "Before counting per-output labels, checking the proposed string kind and final code units or retaining the original objects preserves the sequence of tagged keys. The modeled slots have sufficient width."
+        },
+        {
           "path": "proofs/LabelIdentity.lean",
           "name": "class_count",
           "scope": "In each output's sorted vocabulary, counting the slot of a known key gives its original unweighted frequency. The conversion must preserve exact keys."
@@ -11615,7 +11620,8 @@
       ],
       "imported": true,
       "source": [
-        "src/linear_model/logistic.rs"
+        "src/linear_model/logistic.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
         "tests/classify.rs",
@@ -11626,6 +11632,11 @@
         "benchmarks/tests/sample_weight_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "stored_keys",
+          "scope": "A guarded fixed-width conversion preserves tagged target strings before class sorting, assuming sufficient width and an exact object fallback. This does not address solver convergence."
+        },
         {
           "path": "proofs/LogitTail.lean",
           "name": "split_mass",
@@ -14266,7 +14277,8 @@
       ],
       "imported": true,
       "source": [
-        "src/linear_model/ridge.rs"
+        "src/linear_model/ridge.rs",
+        "python/sklearn_rust/linear_model.py"
       ],
       "tests": [
         "tests/ridge.rs",
@@ -14274,6 +14286,11 @@
         "benchmarks/tests/ridge_classifier_reference.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "stored_keys",
+          "scope": "Given enough space and an exact object fallback, checking the proposed string storage preserves each original tagged target before binarization."
+        },
         {
           "path": "proofs/Selection.lean",
           "name": "first_best",
@@ -19118,7 +19135,8 @@
       ],
       "imported": true,
       "source": [
-        "src/naive_bayes.rs"
+        "src/naive_bayes.rs",
+        "python/sklearn_rust/naive_bayes.py"
       ],
       "tests": [
         "tests/online_gaussian.rs",
@@ -19131,6 +19149,11 @@
         "cli/src/forecast/changes/gaussian.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "stored_keys",
+          "scope": "The modeled string-kind and padding guard preserves target identities before routing a batch to per-class moments. Slots have sufficient width and object storage is exact."
+        },
         {
           "path": "proofs/LabelIdentity.lean",
           "name": "class_count",
@@ -19253,7 +19276,8 @@
       ],
       "imported": true,
       "source": [
-        "src/naive_bayes/discrete.rs"
+        "src/naive_bayes/discrete.rs",
+        "python/sklearn_rust/naive_bayes.py"
       ],
       "tests": [
         "benchmarks/tests/declared_classes_reference.rs",
@@ -19263,6 +19287,21 @@
         "tests/test_label_identity.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "padding_collision",
+          "scope": "Two words share a zero-stripping fixed-width representation exactly when they are one common word with possibly different numbers of trailing zeros. This assumes no truncation."
+        },
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "stored_keys",
+          "scope": "With exact object fallback, the proposed string storage guard preserves both incoming labels and declared classes before count updates."
+        },
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "padded_hits",
+          "scope": "For paired word labels the unweighted hit count after stripping final zeros is the true count plus exactly the mismatches hidden by that stripping. This concerns the score numerator, not class likelihoods."
+        },
         {
           "path": "proofs/LabelIdentity.lean",
           "name": "class_count",
@@ -22023,13 +22062,25 @@
       ],
       "imported": true,
       "source": [
-        "src/preprocessing/labels.rs"
+        "src/preprocessing/labels.rs",
+        "bindings/src/encoders.rs",
+        "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
         "tests/encoding.rs",
         "tests/test_label_sequences.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "fixed_vocabulary",
+          "scope": "With enough space for each word, a proposed fixed-width string kind preserves a whole tagged sequence iff all keys have that kind and none ends in zero."
+        },
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "stored_keys",
+          "scope": "Using original objects whenever the string check fails preserves the label identities that determine the number and order of binary output columns."
+        },
         {
           "path": "proofs/LabelIdentity.lean",
           "name": "checked_lookup",
@@ -22061,7 +22112,9 @@
       ],
       "imported": true,
       "source": [
-        "src/preprocessing/labels.rs"
+        "src/preprocessing/labels.rs",
+        "bindings/src/encoders.rs",
+        "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
         "tests/encoding.rs",
@@ -22069,6 +22122,36 @@
         "tests/test_label_identity.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "padded_word",
+          "scope": "Adding any number of zero code units has no effect on the modeled fixed-width string reader. No part of the original word is truncated."
+        },
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "padding_collision",
+          "scope": "Under that reader, identical stored words are exactly the pairs obtained by adding trailing zeros to a common prefix."
+        },
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "fixed_word",
+          "scope": "A word survives the fixed-width reader unchanged exactly when its last code unit is not zero, including the empty word."
+        },
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "fixed_vocabulary",
+          "scope": "A sufficiently wide fixed string kind preserves the entire ordered sequence iff every tag agrees and no word ends in zero."
+        },
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "stored_keys",
+          "scope": "Checking for an unchanged vocabulary and using exact object storage otherwise preserves the original tagged keys, including repeats."
+        },
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "key_roundtrip",
+          "scope": "Even with independent storage choices for training and query labels, positional lookup and decoding recover the original sequence or fail on any unknown, assuming the tag and padding checks."
+        },
         {
           "path": "proofs/LabelIdentity.lean",
           "name": "before_slot",
@@ -22163,12 +22246,21 @@
       ],
       "imported": true,
       "source": [
-        "src/preprocessing/labels.rs"
+        "src/preprocessing/labels.rs",
+        "bindings/src/encoders.rs",
+        "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
-        "tests/encoding.rs"
+        "tests/encoding.rs",
+        "tests/test_reference.py",
+        "tests/test_one_hot.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "stored_keys",
+          "scope": "Guarding a sufficiently wide byte-string representation with exact object fallback preserves the identities at all fitted indicator positions."
+        },
         {
           "path": "proofs/LabelIdentity.lean",
           "name": "checked_lookup",
@@ -22761,12 +22853,162 @@
       ],
       "imported": true,
       "source": [
-        "src/preprocessing/categorical.rs"
+        "src/preprocessing/categorical.rs",
+        "bindings/src/encoders.rs",
+        "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
-        "tests/encoding.rs"
+        "tests/encoding.rs",
+        "tests/test_one_hot.py",
+        "tests/test_reference.py",
+        "tests/test_fitted_state.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "fixed_word",
+          "scope": "In a byte slot with enough space, the modeled reader preserves the key exactly iff it does not end in zero. Interior zero bytes are allowed."
+        },
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "stored_keys",
+          "scope": "Checking kind and padding before publishing byte categories, with an exact object fallback, preserves the ordered keys passed to a naming function. Names can still coincide."
+        },
+        {
+          "path": "proofs/LabelIdentity.lean",
+          "name": "checked_lookup",
+          "scope": "With strictly ordered keys represented by ranks, the checked insertion point is exactly the category position or an unknown before dropping a baseline."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "empty_field",
+          "scope": "Under the three supported policies, a nonempty vocabulary contributes no columns exactly when it is a singleton and the policy drops the first level unconditionally."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "active_at",
+          "scope": "A local position is emitted exactly when lookup returns that position plus the fitted skip."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "active_key",
+          "scope": "Every emitted position is within the retained width and addresses the query key in the retained vocabulary."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "bit_iff",
+          "scope": "Reading a true dense bit is equivalent to the emitter selecting its local address, including the out-of-range case."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "visible_bits",
+          "scope": "For distinct fitted keys, shifted lookup gives the same block as comparing the query with every retained category in order."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "block_collision",
+          "scope": "With distinct fitted keys and ignored unknowns, identical blocks mean equal input keys or two keys both absent from the visible vocabulary, and conversely."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "baseline_iff",
+          "scope": "An ignored unknown matches a known key's block exactly when that key is the dropped first level of a distinct vocabulary."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "block_positions",
+          "scope": "Enumerating true bits from any starting address yields exactly the optional shifted position, including for zero-width blocks."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "inverse_accepts",
+          "scope": "For Boolean inputs, the standalone inverse accepts exactly fitted-width blocks with one active bit, or no active bits when dropping a level or ignoring unknowns."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "known_inverse",
+          "scope": "Standalone decoding recovers each known key, including a dropped first key, with either unknown policy."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "unknown_inverse",
+          "scope": "The standalone inverse of an ignored unknown gives the first key in a dropped block and an unknown result otherwise."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "singleton_inverse",
+          "scope": "A zero-width block from dropping the only level decodes to that level under either unknown policy."
+        },
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "one_hot_zero_gap",
+          "scope": "Two schemas can agree on every visible position but decode an all-zero block differently. A saved standalone decoder needs the baseline rule."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "empty_layout",
+          "scope": "For nonempty vocabularies the total output width is zero iff every field is a singleton with unconditional first-level dropping."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "checked_row",
+          "scope": "A query returns the concatenated blocks exactly when unknowns are ignored or all its keys are learned, even in fields contributing no visible columns."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "row_collision",
+          "scope": "With fixed distinct vocabularies, two accepted flattened rows agree iff each field has equal keys or neither key has a visible column there."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "boundary",
+          "scope": "The cursor before a field is the sum of preceding retained widths, including any dropped singleton blocks."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "width_budget",
+          "scope": "Starting at zero, the sequence of bounded cursor additions succeeds iff total retained width fits. The matrix allocation itself is separate."
+        },
+        {
+          "path": "proofs/BranchLayout.lean",
+          "name": "unique_owner",
+          "scope": "Searching the fitted endpoints for an in-range indicator column finds its unique half-open interval, skipping repeated endpoints from empty fields."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "data_widths",
+          "scope": "The per-field widths of a dense encoding are the fitted widths regardless of the query keys."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "name_widths",
+          "scope": "Applying any total naming function to the retained levels preserves every field's fitted width."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "inverse_slice",
+          "scope": "For every successful row, slicing at the fitted boundaries and applying the standalone inverse recovers each known key and gives the fitted baseline or unknown for an unseen key."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "sparse_layout",
+          "scope": "Emitting at most one shifted address per input field produces exactly the indices found by scanning the dense blocks from the same base."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "sparse_ordered",
+          "scope": "The emitted indices form an ordered sublist of the output axis with no more entries than input fields."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "sparse_bit",
+          "scope": "An address is present in the sparse row iff the corresponding flattened dense bit is true."
+        },
+        {
+          "path": "proofs/IndicatorBlocks.lean",
+          "name": "column_identity",
+          "scope": "For distinct fitted keys, each in-range column's generated name, dense value and sparse membership refer to the same retained key. This assumes a fixed naming function and vocabulary, not unique strings."
+        },
         {
           "path": "proofs/Streaming.lean",
           "name": "bin_disjoint",
@@ -22789,14 +23031,68 @@
       "imported": true,
       "source": [
         "src/preprocessing/categorical.rs",
-        "bindings/src/encoders.rs"
+        "bindings/src/encoders.rs",
+        "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
         "tests/encoding.rs",
         "tests/test_ordinal.py",
-        "benchmarks/tests/ordinal_reference.rs"
+        "benchmarks/tests/ordinal_reference.rs",
+        "tests/test_fitted_state.py",
+        "tests/test_reference.py",
+        "tests/test_one_hot.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/KeyStorage.lean",
+          "name": "stored_keys",
+          "scope": "A sufficiently wide string representation guarded by kind and trailing-zero checks or exact object fallback preserves the ordered vocabulary used to present decoded keys."
+        },
+        {
+          "path": "proofs/LabelIdentity.lean",
+          "name": "checked_lookup",
+          "scope": "With exact ordered ranks for ordinary categories, checked binary lookup gives the position or an unknown. Learned missing values are handled separately."
+        },
+        {
+          "path": "proofs/OrdinalStorage.lean",
+          "name": "grid_step",
+          "scope": "In a binary exponent band above the consecutive integers, a reserved magnitude is representable exactly when divisible by the spacing for that band, provided the shift is available."
+        },
+        {
+          "path": "proofs/OrdinalStorage.lean",
+          "name": "first_gap",
+          "scope": "On the positive-precision binary grid with at least one left shift, the integer one above two to the precision is not representable."
+        },
+        {
+          "path": "proofs/OrdinalStorage.lean",
+          "name": "binary_prefix",
+          "scope": "All ordinary positions from zero through n minus one fit the modeled binary grid iff n is at most two to the precision plus one, with a positive precision and an available left shift."
+        },
+        {
+          "path": "proofs/OrdinalStorage.lean",
+          "name": "integer_prefix",
+          "scope": "For an integer type containing zero, every ordinary position fits iff the number of ordinary categories is at most one more than the upper endpoint."
+        },
+        {
+          "path": "proofs/OrdinalStorage.lean",
+          "name": "common_prefix",
+          "scope": "The consecutive position limit shared by native code storage and a requested output type is the lesser of their individual limits."
+        },
+        {
+          "path": "proofs/OrdinalStorage.lean",
+          "name": "checked_domain",
+          "scope": "Checking the maximum ordinary count, the configured unknown and any observed missing token is necessary and sufficient for representability of all modeled codes."
+        },
+        {
+          "path": "proofs/OrdinalStorage.lean",
+          "name": "stored_roundtrip",
+          "scope": "When casts preserve representable codes and the domain check passes, a field with observed missing values keeps every ordinary position and exactly the two original exceptional-code collision conditions."
+        },
+        {
+          "path": "proofs/OrdinalStorage.lean",
+          "name": "wrapped_unknown",
+          "scope": "For modular narrowing, adding one modulus to any known position produces a token beyond the ordinary vocabulary that wraps to the same position. This does not assume every platform cast is modular."
+        },
         {
           "path": "proofs/Baselines.lean",
           "name": "ordinal_roundtrip",
