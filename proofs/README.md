@@ -10,7 +10,7 @@ trusted implementation on difficult inputs usually buys more confidence.
 |---|---:|---:|---|
 | [P1: Prove first](#p1-prove-first) | 66 | 66 | A shared rule has a precise specification and a mistake can look like a valid result. Examples: group isolation, sparse column maps and online state. |
 | [P2: Prove on change](#p2-prove-on-change) | 81 | 81 | A local identity justifies a shortcut or a solver step. Compare against a simple implementation on small inputs. |
-| [P3: Test first](#p3-test-first) | 60 | 54 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
+| [P3: Test first](#p3-test-first) | 60 | 58 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
 
 ## What is checked
 
@@ -51,6 +51,8 @@ cargo test --locked --lib model_selection::
 cargo test --locked --lib mt19937::
 cargo test --locked --lib covariance::graphical::tests::
 cargo test --locked --test random_projection --test ransac --test kernels --test covariance
+cargo test --locked --features serde --test kernel_units --test kernel_map_state
+cargo xtask reference kernel_restart_reference
 cargo test --locked --test svm_linear --test mlp --test nmf --test imputation
 cargo test --locked --features serde --test sparse_imputation --test numeric_state
 cargo test --locked --features serde --test csr --test features --test text_state
@@ -74,6 +76,8 @@ python -m pytest -q tests/test_function_transformer.py
 python benchmarks/check_inverse_probes.py
 python -m pytest -q tests/test_patch_extractor.py
 python benchmarks/check_patch_layout.py
+python -m pytest -q tests/test_kernel_map_state.py tests/test_kernels.py tests/test_decomposition_state.py
+python benchmarks/check_kernel_units.py
 python benchmarks/check_batch_extrema.py
 python -m pytest -q tests/test_covariance.py
 python -m pytest -q tests/test_column_transformer.py tests/test_composed_names.py tests/test_frozen_composition.py tests/test_target_refit.py
@@ -227,6 +231,8 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `corrected_mass`, `sparse_output`, `max_unit`, `l1_unit`, `l2_unit` | Zero-preserving updates give the same stored and dense results. Rescaling a nonzero rational row preserves L1 outputs and squared L2 outputs. Exact accumulation of exact residuals restores contributions lost from the high part. | For [long rows](../benchmarks/check_row_units.py) at three scales, discrepancies above four machine epsilons fell from 11,858,748 cells in 444 rows to zero across 17,930,592 cells in 864 rows. `Normalizer` and three TF-IDF settings matched independent `fsum` and `hypot` controls exactly on these inputs. |
 | [InverseProbe](InverseProbe.lean) · `same_schedule`, `complete_iff`, `baseline_safe`, `same_shape`, `sparse_check` | [The two inverse probes](../docs/fitted-state.md#can-one-more-training-row-hide-a-bad-inverse) agree up to 100 rows and at multiples of 100. A live baseline is safe against arbitrary writes exactly when they miss every sampled row. Matching CSR structure aligns flat comparisons with the corresponding rows. | [Injected faults](../benchmarks/check_inverse_probes.py) on 407 Python schedules matched 44,898 reference positions. In 4,058 in-place probes, wrong warnings fell from 2,348 to zero and caller cells changed from 1,174 to zero. Fresh-output controls passed on both builds. Fixed all 407 missed width changes and 407 rereads. [Rust](../tests/polynomial.rs) checked 2,005 fault positions with its own stride. |
 | [WindowGrid](WindowGrid.lean) · `all_origins`, `pixel_order`, `scanline_bounds`, `selected_patch` | Every legal patch appears once in a full scan. Reading only the supplied positions agrees with gathering from the complete output, including repeated draws. Channels stay with their original pixels. | [Exhaustive small grids](../benchmarks/check_patch_layout.py) fixed 441 singleton batch shapes while preserving 15,876 flat cells. Across 4,410 reference batches, including 634 empty ones, all 409,864 cells and subsequent draws matched. The 39,548 patches included 7,244 [repeated positions](../docs/fitted-state.md#does-a-full-patch-budget-visit-every-window). |
+| [KernelBands](KernelBands.lean) · `named_cell`, `dense_agreement`, `implicit_baseline`, `inferred_gamma`, `frequency_units` | Sparse harmonic slots agree with dense names and values. The shifted-log baseline can be dropped from the phase iff the feature of zero or the weight sum vanishes. Reciprocal frequency scaling cancels a change of units. | [Independent controls](../benchmarks/check_kernel_units.py) removed 10 batch rejections and 3,857 wrong returned amplitudes across 29,520 histogram checks. RBF rejections fell from 420 to zero of 1,584 and wrong Fourier cells from 45,056 radial and 20,992 shifted-log to zero. Worst errors were `3.77e-15` and `1.5e-12` in 207,360 reloaded cells. |
+| [SketchBuckets](SketchBuckets.lean) · `corrected_factor`, `circular_convolution`, `tensor_sketch`, `degree_one` | With bounded addresses, collecting collisions before each convolution gives the same exact buckets as full tensor expansion. This needs no independence assumption. Numerical FFT accuracy and approximation error are separate questions. | All 4,800 [signed remainders](../docs/fitted-state.md#can-a-collision-erase-a-feature) previously lost now agree with direct sums. Both builds matched 19,840 cells of 640 polynomial expansions within `1.82e-12`. Sharing [one input](../tests/test_kernel_map_state.py) across fitting and projection removed 192 rereads and 6,715 inconsistent training cells out of 10,752 across six transforms. |
 | `dense_second`, `sparse_second`, `independent_units`, `next_scatter` | Mean and scatter availability after a dense update can differ. Sparse replacement depends on the whole old count vector. A [scale-only inverse](../docs/fitted-state.md#can-a-missing-mean-still-give-a-usable-scale) can use a nonzero divisor even if the mean is missing. | All 22 old scaler records reproduced 66 query batches. On changing inputs, [one training read](../tests/test_sparse_scaling.py) removed 396 wrong outputs; all 396 stable controls agreed. All 64 [narrow output failures](../tests/test_standard_observed.py) now preserve state and input. |
 | [BatchExtrema](BatchExtrema.lean) · `history`, `split_difference`, `sparse_max`, `indexed_max` | An entire batch missing a feature changes its cumulative extrema relative to a single fit iff at least one other batch observes it. On ordered CSR rows, the flat maximum and missing counts give the dense logical result. | Both builds matched 421,875 reloaded multipliers or divisors across 140,625 [histories](../benchmarks/check_batch_extrema.py). Each layout changed availability on 1,800 of 15,625 partitions. On 516 valid repeated-coordinate cases, 108 wrong fits and 48 false training rejections fell to zero. All 240 invalid calls were rejected, previously 60. |
 | `rank_neighbors`, `median_slots`, `interpolate_bounds`, `zero_iqr`; [ScaleRecovery](ScaleRecovery.lean) · `positive_divisor` | The exact quartile interpolation slots stay in range, and IQR vanishes precisely when the two outside support values agree. Apply the strict near-zero guard to the measured span. | Of 15,503 ordered samples, 1,579 varied despite zero IQR. Both builds matched 46,512 [median/divisor pairs](../benchmarks/check_batch_extrema.py) on three grids and all 480 scikit-learn controls. |
@@ -287,16 +293,16 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1310 across 73 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **201 paths** (previously 55) to **1248 distinct declarations**
-(previously 143) through 2028 scoped links. Of the 1855 added links, 148 point
-to existing declarations and 1707 to new ones. A link can describe just one
+to 1343 across 75 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **205 paths** (previously 55) to **1281 distinct declarations**
+(previously 143) through 2069 scoped links. Of the 1896 added links, 148 point
+to existing declarations and 1748 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
 The [reference results](../docs/reliability/README.md) are independent: 104 paths
-have a recorded pass (all 104 also have a theorem link), 97 have mappings without
-outcomes, and six are uncurated. The operation archives distinguish 13 directly
+have a recorded pass (all 104 also have a theorem link), 101 have mappings without
+outcomes, and two are uncurated. The operation archives distinguish 13 directly
 compared paths, ten exercised in pipelines and four with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
@@ -334,6 +340,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [IndicatorRows](IndicatorRows.lean) | 24 | Shared CSR row offsets, ordered sparse lookup, declared class positions, multilabel collisions, inverse replay and exact duplicate sums |
 | [InverseProbe](InverseProbe.lean) | 16 | Sharp stride limits, schedule equivalence, missed rows, mutable controls, equal shapes and aligned sparse comparisons |
 | [IsotonicPool](IsotonicPool.lean) | 17 | Increasing weighted least squares, tied observations, residual bounds, ordered plateaus, count comparisons and binary ties |
+| [KernelBands](KernelBands.lean) | 16 | Harmonic names, dense and sparse layout, implicit log offsets, radial scatter and frequency rescaling |
 | [Kernels](Kernels.lean) | 26 | Centering, pair updates, Gaussian process quadratic forms |
 | [KeyStorage](KeyStorage.lean) | 7 | Fixed-width padding collisions, extra matches, tagged vocabulary guards and independent query storage |
 | [LabelIdentity](LabelIdentity.lean) | 25 | Checked binary lookup, repeated targets, declaration stability, signed decoding, metric counts and cutoff winners |
@@ -363,6 +370,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [ScaleRecovery](ScaleRecovery.lean) | 16 | Optional statistics, affine recovery witnesses, stored zeros, active units and missing-batch moment transitions |
 | [SearchRanks](SearchRanks.lean) | 14 | Stable ordering, tie-group scans, scattered ranks, missing scores, selected rows and full-budget enumeration |
 | [Selection](Selection.lean) | 15 | Strict scans, ordered subsequences, winning indices, cutoffs, bitmap, split and permutation validation, group isolation, time windows, label encoding and sparse decoding |
+| [SketchBuckets](SketchBuckets.lean) | 17 | Signed remainder accumulation, modular convolution, direct tensor expansion and degree-one shortcut |
 | [Sparse](Sparse.lean) | 5 | Ordered sublists, CSR mask validation, index remapping, restoration and two-pass row offsets |
 | [SparseCenter](SparseCenter.lean) | 10 | Row factors, anchor cutoffs, sparse gap traversal, dense centered columns, norms, correlations and residual updates |
 | [SparseVariance](SparseVariance.lean) | 18 | Stored entry order, observed counts and scatter, variation, range caps, measured cutoffs and overflow retry units |
@@ -492,7 +500,9 @@ does not control eigensolver accuracy or convergence.
 | gaussian_process | `GaussianProcessClassifier`, `GaussianProcessRegressor` | `laplace_newton_row`, `gp_variance_square` | Duplicate points, ill-conditioning and approximate posterior probabilities. [GP](../tests/test_gaussian_process.py) |
 | impute | `IterativeImputer` | `imputation_bounds`, `shuffled_ids`, `flag_slot`, `same_flags` | Convergence, column order, all-missing features and clipping. [Imputation](../tests/imputation.rs) |
 | kernel_approximation | `Nystroem` | `permutation_prefix` | Check Gram reconstruction for repeated or nearly dependent landmarks. [Landmarks](../tests/kernels.rs) |
-| kernel_approximation | `AdditiveChi2Sampler`, `PolynomialCountSketch`, `RBFSampler`, `SkewedChi2Sampler` | — | Domain boundaries, sampled bases and approximate Gram error across seeds. [Approximations](../tests/test_kernels.py) |
+| kernel_approximation | `AdditiveChi2Sampler` | `named_cell`, `dense_agreement` | Check tiny and extreme amplitudes against the log envelope and test changing band counts. [Harmonics](../tests/kernel_units.rs) |
+| kernel_approximation | `PolynomialCountSketch` | `collision_sum`, `corrected_factor`, `tensor_sketch`, `degree_one` | Check sampled tables, cancellation and FFT accuracy against [direct tensor expansion](../benchmarks/check_kernel_units.py). |
+| kernel_approximation | `RBFSampler`, `SkewedChi2Sampler` | `inferred_gamma`, `frequency_units`, `implicit_baseline`, `half_shift` | Check the learned basis, log domain, extreme units and unseen sparse queries after reload. [Maps](../tests/test_kernel_map_state.py), [approximations](../tests/test_kernels.py) |
 | linear_model | `ARDRegression`, `BayesianRidge` | `diagonal_gap`, `posterior_variance` | Active-set thresholds and predictive uncertainty in wide or rank-deficient designs. [Bayesian](../tests/bayesian.rs) |
 | linear_model | `GammaRegressor`, `PoissonRegressor` | — | Domain errors and overflow at extreme log links. [GLMs](../tests/glm.rs) |
 | linear_model | `TweedieRegressor`, `TheilSenRegressor` | `tweedie_square`, `median_minimizes_odd` | Deviance near the fitted mean; spatial median with coincident subset estimates. [Deviance](../tests/glm.rs), [robust regression](../tests/test_robust.py) |
