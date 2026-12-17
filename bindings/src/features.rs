@@ -172,6 +172,18 @@ impl Vocabulary {
         docs: Vec<String>,
         sparse: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
+        // CountVectorizer accepts a zero-row query. Keep the native CSR
+        // positive-dimension invariant and use the fitted vocabulary width.
+        if docs.is_empty()
+            && let Words::Counts(m) = &self.0
+        {
+            let shape = (0, m.dictionary.vocabulary.len());
+            return if sparse {
+                sparse_output::<f64>(py, shape, (vec![0], vec![], vec![]))
+            } else {
+                Ok(Matrix::zeros(shape).into_pyarray(py).into_any())
+            };
+        }
         let x = py
             .detach(move || match &self.0 {
                 Words::Counts(m) => m.transform_sparse(&docs),

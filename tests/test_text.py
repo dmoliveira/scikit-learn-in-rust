@@ -158,6 +158,37 @@ def test_text_output_failure_keeps_the_previous_vocabulary_and_weights(name):
     assert not hasattr(model, "idf_")
 
 
+@pytest.mark.parametrize("compressed", [False, True])
+def test_count_empty_batch_keeps_fitted_width_without_inserting_a_blank_row(compressed):
+    model = rust.CountVectorizer(sparse_output=compressed).fit(["red blue", "café"])
+    model.vocabulary_.clear()
+    saved = pickle.loads(pickle.dumps(model))
+    empty = saved.transform(iter([]))
+    assert empty.shape == (0, 3)
+    assert saved.transform([""]).shape == (1, 3)
+    assert empty.dtype == saved.transform(["red"]).dtype
+    if compressed:
+        assert empty.has_canonical_format and empty.nnz == 0
+        assert_array_equal(empty.indptr, [0])
+    else:
+        assert isinstance(empty, np.ndarray)
+    with pytest.raises(ValueError, match="empty vocabulary"):
+        saved.fit_transform([])
+
+
+@pytest.mark.parametrize("name", ["CountVectorizer", "TfidfVectorizer", "HashingVectorizer"])
+def test_mixed_utf8_documents_share_token_counts_and_reject_invalid_bytes(name):
+    docs = ["CAFÉ red", "", "東京 café", "red red red"]
+    batch = [doc.encode() if i % 2 == 0 else doc for i, doc in enumerate(docs)]
+    opts = {"n_features": 64} if name == "HashingVectorizer" else {}
+    model = getattr(rust, name)(sparse_output=True, **opts)
+    ref = getattr(text, name)(**opts).fit_transform(docs)
+    assert_allclose(model.fit_transform(iter(batch)).toarray(), ref.toarray())
+    with pytest.raises(UnicodeDecodeError):
+        model.fit_transform(["other", b"\xff"])
+    assert_allclose(model.transform(batch[::-1]).toarray(), ref.toarray()[::-1])
+
+
 @pytest.mark.parametrize("docs, terms, pinned", [
     (["किताब है", "किताब red", "blue"], ["blue", "red", "किताब", "है"], ["blue", "red"]),
     (["हिन्दी english"], ["english", "दी", "हिन"], ["english"]),

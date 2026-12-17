@@ -13,7 +13,7 @@ def _documents(docs):
         raise ValueError("Expected an iterable of documents, not a sparse matrix")
     if isinstance(docs, (str, bytes)):
         raise ValueError("Pass an iterable of documents, not a single string")
-    return list(docs)
+    return [doc.decode("utf-8") if isinstance(doc, bytes) else doc for doc in docs]
 
 
 def _output(model, x, sparse):
