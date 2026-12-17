@@ -39,6 +39,30 @@ def test_upper_unsigned_categories_compare_exactly_with_floats():
     assert_array_equal(hot, np.eye(5)[codes])
 
 
+@pytest.mark.parametrize("keys", [
+    [b"", b"\0", b"\0\0"], [b"x", b"x\0", b"x\0\0"],
+    [1, b"1", b"2"], [1, b"\xff", "é"],
+])
+def test_reported_vocabulary_identifies_each_actual_indicator(keys):
+    rows = [[key] for key in keys[::-1]]
+    for model in (rust.OneHotEncoder(), rust.OrdinalEncoder(), rust.MultiLabelBinarizer()):
+        out = model.fit_transform(rows)
+        public = model.classes_ if hasattr(model, "classes_") else model.categories_[0]
+        assert public.tolist() == keys
+        assert [row[0] for row in model.inverse_transform(out)] == keys[::-1]
+    hot = rust.OneHotEncoder(drop="first").fit(rows)
+    assert hot.get_feature_names_out().tolist() == [f"x0_{v}" for v in keys[1:]]
+    assert_array_equal(hot.transform(rows).toarray(), [[0, 1], [1, 0], [0, 0]])
+
+
+def test_a_separate_bytes_column_cannot_turn_numeric_categories_into_bytes():
+    rows = [[5, b"a"], [7, b"b"]]
+    for model in (rust.OneHotEncoder(), rust.OrdinalEncoder()):
+        encoded = model.fit_transform(rows)
+        assert [column.tolist() for column in model.categories_] == [[5, 7], [b"a", b"b"]]
+        assert model.inverse_transform(encoded).tolist() == rows
+
+
 @pytest.mark.parametrize("name", ["OrdinalEncoder", "OneHotEncoder"])
 @pytest.mark.parametrize("rows", [
     np.array([[b"\xff"], [b"a"], [b"\x00x"]], dtype="S2"),

@@ -507,7 +507,12 @@ def _category_dtype(X, values):
     # Keep object columns heterogeneous and typed arrays at their input precision.
     if isinstance(X, np.ndarray):
         return X.dtype
-    inferred = np.result_type(*(np.asarray(c).dtype for c in values))
+    columns = [_label_array(c).dtype for c in values]
+    inferred = np.result_type(*columns)
+    # Separate byte and numeric fields can each be lossless but have a
+    # common byte dtype that would stringify the numeric categories.
+    if inferred.kind == "S" and any(c.kind != "S" for c in columns):
+        return np.dtype(object)
     if inferred.kind in "biuS":
         return inferred
     # A float promotion must not merge distinct integer keys in the public vocabulary.
