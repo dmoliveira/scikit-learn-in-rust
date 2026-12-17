@@ -110,6 +110,30 @@ def test_exact_integer_fallback_does_not_change_the_precision_of_float_levels(en
     assert model.categories_[0].tolist() == [*x[:2, 0].tolist(), absent]
 
 
+@pytest.mark.parametrize("encoder", [*ENCODERS, rust.TargetEncoder])
+@pytest.mark.parametrize("dtype", [np.float16, np.float32])
+@pytest.mark.parametrize("extra", [None, True, np.bool_(False)])
+def test_mixed_declarations_keep_float_hits_and_literal_representatives(encoder, dtype, extra):
+    x = np.array([[.1], [.2]] * 2, dtype=dtype)
+    levels = [extra, .1, .2] if extra is not None and not extra else [.1, .2, extra]
+    model = encoder(categories=[levels])
+    if encoder is rust.TargetEncoder:
+        model.set_params(target_type="continuous", smooth=0., cv=2, shuffle=False)
+        assert_array_equal(model.fit_transform(x, [0., 10., 2., 8.])[:, 0], [2., 8., 0., 10.])
+        assert_array_equal(model.transform(x)[:, 0], [1., 9., 1., 9.])
+    else:
+        model.set_params(min_frequency=2)
+        if encoder is rust.OneHotEncoder:
+            model.set_params(drop=[.2], handle_unknown="infrequent_if_exist")
+        else:
+            model.set_params(handle_unknown="use_encoded_value", unknown_value=-1)
+        z = model.fit_transform(x)
+        assert_array_equal(model.inverse_transform(z), x)
+        assert model.infrequent_categories_[0].tolist() == [extra]
+    assert model.categories_[0].dtype == object
+    assert model.categories_[0][levels.index(extra)] is (None if extra is None else bool(extra))
+
+
 def test_declared_missing_is_separate_from_none_and_unknown_on_an_integer_fit():
     model = rust.OrdinalEncoder(categories=[[1, None, np.nan], [2, 3]],
                                 handle_unknown="use_encoded_value", unknown_value=-1,

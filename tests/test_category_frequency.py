@@ -201,6 +201,25 @@ def test_group_reports_follow_the_fitted_keys_after_reload(encoder, restore):
     assert saved.inverse_transform(saved.transform(x)).tolist() == [[POOL], [POOL], [2**64-2], [2**64-2]]
 
 
+@pytest.mark.parametrize("encoder", ENCODERS)
+def test_learned_frame_reports_keep_each_columns_precision(encoder):
+    pd = pytest.importorskip("pandas")
+    x = pd.DataFrame({"rate": np.array([.1, .2, .2], dtype=np.float32),
+                      "flag": np.array([False, True, True]),
+                      "id": np.array([2**63, 2**63+1, 2**63+1], dtype=np.uint64)})
+    model = encoder(min_frequency=2).fit(x)
+    for j, members in enumerate(model.infrequent_categories_):
+        assert_array_equal(members, x.iloc[:1, j].to_numpy(), strict=True)
+        assert_array_equal(model.categories_[j], x.iloc[:2, j].to_numpy(), strict=True)
+    if encoder is rust.OneHotEncoder:
+        def label(name, value):
+            return type(value).__name__
+
+        model.set_params(feature_name_combiner=label)
+        assert model.get_feature_names_out().tolist() == ["float32", "str", "bool", "str", "uint64", "str"]
+    assert model.inverse_transform(model.transform(x))[1].tolist() == [float(np.float32(.2)), True, 2**63+1]
+
+
 @pytest.mark.parametrize("dtype,width", [(np.int8, 128), (np.uint8, 256), (np.float16, 2049)])
 def test_ordinal_storage_limit_counts_the_shared_code_once(dtype, width, restore):
     x = np.arange(width + 3, dtype=np.int32)[:, None]

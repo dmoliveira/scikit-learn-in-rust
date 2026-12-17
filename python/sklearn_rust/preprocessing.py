@@ -1065,18 +1065,18 @@ def _declared_column(column, dtype, i):
         info = np.iinfo(dtype)
         if info.min <= values.min() and values.max() <= info.max:
             return values.astype(dtype)
-    elif dtype.kind == "f" and kinds <= {float, int}:
+    elif dtype.kind == "f" and kinds <= {float, int, bool, type(None)}:
         # Float declarations follow the column precision. Integer IDs must
         # survive that conversion exactly, including above 2**53.
         with np.errstate(over="ignore"):
             proposed = values.astype(dtype)
         if kinds == {float} and not np.isinf(proposed).any():
             return proposed
-        if all(v == w or (type(v) is float and not np.isinf(w))
-               for v, w in zip(values, proposed.tolist())):
+        if kinds <= {float, int} and all(v == w or (type(v) is float and not np.isinf(w))
+                                         for v, w in zip(values, proposed.tolist())):
             return proposed
-        # An absent integer can force object storage. The other levels
-        # still compare at the training column's floating precision.
+        # Keep literal booleans, None and wide IDs in object storage,
+        # but still compare floats at the training column's precision.
         values[:] = [w if type(v) is float and not np.isinf(w) else v
                      for v, w in zip(values, proposed.tolist())]
     return values
@@ -1172,6 +1172,12 @@ class _Categorical(_Transformer):
         if declared is not None:
             return declared
         values = model.categories()
+        if hasattr(X, "iloc") and hasattr(X, "dtypes"):
+            # The object table protects each field from its neighbors.
+            # Restore native numeric scalar types independently for reports
+            # and naming callbacks; extension dtypes need object storage.
+            return [np.asarray(c, dtype=d if isinstance(d, np.dtype) and d.kind in "biuf" else object)
+                    for c, d in zip(values, X.dtypes, strict=True)]
         dtype = _category_dtype(X, values)
         return [np.asarray(c, dtype=dtype) for c in values]
 
