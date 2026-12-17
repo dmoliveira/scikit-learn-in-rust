@@ -1,0 +1,4594 @@
+{
+  "revision": "a78092bc50c97d501ed5a394313cd2735d16de71",
+  "files": {
+    "benchmarks/studies/common.py": "173aa9b8a73a994444df25c1d648ecd779fb71e0725b235db76aee4e85760485",
+    "benchmarks/studies/centroid.py": "ebf9d9f45ff0f8007a20baf5d6bf3f252f0d29753aae4d0a411f30d8e5f40c98",
+    "benchmarks/requirements.txt": "cca1db90f8f937401c06ebe6b1f617cc3cf9966f4011fbbffc27d73b3b75ac6d",
+    "benchmarks/workload_curve.py": "7916921e7787dc792dca88ab217042d2eed93fb43bb4f89dfa86abe0472eb2e4",
+    "src/neighbors.rs": "ce82607409aa05c34f9128e78db368ae4e8d26d2d1f1d5342b56d6e457d3760a",
+    "src/impute.rs": "04db1a79db218ce89e604fcff6b547acebcec8f447a75348ee6eb15ac3aaf569",
+    "src/csr.rs": "6fcaa3f394e6fc9d7a13dbc2dfb938122204bb289acd4e7bc6f10b881cfcace8",
+    "src/reduction.rs": "d3b2237d722bd7a2a8149f587444aa37fbba8e1edc59e4c4add01fdd42ffa48c",
+    "src/neighbors/search.rs": "2a2751ace6feef3d1183e446cb3a9656bfbb172646ee66671c641727266f8d9d",
+    "src/neighbors/search/sparse.rs": "1c0fbd2836478d3262a5e5af048374928d078313450aac45033d952ed7d7cb1e",
+    "src/metrics/pairwise/distance.rs": "e3cecbc972aeaeb5082c91aad8a77b55ab3820cbabb930310263b5f79447ce0e",
+    "src/lib.rs": "5c7b7511eeea52a0e7d20df28fae1a98371d539f939018280b5878c57721f0c5",
+    "bindings/src/features.rs": "22c7ccf7a2ca700bae54f25707db339cdeda9fbb431d137ff1deec7a03411af9",
+    "bindings/src/neighbors.rs": "94f42d8af99c24ea688ea89379d229c58af1b582287c6792c5b4adc47671dbff",
+    "python/sklearn_rust/_base.py": "6506c12abced2ebd7549c5c9db55db139b57fce886525f3bb67233f0e01a8474",
+    "python/sklearn_rust/linear_model.py": "19c12e58b14c9a00bf0fa318eeb92bc91f9af35b1f5393c7f7367b4cbd997035",
+    "python/sklearn_rust/neighbors.py": "8bee7925256ba02718cf60f5be90c4ed44d0b25bda45be1b031c769126c54870"
+  },
+  "threads": 1,
+  "pools": [
+    {
+      "internal_api": "openmp",
+      "version": null,
+      "num_threads": 1,
+      "architecture": null
+    }
+  ],
+  "platform": "macOS-26.4.1-arm64-arm-64bit",
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "scipy": "1.18.1",
+  "sklearn": "1.10.0",
+  "results": {
+    "orders": [
+      [
+        "sklearn_csr",
+        "old_dense",
+        "sklearn_dense",
+        "new_dense",
+        "new_csr"
+      ],
+      [
+        "new_csr",
+        "new_dense",
+        "sklearn_dense",
+        "old_dense",
+        "sklearn_csr"
+      ],
+      [
+        "new_csr",
+        "sklearn_csr",
+        "old_dense",
+        "sklearn_dense",
+        "new_dense"
+      ],
+      [
+        "new_dense",
+        "sklearn_dense",
+        "old_dense",
+        "sklearn_csr",
+        "new_csr"
+      ],
+      [
+        "sklearn_dense",
+        "new_dense",
+        "new_csr",
+        "sklearn_csr",
+        "old_dense"
+      ],
+      [
+        "old_dense",
+        "sklearn_csr",
+        "new_csr",
+        "new_dense",
+        "sklearn_dense"
+      ],
+      [
+        "old_dense",
+        "sklearn_dense",
+        "new_dense",
+        "new_csr",
+        "sklearn_csr"
+      ],
+      [
+        "sklearn_csr",
+        "new_csr",
+        "new_dense",
+        "sklearn_dense",
+        "old_dense"
+      ],
+      [
+        "new_dense",
+        "new_csr",
+        "sklearn_csr",
+        "old_dense",
+        "sklearn_dense"
+      ],
+      [
+        "sklearn_dense",
+        "old_dense",
+        "sklearn_csr",
+        "new_csr",
+        "new_dense"
+      ]
+    ],
+    "cases": {
+      "128": {
+        "source": "0eb2e83f39a58b94ffd561cc6c666e2bccd6a112d2732d2c3f9d2e308a5f2c7c",
+        "nnz": [
+          24576,
+          2880
+        ],
+        "decisions": "df66460488f7d87f5606aa63cd3f3a207c1c224bd254c524e945ab982366d681",
+        "exact_centers": "b8269360464c110f328aa7e0942f4fab10cb24dd75135572c390ebacccc430c0",
+        "checks": {
+          "sklearn_csr": {
+            "input_bytes": 380680,
+            "centers": "b8269360464c110f328aa7e0942f4fab10cb24dd75135572c390ebacccc430c0",
+            "max_error": 0.0
+          },
+          "old_dense": {
+            "input_bytes": 4751360,
+            "centers": "0109617b947918a75a6a29aff18cfe71189bc25934d2b80af81d440dc1a679e8",
+            "max_error": 2.7755575615628914e-16
+          },
+          "sklearn_dense": {
+            "input_bytes": 4751360,
+            "centers": "b8269360464c110f328aa7e0942f4fab10cb24dd75135572c390ebacccc430c0",
+            "max_error": 0.0
+          },
+          "new_dense": {
+            "input_bytes": 4751360,
+            "centers": "b8269360464c110f328aa7e0942f4fab10cb24dd75135572c390ebacccc430c0",
+            "max_error": 0.0
+          },
+          "new_csr": {
+            "input_bytes": 380680,
+            "centers": "b8269360464c110f328aa7e0942f4fab10cb24dd75135572c390ebacccc430c0",
+            "max_error": 0.0
+          }
+        },
+        "trials": [
+          {
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  3.154,
+                  2.463416,
+                  2.571875,
+                  2.630041,
+                  2.490708
+                ],
+                "median_ms": 2.571875,
+                "baseline_mib": 152.59375,
+                "peak_mib": 165.0,
+                "extra_mib": 12.40625,
+                "process_cpu_ms": [
+                  3.107,
+                  2.458,
+                  2.502,
+                  2.602,
+                  2.461
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.856542,
+                  0.433209,
+                  0.337625,
+                  0.2725,
+                  0.257875
+                ],
+                "median_ms": 0.337625,
+                "baseline_mib": 165.015625,
+                "peak_mib": 165.1875,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.799,
+                  0.416,
+                  0.335,
+                  0.271,
+                  0.257
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  0.96875,
+                  1.089292,
+                  0.874167,
+                  0.929875,
+                  1.00775
+                ],
+                "median_ms": 0.96875,
+                "baseline_mib": 156.3125,
+                "peak_mib": 160.703125,
+                "extra_mib": 4.390625,
+                "process_cpu_ms": [
+                  0.975,
+                  1.06,
+                  0.841,
+                  0.881,
+                  0.957
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  3.912541,
+                  0.602875,
+                  0.286167,
+                  0.237708,
+                  4.29425
+                ],
+                "median_ms": 0.602875,
+                "baseline_mib": 160.78125,
+                "peak_mib": 161.25,
+                "extra_mib": 0.46875,
+                "process_cpu_ms": [
+                  0.31,
+                  0.272,
+                  0.308,
+                  0.245,
+                  0.347
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  3.155834,
+                  3.196333,
+                  2.923083,
+                  2.80325,
+                  2.821916
+                ],
+                "median_ms": 2.923083,
+                "baseline_mib": 155.5625,
+                "peak_mib": 164.171875,
+                "extra_mib": 8.609375,
+                "process_cpu_ms": [
+                  3.14,
+                  3.177,
+                  2.911,
+                  2.797,
+                  2.817
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.852167,
+                  0.482833,
+                  0.405583,
+                  0.36025,
+                  0.347542
+                ],
+                "median_ms": 0.405583,
+                "baseline_mib": 164.1875,
+                "peak_mib": 164.34375,
+                "extra_mib": 0.15625,
+                "process_cpu_ms": [
+                  0.802,
+                  0.479,
+                  0.403,
+                  0.358,
+                  0.344
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.76125,
+                  1.8595,
+                  1.6095,
+                  1.657708,
+                  1.290584
+                ],
+                "median_ms": 1.657708,
+                "baseline_mib": 157.453125,
+                "peak_mib": 162.09375,
+                "extra_mib": 4.640625,
+                "process_cpu_ms": [
+                  1.74,
+                  1.834,
+                  1.435,
+                  1.625,
+                  1.274
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.246,
+                  0.250375,
+                  0.287,
+                  0.21625,
+                  0.266166
+                ],
+                "median_ms": 0.250375,
+                "baseline_mib": 162.171875,
+                "peak_mib": 162.5625,
+                "extra_mib": 0.390625,
+                "process_cpu_ms": [
+                  0.276,
+                  0.252,
+                  0.296,
+                  0.225,
+                  0.26
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.396333,
+                  0.40125,
+                  0.295209,
+                  0.273833,
+                  0.257291
+                ],
+                "median_ms": 0.295209,
+                "baseline_mib": 150.171875,
+                "peak_mib": 150.84375,
+                "extra_mib": 0.671875,
+                "process_cpu_ms": [
+                  0.423,
+                  0.396,
+                  0.292,
+                  0.27,
+                  0.255
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.7405,
+                  0.812458,
+                  0.796417,
+                  0.722083,
+                  0.86825
+                ],
+                "median_ms": 0.796417,
+                "baseline_mib": 150.90625,
+                "peak_mib": 151.453125,
+                "extra_mib": 0.546875,
+                "process_cpu_ms": [
+                  0.752,
+                  0.809,
+                  0.789,
+                  0.718,
+                  0.763
+                ]
+              }
+            }
+          },
+          {
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.375166,
+                  0.376875,
+                  0.406792,
+                  0.302292,
+                  0.251542
+                ],
+                "median_ms": 0.375166,
+                "baseline_mib": 151.75,
+                "peak_mib": 152.4375,
+                "extra_mib": 0.6875,
+                "process_cpu_ms": [
+                  0.347,
+                  0.362,
+                  0.393,
+                  0.3,
+                  0.25
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.850208,
+                  0.796042,
+                  0.714167,
+                  0.697041,
+                  0.74375
+                ],
+                "median_ms": 0.74375,
+                "baseline_mib": 152.515625,
+                "peak_mib": 153.03125,
+                "extra_mib": 0.515625,
+                "process_cpu_ms": [
+                  0.825,
+                  0.804,
+                  0.719,
+                  0.703,
+                  0.746
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.560625,
+                  1.434833,
+                  1.228875,
+                  1.078333,
+                  1.375583
+                ],
+                "median_ms": 1.375583,
+                "baseline_mib": 156.953125,
+                "peak_mib": 161.59375,
+                "extra_mib": 4.640625,
+                "process_cpu_ms": [
+                  1.554,
+                  1.411,
+                  1.212,
+                  1.076,
+                  1.318
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.271833,
+                  0.380334,
+                  0.342,
+                  0.279208,
+                  0.300834
+                ],
+                "median_ms": 0.300834,
+                "baseline_mib": 161.671875,
+                "peak_mib": 162.0625,
+                "extra_mib": 0.390625,
+                "process_cpu_ms": [
+                  0.3,
+                  0.333,
+                  0.332,
+                  0.267,
+                  0.307
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  3.200209,
+                  2.994084,
+                  3.378125,
+                  3.131292,
+                  2.887459
+                ],
+                "median_ms": 3.131292,
+                "baseline_mib": 156.8125,
+                "peak_mib": 165.453125,
+                "extra_mib": 8.640625,
+                "process_cpu_ms": [
+                  3.193,
+                  2.91,
+                  3.21,
+                  3.078,
+                  2.864
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.453083,
+                  0.330125,
+                  0.338125,
+                  0.655833,
+                  0.423709
+                ],
+                "median_ms": 0.423709,
+                "baseline_mib": 165.46875,
+                "peak_mib": 165.625,
+                "extra_mib": 0.15625,
+                "process_cpu_ms": [
+                  0.438,
+                  0.329,
+                  0.321,
+                  0.631,
+                  0.42
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  0.784583,
+                  0.808458,
+                  0.824042,
+                  0.856084,
+                  0.82925
+                ],
+                "median_ms": 0.824042,
+                "baseline_mib": 158.140625,
+                "peak_mib": 162.53125,
+                "extra_mib": 4.390625,
+                "process_cpu_ms": [
+                  0.81,
+                  0.757,
+                  0.821,
+                  0.832,
+                  0.794
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.281209,
+                  0.212,
+                  0.203958,
+                  0.239709,
+                  0.221458
+                ],
+                "median_ms": 0.221458,
+                "baseline_mib": 162.609375,
+                "peak_mib": 163.0625,
+                "extra_mib": 0.453125,
+                "process_cpu_ms": [
+                  0.281,
+                  0.216,
+                  0.205,
+                  0.253,
+                  0.224
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  6.016334,
+                  4.359959,
+                  5.462833,
+                  9.438042,
+                  3.294417
+                ],
+                "median_ms": 5.462833,
+                "baseline_mib": 152.125,
+                "peak_mib": 164.59375,
+                "extra_mib": 12.46875,
+                "process_cpu_ms": [
+                  5.077,
+                  4.078,
+                  4.174,
+                  4.766,
+                  3.289
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.698125,
+                  1.123042,
+                  8.099541,
+                  0.586541,
+                  0.436542
+                ],
+                "median_ms": 0.698125,
+                "baseline_mib": 164.609375,
+                "peak_mib": 164.796875,
+                "extra_mib": 0.1875,
+                "process_cpu_ms": [
+                  0.709,
+                  0.596,
+                  0.984,
+                  0.581,
+                  0.433
+                ]
+              }
+            }
+          },
+          {
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.452,
+                  0.395375,
+                  0.459125,
+                  0.396583,
+                  0.444667
+                ],
+                "median_ms": 0.444667,
+                "baseline_mib": 151.71875,
+                "peak_mib": 152.421875,
+                "extra_mib": 0.703125,
+                "process_cpu_ms": [
+                  0.474,
+                  0.384,
+                  0.414,
+                  0.334,
+                  0.356
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.811709,
+                  0.996917,
+                  0.773791,
+                  0.861958,
+                  0.746417
+                ],
+                "median_ms": 0.811709,
+                "baseline_mib": 152.5,
+                "peak_mib": 153.015625,
+                "extra_mib": 0.515625,
+                "process_cpu_ms": [
+                  0.791,
+                  0.855,
+                  0.763,
+                  0.802,
+                  0.753
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  4.743375,
+                  3.771625,
+                  4.491833,
+                  4.781084,
+                  4.235292
+                ],
+                "median_ms": 4.491833,
+                "baseline_mib": 151.171875,
+                "peak_mib": 163.609375,
+                "extra_mib": 12.4375,
+                "process_cpu_ms": [
+                  4.469,
+                  3.765,
+                  4.163,
+                  4.475,
+                  4.211
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.66475,
+                  0.853667,
+                  0.754167,
+                  0.4835,
+                  0.398625
+                ],
+                "median_ms": 0.66475,
+                "baseline_mib": 163.625,
+                "peak_mib": 163.796875,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.659,
+                  0.779,
+                  0.741,
+                  0.48,
+                  0.396
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.058334,
+                  0.875917,
+                  2.815125,
+                  1.573292,
+                  1.438542
+                ],
+                "median_ms": 1.438542,
+                "baseline_mib": 156.390625,
+                "peak_mib": 160.8125,
+                "extra_mib": 4.421875,
+                "process_cpu_ms": [
+                  1.05,
+                  0.871,
+                  0.963,
+                  1.126,
+                  1.111
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.752459,
+                  6.273833,
+                  9.911625,
+                  1.357875,
+                  0.575625
+                ],
+                "median_ms": 1.357875,
+                "baseline_mib": 160.890625,
+                "peak_mib": 161.328125,
+                "extra_mib": 0.4375,
+                "process_cpu_ms": [
+                  0.323,
+                  0.345,
+                  0.368,
+                  0.397,
+                  0.328
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  3.263667,
+                  3.006459,
+                  3.000625,
+                  2.814541,
+                  2.6845
+                ],
+                "median_ms": 3.000625,
+                "baseline_mib": 156.359375,
+                "peak_mib": 164.984375,
+                "extra_mib": 8.625,
+                "process_cpu_ms": [
+                  3.258,
+                  2.999,
+                  2.995,
+                  2.771,
+                  2.68
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.740625,
+                  0.618209,
+                  0.40525,
+                  0.360458,
+                  0.351
+                ],
+                "median_ms": 0.40525,
+                "baseline_mib": 165.0,
+                "peak_mib": 165.15625,
+                "extra_mib": 0.15625,
+                "process_cpu_ms": [
+                  0.758,
+                  0.614,
+                  0.402,
+                  0.358,
+                  0.348
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  6.487959,
+                  1.566667,
+                  1.474,
+                  2.199083,
+                  2.388209
+                ],
+                "median_ms": 2.199083,
+                "baseline_mib": 156.265625,
+                "peak_mib": 160.90625,
+                "extra_mib": 4.640625,
+                "process_cpu_ms": [
+                  2.449,
+                  1.562,
+                  1.433,
+                  1.994,
+                  2.029
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.483958,
+                  0.294667,
+                  13.612542,
+                  1.547083,
+                  1.149708
+                ],
+                "median_ms": 1.149708,
+                "baseline_mib": 160.96875,
+                "peak_mib": 161.390625,
+                "extra_mib": 0.421875,
+                "process_cpu_ms": [
+                  0.423,
+                  0.291,
+                  0.424,
+                  0.38,
+                  0.356
+                ]
+              }
+            }
+          },
+          {
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.832583,
+                  1.411375,
+                  1.484083,
+                  1.416792,
+                  2.120292
+                ],
+                "median_ms": 1.484083,
+                "baseline_mib": 155.953125,
+                "peak_mib": 160.625,
+                "extra_mib": 4.671875,
+                "process_cpu_ms": [
+                  1.796,
+                  1.403,
+                  1.479,
+                  1.413,
+                  2.114
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.288875,
+                  0.32175,
+                  0.435708,
+                  0.342083,
+                  0.264834
+                ],
+                "median_ms": 0.32175,
+                "baseline_mib": 160.71875,
+                "peak_mib": 161.09375,
+                "extra_mib": 0.375,
+                "process_cpu_ms": [
+                  0.291,
+                  0.347,
+                  0.336,
+                  0.312,
+                  0.267
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  2.595667,
+                  2.853833,
+                  3.259042,
+                  2.953375,
+                  2.747
+                ],
+                "median_ms": 2.853833,
+                "baseline_mib": 156.578125,
+                "peak_mib": 165.234375,
+                "extra_mib": 8.65625,
+                "process_cpu_ms": [
+                  2.582,
+                  2.74,
+                  3.151,
+                  2.746,
+                  2.663
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.580917,
+                  0.331791,
+                  0.296833,
+                  0.275917,
+                  0.26425
+                ],
+                "median_ms": 0.296833,
+                "baseline_mib": 165.25,
+                "peak_mib": 165.40625,
+                "extra_mib": 0.15625,
+                "process_cpu_ms": [
+                  0.579,
+                  0.329,
+                  0.295,
+                  0.271,
+                  0.262
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  0.836166,
+                  0.837167,
+                  0.860208,
+                  0.852875,
+                  0.866875
+                ],
+                "median_ms": 0.852875,
+                "baseline_mib": 155.328125,
+                "peak_mib": 159.71875,
+                "extra_mib": 4.390625,
+                "process_cpu_ms": [
+                  0.85,
+                  0.802,
+                  0.85,
+                  0.841,
+                  0.84
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.254375,
+                  0.283,
+                  0.227125,
+                  0.273208,
+                  0.261709
+                ],
+                "median_ms": 0.261709,
+                "baseline_mib": 159.8125,
+                "peak_mib": 160.296875,
+                "extra_mib": 0.484375,
+                "process_cpu_ms": [
+                  0.274,
+                  0.281,
+                  0.255,
+                  0.286,
+                  0.261
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  3.786041,
+                  3.460708,
+                  3.735209,
+                  3.533,
+                  4.531209
+                ],
+                "median_ms": 3.735209,
+                "baseline_mib": 151.96875,
+                "peak_mib": 164.40625,
+                "extra_mib": 12.4375,
+                "process_cpu_ms": [
+                  3.728,
+                  3.415,
+                  3.691,
+                  3.443,
+                  4.003
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.901875,
+                  0.368958,
+                  0.810459,
+                  0.613,
+                  0.41325
+                ],
+                "median_ms": 0.613,
+                "baseline_mib": 164.421875,
+                "peak_mib": 164.59375,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.867,
+                  0.366,
+                  0.706,
+                  0.59,
+                  0.376
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.393375,
+                  0.225958,
+                  0.209208,
+                  0.211041,
+                  0.188041
+                ],
+                "median_ms": 0.211041,
+                "baseline_mib": 153.671875,
+                "peak_mib": 154.375,
+                "extra_mib": 0.703125,
+                "process_cpu_ms": [
+                  0.361,
+                  0.224,
+                  0.208,
+                  0.21,
+                  0.187
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.707833,
+                  0.792666,
+                  0.677958,
+                  0.579292,
+                  0.672333
+                ],
+                "median_ms": 0.677958,
+                "baseline_mib": 154.421875,
+                "peak_mib": 154.96875,
+                "extra_mib": 0.546875,
+                "process_cpu_ms": [
+                  0.721,
+                  0.736,
+                  0.649,
+                  0.592,
+                  0.645
+                ]
+              }
+            }
+          },
+          {
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  3.139209,
+                  3.175625,
+                  3.116959,
+                  2.928042,
+                  3.658333
+                ],
+                "median_ms": 3.139209,
+                "baseline_mib": 154.9375,
+                "peak_mib": 163.5625,
+                "extra_mib": 8.625,
+                "process_cpu_ms": [
+                  3.15,
+                  3.041,
+                  3.032,
+                  2.876,
+                  3.484
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.602667,
+                  0.507917,
+                  0.3165,
+                  0.2875,
+                  0.280666
+                ],
+                "median_ms": 0.3165,
+                "baseline_mib": 163.578125,
+                "peak_mib": 163.734375,
+                "extra_mib": 0.15625,
+                "process_cpu_ms": [
+                  0.613,
+                  0.462,
+                  0.315,
+                  0.285,
+                  0.28
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.704833,
+                  1.57875,
+                  1.643875,
+                  1.726584,
+                  1.812667
+                ],
+                "median_ms": 1.704833,
+                "baseline_mib": 158.0,
+                "peak_mib": 162.6875,
+                "extra_mib": 4.6875,
+                "process_cpu_ms": [
+                  1.697,
+                  1.517,
+                  1.542,
+                  1.686,
+                  1.743
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.24425,
+                  0.246083,
+                  0.214,
+                  0.205542,
+                  0.234792
+                ],
+                "median_ms": 0.234792,
+                "baseline_mib": 162.765625,
+                "peak_mib": 163.140625,
+                "extra_mib": 0.375,
+                "process_cpu_ms": [
+                  0.251,
+                  0.234,
+                  0.218,
+                  0.209,
+                  0.246
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.443292,
+                  0.308875,
+                  0.329083,
+                  0.406834,
+                  0.285042
+                ],
+                "median_ms": 0.329083,
+                "baseline_mib": 150.890625,
+                "peak_mib": 151.59375,
+                "extra_mib": 0.703125,
+                "process_cpu_ms": [
+                  0.439,
+                  0.306,
+                  0.316,
+                  0.4,
+                  0.284
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.937292,
+                  0.886334,
+                  0.898,
+                  0.846167,
+                  0.867916
+                ],
+                "median_ms": 0.886334,
+                "baseline_mib": 151.875,
+                "peak_mib": 152.390625,
+                "extra_mib": 0.515625,
+                "process_cpu_ms": [
+                  0.951,
+                  0.896,
+                  0.883,
+                  0.857,
+                  0.881
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  4.505083,
+                  3.616209,
+                  3.189042,
+                  3.275667,
+                  4.157875
+                ],
+                "median_ms": 3.616209,
+                "baseline_mib": 151.390625,
+                "peak_mib": 163.828125,
+                "extra_mib": 12.4375,
+                "process_cpu_ms": [
+                  4.433,
+                  3.61,
+                  3.185,
+                  3.27,
+                  4.033
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.600416,
+                  0.385208,
+                  0.327,
+                  0.33725,
+                  0.329292
+                ],
+                "median_ms": 0.33725,
+                "baseline_mib": 163.84375,
+                "peak_mib": 164.015625,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.596,
+                  0.384,
+                  0.325,
+                  0.334,
+                  0.327
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.160667,
+                  0.823708,
+                  0.87475,
+                  0.771209,
+                  0.700084
+                ],
+                "median_ms": 0.823708,
+                "baseline_mib": 155.421875,
+                "peak_mib": 159.8125,
+                "extra_mib": 4.390625,
+                "process_cpu_ms": [
+                  1.115,
+                  0.816,
+                  0.87,
+                  0.766,
+                  0.696
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.29925,
+                  0.233458,
+                  0.227417,
+                  0.262834,
+                  0.2725
+                ],
+                "median_ms": 0.262834,
+                "baseline_mib": 159.90625,
+                "peak_mib": 160.375,
+                "extra_mib": 0.46875,
+                "process_cpu_ms": [
+                  0.303,
+                  0.242,
+                  0.234,
+                  0.269,
+                  0.309
+                ]
+              }
+            }
+          },
+          {
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  0.84775,
+                  0.830542,
+                  0.78775,
+                  1.155167,
+                  0.806125
+                ],
+                "median_ms": 0.830542,
+                "baseline_mib": 157.125,
+                "peak_mib": 161.515625,
+                "extra_mib": 4.390625,
+                "process_cpu_ms": [
+                  0.805,
+                  0.827,
+                  0.754,
+                  1.128,
+                  0.803
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.251916,
+                  0.226167,
+                  0.198,
+                  0.242208,
+                  0.224333
+                ],
+                "median_ms": 0.226167,
+                "baseline_mib": 161.625,
+                "peak_mib": 162.09375,
+                "extra_mib": 0.46875,
+                "process_cpu_ms": [
+                  0.274,
+                  0.227,
+                  0.203,
+                  0.245,
+                  0.227
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  4.234042,
+                  3.804,
+                  3.443666,
+                  4.367166,
+                  3.661041
+                ],
+                "median_ms": 3.804,
+                "baseline_mib": 151.125,
+                "peak_mib": 163.609375,
+                "extra_mib": 12.484375,
+                "process_cpu_ms": [
+                  4.194,
+                  3.695,
+                  3.413,
+                  4.246,
+                  3.6
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.689541,
+                  0.674208,
+                  0.40825,
+                  0.415583,
+                  0.536583
+                ],
+                "median_ms": 0.536583,
+                "baseline_mib": 163.625,
+                "peak_mib": 163.8125,
+                "extra_mib": 0.1875,
+                "process_cpu_ms": [
+                  0.705,
+                  0.658,
+                  0.406,
+                  0.4,
+                  0.533
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.355208,
+                  0.283375,
+                  0.430458,
+                  0.28475,
+                  0.242542
+                ],
+                "median_ms": 0.28475,
+                "baseline_mib": 152.0,
+                "peak_mib": 152.921875,
+                "extra_mib": 0.921875,
+                "process_cpu_ms": [
+                  0.387,
+                  0.28,
+                  0.375,
+                  0.282,
+                  0.24
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.851125,
+                  0.637125,
+                  0.782875,
+                  0.633125,
+                  0.742583
+                ],
+                "median_ms": 0.742583,
+                "baseline_mib": 152.984375,
+                "peak_mib": 153.5,
+                "extra_mib": 0.515625,
+                "process_cpu_ms": [
+                  0.868,
+                  0.646,
+                  0.79,
+                  0.644,
+                  0.743
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.384167,
+                  1.1565,
+                  1.094917,
+                  1.226083,
+                  1.239584
+                ],
+                "median_ms": 1.226083,
+                "baseline_mib": 155.234375,
+                "peak_mib": 159.890625,
+                "extra_mib": 4.65625,
+                "process_cpu_ms": [
+                  1.356,
+                  1.139,
+                  1.078,
+                  1.197,
+                  1.228
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.24375,
+                  0.229583,
+                  0.213666,
+                  0.212667,
+                  0.186416
+                ],
+                "median_ms": 0.213666,
+                "baseline_mib": 159.984375,
+                "peak_mib": 160.375,
+                "extra_mib": 0.390625,
+                "process_cpu_ms": [
+                  0.273,
+                  0.228,
+                  0.234,
+                  0.211,
+                  0.198
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  4.304167,
+                  4.09575,
+                  3.96275,
+                  3.933833,
+                  3.632625
+                ],
+                "median_ms": 3.96275,
+                "baseline_mib": 155.125,
+                "peak_mib": 164.25,
+                "extra_mib": 9.125,
+                "process_cpu_ms": [
+                  4.164,
+                  3.951,
+                  3.778,
+                  3.807,
+                  3.56
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.916666,
+                  0.737666,
+                  0.469208,
+                  0.403875,
+                  0.388458
+                ],
+                "median_ms": 0.469208,
+                "baseline_mib": 164.265625,
+                "peak_mib": 164.421875,
+                "extra_mib": 0.15625,
+                "process_cpu_ms": [
+                  0.898,
+                  0.693,
+                  0.465,
+                  0.4,
+                  0.386
+                ]
+              }
+            }
+          },
+          {
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.177625,
+                  1.144542,
+                  0.954083,
+                  0.932667,
+                  1.268958
+                ],
+                "median_ms": 1.144542,
+                "baseline_mib": 157.828125,
+                "peak_mib": 162.21875,
+                "extra_mib": 4.390625,
+                "process_cpu_ms": [
+                  1.174,
+                  1.092,
+                  0.95,
+                  0.919,
+                  1.184
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.344333,
+                  0.314875,
+                  0.388791,
+                  0.33475,
+                  0.31675
+                ],
+                "median_ms": 0.33475,
+                "baseline_mib": 162.328125,
+                "peak_mib": 163.28125,
+                "extra_mib": 0.953125,
+                "process_cpu_ms": [
+                  0.348,
+                  0.325,
+                  0.364,
+                  0.341,
+                  0.325
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  5.61925,
+                  5.53125,
+                  4.614833,
+                  4.223584,
+                  4.100542
+                ],
+                "median_ms": 4.614833,
+                "baseline_mib": 156.6875,
+                "peak_mib": 165.3125,
+                "extra_mib": 8.625,
+                "process_cpu_ms": [
+                  5.021,
+                  4.814,
+                  4.558,
+                  4.215,
+                  4.095
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.592209,
+                  0.61525,
+                  0.5145,
+                  0.451,
+                  0.454417
+                ],
+                "median_ms": 0.5145,
+                "baseline_mib": 165.328125,
+                "peak_mib": 165.484375,
+                "extra_mib": 0.15625,
+                "process_cpu_ms": [
+                  1.35,
+                  0.609,
+                  0.509,
+                  0.447,
+                  0.45
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.813791,
+                  1.71775,
+                  1.544083,
+                  1.624875,
+                  1.632459
+                ],
+                "median_ms": 1.632459,
+                "baseline_mib": 156.125,
+                "peak_mib": 160.78125,
+                "extra_mib": 4.65625,
+                "process_cpu_ms": [
+                  1.824,
+                  1.711,
+                  1.515,
+                  1.601,
+                  1.577
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.352167,
+                  0.311583,
+                  0.307459,
+                  0.560333,
+                  0.349709
+                ],
+                "median_ms": 0.349709,
+                "baseline_mib": 160.859375,
+                "peak_mib": 161.75,
+                "extra_mib": 0.890625,
+                "process_cpu_ms": [
+                  0.359,
+                  0.323,
+                  0.324,
+                  0.466,
+                  0.331
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.306083,
+                  0.280625,
+                  0.350541,
+                  0.419375,
+                  0.376583
+                ],
+                "median_ms": 0.350541,
+                "baseline_mib": 151.40625,
+                "peak_mib": 152.125,
+                "extra_mib": 0.71875,
+                "process_cpu_ms": [
+                  0.335,
+                  0.279,
+                  0.327,
+                  0.412,
+                  0.365
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.737084,
+                  0.68875,
+                  0.75,
+                  0.901625,
+                  0.863
+                ],
+                "median_ms": 0.75,
+                "baseline_mib": 152.203125,
+                "peak_mib": 152.765625,
+                "extra_mib": 0.5625,
+                "process_cpu_ms": [
+                  0.764,
+                  0.685,
+                  0.782,
+                  0.904,
+                  0.841
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  4.572208,
+                  3.433583,
+                  3.864791,
+                  4.347834,
+                  3.87225
+                ],
+                "median_ms": 3.87225,
+                "baseline_mib": 152.53125,
+                "peak_mib": 165.0625,
+                "extra_mib": 12.53125,
+                "process_cpu_ms": [
+                  4.251,
+                  3.426,
+                  3.85,
+                  4.197,
+                  3.816
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.006541,
+                  0.77025,
+                  0.447458,
+                  0.357833,
+                  0.34175
+                ],
+                "median_ms": 0.447458,
+                "baseline_mib": 165.078125,
+                "peak_mib": 165.25,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.868,
+                  0.749,
+                  0.445,
+                  0.355,
+                  0.339
+                ]
+              }
+            }
+          },
+          {
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  4.510625,
+                  4.112625,
+                  3.707083,
+                  3.594875,
+                  3.9445
+                ],
+                "median_ms": 3.9445,
+                "baseline_mib": 153.359375,
+                "peak_mib": 165.796875,
+                "extra_mib": 12.4375,
+                "process_cpu_ms": [
+                  4.418,
+                  3.957,
+                  3.618,
+                  3.561,
+                  3.847
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.607458,
+                  0.688209,
+                  0.818583,
+                  0.478375,
+                  0.345083
+                ],
+                "median_ms": 0.607458,
+                "baseline_mib": 165.8125,
+                "peak_mib": 165.984375,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.632,
+                  0.664,
+                  0.78,
+                  0.476,
+                  0.341
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.453583,
+                  0.311917,
+                  0.269333,
+                  0.41975,
+                  0.365
+                ],
+                "median_ms": 0.365,
+                "baseline_mib": 150.984375,
+                "peak_mib": 151.703125,
+                "extra_mib": 0.71875,
+                "process_cpu_ms": [
+                  0.448,
+                  0.309,
+                  0.268,
+                  0.385,
+                  0.363
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  2.3485,
+                  10.877292,
+                  10.739541,
+                  10.620416,
+                  2.436416
+                ],
+                "median_ms": 10.620416,
+                "baseline_mib": 151.78125,
+                "peak_mib": 152.296875,
+                "extra_mib": 0.515625,
+                "process_cpu_ms": [
+                  0.775,
+                  0.939,
+                  0.777,
+                  0.745,
+                  0.768
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  6.814834,
+                  2.227334,
+                  1.572875,
+                  1.653166,
+                  1.449625
+                ],
+                "median_ms": 1.653166,
+                "baseline_mib": 154.953125,
+                "peak_mib": 159.625,
+                "extra_mib": 4.671875,
+                "process_cpu_ms": [
+                  2.014,
+                  1.902,
+                  1.568,
+                  1.647,
+                  1.445
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  3.659334,
+                  5.443584,
+                  2.885833,
+                  0.588167,
+                  0.900959
+                ],
+                "median_ms": 2.885833,
+                "baseline_mib": 159.71875,
+                "peak_mib": 160.125,
+                "extra_mib": 0.40625,
+                "process_cpu_ms": [
+                  0.346,
+                  0.355,
+                  0.347,
+                  0.327,
+                  0.307
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  4.881042,
+                  3.849459,
+                  2.976958,
+                  10.772125,
+                  4.412333
+                ],
+                "median_ms": 4.412333,
+                "baseline_mib": 154.515625,
+                "peak_mib": 163.15625,
+                "extra_mib": 8.640625,
+                "process_cpu_ms": [
+                  4.462,
+                  3.84,
+                  2.971,
+                  4.83,
+                  3.825
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.036625,
+                  0.684667,
+                  0.420583,
+                  0.37975,
+                  0.352167
+                ],
+                "median_ms": 0.420583,
+                "baseline_mib": 163.171875,
+                "peak_mib": 163.328125,
+                "extra_mib": 0.15625,
+                "process_cpu_ms": [
+                  0.859,
+                  0.679,
+                  0.419,
+                  0.378,
+                  0.349
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.31775,
+                  0.968625,
+                  1.046917,
+                  1.058125,
+                  0.989334
+                ],
+                "median_ms": 1.046917,
+                "baseline_mib": 154.78125,
+                "peak_mib": 159.171875,
+                "extra_mib": 4.390625,
+                "process_cpu_ms": [
+                  1.047,
+                  0.945,
+                  1.039,
+                  1.05,
+                  0.982
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  3.008,
+                  2.301917,
+                  6.47475,
+                  0.486959,
+                  0.398292
+                ],
+                "median_ms": 2.301917,
+                "baseline_mib": 159.265625,
+                "peak_mib": 159.71875,
+                "extra_mib": 0.453125,
+                "process_cpu_ms": [
+                  0.397,
+                  0.381,
+                  0.367,
+                  0.409,
+                  0.341
+                ]
+              }
+            }
+          },
+          {
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.702959,
+                  1.74725,
+                  1.569834,
+                  1.894666,
+                  1.735041
+                ],
+                "median_ms": 1.735041,
+                "baseline_mib": 155.859375,
+                "peak_mib": 160.515625,
+                "extra_mib": 4.65625,
+                "process_cpu_ms": [
+                  1.72,
+                  1.709,
+                  1.564,
+                  1.836,
+                  1.702
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.301125,
+                  0.310959,
+                  0.276042,
+                  0.253709,
+                  0.252625
+                ],
+                "median_ms": 0.276042,
+                "baseline_mib": 160.578125,
+                "peak_mib": 161.46875,
+                "extra_mib": 0.890625,
+                "process_cpu_ms": [
+                  0.324,
+                  0.311,
+                  0.273,
+                  0.257,
+                  0.261
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.421959,
+                  0.408792,
+                  0.311667,
+                  0.391542,
+                  0.273709
+                ],
+                "median_ms": 0.391542,
+                "baseline_mib": 152.265625,
+                "peak_mib": 152.96875,
+                "extra_mib": 0.703125,
+                "process_cpu_ms": [
+                  0.447,
+                  0.389,
+                  0.308,
+                  0.353,
+                  0.272
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.031417,
+                  0.757833,
+                  0.924583,
+                  1.421375,
+                  0.823834
+                ],
+                "median_ms": 0.924583,
+                "baseline_mib": 153.03125,
+                "peak_mib": 153.5625,
+                "extra_mib": 0.53125,
+                "process_cpu_ms": [
+                  1.007,
+                  0.749,
+                  0.884,
+                  0.838,
+                  0.78
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  5.772542,
+                  4.996125,
+                  3.851084,
+                  5.068667,
+                  4.554166
+                ],
+                "median_ms": 4.996125,
+                "baseline_mib": 151.765625,
+                "peak_mib": 164.203125,
+                "extra_mib": 12.4375,
+                "process_cpu_ms": [
+                  5.506,
+                  4.749,
+                  3.843,
+                  4.785,
+                  4.499
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.81575,
+                  1.393333,
+                  0.626208,
+                  0.580042,
+                  0.639084
+                ],
+                "median_ms": 0.639084,
+                "baseline_mib": 164.21875,
+                "peak_mib": 164.390625,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.847,
+                  1.101,
+                  0.608,
+                  0.554,
+                  0.625
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.07425,
+                  0.943875,
+                  0.92075,
+                  0.931375,
+                  0.902667
+                ],
+                "median_ms": 0.931375,
+                "baseline_mib": 155.65625,
+                "peak_mib": 160.046875,
+                "extra_mib": 4.390625,
+                "process_cpu_ms": [
+                  1.107,
+                  0.935,
+                  0.914,
+                  0.925,
+                  0.898
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.535458,
+                  0.314541,
+                  0.816,
+                  10.291416,
+                  1.817084
+                ],
+                "median_ms": 0.816,
+                "baseline_mib": 160.140625,
+                "peak_mib": 160.59375,
+                "extra_mib": 0.453125,
+                "process_cpu_ms": [
+                  0.332,
+                  0.29,
+                  0.283,
+                  0.344,
+                  0.334
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  3.980292,
+                  4.187625,
+                  3.722208,
+                  4.002042,
+                  4.291709
+                ],
+                "median_ms": 4.002042,
+                "baseline_mib": 155.890625,
+                "peak_mib": 165.015625,
+                "extra_mib": 9.125,
+                "process_cpu_ms": [
+                  3.801,
+                  4.105,
+                  3.618,
+                  3.93,
+                  4.137
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.571958,
+                  0.438083,
+                  0.392667,
+                  0.3705,
+                  0.361667
+                ],
+                "median_ms": 0.392667,
+                "baseline_mib": 165.03125,
+                "peak_mib": 165.1875,
+                "extra_mib": 0.15625,
+                "process_cpu_ms": [
+                  0.6,
+                  0.435,
+                  0.39,
+                  0.369,
+                  0.359
+                ]
+              }
+            }
+          },
+          {
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  5.001959,
+                  3.068875,
+                  3.257708,
+                  3.345875,
+                  3.507167
+                ],
+                "median_ms": 3.345875,
+                "baseline_mib": 154.84375,
+                "peak_mib": 163.5,
+                "extra_mib": 8.65625,
+                "process_cpu_ms": [
+                  4.983,
+                  3.058,
+                  3.189,
+                  3.339,
+                  3.484
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.176375,
+                  0.56375,
+                  0.471791,
+                  0.419,
+                  0.395792
+                ],
+                "median_ms": 0.471791,
+                "baseline_mib": 163.515625,
+                "peak_mib": 163.6875,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  1.158,
+                  0.558,
+                  0.468,
+                  0.416,
+                  0.391
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  0.925,
+                  0.868333,
+                  0.824417,
+                  0.826041,
+                  0.816667
+                ],
+                "median_ms": 0.826041,
+                "baseline_mib": 157.703125,
+                "peak_mib": 162.109375,
+                "extra_mib": 4.40625,
+                "process_cpu_ms": [
+                  0.917,
+                  0.864,
+                  0.821,
+                  0.822,
+                  0.814
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.352833,
+                  0.362458,
+                  0.370375,
+                  0.283208,
+                  0.322125
+                ],
+                "median_ms": 0.352833,
+                "baseline_mib": 162.203125,
+                "peak_mib": 162.671875,
+                "extra_mib": 0.46875,
+                "process_cpu_ms": [
+                  0.399,
+                  0.31,
+                  0.333,
+                  0.295,
+                  0.312
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  3.153041,
+                  3.003416,
+                  2.7725,
+                  3.355708,
+                  2.752708
+                ],
+                "median_ms": 3.003416,
+                "baseline_mib": 151.65625,
+                "peak_mib": 164.109375,
+                "extra_mib": 12.453125,
+                "process_cpu_ms": [
+                  3.138,
+                  2.983,
+                  2.736,
+                  3.277,
+                  2.718
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.496417,
+                  0.364542,
+                  0.345541,
+                  0.333708,
+                  0.269041
+                ],
+                "median_ms": 0.345541,
+                "baseline_mib": 164.125,
+                "peak_mib": 164.296875,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.497,
+                  0.362,
+                  0.324,
+                  0.331,
+                  0.268
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.385666,
+                  0.242417,
+                  0.223292,
+                  0.209,
+                  0.209584
+                ],
+                "median_ms": 0.223292,
+                "baseline_mib": 153.40625,
+                "peak_mib": 154.140625,
+                "extra_mib": 0.734375,
+                "process_cpu_ms": [
+                  0.411,
+                  0.241,
+                  0.222,
+                  0.208,
+                  0.208
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.617792,
+                  0.60025,
+                  0.950959,
+                  0.901042,
+                  0.873791
+                ],
+                "median_ms": 0.873791,
+                "baseline_mib": 154.21875,
+                "peak_mib": 154.734375,
+                "extra_mib": 0.515625,
+                "process_cpu_ms": [
+                  0.669,
+                  0.616,
+                  0.781,
+                  0.773,
+                  0.812
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  1.914875,
+                  1.6665,
+                  1.653375,
+                  1.471209,
+                  1.617625
+                ],
+                "median_ms": 1.653375,
+                "baseline_mib": 155.453125,
+                "peak_mib": 160.09375,
+                "extra_mib": 4.640625,
+                "process_cpu_ms": [
+                  1.901,
+                  1.616,
+                  1.541,
+                  1.457,
+                  1.604
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.5555,
+                  0.488042,
+                  1.037375,
+                  1.112959,
+                  0.354542
+                ],
+                "median_ms": 0.5555,
+                "baseline_mib": 160.1875,
+                "peak_mib": 160.5625,
+                "extra_mib": 0.375,
+                "process_cpu_ms": [
+                  0.317,
+                  0.302,
+                  0.337,
+                  0.338,
+                  0.288
+                ]
+              }
+            }
+          }
+        ],
+        "ratios": {
+          "fit": {
+            "old_dense_over_new_dense": {
+              "median": 0.5917202477591823,
+              "interval": [
+                0.5368028767043544,
+                0.6437177063097659
+              ]
+            },
+            "new_dense_over_new_csr": {
+              "median": 4.801215268385728,
+              "interval": [
+                4.5930960719151415,
+                5.280415557920012
+              ]
+            },
+            "sklearn_dense_over_new_dense": {
+              "median": 2.1500009117614303,
+              "interval": [
+                1.8821595816720365,
+                2.6690199290331402
+              ]
+            },
+            "sklearn_csr_over_new_csr": {
+              "median": 11.903311025675496,
+              "interval": [
+                10.92667300794119,
+                13.105373031215027
+              ]
+            }
+          },
+          "predict": {
+            "old_dense_over_new_dense": {
+              "median": 1.0078658190019152,
+              "interval": [
+                0.8774428151991658,
+                1.0889702868219509
+              ]
+            },
+            "new_dense_over_new_csr": {
+              "median": 0.35942972700579356,
+              "interval": [
+                0.2877334924176826,
+                0.4745869213137097
+              ]
+            },
+            "sklearn_dense_over_new_dense": {
+              "median": 1.3782247419025766,
+              "interval": [
+                0.885933308715487,
+                1.4398355326662975
+              ]
+            },
+            "sklearn_csr_over_new_csr": {
+              "median": 0.643911947342027,
+              "interval": [
+                0.4960305330664503,
+                0.8189511265736859
+              ]
+            }
+          }
+        }
+      },
+      "2048": {
+        "source": "4fa705490f0c4bf16c621dc96540076afffef2cf9ace8288033cfa3b21429912",
+        "nnz": [
+          24576,
+          2880
+        ],
+        "decisions": "df66460488f7d87f5606aa63cd3f3a207c1c224bd254c524e945ab982366d681",
+        "exact_centers": "01dcf6d67fa862709b3d25ef64e709af1cf91add5e7e37dd160cc000eedcdc51",
+        "checks": {
+          "sklearn_csr": {
+            "input_bytes": 380680,
+            "centers": "01dcf6d67fa862709b3d25ef64e709af1cf91add5e7e37dd160cc000eedcdc51",
+            "max_error": 0.0
+          },
+          "old_dense": {
+            "input_bytes": 75530240,
+            "centers": "845ccd9855d241e1eaf6155ffffd32a4bf4f5f7a7f7f7f1ef88ec602672a6a1e",
+            "max_error": 2.7755575615628914e-16
+          },
+          "sklearn_dense": {
+            "input_bytes": 75530240,
+            "centers": "01dcf6d67fa862709b3d25ef64e709af1cf91add5e7e37dd160cc000eedcdc51",
+            "max_error": 0.0
+          },
+          "new_dense": {
+            "input_bytes": 75530240,
+            "centers": "01dcf6d67fa862709b3d25ef64e709af1cf91add5e7e37dd160cc000eedcdc51",
+            "max_error": 0.0
+          },
+          "new_csr": {
+            "input_bytes": 380680,
+            "centers": "01dcf6d67fa862709b3d25ef64e709af1cf91add5e7e37dd160cc000eedcdc51",
+            "max_error": 0.0
+          }
+        },
+        "trials": [
+          {
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  17.916,
+                  12.302333,
+                  12.271834,
+                  12.409166,
+                  12.534416
+                ],
+                "median_ms": 12.409166,
+                "baseline_mib": 151.328125,
+                "peak_mib": 343.859375,
+                "extra_mib": 192.53125,
+                "process_cpu_ms": [
+                  17.897,
+                  12.135,
+                  12.157,
+                  12.323,
+                  12.438
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.55825,
+                  0.382,
+                  0.343167,
+                  0.341708,
+                  0.327459
+                ],
+                "median_ms": 0.343167,
+                "baseline_mib": 344.09375,
+                "peak_mib": 344.265625,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.585,
+                  0.379,
+                  0.341,
+                  0.339,
+                  0.325
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  10.533042,
+                  10.915125,
+                  10.785958,
+                  10.749458,
+                  10.432875
+                ],
+                "median_ms": 10.749458,
+                "baseline_mib": 224.875,
+                "peak_mib": 289.265625,
+                "extra_mib": 64.390625,
+                "process_cpu_ms": [
+                  10.503,
+                  10.47,
+                  10.704,
+                  10.692,
+                  10.269
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  10.9725,
+                  10.518167,
+                  12.797875,
+                  9.397333,
+                  9.70375
+                ],
+                "median_ms": 10.518167,
+                "baseline_mib": 289.640625,
+                "peak_mib": 298.546875,
+                "extra_mib": 8.90625,
+                "process_cpu_ms": [
+                  9.611,
+                  9.359,
+                  11.199,
+                  9.32,
+                  9.55
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  23.439584,
+                  22.637917,
+                  25.025542,
+                  24.172917,
+                  23.744084
+                ],
+                "median_ms": 23.744084,
+                "baseline_mib": 222.46875,
+                "peak_mib": 359.140625,
+                "extra_mib": 136.671875,
+                "process_cpu_ms": [
+                  22.502,
+                  22.443,
+                  24.317,
+                  23.899,
+                  23.724
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.599,
+                  1.557,
+                  1.49875,
+                  1.699875,
+                  4.328792
+                ],
+                "median_ms": 1.599,
+                "baseline_mib": 359.109375,
+                "peak_mib": 361.921875,
+                "extra_mib": 2.8125,
+                "process_cpu_ms": [
+                  1.622,
+                  1.552,
+                  1.494,
+                  1.673,
+                  1.831
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  14.843708,
+                  13.980916,
+                  12.800875,
+                  13.337667,
+                  13.419
+                ],
+                "median_ms": 13.419,
+                "baseline_mib": 224.859375,
+                "peak_mib": 289.5,
+                "extra_mib": 64.640625,
+                "process_cpu_ms": [
+                  14.236,
+                  13.666,
+                  12.585,
+                  12.967,
+                  13.213
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  9.895458,
+                  9.3385,
+                  9.699416,
+                  9.366042,
+                  9.931083
+                ],
+                "median_ms": 9.699416,
+                "baseline_mib": 289.546875,
+                "peak_mib": 298.4375,
+                "extra_mib": 8.890625,
+                "process_cpu_ms": [
+                  9.599,
+                  9.222,
+                  9.327,
+                  9.069,
+                  9.781
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.465667,
+                  0.385958,
+                  0.373792,
+                  0.303125,
+                  0.384708
+                ],
+                "median_ms": 0.384708,
+                "baseline_mib": 152.75,
+                "peak_mib": 153.46875,
+                "extra_mib": 0.71875,
+                "process_cpu_ms": [
+                  0.474,
+                  0.373,
+                  0.372,
+                  0.3,
+                  0.375
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  8.013542,
+                  8.491417,
+                  8.965042,
+                  9.146833,
+                  8.693417
+                ],
+                "median_ms": 8.693417,
+                "baseline_mib": 153.5,
+                "peak_mib": 154.03125,
+                "extra_mib": 0.53125,
+                "process_cpu_ms": [
+                  7.425,
+                  7.092,
+                  8.45,
+                  8.909,
+                  8.531
+                ]
+              }
+            }
+          },
+          {
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.383208,
+                  0.303125,
+                  0.275958,
+                  0.265542,
+                  0.255334
+                ],
+                "median_ms": 0.275958,
+                "baseline_mib": 152.1875,
+                "peak_mib": 152.890625,
+                "extra_mib": 0.703125,
+                "process_cpu_ms": [
+                  0.398,
+                  0.301,
+                  0.274,
+                  0.263,
+                  0.255
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  8.410625,
+                  8.938541,
+                  8.321375,
+                  9.377792,
+                  7.779167
+                ],
+                "median_ms": 8.410625,
+                "baseline_mib": 152.921875,
+                "peak_mib": 153.5,
+                "extra_mib": 0.578125,
+                "process_cpu_ms": [
+                  8.383,
+                  8.56,
+                  8.238,
+                  9.196,
+                  7.769
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  11.087959,
+                  10.743458,
+                  11.306208,
+                  13.175417,
+                  11.672666
+                ],
+                "median_ms": 11.306208,
+                "baseline_mib": 222.703125,
+                "peak_mib": 287.359375,
+                "extra_mib": 64.65625,
+                "process_cpu_ms": [
+                  11.105,
+                  10.736,
+                  11.12,
+                  13.142,
+                  11.024
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  9.199791,
+                  9.573958,
+                  8.817333,
+                  8.168625,
+                  9.095917
+                ],
+                "median_ms": 9.095917,
+                "baseline_mib": 287.40625,
+                "peak_mib": 296.265625,
+                "extra_mib": 8.859375,
+                "process_cpu_ms": [
+                  9.154,
+                  9.43,
+                  8.724,
+                  8.166,
+                  9.092
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  13.613625,
+                  13.648917,
+                  14.672042,
+                  15.074958,
+                  12.506542
+                ],
+                "median_ms": 13.648917,
+                "baseline_mib": 223.15625,
+                "peak_mib": 359.859375,
+                "extra_mib": 136.703125,
+                "process_cpu_ms": [
+                  13.502,
+                  13.567,
+                  14.64,
+                  15.011,
+                  12.472
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.773667,
+                  0.647292,
+                  0.692625,
+                  0.628625,
+                  0.609666
+                ],
+                "median_ms": 0.647292,
+                "baseline_mib": 359.828125,
+                "peak_mib": 362.625,
+                "extra_mib": 2.796875,
+                "process_cpu_ms": [
+                  0.785,
+                  0.645,
+                  0.691,
+                  0.628,
+                  0.609
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  8.644875,
+                  8.728542,
+                  8.063458,
+                  7.721459,
+                  7.689709
+                ],
+                "median_ms": 8.063458,
+                "baseline_mib": 225.09375,
+                "peak_mib": 289.484375,
+                "extra_mib": 64.390625,
+                "process_cpu_ms": [
+                  8.602,
+                  8.652,
+                  7.795,
+                  7.498,
+                  7.537
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  8.662417,
+                  8.458583,
+                  8.580875,
+                  8.821333,
+                  8.705083
+                ],
+                "median_ms": 8.662417,
+                "baseline_mib": 289.5625,
+                "peak_mib": 298.484375,
+                "extra_mib": 8.921875,
+                "process_cpu_ms": [
+                  8.516,
+                  8.414,
+                  8.595,
+                  8.797,
+                  8.642
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  13.17675,
+                  10.3065,
+                  10.153708,
+                  10.274167,
+                  10.863292
+                ],
+                "median_ms": 10.3065,
+                "baseline_mib": 152.421875,
+                "peak_mib": 344.921875,
+                "extra_mib": 192.5,
+                "process_cpu_ms": [
+                  13.027,
+                  10.237,
+                  10.082,
+                  10.119,
+                  10.843
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.636625,
+                  0.308875,
+                  0.238917,
+                  0.231875,
+                  0.223833
+                ],
+                "median_ms": 0.238917,
+                "baseline_mib": 344.890625,
+                "peak_mib": 345.0625,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.618,
+                  0.307,
+                  0.238,
+                  0.231,
+                  0.222
+                ]
+              }
+            }
+          },
+          {
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.212833,
+                  0.182416,
+                  0.171042,
+                  0.171458,
+                  0.175458
+                ],
+                "median_ms": 0.175458,
+                "baseline_mib": 149.375,
+                "peak_mib": 150.0625,
+                "extra_mib": 0.6875,
+                "process_cpu_ms": [
+                  0.228,
+                  0.182,
+                  0.17,
+                  0.17,
+                  0.175
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  6.066084,
+                  5.985042,
+                  5.991292,
+                  5.999208,
+                  6.010208
+                ],
+                "median_ms": 5.999208,
+                "baseline_mib": 150.765625,
+                "peak_mib": 151.34375,
+                "extra_mib": 0.578125,
+                "process_cpu_ms": [
+                  6.061,
+                  5.985,
+                  5.978,
+                  5.984,
+                  5.993
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  7.742459,
+                  7.06125,
+                  6.827458,
+                  6.658833,
+                  6.831833
+                ],
+                "median_ms": 6.831833,
+                "baseline_mib": 151.484375,
+                "peak_mib": 344.015625,
+                "extra_mib": 192.53125,
+                "process_cpu_ms": [
+                  7.745,
+                  7.024,
+                  6.823,
+                  6.654,
+                  6.802
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.28875,
+                  0.206333,
+                  0.178708,
+                  0.168542,
+                  0.167583
+                ],
+                "median_ms": 0.178708,
+                "baseline_mib": 343.984375,
+                "peak_mib": 344.15625,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.303,
+                  0.204,
+                  0.177,
+                  0.168,
+                  0.166
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  11.353125,
+                  10.886583,
+                  14.745375,
+                  11.261625,
+                  11.19425
+                ],
+                "median_ms": 11.261625,
+                "baseline_mib": 222.125,
+                "peak_mib": 286.515625,
+                "extra_mib": 64.390625,
+                "process_cpu_ms": [
+                  10.357,
+                  10.717,
+                  13.682,
+                  11.042,
+                  11.103
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  10.191167,
+                  10.702708,
+                  9.875958,
+                  10.15975,
+                  11.110834
+                ],
+                "median_ms": 10.191167,
+                "baseline_mib": 286.578125,
+                "peak_mib": 295.484375,
+                "extra_mib": 8.90625,
+                "process_cpu_ms": [
+                  9.547,
+                  10.643,
+                  9.823,
+                  9.37,
+                  9.986
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  19.34675,
+                  19.7325,
+                  18.905333,
+                  19.821041,
+                  20.057166
+                ],
+                "median_ms": 19.7325,
+                "baseline_mib": 224.859375,
+                "peak_mib": 361.546875,
+                "extra_mib": 136.6875,
+                "process_cpu_ms": [
+                  19.229,
+                  19.609,
+                  18.823,
+                  19.699,
+                  19.97
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.480083,
+                  1.208125,
+                  1.113167,
+                  1.046292,
+                  1.063
+                ],
+                "median_ms": 1.113167,
+                "baseline_mib": 361.515625,
+                "peak_mib": 364.3125,
+                "extra_mib": 2.796875,
+                "process_cpu_ms": [
+                  1.445,
+                  1.197,
+                  1.11,
+                  1.042,
+                  1.052
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  11.779542,
+                  12.082875,
+                  12.378292,
+                  11.70875,
+                  10.123
+                ],
+                "median_ms": 11.779542,
+                "baseline_mib": 222.8125,
+                "peak_mib": 287.453125,
+                "extra_mib": 64.640625,
+                "process_cpu_ms": [
+                  11.751,
+                  12.07,
+                  12.348,
+                  11.657,
+                  10.067
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  8.624458,
+                  8.469125,
+                  8.509292,
+                  8.473958,
+                  8.47625
+                ],
+                "median_ms": 8.47625,
+                "baseline_mib": 287.484375,
+                "peak_mib": 296.34375,
+                "extra_mib": 8.859375,
+                "process_cpu_ms": [
+                  8.588,
+                  8.478,
+                  8.442,
+                  8.461,
+                  8.448
+                ]
+              }
+            }
+          },
+          {
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  9.9205,
+                  9.9365,
+                  9.917542,
+                  9.727042,
+                  9.257125
+                ],
+                "median_ms": 9.917542,
+                "baseline_mib": 222.703125,
+                "peak_mib": 287.328125,
+                "extra_mib": 64.625,
+                "process_cpu_ms": [
+                  9.815,
+                  9.913,
+                  9.853,
+                  9.622,
+                  9.221
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  7.436875,
+                  7.11625,
+                  7.184875,
+                  7.171833,
+                  7.251042
+                ],
+                "median_ms": 7.184875,
+                "baseline_mib": 287.65625,
+                "peak_mib": 296.546875,
+                "extra_mib": 8.890625,
+                "process_cpu_ms": [
+                  7.364,
+                  7.09,
+                  7.181,
+                  7.136,
+                  7.226
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  18.037542,
+                  18.535,
+                  17.317791,
+                  17.625375,
+                  17.397084
+                ],
+                "median_ms": 17.625375,
+                "baseline_mib": 223.328125,
+                "peak_mib": 360.015625,
+                "extra_mib": 136.6875,
+                "process_cpu_ms": [
+                  17.852,
+                  18.34,
+                  17.209,
+                  17.426,
+                  17.254
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.97675,
+                  0.85225,
+                  0.780625,
+                  0.890541,
+                  0.8045
+                ],
+                "median_ms": 0.85225,
+                "baseline_mib": 359.984375,
+                "peak_mib": 362.78125,
+                "extra_mib": 2.796875,
+                "process_cpu_ms": [
+                  0.987,
+                  0.843,
+                  0.779,
+                  0.874,
+                  0.803
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  7.490167,
+                  8.352541,
+                  7.006958,
+                  6.612083,
+                  7.281333
+                ],
+                "median_ms": 7.281333,
+                "baseline_mib": 223.59375,
+                "peak_mib": 287.984375,
+                "extra_mib": 64.390625,
+                "process_cpu_ms": [
+                  7.455,
+                  8.191,
+                  6.951,
+                  6.607,
+                  7.202
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  7.22125,
+                  7.175917,
+                  7.339333,
+                  7.071541,
+                  7.121125
+                ],
+                "median_ms": 7.175917,
+                "baseline_mib": 288.046875,
+                "peak_mib": 296.953125,
+                "extra_mib": 8.90625,
+                "process_cpu_ms": [
+                  7.187,
+                  7.122,
+                  7.259,
+                  7.063,
+                  7.105
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  11.626958,
+                  8.567292,
+                  8.029292,
+                  8.185375,
+                  7.936333
+                ],
+                "median_ms": 8.185375,
+                "baseline_mib": 151.828125,
+                "peak_mib": 344.328125,
+                "extra_mib": 192.5,
+                "process_cpu_ms": [
+                  11.542,
+                  8.439,
+                  7.96,
+                  8.077,
+                  7.895
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.275,
+                  0.2145,
+                  0.189417,
+                  0.185291,
+                  0.179417
+                ],
+                "median_ms": 0.189417,
+                "baseline_mib": 344.296875,
+                "peak_mib": 344.46875,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.289,
+                  0.213,
+                  0.189,
+                  0.184,
+                  0.179
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.284959,
+                  0.202625,
+                  0.2125,
+                  0.320541,
+                  0.232333
+                ],
+                "median_ms": 0.232333,
+                "baseline_mib": 152.515625,
+                "peak_mib": 153.25,
+                "extra_mib": 0.734375,
+                "process_cpu_ms": [
+                  0.305,
+                  0.2,
+                  0.205,
+                  0.305,
+                  0.231
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  6.939833,
+                  7.503792,
+                  7.418667,
+                  6.837292,
+                  6.955625
+                ],
+                "median_ms": 6.955625,
+                "baseline_mib": 153.296875,
+                "peak_mib": 153.875,
+                "extra_mib": 0.578125,
+                "process_cpu_ms": [
+                  6.98,
+                  7.519,
+                  7.417,
+                  6.848,
+                  6.916
+                ]
+              }
+            }
+          },
+          {
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  17.540583,
+                  16.522583,
+                  18.242542,
+                  17.856417,
+                  17.958208
+                ],
+                "median_ms": 17.856417,
+                "baseline_mib": 222.5625,
+                "peak_mib": 359.25,
+                "extra_mib": 136.6875,
+                "process_cpu_ms": [
+                  17.424,
+                  16.429,
+                  18.065,
+                  17.644,
+                  17.506
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.081916,
+                  1.195708,
+                  1.391375,
+                  1.107167,
+                  1.221166
+                ],
+                "median_ms": 1.195708,
+                "baseline_mib": 359.359375,
+                "peak_mib": 362.15625,
+                "extra_mib": 2.796875,
+                "process_cpu_ms": [
+                  1.093,
+                  1.157,
+                  1.36,
+                  1.091,
+                  1.157
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  13.814667,
+                  13.849208,
+                  13.926666,
+                  13.766709,
+                  14.200958
+                ],
+                "median_ms": 13.849208,
+                "baseline_mib": 227.921875,
+                "peak_mib": 292.5625,
+                "extra_mib": 64.640625,
+                "process_cpu_ms": [
+                  12.46,
+                  12.451,
+                  12.441,
+                  12.652,
+                  12.587
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  9.252916,
+                  10.743458,
+                  10.272958,
+                  10.894625,
+                  9.727
+                ],
+                "median_ms": 10.272958,
+                "baseline_mib": 292.609375,
+                "peak_mib": 301.46875,
+                "extra_mib": 8.859375,
+                "process_cpu_ms": [
+                  8.71,
+                  9.567,
+                  9.353,
+                  9.437,
+                  8.81
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.334875,
+                  0.256584,
+                  0.236375,
+                  0.248541,
+                  0.259459
+                ],
+                "median_ms": 0.256584,
+                "baseline_mib": 151.109375,
+                "peak_mib": 151.859375,
+                "extra_mib": 0.75,
+                "process_cpu_ms": [
+                  0.345,
+                  0.255,
+                  0.234,
+                  0.246,
+                  0.259
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  7.535125,
+                  8.359916,
+                  5.407791,
+                  7.275125,
+                  6.4865
+                ],
+                "median_ms": 7.275125,
+                "baseline_mib": 151.953125,
+                "peak_mib": 152.515625,
+                "extra_mib": 0.5625,
+                "process_cpu_ms": [
+                  7.533,
+                  8.229,
+                  5.41,
+                  7.249,
+                  6.42
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  10.443459,
+                  11.177,
+                  10.378166,
+                  13.133334,
+                  11.093584
+                ],
+                "median_ms": 11.093584,
+                "baseline_mib": 150.6875,
+                "peak_mib": 343.125,
+                "extra_mib": 192.4375,
+                "process_cpu_ms": [
+                  10.421,
+                  11.003,
+                  10.286,
+                  12.896,
+                  11.044
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.535333,
+                  0.3155,
+                  0.262,
+                  0.249917,
+                  0.253708
+                ],
+                "median_ms": 0.262,
+                "baseline_mib": 343.09375,
+                "peak_mib": 343.265625,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.557,
+                  0.314,
+                  0.26,
+                  0.248,
+                  0.253
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  8.847083,
+                  9.568834,
+                  9.246209,
+                  9.168959,
+                  9.9955
+                ],
+                "median_ms": 9.246209,
+                "baseline_mib": 224.921875,
+                "peak_mib": 289.3125,
+                "extra_mib": 64.390625,
+                "process_cpu_ms": [
+                  8.72,
+                  9.455,
+                  9.101,
+                  9.047,
+                  9.829
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  8.565416,
+                  9.191792,
+                  9.724834,
+                  8.103083,
+                  8.533292
+                ],
+                "median_ms": 8.565416,
+                "baseline_mib": 289.375,
+                "peak_mib": 298.296875,
+                "extra_mib": 8.921875,
+                "process_cpu_ms": [
+                  8.499,
+                  9.062,
+                  9.565,
+                  7.987,
+                  8.433
+                ]
+              }
+            }
+          },
+          {
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  11.273792,
+                  11.154333,
+                  10.704708,
+                  11.263375,
+                  11.640083
+                ],
+                "median_ms": 11.263375,
+                "baseline_mib": 226.3125,
+                "peak_mib": 290.703125,
+                "extra_mib": 64.390625,
+                "process_cpu_ms": [
+                  11.131,
+                  10.897,
+                  10.434,
+                  10.786,
+                  10.655
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  12.5475,
+                  10.490125,
+                  11.477041,
+                  10.096125,
+                  10.364375
+                ],
+                "median_ms": 10.490125,
+                "baseline_mib": 290.765625,
+                "peak_mib": 299.6875,
+                "extra_mib": 8.921875,
+                "process_cpu_ms": [
+                  10.49,
+                  9.961,
+                  10.578,
+                  9.933,
+                  9.972
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  11.001791,
+                  11.063209,
+                  10.530459,
+                  11.103,
+                  10.967625
+                ],
+                "median_ms": 11.001791,
+                "baseline_mib": 152.609375,
+                "peak_mib": 345.140625,
+                "extra_mib": 192.53125,
+                "process_cpu_ms": [
+                  10.944,
+                  10.939,
+                  10.401,
+                  11.029,
+                  10.85
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.472167,
+                  0.306542,
+                  0.269958,
+                  0.256541,
+                  0.249125
+                ],
+                "median_ms": 0.269958,
+                "baseline_mib": 345.359375,
+                "peak_mib": 345.53125,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.487,
+                  0.304,
+                  0.268,
+                  0.255,
+                  0.247
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.322083,
+                  0.255167,
+                  0.293208,
+                  0.43875,
+                  0.303125
+                ],
+                "median_ms": 0.303125,
+                "baseline_mib": 153.140625,
+                "peak_mib": 153.890625,
+                "extra_mib": 0.75,
+                "process_cpu_ms": [
+                  0.342,
+                  0.253,
+                  0.284,
+                  0.426,
+                  0.3
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  8.790375,
+                  8.118625,
+                  8.083958,
+                  6.775584,
+                  6.755875
+                ],
+                "median_ms": 8.083958,
+                "baseline_mib": 154.328125,
+                "peak_mib": 154.875,
+                "extra_mib": 0.546875,
+                "process_cpu_ms": [
+                  8.365,
+                  7.967,
+                  7.993,
+                  6.739,
+                  6.642
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  12.407875,
+                  13.503125,
+                  11.811625,
+                  12.340917,
+                  12.468
+                ],
+                "median_ms": 12.407875,
+                "baseline_mib": 223.375,
+                "peak_mib": 288.03125,
+                "extra_mib": 64.65625,
+                "process_cpu_ms": [
+                  12.285,
+                  13.371,
+                  11.666,
+                  12.248,
+                  12.289
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  9.098083,
+                  8.818458,
+                  9.348167,
+                  9.313125,
+                  18.441041
+                ],
+                "median_ms": 9.313125,
+                "baseline_mib": 288.0625,
+                "peak_mib": 296.9375,
+                "extra_mib": 8.875,
+                "process_cpu_ms": [
+                  9.058,
+                  8.685,
+                  9.299,
+                  9.141,
+                  8.914
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  19.977833,
+                  18.75525,
+                  17.736791,
+                  17.872666,
+                  18.663
+                ],
+                "median_ms": 18.663,
+                "baseline_mib": 223.59375,
+                "peak_mib": 360.265625,
+                "extra_mib": 136.671875,
+                "process_cpu_ms": [
+                  19.828,
+                  18.611,
+                  17.585,
+                  17.582,
+                  18.355
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.17325,
+                  1.073834,
+                  1.3505,
+                  1.150917,
+                  1.0785
+                ],
+                "median_ms": 1.150917,
+                "baseline_mib": 360.453125,
+                "peak_mib": 363.25,
+                "extra_mib": 2.796875,
+                "process_cpu_ms": [
+                  1.195,
+                  1.071,
+                  1.288,
+                  1.136,
+                  1.076
+                ]
+              }
+            }
+          },
+          {
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  6.74325,
+                  6.66025,
+                  6.664,
+                  6.668625,
+                  6.73
+                ],
+                "median_ms": 6.668625,
+                "baseline_mib": 222.640625,
+                "peak_mib": 287.0625,
+                "extra_mib": 64.421875,
+                "process_cpu_ms": [
+                  6.754,
+                  6.656,
+                  6.643,
+                  6.663,
+                  6.707
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  6.410791,
+                  6.30275,
+                  6.305959,
+                  6.305583,
+                  6.296209
+                ],
+                "median_ms": 6.305583,
+                "baseline_mib": 287.125,
+                "peak_mib": 296.0625,
+                "extra_mib": 8.9375,
+                "process_cpu_ms": [
+                  6.405,
+                  6.304,
+                  6.308,
+                  6.312,
+                  6.303
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  16.546167,
+                  14.910084,
+                  17.199667,
+                  18.826458,
+                  17.659875
+                ],
+                "median_ms": 17.199667,
+                "baseline_mib": 222.734375,
+                "peak_mib": 359.390625,
+                "extra_mib": 136.65625,
+                "process_cpu_ms": [
+                  16.265,
+                  14.905,
+                  16.875,
+                  18.625,
+                  17.121
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.256416,
+                  1.198584,
+                  1.330958,
+                  1.282667,
+                  1.190791
+                ],
+                "median_ms": 1.256416,
+                "baseline_mib": 359.4375,
+                "peak_mib": 362.234375,
+                "extra_mib": 2.796875,
+                "process_cpu_ms": [
+                  1.16,
+                  1.02,
+                  1.263,
+                  1.224,
+                  1.169
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  13.96375,
+                  12.86575,
+                  12.488834,
+                  12.841125,
+                  12.759833
+                ],
+                "median_ms": 12.841125,
+                "baseline_mib": 222.421875,
+                "peak_mib": 287.078125,
+                "extra_mib": 64.65625,
+                "process_cpu_ms": [
+                  13.595,
+                  12.411,
+                  12.256,
+                  12.566,
+                  12.442
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  9.821208,
+                  9.061958,
+                  9.581541,
+                  9.60175,
+                  10.58075
+                ],
+                "median_ms": 9.60175,
+                "baseline_mib": 287.109375,
+                "peak_mib": 295.96875,
+                "extra_mib": 8.859375,
+                "process_cpu_ms": [
+                  9.639,
+                  8.863,
+                  9.381,
+                  9.256,
+                  10.53
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.386125,
+                  0.336958,
+                  0.256958,
+                  0.238667,
+                  0.234084
+                ],
+                "median_ms": 0.256958,
+                "baseline_mib": 150.6875,
+                "peak_mib": 151.5625,
+                "extra_mib": 0.875,
+                "process_cpu_ms": [
+                  0.385,
+                  0.335,
+                  0.255,
+                  0.236,
+                  0.233
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  6.547959,
+                  5.606666,
+                  6.245833,
+                  7.633083,
+                  6.368292
+                ],
+                "median_ms": 6.368292,
+                "baseline_mib": 151.609375,
+                "peak_mib": 152.1875,
+                "extra_mib": 0.578125,
+                "process_cpu_ms": [
+                  6.49,
+                  5.541,
+                  6.152,
+                  7.609,
+                  6.322
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  9.597458,
+                  9.506375,
+                  9.277334,
+                  11.565084,
+                  9.618541
+                ],
+                "median_ms": 9.597458,
+                "baseline_mib": 153.171875,
+                "peak_mib": 345.59375,
+                "extra_mib": 192.421875,
+                "process_cpu_ms": [
+                  9.563,
+                  9.488,
+                  9.227,
+                  11.447,
+                  9.597
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.337625,
+                  0.225292,
+                  0.202542,
+                  0.199875,
+                  0.199084
+                ],
+                "median_ms": 0.202542,
+                "baseline_mib": 345.5625,
+                "peak_mib": 345.75,
+                "extra_mib": 0.1875,
+                "process_cpu_ms": [
+                  0.35,
+                  0.225,
+                  0.202,
+                  0.198,
+                  0.197
+                ]
+              }
+            }
+          },
+          {
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  12.76475,
+                  11.282833,
+                  11.205541,
+                  10.297417,
+                  10.645584
+                ],
+                "median_ms": 11.205541,
+                "baseline_mib": 152.34375,
+                "peak_mib": 344.890625,
+                "extra_mib": 192.546875,
+                "process_cpu_ms": [
+                  12.566,
+                  11.176,
+                  11.034,
+                  10.197,
+                  10.468
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.646291,
+                  0.521166,
+                  0.607708,
+                  0.498791,
+                  0.51725
+                ],
+                "median_ms": 0.521166,
+                "baseline_mib": 344.859375,
+                "peak_mib": 345.03125,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.645,
+                  0.506,
+                  0.56,
+                  0.489,
+                  0.499
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.440709,
+                  0.324584,
+                  0.293083,
+                  0.297,
+                  0.334
+                ],
+                "median_ms": 0.324584,
+                "baseline_mib": 151.078125,
+                "peak_mib": 151.78125,
+                "extra_mib": 0.703125,
+                "process_cpu_ms": [
+                  0.45,
+                  0.322,
+                  0.291,
+                  0.295,
+                  0.312
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  8.887833,
+                  9.337542,
+                  8.23225,
+                  9.528625,
+                  8.682458
+                ],
+                "median_ms": 8.887833,
+                "baseline_mib": 151.875,
+                "peak_mib": 152.4375,
+                "extra_mib": 0.5625,
+                "process_cpu_ms": [
+                  8.821,
+                  9.248,
+                  8.149,
+                  9.482,
+                  8.561
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  12.970083,
+                  13.231583,
+                  12.3465,
+                  12.986917,
+                  13.0675
+                ],
+                "median_ms": 12.986917,
+                "baseline_mib": 225.390625,
+                "peak_mib": 290.046875,
+                "extra_mib": 64.65625,
+                "process_cpu_ms": [
+                  12.925,
+                  12.726,
+                  12.244,
+                  12.711,
+                  12.955
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  10.380625,
+                  9.899417,
+                  9.934125,
+                  9.595417,
+                  10.413
+                ],
+                "median_ms": 9.934125,
+                "baseline_mib": 290.125,
+                "peak_mib": 298.984375,
+                "extra_mib": 8.859375,
+                "process_cpu_ms": [
+                  10.309,
+                  9.834,
+                  9.754,
+                  9.485,
+                  10.192
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  22.003042,
+                  22.56875,
+                  22.012625,
+                  22.157167,
+                  22.263666
+                ],
+                "median_ms": 22.157167,
+                "baseline_mib": 221.78125,
+                "peak_mib": 358.421875,
+                "extra_mib": 136.640625,
+                "process_cpu_ms": [
+                  21.778,
+                  22.228,
+                  21.805,
+                  21.9,
+                  22.035
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.745375,
+                  1.496708,
+                  1.251459,
+                  1.210125,
+                  1.524417
+                ],
+                "median_ms": 1.496708,
+                "baseline_mib": 358.390625,
+                "peak_mib": 361.1875,
+                "extra_mib": 2.796875,
+                "process_cpu_ms": [
+                  1.713,
+                  1.475,
+                  1.249,
+                  1.207,
+                  1.468
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  12.65925,
+                  11.31125,
+                  10.840375,
+                  11.030625,
+                  11.265875
+                ],
+                "median_ms": 11.265875,
+                "baseline_mib": 222.609375,
+                "peak_mib": 287.0,
+                "extra_mib": 64.390625,
+                "process_cpu_ms": [
+                  11.902,
+                  10.898,
+                  10.833,
+                  10.842,
+                  11.036
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  19.849292,
+                  10.569333,
+                  9.699584,
+                  9.352417,
+                  10.147041
+                ],
+                "median_ms": 10.147041,
+                "baseline_mib": 287.078125,
+                "peak_mib": 296.0,
+                "extra_mib": 8.921875,
+                "process_cpu_ms": [
+                  10.46,
+                  10.319,
+                  9.607,
+                  9.324,
+                  9.887
+                ]
+              }
+            }
+          },
+          {
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  16.889,
+                  15.764917,
+                  15.055042,
+                  15.298,
+                  16.928083
+                ],
+                "median_ms": 15.764917,
+                "baseline_mib": 223.65625,
+                "peak_mib": 288.296875,
+                "extra_mib": 64.640625,
+                "process_cpu_ms": [
+                  15.651,
+                  15.193,
+                  15.047,
+                  15.29,
+                  15.239
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  9.900958,
+                  10.596667,
+                  10.947958,
+                  9.47625,
+                  10.248625
+                ],
+                "median_ms": 10.248625,
+                "baseline_mib": 288.34375,
+                "peak_mib": 297.1875,
+                "extra_mib": 8.84375,
+                "process_cpu_ms": [
+                  9.565,
+                  9.842,
+                  9.302,
+                  9.274,
+                  9.872
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.456667,
+                  0.364083,
+                  0.335125,
+                  0.322583,
+                  0.417792
+                ],
+                "median_ms": 0.364083,
+                "baseline_mib": 153.578125,
+                "peak_mib": 154.28125,
+                "extra_mib": 0.703125,
+                "process_cpu_ms": [
+                  0.45,
+                  0.359,
+                  0.332,
+                  0.319,
+                  0.399
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  9.085167,
+                  11.023917,
+                  8.467958,
+                  9.9055,
+                  18.182375
+                ],
+                "median_ms": 9.9055,
+                "baseline_mib": 154.3125,
+                "peak_mib": 154.84375,
+                "extra_mib": 0.53125,
+                "process_cpu_ms": [
+                  8.499,
+                  8.352,
+                  7.858,
+                  8.444,
+                  8.514
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  10.935792,
+                  10.913584,
+                  11.276125,
+                  10.866833,
+                  10.488708
+                ],
+                "median_ms": 10.913584,
+                "baseline_mib": 152.59375,
+                "peak_mib": 345.09375,
+                "extra_mib": 192.5,
+                "process_cpu_ms": [
+                  10.841,
+                  10.7,
+                  11.052,
+                  10.71,
+                  10.441
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.450667,
+                  0.323333,
+                  0.307417,
+                  0.603833,
+                  0.44575
+                ],
+                "median_ms": 0.44575,
+                "baseline_mib": 345.0625,
+                "peak_mib": 345.234375,
+                "extra_mib": 0.171875,
+                "process_cpu_ms": [
+                  0.472,
+                  0.321,
+                  0.29,
+                  0.58,
+                  0.444
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  10.400583,
+                  10.6725,
+                  10.598958,
+                  10.864125,
+                  10.740625
+                ],
+                "median_ms": 10.6725,
+                "baseline_mib": 223.15625,
+                "peak_mib": 287.546875,
+                "extra_mib": 64.390625,
+                "process_cpu_ms": [
+                  10.423,
+                  10.565,
+                  10.501,
+                  10.802,
+                  10.615
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  10.393291,
+                  9.986583,
+                  9.991417,
+                  10.436792,
+                  10.45325
+                ],
+                "median_ms": 10.393291,
+                "baseline_mib": 287.609375,
+                "peak_mib": 296.515625,
+                "extra_mib": 8.90625,
+                "process_cpu_ms": [
+                  10.211,
+                  9.833,
+                  9.954,
+                  10.34,
+                  10.355
+                ]
+              }
+            },
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  27.028208,
+                  25.643166,
+                  24.744458,
+                  24.49175,
+                  24.981708
+                ],
+                "median_ms": 24.981708,
+                "baseline_mib": 223.5625,
+                "peak_mib": 360.234375,
+                "extra_mib": 136.671875,
+                "process_cpu_ms": [
+                  26.774,
+                  24.878,
+                  24.642,
+                  24.33,
+                  24.712
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.775625,
+                  2.131917,
+                  1.660459,
+                  1.831209,
+                  2.147167
+                ],
+                "median_ms": 1.831209,
+                "baseline_mib": 360.203125,
+                "peak_mib": 363.0,
+                "extra_mib": 2.796875,
+                "process_cpu_ms": [
+                  1.739,
+                  1.868,
+                  1.633,
+                  1.825,
+                  1.733
+                ]
+              }
+            }
+          },
+          {
+            "sklearn_dense": {
+              "fit": {
+                "trials_ms": [
+                  24.785584,
+                  21.452375,
+                  21.361542,
+                  21.911125,
+                  21.22325
+                ],
+                "median_ms": 21.452375,
+                "baseline_mib": 225.015625,
+                "peak_mib": 361.703125,
+                "extra_mib": 136.6875,
+                "process_cpu_ms": [
+                  24.334,
+                  21.225,
+                  21.097,
+                  21.636,
+                  21.08
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  1.535625,
+                  1.582834,
+                  1.429042,
+                  1.3205,
+                  1.391833
+                ],
+                "median_ms": 1.429042,
+                "baseline_mib": 361.6875,
+                "peak_mib": 364.484375,
+                "extra_mib": 2.796875,
+                "process_cpu_ms": [
+                  1.53,
+                  1.517,
+                  1.409,
+                  1.303,
+                  1.378
+                ]
+              }
+            },
+            "old_dense": {
+              "fit": {
+                "trials_ms": [
+                  8.833167,
+                  9.497125,
+                  9.026917,
+                  9.12425,
+                  8.833209
+                ],
+                "median_ms": 9.026917,
+                "baseline_mib": 224.84375,
+                "peak_mib": 289.234375,
+                "extra_mib": 64.390625,
+                "process_cpu_ms": [
+                  8.828,
+                  9.44,
+                  8.94,
+                  9.055,
+                  8.799
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  8.352875,
+                  8.916125,
+                  7.983542,
+                  8.57825,
+                  7.675625
+                ],
+                "median_ms": 8.352875,
+                "baseline_mib": 289.296875,
+                "peak_mib": 298.234375,
+                "extra_mib": 8.9375,
+                "process_cpu_ms": [
+                  8.215,
+                  8.853,
+                  7.935,
+                  8.507,
+                  7.617
+                ]
+              }
+            },
+            "sklearn_csr": {
+              "fit": {
+                "trials_ms": [
+                  15.175667,
+                  16.169791,
+                  13.413917,
+                  14.720167,
+                  12.859833
+                ],
+                "median_ms": 14.720167,
+                "baseline_mib": 152.25,
+                "peak_mib": 344.65625,
+                "extra_mib": 192.40625,
+                "process_cpu_ms": [
+                  14.089,
+                  13.689,
+                  13.033,
+                  14.713,
+                  12.8
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  0.893041,
+                  0.527375,
+                  0.631875,
+                  0.461875,
+                  0.379416
+                ],
+                "median_ms": 0.527375,
+                "baseline_mib": 344.84375,
+                "peak_mib": 345.03125,
+                "extra_mib": 0.1875,
+                "process_cpu_ms": [
+                  0.829,
+                  0.522,
+                  0.617,
+                  0.458,
+                  0.375
+                ]
+              }
+            },
+            "new_csr": {
+              "fit": {
+                "trials_ms": [
+                  0.490667,
+                  0.46275,
+                  0.53925,
+                  0.402833,
+                  0.392208
+                ],
+                "median_ms": 0.46275,
+                "baseline_mib": 151.6875,
+                "peak_mib": 152.390625,
+                "extra_mib": 0.703125,
+                "process_cpu_ms": [
+                  0.417,
+                  0.393,
+                  0.411,
+                  0.386,
+                  0.333
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  9.022042,
+                  9.752417,
+                  9.666708,
+                  8.909583,
+                  9.181958
+                ],
+                "median_ms": 9.181958,
+                "baseline_mib": 152.4375,
+                "peak_mib": 153.03125,
+                "extra_mib": 0.59375,
+                "process_cpu_ms": [
+                  8.208,
+                  8.338,
+                  8.474,
+                  8.086,
+                  8.121
+                ]
+              }
+            },
+            "new_dense": {
+              "fit": {
+                "trials_ms": [
+                  13.94825,
+                  12.935791,
+                  13.129583,
+                  13.091208,
+                  11.472541
+                ],
+                "median_ms": 13.091208,
+                "baseline_mib": 222.15625,
+                "peak_mib": 286.78125,
+                "extra_mib": 64.625,
+                "process_cpu_ms": [
+                  12.428,
+                  11.928,
+                  11.607,
+                  11.695,
+                  10.918
+                ]
+              },
+              "predict": {
+                "trials_ms": [
+                  10.151292,
+                  10.740209,
+                  9.886833,
+                  10.858625,
+                  10.376083
+                ],
+                "median_ms": 10.376083,
+                "baseline_mib": 286.8125,
+                "peak_mib": 295.671875,
+                "extra_mib": 8.859375,
+                "process_cpu_ms": [
+                  9.344,
+                  9.564,
+                  8.866,
+                  9.752,
+                  9.356
+                ]
+              }
+            }
+          }
+        ],
+        "ratios": {
+          "fit": {
+            "old_dense_over_new_dense": {
+              "median": 0.7236879017008775,
+              "interval": [
+                0.6832591447841734,
+                0.8008330239275494
+              ]
+            },
+            "new_dense_over_new_csr": {
+              "median": 41.82875603379905,
+              "interval": [
+                40.49085753095105,
+                46.33019473578467
+              ]
+            },
+            "sklearn_dense_over_new_dense": {
+              "median": 1.6116625172759562,
+              "interval": [
+                1.4217729884018062,
+                1.6906322437290635
+              ]
+            },
+            "sklearn_csr_over_new_csr": {
+              "median": 35.7628940456768,
+              "interval": [
+                31.810193408968125,
+                36.822433369891655
+              ]
+            }
+          },
+          "predict": {
+            "old_dense_over_new_dense": {
+              "median": 1.0064344319388434,
+              "interval": [
+                0.9239492401362484,
+                1.0415828079768592
+              ]
+            },
+            "new_dense_over_new_csr": {
+              "median": 1.1238865356599672,
+              "interval": [
+                1.0985994747328505,
+                1.2820581655762513
+              ]
+            },
+            "sklearn_dense_over_new_dense": {
+              "median": 0.13109029102745648,
+              "interval": [
+                0.12109867141891156,
+                0.14419395297288518
+              ]
+            },
+            "sklearn_csr_over_new_csr": {
+              "median": 0.03470370612315639,
+              "interval": [
+                0.02978859876170321,
+                0.04500025238503861
+              ]
+            }
+          }
+        }
+      }
+    },
+    "baseline": {
+      "revision": "0830d656a95b98c1426bcb37fc45a0f353fe06bc",
+      "library": "0959487cdd7bab5fd25b50558806d397195c59dd1674cab5eac6cde720bea770",
+      "files": {
+        "src/neighbors.rs": "a687cdc087a709d499b682ea01e34e6196136487b146cfd51cdf0d33a774aec9",
+        "src/impute.rs": "cf0d826cabd26583030fd5b24373cc2cd7bc7cfcd365f3f23d1c533996bb702a",
+        "src/csr.rs": "6fcaa3f394e6fc9d7a13dbc2dfb938122204bb289acd4e7bc6f10b881cfcace8",
+        "src/reduction.rs": "d3b2237d722bd7a2a8149f587444aa37fbba8e1edc59e4c4add01fdd42ffa48c",
+        "src/neighbors/search.rs": "1be3b84ebdf200d77aaf29175ee8e323f037f4bb6c6dc46c1535808d2f6afe32",
+        "src/neighbors/search/sparse.rs": "1c0fbd2836478d3262a5e5af048374928d078313450aac45033d952ed7d7cb1e",
+        "src/metrics/pairwise/distance.rs": "e3cecbc972aeaeb5082c91aad8a77b55ab3820cbabb930310263b5f79447ce0e",
+        "src/lib.rs": "5c7b7511eeea52a0e7d20df28fae1a98371d539f939018280b5878c57721f0c5",
+        "bindings/src/features.rs": "22c7ccf7a2ca700bae54f25707db339cdeda9fbb431d137ff1deec7a03411af9",
+        "bindings/src/neighbors.rs": "7a97b2444c3dab23bf2d5b5b74be46b24aeb1e210d0dc4052f8b718bc30a2079",
+        "python/sklearn_rust/_base.py": "6506c12abced2ebd7549c5c9db55db139b57fce886525f3bb67233f0e01a8474",
+        "python/sklearn_rust/linear_model.py": "19c12e58b14c9a00bf0fa318eeb92bc91f9af35b1f5393c7f7367b4cbd997035",
+        "python/sklearn_rust/neighbors.py": "2ac2782e7ce59fc95c1f95623101185a332437df72c7d04236d7eb1492b7ed3c"
+      }
+    },
+    "treatment": "335fcf72f7f601e069baee0f134e9d5b446cfff9",
+    "library": "f5129745b60df0ce406ed3e4a9f3ef186d58412083fb4597e59c17b48b162a55",
+    "psutil": "7.2.2",
+    "cpu": "Apple M5 Pro",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)",
+    "before": {
+      "utc": "2026-12-17T07:30:18.883530+00:00",
+      "load": [
+        25.3525390625,
+        31.3818359375,
+        43.1708984375
+      ],
+      "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded"
+    },
+    "after": {
+      "utc": "2026-12-17T07:35:00.471645+00:00",
+      "load": [
+        17.814453125,
+        27.6904296875,
+        38.5224609375
+      ],
+      "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded"
+    }
+  }
+}

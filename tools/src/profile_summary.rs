@@ -16,7 +16,7 @@ pub(crate) mod impute;
 mod loads;
 mod ratios;
 mod repeat;
-pub use repeat::weight_repeat;
+pub use repeat::Study;
 
 pub fn show(paths: &[&str]) -> Result<()> {
     ensure!(

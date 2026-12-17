@@ -1,25 +1,32 @@
 //! A correct-looking control can still come from a different runner.
 //! Bind the observations to the exact input bytes and actual launch order.
-use super::{digest, schedule, side, summarize, worker_hashes};
+use super::{Study, digest, impute, side, summarize, worker_hashes};
 use crate::profile_summary::median;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt::Write, fs};
 
-pub(super) fn show(pairs: &str, aa: &str, bb: &str) -> Result<()> {
-    let bytes = fs::read(pairs)?;
-    let source = serde_json::from_slice(&bytes)?;
-    let controls = [
-        serde_json::from_slice(&fs::read(aa)?)?,
-        serde_json::from_slice(&fs::read(bb)?)?,
-    ];
-    print!("{}", compare(&source, &digest(&bytes), &controls)?);
+pub(super) fn show(study: Study, pairs: &str, aa: &str, bb: &str) -> Result<()> {
+    let files = [fs::read(pairs)?, fs::read(aa)?, fs::read(bb)?];
+    print!("{}", read(study, &files)?.text);
     Ok(())
 }
 
-fn compare(source: &Value, hash: &str, controls: &[Value; 2]) -> Result<String> {
+#[derive(Debug)]
+pub(super) struct Comparison {
+    pub text: String,
+    pub row_loss: Option<bool>,
+}
+
+pub(super) fn read(study: Study, [ab, aa, bb]: &[Vec<u8>; 3]) -> Result<Comparison> {
+    let source = serde_json::from_slice(ab)?;
+    let controls = [serde_json::from_slice(aa)?, serde_json::from_slice(bb)?];
+    compare(study, &source, &digest(ab), &controls)
+}
+
+fn compare(study: Study, source: &Value, hash: &str, controls: &[Value; 2]) -> Result<Comparison> {
     let workers = worker_hashes(source)?;
-    schedule(source)?;
+    study.schedule(source)?;
     let rows = source["runs"].as_array().context("missing runs")?;
     // Reuse the full checks on trials, medians, memory and worker identity.
     summarize(source)?;
@@ -29,7 +36,8 @@ fn compare(source: &Value, hash: &str, controls: &[Value; 2]) -> Result<String> 
         ensure!(
             repeat["source_sha256"] == hash
                 && repeat["builds"] == source["builds"]
-                && repeat["worker_sha256"] == workers[index],
+                && repeat["worker_sha256"] == workers[index]
+                && (study != Study::Impute || repeat["source_host"] == source["host"]),
             "expected A/A then B/B from this exact A/B report"
         );
         let replay = control["runs"].as_array().context("missing replay")?;
@@ -42,48 +50,68 @@ fn compare(source: &Value, hash: &str, controls: &[Value; 2]) -> Result<String> 
                 a["round"] == b["round"]
                     && a["job"] == b["job"]
                     && a["build"] == b["build"]
-                    && a["result"]["results_sha256"] == b["result"]["results_sha256"],
+                    && study.same_answers(&a["result"], &b["result"]),
                 "job, slot or numerical result changed at worker {}",
                 i + 1
             );
         }
     }
 
+    let (columns, phases): (_, &[_]) = match study {
+        Study::Weights => ("Task | Weights", &["operation"]),
+        Study::Impute => ("Layout | Phase", &["fit", "transform"]),
+    };
     let mut cases = BTreeMap::<_, [Vec<f64>; 3]>::new();
     for (slot, report) in [source, &controls[0], &controls[1]].into_iter().enumerate() {
         let runs = report["runs"].as_array().context("missing runs")?;
         for pair in runs.as_chunks::<2>().0 {
             let job = &pair[0]["job"];
-            let key = (
-                job["task"].as_str().context("missing task")?,
-                job["weights"].as_str().context("missing weights")?,
-            );
-            let time = |i: usize| {
-                pair[i]["result"]["operation"]["median_ms"]
-                    .as_f64()
-                    .context("missing median")
-            };
             let a = side(&pair[0])?;
-            cases.entry(key).or_default()[slot].push(time(a)? / time(1 - a)?);
+            for &phase in phases {
+                let key = match study {
+                    Study::Weights => (
+                        job["task"].as_str().context("missing task")?,
+                        job["weights"].as_str().context("missing weights")?,
+                    ),
+                    Study::Impute => (job["layout"].as_str().context("missing layout")?, phase),
+                };
+                let time = |i: usize| {
+                    pair[i]["result"][phase]["median_ms"]
+                        .as_f64()
+                        .context("missing median")
+                };
+                cases.entry(key).or_default()[slot].push(time(a)? / time(1 - a)?);
+            }
         }
     }
     let mut out = format!(
         "Seed {} · {} workers per report · matched A/B, A/A and B/B schedules and results\n\
          Median within-round ratios; only A/B compares builds. Above 1 favors B.\n\n\
-         | Task | Weights | B faster | A/B | A/A | B/B |\n|---|---|---:|---:|---:|---:|\n",
+         | {columns} | B faster | A/B | A/A | B/B |\n|---|---|---:|---:|---:|---:|\n",
         source["order_seed"],
         rows.len()
     );
-    for ((task, weights), times) in cases {
+    let mut assessment = None;
+    for ((case, setting), times) in cases {
+        if (case, setting) == ("Rows", "fit") {
+            assessment = Some(impute::assessment(&times));
+        }
         let wins = times[0].iter().filter(|&&r| r > 1.).count();
         let rounds = times[0].len();
         let [ab, aa, bb] = times.map(median);
         writeln!(
             out,
-            "| {task} | {weights} | {wins}/{rounds} | {ab:.4} | {aa:.4} | {bb:.4} |"
+            "| {case} | {setting} | {wins}/{rounds} | {ab:.4} | {aa:.4} | {bb:.4} |"
         )?;
     }
-    Ok(out)
+    let row_loss = assessment.map(|(loss, explanation)| {
+        out.push_str(&explanation);
+        loss
+    });
+    Ok(Comparison {
+        text: out,
+        row_loss,
+    })
 }
 
 #[test]
@@ -101,17 +129,21 @@ fn a_valid_control_from_another_allocation_or_case_order_is_not_a_match() -> Res
         serde_json::from_slice(&load("1-aa")?)?,
         serde_json::from_slice(&load("1-bb")?)?,
     ];
-    assert!(compare(&source, &hash, &controls)?.contains("Update | Mixed | 5/10 | 1.0003"));
+    assert!(
+        compare(Study::Weights, &source, &hash, &controls)?
+            .text
+            .contains("Update | Mixed | 5/10 | 1.0003")
+    );
     let rows = controls[0]["runs"].as_array_mut().unwrap();
     rows.swap(0, 2);
     rows.swap(1, 3);
     assert!(
-        compare(&source, &hash, &controls)
+        compare(Study::Weights, &source, &hash, &controls)
             .unwrap_err()
             .to_string()
             .contains("worker 1")
     );
     controls[0] = serde_json::from_slice(&load("2-aa")?)?;
-    assert!(compare(&source, &hash, &controls).is_err());
+    assert!(compare(Study::Weights, &source, &hash, &controls).is_err());
     Ok(())
 }

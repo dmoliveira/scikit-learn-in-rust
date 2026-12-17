@@ -92,6 +92,13 @@ contain NaNs, others remain complete. Check each variance against the
 known spread and the [per-column divisor](docs/scaling.md#how-many-observations-does-a-sparse-column-have).
 The report counts missing training entries and retained held-out NaNs.
 
+Run `python3 benchmarks/studies/check_centroid.py` to check
+[when a cheaper fit loses the race](docs/research/centroid.md).
+The same 4,096 six-term documents fit in far less memory as CSR. At
+2,048 columns the reference recovered its extra fit time by the second
+batch of 512 queries. Check the 32 empty-query ties and the slower
+dense fits before comparing the two layouts.
+
 Run `cargo xtask impute-summary` to check [sparse imputation](docs/research/impute-storage.md)
 on the same 32,768 rows. Rust reconstructs the input and nine outputs,
 then checks paired timings and sampled process memory. Look for the
@@ -101,6 +108,9 @@ The corrected mean [won all 132 dense fit pairs but lost 43 of 44 CSR pairs](doc
 Making the same addition available for inlining [won 130 of 132 CSR fit pairs](docs/research/impute-storage.md#what-happens-when-csr-stores-more-readings)
 at three storage densities. Check the slower macOS dense control and the
 separate transform results with `cargo xtask profile-summary docs/profiles/impute-csr-*.json`.
+On two fresh macOS runners all four row-major fit ranges included one.
+Run `cargo xtask impute-repeat --check` to [compare the six layouts with
+the same executable in both slots](docs/research/impute-storage.md#is-a-small-change-larger-than-the-controls).
 
 Run `cargo xtask dbscan-summary` to reconstruct
 [three encodings of one signed radius graph](docs/research/dbscan.md).

@@ -1,4 +1,4 @@
-//! A/A control for a frozen sample_weight comparison. Replay the observed
+//! Same-executable controls for frozen comparisons. Replay the observed
 //! schedule, including case shuffles, instead of regenerating it from a seed.
 use super::{ratios, sha256, side, summarize, worker_hashes};
 use anyhow::{Context, Result, ensure};
@@ -13,6 +13,44 @@ use std::{
 };
 
 mod check;
+mod impute;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Study {
+    Weights,
+    Impute,
+}
+
+impl Study {
+    fn schedule(self, report: &Value) -> Result<()> {
+        match self {
+            Self::Weights => weight_schedule(report),
+            Self::Impute => impute::schedule(report),
+        }
+    }
+
+    fn same_answers(self, a: &Value, b: &Value) -> bool {
+        match self {
+            Self::Weights => a["results_sha256"] == b["results_sha256"],
+            Self::Impute => impute::same_answers(a, b),
+        }
+    }
+
+    pub fn run(self, args: &[&str]) -> Result<()> {
+        match args {
+            ["--check"] if self == Self::Impute => impute::archive(),
+            ["--check", pairs, aa, bb] => check::show(self, pairs, aa, bb),
+            [input, worker, output] if *input != "--check" => replay(self, input, worker, output),
+            _ => {
+                let (name, check) = match self {
+                    Self::Weights => ("weight-repeat", "PAIRS AA BB"),
+                    Self::Impute => ("impute-repeat", "[PAIRS AA BB]"),
+                };
+                anyhow::bail!("usage: cargo xtask {name} PAIRS WORKER OUT | --check {check}")
+            }
+        }
+    }
+}
 
 fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -23,7 +61,7 @@ fn digest(bytes: &[u8]) -> String {
 
 // Only accept the nonzero, single-threaded sample_weight protocol. Never
 // forward arbitrary job settings from a different kind of profile.
-fn schedule(report: &Value) -> Result<()> {
+fn weight_schedule(report: &Value) -> Result<()> {
     ensure!(
         report["zero"] == false && report["threads"] == 1 && report.get("artifact").is_none(),
         "expected a single-threaded nonzero weight study"
@@ -63,15 +101,7 @@ fn schedule(report: &Value) -> Result<()> {
         );
         let hash = sha256(&a["result"]["results_sha256"])?;
         for row in [a, b] {
-            let phase = &row["result"]["operation"];
-            let time = phase["median_ms"].as_f64().context("missing median")?;
-            let rate = phase["rows_per_second"]
-                .as_f64()
-                .context("missing throughput")?;
-            ensure!(
-                (time * rate / (rows as f64 * 1e3) - 1.).abs() < 1e-12,
-                "throughput disagrees with worker timing"
-            );
+            check_rate(&row["result"]["operation"], rows)?;
         }
         let (expected, order) = cases
             .entry((task, weights))
@@ -93,6 +123,18 @@ fn schedule(report: &Value) -> Result<()> {
     Ok(())
 }
 
+fn check_rate(phase: &Value, rows: u64) -> Result<()> {
+    let time = phase["median_ms"].as_f64().context("missing median")?;
+    let rate = phase["rows_per_second"]
+        .as_f64()
+        .context("missing throughput")?;
+    ensure!(
+        (time * rate / (rows as f64 * 1e3) - 1.).abs() < 1e-12,
+        "throughput disagrees with worker timing"
+    );
+    Ok(())
+}
+
 pub(super) fn identity(report: &Value) -> Result<String> {
     let repeat = &report["repeat"];
     ensure!(
@@ -105,7 +147,13 @@ pub(super) fn identity(report: &Value) -> Result<String> {
         sha256(&repeat["worker_sha256"])? == hash,
         "wrong repeat worker"
     );
-    schedule(report)?;
+    // Older weight archives have no study tag.
+    match repeat.get("study") {
+        None => Study::Weights,
+        Some(tag) if tag == "impute_mean" => Study::Impute,
+        _ => anyhow::bail!("unknown repeatability study"),
+    }
+    .schedule(report)?;
     Ok(format!(
         "one executable `{}` in both slots · source report `{}`",
         &hash[..12],
@@ -113,14 +161,7 @@ pub(super) fn identity(report: &Value) -> Result<String> {
     ))
 }
 
-pub fn weight_repeat(args: &[&str]) -> Result<()> {
-    if let ["--check", pairs, aa, bb] = args {
-        return check::show(pairs, aa, bb);
-    }
-    let [input, worker, output] = args else {
-        anyhow::bail!("usage: cargo xtask weight-repeat PAIRS WORKER OUT | --check PAIRS AA BB");
-    };
-    ensure!(*input != "--check", "expected --check PAIRS AA BB");
+fn replay(study: Study, input: &str, worker: &str, output: &str) -> Result<()> {
     ensure!(!Path::new(output).try_exists()?, "choose a new report file");
     let bytes = fs::read(input)?;
     let mut report: Value = serde_json::from_slice(&bytes)?;
@@ -130,7 +171,7 @@ pub fn weight_repeat(args: &[&str]) -> Result<()> {
         .iter()
         .position(|&h| h == hash)
         .context("worker was not measured in the source comparison")?;
-    schedule(&report)?;
+    study.schedule(&report)?;
     summarize(&report)?;
     let build = ["baseline", "current"][index];
     let builds = report.as_object_mut().unwrap().remove("builds").unwrap();
@@ -138,6 +179,12 @@ pub fn weight_repeat(args: &[&str]) -> Result<()> {
         "builds": builds, "build": build,
         "source_sha256": digest(&bytes), "worker_sha256": hash,
     });
+    if study == Study::Impute {
+        report["repeat"]["study"] = json!("impute_mean");
+        // A copied schedule is evidence of the original host only.
+        let host = report.as_object_mut().unwrap().remove("host").unwrap();
+        report["repeat"]["source_host"] = host;
+    }
     for row in report["runs"].as_array_mut().unwrap() {
         let mut child = Command::new(&worker)
             .arg("__worker")
@@ -149,12 +196,12 @@ pub fn weight_repeat(args: &[&str]) -> Result<()> {
         let result = child.wait_with_output()?;
         ensure!(
             result.status.success(),
-            "weight worker failed: {}",
+            "repeat worker failed: {}",
             result.status
         );
         let fresh: Value = serde_json::from_slice(&result.stdout)?;
         ensure!(
-            fresh["results_sha256"] == row["result"]["results_sha256"],
+            study.same_answers(&fresh, &row["result"]),
             "repeat result differs from the original pair"
         );
         row["result"] = fresh;

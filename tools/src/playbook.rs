@@ -671,9 +671,11 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             const legacy=['f9bf942','e91f7e1','69aa35b','d5a4ec1'];
             const previous=[...legacy,'ab9c0a3','dc69065','ab7a597','d4599b3'];
             const sparse=rev=>!previous.some(id=>rev.startsWith(id));
-            if(revisions.length<9 || ![...previous,'a818efc'].every(id=>revisions.some(r=>r.startsWith(id))))
+            const text=rev=>sparse(rev) && !rev.startsWith('a818efc');
+            const direct=rev=>text(rev)?13:sparse(rev)?11:10;
+            if(![...previous,'a818efc','327ad62'].every(id=>revisions.some(r=>r.startsWith(id))))
                 throw Error('missing operation revisions');
-            if(cards.children.length!==11 || invalid.length!==10*revisions.length+revisions.filter(sparse).length ||
+            if(cards.children.length!==13 || invalid.length!==revisions.reduce((n,r)=>n+direct(r),0) ||
                !invalid.every(d=>checks.includes(d) || d.textContent.includes('stage and messages were not recorded')))
                 throw Error('invalid fixtures lost their revision-specific scope');
             for(const row of checks) {
@@ -696,10 +698,12 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 const current=!legacy.some(id=>rev.startsWith(id));
                 const rejected=invalid.filter(node=>node.dataset.revision===rev);
                 const models=new Set(rejected.map(node=>node.dataset.model));
-                if(models.size!==(sparse(rev)?11:10) || models.has('impute.MissingIndicator')!==sparse(rev) ||
+                if(models.size!==direct(rev) || models.has('impute.MissingIndicator')!==sparse(rev) ||
+                   models.has('feature_extraction.CountVectorizer')!==text(rev) ||
+                   models.has('neighbors.NearestCentroid')!==text(rev) ||
                    rejected.some(node=>checks.includes(node)!==current))
                     throw Error('wrong rejection coverage at '+rev);
-                if(cards.children.length!==(sparse(rev)?12:10) || records.some(node=>node.dataset.revision!==rev) ||
+                if(cards.children.length!==direct(rev)+Number(sparse(rev)) || records.some(node=>node.dataset.revision!==rev) ||
                    cards.querySelectorAll('details').length!==records.length ||
                    cards.textContent.includes('Not recorded in this log'))
                     throw Error('mixed historical results at '+rev);
@@ -707,9 +711,10 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
                 if(cards.children.length!==models.size || cards.querySelector('[data-model="preprocessing.StandardScaler"]'))
                     throw Error('pipeline-only scaler counted as direct evidence at '+rev);
                 filter('scope','tested in a pipeline');
-                if(cards.children.length!==(sparse(rev)?8:current?7:5)) throw Error('wrong pipeline scope at '+rev);
+                if(cards.children.length!==(text(rev)?10:sparse(rev)?8:current?7:5)) throw Error('wrong pipeline scope at '+rev);
                 filter('scope','known difference');
-                if(cards.children.length!==(current ? 3 : 1) || !cards.textContent.includes('RandomForestClassifier'))
+                if(cards.children.length!==(text(rev)?4:current?3:1) || !cards.textContent.includes('RandomForestClassifier') ||
+                   cards.textContent.includes('NearestCentroid')!==text(rev))
                     throw Error('wrong known differences at '+rev);
             }
             filter('revision',''); filter('scope','');
@@ -919,11 +924,107 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
         check_operation_link(browser, &address, "requested fit or penalty is unavailable")?;
     }
     check_sparse_readings(browser)?;
+    check_centroids(browser)?;
     check_archived_outputs(browser, url)?;
     println!(
-        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit and 6 sparse settings, {} rejection stages, paired outputs and desktop/mobile filters",
+        "Checked {links} evidence links, {} revisions, 32 weight, 14 cross-fit, 6 sparse and 16 centroid settings, {} rejection stages, paired outputs and desktop/mobile filters",
         coverage["revisions"], coverage["staged"]
     );
+    Ok(())
+}
+
+fn check_centroids(browser: &mut Browser) -> Result<()> {
+    for example in ["blank-example", "centroid-example"] {
+        let link = browser.eval(&format!("return el('{example}').href"))?;
+        let link = link.as_str().context("missing centroid intervention")?;
+        for width in [1280, 320] {
+            browser.resize(width, 900, 1.)?;
+            browser.open(link)?;
+            let shared = browser.eval(r#"
+                const end=performance.now()+5000;
+                while(!document.querySelector('.centroids select') && performance.now()<end) await frame();
+                const panel=document.querySelector('.centroids');
+                if(!panel) throw Error('missing centroid controls');
+                const [fit,query]=panel.querySelectorAll('select');
+                const docs=new URLSearchParams(location.search).has('blank');
+                const key=docs?'blank':'layout';
+                if(fit.value!==(docs?'omit':'CSR') || query.value!==(docs?'1':'3'))
+                    throw Error('lost initial centroid setting');
+                const raw=panel.querySelector('details');
+                raw.open=true;
+                if(raw.querySelectorAll('tbody tr').length!==(docs?20:16) ||
+                   raw.querySelectorAll('.outside').length!==(docs?0:2))
+                    throw Error('incomplete paired centroid outputs');
+                for(const mode of (docs?['omit','include']:['CSR','dense'])) {
+                    fit.value=mode;
+                    fit.dispatchEvent(new Event('change'));
+                    for(let i=0;i<4;i++) {
+                        query.value=String(i+1);
+                        query.dispatchEvent(new Event('change'));
+                        const expected=docs?(mode==='omit'?[7,99,7,7]:[99,99,7,99]):[7,7,7,99];
+                        const python=mode==='CSR' && i===2?99:expected[i];
+                        const rows=[...panel.querySelector('tbody').rows];
+                        const mean=rows.at(-2), label=rows.at(-1);
+                        const rustMean=docs?(mode==='omit'?2:1):1/3;
+                        const share=new URL(panel.querySelector('a').href).searchParams;
+                        const status=panel.querySelector('[role=status]').textContent;
+                        if(rows.length!==(docs?5:3) || !mean.cells[0].textContent.startsWith('Mean 99') ||
+                           +mean.cells[1].textContent!==rustMean || +mean.cells[2].textContent!==(mode==='CSR'?5/16:rustMean) ||
+                           +label.cells[1].textContent!==expected[i] || +label.cells[2].textContent!==python ||
+                           label.classList.contains('outside')!==(expected[i]!==python) ||
+                           !status.includes(`Rust ${expected[i]}, Python ${python}.`) ||
+                           !status.includes(docs?`[${Number(i===2)}, ${Number(i===1)}]`:
+                               `Query ${[0.125,0.15625,0.16,0.17][i]}.`) ||
+                           share.get(key)!==mode || share.get('query')!==query.value ||
+                           document.documentElement.scrollWidth>innerWidth)
+                            throw Error(`wrong centroid result: ${mode}, query ${i+1}`);
+                    }
+                }
+                return panel.querySelector('a').href;
+            "#)?;
+            let shared = shared.as_str().context("missing centroid permalink")?;
+            let docs = example == "blank-example";
+            let setting = if docs {
+                "blank=include"
+            } else {
+                "layout=dense"
+            };
+            let expected = if docs {
+                "Mean red count in class 99: 1. Predicted label: Rust 99, Python 99."
+            } else {
+                "Query 0.17. Midpoint from recorded means: Rust 0.16666666666666666, Python 0.16666666666666666."
+            };
+            check_operation_link(browser, shared, expected)?;
+            if docs {
+                check_operation_link(
+                    browser,
+                    &shared.replace(
+                        "feature_extraction.CountVectorizer",
+                        "neighbors.NearestCentroid",
+                    ),
+                    expected,
+                )?;
+            }
+            for address in [
+                shared.replace(setting, &format!("{setting}x")),
+                shared.replace(&format!("&{setting}"), ""),
+                shared.replace("&query=4", ""),
+                shared.replace("query=4", "query=04"),
+                format!("{shared}&{setting}"),
+                format!("{shared}&query=1"),
+                format!(
+                    "{shared}&{}",
+                    if docs { "layout=dense" } else { "blank=omit" }
+                ),
+            ] {
+                check_operation_link(
+                    browser,
+                    &address,
+                    "requested centroid comparison is unavailable",
+                )?;
+            }
+        }
+    }
     Ok(())
 }
 

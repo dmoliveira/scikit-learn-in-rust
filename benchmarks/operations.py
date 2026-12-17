@@ -23,12 +23,14 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from threadpoolctl import threadpool_limits
 
+import empty_documents
 import ridge_crossfit
 import ridge_weights
 import sparse_readings
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "benchmarks/requirements.txt"
+WORDS = ("TfidfVectorizer", "CountVectorizer")
 
 
 def git(*args):
@@ -72,6 +74,8 @@ INVALID = {
     "OneHotEncoder": ("transform", "unseen categories with handle_unknown=error"),
     "LogisticRegression": ("fit", "only one class"),
     "TfidfVectorizer": ("fit", "empty vocabulary"),
+    "CountVectorizer": ("fit", "empty vocabulary"),
+    "NearestCentroid": ("predict", "one column after fitting two"),
     "TruncatedSVD": ("fit", "four components from three columns"),
     "RandomForestClassifier": ("fit", "five labels for six rows"),
     "RidgeCV": ("fit", "zero penalty in leave-one-out"),
@@ -83,10 +87,13 @@ INVALID = {
 def invalid_call(api, name, data):
     """Resolve the operation and complete every prerequisite outside the exception handler."""
     stage, _ = INVALID[name]
-    if name == "TfidfVectorizer":
+    if name in WORDS:
         model = api(name, sparse_output=True) if api.rust else api(name)
         return partial(model.fit, data["x"])
     model = api(name, **data.get("options", {}))
+    if name == "NearestCentroid":
+        model.fit(csr_matrix(data["x"], dtype=float), data["y"])
+        return partial(model.predict, csr_matrix(data["query"], dtype=float))
     if name == "MissingIndicator":
         x, query = sparse_readings.matrices(data)
         model.fit(x)
@@ -123,9 +130,11 @@ def responses(api, name, data):
                 changes = {"weights": [*data["weights"][:-1], float(weight)]}
             fits.extend(responses(api, name, {**data, **changes}))
         return fits
-    if name == "TfidfVectorizer":
+    if name in WORDS:
         model = api(name, sparse_output=True) if api.rust else api(name)
         model.fit(x)
+        if name == "CountVectorizer":
+            return sparse_response(model, q)
         return sparse_response(model, q, model.idf_)
     x = array(x)
     q = array(q) if q is not None else None
@@ -175,6 +184,7 @@ MODULES = {
     "SimpleImputer": "impute", "OneHotEncoder": "preprocessing",
     "MissingIndicator": "impute", "StandardScaler": "preprocessing",
     "LogisticRegression": "linear_model", "TfidfVectorizer": "feature_extraction",
+    "CountVectorizer": "feature_extraction", "NearestCentroid": "neighbors",
     "TruncatedSVD": "decomposition", "RandomForestClassifier": "ensemble",
     "TargetEncoder": "preprocessing", "MiniBatchKMeans": "cluster",
     "Pipeline": "pipeline",
@@ -186,7 +196,7 @@ class API:
         self.rust = rust
 
     def __call__(self, name, **options):
-        module = "feature_extraction.text" if name == "TfidfVectorizer" else MODULES[name]
+        module = "feature_extraction.text" if name in WORDS else MODULES[name]
         source = self.rust or importlib.import_module(f"sklearn.{module}")
         return getattr(source, name)(**options)
 
@@ -219,6 +229,14 @@ def cases():
     text = dict(x=["red sky", "blue sky", "red rain", "rain"], query=["blue sky", "red"])
     yield "TfidfVectorizer", "fit → vocabulary, IDF, CSR offsets, indices and transform", 1e-12, text, {
         **text, "query": ["rain rain sky", "", "unknown"]}, {**text, "x": ["", "a"]}
+    docs = empty_documents.fixture()
+    yield "CountVectorizer", "fit → vocabulary, CSR offsets, indices and counts", 0, dict(
+        x=docs["x"][:3], query=["blue blue", "red blue"]), dict(
+        x=docs["x"], query=docs["query"]), dict(x=["!", "a", ""])
+    means = dict(csr=True, x=empty_documents.counts(docs["x"]), y=docs["y"])
+    yield "NearestCentroid", "fit → reload → classes, means and labels", 0, dict(
+        **means, query=[[0, 0], [.75, .5], [0, 1], [1, 0]]), empty_documents.boundary(), dict(
+        **means, query=[[0]])
     svd = dict(x=[[1, 0, 3], [0, 1, 0], [2, 0, 1], [0, 2, 4]],
                query=[[1, 1, 0], [2, 1, 1]], options=dict(n_components=2, random_state=42))
     yield "TruncatedSVD", "fit → singular values, transformed Gram matrix", 1e-9, svd, {
@@ -256,7 +274,7 @@ def output_labels(name, case, parts, features):
 
     if case == "invalid":
         return [f"ValueError at {INVALID[name][0]} (1 = yes)"]
-    if name in ("TfidfVectorizer", "OneHotEncoder"):
+    if name in (*WORDS, "OneHotEncoder"):
         offsets, indices, values = parts[-3:]
         return ([f"IDF · {word}" for word in features] if name == "TfidfVectorizer" else []) + [
             *[f"CSR offset {i}" for i in range(len(offsets))],
@@ -292,12 +310,15 @@ def encode_fixture(data):
 def measure(rust, name, case, data, operation, tolerance, *, reason=None):
     inputs, digest = encode_fixture(data)
     representation = "CSR" if data.get("csr") else "dense"
-    if name == "TfidfVectorizer" or name == "text":
+    if name in (*WORDS, "text", "documents"):
         representation = "documents → CSR"
+    if name == "NearestCentroid" and "layouts" in data:
+        representation = "dense and CSR"
     if name == "tabular":
         representation = "dense → CSR"
     models = {"tabular": ["SimpleImputer", "OneHotEncoder", "LogisticRegression"],
               "text": ["TfidfVectorizer", "TruncatedSVD"],
+              "documents": ["CountVectorizer", "NearestCentroid"],
               "readings": ["SimpleImputer", "StandardScaler", "RidgeClassifier"],
               "crossfit": ["TargetEncoder", "RidgeClassifier"]}.get(name, [name])
     projection = data.get("csr") and name in ("SimpleImputer", "MissingIndicator")
@@ -320,11 +341,13 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
             message = rejection(api, name, fixture)
             details["rejection"]["rust" if api.rust else "reference"] = message
             values = [int(message is not None)]
-        elif projection or name in ("crossfit", "readings"):
+        elif projection or name in ("crossfit", "readings", "NearestCentroid", "documents"):
             if projection:
                 names, values = sparse_readings.projection(api, name, fixture)
             elif name == "readings":
                 names, values = sparse_readings.pipeline(api, fixture, tolerance)
+            elif name in ("NearestCentroid", "documents"):
+                names, values = empty_documents.responses(api, fixture)
             else:
                 names, values = ridge_crossfit.responses(api, fixture, tolerance)
             if labels is not None and labels != names:
@@ -341,7 +364,7 @@ def measure(rust, name, case, data, operation, tolerance, *, reason=None):
         pairs.append(values)
     a, b = pairs
     features = None
-    if name in ("TfidfVectorizer", "OneHotEncoder") and case != "invalid":
+    if name in (*WORDS, "OneHotEncoder") and case != "invalid":
         features = b.pop(0)
         np.testing.assert_array_equal(a.pop(0), features)
     if case == "invalid" and b != [1]:
@@ -395,7 +418,12 @@ def run(rust, selected=None):
             label = operation
             if name == "MiniBatchKMeans" and "next" in data:
                 label = "partial_fit → reload → weighted update → steps, predict, centers"
-            yield from compare(name, case, data, label, tolerance)
+            reason = None
+            if name == "NearestCentroid" and case == "difficult":
+                reason = ("The CSR reference divides before summing. The class-99 mean becomes "
+                          "0.3125 instead of 1/3. Query 0.16 changes label from 7 to 99. "
+                          "The gap of 92 is the difference between class IDs.")
+            yield from compare(name, case, data, label, tolerance, reason=reason)
     yield from compare("tabular", "pipeline", dict(
         x=[[None, 1], [0, 1], [1, 1], [2, 0], [2, None], [2, 1]],
         y=[3, 3, 3, 41, 41, 41], query=[[2, 0], [0, None], [99, 1]]),
@@ -425,6 +453,8 @@ def run(rust, selected=None):
         "median → fills, flags, CSC offsets, indices and transform", 0)
     yield from compare("readings", "pipeline", sparse_readings.pipeline_fixture(),
         "median with or without flags → scale → reload → ridge margins and labels", 1e-12)
+    yield from compare("documents", "pipeline", empty_documents.fixture(),
+        "word counts with or without a blank document → reload → class means and labels", 0)
 
 
 def main():
@@ -439,7 +469,7 @@ def main():
             raise SystemExit(f"install benchmarks/requirements.txt: expected {pin}")
     paths = ["src", "bindings", "python", "Cargo.toml", "Cargo.lock", "benchmarks/fixtures",
              "benchmarks/operations.py", "benchmarks/ridge_weights.py", "benchmarks/ridge_crossfit.py",
-             "benchmarks/sparse_readings.py", "benchmarks/requirements.txt"]
+             "benchmarks/sparse_readings.py", "benchmarks/empty_documents.py", "benchmarks/requirements.txt"]
     revision = git("rev-parse", "HEAD")
     if args.record and git("status", "--porcelain", "--", *paths):
         raise SystemExit("commit the tested sources before recording a revision")

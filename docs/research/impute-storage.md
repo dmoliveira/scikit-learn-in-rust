@@ -333,3 +333,106 @@ and [the measured change](https://github.com/dmoliveira/scikit-learn-in-rust/tre
 The [workflow](../../.github/workflows/impute-mean.yml) freezes both
 workers with the same runner sources. The earlier four-layout worker
 cannot supply the two extra cases.
+
+### Is a small change larger than the controls?
+
+**No row-major fit cleared the rule in four comparisons.** The direction
+persisted: all four paired medians favored A, by 16–39 µs. But all four
+descriptive ranges included one. B won 19/44 pairs. These measurements
+cannot rule out a small cost. We kept the inline hint: the CSR fits
+again won **130/132** pairs and all 12 CSR fit ranges were above one.
+
+The original row-major fit lost both macOS schedules by median time.
+Could the same binary also lose to itself? In the
+[repeat workflow](../../.github/workflows/impute-controls.yml), each of two
+fresh macOS runners builds A and B independently. After the two A/B runs,
+replay each launch log twice. Start a new process for every slot, first
+using only A, then only B. Reverse the order of these controls at seed 457.
+
+**Decision before measuring:** for the row-major fit, take the upper
+endpoint of the A/B range. It must be strictly below one **and** below
+the lower endpoints of both control ranges, using the unrounded values.
+Require that result on both schedules on both runners before changing
+the solver. Check the [rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/472#issuecomment-7798555896)
+separately from the other layouts, transform timings and memory.
+
+#### Compare a worker with itself
+
+Run `cargo xtask impute-repeat --check` offline. It pins all 12 raw files
+and checks the four comparisons. For each row below, read the two slots
+left to right. Time is the median per slot. Change and ratio are medians
+**within pairs**. First / second ignores the slot names and uses launch
+order. Brackets use the reversed two-round blocks described above.
+
+| Runner · seed · slots | Fit ms | Right faster | Left / right [range] | First / second | Change ms |
+|---|---:|---:|---:|---:|---:|
+| [1 · 460 · A/B](../profiles/impute-control-1-ab-460.json) | 3.6440 → 3.6400 | 5/10 | 0.9954 [0.9855, 1.0196] | 0.9901 | +0.0168 |
+| [1 · 460 · A/A](../profiles/impute-control-1-aa-460.json) | 3.7377 → 3.6848 | 6/10 | 1.0562 [1.0100, 1.3377] | 1.0069 | −0.2111 |
+| [1 · 460 · B/B](../profiles/impute-control-1-bb-460.json) | 4.4153 → 4.0041 | 6/10 | 1.0678 [0.7893, 1.1458] | 1.0385 | −0.2586 |
+| [1 · 457 · A/B](../profiles/impute-control-1-ab-457.json) | 3.5517 → 3.6220 | 5/12 | 0.9955 [0.9767, 1.0005] | 1.0027 | +0.0163 |
+| [1 · 457 · A/A](../profiles/impute-control-1-aa-457.json) | 3.7400 → 3.7092 | 6/12 | 0.9986 [0.7731, 1.0525] | 0.9777 | +0.0063 |
+| [1 · 457 · B/B](../profiles/impute-control-1-bb-457.json) | 3.6808 → 3.6028 | 7/12 | 1.0240 [0.9882, 1.1072] | 0.9859 | −0.0901 |
+| [2 · 460 · A/B](../profiles/impute-control-2-ab-460.json) | 3.5350 → 3.6109 | 4/10 | 0.9923 [0.9613, 1.0266] | 1.0191 | +0.0275 |
+| [2 · 460 · A/A](../profiles/impute-control-2-aa-460.json) | 3.6399 → 3.6262 | 6/10 | 1.0052 [0.9937, 1.0146] | 1.0025 | −0.0184 |
+| [2 · 460 · B/B](../profiles/impute-control-2-bb-460.json) | 3.6274 → 3.6336 | 7/10 | 1.0126 [0.9989, 1.0246] | 0.9876 | −0.0444 |
+| [2 · 457 · A/B](../profiles/impute-control-2-ab-457.json) | 3.6687 → 3.6848 | 5/12 | 0.9898 [0.9702, 1.0086] | 0.9942 | +0.0389 |
+| [2 · 457 · A/A](../profiles/impute-control-2-aa-457.json) | 3.8025 → 3.9036 | 7/12 | 1.0415 [0.9925, 1.0768] | 0.9811 | −0.1499 |
+| [2 · 457 · B/B](../profiles/impute-control-2-bb-457.json) | 3.9927 → 4.6258 | 4/12 | 0.8788 [0.7823, 1.0100] | 1.0030 | +0.5278 |
+
+Two traps in the first three rows:
+
+1. Subtract the first row's two medians and B looks **4 µs faster**.
+   Subtract within rounds first and B costs **16.8 µs more**.
+2. The A/A range excludes one even though the code is identical. The
+   controls ran later than A/B. They show how much the slots can differ
+   on this machine; they cannot correct individual A/B timings.
+
+**Row-major fit RSS in MiB.** Starting memory includes prepared inputs.
+Each worker samples growth in a separate call before the timed trials.
+
+| Runner · seed | Start A → B | Peak A → B | Extra A → B |
+|---|---:|---:|---:|
+| 1 · 460 | 19.109 → 19.062 | 19.219 → 19.188 | 0.109 → 0.125 |
+| 1 · 457 | 19.109 → 19.148 | 19.234 → 19.297 | 0.109 → 0.125 |
+| 2 · 460 | 19.109 → 19.062 | 19.234 → 19.188 | 0.109 → 0.125 |
+| 2 · 457 | 19.109 → 19.062 | 19.266 → 19.203 | 0.117 → 0.125 |
+
+**Other layouts.** The median A/B fit ratios spanned 1.767–1.796 for
+study CSR (44/44 wins), 1.243–1.284 for spread CSR (43/44) and
+1.310–1.346 for full CSR (43/44). All column-major and study dense
+fit ranges included one. Transform showed no consistent advantage:
+study dense slowed on runner 1 at seed 457 and rows sped up on runner 2
+at 460, but neither repeated. Inspect every phase and RSS row with
+`cargo xtask profile-summary docs/profiles/impute-control-*.json`.
+
+**What actually changed?** The [two allocations](https://github.com/dmoliveira/scikit-learn-in-rust/actions/runs/50002281410)
+reported virtual Apple M1, macOS 15.8.3 and Rust 1.100.1. They independently
+built identical executable pairs (`bbacca9bae36…` and `ece39267181b…`).
+Those hashes differ from the original pair, but the 1,036 instruction
+words in `SimpleImputer::fit_with_options` matched the original build
+of each respective revision. The row loop at byte offsets `[0x6c4, 0x7c8)`
+has the same 65 instructions in all six files (SHA-256
+`11bbb47728004d0e7e9c24007d5b877113fca560efeeaea65df477b25263e4bc`).
+Its address moves by 64 bytes between A and B. Other instructions outside
+the loop differ. This comparison alone cannot identify the cause of a
+timing difference. The runners need not represent distinct physical CPUs.
+
+All 1,584 workers matched the original inputs, means and filled values.
+The 22,176 timed calls give **one** median per worker per phase. For a
+fresh seed-460 schedule measured with `target/original` and `target/selected`:
+
+```sh
+cargo xtask impute-repeat target/ab-460.json target/original target/aa-460.json
+cargo xtask impute-repeat target/ab-460.json target/selected target/bb-460.json
+cargo xtask impute-repeat --check target/ab-460.json target/aa-460.json target/bb-460.json
+cargo xtask profile-summary target/ab-460.json target/aa-460.json target/bb-460.json
+```
+
+The command checks the measured executable digest and the launch order
+of the archived six layouts, including the shuffle within each round.
+It requires the original runner, input, statistic and output hashes.
+Each control records the SHA-256 of its exact source report. The two
+slots refer to positions in the schedule; only A/B compares builds.
+
+Run both controls on the same host as their source. A file records the
+source host, not independent proof of which machine replayed it.

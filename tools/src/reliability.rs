@@ -738,6 +738,8 @@ mod tests {
             "RidgeClassifier",
             "SimpleImputer",
             "MissingIndicator",
+            "CountVectorizer",
+            "NearestCentroid",
             "OneHotEncoder",
             "LogisticRegression",
             "TfidfVectorizer",
@@ -753,6 +755,7 @@ mod tests {
                 .find(|e| e.name == name)
                 .unwrap();
             for report in [
+                "docs/reliability/runs/operations-327ad62.json",
                 "docs/reliability/runs/operations-a818efc.json",
                 "docs/reliability/runs/operations-f9bf942.json",
                 "docs/reliability/runs/operations-e91f7e1.json",
@@ -763,7 +766,11 @@ mod tests {
                 "docs/reliability/runs/operations-ab7a597.json",
                 "docs/reliability/runs/operations-d4599b3.json",
             ] {
-                if name == "MissingIndicator" && !report.ends_with("operations-a818efc.json") {
+                let text = report.ends_with("operations-327ad62.json");
+                let sparse = text || report.ends_with("operations-a818efc.json");
+                if (name == "MissingIndicator" && !sparse)
+                    || (matches!(name, "CountVectorizer" | "NearestCentroid") && !text)
+                {
                     assert!(!row.operations.iter().any(|op| op.report == report));
                     continue;
                 }

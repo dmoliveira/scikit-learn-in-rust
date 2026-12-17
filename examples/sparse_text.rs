@@ -1,6 +1,7 @@
 //! Two labels, 50,000 shared terms, and only three nonzeros per document.
 use sklearn_rust::{
     Labels, Result, array, feature_extraction::TfidfVectorizer, naive_bayes::MultinomialNB,
+    neighbors::NearestCentroid,
 };
 
 fn main() -> Result<()> {
@@ -21,6 +22,11 @@ fn main() -> Result<()> {
     let test = words.transform_sparse(&["garden roses", "stadium seats", "shared garden"])?;
     let predicted = model.predict(&test)?;
     assert_eq!(predicted, array![0, 1, 0]);
+    // The training rectangle would need about 40 GB. The classifier
+    // keeps just two dense means and scores the same compressed queries.
+    let means = NearestCentroid::fit_sparse(&x, &labels)?;
+    assert_eq!(means.centroids().dim(), (2, x.shape().1));
+    assert_eq!(means.predict_sparse(&test)?, predicted);
     println!(
         "{:?}: {} stored values; predictions: {}",
         x.shape(),

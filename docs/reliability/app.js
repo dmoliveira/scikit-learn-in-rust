@@ -102,9 +102,10 @@ async function showReport(panel, load, prefix = "") {
 }
 
 // Only the named result inherits the link's intervention. A query number
-// belongs to either a weight experiment or a tree replay, never both.
+// is local to one experiment, even when two cards share a fixture.
 const params = new URLSearchParams(location.search);
-const settingKeys = ["weight", "query", "trace", "counts", "training", "alpha", "flags", "reading"];
+const settingKeys = ["weight", "query", "trace", "counts", "training", "alpha", "flags", "reading",
+  "blank", "layout"];
 const hasSettings = settingKeys.some(key => params.has(key));
 const uniqueResult = ["model", "revision", "fixture"].every(key => params.getAll(key).length === 1);
 function checkSettings(pin, required, name) {
@@ -289,6 +290,71 @@ function inspectReadings(model, item, fixture, outputs, pin) {
   return panel;
 }
 
+function inspectCentroids(model, item, fixture, outputs, pin) {
+  const documents = !!fixture.train_sizes;
+  const key = documents ? "blank" : "layout";
+  checkSettings(pin, [key, "query"], "centroid comparison");
+  const panel = text("div", "", "votes centroids");
+  const controls = text("div", "", "vote-controls");
+  const fit = document.createElement("select"), query = document.createElement("select");
+  if (documents) {
+    fit.add(new Option("Omit the blank row", "omit"));
+    fit.add(new Option("Include it in class 99", "include"));
+  } else {
+    for (const layout of fixture.layouts) fit.add(new Option(layout, layout));
+  }
+  fixture.query.forEach((q, i) => query.add(new Option(documents ? q || "(blank)" : String(q[0]), String(i+1))));
+  if (pin) {
+    fit.value = pin.get(key);
+    query.value = pin.get("query");
+  } else if (!documents) {
+    fit.value = "CSR";
+    query.value = "3";
+  }
+  if (!fit.value || !query.value) throw Error("The requested centroid comparison is unavailable.");
+  for (const [label, input] of [[documents ? "Training documents" : "Storage", fit], ["Query", query]]) {
+    const field = text("label", label);
+    field.append(input);
+    controls.append(field);
+  }
+  const status = text("p", ""), result = text("div", "");
+  status.setAttribute("role", "status");
+  const raw = document.createElement("details");
+  raw.append(text("summary", "Both fits and all predictions at full precision"),
+    outputTable(outputs, item.tolerance, String));
+  const share = text("a", "Link to this fit and query");
+  const rows = new Map(outputs.map(row => [row[0], row]));
+  function draw() {
+    const prefix = documents ? `${fixture.train_sizes[fit.selectedIndex]} rows` : fit.value;
+    const row = name => [name, ...rows.get(`${prefix} · ${name}`).slice(1)];
+    const label = row(`query ${query.value} · Label`);
+    const means = [7, 99].flatMap(id => (documents ? ["blue", "red"] : ["x0"])
+      .map(term => row(`Mean ${id} · ${term}`)));
+    const q = fixture.query[query.selectedIndex];
+    const explanation = documents
+      ? `Counts [blue, red]: [${Number(q === "blue")}, ${Number(q === "red")}]. ` +
+        `Mean red count in class 99: ${means[3][1]}.`
+      : `Query ${q[0]}. Midpoint from recorded means: Rust ${means[1][1]/2}, Python ${means[1][2]/2}.`;
+    status.textContent = `${explanation} Predicted label: Rust ${label[1]}, Python ${label[2]}.`;
+    result.replaceChildren(outputTable([...means, label], item.tolerance, String));
+    share.href = `?${new URLSearchParams({model, revision:item.revision, fixture:item.fixture_sha256,
+      [key]:fit.value, query:query.value})}`;
+  }
+  fit.onchange = query.onchange = draw;
+  draw();
+  panel.append(text("strong", documents ? "Can an empty document change the winner?" : "Where does the label flip?"),
+    text("p", documents
+      ? "Class 99 starts with “red red”. Class 7 has “blue” and “blue blue”. Both “green” and a blank query give zero counts. Add a blank training row. Which class mean is now closer to zero?"
+      : "Class 7 has mean zero. Class 99 has readings 10¹⁵, 1 and −10¹⁵. Their exact mean is 1/3. Try 0.16 in both layouts, then 0.15625. A tie goes to class 7."),
+    controls, status, result,
+    text("p", "Means and labels come from the reloaded models. " + (documents
+      ? "The counts above use only the two words in the fitted vocabulary."
+      : "The exact midpoint is 1/6. Dividing each reading before adding moves the CSR reference midpoint to 5/32.")),
+    raw, share, " · ", link("benchmarks/empty_documents.py", "Exact calculation", item.revision),
+    text("pre", "python benchmarks/empty_documents.py"));
+  return panel;
+}
+
 function inspectCrossFit(model, item, fixture, outputs, pin) {
   checkSettings(pin, ["training", "alpha"], "fit or penalty");
   const panel = text("div", "", "votes crossfit");
@@ -363,7 +429,8 @@ async function inspectOperation(panel, model, item) {
   const fixture = JSON.parse(record.fixture);
   const pin = uniqueResult && hasSettings && params.get("model") === model &&
     params.get("revision") === item.revision && params.get("fixture") === item.fixture_sha256 ? params : null;
-  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !item.forest_replay)
+  const centroids = record.models.at(-1) === "neighbors.NearestCentroid" && (fixture.train_sizes || fixture.layouts);
+  if (pin && !fixture.last_row_weights && !fixture.folds && !fixture.flags && !centroids && !item.forest_replay)
     throw Error("The requested setting is unavailable for this comparison.");
   const outputs = record.rust.map((v, i) => [
     record.outputs?.[i] ?? `#${i+1}`, v, record.reference[i], Math.abs(v - record.reference[i])
@@ -392,6 +459,7 @@ async function inspectOperation(panel, model, item) {
   const table = fixture.last_row_weights ? inspectWeights(model, item, fixture, outputs, pin)
     : fixture.folds ? inspectCrossFit(model, item, fixture, outputs, pin)
     : fixture.flags ? inspectReadings(model, item, fixture, outputs, pin)
+    : centroids ? inspectCentroids(model, item, fixture, outputs, pin)
     : outputTable(outputs, item.tolerance);
   const input = document.createElement("details");
   input.append(text("summary", "Training and query inputs"),

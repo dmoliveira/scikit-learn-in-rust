@@ -97,6 +97,14 @@ impl From<ComplementNB> for DiscreteOptions {
 }
 
 impl DiscreteOptions {
+    /// Use empirical rather than uniform priors unless fixed masses are
+    /// supplied. ComplementNB reports the prior but ignores it when
+    /// comparing two or more classes.
+    pub fn with_fit_prior(mut self, fit_prior: bool) -> Self {
+        self.fit_prior = fit_prior;
+        self
+    }
+
     /// Start a count table with an explicit class vocabulary.
     pub fn fit_with_classes<'a>(
         self,
@@ -104,7 +112,26 @@ impl DiscreteOptions {
         y: &Labels,
         labels: &[usize],
     ) -> Result<DiscreteModel> {
-        DiscreteModel::train(self, x.into(), y, super::declared_classes(labels)?, None)
+        self.fit_with_prior(x, y, labels, None)
+    }
+
+    /// Supply one nonnegative mass per class in **sorted** class order.
+    /// At least one mass must be positive. `None` uses `fit_prior`.
+    pub fn fit_with_prior<'a>(
+        self,
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        labels: &[usize],
+        class_prior: Option<Vec<f64>>,
+    ) -> Result<DiscreteModel> {
+        DiscreteModel::train(
+            self,
+            x.into(),
+            y,
+            super::declared_classes(labels)?,
+            class_prior,
+            None,
+        )
     }
 }
 
@@ -148,6 +175,8 @@ pub struct DiscreteModel {
     labels: Vec<usize>,
     class_count: Vector,
     feature_count: Matrix,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    class_prior: Option<Vec<f64>>,
     #[cfg_attr(feature = "serde", serde(skip))]
     class_log_prior: Vector,
     #[cfg_attr(feature = "serde", serde(skip))]
@@ -189,11 +218,30 @@ impl DiscreteModel {
         y: &Labels,
         config: impl Into<DiscreteOptions>,
     ) -> Result<()> {
+        self.partial_fit_with_prior(x, y, config, self.class_prior.clone())
+    }
+
+    /// Update the accumulated counts and replace the fixed prior. Pass
+    /// `None` to use the new configuration's empirical or uniform prior.
+    pub fn partial_fit_with_prior<'a>(
+        &mut self,
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        config: impl Into<DiscreteOptions>,
+        class_prior: Option<Vec<f64>>,
+    ) -> Result<()> {
         let options = config.into();
         if std::mem::discriminant(&self.options.kind) != std::mem::discriminant(&options.kind) {
             return Err("cannot change the likelihood of an existing count table");
         }
-        *self = Self::train(options, x.into(), y, self.labels.clone(), Some(self))?;
+        *self = Self::train(
+            options,
+            x.into(),
+            y,
+            self.labels.clone(),
+            class_prior,
+            Some(self),
+        )?;
         Ok(())
     }
 
@@ -202,6 +250,7 @@ impl DiscreteModel {
         x: Features<'_>,
         y: &Labels,
         labels: Vec<usize>,
+        class_prior: Option<Vec<f64>>,
         previous: Option<&mut Self>,
     ) -> Result<Self> {
         let DiscreteOptions { kind, alpha, .. } = options;
@@ -216,6 +265,7 @@ impl DiscreteModel {
         {
             return Err("expected one label per row and matching feature count");
         }
+        super::check_prior(class_prior.as_deref(), labels.len())?;
         kind.validate(x)?;
         let (mut class_count, mut feature_count) = match previous.as_ref() {
             Some(m) => (m.class_count.clone(), m.feature_count.clone()),
@@ -239,7 +289,14 @@ impl DiscreteModel {
             let mut row = feature_count.row_mut(k);
             x.visit(i, |j, v| row[j] += kind.value(v));
         }
-        Self::from_counts(options, labels, class_count, feature_count, previous)
+        Self::from_counts(
+            options,
+            labels,
+            class_count,
+            feature_count,
+            class_prior,
+            previous,
+        )
     }
 
     fn from_counts(
@@ -247,14 +304,10 @@ impl DiscreteModel {
         labels: Vec<usize>,
         class_count: Vector,
         feature_count: Matrix,
+        class_prior: Option<Vec<f64>>,
         previous: Option<&mut Self>,
     ) -> Result<Self> {
-        let prior = if options.fit_prior {
-            let n = class_count.sum();
-            class_count.mapv(|v| (v / n).ln())
-        } else {
-            Vector::from_elem(class_count.len(), -(class_count.len() as f64).ln())
-        };
+        let prior = super::log_prior(&class_count, options.fit_prior, class_prior.as_deref());
         let mut bias = prior.clone();
         let (weights, log_odds) =
             likelihood::tables(options, &class_count, &feature_count, &mut bias, previous)?;
@@ -263,6 +316,7 @@ impl DiscreteModel {
             labels,
             class_count,
             feature_count,
+            class_prior,
             class_log_prior: prior,
             feature_log_prob: weights,
             log_odds,

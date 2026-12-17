@@ -7,7 +7,8 @@ use sklearn_rust::{
     Matrix, array,
     csr::Features,
     naive_bayes::{
-        BernoulliNB, CategoricalModel, CategoricalNB, ComplementNB, DiscreteModel, MultinomialNB,
+        BernoulliNB, CategoricalModel, CategoricalNB, ComplementNB, DiscreteModel, DiscreteOptions,
+        MultinomialNB,
     },
 };
 
@@ -84,11 +85,45 @@ fn reject_impossible_counts_but_keep_dense_negative_cutoffs() -> Test {
     let fit = ComplementNB::default().fit(&single, &array![7, 41])?;
     reject::<DiscreteModel>(
         &to_value(fit)?,
-        &[
-            ("/options/fit_prior", json!(false)),
-            ("/options/kind", json!({"Complement":true})),
-        ],
+        &[("/options/kind", json!({"Complement":true}))],
     );
+    Ok(())
+}
+
+#[test]
+fn a_declared_but_unseen_class_can_win_until_the_seventh_token() -> Test {
+    let x = array![[0., 1.], [1., 0.], [1., 1.]];
+    let y = array![41, 7, 7];
+    let ids = [41, 7, 12];
+    let prior = Some(vec![1., 3., 0.]);
+    let cfg = DiscreteOptions::from(MultinomialNB::default());
+    let fit = cfg.fit_with_prior(&x, &y, &ids, prior.clone())?;
+    let q = Features::from(&array![[1., 0.], [6., 0.], [7., 0.]]).to_csr()?;
+    let saved = to_value(fit)?;
+    let mut loaded: DiscreteModel = from_value(saved.clone())?;
+    assert_eq!(loaded.classes(), &[7, 12, 41]);
+    assert_eq!(loaded.predict(&q)?, array![12, 12, 7]);
+    let p = loaded.predict_proba(&q)?;
+    assert!((p[[0, 1]] - 5. / 7.).abs() < 1e-14);
+    assert_eq!(p.column(2), array![0., 0., 0.]);
+    loaded.partial_fit(&x, &y)?;
+    assert_eq!(
+        loaded.class_log_prior(),
+        &array![0., 3_f64.ln(), f64::NEG_INFINITY]
+    );
+    loaded.partial_fit_with_prior(&x, &y, cfg, None)?;
+    assert_eq!(loaded.predict(&q)?, array![7, 7, 7]);
+
+    let cats = CategoricalNB::default().fit_with_prior(&x, &y, &ids, prior)?;
+    let snapshot = to_value(&cats)?;
+    let mut restarted: CategoricalModel = from_value(snapshot.clone())?;
+    restarted.partial_fit(&x, &y)?;
+    assert_eq!(restarted.class_log_prior(), cats.class_log_prior());
+    for bad in [json!([1., 2.]), json!([0., 0., 0.]), json!([0., -1., 2.])] {
+        let edits = [("/class_prior", bad)];
+        reject::<DiscreteModel>(&saved, &edits);
+        reject::<CategoricalModel>(&snapshot, &edits);
+    }
     Ok(())
 }
 

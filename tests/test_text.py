@@ -267,6 +267,66 @@ def test_sparse_text_stays_proportional_to_stored_terms():
     assert_allclose(z.data, np.ones(n))
 
 
+@pytest.mark.parametrize("name", ["BernoulliNB", "MultinomialNB", "ComplementNB", "CategoricalNB"])
+def test_fixed_priors_follow_class_order_and_change_only_on_update(name, restore):
+    # The middle class is declared but absent. A zero prior is different
+    # from not having seen any rows for a class with a positive prior.
+    x = np.array([[0, 1], [1, 0], [1, 1]])
+    q = np.array([[0, 0], [1, 0], [0, 1]])
+    train = x if name == "CategoricalNB" else sparse.csc_array(x)
+    query = q if name == "CategoricalNB" else sparse.csr_matrix(q)
+    weights = np.array([1., -1., 3., -1., 0.])[::2]
+    ours = getattr(rust, name)(fit_prior=False, class_prior=weights)
+    ref = getattr(naive_bayes, name)(fit_prior=False, class_prior=weights.copy())
+    assert_array_equal(clone(ours).class_prior, weights)
+    with np.errstate(divide="ignore"):
+        for model in (ours, ref):
+            model.partial_fit(train, [41, 7, 7], classes=[41, 7, 12])
+        assert_allclose(ours.class_log_prior_, np.log([1., 3., 0.]))
+    expected = ref.predict_log_proba(q)
+    assert_allclose(ours.predict_log_proba(query), expected, atol=1e-13)
+    if name == "ComplementNB":
+        assert_allclose(ours.predict_proba(query)[0], [1/3, 1/3, 1/3])
+    else:
+        assert_array_equal(ours.predict_proba(query)[:, 2], 0.)
+    weights[:] = [2., 1., 5.]
+    resumed = restore(ours)
+    assert_allclose(resumed.predict_log_proba(query), expected, atol=1e-13)
+    for prior in (weights, None):
+        for model in (resumed, ref):
+            model.set_params(class_prior=prior).partial_fit(x, [7, 12, 7])
+        assert_allclose(resumed.class_log_prior_, ref.class_log_prior_)
+        assert_allclose(resumed.predict_proba(query), ref.predict_proba(q), atol=1e-13)
+        assert_array_equal(resumed.predict(query), ref.predict(q))
+    assert_array_equal(ours.class_count_, [2., 0., 1.])
+
+
+def test_repeated_word_eventually_overcomes_a_fixed_prior():
+    queries = sparse.csr_array([[k, 0] for k in range(16)])
+    for nb in (rust.MultinomialNB, naive_bayes.MultinomialNB):
+        with np.errstate(divide="ignore"):
+            model = nb(class_prior=[1., 3., 0.]).partial_fit(
+                [[0, 1], [1, 0], [1, 1]], [41, 7, 7], classes=[41, 7, 12])
+        assert_array_equal(model.predict(queries), [12] * 7 + [7] * 9)
+        assert_allclose(model.predict_proba(queries)[1], [2/7, 5/7, 0.])
+
+
+@pytest.mark.parametrize("name", ["BernoulliNB", "MultinomialNB", "ComplementNB", "CategoricalNB"])
+def test_invalid_priors_leave_fitted_counts_and_predictions_usable(name):
+    x, y = [[0, 1], [1, 0]], [7, 41]
+    fit = getattr(rust, name)(class_prior=[.8, .2]).fit(x, y)
+    before = fit.predict_proba(x)
+    for prior in ([1.], [[.5], [.5]], [0., 0.], [-.1, 1.1], [np.inf, 1.], [1., np.nan]):
+        fit.set_params(class_prior=prior)
+        for op in (fit.fit, fit.partial_fit):
+            with pytest.raises(ValueError, match="prior"):
+                op(x, y)
+            assert_array_equal(fit.class_count_, [1., 1.])
+            assert_array_equal(fit.predict_proba(x), before)
+    fit.set_params(class_prior=None).partial_fit([[0, 0]], [41])
+    assert_allclose(fit.class_log_prior_, np.log([1/3, 2/3]))
+
+
 @pytest.mark.parametrize("name,params", [
     ("BernoulliNB", {"binarize": 3.5, "fit_prior": False}),
     ("MultinomialNB", {"fit_prior": True}),

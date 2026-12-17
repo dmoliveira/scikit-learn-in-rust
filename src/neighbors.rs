@@ -1,6 +1,12 @@
 //! Exact neighbor search, Gaussian kernel density and supervised distance learning.
-use crate::{Axis, Labels, Matrix, Result, Vector, check, classes, distance2};
+use crate::{
+    Axis, Labels, Matrix, Result, Vector, check,
+    csr::{CsrMatrix, Features},
+    distance2,
+    impute::Mean,
+};
 use rayon::prelude::*;
+use std::collections::BTreeMap;
 
 mod exact;
 mod outlier;
@@ -21,7 +27,8 @@ pub(crate) use search::{finish_neighbors, push_neighbor};
 pub use ferrolearn_neighbors::{self as backend, balltree, kdtree};
 
 /// Classify by Euclidean distance to the class means, with uniform priors.
-/// Storage after fitting is independent of the number of training rows.
+/// Dense and CSR fits keep the same dense class-by-feature table. Storage
+/// after fitting is independent of the number of training rows.
 #[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct NearestCentroid {
@@ -53,21 +60,51 @@ impl<'de> serde::Deserialize<'de> for NearestCentroid {
 
 impl NearestCentroid {
     pub fn fit(x: &Matrix, y: &Labels) -> Result<Self> {
-        let labels = classes(x, y)?;
-        if labels.len() < 2 {
-            return Err("nearest centroid needs at least two classes");
+        Self::fit_rows(x.into(), y)
+    }
+
+    /// Count each omitted coordinate as zero, including entire empty rows.
+    pub fn fit_sparse(x: &CsrMatrix, y: &Labels) -> Result<Self> {
+        Self::fit_rows(x.into(), y)
+    }
+
+    fn fit_rows(x: Features<'_>, y: &Labels) -> Result<Self> {
+        x.validate(|_| true)?;
+        let (n, width) = x.shape();
+        if n != y.len() {
+            return Err("expected one label per sample");
         }
-        let mut centers = Matrix::zeros((labels.len(), x.ncols()));
-        let mut counts = vec![0usize; labels.len()];
-        for (row, label) in x.rows().into_iter().zip(y) {
-            let i = labels.binary_search(label).unwrap();
-            counts[i] += 1;
-            let mut center = centers.row_mut(i);
-            for (mean, &v) in center.iter_mut().zip(row) {
-                *mean += (v - *mean) / counts[i] as f64;
+        let mut groups = BTreeMap::<usize, Vec<usize>>::new();
+        for (i, &label) in y.iter().enumerate() {
+            groups.entry(label).or_default().push(i);
+        }
+        if groups.len() < 2 {
+            return Err("nearest centroid needs at least two classes; got one class");
+        }
+
+        // A CSR width need not fit even one dense row. Allocate the output
+        // and just one row of compensated accumulators, reused by class.
+        let too_wide = "too many features for the dense class centroids";
+        let cells = groups.len().checked_mul(width).ok_or(too_wide)?;
+        let mut values = Vec::new();
+        values.try_reserve_exact(cells).map_err(|_| too_wide)?;
+        let mut means = Vec::new();
+        means.try_reserve_exact(width).map_err(|_| too_wide)?;
+        means.resize(width, Mean::EMPTY);
+        let mut labels = Vec::with_capacity(groups.len());
+        for (label, rows) in groups {
+            labels.push(label);
+            let count = rows.len();
+            for i in rows {
+                x.visit(i, |j, value| means[j].observe(value, count));
+            }
+            for mean in &mut means {
+                values.push(mean.finish(count as f64));
+                *mean = Mean::EMPTY;
             }
         }
-        check(&centers, x.ncols())?;
+        let centers = Matrix::from_shape_vec((labels.len(), width), values).unwrap();
+        check(&centers, width)?;
         Ok(Self {
             labels,
             index: Index::knn(centers, 1)?,
@@ -86,6 +123,14 @@ impl NearestCentroid {
         self.index
             .map_neighbors(x, |edges| self.labels[edges[0].0])
             .map(Labels::from_vec)
+    }
+
+    /// Compare compressed queries directly with the fitted class means.
+    pub fn predict_sparse(&self, x: &CsrMatrix) -> Result<Labels> {
+        let nearest = self.index.kneighbors_sparse(x, None)?;
+        Ok(Labels::from_iter(
+            nearest.iter().map(|edges| self.labels[edges[0].0]),
+        ))
     }
 }
 

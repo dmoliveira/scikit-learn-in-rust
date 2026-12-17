@@ -1,0 +1,105 @@
+name: Dense mean repeatability
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, reopened]
+    paths:
+      - .github/workflows/impute-controls.yml
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2]
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      BASELINE: b361afbcb0039a021ad460809eb727ed0132158b
+      CANDIDATE: 23dffc72c3e319f8005d2e137e00959c7f6b58aa
+      CONTROLLER: ${{ github.event.pull_request.head.sha || github.sha }}
+      CARGO_INCREMENTAL: 0
+      RAYON_NUM_THREADS: 1
+    steps:
+      # Preserve the paths of the original impute-mean.yml comparison.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BASELINE }}
+          path: target/before
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CONTROLLER }}
+          path: target/controller
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+      - name: Verify the six layouts, clocks, memory sampler and dependencies
+        run: |
+          git diff --no-index --exit-code target/before/Cargo.toml Cargo.toml
+          git diff --no-index --exit-code target/before/Cargo.lock Cargo.lock
+          git diff --no-index --exit-code target/before/benchmarks/Cargo.toml benchmarks/Cargo.toml
+          git diff --no-index --exit-code target/before/benchmarks/examples/impute_mean.rs benchmarks/examples/impute_mean.rs
+          git diff --no-index --exit-code target/before/benchmarks/examples/paired benchmarks/examples/paired
+          git diff --no-index --exit-code target/before/benchmarks/src/builds.rs benchmarks/src/builds.rs
+          git diff --no-index --exit-code target/before/benchmarks/src/lib.rs benchmarks/src/lib.rs
+          rustc --version --verbose > target/toolchain.txt
+          git -C target/before rev-parse HEAD > target/baseline.txt
+          git rev-parse HEAD > target/candidate.txt
+          git -C target/controller rev-parse HEAD > target/controller.txt
+      - name: Freeze A
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/baseline
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/target/baseline/build
+        run: cargo run --locked --release --manifest-path target/before/Cargo.toml -p sklearn-bench --example impute_mean -- --save-worker target/original
+      - name: Freeze B
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/candidate
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/target/candidate/build
+        run: cargo run --locked --release -p sklearn-bench --example impute_mean -- --save-worker target/selected
+      - name: Prepare the independent controller before timing
+        working-directory: target/controller
+        run: cargo build --locked -p xtask
+      - name: Repeat both A/B schedules
+        run: |
+          target/selected --baseline target/original --threads 1 --repeats 7 --order-seed 460 --rounds 10 --output target/ab-460.json
+          target/selected --baseline target/original --threads 1 --repeats 7 --order-seed 457 --rounds 12 --output target/ab-457.json
+      - name: Replay the same workers in both slots, alternating control order
+        working-directory: target/controller
+        run: |
+          cargo xtask impute-repeat ../ab-460.json ../original ../aa-460.json
+          cargo xtask impute-repeat ../ab-460.json ../selected ../bb-460.json
+          cargo xtask impute-repeat ../ab-457.json ../selected ../bb-457.json
+          cargo xtask impute-repeat ../ab-457.json ../original ../aa-457.json
+      - name: Compare row-major fit with the controls and report all phases and RSS
+        working-directory: target/controller
+        run: |
+          {
+            cargo xtask impute-repeat --check ../ab-460.json ../aa-460.json ../bb-460.json
+            cargo xtask impute-repeat --check ../ab-457.json ../aa-457.json ../bb-457.json
+            cargo xtask profile-summary ../ab-460.json ../aa-460.json ../bb-460.json \
+              ../ab-457.json ../aa-457.json ../bb-457.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: impute-controls-${{ matrix.replica }}-${{ env.CONTROLLER }}
+          path: |
+            target/toolchain.txt
+            target/baseline.txt
+            target/candidate.txt
+            target/controller.txt
+            target/original
+            target/selected
+            target/ab-*.json
+            target/aa-*.json
+            target/bb-*.json
+          if-no-files-found: error
+          retention-days: 30

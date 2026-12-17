@@ -91,6 +91,94 @@ fn nearest_mean_keeps_sparse_ids_and_resolves_ties() -> Result<()> {
 }
 
 #[test]
+fn centroid_counts_omitted_zeros_and_preserves_a_small_residual() -> Result<()> {
+    use csr::{CsrMatrix, Features};
+
+    // Interleave classes, store one explicit zero, and omit an entire
+    // observation of class 7. Its second feature still averages over three.
+    let x = CsrMatrix::new(
+        (6, 2),
+        vec![0, 1, 2, 3, 3, 5, 6],
+        vec![0, 1, 0, 0, 1, 1],
+        vec![1e16, 3., 1., -1e16, 0., -6.],
+    )?;
+    let y = array![99, 7, 99, 7, 99, 7];
+    let q = array![[0., -1.], [1. / 6., -0.5], [0.25, 0.]];
+    let sparse = Features::from(&q).to_csr()?;
+    for fit in [
+        NearestCentroid::fit_sparse(&x, &y)?,
+        NearestCentroid::fit(&x.to_dense(), &y)?,
+    ] {
+        assert_eq!(fit.classes(), &[7, 99]);
+        assert_eq!(fit.centroids(), &array![[0., -1.], [1. / 3., 0.]]);
+        assert_eq!(fit.predict(&q)?, array![7, 7, 99]);
+        assert_eq!(fit.predict_sparse(&sparse)?, array![7, 7, 99]);
+        assert!(fit.predict_sparse(&x.transpose()).is_err());
+    }
+    assert!(NearestCentroid::fit_sparse(&x, &array![7, 99]).is_err());
+    assert!(NearestCentroid::fit_sparse(&x, &Labels::zeros(6)).is_err());
+    Ok(())
+}
+
+#[test]
+fn centroid_mean_survives_both_subtraction_and_sum_overflow() -> Result<()> {
+    let m = f64::MAX;
+    let x = array![[m, -m, m, m], [m, m, -m, -m]].reversed_axes();
+    let y = array![10, 10, 50, 50];
+    let sparse = csr::Features::from(&x).to_csr()?;
+    for fit in [
+        NearestCentroid::fit(&x, &y)?,
+        NearestCentroid::fit_sparse(&sparse, &y)?,
+    ] {
+        assert_eq!(fit.centroids(), &array![[0., m], [m, -m]]);
+        // The second center is farther than f64 can represent, even when
+        // the first center is an exact match.
+        let q = array![[0., m]];
+        assert!(fit.predict(&q).is_err());
+        assert!(
+            fit.predict_sparse(&csr::Features::from(&q).to_csr()?)
+                .is_err()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_subnormal_mean_decides_the_nearest_class() -> Result<()> {
+    let unit = f64::from_bits(1);
+    let x = array![[4. * unit], [0.], [0.], [0.]];
+    let y = array![usize::MAX, 1, usize::MAX, 1];
+    let q = array![[0.], [unit], [2. * unit]];
+    let compressed = csr::Features::from(&q).to_csr()?;
+    for fit in [
+        NearestCentroid::fit(&x, &y)?,
+        NearestCentroid::fit_sparse(&csr::Features::from(&x).to_csr()?, &y)?,
+    ] {
+        assert_eq!(fit.centroids(), &array![[0.], [2. * unit]]);
+        assert_eq!(fit.predict(&q)?, array![1, 1, usize::MAX]);
+        assert_eq!(fit.predict_sparse(&compressed)?, array![1, 1, usize::MAX]);
+    }
+    Ok(())
+}
+
+#[test]
+fn centroid_workspace_is_independent_of_the_dense_training_rectangle() -> Result<()> {
+    use csr::CsrMatrix;
+
+    // A dense copy would require 20 GB. Only two class rows are retained.
+    let n = 50_000;
+    let x = CsrMatrix::new((n, n), vec![0; n + 1], vec![], vec![])?;
+    let y = Labels::from_shape_fn(n, |i| i % 2);
+    let fit = NearestCentroid::fit_sparse(&x, &y)?;
+    assert_eq!(fit.centroids().dim(), (2, n));
+    let q = CsrMatrix::new((1, n), vec![0, 1], vec![n - 1], vec![1.])?;
+    assert_eq!(fit.predict_sparse(&q)?, array![0]);
+    let huge = CsrMatrix::new((2, usize::MAX), vec![0; 3], vec![], vec![])?;
+    assert!(NearestCentroid::fit_sparse(&huge, &array![1, 2]).is_err());
+    Ok(())
+}
+
+#[test]
 fn exact_matches_override_distant_rows_and_ties_use_original_ids() -> Result<()> {
     let x = array![[1.], [1.], [2.], [3.]];
     let q = array![[1.]];

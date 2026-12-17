@@ -15,6 +15,23 @@ theorem declared_class_counts (a b left right first later : List Nat)
       ((l.trans same).trans r.symm)
   simp [order, List.count_append]
 
+-- For k copies of one token, class 7 scores (3/5)^k and the as-yet
+-- unseen class 12 scores 3*(1/2)^k. Clear the common denominator 10^k.
+-- The prior is applied once per document, not once per token.
+theorem seventh_token (k : Nat) :
+    if k < 7 then 6^k < 3 * 5^k else 3 * 5^k < 6^k := by
+  split
+  · next h =>
+      have early : ∀ i : Fin 7, 6^i.val < 3 * 5^i.val := by decide
+      exact early ⟨k, h⟩
+  · next h =>
+      obtain ⟨n, rfl⟩ := Nat.exists_eq_add_of_le (Nat.le_of_not_lt h)
+      induction n with
+      | zero => decide
+      | succ n ih =>
+        rw [Nat.add_succ, Nat.pow_succ, Nat.pow_succ]
+        omega
+
 -- Adding alpha to each count increases the multinomial denominator by
 -- exactly alpha times the vocabulary size, including terms with count zero.
 theorem smoothed_total (counts : List Nat) (alpha : Nat) :

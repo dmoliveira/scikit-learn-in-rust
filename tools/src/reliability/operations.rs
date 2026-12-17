@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod documents;
 mod forest;
 mod impute;
 mod ridge;
@@ -94,6 +95,7 @@ impl Measurement {
                 "impute.SimpleImputer" | "impute.MissingIndicator" | "preprocessing.OneHotEncoder",
             ) => "transform",
             Some("cluster.MiniBatchKMeans") => "partial_fit",
+            Some("neighbors.NearestCentroid") => "predict",
             Some("preprocessing.TargetEncoder") => "fit_transform",
             _ => "fit",
         };
@@ -220,6 +222,7 @@ pub(super) fn load(
         );
         ridge::verify(&report.records)?;
         impute::verify(&report.records).with_context(|| path.clone())?;
+        documents::verify(&report).with_context(|| path.clone())?;
         for item in report.records {
             item.verify_format(format).with_context(|| path.clone())?;
             let outcome = item.outcome()?;

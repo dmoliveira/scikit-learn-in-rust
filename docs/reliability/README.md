@@ -30,8 +30,9 @@ fixture digest and revision together. The runner link uses the measured
 revision; general source links follow the main branch.
 
 **Share a setting.** Use the link inside the experiment to include the
-weight and query, training mode and penalty, flag and reading, or tree
-replay, counts and query. A repeated, missing or mixed setting can change
+weight and query, training mode and penalty, flag and reading, blank row
+or storage layout and query, or tree replay, counts and query.
+A repeated, missing or mixed setting can change
 the answer. For example, query 4 gives class 41 at weight `0.000010`
 but 97 at `0.000011`. A link specifying both weights is rejected. If
 the separate tree replay cannot load, the original probabilities remain
@@ -131,6 +132,62 @@ See [which fitted state survives a restart](../fitted-state.md). With all rows
 and features the forest fixtures agree. With seven bootstrap trees and seed
 42 they return identical labels but differ by **1/7** in probability. Equal
 seed integers do not specify identical draw sequences.
+
+### Can an empty document change the winner?
+
+Start with [three documents](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=feature_extraction.CountVectorizer&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=565372c01e7cca7d93a26ee2173a28d62de2d80c29bb2d8c1581a9f17c6857f6&blank=omit&query=1):
+“red red” in class 99, “blue” and “blue blue” in class 7. Neither
+class has seen “green”. Before you [add an empty document to class 99](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neighbors.NearestCentroid&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=565372c01e7cca7d93a26ee2173a28d62de2d80c29bb2d8c1581a9f17c6857f6&blank=include&query=1),
+predict which mean will move closer to `[0, 0]`.
+
+| Training rows | Mean 7 `[blue, red]` | Mean 99 | green | red | blue | blank |
+|---|---|---|---:|---:|---:|---:|
+| Three | `[1.5, 0]` | `[0, 2]` | 7 | 99 | 7 | 7 |
+| Four | `[1.5, 0]` | `[0, 1]` | 99 | 99 | 7 | 99 |
+
+The [standalone counts](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=feature_extraction.CountVectorizer&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=bbc5ebe9bcb41fe0c3e87af13eb561683c7db820370c510ad1e853221a1aad62)
+have CSR offsets `[0, 0, 1, 2, 2]`. Both “green” and the blank query
+store no values. The blank **training** row contributes no tokens either,
+but the red total is now divided by two. Both engines return the labels
+above after a pickle round trip of each fitted pipeline. The invalid
+fixtures isolate an empty vocabulary at `fit` and a one-column CSR
+query at `predict` after a successful two-column fit.
+
+### Why does 0.16 change class?
+
+In the [dense comparison](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neighbors.NearestCentroid&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=dcfa8db4bf344e430431d065fe43d4fb6101e73a18127158ff47086bf96c75e3&layout=dense&query=3),
+class 7 has two zeros and class 99 has `[10¹⁵, 1, −10¹⁵]`. The exact
+means are 0 and 1/3. Both engines place 0.16 below the midpoint 1/6
+and predict 7. Change only the [storage to CSR](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=neighbors.NearestCentroid&revision=327ad628f992d953a780c52cdebdb03f9be8b4c3&fixture=dcfa8db4bf344e430431d065fe43d4fb6101e73a18127158ff47086bf96c75e3&layout=CSR&query=3).
+The pinned reference divides before adding, rounding the second mean
+to 5/16. Its midpoint falls to 5/32 and it predicts **99**. Rust still
+predicts **7**. The gap of 92 is a difference between class IDs, not a
+measure of prediction quality. At 0.15625 the reference ties and both
+choose 7. [Compare the cost of the two layouts](../research/centroid.md).
+
+The [tenth archive](runs/operations-327ad62.json) preserves all 41 records
+of `a818efc` exactly. Seven comparisons add 73 paired outputs: **48
+comparisons, 797 pairs, 45 passes and three known differences**. Direct
+coverage rises from 11 to 13 paths, pipeline coverage from 8 to 10.
+The two new paths also link six distinct test files. Those links do
+not contribute outcomes. The class-mean [Lean result](../../proofs/Streaming.lean)
+requires `total = count × mean` in integer units. It does not establish
+which rounded mean the implementations return.
+
+With the [benchmark pins](../../benchmarks/requirements.txt) at
+[`327ad628`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/327ad628f992d953a780c52cdebdb03f9be8b4c3),
+compare the rational calculation with each recorded result:
+
+```sh
+python benchmarks/empty_documents.py
+python benchmarks/operations.py --fixture 565372c01e7cca7d93a26ee2173a28d62de2d80c29bb2d8c1581a9f17c6857f6
+python benchmarks/operations.py --fixture dcfa8db4bf344e430431d065fe43d4fb6101e73a18127158ff47086bf96c75e3
+python benchmarks/test_operations.py
+```
+
+From the current checkout, `cargo xtask reliability` also checks the
+word counts, column order, row offsets, class means and decisions
+[independently](../../tools/src/reliability/operations/documents.rs).
 
 ### Can filling a gap with zero change a prediction?
 

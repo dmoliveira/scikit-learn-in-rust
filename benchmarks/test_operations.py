@@ -7,9 +7,36 @@ import numpy as np
 from operations import API, cases, encode_fixture, rejection
 from ridge_crossfit import exact_features, exact_line, fixture, responses
 import sparse_readings
+import empty_documents
 
 
 class OperationControls(unittest.TestCase):
+    def test_centroid_rejection_requires_a_fitted_two_column_model(self):
+        bad = next(row[-1] for row in cases() if row[0] == "NearestCentroid")
+        self.assertIn("expecting 2 features", rejection(API(), "NearestCentroid", bad))
+        with self.assertRaises(ValueError):
+            rejection(API(), "NearestCentroid", dict(bad, y=[7] * len(bad["x"])))
+        self.assertIsNone(rejection(API(), "NearestCentroid", dict(bad, query=[[0, 0]])))
+
+    def test_an_empty_document_is_a_row_even_when_it_adds_no_tokens(self):
+        data = empty_documents.fixture()
+        x, q = map(empty_documents.counts, (data["x"], data["query"]))
+        before, after = [empty_documents.solve(x[:n], data["y"][:n], q) for n in data["train_sizes"]]
+        self.assertEqual(before[1][1], [0, 2])
+        self.assertEqual(after[1][1], [0, 1])
+        self.assertEqual(before[2], [7, 99, 7, 7])
+        self.assertEqual(after[2], [99, 99, 7, 99])
+        self.assertEqual(before[0], after[0])
+
+    def test_only_the_query_between_the_two_midpoints_changes_class(self):
+        data = empty_documents.boundary()
+        exact, divided = [empty_documents.solve(data["x"], data["y"], data["query"], divide_first=b)
+                          for b in (False, True)]
+        self.assertEqual(exact[1][1], [Fraction(1, 3)])
+        self.assertEqual(divided[1][1], [Fraction(5, 16)])
+        self.assertEqual(exact[2], [7, 7, 7, 99])
+        self.assertEqual(divided[2], [7, 7, 99, 99])
+
     def test_transform_rejection_requires_a_successful_fit(self):
         bad = next(row[-1] for row in cases() if row[0] == "SimpleImputer")
         self.assertIn("features", rejection(API(), "SimpleImputer", bad))

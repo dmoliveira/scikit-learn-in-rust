@@ -71,7 +71,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `BernoulliNB`, `MultinomialNB` and `ComplementNB` save their counts
   and rebuild the probability tables on load. A [new cutoff](streams/online.md#what-survives-a-change-of-settings)
   affects new rows. `CategoricalNB` also keeps the range of valid codes,
-  including those reserved but never observed.
+  including those reserved but never observed. All four remember
+  [fixed class priors](#can-an-unseen-class-win).
 - `SGDRegressor`, `SGDClassifier`, `Perceptron` and `SGDOneClassSVM`
   retain their learning clocks. If averaging is paused, the next call can
   [resume the average](../tests/test_fitted_state.py) after loading.
@@ -583,6 +584,57 @@ if a dense fit has a KD-tree. The v1 record stores the compressed rows,
 their shape, the metric and defaults. The [Rust checks](../tests/sparse_neighbors.rs)
 fit four rows wider than any dense allocation and reject damaged records.
 
+### Can an empty training document change the predicted class?
+
+Give class 99 a document containing *red* twice. Give class 7 two
+documents containing *blue* once and twice. A query containing only
+*green* has no known words. Predict the class, then add a blank document
+to class 99 and try again.
+
+```python
+import pickle
+from sklearn_rust import CountVectorizer, NearestCentroid, Pipeline
+
+pipe = Pipeline([("words", CountVectorizer(sparse_output=True)),
+                 ("means", NearestCentroid())])
+docs, labels = ["red red", "blue", "blue blue"], [99, 7, 7]
+pipe.fit(docs, labels)
+saved = pickle.loads(pickle.dumps(pipe))
+pipe.fit(docs + [""], labels + [99])
+for model in (saved, pipe):
+    print(model.named_steps["means"].centroids_.tolist(),
+          model.predict(["green", "red", "blue"]).tolist())
+```
+
+| Training | Mean for 7 (blue, red) | Mean for 99 | Predictions |
+|---|---|---|---|
+| Before, after reload | (1.5, 0) | (0, 2) | 7, 99, 7 |
+| Add the blank document | (1.5, 0) | (0, 1) | 99, 99, 7 |
+
+The empty document adds zero counts **and one row** to the divisor.
+The unknown word is still `(0, 0)`. Its nearest center changed.
+The [restart checks](../tests/test_sparse_centroid.py) also cover a
+midpoint tie, repeated integer entries and a failed refit.
+
+`NearestCentroid` uses Euclidean distance, uniform priors and no
+shrinkage. The lowest sorted class wins ties. Two classes are required.
+For all-constant data Rust applies that tie rule; scikit-learn 1.10.0
+rejects the fit because every feature has zero variance. Neither storage
+layout accepts NaNs. In Rust use `fit_sparse` or `predict_sparse` on
+compressed rows and `fit` or `predict` on dense ones, in either
+combination. The [100,000-document example](../examples/sparse_text.rs)
+stores two dense class rows. The saved index has the same format for
+both fits. Its size grows with classes × vocabulary size.
+
+**A rounding boundary.** Train class 99 on `[1e15, 1, -1e15]` and class
+7 on `[0, 0]`. The exact mean for 99 is `1/3`, so `0.16` is on the
+class-7 side of `1/6`. The pinned dense reference predicts 7. Its CSR
+mean is `0.3125`, moving the boundary to `0.15625` and the prediction
+to 99. Rust now [compensates the sum](#can-the-choice-of-storage-change-a-mean)
+before dividing and predicts 7 in both layouts. This improves this
+case without guaranteeing exact arithmetic. Reloading keeps an older
+mean; **refit** to recompute it.
+
 ### Can shifting every point change a radius-zero graph?
 
 Query `(a, 0)` against `(a, 2)`, `(a, 1)` and `(a, 0)`. Only row 2
@@ -967,6 +1019,46 @@ explains why repeated gaps matter. For observed sum `s`, count `n > 0`
 and `g` gaps, a fill `f` moves the column mean by
 `g / (n + g) × (f − s / n)`. The proof clears denominators and uses
 exact arithmetic. Zeros count whether stored or implicit.
+
+## Can an unseen class win?
+
+Tell `MultinomialNB` to expect classes `[41, 7, 12]`, then show it just
+three documents. Each column counts occurrences of one word.
+
+| Document | First word | Second word | Class |
+|---|---:|---:|---:|
+| A | 0 | 1 | 41 |
+| B | 1 | 0 | 7 |
+| C | 1 | 1 | 7 |
+
+The fitted order is **7, 12, 41**. By default their prior probabilities
+are 2/3, 0 and 1/3. No amount of evidence in a query can rescue class
+12 from a zero prior. Try `class_prior=[1, 3, 0]` instead. These masses
+follow the fitted order, override `fit_prior` and exclude class 41.
+
+With one smoothing count per word, the first word has probability
+`(2 + 1) / (3 + 2) = 3/5` in class 7 and `1/2` in the unseen class 12.
+For a single occurrence the scores are `3/5` and `3 × 1/2`. Normalize:
+**class 12 wins with probability 5/7**. Now repeat the first word.
+Each copy multiplies the odds for 7 over 12 by `6/5`. The prior applies
+just once. Six copies fall short (`46,656 < 46,875`); seven suffice
+(`279,936 > 234,375`). The [Lean proof](../proofs/NaiveBayes.lean)
+`seventh_token` checks the switch for every nonnegative count.
+
+In Rust use `DiscreteOptions::fit_with_prior` or
+`CategoricalNB::fit_with_prior`. A plain `partial_fit` keeps the masses;
+`partial_fit_with_prior` can replace them or clear them with `None`.
+In Python, changing the parameter takes effect on the next successful
+fit or update. `class_log_prior_` exposes the logs of the masses without
+rescaling. Pass one finite, nonnegative mass per class with at least one
+positive entry. `fit_prior=False` without fixed masses gives equal priors.
+**Exception:** `ComplementNB` reports the same priors but omits them from
+scores when comparing two or more classes.
+
+Run `cargo test --locked --features serde --test discrete_state` to
+[reload the model](../tests/discrete_state.rs) and try the seventh word
+in CSR. The [binding tests](../tests/test_text.py) compare the four
+estimators with scikit-learn, including a change of prior after a restart.
 
 ## Does an unused category matter?
 

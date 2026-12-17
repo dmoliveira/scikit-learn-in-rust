@@ -109,7 +109,8 @@ pub(super) fn tables(
             rows.for_each(binary);
         }
     } else {
-        if totals.is_some() {
+        if totals.is_some() && classes.len() > 1 {
+            // ComplementNB uses its prior only in the single-class case.
             bias.fill(0.);
         }
         let mut cache = [0.; CACHE];

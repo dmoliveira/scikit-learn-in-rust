@@ -41,6 +41,8 @@ pub struct CategoricalModel {
     n_categories: Vec<usize>,
     batch_categories: Vec<usize>,
     counts: Vec<BTreeMap<usize, Vector>>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    class_prior: Option<Vec<f64>>,
 }
 
 impl CategoricalNB {
@@ -75,6 +77,18 @@ impl CategoricalNB {
         y: &Labels,
         labels: &[usize],
     ) -> Result<CategoricalModel> {
+        self.fit_with_prior(x, y, labels, None)
+    }
+
+    /// Supply fixed masses in sorted class order, including any declared
+    /// but unobserved classes. `None` uses `fit_prior`.
+    pub fn fit_with_prior(
+        &self,
+        x: &Matrix,
+        y: &Labels,
+        labels: &[usize],
+        class_prior: Option<Vec<f64>>,
+    ) -> Result<CategoricalModel> {
         let labels = super::declared_classes(labels)?;
         let mut model = CategoricalModel {
             config: self.clone(),
@@ -83,8 +97,9 @@ impl CategoricalNB {
             n_categories: vec![0; x.ncols()],
             batch_categories: Vec::new(),
             counts: vec![BTreeMap::new(); x.ncols()],
+            class_prior: None,
         };
-        model.partial_fit(x, y)?;
+        model.partial_fit_with_prior(x, y, self.clone(), class_prior)?;
         Ok(model)
     }
 }
@@ -105,12 +120,11 @@ impl CategoricalModel {
         &self.batch_categories
     }
     pub fn class_log_prior(&self) -> Vector {
-        if self.config.fit_prior {
-            let n = self.class_count.sum();
-            self.class_count.mapv(|v| (v / n).ln())
-        } else {
-            Vector::from_elem(self.labels.len(), -(self.labels.len() as f64).ln())
-        }
+        super::log_prior(
+            &self.class_count,
+            self.config.fit_prior,
+            self.class_prior.as_deref(),
+        )
     }
 
     // `usize` must hold the largest code plus one. Keep integer codes exact in f64.
@@ -135,6 +149,19 @@ impl CategoricalModel {
         y: &Labels,
         config: CategoricalNB,
     ) -> Result<()> {
+        self.partial_fit_with_prior(x, y, config, self.class_prior.clone())
+    }
+
+    /// Update counts and replace the prior together. Passing `None`
+    /// restores the empirical or uniform rule from `config`.
+    pub fn partial_fit_with_prior(
+        &mut self,
+        x: &Matrix,
+        y: &Labels,
+        config: CategoricalNB,
+        class_prior: Option<Vec<f64>>,
+    ) -> Result<()> {
+        super::check_prior(class_prior.as_deref(), self.labels.len())?;
         self.validate(x)?;
         let mut sizes = config.initial_widths(x.ncols())?;
         if x.nrows() != y.len() {
@@ -166,6 +193,7 @@ impl CategoricalModel {
             *width = (*width).max(size);
         }
         self.config = config;
+        self.class_prior = class_prior;
         self.batch_categories = sizes;
         Ok(())
     }

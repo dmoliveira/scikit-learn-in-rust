@@ -1,5 +1,5 @@
 use super::{DistanceMetric, Graph};
-use crate::{Matrix, Result, check, euclidean};
+use crate::{Matrix, Result, check_shape, euclidean};
 use ndarray::ArrayView1;
 use rayon::prelude::*;
 
@@ -10,6 +10,14 @@ pub use sparse::SparseIndex;
 type Edge = (usize, f64);
 const LEAF: usize = 32;
 const LANES: usize = 8;
+
+fn check_points(x: &Matrix, width: usize) -> Result<()> {
+    check_shape(x, width)?;
+    if !crate::finite_matrix(x.view()) {
+        return Err("X must be finite; found NaN or infinity");
+    }
+    Ok(())
+}
 
 /// Exact queries, Euclidean by default. A median-split KD-tree prunes low-dimensional
 /// data; small or wide matrices use a scan with the same tie breaking.
@@ -59,9 +67,7 @@ impl NearestNeighbors {
     /// Take ownership of the training rows. See [`Self::fit_with_metric`].
     pub fn fit_owned_with_metric(&self, train: Matrix, metric: DistanceMetric) -> Result<Index> {
         let metric = Metric::resolve(metric)?;
-        if !crate::finite_matrix(train.view()) {
-            return Err("X must be finite; found NaN or infinity");
-        }
+        check_points(&train, train.ncols())?;
         Index::build(train, *self, false, metric)
     }
 
@@ -150,7 +156,7 @@ impl<'de> serde::Deserialize<'de> for Index {
             by_radius,
             metric,
         } = State::deserialize(d)?;
-        check(&train, train.ncols()).map_err(D::Error::custom)?;
+        check_points(&train, train.ncols()).map_err(D::Error::custom)?;
         // Rebuild the permutation from the rows. A stale pivot or row ID
         // could otherwise prune a true neighbor or index outside the matrix.
         Self::build(train, defaults, by_radius, metric).map_err(D::Error::custom)
@@ -461,7 +467,7 @@ impl Index {
         f: impl Fn(&[Edge]) -> Result<T> + Sync,
     ) -> Result<Vec<T>> {
         if let Some(x) = x {
-            check(x, self.train.ncols())?;
+            check_points(x, self.train.ncols())?;
         }
         let mut out = Vec::new();
         out.resize_with(x.unwrap_or(&self.train).nrows(), T::default);

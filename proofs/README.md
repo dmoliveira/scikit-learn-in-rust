@@ -241,17 +241,17 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1107 across 61 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **188 paths** (previously 55) to **1044 distinct declarations**
-(previously 143) through 1761 scoped links. Of the 1588 added links, 148 point
-to existing declarations and 1440 to new ones. A link can describe just one
+to 1108 across 61 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **188 paths** (previously 55) to **1045 distinct declarations**
+(previously 143) through 1762 scoped links. Of the 1589 added links, 148 point
+to existing declarations and 1441 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
-The [reference results](../docs/reliability/README.md) are independent: 100 paths
-have a recorded pass (97 also have a theorem link), 91 have mappings without
-outcomes, and 16 are uncurated. The operation archives distinguish 11 directly
-compared paths, eight exercised in pipelines and three with known differences.
+The [reference results](../docs/reliability/README.md) are independent: 102 paths
+have a recorded pass (98 also have a theorem link), 90 have mappings without
+outcomes, and 15 are uncurated. The operation archives distinguish 13 directly
+compared paths, ten exercised in pipelines and four with known differences.
 These counts overlap: passing one comparison does not settle the others.
 Adding a proof or a test link does not record a new reference pass.
 Metrics and other shared code can have proofs without a corresponding estimator.
@@ -290,7 +290,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [MemberLabels](MemberLabels.lean) | 13 | Frozen vocabulary selection, ambiguous tokens, mixed votes, hard features, output decoding and margin orientation |
 | [MemberOrder](MemberOrder.lean) | 21 | Worker limits, indexed outcomes, first errors, named slots, weight alignment, stacked columns and refit rejection |
 | [MissingFlags](MissingFlags.lean) | 19 | Fixed indicator order, new-gap errors, observed counts, dropped values, mask collisions and appended sparse columns |
-| [NaiveBayes](NaiveBayes.lean) | 9 | Class counts, likelihoods, discriminants and topic mass |
+| [NaiveBayes](NaiveBayes.lean) | 10 | Class counts, prior odds, likelihoods, discriminants and topic mass |
 | [NativeColumns](NativeColumns.lean) | 11 | Fit order, weighted predictions, packed fold paths, stack addresses, class indicators and response domains |
 | [Neighbors](Neighbors.lean) | 24 | Pruning, strict radius gaps, ordered folds over sparse rows, exact votes, radius fallback labels, probability columns and density |
 | [NestedParams](NestedParams.lean) | 21 | Declared slots, metadata, replacement precedence, routing by prefix, independent branches and winning candidate replay |
@@ -356,7 +356,7 @@ per-estimator assumptions.
 | feature_selection | `RFE`, `RFECV` | `removal_rule`, `removal_rank`, `cv_width`, `cv_snapshot` | Show when a sign change or a change of importance scale preserves an entire path, given the same comparisons at every reached subset. [Selectors](../tests/selectors.rs) |
 | feature_selection | `SelectFromModel`, `SequentialFeatureSelector` | `projection_blocks`, `allocation`, `projected_fold`, `paired_rows` | Check threshold ties under a feature cap and temporary mask restoration after each forward or backward trial. [Model-based selection](../tests/test_feature_selection.py), [candidate order](../tests/selectors.rs) |
 | linear_model | `SGDClassifier`, `SGDRegressor`, `SGDOneClassSVM` | `pending_restart`, `paused_buffers`, `sample_clock_history`, `staged_class_update`, `sparse_average_update`, `sgd_opposite_steps` | Lift the single-coordinate correction to the whole lazy sum across flushes, distinguishing arithmetic and reference L1 updates. [Restarts](../tests/online_classifier_restart.rs), [signed rows](../docs/sample-weights.md#do-opposite-sgd-steps-cancel) |
-| naive_bayes | `BernoulliNB`, `CategoricalNB`, `ComplementNB`, `MultinomialNB` | `class_count`, `continued_batch`, `declared_class_counts`, `retained_hits` | Extending categories or observing a previously absent class preserves prior counts in their original columns. [Discrete updates](../tests/discrete.rs) |
+| naive_bayes | `BernoulliNB`, `CategoricalNB`, `ComplementNB`, `MultinomialNB` | `class_count`, `continued_batch`, `declared_class_counts`, `retained_hits`, `seventh_token` | Extending categories or observing a previously absent class preserves prior counts in their original columns. [Discrete updates](../tests/discrete.rs), [fixed priors](../docs/fitted-state.md#can-an-unseen-class-win) |
 | naive_bayes | `GaussianNB` | `class_count`, `rejected_batch`, `gaussian_append`, `restored_question`, `pending_restart` | Separate stored variance from smoothing when merging a batch with a missing class. [Online Gaussian](../tests/online_gaussian.rs) |
 | neighbors | `NearestNeighbors`, `KNeighborsClassifier`, `KNeighborsRegressor`, `KNeighborsTransformer` | `cutoff_safe`, `prune_far_branch` | Match exhaustive sorting by distance and training index through every prune, including self-exclusion. [Neighbors](../tests/neighbors.rs) |
 | neighbors | `RadiusNeighborsClassifier`, `RadiusNeighborsRegressor`, `RadiusNeighborsTransformer` | `prune_far_branch`, `ignore_distant`, `retained_vote`, `fallback_mass`, `frequent_fallback` | Return every eligible boundary point exactly once; isolate empty neighborhoods from zero-distance matches. [Radius cases](../tests/neighbors.rs) |

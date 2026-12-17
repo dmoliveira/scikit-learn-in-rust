@@ -381,14 +381,28 @@ class NeighborhoodComponentsAnalysis(_Transformer):
 
 
 class NearestCentroid(_Classifier, _Estimator):
-    """Euclidean class means, uniform priors and no shrinkage."""
+    """Euclidean class means, uniform priors and no shrinkage.
+
+    Dense and sparse inputs can be mixed. An absent coordinate counts as
+    zero in the class mean. Only the class-by-feature centers are dense.
+    Equal distances favor the first class in sorted order.
+    """
+    _sparse_input = True
 
     def fit(self, X, y):
-        x = _array(X)
-        classes, codes = self._labels(y)
+        from .linear_model import _linear_labels
+
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
+        x = _features(self._checked_matrix(X))
+        classes, codes = _linear_labels(y)
         model = _native.ClassMeans(x, codes)
         self.classes_, self.centroids_ = classes, model.centroids()
         return self._store(model, x)
+
+    def predict(self, X):
+        codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
+        return self.classes_[codes]
 
 
 class KernelDensity(_Estimator):

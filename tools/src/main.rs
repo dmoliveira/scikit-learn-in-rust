@@ -49,6 +49,9 @@ Usage: cargo xtask <command>
   profile-summary FILE...           Check matched worker reports and print timing and RSS tables
   weight-repeat PAIRS WORKER OUT    Repeat a matched weight schedule with one frozen executable
   weight-repeat --check PAIRS AA BB Compare both saved controls with their source schedule
+  impute-repeat PAIRS WORKER OUT    Repeat six imputation layouts with one frozen executable
+  impute-repeat --check             Check both archived runners, both schedules and the decision
+  impute-repeat --check PAIRS AA BB Compare a fresh schedule against both controls
   curve-summary [--rss] FILE...     Replay matched workloads and show when prediction repays fit
   impute-summary [FILE...]          Check sparse imputation buffers, timings and memory offline
   dbscan-summary [--gap] [FILE...]  Replay signed graphs; --gap checks the two-host follow-up
@@ -204,7 +207,8 @@ fn main() -> Result<()> {
         ["figures", ids @ ..] => playbook::figures(ids, false),
         ["site"] => site::stage(),
         ["profile-summary", paths @ ..] => profile_summary::show(paths),
-        ["weight-repeat", args @ ..] => profile_summary::weight_repeat(args),
+        ["weight-repeat", args @ ..] => profile_summary::Study::Weights.run(args),
+        ["impute-repeat", args @ ..] => profile_summary::Study::Impute.run(args),
         ["curve-summary", paths @ ..] => profile_summary::curves::show(paths),
         ["impute-summary", paths @ ..] => profile_summary::impute::show(paths),
         ["dbscan-summary", paths @ ..] => profile_summary::dbscan::show(paths),

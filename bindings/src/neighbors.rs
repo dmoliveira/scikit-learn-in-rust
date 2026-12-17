@@ -17,19 +17,24 @@ impl ClassMeans {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: X<'_>, y: Classes<'_>) -> PyResult<Self> {
-        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
-        py.detach(|| NearestCentroid::fit(&x, &y))
-            .map(Self)
-            .map_err(invalid)
+    fn new(py: Python<'_>, x: &Input, y: Classes<'_>) -> PyResult<Self> {
+        let y = y.as_array().to_owned();
+        py.detach(|| match x.view() {
+            Features::Dense(rows) => NearestCentroid::fit(rows, &y),
+            Features::Sparse(rows) => NearestCentroid::fit_sparse(rows, &y),
+        })
+        .map(Self)
+        .map_err(invalid)
     }
     fn centroids<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
         self.0.centroids().clone().into_pyarray(py)
     }
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
-        let x = x.as_array().to_owned();
+    fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray1<usize>>> {
         Ok(py
-            .detach(|| self.0.predict(&x))
+            .detach(|| match x.view() {
+                Features::Dense(rows) => self.0.predict(rows),
+                Features::Sparse(rows) => self.0.predict_sparse(rows),
+            })
             .map_err(invalid)?
             .into_pyarray(py))
     }

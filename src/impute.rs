@@ -42,9 +42,10 @@ fn validate(x: &Matrix) -> Result<()> {
 }
 
 // Count gaps, not stored values: a zero contributes to the divisor even
-// when CSR omits it. Both layouts visit nonzero observations in row order.
+// when CSR omits it. Imputation and class centroids both visit nonzero
+// observations in row order and supply the full row count for each group.
 #[derive(Clone, Copy)]
-struct Mean {
+pub(crate) struct Mean {
     sum: f64,
     tail: f64,
     divisor: f64,
@@ -52,7 +53,7 @@ struct Mean {
 }
 
 impl Mean {
-    const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         sum: 0.,
         tail: 0.,
         divisor: 1.,
@@ -62,7 +63,7 @@ impl Mean {
     // Generic CSR fits can be compiled in the caller's crate. Keep the
     // ordinary addition available there without a call per stored entry.
     #[inline]
-    fn observe(&mut self, value: f64, rows: usize) {
+    pub(crate) fn observe(&mut self, value: f64, rows: usize) {
         if value.is_nan() {
             self.gaps += 1;
         } else if value != 0. {
@@ -95,7 +96,7 @@ impl Mean {
         (count, (count > 0).then(|| self.finish(count as f64)))
     }
 
-    fn finish(self, n: f64) -> f64 {
+    pub(crate) fn finish(self, n: f64) -> f64 {
         let total = self.sum * self.divisor + self.tail;
         if total.is_finite() {
             return total / n;

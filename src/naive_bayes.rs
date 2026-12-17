@@ -1,5 +1,7 @@
 //! Incremental Gaussian and discrete likelihoods in log space.
-use crate::{Axis, Labels, Matrix, Result, argmax, check, classes, preprocessing::StandardScaler};
+use crate::{
+    Axis, Labels, Matrix, Result, Vector, argmax, check, classes, preprocessing::StandardScaler,
+};
 use ndarray::{ArrayView1, ArrayViewMut1};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
@@ -23,6 +25,31 @@ fn declared_classes(ids: &[usize]) -> Result<Vec<usize>> {
         return Err("expected a nonempty list of distinct class IDs");
     }
     Ok(labels)
+}
+
+// Discrete estimators expose the logs of the supplied masses, even if
+// they don't sum to one. Normalization happens after scoring a query.
+fn check_prior(prior: Option<&[f64]>, classes: usize) -> Result<()> {
+    if let Some(p) = prior {
+        if p.len() != classes {
+            return Err("expected one prior per class");
+        }
+        if p.iter().any(|&v| !v.is_finite() || v < 0.) || !p.iter().any(|&v| v > 0.) {
+            return Err("class priors must be finite, nonnegative and not all zero");
+        }
+    }
+    Ok(())
+}
+
+fn log_prior(counts: &Vector, fit: bool, prior: Option<&[f64]>) -> Vector {
+    if let Some(p) = prior {
+        Vector::from_iter(p.iter().map(|v| v.ln()))
+    } else if fit {
+        let n = counts.sum();
+        counts.mapv(|v| (v / n).ln())
+    } else {
+        Vector::from_elem(counts.len(), -(counts.len() as f64).ln())
+    }
 }
 
 #[cfg(feature = "serde")]

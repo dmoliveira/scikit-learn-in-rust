@@ -20,7 +20,6 @@ impl<'de> Deserialize<'de> for DiscreteOptions {
         if !alpha.is_finite()
             || alpha <= 0.
             || matches!(kind, Likelihood::Binary(Some(t)) if !t.is_finite())
-            || matches!(kind, Likelihood::Complement(_) if !fit_prior)
         {
             return Err(D::Error::custom("invalid discrete Bayes settings"));
         }
@@ -41,12 +40,15 @@ impl<'de> Deserialize<'de> for DiscreteModel {
             labels: Vec<usize>,
             class_count: Vector,
             feature_count: Matrix,
+            #[serde(default)]
+            class_prior: Option<Vec<f64>>,
         }
         let Snapshot {
             options,
             labels,
             class_count,
             feature_count,
+            class_prior,
         } = Snapshot::deserialize(d)?;
         if !valid_class_counts(&labels, &class_count)
             || feature_count.nrows() != labels.len()
@@ -69,7 +71,16 @@ impl<'de> Deserialize<'de> for DiscreteModel {
                 return Err(D::Error::custom("invalid discrete Bayes feature counts"));
             }
         }
-        Self::from_counts(options, labels, class_count, feature_count, None)
-            .map_err(D::Error::custom)
+        super::super::check_prior(class_prior.as_deref(), labels.len())
+            .map_err(D::Error::custom)?;
+        Self::from_counts(
+            options,
+            labels,
+            class_count,
+            feature_count,
+            class_prior,
+            None,
+        )
+        .map_err(D::Error::custom)
     }
 }

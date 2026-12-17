@@ -86,9 +86,17 @@ class GaussianNB(_BaseNB):
 
 
 class _IncrementalNB(_BaseNB):
+    def _prior(self):
+        if self.class_prior is None:
+            return None
+        masses = _array(self.class_prior)
+        if masses.ndim != 1:
+            raise ValueError("Expected a vector of class priors")
+        return masses
+
     def _start(self, X, labels, codes):
         x = self._input(X)
-        model = self._factory(x, codes, len(labels), self._settings())
+        model = self._factory(x, codes, len(labels), self._settings(), self._prior())
         self.classes_ = labels
         return self._store(model, x)
 
@@ -99,7 +107,7 @@ class _IncrementalNB(_BaseNB):
         labels, codes = self._batch_labels(y, classes)
         if not hasattr(self, "_model"):
             return self._start(X, labels, codes)
-        self._model.update(self._input(X), codes, self._settings())
+        self._model.update(self._input(X), codes, self._settings(), self._prior())
         return self
 
     @property
@@ -110,11 +118,12 @@ class _IncrementalNB(_BaseNB):
 class CategoricalNB(_IncrementalNB):
     """Dense nonnegative integer category codes, one code per feature."""
     _factory = _native.Categories
-    _params = ("alpha", "fit_prior", "min_categories")
+    _params = ("alpha", "fit_prior", "class_prior", "min_categories")
 
-    def __init__(self, *, alpha=1.0, fit_prior=True, min_categories=None):
+    def __init__(self, *, alpha=1.0, fit_prior=True, class_prior=None, min_categories=None):
         self.alpha = alpha
         self.fit_prior = fit_prior
+        self.class_prior = class_prior
         self.min_categories = min_categories
 
     def _settings(self):
@@ -147,12 +156,13 @@ class _DiscreteNB(_IncrementalNB):
 class BernoulliNB(_DiscreteNB):
     """Use presence and absence. Set binarize=None for already binary inputs."""
     _sparse_input = True
-    _params = ("alpha", "binarize", "fit_prior")
+    _params = ("alpha", "binarize", "fit_prior", "class_prior")
 
-    def __init__(self, *, alpha=1.0, binarize=0.0, fit_prior=True):
+    def __init__(self, *, alpha=1.0, binarize=0.0, fit_prior=True, class_prior=None):
         self.alpha = alpha
         self.binarize = binarize
         self.fit_prior = fit_prior
+        self.class_prior = class_prior
 
     def _settings(self):
         return "binary", self.alpha, self.fit_prior, self.binarize, False
@@ -161,24 +171,27 @@ class BernoulliNB(_DiscreteNB):
 class MultinomialNB(_DiscreteNB):
     """Train on nonnegative feature counts or fractional weights."""
     _sparse_input = True
-    _params = ("alpha", "fit_prior")
+    _params = ("alpha", "fit_prior", "class_prior")
 
-    def __init__(self, *, alpha=1.0, fit_prior=True):
+    def __init__(self, *, alpha=1.0, fit_prior=True, class_prior=None):
         self.alpha = alpha
         self.fit_prior = fit_prior
+        self.class_prior = class_prior
 
     def _settings(self):
         return "counts", self.alpha, self.fit_prior, None, False
 
 
 class ComplementNB(_DiscreteNB):
-    """Classify by feature counts outside each class, optionally normalizing weights."""
+    """Score from counts outside each class. Multiclass scores omit the fitted prior."""
     _sparse_input = True
-    _params = ("alpha", "norm")
+    _params = ("alpha", "fit_prior", "class_prior", "norm")
 
-    def __init__(self, *, alpha=1.0, norm=False):
+    def __init__(self, *, alpha=1.0, fit_prior=True, class_prior=None, norm=False):
         self.alpha = alpha
+        self.fit_prior = fit_prior
+        self.class_prior = class_prior
         self.norm = norm
 
     def _settings(self):
-        return "complement", self.alpha, True, None, self.norm
+        return "complement", self.alpha, self.fit_prior, None, self.norm

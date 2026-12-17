@@ -143,6 +143,27 @@ fn outlier_statistics_have_one_entry_per_training_row() -> Result<(), Box<dyn st
 }
 
 #[test]
+fn compressed_training_keeps_the_dense_centroid_checkpoint()
+-> Result<(), Box<dyn std::error::Error>> {
+    use sklearn_rust::csr::Features;
+
+    let x = array![[4., 1.], [0., 0.], [6., 3.], [2., 0.]];
+    let y = array![97, 41, 97, 41];
+    let rows = Features::from(&x).to_csr()?;
+    let state = to_value(NearestCentroid::fit_sparse(&rows, &y)?)?;
+    assert_eq!(state, to_value(NearestCentroid::fit(&x, &y)?)?);
+    let saved: NearestCentroid = from_value(state.clone())?;
+    assert_eq!(saved.predict_sparse(&rows)?, y);
+    assert_eq!(saved.predict(&array![[3., 1.]])?, array![41]);
+    for labels in [json!([41]), json!([41, 41]), json!([97, 41])] {
+        let mut bad = state.clone();
+        bad["labels"] = labels;
+        assert!(from_value::<NearestCentroid>(bad).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn fitted_coordinates_and_density_reject_impossible_settings()
 -> Result<(), Box<dyn std::error::Error>> {
     let x = array![[0.], [1.], [1.], [3.]];

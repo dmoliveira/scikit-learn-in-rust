@@ -14,6 +14,8 @@ impl<'de> Deserialize<'de> for CategoricalModel {
             n_categories: Vec<usize>,
             batch_categories: Vec<usize>,
             counts: Vec<BTreeMap<usize, Vector>>,
+            #[serde(default)]
+            class_prior: Option<Vec<f64>>,
         }
         let Snapshot {
             config,
@@ -22,7 +24,10 @@ impl<'de> Deserialize<'de> for CategoricalModel {
             n_categories,
             batch_categories,
             counts,
+            class_prior,
         } = Snapshot::deserialize(d)?;
+        super::super::check_prior(class_prior.as_deref(), labels.len())
+            .map_err(D::Error::custom)?;
         let width = counts.len();
         if width == 0
             || n_categories.len() != width
@@ -78,6 +83,7 @@ impl<'de> Deserialize<'de> for CategoricalModel {
             n_categories,
             batch_categories,
             counts,
+            class_prior,
         })
     }
 }
