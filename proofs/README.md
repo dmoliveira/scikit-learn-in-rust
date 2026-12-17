@@ -9,7 +9,7 @@ trusted implementation on difficult inputs usually buys more confidence.
 | Priority for the next change | Paths | With a theorem link | When to spend the effort |
 |---|---:|---:|---|
 | [P1: Prove first](#p1-prove-first) | 66 | 66 | A shared rule has a precise specification and a mistake can look like a valid result. Examples: group isolation, sparse column maps and online state. |
-| [P2: Prove on change](#p2-prove-on-change) | 81 | 77 | A local identity justifies a shortcut or a solver step. Compare against a simple implementation on small inputs. |
+| [P2: Prove on change](#p2-prove-on-change) | 81 | 78 | A local identity justifies a shortcut or a solver step. Compare against a simple implementation on small inputs. |
 | [P3: Test first](#p3-test-first) | 60 | 44 | Most uncertainty comes from rounding, convergence, sampling, bindings or an inexpensive edge case. Revisit if an exact shared rule emerges. |
 
 ## What is checked
@@ -46,6 +46,7 @@ cargo test --locked --lib mt19937::
 cargo test --locked --lib covariance::graphical::tests::
 cargo test --locked --test random_projection --test ransac --test kernels --test covariance
 cargo test --locked --test svm_linear --test mlp --test nmf --test imputation
+cargo test --locked --features serde --test sparse_imputation --test numeric_state
 ```
 
 With a Python build of this checkout and the scikit-learn test dependencies,
@@ -61,6 +62,8 @@ python -m pytest -q tests/test_covariance.py
 python -m pytest -q tests/test_column_transformer.py tests/test_composed_names.py tests/test_frozen_composition.py tests/test_target_refit.py
 python -m pytest -q tests/test_column_recovery.py
 python benchmarks/check_column_recovery.py
+python -m pytest -q tests/test_imputation.py tests/test_sparse_imputation.py
+python benchmarks/check_missing_flags.py
 python -m pytest -q tests/test_ridge.py tests/test_multitask.py tests/test_active.py
 python -m pytest -q tests/test_histogram.py tests/test_stacking.py tests/test_ensemble_members.py tests/test_target_encoding.py
 python -m pytest -q tests/test_boosting.py tests/test_linear_model.py tests/test_neural_network.py
@@ -209,6 +212,9 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | `quadratic_units`, `range_units`, `retry_value`, `capped_overflow` | Restoring exact units multiplies variance by the squared factor but range by just one factor. When variance exceeds the output limit, a complete column at zero can still use a representable range. | [Overflow retries](../docs/scaling.md#can-the-sum-overflow-when-the-variance-fits) on 19,200 two-value cases with varying frequencies, storage and missingness recovered all 4,468 falsely rejected fits. Maximum relative error on recovered statistics was below `3e-16` against rational controls. The other 5,200 accepted values were unchanged; 9,532 unrepresentable or empty selections still failed. |
 | [FeatureMask](FeatureMask.lean) · `zero_mask`, `measured_mask`, `named_feature`, `varying_column`, `query_blocks` | At zero in exact arithmetic, the selected features are exactly those with distinct observations. For any fixed mask, the number of earlier survivors gives the position for both name and value across ordered query blocks. | Enumerated 55,986 [columns](../tests/variance_threshold.rs) of length 1–6 over absence, stored ±0, NaN, −8 and 4. On both builds, all **1,231,692 decisions** at 11 cutoffs in CSR and CSC matched pairwise squared differences; 524,056 [output names](../tests/test_feature_selection.py) matched original positions. |
 | `mask_remap`, `dense_projection`, `packed_row`, `dense_inverse`, `reselect` | With ordered distinct IDs and canonical sparse rows, adjacent offsets delimit the exact compact cells. Restoring these preserves the selected entries. A dense inverse zero-fills the other cells; selecting again recovers every compact row of the right width. | Changing the query missingness and splitting nine rows into four uneven blocks preserved all 2,395,158 stored payloads, including 598,506 NaNs and 448,764 negative zeros. The [dense paths](../src/feature_selection/projection.rs) matched 14,149,512 selected and 9,068,760 restored cells bit for bit. |
+| [MissingFlags](MissingFlags.lean) · `stored_gap`, `observed_count`, `sparse_schema`, `shared_schema`, `dropped_flag` | A stored gap lowers the observation count; an implicit zero does not. Sorting and deduplicating the gaps gives the same fitted axis as the imputer's counts. An entirely missing field can lose its value column but still have a flag. | Across 1,536 [imputer fits](../tests/test_imputation.py), all 73,728 appended flags agreed with the original masks, including 12,288 for dropped values. For 784 object inputs, 300 false rejections, 144 wrong schemas and 288 query discrepancies against scikit-learn fell to zero. |
+| `error_on_new`, `empty_strict`, `split_acceptance`, `same_flags`, `flag_slot` | Every gap in a strict missing-only query must be in a field that had a training gap. Training rank fixes each [flag and name](../docs/fitted-state.md#which-gaps-get-a-flag-tomorrow), even after an empty value prefix. | All 65,536 dense, CSR, CSC and COO decisions matched direct set inclusion (7,596 rejections). Using fitted positions removed 294,912 wrong cells out of 589,824 after edits to the public report. All 6,144 untouched controls agreed. All 384 failed first fits or refits now preserve state, and all 192 successful retries install their new schema. |
+| [IndicatorRows](IndicatorRows.lean) · `collect_columns`, `ordered_hits`; [MissingFlags](MissingFlags.lean) · `sparse_flag`, `full_width`, `joined_row`, `packed_flag` | Ordered query gaps map directly to the positive fitted bits. Offsetting by retained width leaves the joined CSR row canonical. The proofs assume valid input rows and stop before the Python CSC conversion. | The [independent check](../benchmarks/check_missing_flags.py) compared 1,215 layouts and 972 split batches on both builds: all 259,200 cells, 171,720 stored entries and 9,315 CSC offsets agreed. Of 120,528 row pairs, exactly 12,496 had identical flags. |
 | [StepUp](StepUp.lean) · `sorted_rank`, `fdr_fallback`, `fdr_search`, `fdr_support`, `observed_boundary` | For nondecreasing cutoffs computed for the original family, any recount budget and the filtered sort give the same largest passing rank as a full sort. Exactly that many columns pass. At a positive rank, the last observed passing value and the computed cutoff pick the same columns. | [Rust](../src/feature_selection/univariate.rs) uses eight passes. [Tests](../tests/feature_selection.rs) compare with an independent full sort on 1,066 staircases, including 700 that require the fallback. This proves the [selection rule](../docs/selection.md), not statistical error control or floating-point accuracy. |
 | `ordered_support`, `strict_cutoffs`, `first_cut_in_step_up` | Undefined tests keep their positions but never qualify. The strict FPR and FWE masks differ exactly on a half-open interval. Every value at or below the first nondecreasing step-up cutoff survives, so the mask contains the strict Bonferroni discoveries at that threshold. | [Boundary checks](../tests/feature_selection.rs) exercise all three rules on 76,832 four-column families: two α values, four ranks, each cutoff and its adjacent floats, signed zero and NaN. |
 | [BitMasks](BitMasks.lean) · `clear_lowest`, `drain_word`, `drain_prefix`, `reverse_prefix`, `ranked_block`, `tie_budget` | For a nonzero word, `x & (x − 1)` removes exactly the bit identified by counting trailing zeros. A budgeted loop takes a prefix of the set positions. Reversing blocks and bits takes the latest ties first. Given the strict and equal masks, the final word visits the union once each. | [Selectors](../src/feature_selection/univariate.rs) use 32-bit words and [histogram leaves](../src/ensemble/histogram/batch.rs) use 64. [Rank checks](../tests/feature_selection.rs) cover all 32 tail sizes, eight offsets and 12,464 tie budgets per selector. Both methods matched stable full rankings at all 439,516 selected positions each, despite [opposite tie policies](../docs/selection.md#which-sensors-win-a-tie). |
@@ -235,15 +241,15 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1086 across 60 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **187 paths** (previously 55) to **1023 distinct declarations**
-(previously 143) through 1726 scoped links. Of the 1553 added links, 148 point
-to existing declarations and 1405 to new ones. A link can describe just one
+to 1107 across 61 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **188 paths** (previously 55) to **1044 distinct declarations**
+(previously 143) through 1761 scoped links. Of the 1588 added links, 148 point
+to existing declarations and 1440 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
 The [reference results](../docs/reliability/README.md) are independent: 100 paths
-have a recorded pass (96 also have a theorem link), 91 have mappings without
+have a recorded pass (97 also have a theorem link), 91 have mappings without
 outcomes, and 16 are uncurated. The operation archives distinguish 11 directly
 compared paths, eight exercised in pipelines and three with known differences.
 These counts overlap: passing one comparison does not settle the others.
@@ -275,7 +281,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Holdout](Holdout.lean) | 16 | Quota rounding bounds, shuffled ties, residual counts, training isolation and single-logit validation |
 | [IndexedTraining](IndexedTraining.lean) | 17 | Tiled gathers, indexed CSR transpose, complete columns, path size, warm starts, ratio resets and gap isolation |
 | [IndicatorBlocks](IndicatorBlocks.lean) | 22 | Dropped levels, unknown collisions, empty layouts, checked inverses and identical name, bit and CSR positions |
-| [IndicatorRows](IndicatorRows.lean) | 22 | Shared CSR row offsets, declared class positions, multilabel collisions, inverse replay and exact duplicate sums |
+| [IndicatorRows](IndicatorRows.lean) | 24 | Shared CSR row offsets, ordered sparse lookup, declared class positions, multilabel collisions, inverse replay and exact duplicate sums |
 | [IsotonicPool](IsotonicPool.lean) | 17 | Increasing weighted least squares, tied observations, residual bounds, ordered plateaus, count comparisons and binary ties |
 | [Kernels](Kernels.lean) | 26 | Centering, pair updates, Gaussian process quadratic forms |
 | [KeyStorage](KeyStorage.lean) | 7 | Fixed-width padding collisions, extra matches, tagged vocabulary guards and independent query storage |
@@ -283,6 +289,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [LogitTail](LogitTail.lean) | 21 | Omitted maxima, balanced gradients, log-score gaps, weighted deltas and curvature recovery |
 | [MemberLabels](MemberLabels.lean) | 13 | Frozen vocabulary selection, ambiguous tokens, mixed votes, hard features, output decoding and margin orientation |
 | [MemberOrder](MemberOrder.lean) | 21 | Worker limits, indexed outcomes, first errors, named slots, weight alignment, stacked columns and refit rejection |
+| [MissingFlags](MissingFlags.lean) | 19 | Fixed indicator order, new-gap errors, observed counts, dropped values, mask collisions and appended sparse columns |
 | [NaiveBayes](NaiveBayes.lean) | 9 | Class counts, likelihoods, discriminants and topic mass |
 | [NativeColumns](NativeColumns.lean) | 11 | Fit order, weighted predictions, packed fold paths, stack addresses, class indicators and response domains |
 | [Neighbors](Neighbors.lean) | 24 | Pruning, strict radius gaps, ordered folds over sparse rows, exact votes, radius fallback labels, probability columns and density |
@@ -386,8 +393,8 @@ leaves stopping tolerances and finite-precision convergence to tests.
 | ensemble | `GradientBoostingClassifier`, `GradientBoostingRegressor`, `AdaBoostClassifier` | `leaf_update`, `multiclass_curvature`, `samme_gap`, `fit_apply`, `residual_shrinkage` | Match staged scores to prefix sums of weighted learners under each model's normalization. [Boosting](../tests/boosting.rs), [AdaBoost](../src/ensemble/adaboost.rs) |
 | ensemble | `AdaBoostRegressor` | `flat_traversal` | The first cumulative weight at least half the total yields the lower weighted median for positive mass. [Weighted median](../src/ensemble/adaboost.rs) |
 | feature_extraction | `CountVectorizer`, `TfidfTransformer`, `TfidfVectorizer` | — | Count a token once per document for document frequency, even with repeated tokens and empty rows. [Text](../tests/test_text.py) |
-| impute | `SimpleImputer`, `KNNImputer` | `mean_excess`, `shared_distance_order` | Donors must observe the target feature; separate no overlap, zero distance and the column fallback. [Missing data](../tests/imputation.rs) |
-| impute | `MissingIndicator` | — | Freeze training indicator order when query missingness changes. [Indicators](../tests/imputation.rs) |
+| impute | `SimpleImputer`, `KNNImputer` | `mean_excess`, `shared_distance_order`, `counted_schema`, `dropped_flag`, `flag_slot`, `packed_flag` | Donors must observe the target feature; separate no overlap, zero distance and the column fallback. [Missing data](../tests/imputation.rs) |
+| impute | `MissingIndicator` | `stored_gap`, `shared_schema`, `error_on_new`, `same_flags`, `flag_slot`, `packed_flag` | Check when changes to fitted flag positions can be detected from saved output alone. [Indicators](../tests/numeric_state.rs), [layouts](../benchmarks/check_missing_flags.py) |
 | isotonic | `IsotonicRegression` | `tied_loss`, `final_stack`, `least_squares`, `weighted_sum`, `count_stack` | Extend optimality to decreasing fits and box constraints; check interpolation after collapsing clipped plateaus. [Isotonic](../tests/isotonic.rs) |
 | kernel_ridge | `KernelRidge` | `weighted_dual`, `dot_intersection`, `training_cell`, `excluded_column` | Show that omitting zero-mass rows preserves the positive-mass system under an invertibility assumption. [Kernels](../tests/kernels.rs) |
 | linear_model | `ElasticNet`, `Lasso`, `MultiTaskElasticNet`, `MultiTaskLasso` | `coordinate_minimum`, `negative_curvature_step`, `block_minimum`, `training_weights`, `centered_entry`, `norm_and_correlation`, `residual_update` | Compose stored, deferred and gap updates; prove the cached residual equals recomputation after a full sweep. [Weight signs](../docs/sample-weights.md#what-if-every-weight-changes-sign), [multi-task](../tests/multitask.rs) |
@@ -425,7 +432,7 @@ does not control eigensolver accuracy or convergence.
 | feature_extraction | `PatchExtractor` | — | Patch order, legal image boundaries and output shape. [Features](../tests/features.rs) |
 | frozen | `FrozenEstimator` | `isolation_iff`, `candidate_value`, `previous_fit`, `fitted_iff`, `frozen_prefix`, `fixed_cell`, `common_vocabulary`, `member_code` | Verify identity of the wrapped model across saved state and third-party clone hooks. [Frozen fit](../tests/compose.rs), [search clones](../tests/test_frozen_composition.py) |
 | gaussian_process | `GaussianProcessClassifier`, `GaussianProcessRegressor` | `laplace_newton_row`, `gp_variance_square` | Duplicate points, ill-conditioning and approximate posterior probabilities. [GP](../tests/test_gaussian_process.py) |
-| impute | `IterativeImputer` | `imputation_bounds`, `shuffled_ids` | Convergence, column order, all-missing features and clipping. [Imputation](../tests/imputation.rs) |
+| impute | `IterativeImputer` | `imputation_bounds`, `shuffled_ids`, `flag_slot`, `same_flags` | Convergence, column order, all-missing features and clipping. [Imputation](../tests/imputation.rs) |
 | kernel_approximation | `Nystroem` | `permutation_prefix` | Check Gram reconstruction for repeated or nearly dependent landmarks. [Landmarks](../tests/kernels.rs) |
 | kernel_approximation | `AdditiveChi2Sampler`, `PolynomialCountSketch`, `RBFSampler`, `SkewedChi2Sampler` | — | Domain boundaries, sampled bases and approximate Gram error across seeds. [Approximations](../tests/test_kernels.py) |
 | linear_model | `ARDRegression`, `BayesianRidge` | `diagonal_gap`, `posterior_variance` | Active-set thresholds and predictive uncertainty in wide or rank-deficient designs. [Bayesian](../tests/bayesian.rs) |

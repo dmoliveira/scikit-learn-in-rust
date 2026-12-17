@@ -5470,7 +5470,8 @@
     {
       "module": "impute",
       "name": "IterativeImputer",
-      "tests": ["tests/imputation.rs", "tests/test_imputation.py"],
+      "source": ["src/impute/iterative.rs", "src/impute.rs", "bindings/src/transforms.rs", "python/sklearn_rust/impute.py"],
+      "tests": ["tests/imputation.rs", "tests/test_imputation.py", "tests/test_fitted_state.py"],
       "theorems": [
         {
           "name": "shuffled_ids",
@@ -5481,30 +5482,226 @@
           "name": "imputation_bounds",
           "path": "proofs/Baselines.lean",
           "scope": "If the true value lies within the specified bounds, clipping an imputation cannot increase its squared error."
+        },
+        {
+          "name": "counted_schema",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "The initial imputer's observation counts identify exactly the ordered training-gap positions to save before the iterative updates."
+        },
+        {
+          "name": "dropped_flag",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "With nonempty training data and indicators enabled, a value dropped by the initial empty-column rule still contributes a flag."
+        },
+        {
+          "name": "flag_slot",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Given aligned value and name widths, the appended flag, its name and the separate Boolean mask all refer to the same original query field. The intermediate regressions are independent of this layout claim."
+        },
+        {
+          "name": "same_flags",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Two original gap patterns give identical flag suffixes iff they agree on every training-gap column, regardless of the predictor order."
         }
       ]
     },
     {
       "module": "impute",
       "name": "KNNImputer",
-      "tests": ["tests/imputation.rs"],
+      "source": ["src/impute/knn.rs", "src/impute.rs", "bindings/src/transforms.rs", "python/sklearn_rust/impute.py"],
+      "tests": ["tests/imputation.rs", "tests/test_imputation.py", "tests/test_fitted_state.py"],
       "theorems": [
         {
           "name": "shared_distance_order",
           "path": "proofs/Neighbors.lean",
           "scope": "With positive overlap counts, the common feature count cancels from comparisons of rescaled squared distances."
+        },
+        {
+          "name": "counted_schema",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Selecting by observation count in the mean initialization gives exactly the ordered training columns with at least one missing reading."
+        },
+        {
+          "name": "dropped_flag",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "For nonempty training data, dropping a field without observations still leaves its position in the enabled indicator axis."
+        },
+        {
+          "name": "flag_slot",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "With aligned value and name widths, the separate mask and the appended flag and name use the same training rank and original field. This does not assume a particular donor."
+        },
+        {
+          "name": "same_flags",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "The appended masks agree exactly for queries with identical missingness in the training-gap columns, independently of the filled values."
+        }
+      ]
+    },
+    {
+      "module": "impute",
+      "name": "MissingIndicator",
+      "source": [
+        "src/impute.rs", "src/impute/sparse.rs", "src/impute/checkpoint.rs",
+        "bindings/src/transforms.rs", "python/sklearn_rust/impute.py"
+      ],
+      "tests": [
+        "tests/imputation.rs", "tests/sparse_imputation.rs", "tests/numeric_state.rs",
+        "tests/test_imputation.py", "tests/test_sparse_imputation.py", "tests/test_fitted_state.py",
+        "benchmarks/check_missing_flags.py"
+      ],
+      "theorems": [
+        {
+          "name": "stored_gap",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "On an ordered CSR row a column is flagged iff lookup finds an explicit missing reading. An absent entry and a stored zero are both observed."
+        },
+        {
+          "name": "gap_order",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Keeping just the missing entries in a canonical sparse row gives strictly increasing original positions within the input width."
+        },
+        {
+          "name": "collect_columns",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "Sorting and deduplicating any stream of in-range missing positions produces exactly the columns found by a dense membership scan."
+        },
+        {
+          "name": "sparse_schema",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "With bounded training gaps, collecting just the stored gaps or taking the full sparse axis gives the same fitted positions as dense selection under either feature policy."
+        },
+        {
+          "name": "fitted_columns",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "The fitted indices are strictly increasing and select exactly the in-range positions that are enabled by the all-columns policy or have a training gap."
+        },
+        {
+          "name": "same_schema",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "At the same width, two missing-only fits with bounded positions have identical columns iff the union of their training gaps is the same. Multiplicity and row order do not matter."
+        },
+        {
+          "name": "shared_schema",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "On canonical sparse training data the standalone missing-only fit and the imputer's count-based flag selection give the same ordered positions."
+        },
+        {
+          "name": "error_on_new",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "After checking shape and input values, a query passes the new-gap check iff the policy permits new gaps, all columns are kept, or all query gaps lie on training-gap columns."
+        },
+        {
+          "name": "split_acceptance",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "For a fixed fitted axis and policy, the new-gap check accepts concatenated query batches exactly when both batches pass independently."
+        },
+        {
+          "name": "empty_strict",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "With no fitted flag columns, a strict new-gap check accepts exactly the batches with no gaps at all."
+        },
+        {
+          "name": "same_flags",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Two accepted query rows have the same flags iff they agree on missingness at all fitted positions. Data at other fields cannot move a bit."
+        },
+        {
+          "name": "flag_slot",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "The number of earlier selected fields locates both the name and Boolean value for an original field, including on the precomputed imputer mask path."
+        },
+        {
+          "name": "ordered_hits",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "For increasing query gaps and fitted columns, emitting successful binary searches in input order agrees with testing every fitted column for membership."
+        },
+        {
+          "name": "sparse_flag",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "With ordered positions the sparse output contains a given compact index exactly when the corresponding dense flag is true."
+        },
+        {
+          "name": "full_width",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "If a canonical fitted axis fills the input width, direct use of each in-range query gap position agrees with checking and translating the index."
+        },
+        {
+          "name": "packed_flag",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Adjacent offsets in packed output recover a positive flag at a fitted position iff that source field is missing in the same ordered query row. Standalone flags start at zero."
         }
       ]
     },
     {
       "module": "impute",
       "name": "SimpleImputer",
-      "tests": ["tests/preprocess.rs"],
+      "source": ["src/impute.rs", "src/impute/sparse.rs", "bindings/src/transforms.rs", "python/sklearn_rust/impute.py"],
+      "tests": [
+        "tests/preprocess.rs", "tests/imputation.rs", "tests/sparse_imputation.rs", "tests/numeric_state.rs",
+        "tests/test_imputation.py", "tests/test_sparse_imputation.py", "tests/test_fitted_state.py",
+        "benchmarks/check_missing_flags.py"
+      ],
       "theorems": [
         {
           "name": "mean_excess",
           "path": "proofs/Baselines.lean",
           "scope": "For mean imputation the mean minimizes constant squared error on the observed training values only."
+        },
+        {
+          "name": "observed_count",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Subtracting the number of stored gaps from the row count equals counting observed rows, including implicit zeros in canonical CSR. Numeric payloads are opaque to this count."
+        },
+        {
+          "name": "gap_count",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "The observed count is below the row count exactly when at least one original row had a gap in that field."
+        },
+        {
+          "name": "counted_schema",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Selecting indicators by the training observation counts gives the ordered missing-only axis, independently of the chosen fill statistic."
+        },
+        {
+          "name": "shared_schema",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "For canonical CSR training rows, the imputer's count-based flag axis is identical to the standalone sparse indicator's sorted, deduplicated gap positions."
+        },
+        {
+          "name": "dropped_flag",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "A value dropped under the empty-column rule was missing in every nonempty training batch row and retains its own position among enabled flags."
+        },
+        {
+          "name": "flag_slot",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Given equally long value and name prefixes, the appended name, appended bit and separate indicator mask refer to the same original query column at its training rank."
+        },
+        {
+          "name": "same_flags",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "With indicators enabled, the suffixes agree iff all fields with a training gap agree in query missingness. The imputed value prefixes can differ."
+        },
+        {
+          "name": "sparse_flag",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "For ordered query gaps and fitted positions, shifting by the retained value width emits precisely the positive dense flags."
+        },
+        {
+          "name": "full_width",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "If every field has a fitted flag, emitting the original query position shifted by the value width gives the same result as per-gap lookups."
+        },
+        {
+          "name": "joined_row",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Appending translated flags to a canonical stored value row leaves the joined indices strictly increasing and within the combined width, even when either block is empty."
+        },
+        {
+          "name": "packed_flag",
+          "path": "proofs/MissingFlags.lean",
+          "scope": "Given in-range value positions, adjacent CSR offsets expose each fitted flag at its shifted column exactly when that original query field is missing. Value arithmetic and CSC conversion are separate."
         }
       ]
     },
