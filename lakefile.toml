@@ -9,8 +9,13 @@ defaultTargets = [
     "IndexedTraining", "FoldWeights", "SparseCenter", "BranchLayout", "ParameterTable",
     "ThresholdCurves", "PooledCalibration", "IsotonicPool", "NestedParams", "FrozenSlots",
     "ParameterKeys", "FoldColumns", "MemberLabels", "CallbackBuffers", "TargetUnits",
-    "SparseVariance", "FeatureMask", "KeyStorage",
+    "SparseVariance", "FeatureMask", "KeyStorage", "IndicatorBlocks",
 ]
+
+[[lean_lib]]
+name = "IndicatorBlocks"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "KeyStorage"
