@@ -1,5 +1,5 @@
-//! Cross-fitted target encoding. Prefix and suffix moments exclude a
-//! validation fold without subtracting large, nearly equal totals.
+//! Cross-fitted target encoding. Exclude validation rows using integer
+//! class counts or, for continuous targets, prefix and suffix moments.
 use super::LabelEncoder;
 use crate::{
     Array2, Labels, Matrix, Result, Vector, check_folds, mt19937::Mt19937,
@@ -242,38 +242,129 @@ impl Stats {
     }
 }
 
-// `rows` is sorted by validation fold. Keep only nonempty groups, so
-// a unique identifier needs one group even for leave-one-out encoding.
-fn aggregate(
-    rows: &[usize],
-    folds: &Labels,
-    value: impl Fn(usize) -> f64,
-    scratch: &mut Vec<(usize, Stats, Stats)>,
-    mut exclude: impl FnMut(&[usize], usize, Stats) -> Result<()>,
-) -> Result<Stats> {
-    scratch.clear();
-    let mut all = Stats::default();
-    for group in rows.chunk_by(|&i, &j| folds[i] == folds[j]) {
-        let mut part = Stats::default();
-        for &i in group {
-            let v = value(i);
-            let delta = v - part.mean;
-            part.n += 1;
-            part.mean += delta / part.n as f64;
-            part.m2 += delta * (v - part.mean);
+// `rows` is sorted by validation fold, globally or within one category.
+// Keep only nonempty runs, even for leave-one-out encoding.
+trait Summary: Copy + Default {
+    type Scratch: Default;
+
+    fn aggregate(
+        t: &Targets<'_>,
+        rows: &[usize],
+        folds: &Labels,
+        all: &mut [Self],
+        scratch: &mut Self::Scratch,
+        exclude: impl FnMut(usize, &[usize], usize, Self) -> Result<()>,
+    ) -> Result<()>;
+
+    fn stats(self) -> Stats;
+
+    fn estimate(self, prior: Self, smooth: Option<f64>) -> Result<f64> {
+        self.stats().estimate(prior.stats(), smooth)
+    }
+}
+
+impl Summary for Stats {
+    type Scratch = Vec<(usize, Stats, Stats)>;
+
+    fn stats(self) -> Stats {
+        self
+    }
+
+    fn aggregate(
+        t: &Targets<'_>,
+        rows: &[usize],
+        folds: &Labels,
+        all: &mut [Self],
+        scratch: &mut Self::Scratch,
+        mut exclude: impl FnMut(usize, &[usize], usize, Self) -> Result<()>,
+    ) -> Result<()> {
+        scratch.clear();
+        let mut total = Stats::default();
+        for group in rows.chunk_by(|&i, &j| folds[i] == folds[j]) {
+            let mut part = Stats::default();
+            for &i in group {
+                let v = t.y[i];
+                let delta = v - part.mean;
+                part.n += 1;
+                part.mean += delta / part.n as f64;
+                part.m2 += delta * (v - part.mean);
+            }
+            scratch.push((group.len(), total, part));
+            total = total.merge(part);
         }
-        scratch.push((group.len(), all, part));
-        all = all.merge(part);
+        let mut suffix = Stats::default();
+        let mut end = rows.len();
+        for &(size, before, part) in scratch.iter().rev() {
+            let start = end - size;
+            let held = &rows[start..end];
+            exclude(0, held, folds[held[0]], before.merge(suffix))?;
+            suffix = part.merge(suffix);
+            end = start;
+        }
+        all[0] = total;
+        Ok(())
     }
-    let mut suffix = Stats::default();
-    let mut end = rows.len();
-    for &(size, before, part) in scratch.iter().rev() {
-        let start = end - size;
-        exclude(&rows[start..end], folds[rows[start]], before.merge(suffix))?;
-        suffix = part.merge(suffix);
-        end = start;
+}
+
+#[derive(Clone, Copy, Default)]
+struct Count {
+    n: usize,
+    hits: usize,
+}
+
+impl Summary for Count {
+    type Scratch = Vec<usize>;
+
+    fn stats(self) -> Stats {
+        if self.n == 0 {
+            return Stats::default();
+        }
+        let hits = self.hits as f64;
+        Stats {
+            n: self.n,
+            mean: hits / self.n as f64,
+            m2: hits * (self.n - self.hits) as f64 / self.n as f64,
+        }
     }
-    Ok(all)
+
+    fn aggregate(
+        t: &Targets<'_>,
+        rows: &[usize],
+        folds: &Labels,
+        all: &mut [Self],
+        scratch: &mut Self::Scratch,
+        mut exclude: impl FnMut(usize, &[usize], usize, Self) -> Result<()>,
+    ) -> Result<()> {
+        let labels = t.labels.as_ref().unwrap();
+        // Binary output is always the indicator of code 1, including
+        // when the only observed class has code 0.
+        let start = usize::from(t.kind == TargetType::Binary);
+        scratch.resize(start + all.len(), 0);
+        let histogram = |ids: &[usize], counts: &mut [usize]| {
+            counts.fill(0);
+            for &i in ids {
+                counts[labels[i]] += 1;
+            }
+        };
+        histogram(rows, scratch);
+        for (c, total) in all.iter_mut().enumerate() {
+            *total = Count {
+                n: rows.len(),
+                hits: scratch[start + c],
+            };
+        }
+        for held in rows.chunk_by(|&i, &j| folds[i] == folds[j]) {
+            if held.len() != rows.len() {
+                histogram(held, scratch);
+            }
+            let n = rows.len() - held.len();
+            for (c, total) in all.iter().enumerate() {
+                let hits = total.hits - scratch[start + c];
+                exclude(c, held, folds[held[0]], Count { n, hits })?;
+            }
+        }
+        Ok(())
+    }
 }
 
 struct Targets<'a> {
@@ -320,14 +411,6 @@ impl<'a> Targets<'a> {
             classes,
             kind,
         })
-    }
-
-    fn value(&self, i: usize, c: usize) -> f64 {
-        match &self.labels {
-            None => self.y[i],
-            Some(ids) if self.kind == TargetType::Binary => ids[i] as f64,
-            Some(ids) => f64::from(ids[i] == c),
-        }
     }
 }
 
@@ -413,13 +496,28 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
             return Err("expected a sorted, distinct vocabulary per feature");
         }
         let t = Targets::new(y, self.target_type)?;
+        let training = !matches!(split, Split::Full);
+        let folds = self.partition(&t, split)?;
+        if t.labels.is_some() {
+            self.encode::<Count>(x, t, folds, training)
+        } else {
+            self.encode::<Stats>(x, t, folds, training)
+        }
+    }
+
+    fn encode<S: Summary>(
+        &self,
+        x: &Array2<T>,
+        t: Targets<'_>,
+        folds: Labels,
+        training: bool,
+    ) -> Result<(TargetMap<T>, Option<Matrix>)> {
+        let (n, p) = x.dim();
         let width = if t.kind == TargetType::Multiclass {
             t.classes.len()
         } else {
             1
         };
-        let training = !matches!(split, Split::Full);
-        let folds = self.partition(&t, split)?;
         let count = folds.iter().max().unwrap() + 1;
         if width > isize::MAX as usize / size_of::<f64>() / p / n {
             return Err("encoded design too wide");
@@ -428,25 +526,22 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         let mut order: Vec<_> = (0..n).collect();
         order.sort_unstable_by_key(|&i| (folds[i], i));
         let mut means = Vector::zeros(width);
-        let mut globals = vec![Stats::default(); width];
-        let mut priors = vec![Stats::default(); width * count];
-        let mut scratch = Vec::new();
-        for c in 0..width {
-            globals[c] = aggregate(
-                &order,
-                &folds,
-                |i| t.value(i, c),
-                &mut scratch,
-                |_, f, train| {
-                    priors[c * count + f] = train;
-                    Ok(())
-                },
-            )?;
-            means[c] = globals[c].mean;
-            if !means[c].is_finite() || !globals[c].m2.is_finite() {
+        let mut globals = vec![S::default(); width];
+        let mut priors = vec![S::default(); count * width];
+        let mut scratch = S::Scratch::default();
+        let save_prior = |c: usize, _: &[usize], f: usize, train: S| {
+            priors[f * width + c] = train;
+            Ok(())
+        };
+        S::aggregate(&t, &order, &folds, &mut globals, &mut scratch, save_prior)?;
+        for (c, global) in globals.iter().enumerate() {
+            let stats = global.stats();
+            means[c] = stats.mean;
+            if !stats.mean.is_finite() || !stats.m2.is_finite() {
                 return Err("target moments overflow");
             }
         }
+        let mut totals = vec![S::default(); width];
         let mut categories = Vec::with_capacity(p);
         let mut encodings = Vec::with_capacity(p);
         for (j, col) in x.columns().into_iter().enumerate() {
@@ -465,29 +560,24 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
                 } else {
                     Some(idx)
                 };
-                for c in 0..width {
-                    let all = aggregate(
-                        rows,
-                        &folds,
-                        |i| t.value(i, c),
-                        &mut scratch,
-                        |held, f, train| {
-                            if let Some(z) = &mut output {
-                                let prior = priors[c * count + f];
-                                let estimate = if code.is_some() {
-                                    train.estimate(prior, self.smooth)?
-                                } else {
-                                    prior.mean
-                                };
-                                for &i in held {
-                                    z[[j * width + c, i]] = estimate;
-                                }
-                            }
-                            Ok(())
-                        },
-                    )?;
-                    if let Some(k) = code {
-                        table[[k, c]] = all.estimate(globals[c], self.smooth)?;
+                let encode = |c: usize, held: &[usize], f: usize, train: S| {
+                    if let Some(z) = &mut output {
+                        let prior = priors[f * width + c];
+                        let estimate = if code.is_some() {
+                            train.estimate(prior, self.smooth)?
+                        } else {
+                            prior.stats().mean
+                        };
+                        for &i in held {
+                            z[[j * width + c, i]] = estimate;
+                        }
+                    }
+                    Ok(())
+                };
+                S::aggregate(&t, rows, &folds, &mut totals, &mut scratch, encode)?;
+                if let Some(k) = code {
+                    for c in 0..width {
+                        table[[k, c]] = totals[c].estimate(globals[c], self.smooth)?;
                     }
                 }
             }

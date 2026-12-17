@@ -221,6 +221,36 @@ fn a_class_absent_from_training_still_has_its_original_column() -> Result<()> {
 }
 
 #[test]
+fn balanced_class_counts_keep_their_tie_across_fold_and_row_orders() -> Result<()> {
+    // The second class comes first in the input, but the class axis is
+    // sorted. Four successive ones followed by four zeros used to give
+    // the second class a strict lead even with one constant category.
+    let y = array![1., 1., 1., 1., 0., 0., 0., 0., 1., 0.];
+    let x = Array2::from_shape_fn((10, 2), |(i, j)| if j == 0 { 0 } else { i });
+    for folds in [
+        array![0, 0, 0, 0, 0, 0, 0, 0, 1, 1],
+        array![2, 0, 2, 0, 2, 0, 2, 0, 1, 1],
+    ] {
+        for target_type in [TargetType::Binary, TargetType::Multiclass] {
+            for smooth in [None, Some(0.), Some(1.)] {
+                let cfg = TargetEncoder {
+                    target_type,
+                    smooth,
+                    ..Default::default()
+                };
+                let (map, held) = cfg.fit_transform_with_folds(&x, &y, &folds)?;
+                assert!(held.iter().all(|&v| v == 0.5));
+                assert!(map.target_mean().iter().all(|&v| v == 0.5));
+                let queries = array![[0, 10], [1, 11]];
+                assert!(map.transform(&queries)?.iter().all(|&v| v == 0.5));
+                assert_eq!(map.encodings(), cfg.fit(&x, &y)?.encodings());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn complements_match_independent_refits_without_using_validation_targets() -> Result<()> {
     let x = Array2::from_shape_fn((103, 3), |(i, j)| i % (5 + j * 9));
     let y = Vector::from_shape_fn(103, |i| ((i * 7) % 19) as f64 + 0.32);
