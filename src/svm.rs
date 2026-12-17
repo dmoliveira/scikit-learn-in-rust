@@ -61,13 +61,14 @@ fn penalties(x: Features<'_>, c: f64, w: Option<&Vector>) -> Result<Vector> {
 }
 
 fn classification(
-    x: Features<'_>,
+    mut costs: Vector,
     y: &Labels,
-    c: f64,
-    w: Option<&Vector>,
     weight: &ClassWeight,
+    // LIBSVM multiplies the class penalty first. This matters when the
+    // last bit determines whether a support fixes the intercept.
+    row_weights: Option<&Vector>,
 ) -> Result<(Vec<usize>, Vector)> {
-    let mut costs = penalties(x, c, w)?;
+    sample_weight::check(row_weights, costs.len(), Rules::POSITIVE)?;
     let mut classes = y.to_vec();
     classes.sort_unstable();
     classes.dedup();
@@ -81,13 +82,16 @@ fn classification(
         counts[j] += 1;
     }
     let mut active = vec![false; k];
-    for (cost, &j) in costs.iter_mut().zip(&ids) {
+    for (i, (cost, &j)) in costs.iter_mut().zip(&ids).enumerate() {
         *cost *= match weight {
             ClassWeight::Uniform => 1.,
             ClassWeight::Balanced => y.len() as f64 / k as f64 / counts[j] as f64,
             ClassWeight::Values(v) if v.len() == k => v[j],
             _ => return Err("expected one multiplier per class"),
         };
+        if let Some(w) = row_weights {
+            *cost *= w[i];
+        }
         if !cost.is_finite() || *cost < 0. {
             return Err("invalid weighted penalty");
         }

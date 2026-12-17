@@ -1,5 +1,6 @@
 """Support Vector Machines with native and FerroLearn pair solvers."""
 import warnings
+from collections.abc import Callable
 from numbers import Real
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -15,6 +16,7 @@ from .linear_model import _linear_labels
 _SVC = TypeVar("_SVC", bound="LinearSVC")
 _SVR = TypeVar("_SVR", bound="LinearSVR")
 _OneClass = TypeVar("_OneClass", bound="OneClassSVM")
+_KernelSVC = TypeVar("_KernelSVC", bound="SVC")
 _KernelSVR = TypeVar("_KernelSVR", bound="_KernelRegressor")
 
 
@@ -26,6 +28,18 @@ def _gamma_args(gamma):
 
 def _one_vs_one_coef(dual_coef, n_support, support_vectors):
     """Reconstruct one-vs-one linear coefficients in (0v1, 0v2, ..., 1v2, ...) order."""
+    if hasattr(support_vectors, "tocsr"):
+        # SciPy's CSR product allocates scratch space per output column.
+        # Renumber occupied columns for very wide inputs, once for all pairs.
+        width = support_vectors.shape[1]
+        if width > max(4096, 8 * support_vectors.nnz):
+            columns, ids = np.unique(support_vectors.indices, return_inverse=True)
+            csr = type(support_vectors)
+            compact = csr((support_vectors.data, ids, support_vectors.indptr),
+                          shape=(support_vectors.shape[0], len(columns)))
+            coef = _one_vs_one_coef(dual_coef, n_support, compact)
+            return csr((coef.data, columns[coef.indices], coef.indptr),
+                       shape=(coef.shape[0], width))
     n_classes = len(n_support)
     if n_classes <= 2:
         return dual_coef @ support_vectors
@@ -39,30 +53,28 @@ def _one_vs_one_coef(dual_coef, n_support, support_vectors):
                 + dual_coef[i, starts[j]:ends[j]] @ support_vectors[starts[j]:ends[j]]
             )
             rows.append(w)
+    if hasattr(support_vectors, "tocsr"):
+        from scipy.sparse import vstack  # type: ignore[import-untyped]
+        return vstack(rows, format="csr")
     return np.vstack(rows)
 
 
 class _KernelSvm(_Estimator):
+    kernel: str
+    support_vectors_: NDArray[np.float64] | _SparseRows
+    dual_coef_: NDArray[np.float64] | _SparseRows
+    n_support_: NDArray[np.int32]
+    intercept_: NDArray[np.float64]
     _params: tuple[str, ...] = ("C", "kernel", "degree", "gamma", "coef0", "shrinking", "tol", "max_iter")
-
-    def _max_iter(self):
-        return 0 if self.max_iter < 0 else _integer(self.max_iter, "max_iter", 0)
 
 
 class _ClassificationSvm(_Classifier, _KernelSvm):
     def _voting(self):
+        if self.decision_function_shape not in ("ovo", "ovr"):
+            raise ValueError("decision_function_shape must be 'ovo' or 'ovr'")
         if not isinstance(self.break_ties, (bool, np.bool_)):
             raise ValueError("break_ties must be boolean")
         return self.decision_function_shape, bool(self.break_ties)
-
-    def _store_classifier(self, model, x, classes, weights):
-        self.classes_, self.class_weight_ = classes, weights
-        self.support_ = model.support()
-        self.support_vectors_ = model.support_vectors()
-        self.dual_coef_ = model.dual_coef()
-        self.intercept_ = model.intercept()
-        self.n_support_ = model.n_support()
-        return self._store(model, x)
 
     def _probability_enabled(self):
         if self.probability == "deprecated":
@@ -72,12 +84,18 @@ class _ClassificationSvm(_Classifier, _KernelSvm):
         return bool(self.probability)
 
     @_Classifier._response_name("predict_proba")
-    def _predict_proba(self, X):
+    def _predict_proba(self, X: ArrayLike) -> NDArray[np.float64]:
         model = self._fitted()
-        return (getattr(self, "_calibrator", None) or model).predict_proba(_array(X))
+        rows = self._checked_matrix(X, self.n_features_in_)
+        if hasattr(rows, "tocsr"):
+            raise ValueError("Probability calibration requires dense rows")
+        x = _array(rows)
+        if not np.isfinite(x).all():
+            raise ValueError("Probability calibration requires finite rows")
+        return (getattr(self, "_calibrator", None) or model).predict_proba(x)
 
     @property
-    def predict_proba(self):
+    def predict_proba(self) -> Callable[[ArrayLike], NDArray[np.float64]]:
         if not self._probability_enabled():
             raise AttributeError("predict_proba is not available when probability=False")
         return self._predict_proba
@@ -86,70 +104,11 @@ class _ClassificationSvm(_Classifier, _KernelSvm):
         return self._fitted().decision_function(_array(X))
 
     @property
-    def coef_(self):
-        if self.kernel != "linear":
+    def coef_(self) -> NDArray[np.float64] | _SparseRows:
+        if getattr(self, "_kernel", self.kernel) != "linear":
             raise AttributeError("coef_ is only available when using a linear kernel")
         self._fitted()
         return _one_vs_one_coef(self.dual_coef_, self.n_support_, self.support_vectors_)
-
-
-class SVC(_ClassificationSvm):
-    """C-Support Vector Classification."""
-    _params = _KernelSvm._params + ("probability", "class_weight", "decision_function_shape", "break_ties")
-
-    def __init__(self, *, C=1.0, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
-                 shrinking=True, probability="deprecated", tol=1e-3, class_weight=None, max_iter=-1,
-                 decision_function_shape="ovr", break_ties=False):
-        self.C, self.kernel, self.degree, self.gamma, self.coef0 = C, kernel, degree, gamma, coef0
-        self.shrinking, self.probability, self.tol, self.max_iter = shrinking, probability, tol, max_iter
-        self.class_weight = class_weight
-        self.decision_function_shape, self.break_ties = decision_function_shape, break_ties
-
-    def fit(self, X, y):
-        _require_full("SVC")
-        if self.kernel == "sigmoid" and self.class_weight is None and self.max_iter <= 0:
-            raise ValueError(
-                "SVC(kernel='sigmoid') requires a positive max_iter "
-                "(upstream solver can stall with max_iter <= 0)"
-            )
-        x = _array(X)
-        classes, codes = self._labels(y)
-        weights = _class_multipliers(classes, codes, self.class_weight)
-        g_val, g_mode = _gamma_args(self.gamma)
-        kernel = _integer(self.degree, "degree", 1), g_val, g_mode, float(self.coef0)
-        c, tol, limit = float(self.C), float(self.tol), self._max_iter()
-        voting = self._voting()
-        probability = self._probability_enabled()
-        # Use the native pair solver for weighted penalties, including
-        # coincident samples and pairs with no free support vector.
-        weighted = self.class_weight is not None
-        backend = None
-        if not weighted or probability:
-            # A calibration fold can contain coincident opposite labels.
-            # The backend skips zero-curvature updates, so bound its work.
-            budget = 100_000 if weighted and not limit else limit
-            backend = _native.FerroSvc(
-                x, codes, self.kernel, c, *kernel, bool(self.shrinking), probability, tol, budget,
-                *voting, weights if weighted else None,
-            )
-        if not weighted:
-            self._calibrator = None
-            return self._store_classifier(backend, x, classes, weights)
-        # The reference keeps full-precision self dots even though kernel
-        # rows are cached as float32. A one-ulp difference can change which
-        # supports are free. Batched row dots avoid an n-by-n Gram matrix.
-        norms = None
-        if self.kernel in ("linear", "poly", "sigmoid") and x.ndim == 2:
-            x = np.ascontiguousarray(x)
-            norms = (x[:, None, :] @ x[:, :, None]).ravel()
-        model, support, counts, dual, bias = _native.FerroSvc.weighted(
-            x, codes, weights, (self.kernel, *kernel), (c, tol, limit, bool(self.shrinking), *voting), norms,
-        )
-        self._calibrator = backend
-        self.classes_, self.class_weight_ = classes, weights
-        self.support_, self.n_support_, self.support_vectors_ = support, counts, x[support]
-        self.dual_coef_, self.intercept_ = dual, bias
-        return self._store(model, x)
 
 
 def _svr_target(y, rows):
@@ -351,9 +310,16 @@ class NuSVC(_ClassificationSvm):
         model = _native.FerroNuSvc(
             x, codes, self.kernel, float(self.nu), _integer(self.degree, "degree", 1),
             g_val, g_mode, float(self.coef0), self._probability_enabled(),
-            float(self.tol), self._max_iter(), *self._voting(),
+            float(self.tol), 0 if self.max_iter < 0 else _integer(self.max_iter, "max_iter", 0),
+            *self._voting(),
         )
-        return self._store_classifier(model, x, classes, weights)
+        self.classes_, self.class_weight_ = classes, weights
+        self.support_ = model.support()
+        self.support_vectors_ = model.support_vectors()
+        self.dual_coef_ = model.dual_coef()
+        self.intercept_ = model.intercept()
+        self.n_support_ = model.n_support()
+        return self._store(model, x)
 
 
 def _kernel_gamma(x, kernel, gamma):
@@ -383,20 +349,13 @@ def _kernel_gamma(x, kernel, gamma):
     return float(scale)
 
 
-class _SupportExpansion(_Estimator):
-    """One signed kernel expansion on original training row IDs."""
-    kernel: str
+class _KernelRows(_KernelSvm):
+    """Validate kernel settings and preserve training row IDs across layouts."""
     max_iter: int
     _pairwise_input = property(lambda self: self.kernel == "precomputed")
     _sparse_input = property(lambda self: not self._pairwise_input)
     support_: NDArray[np.intp]
-    support_vectors_: NDArray[np.float64] | _SparseRows
-    dual_coef_: NDArray[np.float64] | _SparseRows
-    n_support_: NDArray[np.int32]
-    intercept_: NDArray[np.float64]
-    n_iter_: int
     fit_status_: int
-    violation_: float
     shape_fit_: tuple[int, int]
 
     def _prepare(self, X, sample_weight, *loss_params):
@@ -434,6 +393,117 @@ class _SupportExpansion(_Estimator):
                   bool(self.shrinking), int(float(self.cache_size) * (1 << 20)))
         return x, kernel, solver, weights
 
+    def _query(self, X):
+        x = self._checked_matrix(X, self.n_features_in_)
+        if self._kernel == "precomputed" and hasattr(x, "tocsr"):
+            raise ValueError("Sparse precomputed kernels are not supported")
+        return _features(x)
+
+
+class SVC(_ClassificationSvm, _KernelRows):
+    """Weighted pairwise classification on dense, sparse or precomputed rows.
+
+    ``cache_size`` is in MiB. ``max_iter=-1`` allows 100,000 updates per
+    class pair. Optional probability calibration requires dense features
+    and the ``full`` build and does not support ``sample_weight``.
+    """
+    _params = _KernelSvm._params + ("probability", "cache_size", "class_weight",
+                                   "decision_function_shape", "break_ties")
+    classes_: NDArray[Any]
+    class_weight_: NDArray[np.float64]
+    n_iter_: NDArray[np.intp]
+    violation_: NDArray[np.float64]
+
+    def __init__(self, *, C=1.0, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
+                 shrinking=True, probability="deprecated", tol=1e-3, cache_size=200,
+                 class_weight=None, max_iter=-1, decision_function_shape="ovr", break_ties=False):
+        self.C, self.kernel, self.degree, self.gamma, self.coef0 = C, kernel, degree, gamma, coef0
+        self.shrinking, self.probability, self.tol, self.max_iter = shrinking, probability, tol, max_iter
+        self.cache_size, self.class_weight = cache_size, class_weight
+        self.decision_function_shape, self.break_ties = decision_function_shape, break_ties
+
+    @property
+    def _sparse_input(self):
+        return not self._pairwise_input and not self._probability_enabled()
+
+    def fit(self: _KernelSVC, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _KernelSVC:
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
+        voting = self._voting()
+        probability = self._probability_enabled()
+        if probability:
+            _require_full("SVC with probability=True")
+            if self._pairwise_input or hasattr(X, "tocsr") or sample_weight is not None:
+                raise ValueError("Probability calibration requires dense features without sample_weight")
+            if self.max_iter == 0:
+                raise ValueError("Probability calibration requires max_iter=-1 or a positive limit")
+        x, kernel, solver, weights = self._prepare(X, sample_weight, "C")
+        classes, codes = _linear_labels(y)
+        if len(codes) != x.shape[0]:
+            raise ValueError("Expected one label per row")
+        if len(classes) < 2:
+            raise ValueError("SVC needs at least 2 classes, but got only one class")
+        # Unlike LinearSVC, balanced penalties use class frequencies,
+        # including rows whose sample weight is zero.
+        factors = _class_multipliers(classes, codes, self.class_weight)
+        if np.any(factors <= 0.):
+            raise ValueError("Expected a positive class_weight for every class")
+        sparse = hasattr(x, "tocsr")
+        # Retain the reference's full-precision diagonal for dense data
+        # without materializing the Gram matrix. CSR uses sparse self dots.
+        norms = None
+        if not sparse and self.kernel in ("linear", "poly", "sigmoid"):
+            with np.errstate(over="ignore", invalid="ignore"):
+                norms = (x[:, None, :] @ x[:, :, None]).ravel()
+            if weights is not None:
+                # A finite, unused row can overflow its self dot. Like
+                # CSR, only require a diagonal for rows in the solver.
+                norms[weights == 0.] = 0.
+        fit = _native.KernelSvc.fit(_features(x), codes, kernel, solver,
+                                    (float(self.C), factors, weights), norms)
+        model, support, counts, dual, bias, steps, gaps, converged = fit
+        limited = not converged or bool(np.any(steps == self.max_iter))
+        if limited:
+            warnings.warn(f"Solver terminated early (max_iter={self.max_iter})",
+                          RuntimeWarning, stacklevel=2)
+        backend = None
+        if probability:
+            # Bound the optional calibrator even for coincident opponents.
+            backend = _native.FerroSvc(
+                x, codes, self.kernel, float(self.C), kernel[2], kernel[1], "scale",
+                kernel[3], solver[2], True, solver[0], solver[1] or 100_000,
+                *voting, factors if self.class_weight is not None else None,
+            )
+        support = support.view(np.intp)
+        vectors = np.empty((0, 0)) if self._pairwise_input else x[support]
+        self.dual_coef_ = type(x)(dual) if sparse else dual
+        self._calibrator = backend
+        self.classes_, self.class_weight_ = classes, factors
+        self.support_, self.n_support_, self.support_vectors_ = support, counts, vectors
+        self.intercept_, self.n_iter_, self.violation_ = bias, steps.view(np.intp), gaps
+        self.fit_status_ = int(limited)
+        self.shape_fit_, self._gamma, self._kernel = x.shape, kernel[1], self.kernel
+        return self._store(model, x)
+
+    def decision_function(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().decision_function(self._query(X), self._voting()[0] == "ovo")
+
+    def predict(self, X: _Rows) -> NDArray[Any]:
+        model = self._fitted()
+        shape, ties = self._voting()
+        if ties and shape == "ovo":
+            raise ValueError("break_ties must be False with 'ovo'")
+        return self.classes_[model.predict(self._query(X), ties)]
+
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
+
+class _SupportExpansion(_KernelRows):
+    """One signed kernel expansion on original training row IDs."""
+    n_iter_: int
+    violation_: float
+
     def _store_expansion(self, model, x, gamma):
         support, dual, intercept, iterations, converged, violation = model.parameters()
         limited = not converged or iterations == self.max_iter
@@ -450,31 +520,12 @@ class _SupportExpansion(_Estimator):
         self.shape_fit_, self._gamma, self._kernel = x.shape, gamma, self.kernel
         self._store(model, x)
 
-    def _query(self, X):
-        x = self._checked_matrix(X, self.n_features_in_)
-        if self._kernel == "precomputed" and hasattr(x, "tocsr"):
-            raise ValueError("Sparse precomputed kernels are not supported")
-        return _features(x)
-
     @property
     def coef_(self) -> NDArray[np.float64] | _SparseRows:
         self._fitted()
         if self._kernel != "linear":
             raise AttributeError("coef_ is available only for the linear kernel")
-        dual: Any = self.dual_coef_
-        vectors: Any = self.support_vectors_
-        if hasattr(vectors, "tocsr") and vectors.shape[1] > max(4096, 8 * vectors.nnz):
-            # SciPy's CSR product uses scratch space per output column.
-            # For very wide rows, renumber just the occupied columns. Keep
-            # the support order so cancellation still rounds the same way.
-            columns, ids = np.unique(vectors.indices, return_inverse=True)
-            csr = type(vectors)
-            compact = csr((vectors.data, ids, vectors.indptr),
-                          shape=(vectors.shape[0], len(columns)))
-            coef = dual @ compact
-            return csr((coef.data, columns[coef.indices], coef.indptr),
-                       shape=(1, vectors.shape[1]))
-        return dual @ vectors
+        return _one_vs_one_coef(self.dual_coef_, self.n_support_, self.support_vectors_)
 
 
 class _KernelRegressor(_Regressor, _SupportExpansion):

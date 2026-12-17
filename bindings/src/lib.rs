@@ -42,6 +42,7 @@ mod hierarchy;
 mod histogram;
 mod isolation;
 mod isotonic;
+mod kernel_svc;
 mod kernel_svr;
 mod kernels;
 mod latent;
@@ -496,6 +497,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<kernels::DualRidge>()?;
     m.add_class::<kernels::KernelAxes>()?;
     m.add_class::<one_class::OneClass>()?;
+    m.add_class::<kernel_svc::KernelSvc>()?;
     m.add_class::<kernel_svr::KernelSvr>()?;
     m.add_function(wrap_pyfunction!(kernels::pairwise, m)?)?;
     m.add_function(wrap_pyfunction!(baselines::dummy_priors, m)?)?;

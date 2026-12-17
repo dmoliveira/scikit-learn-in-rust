@@ -88,6 +88,16 @@ theorem rebuild_rank (old new : List (Nat × Nat)) (same : old.Perm new)
     (new.filter (fun p => some p.2 != exclude)).countP (before candidate) := by
   exact (same.filter (fun p => some p.2 != exclude)).countP_eq (before candidate)
 
+-- Querying a training row explicitly puts its own zero-distance pair
+-- back in the pool. One extra slot keeps every previous top-k neighbor,
+-- even if earlier duplicate rows win ties and the diagonal is not selected.
+theorem extra_graph_edge (pool others : List (Nat × Nat)) (row k : Nat)
+    (candidate : Nat × Nat) (same : pool.Perm ((0, row) :: others))
+    (selected : others.countP (before candidate) < k) :
+    pool.countP (before candidate) < k + 1 := by
+  rw [same.countP_eq (before candidate), List.countP_cons]
+  split <;> omega
+
 -- Plan the initial buffer for the restored rows. Round up on every
 -- halving, including for odd counts. This models doubling, not the
 -- actual allocation strategy or resident memory of a particular host.

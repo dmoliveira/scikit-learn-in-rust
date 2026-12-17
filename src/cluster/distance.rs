@@ -3,7 +3,7 @@
 use crate::{
     Result, Vector,
     csr::Features,
-    metrics::pairwise::{euclidean_distance, minkowski_distance, sum},
+    metrics::pairwise::{euclidean_distance, minkowski_distance, squared_distance, sum},
     neighbors::{Graph, Index, NearestNeighbors, finish_neighbors, push_neighbor},
 };
 use rayon::prelude::*;
@@ -12,6 +12,9 @@ use rayon::prelude::*;
 pub enum DistanceMetric {
     #[default]
     Euclidean,
+    /// Sum of squared differences. Cutoffs are in squared units; this
+    /// dissimilarity does not satisfy the triangle inequality.
+    SquaredEuclidean,
     Manhattan,
     Minkowski(f64),
     Cosine,
@@ -81,6 +84,7 @@ impl<'a> Distances<'a> {
         let d = match self.metric {
             DistanceMetric::Precomputed => return Err("expected features for cross distances"),
             DistanceMetric::Euclidean => euclidean_distance(x, i, y, j),
+            DistanceMetric::SquaredEuclidean => squared_distance(x, i, y, j),
             DistanceMetric::Manhattan => minkowski_distance(x, i, y, j, 1.),
             DistanceMetric::Minkowski(p) => minkowski_distance(x, i, y, j, p),
             DistanceMetric::Cosine => (1.

@@ -173,13 +173,12 @@ PORT_GAPS = {
         CalibratedClassifierCV ClassifierChain ColumnTransformer DecisionTreeClassifier
         DecisionTreeRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
-        KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer
-        LocalOutlierFactor
+        KNeighborsClassifier KNeighborsRegressor LocalOutlierFactor
         MultiOutputClassifier MultiOutputRegressor NuSVC
         OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier
-        RadiusNeighborsRegressor RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor
+        RadiusNeighborsRegressor RandomForestClassifier RandomForestRegressor
         RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel
-        SequentialFeatureSelector SVC
+        SequentialFeatureSelector
     """.split()),
 }
 
@@ -405,8 +404,13 @@ def test_neighborhood_names_use_training_rows_or_fitted_coordinates(name, option
         ref.fit(x[:n], y[:n])
         expected = ref.get_feature_names_out(features)
         assert expected.shape == (model.transform(x[-3:]).shape[1],)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError) as upstream:
+            ref.get_feature_names_out(features[:-1])
+        with pytest.raises(ValueError) as actual:
             model.get_feature_names_out(features[:-1])
+        assert str(actual.value) == str(upstream.value)
+        with pytest.raises(ValueError, match="one-dimensional"):
+            model.get_feature_names_out(np.asarray(features)[:, None])
         if hasattr(model, "n_components"):
             model.set_params(n_components=1)
             ref.set_params(n_components=1)

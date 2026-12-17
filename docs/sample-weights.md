@@ -116,6 +116,10 @@ when the same answer takes very different amounts of work.
   zero removes that row's contribution to the solve. A vector with no
   contributor is invalid. The reference test compares two targets with
   just one contributor, including predictions on three new rows.
+- **SVC** multiplies `C` by the class multiplier, then the row weight.
+  A zero-weight row keeps its [original kernel column](svm.md#which-column-casts-the-deciding-vote)
+  and counts toward balanced class frequencies. Each class needs positive
+  weight. For `LinearSVC`, balancing uses weighted class totals instead.
 - **RegressionStats** counts rows in a zero-weight batch. It still checks
   the observations and predictions for finite values, but skips their
   residuals. Merge a positive-weight batch before asking for a score.

@@ -83,11 +83,15 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
         &["python", "benchmarks"],
         &["svm_reference"],
     );
-    route(
-        &["bindings/src/svm/weighted.rs"],
-        &["python", "benchmarks"],
-        &["svm_reference"],
-    );
+    for path in [
+        "bindings/src/svm/weighted.rs",
+        "bindings/src/kernel_svc.rs",
+        "bindings/src/kernel_svr.rs",
+        "bindings/src/one_class.rs",
+        "bindings/src/kernels.rs",
+    ] {
+        route(&[path], &["python", "benchmarks"], &["svm_reference"]);
+    }
     route(
         &["CHANGELOG.md", "tests/svm_kernel.rs"],
         &["native", "benchmarks", "playbook"],

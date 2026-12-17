@@ -159,6 +159,9 @@ impl NeighborIndex {
         };
         let dense = match x {
             Some(Features::Sparse(q)) => {
+                if index.effective_metric() == DistanceMetric::SquaredEuclidean {
+                    return Err("sqeuclidean requires dense queries");
+                }
                 return if k.is_some() {
                     index.kneighbors_sparse(q, k)
                 } else {
@@ -187,9 +190,25 @@ impl NeighborIndex {
     }
 
     #[new]
-    #[pyo3(signature = (x, k, radius, distance="euclidean"))]
-    fn new(py: Python<'_>, x: Rows<'_>, k: usize, radius: f64, distance: &str) -> PyResult<Self> {
-        let distance = metric(distance)?;
+    #[pyo3(signature = (x, k, radius, distance="euclidean", algorithm="auto"))]
+    fn new(
+        py: Python<'_>,
+        x: Rows<'_>,
+        k: usize,
+        radius: f64,
+        distance: &str,
+        algorithm: &str,
+    ) -> PyResult<Self> {
+        let distance = match distance {
+            "sqeuclidean" => DistanceMetric::SquaredEuclidean,
+            name => metric(name)?,
+        };
+        let algorithm = match algorithm {
+            "auto" => SearchAlgorithm::Auto,
+            "brute" => SearchAlgorithm::Brute,
+            "kd_tree" => SearchAlgorithm::KdTree,
+            _ => return Err(invalid("expected algorithm='auto', 'brute' or 'kd_tree'")),
+        };
         let rule = NearestNeighbors {
             n_neighbors: k,
             radius,
@@ -197,10 +216,16 @@ impl NeighborIndex {
         match x {
             Rows::Dense(x) => {
                 let x = search_rows(x)?;
-                py.detach(move || rule.fit_owned_with_metric(x, distance))
+                py.detach(move || rule.fit_owned_with_algorithm(x, distance, algorithm))
                     .map(Model::Search)
             }
             Rows::Compressed(x) => {
+                if distance == DistanceMetric::SquaredEuclidean {
+                    return Err(invalid("sqeuclidean requires dense training rows"));
+                }
+                if algorithm == SearchAlgorithm::KdTree {
+                    return Err(invalid("kd_tree requires dense training rows"));
+                }
                 let Features::Sparse(x) = x.view() else {
                     return Err(invalid("expected compressed training rows"));
                 };

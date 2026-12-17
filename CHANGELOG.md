@@ -12,6 +12,9 @@ Replace `FittedFeatureUnion { left, right }` literals with
 `FittedFeatureUnion::new(left, right, &training_rows)?`. Construction
 through `FeatureUnion::fit` is unchanged.
 
+**Rust migration:** exhaustive matches on `DistanceMetric` need a
+`SquaredEuclidean` arm. Use squared units for its radius and results.
+
 Python `FeatureUnion` now fits separate copies of its branch templates.
 Read fitted steps from `transformer_list_`. `fit` measures each branch with
 one training transform; `fit_transform` still uses combined training methods.
@@ -40,6 +43,21 @@ one training transform; `fit_transform` still uses combined training methods.
   [column transform](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/mixed_pipeline.rs)
   or [feature union](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/composition.rs).
   Unions reject a branch that changes width even if another compensates.
+- Python `SVC` can train, search and reload weighted dense and sparse
+  models in the default build. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#which-column-casts-the-deciding-vote)
+  to see why precomputed predictions can differ from scikit-learn.
+  Probability calibration still requires `full`.
+- Build [neighbor graphs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#why-does-one-neighbor-give-two-edges)
+  from dense or sparse rows with `KNeighborsTransformer` and
+  `RadiusNeighborsTransformer`. Choose Euclidean or Manhattan distance
+  with `metric`, `p` and `metric_params`. Both return typed CSR graphs
+  and keep zero-distance edges. Transformers saved with v0.13.0 use
+  Euclidean distance until refitted. With tied distances, Rust favors
+  earlier training rows and the reference may select different columns.
+- Choose `algorithm="auto"`, `"brute"` or `"kd_tree"` on `NearestNeighbors`
+  and both graph transformers. Dense `metric="sqeuclidean"` uses a scan
+  and [compares squared distances directly](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-square-root-change-the-winner).
+  Existing saved searches default to automatic selection.
 
 ### Fixed
 
@@ -167,6 +185,8 @@ one training transform; `fit_transform` still uses combined training methods.
 - `Lasso` and `ElasticNet` keep [tiny but influential training rows](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-a-tiny-weight-determine-the-slope)
   in dense and CSR fits, including joint responses and validation paths.
   Very large centered sums of squares can still exceed floating-point range.
+- Feature-name errors now report the expected and supplied input widths
+  in the form used by scikit-learn's estimator checks.
 - [Notebook charts](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
   retry one temporary HTTP failure. If playback is still unavailable,
   the saved figure stays visible. Use **Retry** to load just that chart

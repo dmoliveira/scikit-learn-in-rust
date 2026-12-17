@@ -250,7 +250,7 @@ def _class_multipliers(classes: NDArray[Any], codes: NDArray[np.uintp],
     if weight is None:
         return np.ones(len(classes))
     if isinstance(weight, dict):
-        factors = _array(_class_factors(classes, weight))
+        factors = _real_array(_class_factors(classes, weight))
         if factors.shape != classes.shape or not np.isfinite(factors).all():
             raise ValueError("Expected one finite class_weight per class")
         return factors
@@ -394,8 +394,11 @@ def _input_names(width: int, supplied: ArrayLike | None) -> NDArray[np.object_]:
     if supplied is None:
         supplied = [f"x{i}" for i in range(width)]
     names = np.asarray(supplied, dtype=object)
-    if names.shape != (width,):
-        raise ValueError(f"input_features should have length {width}, got shape {names.shape}")
+    if names.ndim != 1:
+        raise ValueError(f"input_features should be one-dimensional, got shape {names.shape}")
+    if len(names) != width:
+        raise ValueError(f"input_features should have length equal to number of features ({width}), "
+                         f"got {len(names)}")
     return names
 
 

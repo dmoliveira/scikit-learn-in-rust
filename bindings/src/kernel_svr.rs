@@ -1,20 +1,14 @@
 //! Fixed and learned epsilon tubes share a signed predictor and checkpoint.
-use super::{Y, features::Input, invalid, kernels, state};
+use super::{
+    Y,
+    features::Input,
+    invalid,
+    kernels::{self, Solver, solver_options},
+    state,
+};
 use numpy::{IntoPyArray, PyArray1};
 use pyo3::prelude::*;
-use sklearn_rust::svm::{KernelOptions, NuSVR, SVR, SVRFit};
-
-type Solver = (f64, Option<usize>, bool, usize);
-
-fn options(x: &Input, kernel: kernels::Options, solver: Solver) -> PyResult<KernelOptions> {
-    let (tol, limit, _, cache_bytes) = solver;
-    Ok(KernelOptions {
-        kernel: Some(kernels::kernel(kernel, x.view().shape().1)?),
-        tol,
-        cache_bytes,
-        max_iter: limit.unwrap_or_else(|| KernelOptions::default().max_iter),
-    })
-}
+use sklearn_rust::svm::{NuSVR, SVR, SVRFit};
 
 #[pyclass(frozen, module = "sklearn_rust._native")]
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -44,7 +38,7 @@ impl KernelSvr {
         let cfg = SVR {
             c,
             epsilon,
-            options: options(x, kernel, solver)?,
+            options: solver_options(x, kernel, solver)?,
         };
         let y = y.as_array().to_owned();
         let w = weights.map(|v| v.as_array().to_owned());
@@ -67,7 +61,7 @@ impl KernelSvr {
         let cfg = NuSVR {
             c,
             nu,
-            options: options(x, kernel, solver)?,
+            options: solver_options(x, kernel, solver)?,
         };
         let y = y.as_array().to_owned();
         let w = weights.map(|v| v.as_array().to_owned());

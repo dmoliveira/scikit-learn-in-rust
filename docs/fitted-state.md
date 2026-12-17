@@ -130,6 +130,12 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   intercepts and stopping diagnostics. The classifier also keeps the class
   order. Both predict on dense or sparse rows after reload without the
   training rows or their dual coefficients. A new `fit` starts from zero.
+- [SVC](svm.md#which-column-casts-the-deciding-vote) keeps class order,
+  the signed coefficients and intercept for each pair, and the shared
+  support rows or original Gram column indices. On reload, the native
+  reader checks [pair counts and support ownership](../tests/svm_kernel.rs)
+  before prediction. `probability=True` uses a separate calibrator that
+  cannot be copied or saved.
 - [SVR](svm.md#can-a-regressor-have-no-support-vectors) and
   [NuSVR](svm.md#how-wide-is-a-learned-tube) save the signed support
   expansion, intercept, tube width, kernel, original input shape and
@@ -900,11 +906,84 @@ modes. `sort_results` orders radius **distances**; connectivity rows
 keep training-column order. With exact ties, the reference can return
 different IDs depending on its search method.
 
-This choice applies to dense and sparse `NearestNeighbors`. Extending it to
-k and radius classifiers, regressors and graph transformers needs
-checks of votes, weighting and graph columns. LOF and DBSCAN also need
-density and cluster checks. Backend selection, leaf size and job counts
-are separate controls.
+The same choice applies to `KNeighborsTransformer` and
+`RadiusNeighborsTransformer`. The k and radius classifiers and regressors
+still use dense Euclidean search.
+
+### Can a square root change the winner?
+
+Measure from the origin to rows `[2**26, 1]` and `[2**26, 0]`. Their
+squared distances are **2⁵² + 1** and **2⁵²**. Both are exact in float64,
+but both square roots round to **2²⁶**. Euclidean search breaks the tie
+by row ID. Squared Euclidean search can still distinguish the rows.
+
+```python
+from sklearn_rust import NearestNeighbors
+
+x, q = [[2.**26, 1.], [2.**26, 0.]], [[0., 0.]]
+for metric in ("euclidean", "sqeuclidean"):
+    index = NearestNeighbors(n_neighbors=1, metric=metric).fit(x)
+    print(index.kneighbors(q)[1].tolist())  # [[0]], then [[1]]
+```
+
+For `sqeuclidean`, a radius of `2.**52` includes only row 1. Squaring
+the reported Euclidean distances would admit both. The
+[scan](../src/neighbors/search.rs) compares direct sums of squares.
+Very small squares can round to zero; overflow raises an error.
+
+`algorithm="brute"` scans all rows. `"kd_tree"` uses median splits for
+dense Euclidean or Manhattan rows. `"auto"` chooses that tree above
+64 training rows with at most 12 columns and a compatible distance.
+A compressed operand selects a scan; requesting a tree on sparse
+training rows warns. In Rust, `fit_owned_with_algorithm` takes a
+`SearchAlgorithm`, and `effective_algorithm()` reports the dense route
+after [reload](../tests/neighbor_state.rs). Rust also supports direct
+squared sums on compressed rows. The Python `sqeuclidean` option requires
+dense operands and `auto` or `brute`. Ball trees, `leaf_size` and `n_jobs`
+are unsupported.
+
+### Why does one neighbor give two edges?
+
+Imagine a graph with one column for each training row, including an
+empty document. Which row wins when the query also has no known words?
+
+```python
+from scipy.sparse import csr_matrix
+from sklearn_rust import KNeighborsTransformer, RadiusNeighborsTransformer
+
+x = csr_matrix([[3., 0.], [2., 2.], [0., 0.]])
+empty = csr_matrix((1, 2))
+links = KNeighborsTransformer(n_neighbors=1, p=1).fit(x)
+g = links.transform(empty)
+print(g.shape, g.indices.tolist(), g.data.tolist())  # (1, 3) [2, 0] [0.0, 3.0]
+print(links.kneighbors_graph().indices.tolist())    # [1, 0, 0]
+ball = RadiusNeighborsTransformer(radius=0.).fit(x)
+print(ball.transform(empty).nnz, ball.radius_neighbors_graph().nnz)  # 1 0
+```
+
+`fit_transform(x)` queries `x` explicitly. Each row can find itself.
+In distance mode, asking for **k + 1** slots leaves room for the first
+k other neighbors even after adding the row itself. The
+[rank argument](../proofs/Neighbors.lean) (`extra_graph_edge`) allows
+ties. It does not promise a diagonal edge: with three identical rows and
+two slots, Rust keeps columns 0 and 1 even for row 2. The reference can
+break cutoff ties differently.
+
+The same extra slot applies to the new query `empty`. Switch to
+`mode="connectivity"` to get just k entries of value 1. In contrast,
+omitting the query in `kneighbors_graph()` or `radius_neighbors_graph()`
+removes only the asking row. A radius includes its boundary, so a
+different row at distance zero still counts. Inspect `indices` and
+`indptr`: a dense display hides the difference between no edge and a
+stored zero. The [mixed-input checks](../tests/test_graph_transformers.py)
+also check self distances separately: direct differences give zero,
+while dense norm subtraction can leave a small rounding residual.
+
+Run `cargo xtask reference neighbor_restart_reference` for the
+[compressed comparison](../benchmarks/tests/neighbor_restart_reference.rs):
+4,097 training rows, 257 independent queries and eight nonzero values
+per row across 65,537 features. It checks both distances and both graph
+modes after a restart, including which training columns were selected.
 
 ## What is the nearest document to an unseen word?
 

@@ -5,7 +5,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse import csc_array, csr_matrix  # type: ignore[import-untyped]
 from sklearn.model_selection import GroupKFold  # type: ignore[import-untyped]
-from sklearn_rust import (SVR, GridSearchCV, KMeans, LinearSVC, LinearSVR, LogisticRegression,
+from sklearn_rust import (SVC, SVR, GridSearchCV, KMeans, LinearSVC, LinearSVR, LogisticRegression,
                           NuSVR, Pipeline, RandomizedSearchCV)
 
 
@@ -14,6 +14,10 @@ class Separator(LinearSVC):
 
 
 class BoundaryGrid(GridSearchCV[Separator]):
+    pass
+
+
+class PairwiseBoundary(SVC):
     pass
 
 
@@ -52,6 +56,20 @@ def check_search() -> None:
     assert_type(fitted.predict(query), NDArray[Any])
     assert_type(fitted.decision_function(X=query), NDArray[np.float64])
     assert_type(fitted.score(train, labels), float)
+
+    boundary = PairwiseBoundary().set_params(kernel="linear").fit(train, labels, weights)
+    assert_type(boundary, PairwiseBoundary)
+    assert_type(boundary.classes_, NDArray[Any])
+    assert_type(boundary.class_weight_, NDArray[np.float64])
+    assert_type(boundary.n_support_, NDArray[np.int32])
+    assert_type(boundary.support_, NDArray[np.intp])
+    assert_type(boundary.n_iter_, NDArray[np.intp])
+    assert_type(boundary.violation_, NDArray[np.float64])
+    assert_type(boundary.score(train, labels, sample_weight=weights), float)
+    pairs = GridSearchCV(boundary, space, cv=2).fit(train, labels, sample_weight=weights)
+    assert_type(pairs.best_estimator_, PairwiseBoundary)
+    assert_type(pairs.best_estimator_.decision_function(query), NDArray[np.float64])
+    assert_type(pairs.best_estimator_.predict(query), NDArray[Any])
 
     draws = PenaltyDraws(LinearSVR(), space, cv=2, n_iter=1, random_state=np.random.RandomState(3))
     reg = draws.set_params(n_iter=2).fit(train, [-2., -1., 1., 2.], sample_weight=weights)

@@ -11,7 +11,7 @@ use sklearn_rust::{
     kernel_approximation::*,
     kernel_ridge::{KernelFit, KernelRidge},
     preprocessing::KernelCenterer,
-    svm::SupportModel,
+    svm::{KernelOptions, SupportModel},
 };
 
 pub(super) type SupportParameters<'py> = (
@@ -38,6 +38,17 @@ pub(super) fn support_parameters<'py>(
 }
 
 pub(super) type Options = (String, Option<f64>, u32, f64);
+pub(super) type Solver = (f64, Option<usize>, bool, usize);
+
+pub(super) fn solver_options(x: &Input, spec: Options, solver: Solver) -> PyResult<KernelOptions> {
+    let (tol, limit, _, cache_bytes) = solver;
+    Ok(KernelOptions {
+        kernel: Some(kernel(spec, x.view().shape().1)?),
+        tol,
+        cache_bytes,
+        max_iter: limit.unwrap_or_else(|| KernelOptions::default().max_iter),
+    })
+}
 
 pub(super) fn kernel((name, g, degree, coef0): Options, width: usize) -> PyResult<Kernel> {
     let gamma = g.unwrap_or(1. / width as f64);

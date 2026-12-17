@@ -1,6 +1,56 @@
 use sklearn_rust::{neighbors::*, *};
 
 #[test]
+fn squared_cutoffs_precede_rounding_and_work_in_every_layout() -> Result<()> {
+    use DistanceMetric::{Euclidean, SquaredEuclidean};
+    use SearchAlgorithm::{Brute, KdTree};
+    let base = (1u64 << 26) as f64;
+    let limit = base * base;
+    assert_eq!(limit.sqrt(), (limit + 1.).sqrt());
+    let rule = NearestNeighbors::new()
+        .with_n_neighbors(2)
+        .with_radius(limit);
+    // Exercise a narrow tree candidate and a batch eligible for query panels.
+    for width in [2, 33] {
+        let mut x = Matrix::zeros((129, width));
+        x.column_mut(0).fill(base);
+        x.column_mut(1).fill(2.);
+        x[[0, 1]] = 1.;
+        x[[1, 1]] = 0.;
+        let q = Matrix::zeros((17, width));
+        let sx = csr::Features::from(&x).to_csr()?;
+        let sq = csr::Features::from(&q).to_csr()?;
+        let ordinary = rule.fit_with_metric(&x, Euclidean)?;
+        assert_eq!(
+            ordinary.effective_algorithm(),
+            if width == 2 { KdTree } else { Brute }
+        );
+        assert_eq!(
+            ordinary.kneighbors(Some(&q), None)?[0],
+            [(0, base), (1, base)]
+        );
+        let dense = rule.fit_with_metric(&x, SquaredEuclidean)?;
+        let sparse = rule.fit_sparse_with_metric(&sx, SquaredEuclidean)?;
+        assert_eq!(dense.effective_algorithm(), Brute);
+        let top = vec![vec![(1, limit), (0, limit + 1.)]; q.nrows()];
+        let ball = vec![vec![(1, limit)]; q.nrows()];
+        assert_eq!(dense.kneighbors(Some(&q), None)?, top);
+        assert_eq!(dense.radius_neighbors(Some(&q), None)?, ball);
+        assert_eq!(dense.kneighbors_sparse(&sq, None)?, top);
+        assert_eq!(dense.radius_neighbors_sparse(&sq, None)?, ball);
+        for rows in [(&q).into(), (&sq).into()] {
+            assert_eq!(sparse.kneighbors(Some(rows), None)?, top);
+            assert_eq!(sparse.radius_neighbors(Some(rows), None)?, ball);
+        }
+        assert!(
+            rule.fit_owned_with_algorithm(x, SquaredEuclidean, KdTree)
+                .is_err()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn changing_one_power_reverses_the_winner_and_changes_the_closed_ball() -> Result<()> {
     use DistanceMetric::*;
     let x = array![[3., 0.], [2., 2.]];

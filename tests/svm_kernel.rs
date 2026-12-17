@@ -46,6 +46,132 @@ fn balanced_boxes_without_a_free_support_use_the_midpoint() {
 }
 
 #[test]
+fn reference_boxes_scale_the_class_before_the_row() {
+    let x = array![[0.], [0.]];
+    let y = array![3, 9];
+    let mut svc = SVC::new(0.1).with_kernel(Kernel::Linear);
+    svc.class_weight = ClassWeight::Values(vec![0.3, 1.5]);
+    let w = array![1.5, 0.3];
+    let fit = svc
+        .fit_with_weighted_reference_updates(&x, &y, Some(&w), true, None)
+        .unwrap();
+    // (0.1 * 0.3) * 1.5 is one ulp below (0.1 * 1.5) * 0.3.
+    // Reversing the multiplication order reverses the free support.
+    assert_eq!(fit.models[0].dual_coef, array![-0.045, 0.045]);
+    assert_eq!(fit.models[0].intercept, 1.);
+    assert_eq!(fit.predict(&x).unwrap(), array![9, 9]);
+    for bad in [
+        array![1.],
+        array![0., 1.],
+        array![1., -1.],
+        array![f64::NAN, 1.],
+    ] {
+        assert!(
+            svc.fit_with_weighted_reference_updates(&x, &y, Some(&bad), true, None)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn reference_columns_keep_zero_weight_slots_and_zero_margin_votes() {
+    let x = array![[2.], [-1.], [0.], [1.]];
+    let y = array![9, 3, 3, 9];
+    let w = array![0., 0.25, 0.5, 1.];
+    let csr = Features::from(&x).to_csr().unwrap();
+    let gram = Kernel::Linear.gram(&x).unwrap();
+    for (rows, kernel) in [
+        (Features::from(&x), Kernel::Linear),
+        (Features::from(&csr), Kernel::Linear),
+        (Features::from(&gram), Kernel::Precomputed),
+    ] {
+        let mut svc = SVC::new(0.5).with_kernel(kernel);
+        svc.options.cache_bytes = 0;
+        let fit = svc
+            .fit_with_weighted_reference_updates(rows, &y, Some(&w), false, None)
+            .unwrap();
+        assert_eq!(fit.shape_fit(), rows.shape());
+        assert_eq!(fit.models[0].support, [1, 2, 3]);
+        assert_eq!(fit.models[0].dual_coef, array![-0.125, -0.25, 0.375]);
+        assert_eq!(
+            fit.decision_function(rows).unwrap(),
+            array![[1.5], [0.], [0.5], [1.]]
+        );
+        assert_eq!(fit.predict(rows).unwrap(), array![9, 9, 9, 9]);
+        svc.options.max_iter = 0;
+        let initial = svc
+            .fit_with_reference_updates(rows, &y, true, None)
+            .unwrap();
+        assert_eq!(initial.models[0].status.violation, 2.);
+        assert!(initial.models[0].support.is_empty());
+        assert_eq!(initial.predict(rows).unwrap(), array![9, 9, 9, 9]);
+        assert!(svc.fit(rows, &y).is_err());
+    }
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn reload_shared_supports_after_reconstructing_the_class_pairs() {
+    use serde_json::{from_value, json, to_value};
+    use sklearn_rust::svm::SVCFit;
+    let x = array![[7.], [0.], [-2.], [2.]];
+    let y = array![9, 7, 3, 9];
+    let w = array![0., 1., 1., 1.];
+    let csr = Features::from(&x).to_csr().unwrap();
+    let gram = Kernel::Linear.gram(&x).unwrap();
+    for (rows, kernel) in [
+        (Features::from(&x), Kernel::Linear),
+        (Features::from(&csr), Kernel::Linear),
+        (Features::from(&gram), Kernel::Precomputed),
+    ] {
+        let mut svc = SVC::new(1.).with_kernel(kernel);
+        for limit in [16, 0] {
+            svc.options.max_iter = limit;
+            let fit = svc
+                .fit_with_weighted_reference_updates(rows, &y, Some(&w), true, None)
+                .unwrap();
+            let data = to_value(&fit).unwrap();
+            let restored: SVCFit = from_value(data.clone()).unwrap();
+            assert_eq!(restored.classes, [3, 7, 9]);
+            assert_eq!(restored.shape_fit(), rows.shape());
+            assert_eq!(
+                restored.pairwise_decision_function(rows).unwrap(),
+                fit.pairwise_decision_function(rows).unwrap()
+            );
+            let expected = if limit == 0 {
+                array![9, 9, 9, 9]
+            } else {
+                y.clone()
+            };
+            assert_eq!(restored.predict(rows).unwrap(), expected);
+            for (key, value) in [
+                ("classes", json!([3, 3, 9])),
+                ("classes", json!([3, 7])),
+                ("models", json!([])),
+                ("shape", json!([2, 1])),
+                ("kernel", json!("Cosine")),
+            ] {
+                let mut bad = data.clone();
+                bad[key] = value;
+                assert!(from_value::<SVCFit>(bad).is_err());
+            }
+            if limit > 0 {
+                // Every row of this three-point problem occurs in two
+                // pairs. Swapping signs would assign it two classes.
+                let mut bad = data.clone();
+                bad["models"][1]["dual_coef"]["data"] = json!([0.125, -0.125]);
+                assert!(from_value::<SVCFit>(bad).is_err());
+                for ids in [[2, 4], [2, 2], [3, 2]] {
+                    let mut bad = data.clone();
+                    bad["models"][1]["support"] = json!(ids);
+                    assert!(from_value::<SVCFit>(bad).is_err());
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn duplicate_opponents_move_to_bounds_and_balance_changes_bias() {
     let x = array![[2.], [2.], [2.], [2.]];
     let y = array![7, 7, 7, 12];

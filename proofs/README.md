@@ -400,7 +400,7 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 2180 across 127 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+to 2181 across 127 Lean files. The [dashboard data](../docs/reliability/evidence.json)
 now links **207 paths** (previously 55) to **1778 distinct declarations**
 (previously 143) through 3109 scoped links. Of the 2936 added links, 148 point
 to existing declarations and 2788 to new ones. A link can describe just one
@@ -483,7 +483,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [NaiveBayes](NaiveBayes.lean) | 12 | Class counts, prior odds, smoothing switches, mandatory hits, likelihoods, discriminants and topic mass |
 | [NativeColumns](NativeColumns.lean) | 11 | Fit order, weighted predictions, packed fold paths, stack addresses, class indicators and response domains |
 | [NeighborhoodMass](NeighborhoodMass.lean) | 20 | Self exclusion, relative distance shifts, label-group masses, directed contrasts and symmetric gradients |
-| [Neighbors](Neighbors.lean) | 25 | Pruning, strict radius gaps, ordered folds over sparse rows, centroid corrections, exact votes, radius fallback labels, probability columns and density |
+| [Neighbors](Neighbors.lean) | 26 | Pruning, extra graph edges, strict radius gaps, ordered folds over sparse rows, centroid corrections, exact votes, radius fallback labels, probability columns and density |
 | [NestedParams](NestedParams.lean) | 21 | Declared slots, metadata, replacement precedence, routing by prefix, independent branches and winning candidate replay |
 | [NewtonGain](NewtonGain.lean) | 10 | Step differences, optimal leaf costs, regularized gain, shrinkage and baseline sensitivity |
 | [Normalization](Normalization.lean) | 27 | Support, zero-mass policies, fold averages, scaling, binary tails, block rates, missing positives and scaled margins |

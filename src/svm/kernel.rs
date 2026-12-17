@@ -187,6 +187,11 @@ impl KernelOptions {
 
 /// A single binary decision function or regression expansion.
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct SupportModel {
     /// Original training row indices in ascending order.
     pub support: Vec<usize>,
@@ -197,6 +202,7 @@ pub struct SupportModel {
     /// this margin to recover the fixed-mass solution before scaling.
     pub nu_scale: Option<f64>,
     pub status: SolverStatus,
+    #[cfg_attr(feature = "serde", serde(skip))]
     positions: Vec<usize>,
 }
 
@@ -232,14 +238,24 @@ struct Vectors {
 }
 
 impl Vectors {
-    fn collect(x: Features<'_>, kernel: Kernel, models: &mut [SupportModel]) -> Result<Self> {
+    // The basis is ordered by training row, even when several class
+    // pairs share a support. Rebuild the same lookup on reload.
+    fn index(kernel: Kernel, models: &mut [SupportModel]) -> Vec<usize> {
+        let precomputed = kernel == Kernel::Precomputed;
+        if let [m] = models {
+            m.positions = if precomputed {
+                m.support.clone()
+            } else {
+                (0..m.support.len()).collect()
+            };
+            return m.support.clone();
+        }
         let mut ids: Vec<_> = models
             .iter()
             .flat_map(|m| m.support.iter().copied())
             .collect();
         ids.sort_unstable();
         ids.dedup();
-        let precomputed = kernel == Kernel::Precomputed;
         for m in models {
             m.positions = m
                 .support
@@ -253,7 +269,12 @@ impl Vectors {
                 })
                 .collect();
         }
-        let basis = if ids.is_empty() || precomputed {
+        ids
+    }
+
+    fn collect(x: Features<'_>, kernel: Kernel, models: &mut [SupportModel]) -> Result<Self> {
+        let ids = Self::index(kernel, models);
+        let basis = if ids.is_empty() || kernel == Kernel::Precomputed {
             None
         } else {
             Some(Basis::select(x, Some(&ids))?)
@@ -316,11 +337,13 @@ impl Default for SVC {
     }
 }
 
+#[derive(Clone)]
 pub struct SVCFit {
     pub classes: Vec<usize>,
     /// Lexicographically ordered class pairs. Positive favors the larger label.
     pub models: Vec<SupportModel>,
     vectors: Vectors,
+    training_rows: usize,
     reference_votes: bool,
 }
 
@@ -367,13 +390,28 @@ impl SVC {
         shrinking: bool,
         diagonal: Option<&Vector>,
     ) -> Result<SVCFit> {
+        self.fit_with_weighted_reference_updates(x, y, None, shrinking, diagonal)
+    }
+
+    /// Apply per-row weights to the reference solver's class penalties.
+    /// Each class must retain positive mass. Zero-weight rows are left
+    /// out of the optimization, but still count for balanced class
+    /// frequencies and keep their columns in a precomputed kernel.
+    pub fn fit_with_weighted_reference_updates<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        weights: Option<&Vector>,
+        shrinking: bool,
+        diagonal: Option<&Vector>,
+    ) -> Result<SVCFit> {
         if diagonal.is_some_and(|d| d.len() != y.len() || d.iter().any(|v| !v.is_finite())) {
             return Err("expected one finite kernel diagonal value per training row");
         }
         self.train(
             x.into(),
             y,
-            None,
+            weights,
             Classification::ReferenceC {
                 shrinking,
                 diagonal,
@@ -405,14 +443,13 @@ impl SVC {
             }
             _ => None,
         };
-        let (classes, costs) = classification(x, y, self.c, w, &self.class_weight)?;
-        let kernel = match self.options.kernel {
-            Some(k @ (Kernel::Sigmoid { .. } | Kernel::Polynomial { .. })) if reference => {
-                stopping(self.options.max_iter, self.options.tol)?;
-                k.validate(x)?;
-                k
-            }
-            _ => self.options.resolve(x)?,
+        let (before, after) = if reference { (None, w) } else { (w, None) };
+        let costs = penalties(x, self.c, before)?;
+        let (classes, costs) = classification(costs, y, &self.class_weight, after)?;
+        let kernel = if reference {
+            self.options.resolve_reference(x)?
+        } else {
+            self.options.resolve(x)?
         };
         let mut models = Vec::new();
         for (a, &first) in classes.iter().enumerate() {
@@ -468,12 +505,17 @@ impl SVC {
             classes,
             models,
             vectors,
+            training_rows: x.shape().0,
             reference_votes: reference,
         })
     }
 }
 
 impl SVCFit {
+    pub fn shape_fit(&self) -> (usize, usize) {
+        (self.training_rows, self.vectors.width)
+    }
+
     pub fn kernel(&self) -> Kernel {
         self.vectors.kernel
     }

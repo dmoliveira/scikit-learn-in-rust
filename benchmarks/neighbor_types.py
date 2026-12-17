@@ -1,10 +1,10 @@
 """Downstream Python 3.12: mypy --follow-imports=silent benchmarks/neighbor_types.py"""
-from typing import Any, assert_type
+from typing import Any, Literal, assert_type
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
-from sklearn_rust import NearestCentroid, NearestNeighbors
+from sklearn_rust import KNeighborsTransformer, NearestCentroid, NearestNeighbors, RadiusNeighborsTransformer
 
 
 class Search(NearestNeighbors):
@@ -12,6 +12,14 @@ class Search(NearestNeighbors):
 
 
 class Topics(NearestCentroid):
+    pass
+
+
+class Links(KNeighborsTransformer):
+    pass
+
+
+class Neighborhood(RadiusNeighborsTransformer):
     pass
 
 
@@ -38,6 +46,24 @@ def check_queries(distances: bool) -> None:
     assert_type(index.radius_neighbors(return_distance=False), NDArray[np.object_])
     assert_type(index.radius_neighbors(rows, return_distance=distances),
                 tuple[NDArray[np.object_], NDArray[np.object_]] | NDArray[np.object_])
+    assert_type(index.kneighbors_graph().data, NDArray[np.float64])
+    assert_type(index.radius_neighbors_graph(sparse).shape, tuple[int, int])
+
+    links = Links(n_neighbors=1, p=1).fit(sparse)
+    assert_type(links, Links)
+    assert_type(links.effective_metric_, str)
+    assert_type(links.get_feature_names_out(), NDArray[np.object_])
+    graph = links.transform(rows)
+    assert_type(graph.format, Literal["csr"])
+    assert_type(graph.nnz, int)
+    assert_type(graph.indices, NDArray[np.int32] | NDArray[np.int64])
+    assert_type(links.fit_transform(sparse).data, NDArray[np.float64])
+    ball = Neighborhood(radius=1., mode="connectivity").set_params(p=2).fit(rows)
+    assert_type(ball, Neighborhood)
+    assert_type(ball.n_samples_fit_, int)
+    assert_type(ball.transform(sparse).dtype, np.dtype[np.float64])
+    assert_type(ball.fit_transform(graph).indptr, NDArray[np.int32] | NDArray[np.int64])
+    assert_type(ball.radius_neighbors_graph().toarray(), NDArray[np.float64])
 
     topics = Topics().fit(rows, ["red", "blue", "blue"])
     assert_type(topics, Topics)

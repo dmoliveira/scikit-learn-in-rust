@@ -17668,7 +17668,16 @@
       ],
       "module": "svm",
       "name": "SVC",
+      "source": [
+        "src/svm/kernel.rs",
+        "src/svm/smo/reference.rs",
+        "bindings/src/kernel_svc.rs",
+        "python/sklearn_rust/svm.py"
+      ],
       "tests": [
+        "tests/svm_kernel.rs",
+        "tests/test_kernel_svc.py",
+        "tests/test_full_parity.py",
         "benchmarks/tests/svm_reference.rs"
       ],
       "theorems": [

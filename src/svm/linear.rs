@@ -1,4 +1,4 @@
-use super::{ClassWeight, SolverStatus, classification, regression, stopping};
+use super::{ClassWeight, SolverStatus, classification, penalties, regression, stopping};
 use crate::{Labels, Matrix, Result, Vector, argmax, check, csr::Features, mt19937::Mt19937};
 use ndarray::{ArrayView1, Axis};
 use rayon::prelude::*;
@@ -238,7 +238,8 @@ impl LinearSVC {
     }
 
     fn train(&self, x: Features<'_>, y: &Labels, w: Option<&Vector>) -> Result<LinearSVCFit> {
-        let (classes, costs) = classification(x, y, self.options.c, w, &self.class_weight)?;
+        let costs = penalties(x, self.options.c, w)?;
+        let (classes, costs) = classification(costs, y, &self.class_weight, None)?;
         let k = if classes.len() == 2 { 1 } else { classes.len() };
         let mut coef = Matrix::zeros((k, x.shape().1));
         let mut dual_coef = Matrix::zeros((k, y.len()));

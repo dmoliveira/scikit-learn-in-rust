@@ -49,7 +49,7 @@ def test_class_penalties_shift_the_boundary_only_for_c_solvers(name, options, we
     model = clone(getattr(sr, name)(**opts))
     for key, value in opts.items():
         assert model.get_params()[key] == value
-    if not _HAS_FULL and name != "LinearSVC":
+    if not _HAS_FULL and name == "NuSVC":
         with pytest.raises(RuntimeError, match="requires the 'full' feature"):
             model.fit(X, y)
         return
@@ -64,10 +64,11 @@ def test_class_penalties_shift_the_boundary_only_for_c_solvers(name, options, we
         clone(model).set_params(class_weight={"30": 5.}).fit(X, y)
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 @pytest.mark.parametrize("name", ["SVC", "LinearSVC", "NuSVC"])
 @pytest.mark.parametrize("weights", ["balanced", {"third": 2.5, "rare": 1.75}])
 def test_svm_weights_use_global_frequencies_and_original_labels(name, weights):
+    if name == "NuSVC" and not _HAS_FULL:
+        pytest.skip("NuSVC requires 'full' feature")
     rng = np.random.default_rng(136)
     X, query = rng.normal(size=(68, 5)), rng.normal(size=(24, 5))
     y = np.repeat(["rare", "main", "third"], [9, 40, 19])
@@ -93,7 +94,6 @@ def test_svm_weights_use_global_frequencies_and_original_labels(name, weights):
     assert_array_equal(model.predict(query), ref.predict(query))
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 @pytest.mark.parametrize("kernel", ["linear", "rbf", "poly", "sigmoid"])
 def test_weighted_pairwise_support_is_grouped_by_class_not_input_order(kernel):
     rng = np.random.default_rng(341)
@@ -118,7 +118,6 @@ def test_weighted_pairwise_support_is_grouped_by_class_not_input_order(kernel):
         clone(model).set_params(break_ties=True).fit(X, y).predict(query)
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 @pytest.mark.parametrize("shrinking", [False, True])
 def test_weighted_svc_shrinking_can_change_an_indefinite_fit(shrinking):
     # Negative offsets can give different stationary points for the same
@@ -135,7 +134,6 @@ def test_weighted_svc_shrinking_can_change_an_indefinite_fit(shrinking):
     assert_allclose(model.decision_function(query), ref.decision_function(query), atol=1e-5)
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 @pytest.mark.parametrize("ties", [False, True])
 def test_weighted_svc_zero_pair_margins_and_confidence_votes(ties):
     # LIBSVM gives a zero margin to the second class of a pair, while
@@ -367,21 +365,20 @@ def test_regression_fixes_1_to_3():
     assert 1 <= sfm.transform(X).shape[1] <= 6
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 def test_svc_poly_finishes_quickly():
     X, y = datasets.make_classification(n_samples=200, n_features=6, random_state=0)
     sr.SVC(kernel="poly").fit(X, y)
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
-def test_svm_unbounded_hang_guards():
+def test_svc_default_sigmoid_is_bounded_and_zero_is_an_explicit_budget():
     Xc, yc = datasets.make_classification(50, 4, random_state=0)
-    for bad_max_iter in (-1, 0):
-        with pytest.raises(ValueError, match="requires a positive max_iter"):
-            sr.SVC(kernel="sigmoid", max_iter=bad_max_iter).fit(Xc, yc)
-
-    # Explicit max_iter finishes quickly without hanging
-    sr.SVC(kernel="sigmoid", max_iter=500).fit(Xc, yc)
+    m = sr.SVC(kernel="sigmoid").fit(Xc, yc)
+    assert 0 < m.n_iter_[0] < 500
+    assert_array_equal(m.predict(Xc), sk_svm.SVC(kernel="sigmoid").fit(Xc, yc).predict(Xc))
+    with pytest.warns(RuntimeWarning, match="max_iter=0"):
+        m.set_params(max_iter=0).fit(Xc, yc)
+    assert_array_equal(m.n_iter_, [0])
+    assert_array_equal(m.predict(Xc), np.ones(len(yc)))
 
 
 @pytest.mark.parametrize("limit", [-1, 0, 1, 23, 60, 1000])

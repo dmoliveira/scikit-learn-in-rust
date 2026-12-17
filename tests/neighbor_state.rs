@@ -4,6 +4,48 @@ use serde_json::{Value, from_value, json, to_value};
 use sklearn_rust::{Matrix, array, neighbors::*};
 
 #[test]
+fn reload_rebuilds_the_requested_route_without_serializing_pivots()
+-> Result<(), Box<dyn std::error::Error>> {
+    use DistanceMetric::{Euclidean, Manhattan, SquaredEuclidean};
+    use SearchAlgorithm::{Auto, Brute, KdTree};
+    let rule = NearestNeighbors::new().with_n_neighbors(4);
+    for width in [2, 17] {
+        let x = Matrix::from_shape_fn((129, width), |(i, j)| ((i * (j + 1)) % 13) as f64);
+        for metric in [Euclidean, Manhattan, SquaredEuclidean] {
+            let scan = rule.fit_owned_with_algorithm(x.clone(), metric, Brute)?;
+            let nearest = scan.kneighbors(None, None)?;
+            let closed = scan.radius_neighbors(Some(&x), Some(5.))?;
+            for algorithm in [Auto, Brute, KdTree] {
+                if algorithm == KdTree && metric == SquaredEuclidean {
+                    continue;
+                }
+                let index = rule.fit_owned_with_algorithm(x.clone(), metric, algorithm)?;
+                let mut state = to_value(&index)?;
+                assert!(state.get("order").is_none());
+                assert_eq!(state.get("algorithm").is_none(), algorithm == Auto);
+                let loaded: Index = from_value(state.clone())?;
+                let expected = match algorithm {
+                    Auto if width == 2 && metric != SquaredEuclidean => KdTree,
+                    Auto => Brute,
+                    explicit => explicit,
+                };
+                assert_eq!(loaded.effective_algorithm(), expected);
+                assert_eq!(loaded.effective_metric(), metric);
+                assert_eq!(loaded.kneighbors(None, None)?, nearest);
+                assert_eq!(loaded.radius_neighbors(Some(&x), Some(5.))?, closed);
+                state["algorithm"] = json!("BallTree");
+                assert!(from_value::<Index>(state.clone()).is_err());
+                if metric == SquaredEuclidean {
+                    state["algorithm"] = json!("KdTree");
+                    assert!(from_value::<Index>(state).is_err());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn version_one_rows_load_with_or_without_a_length_hint() -> Result<(), Box<dyn std::error::Error>> {
     // A search can be fitted before its default k is usable. An explicit
     // smaller query still works; the row order breaks the tie at [1, 4].

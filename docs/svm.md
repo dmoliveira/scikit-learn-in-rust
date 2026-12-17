@@ -303,14 +303,92 @@ outside that interval. At `C=0.01`, one coefficient instead stops
 one rounding unit short of its bound. That free support vector fixes
 the intercept at `0.2`. Rounding it to the bound changes the answer.
 
-With `full`, [Python SVC](../tests/test_full_parity.py) uses Rust
-`SVC::fit_with_reference_updates` for weighted linear, RBF, polynomial
-and sigmoid kernels. With `shrinking=True`, it periodically sets aside
-coefficients at a bound and rechecks the full set before declaring
-convergence. For an indefinite kernel this can change the stationary
-point, as in the [negative-offset example](../tests/test_full_parity.py).
-Optional probability calibration uses FerroLearn. `NuSVC` reports
-`class_weight_` but its class masses remain fixed by `nu`.
+For Python `SVC`, the cap is `(C × class_weight) × sample_weight`.
+With two coincident opponents, `C=.1`, class multipliers `[.3, 1.5]`
+and row weights `[1.5, .3]`, both caps are `.045` on paper. In binary64
+the first is one rounding unit smaller. The second support is free and
+sets the intercept to **+1**. Multiplying by the row weight first would
+give **−1**. The [native check](../tests/svm_kernel.rs) tests the order.
+Balanced `SVC` counts even zero-weight rows in the class frequencies;
+Python `LinearSVC` balances row **mass** instead. Each class must retain
+a positive penalty and every row weight must be finite and nonnegative.
+
+## Which column casts the deciding vote?
+
+The first row has zero weight. Train on four rows, score two more,
+then refit the winner on all six. What changes if you move the unused
+row from first to fourth, or past both validation rows?
+
+```python
+import numpy as np
+from sklearn_rust import GridSearchCV, Pipeline, SVC
+
+x = np.array([[2.], [-1.], [0.], [1.], [-2.], [2.]])
+y = np.array([9, 3, 3, 9, 3, 9])
+w = np.array([0., .25, .5, 1., 1/16, 2.])
+q = np.array([[-.75], [-.5]])
+for zero in (0, 3, 5):
+    order = np.insert([1, 2, 3, 4, 5], zero, 0)
+    rows = x[order]
+    split = np.flatnonzero(order < 4), np.flatnonzero(order >= 4)
+    pipe = Pipeline([("svc", SVC(kernel="precomputed"))])
+    grid = GridSearchCV(pipe, {"svc__C": [.25, .5, 1., 2.]}, cv=[split])
+    grid.fit(rows @ rows.T, y[order], svc__sample_weight=w[order])
+    print(grid.cv_results_["mean_test_score"], grid.best_params_, grid.predict(q @ rows.T))
+# All three: [0.5 1.  1.  1. ] {'svc__C': 0.5} [3 9]
+```
+
+At `C=.5` the four-row fit has signed coefficients `−1/8, −1/4, 3/8`
+on **−1, 0, 1**. The line `(x + 1)/2` classifies both held-out rows
+correctly. It wins the first tie. On refit, **−2** joins at its cap
+`1/32`. The coefficient on **1** rises to `13/32` to keep the signed
+sum zero. That free support requires a margin of one, giving the line
+`(19x + 13)/32`. The two queries land on opposite sides: **−5/128**
+and **7/64**.
+
+Try the same imports from `sklearn.model_selection`, `sklearn.pipeline`
+and `sklearn.svm` in scikit-learn **1.10.0**. With zero first, it selects
+`C=2`. With zero fourth it selects `.5`, yet predicts **[9, 9]**. The
+validation columns line up, but on refit column 3 is the unused **+2**
+instead of **−2**. The first margin becomes **7/128**. Moving the zero
+last realigns both fits. The [CSR control](../tests/test_kernel_svc.py)
+uses actual support vectors and agrees in all three orders.
+
+### What does the Python solver keep?
+
+Both builds use Rust `SVC::fit_with_weighted_reference_updates` for
+linear, RBF, polynomial, sigmoid and dense precomputed kernels. Use
+finite dense or sparse features, or supply a symmetric positive semidefinite
+training Gram matrix and **one query column per original training row**.
+`support_` keeps original indices grouped by sorted class. The native
+[checkpoint](fitted-state.md) stores shared support rows once. A binary
+positive margin favors the second class. Multiclass `decision_function_shape="ovo"`
+returns one margin per sorted pair, positive for the first class. An exact
+zero votes for the second class in ordinary prediction. `break_ties=True`
+uses multiclass `"ovr"` scores, where a zero first counts for the first class.
+
+Like the regressors, `SVC` caches `float32` kernel rows (`cache_size` in MiB)
+and expands predictions in `float64`. `n_iter_` and `violation_` are per
+pair. `max_iter=-1` allows 100,000 updates per pair; zero returns an empty
+expansion. Hitting the budget warns and sets `fit_status_=1`. With
+`shrinking=True`, the solver periodically sets aside bound coefficients
+and rechecks the full set before declaring convergence. For an indefinite
+kernel this can change the stationary point, as in the
+[negative-offset example](../tests/test_full_parity.py).
+
+Rounding near a boundary can change a vote. In the [two-support check](../tests/test_kernel_svc.py)
+the exact margin is `(2/3) × (−3/16) + 1/8 = 0`. Here it rounds to
+zero; the arm64 reference gives `−8.33e−17`. Both implementations also
+fail the dense and sparse integer-weight equivalence checks in 1.10.0.
+Repeating rows changes `gamma="scale"`. The largest score gap on those
+checks was `7.90e−4`, falling to `1.09e−4` at fixed `gamma=.5` and
+`1.15e−9` with that scale and `tol=1e−8`. All labels agreed there.
+
+`probability=True` still uses a separate FerroLearn calibrator in `full`.
+It needs dense features, a nonzero update budget and no `sample_weight`;
+calibrated fits do not support copying or saving. Callable kernels, sparse
+precomputed matrices, `random_state` and `verbose` are unsupported.
+`NuSVC` requires `full`; its class masses remain fixed by `nu`.
 
 ## Can moving an unused row change a prediction?
 

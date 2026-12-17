@@ -6,7 +6,7 @@ use super::{
 use crate::{
     Result, check,
     csr::{CsrMatrix, Features},
-    metrics::pairwise::{euclidean_distance, minkowski_distance},
+    metrics::pairwise::{euclidean_distance, minkowski_distance, squared_distance},
 };
 use rayon::prelude::*;
 
@@ -136,6 +136,7 @@ fn scan(
                 }
                 let d = match metric {
                     Metric::Euclidean => euclidean_distance(queries, i, train, j),
+                    Metric::SquaredEuclidean => squared_distance(queries, i, train, j),
                     Metric::Manhattan => minkowski_distance(queries, i, train, j, 1.),
                 };
                 if !d.is_finite() {

@@ -8,9 +8,7 @@ use ferrolearn_linear::{
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
-use sklearn_rust::{Array2, Vector, linear_model::MultiLinearModel, svm as native};
-
-mod weighted;
+use sklearn_rust::{Array2, Vector, linear_model::MultiLinearModel};
 
 fn ferro<E: std::fmt::Display>(e: E) -> PyErr {
     PyValueError::new_err(e.to_string())
@@ -57,6 +55,7 @@ enum SvcKind {
     Sigmoid(FittedSVC<f64, SigmoidKernel<f64>>),
 }
 
+/// Optional dense probability calibration. Margins and labels use KernelSvc.
 #[pyclass(frozen)]
 pub struct FerroSvc(SvcKind);
 
@@ -73,74 +72,6 @@ macro_rules! svc_dispatch {
 
 #[pymethods]
 impl FerroSvc {
-    #[staticmethod]
-    fn weighted<'py>(
-        py: Python<'py>,
-        x: X<'_>,
-        y: Classes<'_>,
-        weights: Y<'_>,
-        kernel: (&str, usize, Option<f64>, &str, f64),
-        settings: (f64, f64, usize, bool, &str, bool),
-        squared_norms: Option<Y<'_>>,
-    ) -> PyResult<weighted::Fit<'py>> {
-        let (name, degree, value, mode, offset) = kernel;
-        let (c, tol, limit, shrinking, shape, ties) = settings;
-        let g = gamma(value, mode)?;
-        let shape = decision_shape(shape)?;
-        let x = x.as_array().to_owned();
-        let y = y.as_array().to_owned();
-        let weights = weights.as_array().to_vec();
-        let mut diagonal = squared_norms.map(|a| a.as_array().to_owned());
-        let model = py.detach(|| {
-            let mut solver = native::SVC::new(c);
-            solver.options.tol = tol;
-            if limit > 0 {
-                solver.options.max_iter = limit;
-            }
-            solver.class_weight = native::ClassWeight::Values(weights);
-            let gamma = || match g {
-                Gamma::Scale => native::KernelOptions::scaled_gamma(&x),
-                Gamma::Auto => Ok(1. / x.ncols() as f64),
-                Gamma::Value(value) => Ok(value),
-            };
-            let kernel = match name {
-                "linear" => native::Kernel::Linear,
-                "rbf" => native::Kernel::Rbf(gamma()?),
-                "sigmoid" => native::Kernel::Sigmoid {
-                    gamma: gamma()?,
-                    coef0: offset,
-                },
-                "poly" => native::Kernel::Polynomial {
-                    gamma: gamma()?,
-                    degree: degree.try_into().map_err(|_| "invalid degree")?,
-                    coef0: offset,
-                },
-                _ => return Err("unknown weighted kernel"),
-            };
-            if let Some(d) = &mut diagonal {
-                match kernel {
-                    native::Kernel::Linear => {}
-                    native::Kernel::Polynomial {
-                        gamma,
-                        degree,
-                        coef0,
-                    } => d.mapv_inplace(|v| (gamma * v + coef0).powi(degree as i32)),
-                    native::Kernel::Sigmoid { gamma, coef0 } => {
-                        d.mapv_inplace(|v| (gamma * v + coef0).tanh())
-                    }
-                    _ => return Err("unexpected norms for kernel"),
-                }
-            }
-            solver.with_kernel(kernel).fit_with_reference_updates(
-                &x,
-                &y,
-                shrinking,
-                diagonal.as_ref(),
-            )
-        });
-        weighted::parameters(py, model.map_err(invalid)?, &y, shape, ties)
-    }
-
     #[new]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -236,52 +167,12 @@ impl FerroSvc {
         Ok(Self(kind))
     }
 
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
-        let x = x.as_array().to_owned();
-        let pred = py
-            .detach(|| svc_dispatch!(&self.0, m => m.predict(&x)))
-            .map_err(ferro)?;
-        Ok(pred.into_pyarray(py))
-    }
-
     fn predict_proba<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let x = x.as_array().to_owned();
         let proba = py
             .detach(|| svc_dispatch!(&self.0, m => m.predict_proba(&x)))
             .map_err(ferro)?;
         Ok(proba.into_pyarray(py))
-    }
-
-    fn decision_function<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyAny>> {
-        let x = x.as_array().to_owned();
-        let s = py
-            .detach(|| svc_dispatch!(&self.0, m => m.decision_function(&x)))
-            .map_err(ferro)?;
-        scores_to_py(py, s)
-    }
-
-    fn support<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<usize>> {
-        svc_dispatch!(&self.0, m => m.support().to_vec().into_pyarray(py))
-    }
-
-    fn support_vectors<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-        svc_dispatch!(&self.0, m => m.support_vectors().to_owned().into_pyarray(py))
-    }
-
-    fn dual_coef<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-        svc_dispatch!(&self.0, m => m.dual_coef().into_pyarray(py))
-    }
-
-    fn intercept<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        svc_dispatch!(&self.0, m => m.intercept().into_pyarray(py))
-    }
-
-    fn n_support<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<i32>> {
-        svc_dispatch!(&self.0, m => m.n_support().into_iter().map(|v| v as i32).collect::<Vec<_>>().into_pyarray(py))
-    }
-
-    fn coef<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray2<f64>>> {
-        svc_dispatch!(&self.0, m => m.coef().map(|c| c.into_pyarray(py)))
     }
 }
 

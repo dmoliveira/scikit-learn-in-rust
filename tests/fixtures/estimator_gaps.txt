@@ -106,15 +106,15 @@ multioutput.MultiOutputRegressor n_jobs
 multioutput.RegressorChain cv estimator verbose
 neighbors.KNeighborsClassifier algorithm leaf_size metric metric_params n_jobs p
 neighbors.KNeighborsRegressor algorithm leaf_size metric metric_params n_jobs p
-neighbors.KNeighborsTransformer algorithm leaf_size metric metric_params n_jobs p
+neighbors.KNeighborsTransformer leaf_size n_jobs
 neighbors.KernelDensity algorithm atol breadth_first kernel leaf_size metric metric_params rtol
 neighbors.LocalOutlierFactor algorithm leaf_size metric metric_params n_jobs p
 neighbors.NearestCentroid metric priors shrink_threshold
-neighbors.NearestNeighbors algorithm leaf_size n_jobs
+neighbors.NearestNeighbors leaf_size n_jobs
 neighbors.NeighborhoodComponentsAnalysis callback verbose
 neighbors.RadiusNeighborsClassifier algorithm leaf_size metric metric_params n_jobs p
 neighbors.RadiusNeighborsRegressor algorithm leaf_size metric metric_params n_jobs p
-neighbors.RadiusNeighborsTransformer algorithm leaf_size metric metric_params n_jobs p
+neighbors.RadiusNeighborsTransformer leaf_size n_jobs
 neural_network.BernoulliRBM verbose
 neural_network.MLPClassifier max_fun
 neural_network.MLPRegressor loss max_fun
@@ -128,7 +128,7 @@ svm.LinearSVR dual random_state verbose
 svm.NuSVC cache_size random_state shrinking verbose
 svm.NuSVR verbose
 svm.OneClassSVM verbose
-svm.SVC cache_size random_state verbose
+svm.SVC random_state verbose
 svm.SVR verbose
 tree.DecisionTreeClassifier categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
 tree.DecisionTreeRegressor categorical_features ccp_alpha max_leaf_nodes min_weight_fraction_leaf monotonic_cst
