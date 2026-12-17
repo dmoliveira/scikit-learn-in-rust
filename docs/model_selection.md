@@ -856,6 +856,10 @@ for both**. An unseen key instead gets the full mean, **9**.
 The Python encoder uses compact positions for keys at risk of rounding.
 [Lean](../proofs/BranchKeys.lean) shows why all unknown keys can share a
 miss code without changing a known key's training rows or the fallback.
+On a numeric fit, `"1"` is still a miss even when `1` is known, and
+`None` cannot take the value fitted for `NaN`. For example, with numeric
+keys `[0, 1, NaN]`, targets `[0, 3, 12]` and no smoothing, those two
+misses both give **5**, while `1` and `NaN` give **3** and **12**.
 [Independent refits](../benchmarks/check_branch_keys.py) check both answers
 against the original source cells.
 

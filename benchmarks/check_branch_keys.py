@@ -127,6 +127,33 @@ def check_targets():
     return rejected + train_wrong + full_wrong
 
 
+def check_query_keys():
+    """Compare single-cell lookups to direct matches, even when one value cannot be cast."""
+    from decimal import Decimal
+    from fractions import Fraction
+
+    queries = [0, 1, 2, True, np.bool_(False), None, np.nan, np.float32("nan"), "0", "1",
+               "2", "nan", "new", b"0", b"1", b"nan", 1 << 16384, -(1 << 16384),
+               Decimal("1.0"), Decimal("1.00000000000000001"), Fraction(2**54 + 1, 2**54)]
+    cases = wrong = rejected = 0
+    for dtype, source, declared in product((np.float16, np.float32, np.float64, object),
+                                           product((0., 1., np.nan), repeat=3), (False, True)):
+        levels = [[0., 1., 2., np.nan]] if declared else "auto"
+        x = np.array(source, dtype=dtype)[:, None]
+        y = [0., 6., 24.]
+        enc = TargetEncoder(target_type="continuous", smooth=0., categories=levels).fit(x, y)
+        for key in queries:
+            peers = [v for a, v in zip(source, y) if a == key or (a != a and key != key)]
+            expected = sum(peers) / len(peers) if peers else 10.
+            cases += 1
+            try:
+                wrong += int(enc.transform([[key]])[0, 0] != expected)
+            except (TypeError, ValueError, OverflowError):
+                rejected += 1
+    print(f"{cases} individual target queries, {rejected} rejected, {wrong} wrong answers")
+    return rejected + wrong
+
+
 def check_joins():
     # Both extremes can fit even when the middle reading cannot. Include
     # isolated exact multiples above 2**53 and both signs of the weight.
@@ -154,5 +181,5 @@ def check_joins():
 
 
 if __name__ == "__main__":
-    errors = check_gathers() + check_targets() + check_joins()
+    errors = check_gathers() + check_targets() + check_query_keys() + check_joins()
     assert not errors
