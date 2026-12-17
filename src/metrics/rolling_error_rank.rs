@@ -7,8 +7,9 @@ const SORTED_LIMIT: usize = 8_192;
 
 /// Exact one-based order statistic of the last `window` absolute errors.
 /// Ties occupy separate ranks. Ordering follows [`f64::total_cmp`], so `-0.0`
-/// precedes `0.0`. The first result is available when the window fills;
-/// no interpolation is performed.
+/// precedes `0.0`. Equality also distinguishes the signs of retained zeros.
+/// The first result is available when the window fills; no interpolation
+/// is performed.
 ///
 /// A window of size `W` reserves `W` errors in a ring. For `W <= 8192`,
 /// a sorted vector reserves another `W` errors (`16 * W` bytes of buffers
@@ -70,11 +71,15 @@ impl Ring {
 
 impl PartialEq for RollingErrorRank {
     fn eq(&self, other: &Self) -> bool {
-        // Ring offsets and heap layouts can change on a checkpoint round trip.
+        // Layouts can change on restart. Each error's sign still matters:
+        // the order of two zeros can change a later rank when one expires.
         self.window == other.window
             && self.rank == other.rank
             && self.count == other.count
-            && self.errors().eq(other.errors())
+            && self
+                .errors()
+                .map(f64::to_bits)
+                .eq(other.errors().map(f64::to_bits))
     }
 }
 
@@ -195,6 +200,61 @@ fn update_sorted(sorted: &mut Vec<f64>, error: f64, expired: Option<f64>) {
     } else {
         sorted.insert(insert, error);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn both_indexes_match_every_small_window_replacement() -> Result<()> {
+    // Force the large-window algorithm on the same tiny streams. The
+    // expected order comes from sorting the unindexed chronological suffix.
+    let alphabet = [-0., 0., f64::from_bits(1), f64::MAX];
+    let (mut checks, mut different_ranks) = (0, 0);
+    for window in 1..=6 {
+        for mut code in 0..4_usize.pow(window as u32) {
+            let mut raw = Vec::new();
+            for _ in 0..window {
+                raw.push(alphabet[code % 4]);
+                code /= 4;
+            }
+            for rank in 1..=window {
+                let mut sorted = RollingErrorRank::new(window, rank)?;
+                let mut heaps = sorted.clone();
+                heaps.index = Index::Heaps(Heaps::new(window));
+                for &error in &raw {
+                    sorted.partial_fit_one(error)?;
+                    heaps.partial_fit_one(error)?;
+                }
+                let mut positive = sorted.clone();
+                positive.partial_fit_one(0.)?;
+                for x in alphabet {
+                    let mut a = sorted.clone();
+                    let mut b = heaps.clone();
+                    a.partial_fit_one(x)?;
+                    b.partial_fit_one(x)?;
+                    let mut tail = raw[1..].to_vec();
+                    tail.push(x);
+                    assert!(
+                        a.errors()
+                            .map(f64::to_bits)
+                            .eq(tail.iter().map(|e| e.to_bits()))
+                    );
+                    assert_eq!(a, b);
+                    tail.sort_unstable_by(f64::total_cmp);
+                    let expected = tail[rank - 1].to_bits();
+                    assert_eq!(a.value().unwrap().to_bits(), expected);
+                    assert_eq!(b.value().unwrap().to_bits(), expected);
+                    if x.is_sign_negative() {
+                        assert_ne!(a, positive);
+                        different_ranks +=
+                            usize::from(positive.value().unwrap().to_bits() != expected);
+                    }
+                    checks += 1;
+                }
+            }
+        }
+    }
+    assert_eq!((checks, different_ranks), (123_792, 5_460));
+    Ok(())
 }
 
 #[cfg(feature = "serde")]

@@ -55,6 +55,27 @@ fn each_tie_has_a_rank_and_expires_in_arrival_order() -> Result<()> {
 }
 
 #[test]
+fn equality_preserves_the_order_of_signed_zero_expirations() -> Result<()> {
+    let mut a = RollingErrorRank::new(2, 1)?;
+    let mut b = a.clone();
+    for (x, y) in [(-0., 0.), (0., -0.)] {
+        a.partial_fit_one(x)?;
+        b.partial_fit_one(y)?;
+    }
+    let bits = |s: &RollingErrorRank| s.value().unwrap().to_bits();
+    assert_eq!(bits(&a), bits(&b));
+    let same = a == b;
+    a.partial_fit_one(1.)?;
+    b.partial_fit_one(1.)?;
+    assert_ne!(bits(&a), bits(&b));
+    assert!(!same, "the same next error produced different minima");
+    a.partial_fit_one(2.)?;
+    b.partial_fit_one(2.)?;
+    assert_eq!(a, b);
+    Ok(())
+}
+
+#[test]
 fn rejected_errors_never_advance_or_evict() -> Result<()> {
     let mut state = RollingErrorRank::new(3, 2)?;
     for next in [4., 0., 7., 1., 1., 3.] {
