@@ -1,6 +1,7 @@
-"""Check MLP restarts against explicit chunks, clean coordinates and independent seed draws."""
+"""Check MLP restarts against explicit chunks, scalar SGD, clean coordinates and seed draws."""
 from copy import deepcopy
 from itertools import product
+from math import isclose
 import pickle
 
 import numpy as np
@@ -53,6 +54,64 @@ def clocks():
     print(f"{wrong}/{runs} wrong call clocks, {edits}/{labels} reassigned labels, "
           f"{accepted}/{impossible} impossible optimizer clocks accepted")
     return wrong + edits + accepted
+
+
+def validation_records():
+    # All-zero inputs, one batch and no hidden layer or momentum: only the
+    # bias changes. On a warm fit seed 42 holds out indices 1 and 3.
+    common = dict(hidden_layer_sizes=(), solver="sgd", alpha=0., momentum=0.,
+                  shuffle=False, warm_start=True, early_stopping=True, validation_fraction=.5,
+                  n_iter_no_change=100, random_state=42)
+    x = np.zeros((4, 1))
+    cases = records = changes = wrong = 0
+    for rate, epochs, tol, interlude in product((.25, .5, .75), range(2, 7), (0., .2), (False, True)):
+        settings = dict(common, learning_rate_init=rate, max_iter=epochs, tol=tol)
+        fit = MLPRegressor(**settings).fit(x, [0., -1., 0., 1.])
+        if interlude:
+            # A training-only call changes the starting bias, not the list
+            # of validation records with which the next fit must compete.
+            fit.set_params(early_stopping=False).partial_fit(x, np.ones(4))
+            fit.set_params(early_stopping=True)
+        for target, center in product((-4., -1., 1., 4.), range(-4, 5)):
+            live = deepcopy(fit)
+            for goal in (center, -center):
+                past = live.validation_scores_.copy()
+                b = live.intercepts_[0].item()
+                trajectory = target + (b - target) * (1. - rate) ** np.arange(1, epochs + 1)
+                # The held-out targets goal ± 1 have mean goal and variance one.
+                scores = -(trajectory - goal) ** 2
+                peak = int(np.argmax(scores))
+                record = scores[peak] > max(past)
+                records += record
+                changes += not record and peak != epochs - 1
+                expected = trajectory[peak] if record else trajectory[-1]
+                live.best_validation_score_ = -np.inf
+                live.validation_scores_[:] = [np.inf]
+                live = pickle.loads(pickle.dumps(live))
+                live.fit(x, [target, goal - 1., target, goal + 1.])
+                assert live.validation_scores_[:-epochs] == past
+                assert live.best_validation_score_ == max(live.validation_scores_)
+                np.testing.assert_allclose(live.validation_scores_[-epochs:], scores, rtol=0., atol=2e-13)
+                wrong += not isclose(live.predict(x)[0], expected, rel_tol=0., abs_tol=1e-13)
+                cases += 1
+    print(f"{wrong}/{cases} wrong regression epochs; {records} new records; "
+          f"{changes} choices differ from fresh-split selection")
+    ties = changed = 0
+    for seed, epochs, rate in product(range(32), range(2, 8), (.125, .5)):
+        y = np.full(len(x), 13)
+        model = MLPClassifier(**dict(common, random_state=seed), learning_rate_init=rate, max_iter=epochs)
+        model.fit(x, y)
+        bias = model.intercepts_[0].item()
+        # A sole label always scores one. The old record blocks every tie,
+        # so all of the new logistic updates must reach the returned layer.
+        for _ in range(epochs):
+            bias -= rate / (1. + np.exp(-bias))
+        saved = pickle.loads(pickle.dumps(model)).fit(sparse.csr_array(x), y)
+        assert saved.validation_scores_ == [1.] * (2 * epochs)
+        changed += not isclose(saved.intercepts_[0].item(), bias, rel_tol=0., abs_tol=1e-13)
+        ties += 1
+    print(f"{changed}/{ties} wrong last updates on perfect classification ties")
+    return wrong + changed
 
 
 def coordinates():
@@ -111,5 +170,5 @@ def next_seed():
 
 
 if __name__ == "__main__":
-    failures = clocks() + coordinates() + next_seed()
+    failures = clocks() + validation_records() + coordinates() + next_seed()
     assert not failures
