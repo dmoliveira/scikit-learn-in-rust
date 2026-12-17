@@ -669,6 +669,13 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
         self.refit = refit
         self.store_cv_results = store_cv_results
 
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if "_fitted_response" in state and "_fitted_classes" not in state:
+            # Older cutoffs used the fitted classifier's second label, even
+            # when its order was reversed. Keep that key if it reorders later.
+            self._fitted_classes = self.classes_.copy()
+
     def fit(self, X, y, *, groups=None):
         y_arr = _label_array(y)
         classes, codes = self._labels(y_arr)

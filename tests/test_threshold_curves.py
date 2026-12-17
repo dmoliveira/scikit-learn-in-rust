@@ -54,6 +54,37 @@ def test_threshold_uses_one_label_for_folds_and_prediction(method, fold, refit, 
     assert_array_equal(getattr(model, method)(query), getattr(model.estimator_, method)(query))
 
 
+@pytest.mark.parametrize("method,cut", [("predict_proba", .625), ("decision_function", .125)])
+def test_older_threshold_keeps_the_fitted_second_label_on_reload(restore, method, cut):
+    base = _Response(reverse_refit=True).fit(X, Y)
+    model = rust.TunedThresholdClassifierCV(
+        base, cv="prefit", refit=False, response_method=method, thresholds=[cut, cut + .25],
+    ).fit(X, Y)
+    # The 0.5 and 0.6 layouts saved the method but no separate label order.
+    del model._fitted_classes
+    model.set_params(response_method="auto")
+    saved = restore(model)
+    assert saved.estimator_ is saved.estimator
+    assert saved.best_threshold_ == cut
+    query = np.array([.25, .375, .5, .625])[:, None]
+    # The second label is the smaller key; ties at .375 also select it.
+    expected = KEYS[[0, 0, 1, 1]].tolist()
+    assert saved.predict(query).tolist() == expected
+    saved.estimator_.reverse = False
+    saved.estimator_.classes_[:] = KEYS
+    assert saved.predict(query).tolist() == expected
+    saved.estimator_.classes_[0] = 0
+    with pytest.raises(ValueError, match="classes"):
+        saved.predict(query)
+
+
+def test_saved_threshold_retains_tuning_order_when_refit_swaps_columns(restore):
+    model = rust.TunedThresholdClassifierCV(
+        _Response(reverse_refit=True), cv=FOLDS, thresholds=[.625, .875],
+    ).fit(X, Y)
+    assert restore(model).predict(np.array([[.5], [.625]])).tolist() == KEYS.tolist()
+
+
 @pytest.mark.parametrize("method", ["predict_proba", "decision_function"])
 def test_float32_response_uses_the_same_cutoff_at_validation_and_prediction(method):
     x = np.array([.5, .75], dtype=np.float32)[:, None]

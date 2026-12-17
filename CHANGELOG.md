@@ -31,6 +31,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Reloading a Python `TunedThresholdClassifierCV` saved by 0.5 or 0.6
+  keeps the [fitted classifier's second label](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_threshold_curves.py)
+  as the positive class for its saved cutoff.
 - Python `TunedThresholdClassifierCV` tracks the [same positive label](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-do-two-winning-cutoffs-disagree)
   across different class orders and computes built-in scores from sorted responses.
   Both threshold classifiers now keep the full cutoff precision with `float32` responses.
