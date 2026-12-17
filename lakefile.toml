@@ -18,7 +18,13 @@ defaultTargets = [
     "RegressionCheckpoint", "OutputScores", "HeapRepair", "HeapWrites", "DeclaredKeys", "BranchKeys",
     "CategoryPool", "CategoryRouting", "HeapUpdate", "HeapStream", "TargetBlend", "TargetMass",
     "TargetBlock", "RankBits", "RankGuard", "TargetTable", "TargetCells", "TargetLayout",
+    "SplitInputs",
 ]
+
+[[lean_lib]]
+name = "SplitInputs"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "TargetLayout"
