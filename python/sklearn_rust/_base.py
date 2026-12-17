@@ -261,10 +261,9 @@ def _csr_rows(x: Any, *, canonical: bool = False) -> Any:
         wide = rows.astype(np.float64)
         wide.sum_duplicates()
         if wide.nnz < rows.nnz:
-            changed = correct_sums(rows, wide)
-            # DBSCAN exposes the original double-precision core rows
-            # when their stored entries already represent the right sum.
-            if changed or rows.dtype != np.float64:
+            # Preserve DBSCAN's original double-precision core rows only
+            # when the coordinate sums are independent of addition order.
+            if correct_sums(rows, wide) or rows.dtype != np.float64:
                 return wide
         if canonical:
             return wide

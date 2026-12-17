@@ -151,6 +151,23 @@ def test_dbscan_keeps_unique_unsorted_integer_components_exact():
     assert_array_equal(x.indices, [1, 0])
 
 
+@pytest.mark.parametrize("factory", [sparse.csr_matrix, sparse.csr_array])
+def test_dbscan_core_rows_cannot_lose_a_unit_when_scipy_reorders_equal_columns(factory):
+    # An unstable sort can put the large terms together and produce the
+    # correct result by accident. Reading the original row still gives zero.
+    data = np.zeros(32)
+    indices = np.ones(32, dtype=int)
+    positions = [0, 23, 30]
+    data[positions] = [2.**54, 1., -2.**54]
+    indices[positions] = 0
+    x = factory((data, indices, [0, 32, 32]), shape=(2, 2))
+    model = rust.DBSCAN(eps=.5, min_samples=1).fit(x)
+    assert_array_equal(model.labels_, [0, 1])
+    assert_array_equal(model.components_.toarray(), [[1., 0.], [0., 0.]])
+    assert x.nnz == 32
+    assert_array_equal(x.data[positions], [2.**54, 1., -2.**54])
+
+
 def test_dbscan_common_column_cannot_make_an_isolated_row_core():
     # Squaring the shared coordinate gives 2**72, where even adding 5**2
     # rounds away. The reference sparse norm/dot-product path loses the gap.

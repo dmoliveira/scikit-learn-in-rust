@@ -60,7 +60,7 @@ def _batch_sums(data: NDArray[Any], starts: NDArray[np.intp], size: int) -> NDAr
 
 
 def correct_sums(source: Any, rows: Any) -> bool:
-    """Repair a private float64 CSR reduction. Report changes for DBSCAN's core rows."""
+    """Repair a private CSR reduction. Return whether callers must use the reduced rows."""
     values = source.data
     if values.dtype.kind == "f" and np.isinf(values).any():
         # Opposite infinities, or infinity plus NaN, must not become a gap.
@@ -90,7 +90,6 @@ def correct_sums(source: Any, rows: Any) -> bool:
     index = last - np.cumsum(last - first)
     sizes = last - first + 1
     pending = sizes >= (3 if pair_exact else 2)
-    changed = False
     if pair_exact and first.size >= 64:
         # Bound the number of passes and scratch space. Sparse or long
         # runs go straight to fsum rather than padding a rectangular batch.
@@ -99,14 +98,10 @@ def correct_sums(source: Any, rows: Any) -> bool:
             group = np.flatnonzero(sizes == size)
             for start in range(0, group.size, 8192):
                 batch = group[start:start + 8192]
-                totals = _batch_sums(source.data, first[batch], int(size))
-                dest = index[batch]
-                changed = changed or bool(np.any(rows.data[dest] != totals))
-                rows.data[dest] = totals
+                rows.data[index[batch]] = _batch_sums(source.data, first[batch], int(size))
             pending[group] = False
     for i in np.flatnonzero(pending):
-        value = _coordinate_sum(source.data[first[i]:last[i] + 1])
-        if value != rows.data[index[i]]:
-            rows.data[index[i]] = value
-            changed = True
-    return changed
+        rows.data[index[i]] = _coordinate_sum(source.data[first[i]:last[i] + 1])
+    # Even if sorting happened to yield the right answer, reading a copy
+    # of the original unsorted row can add the same terms in another order.
+    return True
