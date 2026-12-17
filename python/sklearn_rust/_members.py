@@ -1,4 +1,4 @@
-"""Shared member validation and bounded training for voting and stacking."""
+"""Private member inputs and bounded training for voting and stacking."""
 from copy import deepcopy
 from numbers import Integral
 import os
@@ -24,7 +24,7 @@ def _member_input(value):
     return value.copy() if hasattr(value, "copy") else value
 
 
-def _fit_member(estimator, x, y, sample_weight):
+def _fit_member(estimator, x, y, sample_weight=None):
     params = {} if sample_weight is None else {"sample_weight": _member_input(sample_weight)}
     return _fresh_estimator(estimator).fit(_member_input(x), y.copy(), **params)
 

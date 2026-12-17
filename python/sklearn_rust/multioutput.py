@@ -4,6 +4,7 @@ import numpy as np
 from ._base import (_array, _class_feature, _class_positions, _class_probabilities, _Classifier,
                     _Estimator, _fresh_estimator, _label_array, _label_pair, _not_fitted,
                     _Regressor, _seed)
+from ._members import _fit_member
 
 
 def _training(X, Y, *, classifier):
@@ -51,7 +52,7 @@ class MultiOutputRegressor(_Regressor, _Estimator):
 
     def fit(self, X, y):
         x, targets = _training(X, y, classifier=False)
-        self.estimators_ = [_fresh_estimator(self.estimator).fit(x, col) for col in targets.T]
+        self.estimators_ = [_fit_member(self.estimator, x, col) for col in targets.T]
         self.n_features_in_ = x.shape[1]
         return self
 
@@ -59,7 +60,7 @@ class MultiOutputRegressor(_Regressor, _Estimator):
         x = _query(self, X)
         out = np.empty((len(x), len(self.estimators_)))
         for j, model in enumerate(self.estimators_):
-            out[:, j] = _column(model, x)
+            out[:, j] = _column(model, x.copy(order="K"))
         return out
 
 
@@ -84,7 +85,7 @@ class MultiOutputClassifier(_Estimator):
         estimators, classes = [], []
         for col in targets.T:
             keys, _ = _Classifier._labels(col)
-            model = _fresh_estimator(self.estimator).fit(x, col)
+            model = _fit_member(self.estimator, x, col)
             _class_positions(_label_array(getattr(model, "classes_", None)), keys)
             estimators.append(model)
             classes.append(keys)
@@ -98,17 +99,26 @@ class MultiOutputClassifier(_Estimator):
         # unsigned member predictions directly could round both columns.
         out = np.empty((len(x), len(self.estimators_)), dtype=self.classes_[0].dtype)
         for j, (model, keys) in enumerate(zip(self.estimators_, self.classes_, strict=True)):
-            out[:, j] = keys[_column(model, x, keys)]
+            out[:, j] = keys[_column(model, x.copy(order="K"), keys)]
         return out
 
     def predict_proba(self, X):
         x = _query(self, X)
         # Each output owns its block even if a predictor reuses a scratch buffer.
-        return [_class_probabilities(m, x, keys).copy()
+        return [_class_probabilities(m, x.copy(order="K"), keys).copy()
                 for m, keys in zip(self.estimators_, self.classes_, strict=True)]
 
     def score(self, X, y):
         return _subset_accuracy(self.predict(X), y)
+
+
+def _chain_inputs(x, order):
+    # A step can center its design in place. Build the next one from the
+    # original columns and only the numeric feedback saved so far.
+    history = np.empty_like(x, shape=(len(x), len(order) - 1))
+    for step, j in enumerate(order):
+        design = np.column_stack((x, history[:, :step])) if step else x.copy(order="K")
+        yield j, design, history[:, step] if step < history.shape[1] else None
 
 
 class _ChainBase(_Estimator):
@@ -145,16 +155,14 @@ class _ChainBase(_Estimator):
         x, targets = _training(X, Y, classifier=classifier)
         order = self._order(targets.shape[1])
         estimators, classes = [], []
-        aug = x
-        for j in order:
+        for j, design, feedback in _chain_inputs(x, order):
             target = targets[:, j]
             if classifier:
                 keys, codes = _Classifier._labels(target)
                 classes.append(keys)
-            estimators.append(_fresh_estimator(self.base_estimator).fit(aug, target))
-            if len(estimators) < len(order):
-                feed = _class_feature(keys, codes) if classifier else target
-                aug = np.column_stack([aug, feed])
+            estimators.append(_fresh_estimator(self.base_estimator).fit(design, target.copy()))
+            if feedback is not None:
+                feedback[:] = _class_feature(keys, codes) if classifier else target
         # A fitted prefix cannot predict the remaining target columns.
         self.order_, self.estimators_, self.n_features_in_ = order, estimators, x.shape[1]
         if classifier:
@@ -166,14 +174,13 @@ class _ChainBase(_Estimator):
         classifier = self._estimator_type == "classifier"
         dtype = self.classes_[0].dtype if classifier else np.float64
         out = np.empty((len(x), len(self.order_)), dtype=dtype)
-        aug = x
-        for step, (j, m) in enumerate(zip(self.order_, self.estimators_, strict=True)):
+        inputs = _chain_inputs(x, self.order_)
+        for step, ((j, design, feedback), m) in enumerate(zip(inputs, self.estimators_, strict=True)):
             keys = self.classes_[step] if classifier else None
-            pred = _column(m, aug, keys)
+            pred = _column(m, design, keys)
             out[:, j] = keys[pred] if classifier else pred
-            if step + 1 < len(self.order_):
-                feed = _class_feature(keys, pred) if classifier else pred
-                aug = np.column_stack([aug, feed])
+            if feedback is not None:
+                feedback[:] = _class_feature(keys, pred) if classifier else pred
         return out
 
 

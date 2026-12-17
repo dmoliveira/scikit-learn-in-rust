@@ -141,3 +141,44 @@ def test_independent_outputs_capture_predictions_before_the_next_call():
     assert_array_equal(values, np.tile([.25, .75], (4, 1)))
     assert_array_equal(blocks[0], np.tile([.75, .25], (4, 1)))
     assert_array_equal(blocks[1], np.tile([.25, .75], (4, 1)))
+
+
+@pytest.mark.parametrize("kind", [rust.MultiOutputClassifier, rust.MultiOutputRegressor,
+                                  rust.ClassifierChain, rust.RegressorChain])
+def test_in_place_steps_receive_only_the_original_input_and_prior_feedback(kind):
+    class InPlace:
+        def fit(self, X, y):
+            self.train_ = X.copy()
+            self.classes_ = np.unique(y)
+            self.flip_ = y[0]
+            X.fill(-1.)
+            y.fill(-1)
+            return self
+
+        def predict(self, X):
+            self.query_ = X.copy()
+            prediction = (X[:, 0] + self.flip_) % 2
+            X.fill(-1.)
+            return prediction
+
+        def predict_proba(self, X):
+            p = self.predict(X)
+            return np.column_stack([1. - p, p])
+
+    x = np.array([[0., 7.], [1., 8.]] * 3)
+    y = np.array([[0, 1, 0], [1, 0, 1]] * 3)
+    design, targets = x.copy(), y.copy()
+    chain = kind in (rust.ClassifierChain, rust.RegressorChain)
+    order = [1, 2, 0] if chain else [0, 1, 2]
+    model = (kind(InPlace(), order=order) if chain else kind(InPlace())).fit(x, y)
+    assert_array_equal(x, design)
+    assert_array_equal(y, targets)
+    assert_array_equal(model.predict(x), targets)
+    if kind is rust.MultiOutputClassifier:
+        for j, p in enumerate(model.predict_proba(x)):
+            assert_array_equal(p[:, 1], targets[:, j])
+    assert_array_equal(x, design)
+    for i, step in enumerate(model.estimators_):
+        expected = np.column_stack([design, targets[:, order[:i]]]) if chain else design
+        assert_array_equal(step.train_, expected)
+        assert_array_equal(step.query_, expected)
