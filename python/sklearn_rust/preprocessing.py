@@ -688,16 +688,17 @@ class TargetEncoder(_Transformer):
                 vocab = [v.astype(raw.dtype) for v in vocab]
             x = _category_codes(objects, tables)
             categories = [list(range(len(v))) for v in vocab]
-        labels = np.asarray(y) if self.target_type == "continuous" else _label_array(y)
+        kind = self.target_type
+        labels = np.asarray(y) if kind == "continuous" else _label_array(y)
         if labels.ndim != 1:
             raise ValueError("Expected one target per row")
         classes = None
         # Preserve the native continuous-target decision for fractional
         # responses boxed with an integer too wide for float64.
-        if (labels.dtype.kind == "O" and self.target_type == "auto"
+        if (labels.dtype.kind == "O" and kind == "auto"
                 and not _valid_label_numbers(labels, discrete=True)):
             labels = _array(labels)
-        if self.target_type != "continuous" and (labels.dtype.kind not in "biuf" or _wide_ids(labels)):
+        if kind != "continuous" and (labels.dtype.kind not in "biuf" or _wide_ids(labels)):
             classes, labels = np.unique(labels, return_inverse=True)
         shuffle = True if self.shuffle == "deprecated" else self.shuffle
         seed = None if self.random_state == "deprecated" else self.random_state
@@ -707,11 +708,20 @@ class TargetEncoder(_Transformer):
         if isinstance(cv, numbers.Integral) and groups is None:
             cv = _integer(cv, "cv", 2)
         else:
-            from .model_selection import _cv_splits
             if training:
-                folds = _fold_assignments(_cv_splits(cv, raw, y, groups=groups), len(raw))
+                from ._members import _member_input
+                from .model_selection import _cv_splits
+                # Even a bare iterator can reuse the caller's buffers when
+                # resumed. Compact codes and converted features are owned.
+                if np.may_share_memory(x, raw):
+                    x = x.copy(order="K")
+                if classes is None:
+                    labels = labels.copy()
+                if hasattr(cv, "split"):
+                    raw, y, groups = raw.copy(order="K"), _member_input(y), _member_input(groups)
+                folds = _fold_assignments(_cv_splits(cv, raw, y, groups=groups), len(x))
             cv = 2
-        settings = (self.target_type, smooth, cv, shuffle, _seed(seed), training)
+        settings = (kind, smooth, cv, shuffle, _seed(seed), training)
         model, z = _native.TargetMeans.fit(x, _array(labels), settings, categories, folds)
         attrs = model.attributes()
         if vocab is not None:

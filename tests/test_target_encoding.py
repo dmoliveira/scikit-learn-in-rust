@@ -257,3 +257,41 @@ def test_reloaded_adaptive_tables_are_not_probabilities(restore):
     saved = restore(model)
     assert_array_equal(saved.transform(x).view(np.uint64), z.view(np.uint64))
     assert_array_equal(saved.get_feature_names_out(), ["x0_a", "x0_b", "x0_c", "x1_a", "x1_b", "x1_c"])
+
+
+def test_splitter_scratch_cannot_change_fitted_keys_labels_or_column_count():
+    class Split:
+        def split(self, X, y, *, groups):
+            X[:] = 77
+            y[:] = 0
+            groups[:] = -1
+            model.set_params(target_type="continuous")
+            yield [2, 3], [0, 1]
+            yield [0, 1], [2, 3]
+
+    x = np.array([[1.], [2.]] * 2)
+    y = np.array([0., 1., 2., 2.])
+    groups = np.array([1, 1, 2, 2])
+    model = TargetEncoder(cv=Split(), target_type="multiclass", smooth=0.)
+    held = model.fit_transform(x, y, groups=groups)
+    assert_array_equal(x[:, 0], [1., 2., 1., 2.])
+    assert_array_equal(y, [0., 1., 2., 2.])
+    assert_array_equal(groups, [1, 1, 2, 2])
+    assert_array_equal(held, np.eye(3)[[2, 2, 0, 1]])
+    assert_array_equal(model.transform(x[:2]), [[.5, 0., .5], [0., .5, .5]])
+    assert model.target_type_ == "multiclass"
+
+
+def test_lazy_fold_source_can_reuse_the_original_training_buffers():
+    x = np.array([[1.], [2.]] * 2)
+    y = np.array([1., 2., 3., 4.])
+
+    def folds():
+        yield [2, 3], [0, 1]
+        yield [0, 1], [2, 3]
+        x[:] = 0.
+        y[:] = 0.
+
+    model = TargetEncoder(cv=folds(), target_type="continuous", smooth=0.)
+    assert_array_equal(model.fit_transform(x, y)[:, 0], [3., 4., 1., 2.])
+    assert_array_equal(model.transform([[2.], [1.]])[:, 0], [3., 2.])
