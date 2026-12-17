@@ -34,7 +34,7 @@ Usage: cargo xtask <command>
   terrain [--write]                 Check or render the initial wireframe SVG
   reliability [--write]             Check or refresh learner evidence dashboard
   release-notes                     Prepare GitHub release notes for the workspace version
-  proofs                            Build Lean proofs and check the evidence dashboard
+  proofs                            Build Lean proofs, check the dashboard and priority map
   dataset list                      Show opt-in benchmark datasets and integrity pins
   dataset fetch|verify NAME         Download a dataset or check local files offline
   dataset import NAME ARCHIVE       Verify and cache a local single-file dataset

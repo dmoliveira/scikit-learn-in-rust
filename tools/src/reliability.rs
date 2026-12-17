@@ -7,6 +7,7 @@ use std::{
     path::Path,
 };
 mod operations;
+mod priorities;
 use operations::Operation;
 
 const CURATED: &str = "docs/reliability/curated.json";
@@ -455,7 +456,16 @@ fn build() -> Result<Dashboard> {
                 entry.name
             );
         }
+        let mut linked = BTreeSet::new();
         for theorem in &theorems {
+            ensure!(
+                linked.insert((&theorem.path, &theorem.name)),
+                "duplicate theorem for {}.{}: {} in {}",
+                entry.module,
+                entry.name,
+                theorem.name,
+                theorem.path
+            );
             checked_path(&theorem.path)?;
             ensure!(
                 !theorem.name.is_empty()
@@ -732,6 +742,10 @@ pub fn check(write: bool) -> Result<()> {
             &fs::read_to_string(path).with_context(|| format!("reading {DASHBOARD}"))?,
             &generated,
         )?;
+        let map = fs::read_to_string(root()?.join("proofs/README.md"))?;
+        let [first, change, test] = priorities::check(&map, &dashboard.estimators)
+            .context("checking verification priorities in proofs/README.md")?;
+        println!("Scoped theorem examples: P1 {first} · P2 {change} · P3 {test}");
         println!(
             "{} paths · {} imported · {} unknown · {} untested · {} passed · {} failed",
             dashboard.inventory_count,

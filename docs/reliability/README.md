@@ -500,6 +500,9 @@ otherwise any pass means `passed`. Scope counts overlap.
 
 The [Lean verification map](../../proofs/README.md) lists the next priority
 for each inventory path and explains the assumptions behind the proofs.
+`cargo xtask reliability` checks that every path appears once in P1, P2
+or P3 and has a scoped theorem among the examples in its row. It also
+checks that every example belongs to at least one path in that row.
 One theorem can support several estimators, and shared metrics such as ROC AUC
 have proofs without an estimator entry.
 

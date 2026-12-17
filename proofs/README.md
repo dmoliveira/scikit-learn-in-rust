@@ -17,7 +17,7 @@ trusted implementation on difficult inputs usually buys more confidence.
 From the repository root, with the [pinned Lean toolchain](../lean-toolchain):
 
 ```sh
-cargo xtask proofs                       # Lake build and reliability snapshot
+cargo xtask proofs                       # Lake, reliability snapshot and priority tables
 cargo test --locked --test grid_search --test validation_plans
 cargo test --locked --test polynomial
 cargo test --locked --features serde --test encoding --test discretization --test column_recovery
@@ -399,15 +399,16 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 ## P1: Prove first
 
-The next shared check is **unambiguous recovery from a composed one-hot
-block**: determine which [empty blocks](../docs/fitted-state.md#what-does-an-empty-indicator-block-mean)
-identify a category and which could also mean an ignored unknown.
+Start with rules shared by many estimators. For example, the same
+[`partition_scan`](Selection.lean) governs 15 paths. A wrong fold can
+produce a plausible score even when the solver gives the right answer
+on the rows it received.
 
 The tables assign each estimator once, by the value of its **next** verification
-task. “Linked now” gives examples across the row; `—` means none have a
-dashboard theorem. The last column proposes work and links a test suite to
-extend. See the [curated scopes](../docs/reliability/curated.json) for exact
-per-estimator assumptions.
+task. “Linked now” includes at least one example for each estimator in
+the row. See the [curated scopes](../docs/reliability/curated.json) for
+the assumptions behind each link. `cargo xtask reliability` checks the
+three tables against the inventory and dashboard, including the totals above.
 
 | Module | Estimators | Linked now | Next property and test companion |
 |---|---|---|---|
@@ -465,7 +466,7 @@ leaves stopping tolerances and finite-precision convergence to tests.
 | decomposition | `PCA`, `IncrementalPCA`, `TruncatedSVD` | `split_projection_center`, `corrected_scatter`, `sparse_centered_energy` | Relate batch and incremental scatter before truncation; keep the uncentered SVD path distinct. [Projection](../tests/decompose.rs) |
 | decomposition | `DictionaryLearning`, `MiniBatchDictionaryLearning`, `SparseCoder` | `dictionary_atom`, `coordinate_minimum` | Show incremental Gram and right-hand side statistics equal a direct pass with fixed codes. [Dictionary](../tests/dictionary.rs), [mini-batches](../tests/decompose.rs) |
 | decomposition | `NMF`, `MiniBatchNMF`, `LatentDirichletAllocation` | `nmf_minimum`, `nmf_discount`, `assignment_mass` | Check discounted history against explicit weights and track mass for empty documents. [NMF](../tests/mini_batch_nmf.rs), [topics](../tests/topics.rs) |
-| ensemble | `RandomForestClassifier`, `RandomForestRegressor`, `ExtraTreesClassifier`, `ExtraTreesRegressor`, `BaggingClassifier`, `BaggingRegressor` | `forest_mean_bound`, `fit_apply`, `flat_traversal` | Bootstrap multiplicities sum to draw count; out-of-bag contributions use only absent rows where supported. [Forests](../tests/forest.rs), [bagging](../benchmarks/tests/ensemble_meta_reference.rs) |
+| ensemble | `RandomForestClassifier`, `RandomForestRegressor`, `ExtraTreesClassifier`, `ExtraTreesRegressor`, `BaggingClassifier`, `BaggingRegressor` | `forest_mean_bound`, `fit_apply`, `flat_traversal`, `stored_decisions` | Bootstrap multiplicities sum to draw count; out-of-bag contributions use only absent rows where supported. [Forests](../tests/forest.rs), [bagging](../benchmarks/tests/ensemble_meta_reference.rs) |
 | ensemble | `RandomTreesEmbedding` | `shared_leaf_count`, `training_catalog`, `column_at`, `csr_order`, `row_pointer` | Compare fitted names and active columns under leading NaNs, repeated draws and changes in training order. [Embedding](../benchmarks/check_partition_paths.py) |
 | ensemble | `GradientBoostingClassifier`, `GradientBoostingRegressor`, `AdaBoostClassifier` | `leaf_update`, `multiclass_curvature`, `samme_gap`, `fit_apply`, `residual_shrinkage` | Match staged scores to prefix sums of weighted learners under each model's normalization. [Boosting](../tests/boosting.rs), [AdaBoost](../src/ensemble/adaboost.rs) |
 | ensemble | `AdaBoostRegressor` | `flat_traversal` | The first cumulative weight at least half the total yields the lower weighted median for positive mass. [Weighted median](../src/ensemble/adaboost.rs) |
@@ -501,7 +502,7 @@ does not control eigensolver accuracy or convergence.
 | cluster | `AffinityPropagation`, `MeanShift` | `availability`, `shift_step` | Damping, convergence and nearly coincident centers. [Clustering](../tests/cluster.rs) |
 | cluster | `SpectralBiclustering`, `SpectralClustering`, `SpectralCoclustering` | `centroid_step`, `laplacian_edge` | Compare partitions up to label permutation under repeated eigenvalues and seeds. [Spectral](../tests/spectral.rs) |
 | covariance | `EllipticEnvelope`, `MinCovDet` | `local_positions`, `sample_mask`, `contamination`, `crossed_group` | Contaminated, degenerate and nearly singular samples; seeded support selection and rounded cutoff ranks. [Robust covariance](../tests/test_covariance.py) |
-| cross_decomposition | `CCA`, `PLSCanonical`, `PLSRegression`, `PLSSVD` | `deflated_score`, `centered_blocks` | Dependent blocks, rank loss and sign-equivalent projections. [Cross decomposition](../tests/cross_decomposition.rs) |
+| cross_decomposition | `CCA`, `PLSCanonical`, `PLSRegression`, `PLSSVD` | `deflated_pseudoinverse`, `deflated_score`, `centered_blocks` | Dependent blocks, rank loss and sign-equivalent projections. [Cross decomposition](../tests/cross_decomposition.rs) |
 | decomposition | `FactorAnalysis`, `FastICA`, `KernelPCA`, `SparsePCA`, `MiniBatchSparsePCA` | `factor_energy`, `ica_remix`, `centered_projection`, `sparse_score_gap` | Compare reconstruction, sign/rotation equivalence, conditioning and inactive components. [Factors](../tests/factor_analysis.rs), [ICA](../tests/ica.rs), [kernels](../tests/kernels.rs), [sparse axes](../tests/sparse_pca.rs) |
 | discriminant_analysis | `LinearDiscriminantAnalysis`, `QuadraticDiscriminantAnalysis` | `shared_covariance`, `opposite_slopes`, `log_row` | Nearly singular class covariance and probability normalization. [Discriminants](../tests/discriminant.rs) |
 | dummy | `DummyClassifier`, `DummyRegressor` | `majority_errors`, `checked_lookup`, `column_hits`, `mean_excess`, `median_minimizes_pairs`, `split_halves` | Compare dense and sparse prior draws, zero-weight quantile boundaries and stream positions after reload. [Baselines](../tests/test_dummy.py) |
@@ -518,7 +519,7 @@ does not control eigensolver accuracy or convergence.
 | linear_model | `GammaRegressor`, `PoissonRegressor` | `common_sign`, `stationary_mean`, `best_constant`, `score_units` | Test very unequal exposures, cancellation before exponentiation and [warm starts after reload](../tests/test_glm.py). Check domain errors and overflow separately. |
 | linear_model | `TweedieRegressor` | `tweedie_square`, `rational_gap`, `centered_residual`, `two_rates` | Compare powers and links near a perfect prediction and between adjacent responses. [Deviance](../tests/glm.rs), [decimal checks](../benchmarks/check_glm_units.py) |
 | linear_model | `TheilSenRegressor` | `median_minimizes_odd` | Exercise spatial median convergence with coincident subset estimates. [Robust regression](../tests/test_robust.py) |
-| manifold | `ClassicalMDS`, `Isomap`, `LocallyLinearEmbedding`, `MDS`, `SpectralEmbedding`, `TSNE` | `classical_scaling`, `stress_bound`, `least_squares`, `laplacian_edge`, `tsne_pair_balance` | Measure distance, stress and neighborhood behavior across seeds, graph disconnections and repeated eigenvalues. [Geometry](../tests/manifold.rs), [t-SNE](../tests/tsne.rs) |
+| manifold | `ClassicalMDS`, `Isomap`, `LocallyLinearEmbedding`, `MDS`, `SpectralEmbedding`, `TSNE` | `classical_scaling`, `shortest_path_extension`, `local_translation`, `stress_bound`, `least_squares`, `laplacian_edge`, `tsne_pair_balance` | Measure distance, stress and neighborhood behavior across seeds, graph disconnections and repeated eigenvalues. [Geometry](../tests/manifold.rs), [t-SNE](../tests/tsne.rs) |
 | mixture | `BayesianGaussianMixture`, `GaussianMixture` | `first_best` | Component permutations, covariance regularization and convergence; the link covers assignment only. [Mixtures](../tests/mixture.rs) |
 | multioutput | `MultiOutputClassifier`, `MultiOutputRegressor` | `independent_output`, `captured_entry`, `independent_calls`, `decoded_column`, `label_outputs`, `subset_coding`, `full_score` | Compare per-output R² and the uniform aggregate with separate fits on constant, varying and singleton targets. [Multi-output](../tests/multioutput.rs) |
 | neighbors | `KernelDensity` | `bandwidth_units`, `running_mass`, `shifted_bounds`, `skipped_row` | Log-density tails, bandwidth and extreme coordinates. [Density](../benchmarks/check_density_units.py) |
