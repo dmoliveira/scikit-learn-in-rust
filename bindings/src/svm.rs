@@ -1,9 +1,9 @@
 use super::{Classes, X, Y, invalid};
-use ferrolearn_core::{Fit, Predict, introspection::HasCoefficients};
+use ferrolearn_core::{Fit, Predict};
 use ferrolearn_linear::{
-    FittedLinearSVC, FittedLinearSVR, FittedNuSVC, FittedNuSVR, FittedOneClassSVM, FittedSVC,
-    FittedSVR, LinearKernel, LinearSVC, LinearSVCLoss, LinearSVR, LinearSVRLoss, NuSVC, NuSVR,
-    OneClassSVM, PolynomialKernel, RbfKernel, SVC, SVR, SigmoidKernel,
+    FittedLinearSVC, FittedNuSVC, FittedNuSVR, FittedOneClassSVM, FittedSVC, FittedSVR,
+    LinearKernel, LinearSVC, LinearSVCLoss, NuSVC, NuSVR, OneClassSVM, PolynomialKernel, RbfKernel,
+    SVC, SVR, SigmoidKernel,
     linear_svc::{
         ClassWeight as LinearWeight, DecisionScores, DualMode, LinearSVCPenalty, MultiClass,
     },
@@ -489,64 +489,6 @@ impl FerroLinearSvc {
 
     fn n_iter(&self) -> usize {
         self.0.n_iter()
-    }
-}
-
-#[pyclass(frozen)]
-pub struct FerroLinearSvr(FittedLinearSVR<f64>);
-
-#[pymethods]
-impl FerroLinearSvr {
-    #[new]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        py: Python<'_>,
-        x: X<'_>,
-        y: Y<'_>,
-        c: f64,
-        epsilon: f64,
-        loss: &str,
-        fit_intercept: bool,
-        intercept_scaling: f64,
-        tol: f64,
-        max_iter: usize,
-    ) -> PyResult<Self> {
-        let loss = match loss {
-            "epsilon_insensitive" => LinearSVRLoss::EpsilonInsensitive,
-            "squared_epsilon_insensitive" => LinearSVRLoss::SquaredEpsilonInsensitive,
-            _ => return Err(invalid("unknown LinearSVR loss")),
-        };
-        let x = x.as_array().to_owned();
-        let y = y.as_array().to_owned();
-        py.detach(|| {
-            LinearSVR::new()
-                .with_c(c)
-                .with_epsilon(epsilon)
-                .with_loss(loss)
-                .with_fit_intercept(fit_intercept)
-                .with_intercept_scaling(intercept_scaling)
-                .with_tol(tol)
-                .with_max_iter(max_iter)
-                .fit(&x, &y)
-        })
-        .map(Self)
-        .map_err(ferro)
-    }
-
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.predict(&x))
-            .map_err(ferro)?
-            .into_pyarray(py))
-    }
-
-    fn coef<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        self.0.coefficients().to_owned().into_pyarray(py)
-    }
-
-    fn intercept<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        vec![self.0.intercept()].into_pyarray(py)
     }
 }
 

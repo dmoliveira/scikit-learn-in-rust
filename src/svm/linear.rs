@@ -338,12 +338,22 @@ impl LinearSVR {
 
 impl LinearSVRFit {
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        Self::predict_primal(x, &self.coef, self.intercept)
+    }
+
+    /// Score with just the fitted line, after discarding the per-row dual variables.
+    /// Start at the bias and add features in column order, as in the solver.
+    pub fn predict_primal<'a>(
+        x: impl Into<Features<'a>>,
+        coef: &Vector,
+        intercept: f64,
+    ) -> Result<Vector> {
         let x = x.into();
         x.validate(|_| true)?;
-        if x.shape().1 != self.coef.len() {
+        if x.shape().1 != coef.len() {
             return Err("feature count mismatch");
         }
-        let out = Vector::from_shape_fn(x.shape().0, |i| score(x, i, &self.coef, self.intercept));
+        let out = Vector::from_shape_fn(x.shape().0, |i| score(x, i, coef, intercept));
         if out.iter().any(|v| !v.is_finite()) {
             return Err("nonfinite prediction");
         }
