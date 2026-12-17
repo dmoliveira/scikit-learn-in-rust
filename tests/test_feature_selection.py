@@ -194,6 +194,16 @@ def test_dense_variance_uses_logical_order_for_strided_training_rows(order, padd
             assert_array_equal(actual.get_support(), expected.get_support())
 
 
+def test_oversized_sparse_variance_fit_keeps_the_previous_selection():
+    model = rust.VarianceThreshold().fit([[1., 2.], [1., 3.]])
+    width = np.iinfo(np.intp).max // 8
+    x = csr_matrix(([1.], [0], [0, 1, 1]), shape=(2, width))
+    with pytest.raises(ValueError, match="too many columns"):
+        model.fit(x)
+    assert_array_equal(model.transform([[10., 11.]]), [[11.]])
+    assert_array_equal(model.variances_, [0., 0.25])
+
+
 def test_sparse_variance_canonicalizes_duplicates_on_a_copy():
     # The first row is unsorted and repeats the third column.
     x = csr_matrix(([1., 3., -1., 2.], [2, 0, 2, 0], [0, 3, 4, 4]), shape=(3, 4))

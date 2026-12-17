@@ -74,7 +74,13 @@ pub(super) fn variances<const ALLOW_NAN: bool>(
         lo: f64::INFINITY,
         hi: f64::NEG_INFINITY,
     };
-    let mut columns = vec![empty; width];
+    // A valid CSR width need not fit even one dense row of statistics.
+    // Reserve the largest per-column record before any width-sized buffer.
+    let mut columns = Vec::new();
+    columns
+        .try_reserve_exact(width)
+        .map_err(|_| "too many columns for VarianceThreshold")?;
+    columns.resize(width, empty);
     let mut missing = if ALLOW_NAN {
         vec![0usize; width]
     } else {

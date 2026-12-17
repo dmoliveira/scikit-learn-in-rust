@@ -196,6 +196,17 @@ fn late_missing_values_and_overflow_in_strided_training_rows() -> Result<()> {
 }
 
 #[test]
+fn sparse_width_must_fit_the_column_workspace() -> Result<()> {
+    for width in [usize::MAX, isize::MAX as usize / size_of::<f64>()] {
+        let x = CsrMatrix::new((2, width), vec![0, 1, 1], vec![width - 1], vec![1.])?;
+        assert!(VarianceThreshold(0.).fit(&x).is_err());
+        let missing = CsrMatrix::with_missing((2, width), vec![0, 1, 1], vec![0], vec![f64::NAN])?;
+        assert!(VarianceThreshold(1.).fit_sparse(&missing).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn sparse_zeros_and_empty_rows_count_without_densifying() -> Result<()> {
     // The third column contains an explicit zero; the last row is empty.
     let train = CsrMatrix::new(
