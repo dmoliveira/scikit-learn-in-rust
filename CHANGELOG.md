@@ -59,6 +59,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `ColumnTransformer` selects [mixed input columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-branch-owns-a-column)
+  before combining their types. `TargetEncoder` distinguishes wide integer
+  IDs from their rounded neighbors in both [held-out rows and future queries](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-targets-can-change-an-encoding).
 - Python `OrdinalEncoder` and `OneHotEncoder` preserve [declared IDs and byte keys](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#can-a-training-row-change-an-absent-id)
   that would round or truncate in training storage. Editing `categories_`
   no longer renames one-hot columns.

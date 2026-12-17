@@ -95,6 +95,14 @@ returned training block directly, including cross-fitted values. An in-place
 scaler receives a separate dense or sparse array so a passthrough branch
 still returns the original features.
 
+**Can an unrelated column change a category?** Consider the rows
+`[[2**53, 0.25], [2**53 + 1, 0.75]]`. Converting both columns to double
+precision first gives the same ID twice. Pass the rows directly to Python
+`ColumnTransformer` or use a table with an integer ID column. The transformer
+selects the original cells before choosing storage for the branch. An array
+that has already rounded the IDs cannot tell them apart.
+[Try the same selection in the remainder](../tests/test_column_transformer.py).
+
 Weights apply to the sum at each sparse coordinate. A zero weight keeps
 the branch's columns, so a following passthrough still starts in the same
 place. Integer weights widen integer storage when needed. A product outside
@@ -102,6 +110,10 @@ the available 64-bit ranges, or a join that would round an integer ID to a
 different value, raises an error. The [placement proof](../proofs/BranchStorage.lean)
 uses exact arithmetic; the [Python checks](../benchmarks/check_branch_storage.py)
 also cover cancellation, narrow thresholds and mixed dtypes.
+Checking only the smallest and largest ID would miss the problem in
+`[2**53, 2**53 + 1, 2**53 + 2]`: both endpoints fit, but the middle
+value does not. The [bit test](../proofs/BranchKeys.lean) checks how many
+low bits must be zero for each integer product.
 
 Both Python composers give supervised branches private targets. If a
 branch centers `[1, 2, 3]` in place, the next branch still sees a mean
@@ -760,6 +772,21 @@ unchanged whenever both fits succeed. Recomputing a stratified split or
 redetecting the classes can change those conditions. A class present
 only in the held fold keeps its column in a multiclass encoding, with
 training probability zero.
+
+**Why test the fitted map too?** With two consecutive folds, let the first
+two keys be `k = 2**53` and `k + 1` and the last two both be `0`. Give the
+rows targets `[0, 6, 12, 18]`. Use `target_type="continuous"`, `cv=2`,
+`shuffle=False` and `smooth=0`. The held-out values
+are `[15, 15, 3, 3]` even if a conversion merges the first two keys:
+neither ever sees the other in training. On future queries the correct
+answers for the first two keys are **0 and 6**. Merging them gives **3
+for both**. An unseen key instead gets the full mean, **9**.
+
+The Python encoder uses compact positions for keys at risk of rounding.
+[Lean](../proofs/BranchKeys.lean) shows why all unknown keys can share a
+miss code without changing a known key's training rows or the fallback.
+[Independent refits](../benchmarks/check_branch_keys.py) check both answers
+against the original source cells.
 
 The [Rust implementation](../src/preprocessing/target.rs) combines summaries
 before and after the held fold, both for the prior and within each category.

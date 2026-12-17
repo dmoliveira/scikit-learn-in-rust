@@ -1643,6 +1643,7 @@
         "tests/test_fitted_templates.py",
         "tests/test_frozen_composition.py",
         "benchmarks/tests/selection_reference.rs",
+        "benchmarks/check_branch_keys.py",
         "benchmarks/check_declared_keys.py"
       ],
       "theorems": [
@@ -1955,6 +1956,101 @@
           "path": "proofs/Streaming.lean",
           "name": "bin_disjoint",
           "scope": "When branch offsets advance by output width, every valid column of a branch precedes all columns of the next branch."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "grid_iff",
+          "scope": "An integer magnitude fits a bounded binary grid exactly when the shift required by its bit length fits the exponent budget and the corresponding power of two divides the magnitude."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "fits_iff",
+          "scope": "For signed or unsigned integer readings the bit-length and remainder test decides exact representability of the magnitude, given positive precision."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "interior_hole",
+          "scope": "With at least two precision bits and one available shift, both endpoints of a three-integer block can be exact while its middle reading is not. Extrema alone cannot certify promotion."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "widened_key",
+          "scope": "For modeled integer casts with grid outputs and all grid points fixed, a wider second cast preserves the original exactly when the first cast does. The implementation's dtype and cast choices are tested separately."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "same_gather",
+          "scope": "For resolved selectors, two source rows give identical gathered blocks exactly when they agree at every retained input position, allowing repeated sources and empty blocks."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "changed_cells",
+          "scope": "For a fixed gather plan, counting changed passthrough cells is equivalent to counting occurrences of changed source positions across all branches."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "stored_gather",
+          "scope": "Choosing a scalar storage tag independently on each selected block preserves exact keys under the modeled checked storage and object fallback."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "joined_gather",
+          "scope": "With fixed grid casts followed by widening, the gathered integer blocks survive unchanged exactly when the first bit test succeeds at every selected position. Dropped positions impose no requirement."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "safe_interior",
+          "scope": "For a monotone integer cast fixing the bounded binary grid, no other integer can be cast onto a fitted integer of magnitude strictly below two to the precision. This does not cover general floating queries."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "boundary_alias",
+          "scope": "Under the local ties-to-even rule in the first spacing-two band, the last consecutive integer and its next neighbor collide. The endpoint itself is exactly representable."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "same_observation",
+          "scope": "For distinct ungrouped levels, the one-hot bits together with the individual miss flag agree exactly for equal inputs or two misses. A batch warning alone need not identify each miss."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "wrong_reading",
+          "scope": "For a distinct ungrouped one-hot field ignoring misses, conservative partial recovery after conversion gives a definite wrong key exactly when the conversion changes the source to a visible level."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_observation",
+          "scope": "Before grouping, equality of compact lookup codes is equivalent to equality of the retained bits and the per-row miss flag, including a dropped baseline."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "group_preserved",
+          "scope": "A deterministic conversion keeps an ordered same-key training group exactly when no different training key is converted to the query's image."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "extra_peers",
+          "scope": "The increase in a category's group size is precisely the number of different-key training occurrences mapped onto the query, counting repetitions."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "fold_groups",
+          "scope": "For fixed fold IDs, all held-out same-key groups survive conversion exactly when every distinct colliding pair lies in one fold. The full-data grouping may still differ."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "known_group",
+          "scope": "A query in the distinct vocabulary has the same ordered peers after compact coding on any training list, including a fold complement or the full batch."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "compact_encoding",
+          "scope": "With sorted fold runs and another training fold, compact codes and exact ranks give identical held-out encodings for any deterministic reducer and callbacks. Different misses may share a code because they use the training prior."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "compact_prediction",
+          "scope": "A full-map query gives the same result on exact ranks and compact IDs when the estimator uses the same prior for unknown and declared-but-empty groups and the same function of ordered peers otherwise."
         },
         {
           "path": "proofs/DeclaredKeys.lean",
@@ -29189,7 +29285,8 @@
         "benchmarks/check_branch_storage.py",
         "tests/test_fitted_templates.py",
         "tests/test_frozen_composition.py",
-        "benchmarks/tests/composition_reference.rs"
+        "benchmarks/tests/composition_reference.rs",
+        "benchmarks/check_branch_keys.py"
       ],
       "theorems": [
         {
@@ -29326,6 +29423,31 @@
           "path": "proofs/Streaming.lean",
           "name": "bin_disjoint",
           "scope": "Offsetting right-branch columns by the left width puts them strictly after every valid left-branch column."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "grid_iff",
+          "scope": "An integer magnitude fits a bounded binary grid exactly when the shift required by its bit length fits the exponent budget and the corresponding power of two divides the magnitude."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "fits_iff",
+          "scope": "For signed or unsigned integer readings the bit-length and remainder test decides exact representability of the magnitude, given positive precision."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "interior_hole",
+          "scope": "With at least two precision bits and one available shift, both endpoints of a three-integer block can be exact while its middle reading is not. Extrema alone cannot certify promotion."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "widened_key",
+          "scope": "For modeled integer casts with grid outputs and all grid points fixed, a wider second cast preserves the original exactly when the first cast does. The implementation's dtype and cast choices are tested separately."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "weighted_join",
+          "scope": "For exact integer products and successive grid casts with nondecreasing precision and shift budget, the final branch equals all original products exactly when each passes the first grid's bit test."
         }
       ],
       "checks": [
@@ -31567,6 +31689,7 @@
         "tests/test_declared_categories.py",
         "benchmarks/tests/ordinal_reference.rs",
         "benchmarks/tests/ordinal_reference/declared.rs",
+        "benchmarks/check_branch_keys.py",
         "benchmarks/check_declared_keys.py"
       ],
       "theorems": [
@@ -31846,6 +31969,46 @@
           "scope": "For a binary run at a single coordinate, the exact indicator check rejects iff more than one entry is positive. Separate columns still need the block check."
         },
         {
+          "path": "proofs/BranchKeys.lean",
+          "name": "safe_interior",
+          "scope": "For a monotone integer cast fixing the bounded binary grid, no other integer can be cast onto a fitted integer of magnitude strictly below two to the precision. This does not cover general floating queries."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "boundary_alias",
+          "scope": "Under the local ties-to-even rule in the first spacing-two band, the last consecutive integer and its next neighbor collide. The endpoint itself is exactly representable."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "same_observation",
+          "scope": "For distinct ungrouped levels, the one-hot bits together with the individual miss flag agree exactly for equal inputs or two misses. A batch warning alone need not identify each miss."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "wrong_reading",
+          "scope": "For a distinct ungrouped one-hot field ignoring misses, conservative partial recovery after conversion gives a definite wrong key exactly when the conversion changes the source to a visible level."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_observation",
+          "scope": "Before grouping, equality of compact lookup codes is equivalent to equality of the retained bits and the per-row miss flag, including a dropped baseline."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "zero_code",
+          "scope": "Shifting the ordinary zero-based lookup positions by one to reserve zero for a miss assigns zero exactly to keys outside the vocabulary."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_at",
+          "scope": "For distinct keys the positive lookup code i+1 identifies exactly the original key at position i before any grouping or drop."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_collision",
+          "scope": "For a distinct ordinary vocabulary a single shared miss code merges different keys only if both are absent. Special tokens and later grouping are separate decisions."
+        },
+        {
           "path": "proofs/DeclaredKeys.lean",
           "name": "adjacent_check",
           "scope": "For keys ranked in one exact order, strict increase between neighbors tests strict order of all pairs. Only the ordinary prefix participates in ordinal lookup."
@@ -31973,6 +32136,7 @@
         "tests/test_fitted_state.py",
         "tests/test_reference.py",
         "tests/test_one_hot.py",
+        "benchmarks/check_branch_keys.py",
         "benchmarks/check_declared_keys.py"
       ],
       "theorems": [
@@ -32035,6 +32199,36 @@
           "path": "proofs/Baselines.lean",
           "name": "ordinal_roundtrip",
           "scope": "For a learned missing position and reserved exact integer or NaN tokens, ordinary indices survive. Missing and unknown both round-trip exactly when the unknown token differs from the missing token and the restored position."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "safe_interior",
+          "scope": "For a monotone integer cast fixing the bounded binary grid, no other integer can be cast onto a fitted integer of magnitude strictly below two to the precision. This does not cover general floating queries."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "boundary_alias",
+          "scope": "Under the local ties-to-even rule in the first spacing-two band, the last consecutive integer and its next neighbor collide. The endpoint itself is exactly representable."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "zero_code",
+          "scope": "Shifting the ordinary zero-based lookup positions by one to reserve zero for a miss assigns zero exactly to keys outside the vocabulary."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_at",
+          "scope": "For distinct keys the positive lookup code i+1 identifies exactly the original key at position i before any grouping or drop."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_collision",
+          "scope": "For a distinct ordinary vocabulary a single shared miss code merges different keys only if both are absent. Special tokens and later grouping are separate decisions."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_lookup",
+          "scope": "For the same accepted ordinary vocabulary, two compact codes coincide exactly when the prepared direct or indirect ordinal lookups coincide."
         },
         {
           "path": "proofs/DeclaredKeys.lean",
@@ -33837,7 +34031,8 @@
         "tests/test_target_encoding.py",
         "tests/test_native_cv.py",
         "tests/test_label_identity.py",
-        "tests/test_fitted_templates.py"
+        "tests/test_fitted_templates.py",
+        "benchmarks/check_branch_keys.py"
       ],
       "theorems": [
         {
@@ -33969,6 +34164,71 @@
           "path": "proofs/Streaming.lean",
           "name": "target_shrink",
           "scope": "With prior count s, the gap from the global mean scales by n/(n+s) when n+s is positive."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "safe_interior",
+          "scope": "For a monotone integer cast fixing the bounded binary grid, no other integer can be cast onto a fitted integer of magnitude strictly below two to the precision. This does not cover general floating queries."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "boundary_alias",
+          "scope": "Under the local ties-to-even rule in the first spacing-two band, the last consecutive integer and its next neighbor collide. The endpoint itself is exactly representable."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "zero_code",
+          "scope": "Shifting the ordinary zero-based lookup positions by one to reserve zero for a miss assigns zero exactly to keys outside the vocabulary."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_at",
+          "scope": "For distinct keys the positive lookup code i+1 identifies exactly the original key at position i before any grouping or drop."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_collision",
+          "scope": "For a distinct ordinary vocabulary a single shared miss code merges different keys only if both are absent. Special tokens and later grouping are separate decisions."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_lookup",
+          "scope": "For the same accepted ordinary vocabulary, two compact codes coincide exactly when the prepared direct or indirect ordinal lookups coincide."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "code_budget",
+          "scope": "With positive precision and shift budget, every zero-based category ID and the minus-one miss fit the binary grid exactly if and only if the distinct vocabulary contains at most two to the precision plus one keys."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "group_preserved",
+          "scope": "A deterministic conversion keeps an ordered same-key training group exactly when no different training key is converted to the query's image."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "extra_peers",
+          "scope": "The increase in a category's group size is precisely the number of different-key training occurrences mapped onto the query, counting repetitions."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "fold_groups",
+          "scope": "For fixed fold IDs, all held-out same-key groups survive conversion exactly when every distinct colliding pair lies in one fold. The full-data grouping may still differ."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "known_group",
+          "scope": "A query in the distinct vocabulary has the same ordered peers after compact coding on any training list, including a fold complement or the full batch."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "compact_encoding",
+          "scope": "With sorted fold runs and another training fold, compact codes and exact ranks give identical held-out encodings for any deterministic reducer and callbacks. Different misses may share a code because they use the training prior."
+        },
+        {
+          "path": "proofs/BranchKeys.lean",
+          "name": "compact_prediction",
+          "scope": "A full-map query gives the same result on exact ranks and compact IDs when the estimator uses the same prior for unknown and declared-but-empty groups and the same function of ordered peers otherwise."
         }
       ],
       "checks": [],
