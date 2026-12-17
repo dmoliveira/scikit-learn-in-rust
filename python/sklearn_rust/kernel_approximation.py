@@ -2,7 +2,7 @@
 import warnings
 import numpy as np
 from . import _native
-from ._base import _Transformer, _features, _input_names, _integer, _seed, _unpack
+from ._base import _Transformer, _csr_rows, _features, _input_names, _integer, _seed, _unpack
 
 
 def _map_input(X, width=None):
@@ -44,7 +44,7 @@ class Nystroem(_Map):
         self.random_state = random_state
 
     def fit(self, X, y=None):
-        x = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X, dtype=np.float64)
+        x = _csr_rows(X) if hasattr(X, "tocsr") else np.asarray(X, dtype=np.float64)
         super().fit(x)
         self.component_indices_ = self.component_indices_.view(np.intp)
         self.components_ = x[self.component_indices_]

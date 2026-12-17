@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [kernel ridge, kernel PCA and Nyström maps](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_kernels.py)
+  keep repeated sparse readings on the same scale in fitted bases and
+  predictions, even when the sum exceeds the input integer type.
 - Python [model searches, threshold tuning](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_native_cv.py)
   and [stacking](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_stacking.py)
   now add repeated COO coordinates in floating point when making folds.

@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native, metrics
-from ._base import _array, _features, _integer, _Estimator, _weight_vector
+from ._base import _array, _csr_rows, _features, _integer, _Estimator, _weight_vector
 
 
 class KernelRidge(_Estimator):
@@ -21,7 +21,7 @@ class KernelRidge(_Estimator):
         self.coef0 = coef0
 
     def fit(self, X, y, sample_weight=None):
-        x = X.tocsr() if hasattr(X, "tocsr") else _array(X)
+        x = _csr_rows(X) if hasattr(X, "tocsr") else _array(X)
         targets = _array(y)
         alpha = np.atleast_1d(_array(self.alpha))
         if targets.ndim not in (1, 2) or alpha.ndim != 1:

@@ -245,18 +245,26 @@ def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -
 
 
 def _csr_rows(x: Any) -> Any:
-    """Make sparse rows indexable without wrapping repeated COO readings."""
+    """Make sparse rows indexable without wrapping repeated readings."""
     rows = x.tocsr()
+    if not (rows.dtype.kind in "biu" or (rows.dtype.kind == "f" and rows.dtype.itemsize < 8)):
+        return rows
     # Only retry if conversion actually combined coordinates. In particular,
     # unsorted but unique integer features keep their exact values and dtype.
-    if (getattr(x, "format", None) == "coo" and rows.nnz < x.nnz
-            and (x.dtype.kind in "biu" or (x.dtype.kind == "f" and x.dtype.itemsize < 8))):
+    if getattr(x, "format", None) == "coo" and rows.nnz < x.nnz:
         # Widen the values before the CSR reduction. COO.astype can instead
         # sort every coordinate and sum duplicates before converting.
         del rows
         wide = copy.copy(x)
         wide.data = x.data.astype(np.float64)
         return wide.tocsr()
+    if not rows.has_canonical_format:
+        # CSR and CSC can retain repeated entries until a later slice is
+        # materialized. Combine them on a private copy before exposing it.
+        wide = rows.astype(np.float64)
+        wide.sum_duplicates()
+        if wide.nnz < rows.nnz:
+            return wide
     return rows
 
 

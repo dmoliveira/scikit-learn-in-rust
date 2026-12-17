@@ -4,7 +4,7 @@ import warnings
 import numpy as np
 
 from . import _native
-from ._base import _array, _features, _integer, _not_fitted, _seed, _Transformer
+from ._base import _array, _csr_rows, _features, _integer, _not_fitted, _seed, _Transformer
 
 
 class _ComponentNames(_Transformer):
@@ -523,7 +523,7 @@ class KernelPCA(_Transformer):
     def fit(self, X, y=None):
         if self.eigen_solver not in ("auto", "dense"):
             raise ValueError("Supported eigen_solver values: 'auto' and 'dense'")
-        x = X.tocsr() if hasattr(X, "tocsr") else _array(X)
+        x = _csr_rows(X) if hasattr(X, "tocsr") else _array(X)
         if x.ndim != 2 or min(x.shape) == 0:
             raise ValueError("Expected a nonempty matrix")
         if self.fit_inverse_transform and hasattr(x, "tocsr"):

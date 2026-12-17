@@ -186,6 +186,36 @@ def test_weighted_kernel_ridge_targets(rows, kernel, multi):
         assert_allclose(fit.score(make(x), y), ref.score(x, y), atol=1e-11)
 
 
+@pytest.mark.parametrize("storage", ["coo", "csr", "csc"])
+def test_kernel_bases_retain_the_values_used_to_fit_repeated_coordinates(storage):
+    # Each pair of stored readings is one feature value. The outer sums
+    # exceed int8 even though every stored value is representable.
+    y = np.array([-200., -50., 50., 200.])
+    data = (y / 2).astype(np.int8).repeat(2)
+    rows = np.arange(4).repeat(2)
+    cols = np.zeros(8, dtype=int)
+    if storage == "coo":
+        x = sparse.coo_array((data, (rows, cols)), shape=(4, 1))
+    elif storage == "csr":
+        x = sparse.csr_matrix((data, cols, np.arange(0, 9, 2)), shape=(4, 1))
+    else:
+        x = sparse.csc_array((data, rows, [0, 8]), shape=(4, 1))
+
+    # At alpha = x.T @ x the linear ridge slope is exactly one half.
+    ridge = rust.KernelRidge(alpha=y @ y).fit(x, y)
+    assert_allclose(ridge.predict(x), y / 2, rtol=1e-13)
+    assert_array_equal(ridge.X_fit_.toarray()[:, 0], y)
+    pca = rust.KernelPCA(1).fit(x)
+    assert_allclose(pca.eigenvalues_, [y @ y], rtol=1e-13)
+    assert_array_equal(pca.X_fit_.toarray()[:, 0], y)
+    landmarks = rust.Nystroem(n_components=4, gamma=1e-4, random_state=4).fit(x)
+    assert_array_equal(landmarks.components_.toarray()[:, 0], y[landmarks.component_indices_])
+    mapped = landmarks.transform(x)
+    assert_allclose(mapped @ mapped.T, np.exp(-1e-4 * (y[:, None] - y)**2), atol=1e-13, rtol=1e-13)
+    assert x.nnz == 8
+    assert_array_equal(x.data, (y / 2).astype(np.int8).repeat(2), strict=True)
+
+
 @pytest.mark.parametrize("kernel", ["linear", "rbf", "precomputed"])
 def test_kernel_ridge_scalar_weight_and_failed_refit(kernel):
     x = np.array([[1., 2.], [-1., 4.], [3., -2.]])
