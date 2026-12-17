@@ -2,7 +2,7 @@
 //! linear after sorting; only the ends of each plateau survive in the fit.
 use crate::{
     Result, Vector,
-    reduction::rounded_mean,
+    reduction::{rounded_mean, segment},
     sample_weight::{self, Rules},
 };
 
@@ -367,13 +367,7 @@ impl IsotonicModel {
                 *pred = self.y[j];
                 continue;
             }
-            let (a, b) = (knots[j - 1], knots[j]);
-            let t = if (b - a).is_finite() {
-                (v - a) / (b - a)
-            } else {
-                (v / 2. - a / 2.) / (b / 2. - a / 2.)
-            };
-            *pred = blend(self.y[j - 1], self.y[j], t);
+            *pred = segment(v, (knots[j - 1], self.y[j - 1]), (knots[j], self.y[j]));
         }
         Ok(out)
     }

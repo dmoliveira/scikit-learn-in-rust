@@ -159,6 +159,36 @@ fn decreasing_and_constant_plateaus_keep_only_endpoints() -> Result<()> {
 }
 
 #[test]
+fn interpolation_keeps_offsets_smaller_than_a_rounded_fraction() -> Result<()> {
+    let m = f64::MAX;
+    let tiny = f64::from_bits(1);
+    for (lo, hi) in [(-m, m), (-m, 0.), (0., m), (-1., 1.)] {
+        let x = array![lo, hi];
+        let q = array![lo, -1., -tiny, 0., tiny, 1., hi].mapv(|v| v.clamp(lo, hi));
+        for sign in [1., -1.] {
+            let model = IsotonicRegression {
+                increasing: Some(sign > 0.),
+                ..Default::default()
+            }
+            .fit(&x, &(&x * sign))?;
+            assert_eq!(model.predict(&q)?, &q * sign);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn adjacent_queries_on_a_sloping_segment_cannot_reverse_order() -> Result<()> {
+    let x = array![-1.3630363107784427, 2.730201140635753];
+    let y = array![-9.82503352163943, 1.0492672406120507];
+    let q = 1.4106727339294451_f64;
+    let fitted = IsotonicRegression::default().fit(&x, &y)?;
+    let predictions = fitted.predict(&array![q.next_down(), q, q.next_up()])?;
+    assert!(predictions.iter().is_sorted());
+    Ok(())
+}
+
+#[test]
 fn projection_satisfies_weighted_first_order_conditions() -> Result<()> {
     let y = array![3., 1., 7., 2., 6., -4., 5., 2., 8.];
     let w = array![1., 2., 1., 1., 3., 1., 5., 3., 1.];

@@ -54,6 +54,20 @@ class _Margins(ClassifierMixin, BaseEstimator):
         return X
 
 
+@pytest.mark.parametrize("ensemble", [False, True])
+def test_interpolated_binary_tie_at_the_last_finite_exponent(ensemble):
+    limit = float(np.finfo(float).max)
+    x = np.array([-limit, limit] * 2)[:, None]
+    model = rust.CalibratedClassifierCV(_Margins(), method="isotonic", cv=2, ensemble=ensemble)
+    model.fit(x, [7, 42] * 2)
+    # The exact middle probability is 0.5 + 2**-54: halfway to the
+    # next representable value. The even tie goes to the first class.
+    at = limit * 2.**-53
+    q = np.array([np.nextafter(at, 0.), at, np.nextafter(at, np.inf)])[:, None]
+    assert_array_equal(model.predict_proba(q)[:, 1], [.5, .5, np.nextafter(.5, 1.)])
+    assert_array_equal(model.predict(q), [7, 7, 42])
+
+
 def test_normalize_each_curve_set_before_averaging_even_if_one_has_no_mass():
     # The first holdout interpolates from 0 to 1, the second from 1 to 2.
     x = np.vstack([np.eye(3), np.eye(3) + 1.])

@@ -7,6 +7,43 @@ use std::array;
 mod products;
 pub(crate) use products::{Products, rounded_mean, weighted_contrast, weighted_mean};
 
+/// Interpolate strictly between finite, distinct knots. Switching formulas
+/// at a fixed fraction can reverse two adjacent queries. Instead use the
+/// residual to test the rounding interval, resolving close calls exactly.
+pub(crate) fn segment(x: f64, (lo, a): (f64, f64), (hi, b): (f64, f64)) -> f64 {
+    debug_assert!(lo < x && x < hi);
+    if a == b {
+        return a;
+    }
+    // Leave exponent room for products, their low bits and the division.
+    if [lo, x, hi, a, b]
+        .into_iter()
+        .all(|v| v == 0. || (1e-70..=1e70).contains(&v.abs()))
+    {
+        let (u, v, d) = (hi - x, x - lo, hi - lo);
+        let (p, q) = (a * u, b * v);
+        let s = p + q;
+        let y = s / d;
+        // Collect the low parts of N - yD: products, sum, quotient and
+        // the three coordinate differences. Only the small terms round.
+        let products = a.mul_add(u, -p) + b.mul_add(v, -q);
+        let division = roundoff(p, q, s) + (-y).mul_add(d, s);
+        let distances = a * roundoff(hi, -x, u) + b * roundoff(x, -lo, v);
+        let correction = (products + division + distances - y * roundoff(hi, -lo, d)) / d;
+        let value = y + correction;
+        let low = roundoff(y, correction, value);
+        // Use the smaller spacing at powers of two. Each residual term
+        // is O(eps) in the sum of absolute products; leave a conservative
+        // second-order allowance for combining and dividing them.
+        let spacing = value.abs() - value.abs().next_down();
+        let budget = 128. * f64::EPSILON * f64::EPSILON * (p.abs() + q.abs());
+        if (0.5 * spacing - low.abs()) * d > budget {
+            return value;
+        }
+    }
+    rounded_mean(&[(a, hi), (a, -x), (b, x), (b, -lo)])
+}
+
 /// Power-of-two divisor for a finite, nonnegative maximum. Keep the
 /// smallest normal divisor for an all-zero or subnormal input.
 pub(crate) fn binary_unit(peak: f64) -> f64 {
