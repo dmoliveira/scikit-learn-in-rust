@@ -173,11 +173,11 @@ PORT_GAPS = {
         CalibratedClassifierCV ClassifierChain ColumnTransformer DBSCAN DecisionTreeClassifier
         DecisionTreeRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
-        KNeighborsClassifier KNeighborsRegressor KNeighborsTransformer LinearSVC
+        KNeighborsTransformer LinearSVC
         LinearSVR LocalOutlierFactor MissingIndicator
         MultiOutputClassifier MultiOutputRegressor NearestCentroid Normalizer NuSVC NuSVR
-        OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier RadiusNeighborsClassifier
-        RadiusNeighborsRegressor RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor
+        OneClassSVM OneVsOneClassifier OneVsRestClassifier OutputCodeClassifier
+        RadiusNeighborsTransformer RandomForestClassifier RandomForestRegressor
         RandomTreesEmbedding RegressorChain RFE RFECV SelectFromModel
         SequentialFeatureSelector SimpleImputer SVC SVR
     """.split()),

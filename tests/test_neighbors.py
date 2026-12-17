@@ -196,6 +196,67 @@ def test_radius_supervision_and_outliers(weights):
         assert np.isnan(actual.predict(query)[-1])
 
 
+@pytest.mark.parametrize("family,options,graph", [
+    ("KNeighbors", {"n_neighbors": 3}, "kneighbors_graph"),
+    ("RadiusNeighbors", {"radius": 1.}, "radius_neighbors_graph"),
+])
+@pytest.mark.parametrize("weights", ["uniform", "distance"])
+def test_sparse_supervised_neighbors_mix_storage_after_reload(restore, family, options, graph, weights):
+    # Two exact matches share the distance weight. No ties across the k cutoff.
+    x = np.array([[0., 0.], [0., 0.], [1., 0.], [3., 0.], [4., 1.], [2.5, .5]])
+    q = np.array([[0., 0.], [.75, 0.], [2., 0.]])
+    for kind, y in [("Classifier", ["a", "b", "b", "c", "b", "b"]),
+                    ("Regressor", [1., 2., 4., 7., 11., 5.])]:
+        name = family + kind
+        model = getattr(rust, name)(weights=weights, **options)
+        ref = getattr(neighbors, name)(algorithm="brute", weights=weights, **options).fit(x, y)
+        fitted = model.fit(sparse.coo_array(x), y)
+        saved = restore(fitted)
+        with pytest.raises(ValueError):
+            saved.fit(sparse.csr_array(x), y[:-1])
+        with pytest.raises(ValueError):
+            saved.predict(sparse.csc_matrix((1, 3)))
+        assert (saved.n_samples_fit_, saved.n_features_in_) == x.shape
+        for current, query in [(saved, q), (saved, sparse.csc_matrix(q)),
+                               (model.fit(x, y), sparse.csr_array(q))]:
+            for rows, expected_rows in [(None, None), (query, q)]:
+                actual = getattr(current, graph)(rows, mode="distance")
+                expected = getattr(ref, graph)(expected_rows, mode="distance")
+                # Brute force can visit tied rows in a different order.
+                actual.sort_indices()
+                expected.sort_indices()
+                assert_array_equal(actual.indptr, expected.indptr)
+                assert_array_equal(actual.indices, expected.indices)
+                assert_allclose(actual.data, expected.data, atol=1e-14)
+            if kind == "Classifier":
+                assert_array_equal(current.classes_, ref.classes_)
+                assert_array_equal(current.predict(query), ref.predict(q))
+                assert_allclose(current.predict_proba(query), ref.predict_proba(q))
+            else:
+                assert_allclose(current.predict(query), ref.predict(q))
+
+
+def test_sparse_radius_fallback_and_distance_weights_keep_duplicate_zero_rows(restore):
+    # One dense row would need 32 GiB. The cancelling pair and the
+    # empty row are tied at zero; the last training point is one unit away.
+    width = 2**32 + 1
+    x = sparse.csr_array(([4., -4., 1.], [0, 0, width - 1], [0, 2, 2, 3]), shape=(3, width))
+    q = sparse.csr_matrix(([5.], [width - 1], [0, 0, 1]), shape=(2, width))
+    y = [7, 4, 7]
+    vote = rust.RadiusNeighborsClassifier(weights="distance", outlier_label=99).fit(x, y)
+    mean = rust.RadiusNeighborsRegressor(weights="distance").fit(x, [2., 4., 7.])
+    assert not x.has_canonical_format and x.nnz == 3
+    x.data[:] = 9.
+    vote, mean = restore((vote, mean))
+    assert_array_equal(vote.predict(q), [4, 99])
+    with pytest.warns(UserWarning, match="zero probabilities"):
+        assert_array_equal(vote.predict_proba(q), [[.5, .5], [0., 0.]])
+    with pytest.warns(UserWarning, match="NaN"):
+        assert_array_equal(mean.predict(q), [3., np.nan])
+    with pytest.raises(ValueError, match="no neighbors"):
+        rust.RadiusNeighborsClassifier().fit(x, y).predict(q)
+
+
 @pytest.mark.parametrize("fraction", ["auto", .12])
 def test_local_outlier_factor_and_novelty_are_distinct(fraction):
     rng = np.random.default_rng(870)

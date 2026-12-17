@@ -200,10 +200,11 @@ class _RadiusNeighbors(_RadiusQuery):
 
 
 class _Votes(_Classifier):
+    _sparse_input = True
     outlier_label = None
 
     def fit(self, X, y):
-        x = _array(X)
+        x = _search_rows(X, self._sparse_input)
         classes, encoded = self._labels(y)
         labels = classes
         outlier = self.outlier_label
@@ -225,11 +226,11 @@ class _Votes(_Classifier):
         return self._store(model, x)
 
     def predict(self, X):
-        codes = self._fitted().predict(_array(X))
+        codes = self._fitted().predict(_search_rows(X, self._sparse_input))
         return self._labels_with_outlier[codes]
 
     def predict_proba(self, X):
-        p = self._fitted().probabilities(_array(X))
+        p = self._fitted().probabilities(_search_rows(X, self._sparse_input))
         if len(self._labels_with_outlier) > len(self.classes_) and np.any(p.sum(axis=1) == 0):
             warnings.warn("Outlier label is not in training classes; assigning zero probabilities",
                           stacklevel=2)
@@ -237,22 +238,27 @@ class _Votes(_Classifier):
 
 
 class _Mean(_Regressor):
+    _sparse_input = True
+
     def fit(self, X, y):
-        x = _array(X)
+        x = _search_rows(X, self._sparse_input)
         model = _native.NeighborIndex.regressor(x, _array(y), self._settings(), self.weights)
         return self._store(model, x)
 
+    def predict(self, X):
+        return self._fitted().predict(_search_rows(X, self._sparse_input))
+
 
 class KNeighborsClassifier(_Votes, _KNeighbors):
-    """Euclidean k-NN. Equal-distance neighbors are ordered by training row."""
+    """Euclidean k-NN on dense or sparse rows. Break distance ties by training row."""
 
 
 class KNeighborsRegressor(_Mean, _KNeighbors):
-    """Euclidean k-NN regression with uniform or inverse-distance weights."""
+    """Dense or sparse Euclidean k-NN with uniform or inverse-distance weights."""
 
 
 class RadiusNeighborsClassifier(_Votes, _RadiusNeighbors):
-    """For empty balls, raise or use an explicit label or 'most_frequent'."""
+    """Vote on dense or sparse rows. Empty balls raise unless outlier_label is set."""
     _params = _RadiusNeighbors._params + ("outlier_label",)
 
     def __init__(self, radius=1., *, weights="uniform", outlier_label=None):
@@ -261,7 +267,7 @@ class RadiusNeighborsClassifier(_Votes, _RadiusNeighbors):
 
 
 class RadiusNeighborsRegressor(_Mean, _RadiusNeighbors):
-    """An empty neighborhood produces a NaN prediction."""
+    """Average targets within radius on dense or sparse rows. Empty balls give NaN."""
 
     def predict(self, X):
         values = super().predict(X)

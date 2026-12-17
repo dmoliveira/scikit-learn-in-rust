@@ -34,6 +34,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python k-neighbor and radius classifiers and regressors now accept
+  [sparse training and query rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162).
+  Dense and sparse rows can be mixed, including after a model reload.
 - Python `Pipeline` exposes the final step's supported responses by name.
   Scikit-learn scorers can select the right binary probability or margin.
   Cloning also preserves subclass constructor settings
