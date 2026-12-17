@@ -1,6 +1,27 @@
 use sklearn_rust::{Result, array, isotonic::*};
 
 #[test]
+fn hard_label_plateaus_divide_counts_only_after_pooling() -> Result<()> {
+    let x = array![0., 1., 2., 3., 4., 5.];
+    let y = array![1., 1., 0., 1., 0., 0.];
+    let unit = array![1., 1., 1., 1., 1., 1.];
+    // Every proper prefix has more ones than zeroes. The final plateau
+    // has exactly three of each, even after merging a two-thirds block.
+    for weights in [None, Some(&unit)] {
+        assert_eq!(isotonic_regression(&y, weights, true)?, &unit * 0.5);
+        assert_eq!(
+            isotonic_regression(&(1. - &y), weights, false)?,
+            &unit * 0.5
+        );
+    }
+    for scores in [x, array![1., 1., 1., 1., 1., 1.]] {
+        let fit = IsotonicRegression::default().fit(&scores, &y)?;
+        assert_eq!(fit.predict(&scores)?, &unit * 0.5);
+    }
+    Ok(())
+}
+
+#[test]
 fn tied_x_pools_before_ordering_and_clips_after_fitting() -> Result<()> {
     let x = array![4., 2., 2., 0., 1., 3., 1.5];
     let y = array![9., 5., 1., 0., 6., 3., 500.];

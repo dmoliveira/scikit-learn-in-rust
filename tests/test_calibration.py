@@ -314,3 +314,11 @@ def test_invalid_calibration_ensemble_is_not_a_truth_value(ensemble):
         rust.CalibratedClassifierCV(_Margins(), cv=2, ensemble=ensemble).fit(
             np.arange(4.)[:, None], [4, 20] * 2,
         )
+
+
+def test_pooled_isotonic_half_plateau_keeps_the_first_label():
+    x = np.arange(6.)[:, None]
+    y = [37, 37, 11, 37, 11, 11]
+    model = rust.CalibratedClassifierCV(_Margins(), method="isotonic", ensemble=False, cv=3).fit(x, y)
+    assert_array_equal(model.predict_proba(x), np.full((6, 2), .5))
+    assert_array_equal(model.predict(x), [11] * 6)

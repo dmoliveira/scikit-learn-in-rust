@@ -105,26 +105,78 @@ fn ranks(x: &Vector, ids: &[usize]) -> Vector {
     r
 }
 
+// In one-vs-rest calibration, repeatedly blending rounded fractions can
+// turn a 3/6 plateau into a strict vote for the positive class. Keep the
+// counts through tied locations and all subsequent PAVA merges.
 #[derive(Clone, Copy)]
+enum Level {
+    Binary { ones: usize, rows: usize },
+    Weighted { mean: f64, weight: f64 },
+}
+
+impl Level {
+    fn sample(mean: f64, weight: f64) -> Self {
+        if weight == 1. && (mean == 0. || mean == 1.) {
+            Self::Binary {
+                ones: usize::from(mean == 1.),
+                rows: 1,
+            }
+        } else {
+            Self::Weighted { mean, weight }
+        }
+    }
+
+    fn parts(self) -> (f64, f64) {
+        match self {
+            Self::Binary { ones, rows } => (ones as f64 / rows as f64, rows as f64),
+            Self::Weighted { mean, weight } => (mean, weight),
+        }
+    }
+
+    fn less(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Binary { ones: a, rows: m }, Self::Binary { ones: b, rows: n }) => {
+                a as u128 * (n as u128) < b as u128 * (m as u128)
+            }
+            _ => self.parts().0 < other.parts().0,
+        }
+    }
+
+    fn merge(self, other: Self) -> Result<Self> {
+        if let (Self::Binary { ones: a, rows: m }, Self::Binary { ones: b, rows: n }) =
+            (self, other)
+        {
+            // The two blocks cover disjoint subsets of the input.
+            return Ok(Self::Binary {
+                ones: a + b,
+                rows: m + n,
+            });
+        }
+        let (a, left) = self.parts();
+        let (b, right) = other.parts();
+        let weight = left + right;
+        if !weight.is_finite() {
+            return Err("sample weight overflow");
+        }
+        Ok(Self::Weighted {
+            mean: blend(a, b, right / weight),
+            weight,
+        })
+    }
+}
+
 struct Block {
     start: usize,
     end: usize,
-    mean: f64,
-    weight: f64,
+    level: Level,
 }
 
 impl Block {
     fn merge(self, right: Self) -> Result<Self> {
-        let weight = self.weight + right.weight;
-        if !weight.is_finite() {
-            return Err("sample weight overflow");
-        }
-        let mean = blend(self.mean, right.mean, right.weight / weight);
         Ok(Self {
             start: self.start,
             end: right.end,
-            mean,
-            weight,
+            level: self.level.merge(right.level)?,
         })
     }
 }
@@ -141,7 +193,12 @@ fn blend(a: f64, b: f64, t: f64) -> f64 {
 // Each pop permanently removes a boundary, so at most n-1 merges occur.
 fn pool(stack: &mut Vec<Block>, mut next: Block, increasing: bool) -> Result<()> {
     while let Some(left) = stack.last() {
-        if (increasing && left.mean < next.mean) || (!increasing && left.mean > next.mean) {
+        let ordered = if increasing {
+            left.level.less(next.level)
+        } else {
+            next.level.less(left.level)
+        };
+        if ordered {
             break;
         }
         next = stack.pop().unwrap().merge(next)?;
@@ -177,15 +234,15 @@ pub fn isotonic_regression(
             Block {
                 start: i,
                 end: i,
-                mean,
-                weight,
+                level: Level::sample(mean, weight),
             },
             increasing,
         )?;
     }
     let mut out = Vector::zeros(y.len());
     for b in stack {
-        out.slice_mut(ndarray::s![b.start..=b.end]).fill(b.mean);
+        out.slice_mut(ndarray::s![b.start..=b.end])
+            .fill(b.level.parts().0);
     }
     Ok(out)
 }
@@ -229,8 +286,7 @@ impl IsotonicRegression {
             let point = |row| Block {
                 start: row,
                 end: row,
-                mean: y[row],
-                weight: w.map_or(1., |w| w[row]),
+                level: Level::sample(y[row], w.map_or(1., |w| w[row])),
             };
             let mut block = point(ids[i]);
             i += 1;
@@ -244,7 +300,7 @@ impl IsotonicRegression {
         let mut xs = Vec::new();
         let mut ys = Vec::new();
         for b in stack {
-            let height = b.mean.clamp(lo, hi);
+            let height = b.level.parts().0.clamp(lo, hi);
             for v in [x[b.start], x[b.end]] {
                 if xs.last() == Some(&v) {
                     continue;
