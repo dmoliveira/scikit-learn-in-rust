@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import _Classifier, _Estimator, _array, _features, _integer, _tags_of
+from ._base import _Classifier, _Estimator, _array, _csr_rows, _features, _integer, _tags_of
 
 
 def _partial_labels(y, n):
@@ -77,7 +77,7 @@ class SelfTrainingClassifier(_Classifier, _Estimator):
         self.max_iter = max_iter
 
     def fit(self, X, y):
-        x = X.tocsr() if hasattr(X, "tocsr") else _array(X)
+        x = _csr_rows(X) if hasattr(X, "tocsr") else _array(X)
         if x.ndim != 2 or not x.shape[1]:
             raise ValueError("Expected a nonempty feature matrix")
         classes, codes = _partial_labels(y, x.shape[0])

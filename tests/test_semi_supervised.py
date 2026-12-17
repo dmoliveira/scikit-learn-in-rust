@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
-from scipy.sparse import csr_matrix
+from scipy.sparse import coo_array, coo_matrix, csr_matrix
 from sklearn import semi_supervised as ref
 from sklearn.base import clone
 from sklearn.naive_bayes import GaussianNB, MultinomialNB
@@ -90,6 +90,21 @@ def test_self_training_refits_and_tracks_rounds(params):
     assert_array_equal(fit.labeled_iter_, expected.labeled_iter_)
     assert_array_equal(fit.transduction_, expected.transduction_)
     assert_allclose(fit.predict_proba(x), expected.predict_proba(x), atol=1e-10)
+
+
+@pytest.mark.parametrize("storage", [coo_array, coo_matrix])
+def test_self_training_uses_the_sum_of_repeated_counts_in_every_round(storage):
+    # Three counts of 100 exceed uint8. Wrapping them makes the labeled
+    # rows look ambiguous or even favor the opposite feature.
+    counts = np.array([[100, 10], [10, 100], [90, 10], [10, 90]] * 2, dtype=np.uint8)
+    rows = np.arange(8).repeat(6)
+    cols = np.tile([0, 0, 0, 1, 1, 1], 8)
+    x = storage((counts.ravel().repeat(3), (rows, cols)), shape=counts.shape)
+    y = np.array([3, 7, 3, 7, -1, -1, -1, -1])
+    model = rust.SelfTrainingClassifier(rust.MultinomialNB(), threshold=.8).fit(x, y)
+    assert_array_equal(model.labeled_iter_, [0, 0, 0, 0, 1, 1, 1, 1])
+    assert_array_equal(model.transduction_, [3, 7] * 4)
+    assert_array_equal(model.predict(counts.astype(float) * 3), model.transduction_)
 
 
 def test_sparse_self_training_preserves_objects_and_callback_errors():

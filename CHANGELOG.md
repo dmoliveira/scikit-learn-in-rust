@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [`SelfTrainingClassifier`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_semi_supervised.py)
+  now adds repeated sparse counts before choosing pseudo-labels. Overflow
+  could leave confident examples unlabeled or reverse a prediction.
 - Python [feature selectors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_feature_selection.py)
   now use the sum of repeated sparse readings for scoring, selection and
   inverse transforms. Integer overflow could select the wrong column.
