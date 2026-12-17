@@ -1992,7 +1992,8 @@
         "tests/multioutput.rs",
         "tests/test_target_refit.py",
         "benchmarks/tests/composition_reference.rs",
-        "benchmarks/tests/multi_reference.rs"
+        "benchmarks/tests/multi_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -2064,6 +2065,16 @@
           "path": "proofs/Streaming.lean",
           "name": "corrected_scatter",
           "scope": "Subtracting the residual correction makes target scatter independent of the chosen center after clearing the denominator in exact arithmetic."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -2515,13 +2526,24 @@
         "src/cross_decomposition.rs"
       ],
       "tests": [
-        "tests/cross_decomposition.rs"
+        "tests/cross_decomposition.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/Coordinate.lean",
           "name": "deflated_pseudoinverse",
           "scope": "Projecting off a score removes the effect of a shift along that score in a least-squares fit."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -2542,13 +2564,24 @@
         "src/cross_decomposition.rs"
       ],
       "tests": [
-        "tests/cross_decomposition.rs"
+        "tests/cross_decomposition.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/Coordinate.lean",
           "name": "deflated_score",
           "scope": "Deflating a column by its exact least-squares loading leaves a residual orthogonal to the block's score."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -2569,7 +2602,8 @@
         "src/cross_decomposition.rs"
       ],
       "tests": [
-        "tests/cross_decomposition.rs"
+        "tests/cross_decomposition.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -2581,6 +2615,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "deflation_gap",
           "scope": "With positive score energy the excess squared error of an alternative loading is a scaled square."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -4265,13 +4309,24 @@
         "src/ensemble/adaboost.rs"
       ],
       "tests": [
-        "benchmarks/tests/ensemble_meta_reference.rs"
+        "benchmarks/tests/ensemble_meta_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/TreeRouting.lean",
           "name": "flat_traversal",
           "scope": "For each fitted R2 tree, flat traversal on a query returns the recursive leaf ID and payload in at most depth plus one reads. This precedes weighted-median aggregation."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -4358,7 +4413,8 @@
       ],
       "tests": [
         "src/ensemble/bagging.rs",
-        "benchmarks/tests/ensemble_meta_reference.rs"
+        "benchmarks/tests/ensemble_meta_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -4380,6 +4436,16 @@
           "path": "proofs/TreeRouting.lean",
           "name": "flat_traversal",
           "scope": "On a member's projected query, following flat child links retrieves that tree's recursive leaf ID and payload."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -4443,7 +4509,8 @@
         "src/tree/forest.rs"
       ],
       "tests": [
-        "tests/forest.rs"
+        "tests/forest.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -4455,6 +4522,21 @@
           "path": "proofs/TreeRouting.lean",
           "name": "flat_traversal",
           "scope": "For any fixed random splits, each member's stored right links and implicit left links retrieve the recursive leaf and payload."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "zero_scatter",
+          "scope": "For the unweighted out-of-bag R² denominator, exact target scatter vanishes precisely for a constant target, regardless of individual tree draw counts."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -4538,7 +4620,8 @@
         "src/tree/boosting.rs"
       ],
       "tests": [
-        "tests/boosting.rs"
+        "tests/boosting.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -4550,6 +4633,16 @@
           "path": "proofs/TreeRouting.lean",
           "name": "fit_apply",
           "scope": "For fixed residual-tree cuts, each positive in-bag row participates once at the leaf used in the stage update. Excluded rows receive predictions too."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -5195,7 +5288,8 @@
       "tests": [
         "tests/histogram_boosting.rs",
         "tests/test_histogram.py",
-        "benchmarks/tests/histogram_reference.rs"
+        "benchmarks/tests/histogram_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -5447,6 +5541,16 @@
           "path": "proofs/Baselines.lean",
           "name": "histogram_split_gain",
           "scope": "Cleared split gain separates the squared term from the L2 penalty."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -6855,7 +6959,8 @@
       ],
       "tests": [
         "tests/forest.rs",
-        "benchmarks/tests/sensor_reference.rs"
+        "benchmarks/tests/sensor_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -6867,6 +6972,21 @@
           "path": "proofs/TreeRouting.lean",
           "name": "flat_traversal",
           "scope": "Every query, including out-of-bag rows, reaches the recursive leaf ID and payload in each stack-built tree. Bootstrap replay is separate."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "zero_scatter",
+          "scope": "In out-of-bag regression the score uses every target with unit weight. Its exact denominator is zero precisely when all those targets equal their mean."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -7502,7 +7622,8 @@
         "tests/test_fitted_templates.py",
         "tests/test_native_cv.py",
         "tests/test_stacking.py",
-        "benchmarks/tests/stacking_reference.rs"
+        "benchmarks/tests/stacking_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -7749,6 +7870,16 @@
           "path": "proofs/CrossFit.lean",
           "name": "held_out_target",
           "scope": "With fixed features, split and pure trainers, changing one target cannot affect that row's training features even when the loop order changes. Full-data refits are separate."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -8110,7 +8241,8 @@
         "tests/compose.rs",
         "tests/test_ensemble_members.py",
         "tests/test_fitted_templates.py",
-        "tests/test_voting.py"
+        "tests/test_voting.py",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -8247,6 +8379,16 @@
           "path": "proofs/Baselines.lean",
           "name": "voting_shift",
           "scope": "Adding a constant to each prediction adds that constant times the signed weight sum to the numerator of the weighted average."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -11559,7 +11701,8 @@
       "tests": [
         "tests/gaussian_process.rs",
         "tests/test_gaussian_process.py",
-        "benchmarks/tests/gp_reference.rs"
+        "benchmarks/tests/gp_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -11576,6 +11719,16 @@
           "path": "proofs/Kernels.lean",
           "name": "gp_variance_square",
           "scope": "Completing the joint covariance square isolates the conditional variance term, assuming the triangular solve."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -13374,7 +13527,8 @@
         "tests/isotonic.rs",
         "tests/kernel_state.rs",
         "tests/test_kernel_state.py",
-        "tests/test_full_parity.py"
+        "tests/test_full_parity.py",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -13461,6 +13615,16 @@
           "path": "proofs/IsotonicPool.lean",
           "name": "count_stack",
           "scope": "For unit-weight binary targets and nonempty tied groups, the count-only scan gives the same final boundaries as exact increasing pooling."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -13838,7 +14002,8 @@
         "tests/test_native_cv.py",
         "tests/test_stacking.py",
         "benchmarks/tests/cosine_reference.rs",
-        "benchmarks/tests/sample_weight_reference.rs"
+        "benchmarks/tests/sample_weight_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -13875,6 +14040,16 @@
           "path": "proofs/Kernels.lean",
           "name": "dot_intersection",
           "scope": "Removing coordinates where either entry is zero preserves the integer dot product."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -13916,13 +14091,24 @@
         "src/linear_model/bayesian/ard.rs"
       ],
       "tests": [
-        "tests/bayesian.rs"
+        "tests/bayesian.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/Coordinate.lean",
           "name": "diagonal_gap",
           "scope": "For two active features the predictive variance gap on opposite diagonals depends only on their posterior cross-covariance."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -13943,7 +14129,8 @@
         "src/linear_model/bayesian.rs"
       ],
       "tests": [
-        "tests/bayesian.rs"
+        "tests/bayesian.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -13960,6 +14147,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "diagonal_gap",
           "scope": "For opposite diagonal queries in two dimensions, only the cross-covariance contributes to the predictive variance difference."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -13984,7 +14181,8 @@
         "tests/multitask.rs",
         "tests/test_linear_model.py",
         "benchmarks/tests/coordinate_reference.rs",
-        "benchmarks/tests/solver_reference.rs"
+        "benchmarks/tests/solver_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -14031,6 +14229,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "sparse_residual_update",
           "scope": "The sum after a coordinate update is the old residual sum plus the coefficient change times the column sum."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -14074,7 +14282,8 @@
       ],
       "tests": [
         "tests/multitask.rs",
-        "tests/test_native_cv.py"
+        "tests/test_native_cv.py",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -14186,6 +14395,16 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "The explicit split scan requires in-range, jointly unique training and test indices and restores the bitmap for reuse."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -14310,7 +14529,8 @@
       "tests": [
         "tests/huber.rs",
         "tests/test_robust.py",
-        "benchmarks/tests/solver_reference.rs"
+        "benchmarks/tests/solver_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -14327,6 +14547,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "huber_scale_excess",
           "scope": "For a fixed clipping set and stationary scale, the rescaled objective gap factors as a coefficient times a square."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -14347,13 +14577,24 @@
         "src/linear_model/lars.rs"
       ],
       "tests": [
-        "tests/lars.rs"
+        "tests/lars.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/Coordinate.lean",
           "name": "equiangular_join",
           "scope": "A step satisfying the join equation makes the incoming signed correlation equal to the active level."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -14377,7 +14618,8 @@
       "tests": [
         "tests/lars.rs",
         "tests/test_native_cv.py",
-        "tests/validation_plans.rs"
+        "tests/validation_plans.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -14404,6 +14646,16 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "The explicit split scan accepts only jointly unique indices in range and resets the marks for the next split."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -14428,7 +14680,8 @@
         "tests/multitask.rs",
         "tests/test_linear_model.py",
         "benchmarks/tests/coordinate_reference.rs",
-        "benchmarks/tests/solver_reference.rs"
+        "benchmarks/tests/solver_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -14470,6 +14723,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "zero_below_threshold",
           "scope": "A coordinate with absolute partial correlation no larger than the L1 threshold is minimized at zero, in integer units."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -14514,7 +14777,8 @@
       "tests": [
         "tests/multitask.rs",
         "tests/validation_plans.rs",
-        "tests/test_native_cv.py"
+        "tests/test_native_cv.py",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -14641,6 +14905,16 @@
           "path": "proofs/Baselines.lean",
           "name": "fold_gap_invariance",
           "scope": "For a fixed candidate using only the supplied rows, changes in omitted rows cannot affect that fold's score. An automatic grid can depend on other rows."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -14661,13 +14935,24 @@
         "src/linear_model/lars.rs"
       ],
       "tests": [
-        "tests/lars.rs"
+        "tests/lars.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/Coordinate.lean",
           "name": "qr_rotation",
           "scope": "An exact scaled rotation used during an active-set deletion preserves the column inner product up to the squared scale."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -14691,7 +14976,8 @@
       "tests": [
         "tests/lars.rs",
         "tests/test_native_cv.py",
-        "tests/validation_plans.rs"
+        "tests/validation_plans.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -14718,6 +15004,16 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "The explicit split scan checks joint uniqueness and bounds independently per fold."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -14738,7 +15034,8 @@
         "src/linear_model/selection.rs"
       ],
       "tests": [
-        "tests/lars.rs"
+        "tests/lars.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -14750,6 +15047,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "equiangular_join",
           "scope": "The path's join equation gives equal signed correlations at a knot. This does not certify the information criterion."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -14773,13 +15080,24 @@
       "tests": [
         "tests/composition.rs",
         "tests/multioutput.rs",
-        "benchmarks/tests/multi_reference.rs"
+        "benchmarks/tests/multi_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/Coordinate.lean",
           "name": "lsqr_adjoint",
           "scope": "For one weighted feature the implicitly centered sparse forward and transpose products are exact adjoints."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -16166,7 +16484,8 @@
       "tests": [
         "tests/multitask.rs",
         "tests/test_multitask.py",
-        "benchmarks/tests/coordinate_reference.rs"
+        "benchmarks/tests/coordinate_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -16208,6 +16527,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "centered_coordinate",
           "scope": "For each feature or response, a change of origin cancels after weighted centering in exact arithmetic."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -16241,7 +16570,8 @@
       ],
       "tests": [
         "tests/multitask.rs",
-        "tests/test_native_cv.py"
+        "tests/test_native_cv.py",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -16343,6 +16673,16 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "The shared explicit-fold scan checks row bounds and joint uniqueness across both sides, with a fresh bitmap per valid split."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -16365,7 +16705,8 @@
       "tests": [
         "tests/multitask.rs",
         "tests/test_multitask.py",
-        "benchmarks/tests/coordinate_reference.rs"
+        "benchmarks/tests/coordinate_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -16407,6 +16748,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "centered_coordinate",
           "scope": "For each feature or response, a change of origin cancels after weighted centering in exact arithmetic."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -16441,7 +16792,8 @@
       "tests": [
         "tests/multitask.rs",
         "tests/test_native_cv.py",
-        "tests/validation_plans.rs"
+        "tests/validation_plans.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -16543,6 +16895,16 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "In an explicit split the shared scan rejects repeated or out-of-range row indices and resets on success."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -16563,13 +16925,24 @@
         "src/linear_model/pursuit.rs"
       ],
       "tests": [
-        "tests/pursuit.rs"
+        "tests/pursuit.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/Coordinate.lean",
           "name": "pursuit_energy",
           "scope": "Projecting a residual onto a new positive-energy direction reduces squared error by squared correlation divided by energy."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -16593,7 +16966,8 @@
       "tests": [
         "tests/pursuit.rs",
         "tests/test_native_cv.py",
-        "tests/validation_plans.rs"
+        "tests/validation_plans.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -16620,6 +16994,16 @@
           "path": "proofs/Selection.lean",
           "name": "partition_scan",
           "scope": "For an explicit validation plan the scan checks joint row uniqueness and bounds, allowing reuse across splits."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -16791,7 +17175,8 @@
         "src/linear_model/robust/quantile.rs"
       ],
       "tests": [
-        "tests/quantile.rs"
+        "tests/quantile.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -16803,6 +17188,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "quantile_bound",
           "scope": "Adding the L1 support bound gives a scalar dual lower bound for the penalized objective."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -16826,7 +17221,8 @@
         "tests/ransac.rs",
         "tests/sample_weight_edges.rs",
         "tests/test_robust.py",
-        "benchmarks/tests/sample_weight_reference.rs"
+        "benchmarks/tests/sample_weight_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -16848,6 +17244,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "consensus_pruning",
           "scope": "When even accepting all remaining rows cannot tie the best inlier count, terminating this scan cannot change the winner."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -16880,7 +17286,8 @@
       ],
       "tests": [
         "tests/ridge.rs",
-        "benchmarks/tests/solver_reference.rs"
+        "benchmarks/tests/solver_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -16907,6 +17314,16 @@
           "path": "proofs/Streaming.lean",
           "name": "centered_merge",
           "scope": "Combining differently centered shards adds a between-shard correction to each cross-product."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -18005,9 +18422,51 @@
       "tests": [
         "tests/ridge.rs",
         "tests/validation_plans.rs",
-        "tests/test_native_cv.py"
+        "tests/test_native_cv.py",
+        "benchmarks/check_regression_scatter.py",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "masked_rows",
+          "scope": "Dropping zero-weight validation rows preserves each exact target scatter. The separate minimum fold length counts all rows."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "merge_scatter",
+          "scope": "Joining positive-mass parts of one validation target adds their within-part scatters and a between-mean correction, giving the exact two-pass R² denominator."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "swap_anchor",
+          "scope": "For a nonzero combined validation mass, re-anchoring the merge at the heavier part preserves its exact mean and scatter correction."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "coefficient_bounds",
+          "scope": "With two positive masses the exact coefficient of the squared difference is between half the smaller mass and the smaller mass, even for an arbitrarily small share."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "scaled_gap",
+          "scope": "Dividing bases and offsets by the same nonzero unit before differencing recovers the exact validation mean gap in those units."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "scaled_merge",
+          "scope": "Scaling the light mass and mean gap inversely preserves the exact new mean and the correction to validation scatter. This does not bound floating-point error."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "pair_scores",
+          "scope": "On a validation pair with positive weights a,b, targets 0,x for nonzero x and residuals 0,d·x, the exact R² is 1 − d²(a+b)/a."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "score_order",
+          "scope": "At fixed positive target scatter the better exact R² in a single fold and response is precisely the smaller squared-error sum. Aggregation and ties are separate."
+        },
         {
           "path": "proofs/FoldMeans.lean",
           "name": "stream_total",
@@ -18102,6 +18561,16 @@
           "path": "proofs/Coordinate.lean",
           "name": "ridge_dual_deletion",
           "scope": "A common nonzero regularization factor cancels in the dual residual-to-diagonal ratio."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -21436,7 +21905,8 @@
         "benchmarks/tests/stream_reference/traffic.rs",
         "tests/checkpoints.rs",
         "tests/solver_stress.rs",
-        "tests/stochastic.rs"
+        "tests/stochastic.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -21643,6 +22113,16 @@
           "path": "proofs/Streaming.lean",
           "name": "row_step_at",
           "scope": "With a fixed step and unique column indices, updating coordinates in order gives the same values as reading each original coefficient."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -21799,7 +22279,8 @@
       "tests": [
         "tests/linear.rs",
         "tests/test_robust.py",
-        "benchmarks/tests/seed_reference.rs"
+        "benchmarks/tests/seed_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -21816,6 +22297,16 @@
           "path": "proofs/Baselines.lean",
           "name": "median_minimizes_odd",
           "scope": "The scalar median also minimizes absolute loss with one unpaired middle estimate. The multivariate spatial median iteration is separate."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -23692,7 +24183,8 @@
         "tests/composition.rs",
         "tests/multioutput.rs",
         "tests/test_output_columns.py",
-        "benchmarks/tests/multi_reference.rs"
+        "benchmarks/tests/multi_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -23739,6 +24231,16 @@
           "path": "proofs/OutputColumns.lean",
           "name": "independent_output",
           "scope": "At fixed inputs, configuration and deterministic learner, the entire column for any target equals the result of a separate fit on that target alone."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -23784,7 +24286,8 @@
         "tests/chains.rs",
         "tests/test_chains.py",
         "tests/test_output_columns.py",
-        "benchmarks/tests/multi_reference.rs"
+        "benchmarks/tests/multi_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -23891,6 +24394,16 @@
           "path": "proofs/CrossFit.lean",
           "name": "chain_prefix",
           "scope": "Given a permutation, each step sees the original columns and exactly the earlier appended features, and writes its result once at the original target position."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -25718,13 +26231,24 @@
         "src/neighbors/exact.rs"
       ],
       "tests": [
-        "tests/neighbors.rs"
+        "tests/neighbors.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/Neighbors.lean",
           "name": "cutoff_safe",
           "scope": "Given k earlier qualifying rows, a later candidate at the cutoff loses the training-index tie."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -26606,13 +27130,24 @@
         "src/neighbors/exact.rs"
       ],
       "tests": [
-        "tests/neighbors.rs"
+        "tests/neighbors.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/Neighbors.lean",
           "name": "prune_far_branch",
           "scope": "In the KD search a split strictly beyond the radius excludes every donor on its far side."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -28168,7 +28703,8 @@
         "tests/mlp.rs",
         "tests/mlp_state.rs",
         "benchmarks/check_mlp_state.py",
-        "benchmarks/tests/rbm_reference.rs"
+        "benchmarks/tests/rbm_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -28365,6 +28901,16 @@
           "path": "proofs/Sampling.lean",
           "name": "sweep_resume",
           "scope": "For concrete bounded swaps, retaining the current order and replaying the remaining draws reproduces uninterrupted shuffling of the same training rows."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -33211,13 +33757,24 @@
       ],
       "tests": [
         "tests/svm_linear.rs",
-        "benchmarks/tests/svm_reference.rs"
+        "benchmarks/tests/svm_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
           "path": "proofs/Sampling.lean",
           "name": "active_sweep",
           "scope": "For any number of sweeps using the same bounded draws, the positive-cost row order equals the compacted order mapped back to original IDs. Inactive rows never occur."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -33292,7 +33849,8 @@
         "src/svm/nu.rs"
       ],
       "tests": [
-        "benchmarks/tests/svm_reference.rs"
+        "benchmarks/tests/svm_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -33304,6 +33862,16 @@
           "path": "proofs/Kernels.lean",
           "name": "smo_change",
           "scope": "Exact change of the quadratic dual for a feasible pair step."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -33456,7 +34024,8 @@
         "src/svm/kernel.rs"
       ],
       "tests": [
-        "benchmarks/tests/svm_reference.rs"
+        "benchmarks/tests/svm_reference.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -33468,6 +34037,16 @@
           "path": "proofs/Kernels.lean",
           "name": "smo_change",
           "scope": "Exact change of the quadratic dual for a feasible pair step."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [
@@ -33646,7 +34225,8 @@
         "src/tree.rs"
       ],
       "tests": [
-        "tests/tree.rs"
+        "tests/tree.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -33688,6 +34268,16 @@
           "path": "proofs/TreeRouting.lean",
           "name": "fit_apply",
           "scope": "For fixed cuts, each positive-weight training row occurs once at the node returned by apply, with the same stored payload."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],
@@ -33750,7 +34340,8 @@
         "src/tree.rs"
       ],
       "tests": [
-        "tests/tree.rs"
+        "tests/tree.rs",
+        "benchmarks/check_estimator_scores.py"
       ],
       "theorems": [
         {
@@ -33772,6 +34363,16 @@
           "path": "proofs/TreeRouting.lean",
           "name": "fit_apply",
           "scope": "For arbitrary chosen thresholds, active training membership and flat traversal agree on leaf ID and payload."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "r2_permutation",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "path": "proofs/RegressionScatter.lean",
+          "name": "forced_constant",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
         }
       ],
       "checks": [],

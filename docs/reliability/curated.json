@@ -34,6 +34,44 @@
       "f9bf9427caf20fa7ae1339d04da42f3f680b8a7e"
     ]
   },
+  "shared_proofs": [
+    {
+      "test": "benchmarks/check_estimator_scores.py",
+      "paths": [
+        "compose.TransformedTargetRegressor",
+        "cross_decomposition.CCA", "cross_decomposition.PLSCanonical", "cross_decomposition.PLSRegression",
+        "ensemble.AdaBoostRegressor", "ensemble.BaggingRegressor", "ensemble.ExtraTreesRegressor",
+        "ensemble.GradientBoostingRegressor", "ensemble.HistGradientBoostingRegressor",
+        "ensemble.RandomForestRegressor", "ensemble.StackingRegressor", "ensemble.VotingRegressor",
+        "gaussian_process.GaussianProcessRegressor", "isotonic.IsotonicRegression", "kernel_ridge.KernelRidge",
+        "linear_model.ARDRegression", "linear_model.BayesianRidge",
+        "linear_model.ElasticNet", "linear_model.ElasticNetCV", "linear_model.HuberRegressor",
+        "linear_model.Lars", "linear_model.LarsCV", "linear_model.Lasso", "linear_model.LassoCV",
+        "linear_model.LassoLars", "linear_model.LassoLarsCV", "linear_model.LassoLarsIC",
+        "linear_model.LinearRegression", "linear_model.MultiTaskElasticNet", "linear_model.MultiTaskElasticNetCV",
+        "linear_model.MultiTaskLasso", "linear_model.MultiTaskLassoCV",
+        "linear_model.OrthogonalMatchingPursuit", "linear_model.OrthogonalMatchingPursuitCV",
+        "linear_model.QuantileRegressor", "linear_model.RANSACRegressor", "linear_model.Ridge",
+        "linear_model.RidgeCV", "linear_model.SGDRegressor", "linear_model.TheilSenRegressor",
+        "multioutput.MultiOutputRegressor", "multioutput.RegressorChain",
+        "neighbors.KNeighborsRegressor", "neighbors.RadiusNeighborsRegressor",
+        "neural_network.MLPRegressor", "svm.LinearSVR", "svm.NuSVR", "svm.SVR",
+        "tree.DecisionTreeRegressor", "tree.ExtraTreeRegressor"
+      ],
+      "theorems": [
+        {
+          "name": "r2_permutation",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "Given fixed predictions on at least two rows of positive total mass, permuting targets, residuals and their weights together preserves each output's exact R². Unweighted calls use unit weights."
+        },
+        {
+          "name": "forced_constant",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "For a scored column with zero target scatter and nonnegative weights, the finite R² convention gives one exactly when every positive-weight residual is zero, in exact arithmetic."
+        }
+      ]
+    }
+  ],
   "estimators": [
     {
       "checks": [
@@ -2086,6 +2124,11 @@
           "name": "flat_traversal",
           "path": "proofs/TreeRouting.lean",
           "scope": "For any fixed random splits, each member's stored right links and implicit left links retrieve the recursive leaf and payload."
+        },
+        {
+          "name": "zero_scatter",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "For the unweighted out-of-bag R² denominator, exact target scatter vanishes precisely for a constant target, regardless of individual tree draw counts."
         }
       ]
     },
@@ -3012,6 +3055,11 @@
           "name": "flat_traversal",
           "path": "proofs/TreeRouting.lean",
           "scope": "Every query, including out-of-bag rows, reaches the recursive leaf ID and payload in each stack-built tree. Bootstrap replay is separate."
+        },
+        {
+          "name": "zero_scatter",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "In out-of-bag regression the score uses every target with unit weight. Its exact denominator is zero precisely when all those targets equal their mean."
         }
       ]
     },
@@ -8453,8 +8501,48 @@
       "module": "linear_model",
       "name": "RidgeCV",
       "source": ["src/linear_model/ridge/cv.rs", "python/sklearn_rust/linear_model.py", "src/linear_model/ridge/press.rs"],
-      "tests": ["tests/ridge.rs", "tests/validation_plans.rs", "tests/test_native_cv.py"],
+      "tests": ["tests/ridge.rs", "tests/validation_plans.rs", "tests/test_native_cv.py", "benchmarks/check_regression_scatter.py"],
       "theorems": [
+        {
+          "name": "masked_rows",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "Dropping zero-weight validation rows preserves each exact target scatter. The separate minimum fold length counts all rows."
+        },
+        {
+          "name": "merge_scatter",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "Joining positive-mass parts of one validation target adds their within-part scatters and a between-mean correction, giving the exact two-pass R² denominator."
+        },
+        {
+          "name": "swap_anchor",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "For a nonzero combined validation mass, re-anchoring the merge at the heavier part preserves its exact mean and scatter correction."
+        },
+        {
+          "name": "coefficient_bounds",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "With two positive masses the exact coefficient of the squared difference is between half the smaller mass and the smaller mass, even for an arbitrarily small share."
+        },
+        {
+          "name": "scaled_gap",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "Dividing bases and offsets by the same nonzero unit before differencing recovers the exact validation mean gap in those units."
+        },
+        {
+          "name": "scaled_merge",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "Scaling the light mass and mean gap inversely preserves the exact new mean and the correction to validation scatter. This does not bound floating-point error."
+        },
+        {
+          "name": "pair_scores",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "On a validation pair with positive weights a,b, targets 0,x for nonzero x and residuals 0,d·x, the exact R² is 1 − d²(a+b)/a."
+        },
+        {
+          "name": "score_order",
+          "path": "proofs/RegressionScatter.lean",
+          "scope": "At fixed positive target scatter the better exact R² in a single fold and response is precisely the smaller squared-error sum. Aggregation and ties are separate."
+        },
         {
           "name": "stream_total",
           "path": "proofs/FoldMeans.lean",
