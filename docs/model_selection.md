@@ -1185,6 +1185,30 @@ with `cv="prefit", refit=False` and call `fit` on a separate validation
 set. All those rows score the cutoffs. The tuner uses the fitted model
 directly, including when only one of its two labels appears in the holdout.
 
+### Why can an automatic cutoff score differ from a direct recount?
+
+Take two holdouts with margins `[0, 1, 2, 3]` and `[1, 2, 3, 4]`, both
+with labels `[0, 1, 0, 1]`. With `thresholds=3`, each fold scores three
+cutoffs spanning **its own** range. Both accuracy curves are `[.5, .5, .75]`.
+On the common grid `[0, 2, 4]` the first curve stays at `.75` above `3`.
+The second reaches `.75` at `4`, so **4 wins**. Rescoring both holdouts
+at the three common cutoffs instead gives `[.5, .625, .625]` and selects
+**2**. Supply `[0, 2, 4]` explicitly to request that second calculation.
+
+The automatic tuner rejects a fold if `np.isclose(minimum, maximum)`.
+It [interpolates](../proofs/KnotCurve.lean) linearly between adjacent
+cutoffs, extends the endpoint scores beyond the fold and takes the last
+score at an exact repeated location. It averages those scores with
+[equal fold weights](../proofs/CutoffGrid.lean). When a finite margin span
+overflows or a slope cannot be represented, the tuner uses the original
+coordinates and rounds the rational result.
+
+A custom scorer can return large signed values. For example, the mean
+of `[1e308, 3, -1e308]` is `1`. To retain the `3`, the tuner adds the
+aligned `float64` scores in [integer units](../proofs/CallbackMean.lean)
+of `2**-1074` and divides once. The [comparison](../benchmarks/check_cutoff_grid.py)
+checks the rounding and the first winning cutoff separately.
+
 ### When do two winning cutoffs disagree?
 
 Suppose the negative rows got probabilities `0.125, 0.25` and the positive

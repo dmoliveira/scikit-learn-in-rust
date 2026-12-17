@@ -11606,6 +11606,7 @@
         "tests/test_label_identity.py",
         "tests/test_native_cv.py",
         "tests/test_threshold_curves.py",
+        "benchmarks/check_cutoff_grid.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
@@ -11718,6 +11719,146 @@
           "name": "coalesced_winner",
           "path": "proofs/ThresholdCurves.lean",
           "scope": "For any fixed ranking of held-out predictions, retaining the first cutoff per decision signature preserves the exact first winner. This does not justify skipping stateful scorer calls."
+        },
+        {
+          "name": "increasing",
+          "path": "proofs/CutoffGrid.lean",
+          "scope": "With nonnegative absolute and relative tolerances, passing the exact closeness guard against the high endpoint implies strictly increasing endpoints."
+        },
+        {
+          "name": "envelope",
+          "path": "proofs/CutoffGrid.lean",
+          "scope": "For relative tolerance between zero and one, any interval enclosing an admitted fold passes the same rational guard, including across zero."
+        },
+        {
+          "name": "weighted",
+          "path": "proofs/CutoffGrid.lean",
+          "scope": "With a positive number of steps, adding an exact step multiple to the low margin gives the corresponding weighted combination of both margins."
+        },
+        {
+          "name": "exact_order",
+          "path": "proofs/CutoffGrid.lean",
+          "scope": "The exact equally spaced cutoffs between distinct increasing endpoints are strictly increasing."
+        },
+        {
+          "name": "rounded_grid",
+          "path": "proofs/CutoffGrid.lean",
+          "scope": "A monotone final rounding that fixes the two input margins preserves grid length, both endpoints and nondecreasing order. Intermediate NumPy arithmetic is tested separately."
+        },
+        {
+          "name": "collapsed",
+          "path": "proofs/CutoffGrid.lean",
+          "scope": "If two distinct ticks of an increasing exact grid round to the same cutoff, monotone rounding gives that cutoff throughout the intervening positions."
+        },
+        {
+          "name": "upper_slot",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "On nondecreasing fold cutoffs, the upper insertion search skips the entire prefix at or below the common cutoff, including ties."
+        },
+        {
+          "name": "read_scan",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "For any nonempty ordered fold curve, selecting neighbors by upper insertion point gives the same rational score as walking the knots from the start."
+        },
+        {
+          "name": "left_extension",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "Strictly below a fold's minimum cutoff the first score applies, even when several scores share the first location."
+        },
+        {
+          "name": "right_extension",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "At or above the fold's maximum cutoff the last score applies, including the last member of an endpoint tie."
+        },
+        {
+          "name": "neighbors",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "Within a half-open interval between consecutive distinct fold cutoffs, only the two adjacent scores determine the interpolated score."
+        },
+        {
+          "name": "last_equal",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "An exact match selects the last occurrence of that cutoff; the scores at earlier copies may differ."
+        },
+        {
+          "name": "formulas",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "For distinct ordered neighbors, slope, fractional offset and endpoint weights yield the same rational score even when a machine slope would not fit."
+        },
+        {
+          "name": "read_bounds",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "A common bound on the scores of a nonempty sorted fold curve also bounds every rational interpolated and extended score."
+        },
+        {
+          "name": "replay_iff",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "Reading an ordered curve at all its own cutoffs reproduces every score iff repeated cutoffs have identical scores. Arbitrary callbacks need not satisfy this."
+        },
+        {
+          "name": "strict_replay",
+          "path": "proofs/KnotCurve.lean",
+          "scope": "A strictly increasing fold grid reproduces each stored score at its location, justifying the identical-grid shortcut without any assumption about the scorer."
+        },
+        {
+          "name": "aligned",
+          "path": "proofs/CutoffGrid.lean",
+          "scope": "For a fixed pure cutoff-to-score function, aligning a nondecreasing grid to itself preserves the whole score list even with ties."
+        },
+        {
+          "name": "outer_scores",
+          "path": "proofs/CutoffGrid.lean",
+          "scope": "When repeated locations agree within each fold, the enclosing grid's endpoint means are the equal-fold means of the respective first and last scores."
+        },
+        {
+          "name": "bounded",
+          "path": "proofs/CutoffGrid.lean",
+          "scope": "For at least one fold, a common interval containing all local scores also contains the equal-fold rational mean at any common cutoff."
+        },
+        {
+          "name": "first_winner",
+          "path": "proofs/CutoffGrid.lean",
+          "scope": "Given a fixed ranking of each vector of aligned fold scores on a nonempty grid, indexed interpolation chooses the first optimum of the linear-scan specification."
+        },
+        {
+          "name": "binary_units",
+          "path": "proofs/CallbackMean.lean",
+          "scope": "For a finite binary64 score, the reduced denominator divides 2^1074 and scaling its numerator recovers its signed count of least-subnormal units."
+        },
+        {
+          "name": "zeroes",
+          "path": "proofs/CallbackMean.lean",
+          "scope": "Both binary64 zero encodings contribute the same exact value to the callback score sum."
+        },
+        {
+          "name": "stream",
+          "path": "proofs/CallbackMean.lean",
+          "scope": "On scores with a positive common denominator, the running integer total recovers the sum of the original numerators despite independent fraction reductions."
+        },
+        {
+          "name": "merge",
+          "path": "proofs/CallbackMean.lean",
+          "scope": "Adding the two integer totals of adjacent fold batches gives the same total as processing the concatenated sequence in the same units."
+        },
+        {
+          "name": "reported",
+          "path": "proofs/CallbackMean.lean",
+          "scope": "For finite scores already aligned to one cutoff, dividing the accumulated units once yields the exact equal-fold mean before final conversion to binary64."
+        },
+        {
+          "name": "permuted",
+          "path": "proofs/CallbackMean.lean",
+          "scope": "Permuting an already captured list of scores preserves the rational result. Changing the order in which a stateful scorer runs is a separate operation."
+        },
+        {
+          "name": "bounded",
+          "path": "proofs/CallbackMean.lean",
+          "scope": "For a nonempty list of finite aligned callback scores, the exact quotient stays inside any common input bounds even if a binary64 partial sum would overflow."
+        },
+        {
+          "name": "cutoff",
+          "path": "proofs/CallbackMean.lean",
+          "scope": "For a fixed final ranking including possible rounding ties, the integer reduction selects the first best position under the same ranking of direct rational means."
         },
         {
           "name": "scaled_fold",
