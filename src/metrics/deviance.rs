@@ -13,20 +13,33 @@ fn half(y: f64, mu: f64, power: f64) -> f64 {
         let delta = mu - y;
         return 0.5 * delta * delta;
     }
-    positive_mean_half(y, mu, power)
+    positive_mean_half(y, mu, mu - y, power)
 }
 
-fn positive_mean_half(y: f64, mu: f64, power: f64) -> f64 {
-    let delta = mu - y;
+// r - log1p(r) is second order at zero. For |r| <= 1/64 the
+// remainder after degree ten is at most |r|^11 / (11 * (1 - |r|)).
+fn log_remainder(r: f64) -> f64 {
+    let mut series = 1. / 10.;
+    for k in (2..10).rev() {
+        series = 1. / f64::from(k) - r * series;
+    }
+    r * r * series
+}
+
+fn positive_mean_half(y: f64, mu: f64, delta: f64, power: f64) -> f64 {
     if delta == 0. {
         return 0.;
     }
     if power == 1.5 {
         let root = mu.sqrt();
-        return 2. * (root - y.sqrt()).powi(2) / root;
+        // Adjacent responses may have identical rounded square roots.
+        // Divide before squaring so subnormal targets retain their loss.
+        let gap = delta / (root + y.sqrt());
+        return 2. * (gap / root) * gap;
     }
     if power == 3. {
-        return 0.5 * (delta / mu).powi(2) / y;
+        let scaled = (delta / mu) / y.sqrt();
+        return 0.5 * scaled * scaled;
     }
     let (a, b) = (2. - power, 1. - power);
     if y <= 0. {
@@ -37,6 +50,12 @@ fn positive_mean_half(y: f64, mu: f64, power: f64) -> f64 {
         return mu.powf(a) / a - y * mu.powf(b) / b;
     }
     let r = delta / y;
+    if power == 1. && r.abs() <= 1. / 64. {
+        return y * log_remainder(r);
+    }
+    if power == 2. && r.abs() <= 1. / 128. {
+        return log_remainder(-delta / mu);
+    }
     if r.abs() * (1. + power.abs()) < 1e-4 {
         // Integrate (t-y)/t^power near the minimum; avoids subtracting
         // first-order terms to get a second-order quantity.

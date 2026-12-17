@@ -136,6 +136,21 @@ fn finite_exposure_weighted_deviances_can_exceed_the_unit_loss_range() -> Result
 }
 
 #[test]
+fn nearby_rates_have_positive_second_order_loss() -> Result<()> {
+    for exponent in [-900, -11, 0, 500, 900] {
+        let y = 2_f64.powi(exponent);
+        for power in [1., 1.5, 2.] {
+            // For a one-ulp relative error r, unit deviance is
+            // y^(2-p) r² up to a relative O(r) correction.
+            let expected = y.powf(2. - power) * f64::EPSILON.powi(2);
+            let got = mean_tweedie_deviance(&array![y], &array![y.next_up()], power)?;
+            assert!((got / expected - 1.).abs() < 2e-15, "{exponent} {power}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn deviance_ratios_cancel_extreme_common_response_units() -> Result<()> {
     let y = array![1., 2., 5., 7.];
     let mu = array![2., 1., 4., 6.];
