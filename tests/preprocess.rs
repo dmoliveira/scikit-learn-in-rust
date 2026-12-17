@@ -37,6 +37,38 @@ fn normalize_extremes_without_overflow() -> Result<()> {
 }
 
 #[test]
+fn individually_invisible_terms_can_change_a_whole_row_norm() -> Result<()> {
+    use sklearn_rust::feature_extraction::{TfidfOptions, TfidfTransformer};
+
+    let n = 1 << 14;
+    let total = 1. + n as f64 * 2_f64.powi(-54);
+    for (norm, tail, divisor) in [
+        (Norm::L1, 2_f64.powi(-54), total),
+        (Norm::L2, 2_f64.powi(-27), total.sqrt()),
+    ] {
+        let mut x = Matrix::from_elem((2, n + 1), tail);
+        x[[0, 0]] = 1.;
+        x[[1, n]] = 1.;
+        let expected = &x / divisor;
+        assert_eq!(Normalizer(norm).transform(&x)?, expected);
+        // All terms occur in every document, so every IDF is exactly one.
+        let csr = csr::Features::Dense(&x).to_csr()?;
+        for smooth_idf in [true, false] {
+            let model = TfidfTransformer::fit_with_options(
+                &csr,
+                TfidfOptions {
+                    norm: Some(norm),
+                    smooth_idf,
+                    ..Default::default()
+                },
+            )?;
+            assert_eq!(model.transform_sparse(&csr)?.to_dense(), expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn extrema_merge_and_round_trip_outside_training_range() -> Result<()> {
     let x = array![[-1., 0.], [1., 0.]];
     let mut range = MinMaxScaler::fit(&x)?;

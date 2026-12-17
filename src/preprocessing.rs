@@ -1,5 +1,5 @@
 //! Feature transformations, categorical encodings and incremental scaling.
-use crate::{Axis, Matrix, Result, Vector, check};
+use crate::{Axis, Matrix, Result, Vector, check, reduction::row_mass};
 use rayon::prelude::*;
 
 mod standard;
@@ -112,8 +112,8 @@ impl Normalizer {
                 // Normalize in two stages so squaring extreme magnitudes stays finite.
                 row /= largest;
                 let norm = match self.0 {
-                    Norm::L1 => row.iter().map(|v| v.abs()).sum(),
-                    Norm::L2 => row.dot(&row).sqrt(),
+                    Norm::L1 => row_mass(row.iter().map(|v| v.abs())),
+                    Norm::L2 => row_mass(row.iter().map(|v| v * v)).sqrt(),
                     Norm::Max => return,
                 };
                 row /= norm;

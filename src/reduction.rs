@@ -16,6 +16,19 @@ pub(crate) fn roundoff(a: f64, b: f64, sum: f64) -> f64 {
     }
 }
 
+/// Sum nonnegative contributions after row rescaling. Their total is
+/// bounded by the row width times the largest rescaled term. Keep the
+/// low part: a whole tail of individually invisible terms can change a norm.
+pub(crate) fn row_mass(terms: impl Iterator<Item = f64>) -> f64 {
+    let mut tail = 0.;
+    let sum = terms.fold(0., |sum, term| {
+        let next = sum + term;
+        tail += roundoff(sum, term, next);
+        next
+    });
+    sum + tail
+}
+
 /// Compensated fold totals, including those accumulated while discarding
 /// individual models. Divide once: scaling every input by 1/n can lose a
 /// small fold before cancellation, or even change n identical winners.

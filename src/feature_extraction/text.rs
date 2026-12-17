@@ -3,6 +3,7 @@ use crate::{
     Matrix, Result, Vector,
     csr::{CsrMatrix, Features},
     preprocessing::Norm,
+    reduction::row_mass,
 };
 use std::collections::BTreeMap;
 
@@ -189,11 +190,10 @@ impl TfidfTransformer {
             if max == 0. {
                 continue;
             }
-            let mut sum = 0.;
-            for (&j, v) in columns.iter().zip(row.iter_mut()) {
+            let sum = row_mass(columns.iter().zip(row.iter_mut()).map(|(&j, v)| {
                 *v = (*v / max) * self.idf[j];
-                sum += *v * *v;
-            }
+                *v * *v
+            }));
             let norm = sum.sqrt();
             for v in row {
                 *v /= norm;
@@ -235,8 +235,8 @@ impl TfidfTransformer {
             }
             self.apply_idf(columns, row, max);
             let divisor = match norm {
-                Norm::L1 => row.iter().map(|v| v.abs()).sum(),
-                Norm::L2 => row.iter().map(|v| v * v).sum::<f64>().sqrt(),
+                Norm::L1 => row_mass(row.iter().map(|v| v.abs())),
+                Norm::L2 => row_mass(row.iter().map(|v| v * v)).sqrt(),
                 Norm::Max => row.iter().fold(0_f64, |m, v| m.max(v.abs())),
             };
             if !divisor.is_finite() {
