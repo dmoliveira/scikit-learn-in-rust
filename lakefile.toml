@@ -13,8 +13,13 @@ defaultTargets = [
     "IndicatorRows", "ColumnRecovery", "MissingFlags", "DocumentCounts", "ScaleRecovery",
     "BatchExtrema", "PartitionPaths", "GaussianMass", "RankInterpolation", "NeighborhoodMass",
     "ProductDigits", "ClippedRecovery", "RowUnits", "InverseProbe", "WindowGrid", "KernelBands",
-    "SketchBuckets", "ExposureMean", "RateDeviance", "EpochClock", "MonitorSuffix",
+    "SketchBuckets", "ExposureMean", "RateDeviance", "EpochClock", "MonitorSuffix", "ThresholdSweep",
 ]
+
+[[lean_lib]]
+name = "ThresholdSweep"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "MonitorSuffix"
