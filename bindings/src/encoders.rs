@@ -1,6 +1,6 @@
 use super::{
     Classes, X,
-    features::{Input, output, sparse_output},
+    features::{Input, output},
     invalid, state,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
@@ -10,13 +10,15 @@ use pyo3::{
 };
 use sklearn_rust::{
     Array2, Matrix,
-    preprocessing::{
-        DropCategory, LabelBinarizer, LabelEncoder, MultiLabelBinarizer, OneHotEncoder,
-        OrdinalEncoder,
-    },
+    preprocessing::{DropCategory, LabelBinarizer, LabelEncoder, OneHotEncoder, OrdinalEncoder},
 };
 use std::cmp::Ordering;
 
+mod multilabel;
+pub use multilabel::MultiLabelBin;
+
+// MultiLabelBinarizer uses this same scalar order inside tuple labels.
+// Keep the variants stable for vocabularies saved before tuples were allowed.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 enum CatVal {
     Bool(bool),
@@ -179,15 +181,41 @@ fn extract_seq(items: &Bound<'_, PyList>) -> PyResult<Vec<CatVal>> {
     items.iter().map(|item| extract_cat(&item)).collect()
 }
 
-fn extract_rows(items: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<CatVal>>> {
-    // Finish a row before advancing the outer iterator: it may yield a
-    // generator, or reuse the same mutable container for the next row.
-    let mut rows = Vec::new();
-    for row in items.try_iter()? {
-        let values = row?.try_iter()?.map(|v| extract_cat(&v?));
-        rows.push(values.collect::<PyResult<Vec<_>>>()?);
+// The input is column-major and ragged, unlike a training table. Keep
+// the supplied order; the native encoder builds a separate search index.
+fn declared_columns(items: &Bound<'_, PyList>) -> PyResult<Vec<Vec<CatVal>>> {
+    items
+        .iter()
+        .map(|column| {
+            let values = extract_seq(column.cast::<PyList>()?)?;
+            check_nan_last(&values).map_err(invalid)?;
+            // Object columns may mix numeric types, but the reference
+            // rejects a mixture of numbers and strings in one vocabulary.
+            let mut kinds = values.iter().filter_map(|v| match v {
+                CatVal::Null | CatVal::Nan => None,
+                CatVal::Text(_) => Some("text"),
+                CatVal::Bytes(_) => Some("bytes"),
+                _ => Some("number"),
+            });
+            if let Some(first) = kinds.next()
+                && kinds.any(|kind| kind != first)
+            {
+                return Err(pyo3::exceptions::PyTypeError::new_err(
+                    "Categories in a column must be uniformly strings or numbers",
+                ));
+            }
+            Ok(values)
+        })
+        .collect()
+}
+
+fn check_nan_last(values: &[CatVal]) -> sklearn_rust::Result<()> {
+    if let Some((_, prefix)) = values.split_last()
+        && prefix.iter().any(|v| matches!(v, CatVal::Nan))
+    {
+        return Err("Nan should be the last element in user provided categories");
     }
-    Ok(rows)
+    Ok(())
 }
 
 fn extract_table(items: &Bound<'_, PyAny>) -> PyResult<Array2<CatVal>> {
@@ -367,118 +395,18 @@ impl LabelBin {
     }
 }
 
-#[pyclass(frozen, module = "sklearn_rust._native")]
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct MultiLabelBin(Option<MultiLabelBinarizer<CatVal>>);
-
-impl MultiLabelBin {
-    fn keys(&self) -> &[CatVal] {
-        self.0.as_ref().map_or(&[], MultiLabelBinarizer::classes)
-    }
-
-    fn encode<'py>(
-        &self,
-        py: Python<'py>,
-        rows: &[Vec<CatVal>],
-        sparse: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        if let Some(model) = &self.0
-            && !rows.is_empty()
-        {
-            let indicators = py
-                .detach(|| model.transform_sparse(rows))
-                .map_err(invalid)?;
-            return output(py, indicators, sparse);
-        }
-        // Native CSR has positive dimensions. An empty Python axis has
-        // no entries, but still needs one boundary per row plus the end.
-        let shape = (rows.len(), self.keys().len());
-        if sparse {
-            sparse_output::<f64>(py, shape, (vec![0; rows.len() + 1], vec![], vec![]))
-        } else {
-            Ok(Matrix::zeros(shape).into_pyarray(py).into_any())
-        }
-    }
-}
-
-#[pymethods]
-impl MultiLabelBin {
-    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
-        py.detach(|| Self(self.0.clone()))
-    }
-
-    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
-        state::reduce(py, self)
-    }
-
-    /// `None` learns only the vocabulary. Otherwise reuse the same owned
-    /// labels for the indicator matrix without a second Python traversal.
-    #[staticmethod]
-    fn fit<'py>(
-        py: Python<'py>,
-        rows: &Bound<'_, PyAny>,
-        sparse: Option<bool>,
-    ) -> PyResult<(Self, Option<Bound<'py, PyAny>>)> {
-        let rows = extract_rows(rows)?;
-        let model = Self(
-            py.detach(|| {
-                if rows.iter().all(Vec::is_empty) {
-                    Ok(None)
-                } else {
-                    MultiLabelBinarizer::fit(&rows).map(Some)
-                }
-            })
-            .map_err(invalid)?,
-        );
-        let z = sparse.map(|s| model.encode(py, &rows, s)).transpose()?;
-        Ok((model, z))
-    }
-
-    #[staticmethod]
-    fn from_classes(py: Python<'_>, classes: &Bound<'_, PyList>) -> PyResult<Self> {
-        let keys = extract_seq(classes)?;
-        if keys.is_empty() {
-            return Ok(Self(None));
-        }
-        py.detach(move || MultiLabelBinarizer::from_classes(keys))
-            .map(|model| Self(Some(model)))
-            .map_err(invalid)
-    }
-
-    fn n_classes(&self) -> usize {
-        self.keys().len()
-    }
-
-    fn classes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-        cats_to_py(py, self.keys())
-    }
-
-    fn transform<'py>(
-        &self,
-        py: Python<'py>,
-        rows: &Bound<'_, PyAny>,
-        sparse: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        self.encode(py, &extract_rows(rows)?, sparse)
-    }
-
-    fn inverse<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyList>> {
-        let model = self.0.as_ref().ok_or_else(|| invalid("empty class axis"))?;
-        let rows = py
-            .detach(|| model.inverse_transform(x.view()))
-            .map_err(invalid)?;
-        let outer = PyList::empty(py);
-        for row in rows {
-            outer.append(cats_to_py(py, &row)?)?;
-        }
-        Ok(outer)
-    }
-}
-
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum OrdinalModel {
     Numeric(#[serde(with = "ordinal")] OrdinalEncoder<f64>),
     Mixed(#[serde(with = "ordinal")] OrdinalEncoder<CatVal>),
+    // A different tag lets old Mixed records retain strict order checks.
+    Declared(
+        #[serde(
+            serialize_with = "ordinal::serialize",
+            deserialize_with = "ordinal::declared"
+        )]
+        OrdinalEncoder<CatVal>,
+    ),
 }
 
 #[pyclass(frozen, module = "sklearn_rust._native")]
@@ -527,28 +455,35 @@ mod ordinal {
         table: &Array2<T>,
         missing: f64,
         unknown: Option<f64>,
+        categories: Option<Vec<Vec<T>>>,
     ) -> sklearn_rust::Result<OrdinalEncoder<T>> {
-        configure(
-            OrdinalEncoder::fit_with_missing(table, T::missing, missing)?,
+        let Some(columns) = categories else {
+            return configure(
+                OrdinalEncoder::fit_with_missing(table, T::missing, missing)?,
+                unknown,
+            );
+        };
+        if columns.iter().flatten().any(|v| !v.valid()) {
+            return Err("expected finite categories or NaN");
+        }
+        let model = configure(
+            OrdinalEncoder::from_declared_categories_with_missing(columns, T::missing, missing)?,
             unknown,
-        )
+        )?;
+        model.validate_input(table)?;
+        Ok(model)
     }
 
-    // Every column uses a prefix starting at zero. A trailing learned
-    // missing marker uses its reserved code instead of another position.
+    // Every column uses a prefix starting at zero. A trailing missing
+    // marker uses its reserved code even when supplied only by declaration.
     pub(super) fn domain<T: Key>(model: &OrdinalEncoder<T>) -> (usize, Option<f64>, Option<f64>) {
         let (unknown, missing) = model.codes();
-        let mut observed = false;
         let count = model
             .categories()
-            .map(|keys| {
-                let last_missing = keys.last().is_some_and(T::missing);
-                observed |= last_missing;
-                keys.len() - usize::from(last_missing)
-            })
+            .map(|keys| keys.len() - usize::from(keys.last().is_some_and(T::missing)))
             .max()
             .unwrap_or(0);
-        (count, unknown, missing.filter(|_| observed))
+        (count, unknown, missing.filter(|_| model.has_missing()))
     }
 
     pub(super) fn serialize<T: Key + Serialize, S: Serializer>(
@@ -563,6 +498,19 @@ mod ordinal {
     pub(super) fn deserialize<'de, T: Key + Deserialize<'de>, D: Deserializer<'de>>(
         d: D,
     ) -> Result<OrdinalEncoder<T>, D::Error> {
+        restore(d, OrdinalEncoder::from_categories_with_missing)
+    }
+
+    pub(super) fn declared<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<OrdinalEncoder<CatVal>, D::Error> {
+        restore(d, OrdinalEncoder::from_declared_categories_with_missing)
+    }
+
+    fn restore<'de, T: Key + Deserialize<'de>, D: Deserializer<'de>>(
+        d: D,
+        build: impl FnOnce(Vec<Vec<T>>, fn(&T) -> bool, f64) -> sklearn_rust::Result<OrdinalEncoder<T>>,
+    ) -> Result<OrdinalEncoder<T>, D::Error> {
         use serde::de::Error;
         let (columns, unknown, missing): (Vec<Vec<T>>, Option<f64>, f64) =
             Deserialize::deserialize(d)?;
@@ -573,8 +521,7 @@ mod ordinal {
                 "invalid ordinal categories or missing code",
             ));
         }
-        let model = OrdinalEncoder::from_categories_with_missing(columns, T::missing, missing)
-            .map_err(D::Error::custom)?;
+        let model = build(columns, T::missing, missing).map_err(D::Error::custom)?;
         configure(model, unknown).map_err(D::Error::custom)
     }
 }
@@ -612,20 +559,37 @@ impl OrdinalEnc {
     }
 
     #[new]
+    #[pyo3(signature = (x, unknown_value, encoded_missing_value, categories=None))]
     fn new(
         py: Python<'_>,
         x: &Bound<'_, PyAny>,
         unknown_value: Option<f64>,
         encoded_missing_value: f64,
+        categories: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Self> {
         let model = if let Ok(array) = x.extract::<X<'_>>() {
             let table = numbers(array)?;
-            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value))
-                .map(OrdinalModel::Numeric)
+            let columns = categories.map(|cols| cols.extract()).transpose()?;
+            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value, columns))
+                .and_then(|m| {
+                    if m.has_custom_order() {
+                        return Err(
+                            "Unsorted categories are not supported for numerical categories",
+                        );
+                    }
+                    Ok(OrdinalModel::Numeric(m))
+                })
         } else {
             let table = extract_table(x)?;
-            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value))
-                .map(OrdinalModel::Mixed)
+            let columns = categories.map(declared_columns).transpose()?;
+            py.detach(|| ordinal::fit(&table, encoded_missing_value, unknown_value, columns))
+                .map(|m| {
+                    if m.has_custom_order() {
+                        OrdinalModel::Declared(m)
+                    } else {
+                        OrdinalModel::Mixed(m)
+                    }
+                })
         };
         model.map(Self).map_err(invalid)
     }
@@ -633,21 +597,21 @@ impl OrdinalEnc {
     fn has_missing(&self) -> bool {
         match &self.0 {
             OrdinalModel::Numeric(m) => m.has_missing(),
-            OrdinalModel::Mixed(m) => m.has_missing(),
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => m.has_missing(),
         }
     }
 
     fn has_unknown_code(&self) -> bool {
         match &self.0 {
             OrdinalModel::Numeric(m) => m.codes().0.is_some(),
-            OrdinalModel::Mixed(m) => m.codes().0.is_some(),
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => m.codes().0.is_some(),
         }
     }
 
     fn code_domain(&self) -> (usize, Option<f64>, Option<f64>) {
         match &self.0 {
             OrdinalModel::Numeric(m) => ordinal::domain(m),
-            OrdinalModel::Mixed(m) => ordinal::domain(m),
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => ordinal::domain(m),
         }
     }
 
@@ -659,7 +623,7 @@ impl OrdinalEnc {
                     outer.append(col.to_pyarray(py))?;
                 }
             }
-            OrdinalModel::Mixed(m) => {
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => {
                 for col in m.categories() {
                     outer.append(cats_to_py(py, col)?)?;
                 }
@@ -681,7 +645,7 @@ impl OrdinalEnc {
                 };
                 py.detach(|| m.transform_owned(table))
             }
-            OrdinalModel::Mixed(m) => {
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => {
                 let table = extract_table(x)?;
                 py.detach(|| m.transform(&table))
             }
@@ -701,7 +665,7 @@ impl OrdinalEnc {
                 }
                 Ok(outer)
             }
-            OrdinalModel::Mixed(m) => {
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => {
                 let decoded = py.detach(|| m.inverse_transform(&z)).map_err(invalid)?;
                 opt_table_to_py(py, decoded)
             }
@@ -711,7 +675,17 @@ impl OrdinalEnc {
 
 #[pyclass(frozen, module = "sklearn_rust._native")]
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct OneHotEnc(OneHotEncoder<CatVal>);
+pub struct OneHotEnc(#[serde(deserialize_with = "restore_one_hot")] OneHotEncoder<CatVal>);
+
+fn restore_one_hot<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<OneHotEncoder<CatVal>, D::Error> {
+    let model: OneHotEncoder<CatVal> = serde::Deserialize::deserialize(d)?;
+    for column in model.categories() {
+        check_nan_last(column).map_err(serde::de::Error::custom)?;
+    }
+    Ok(model)
+}
 
 type Recovered<'py> = (Bound<'py, PyList>, Bound<'py, PyArray2<bool>>);
 
@@ -730,11 +704,13 @@ impl OneHotEnc {
     }
 
     #[new]
+    #[pyo3(signature = (x, drop, ignore_unknown, categories=None))]
     fn new(
         py: Python<'_>,
         x: &Bound<'_, PyAny>,
         drop: Option<&str>,
         ignore_unknown: bool,
+        categories: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Self> {
         let drop = match drop {
             None => DropCategory::None,
@@ -743,9 +719,17 @@ impl OneHotEnc {
             Some(_) => return Err(invalid("expected None, 'first', or 'if_binary'")),
         };
         let table = extract_table(x)?;
-        py.detach(|| OneHotEncoder::fit_with_options(&table, drop, ignore_unknown))
-            .map(Self)
-            .map_err(invalid)
+        let columns = categories.map(declared_columns).transpose()?;
+        py.detach(|| {
+            let Some(columns) = columns else {
+                return OneHotEncoder::fit_with_options(&table, drop, ignore_unknown);
+            };
+            let model = OneHotEncoder::from_declared_categories(columns, drop, ignore_unknown)?;
+            model.validate_input(&table)?;
+            Ok(model)
+        })
+        .map(Self)
+        .map_err(invalid)
     }
 
     fn categories<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
@@ -765,16 +749,34 @@ impl OneHotEnc {
         py: Python<'py>,
         x: &Bound<'_, PyAny>,
         sparse: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
+        warn: bool,
+    ) -> PyResult<(Bound<'py, PyAny>, Vec<usize>)> {
         let table = extract_table(x)?;
-        if sparse {
+        let (drop, ignore) = self.0.options();
+        let report = ignore && (warn || drop != DropCategory::None);
+        let mut seen = vec![false; if report { table.ncols() } else { 0 }];
+        let mark = |j: usize| {
+            if report {
+                seen[j] = true;
+            }
+        };
+        let result = if sparse {
             let z = py
-                .detach(|| self.0.transform_sparse(&table))
+                .detach(|| self.0.transform_sparse_with_unknowns(&table, mark))
                 .map_err(invalid)?;
-            return output(py, z, true);
-        }
-        let z = py.detach(|| self.0.transform(&table)).map_err(invalid)?;
-        Ok(z.into_pyarray(py).into_any())
+            output(py, z, true)?
+        } else {
+            let z = py
+                .detach(|| self.0.transform_with_unknowns(&table, mark))
+                .map_err(invalid)?;
+            z.into_pyarray(py).into_any()
+        };
+        let columns = seen
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, v)| v.then_some(i))
+            .collect();
+        Ok((result, columns))
     }
 
     fn inverse<'py>(&self, py: Python<'py>, z: &Input) -> PyResult<Bound<'py, PyList>> {

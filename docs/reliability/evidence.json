@@ -5,8 +5,8 @@
   "difference_count": 6,
   "imported_count": 207,
   "unknown_count": 0,
-  "untested_count": 100,
-  "passed_count": 107,
+  "untested_count": 99,
+  "passed_count": 108,
   "failed_count": 0,
   "estimators": [
     {
@@ -30263,26 +30263,36 @@
       "name": "MultiLabelBinarizer",
       "implementation": "core",
       "python": true,
-      "status": "untested",
+      "status": "passed",
       "evidence": [
         "exported",
-        "not assessed"
+        "archived check"
       ],
       "imported": true,
       "source": [
+        "src/preprocessing/multilabel.rs",
         "src/preprocessing/labels.rs",
+        "bindings/src/encoders/multilabel.rs",
         "bindings/src/encoders.rs",
         "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
         "tests/encoding.rs",
+        "tests/test_multilabel.py",
         "tests/test_reference.py",
         "tests/test_one_hot.py",
         "tests/test_label_sequences.py",
         "tests/test_fitted_state.py",
-        "tests/test_full_coverage.py"
+        "tests/test_full_coverage.py",
+        "benchmarks/tests/preprocessing_reference.rs",
+        "benchmarks/tests/preprocessing_reference/multilabel.rs"
       ],
       "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "multilabel_reencode",
+          "scope": "For exact label membership, routing a row through an old vocabulary before encoding it in a new order preserves every possible row exactly when the old vocabulary contains every new label."
+        },
         {
           "path": "proofs/KeyStorage.lean",
           "name": "stored_keys",
@@ -30409,7 +30419,20 @@
           "scope": "For binary contributions to one inverse coordinate, no positive gives zero, one gives one and two or more must fail. Source label multiplicities follow a separate rule."
         }
       ],
-      "checks": [],
+      "checks": [
+        {
+          "test": "declared_multilabel_columns_survive_restart_and_independent_sparse_probes",
+          "scope": "declared",
+          "revision": "d226b46e5284cdd5ef0033d463ae55d51e3fb43d",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 32769,
+          "options": "Declare 131,073 permuted integer labels starting at 2^53 without reading training rows. After reload, compare every label, CSR offset, sorted column and stored indicator, including duplicate and empty inputs. Compare a separate 4,097-row inverse probe exactly.",
+          "command": "cargo xtask reference preprocessing_reference",
+          "report": "docs/reliability/runs/multilabel-d226b46.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
@@ -30535,7 +30558,8 @@
       "evidence": [
         "exported",
         "tested in a pipeline",
-        "directly compared"
+        "directly compared",
+        "archived check"
       ],
       "operations": [
         {
@@ -31426,6 +31450,7 @@
       "imported": true,
       "source": [
         "src/preprocessing/categorical.rs",
+        "src/preprocessing/categorical/checkpoint.rs",
         "bindings/src/encoders.rs",
         "python/sklearn_rust/preprocessing.py"
       ],
@@ -31435,7 +31460,10 @@
         "tests/test_reference.py",
         "tests/test_fitted_state.py",
         "tests/test_column_recovery.py",
-        "benchmarks/check_column_recovery.py"
+        "benchmarks/check_column_recovery.py",
+        "tests/test_declared_categories.py",
+        "benchmarks/tests/ordinal_reference.rs",
+        "benchmarks/tests/ordinal_reference/declared.rs"
       ],
       "theorems": [
         {
@@ -31704,7 +31732,30 @@
           "scope": "For a binary run at a single coordinate, the exact indicator check rejects iff more than one entry is positive. Separate columns still need the block check."
         }
       ],
-      "checks": [],
+      "checks": [
+        {
+          "test": "declared_one_hot_blocks_and_independent_sparse_inverse_match_after_reload",
+          "revision": "dfcad863b2d222aa4b5a8b25efe53ddeddb42366",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 32768,
+          "options": "Declare a binary field, 131,073 permuted adjacent IDs ending at u64::MAX and a constant. Validate training rows and reload each drop policy (none, first, if_binary). Compare vocabulary order and every CSR offset, index and value for 32,769 held-out rows. Decode 4,097 independent sparse probes per policy, including empty blocks.",
+          "command": "cargo xtask reference ordinal_reference",
+          "report": "docs/reliability/runs/categories-dfcad86.txt"
+        },
+        {
+          "test": "reloaded_one_hot_preserves_sparse_columns_above_signed_range",
+          "revision": "dfcad863b2d222aa4b5a8b25efe53ddeddb42366",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 32768,
+          "options": "Learn a constant, a binary field and adjacent unsigned IDs above the signed limit. After reload, compare all CSR offsets, indices and values on 4,097 new rows with ignored unknowns under each of three drop policies.",
+          "command": "cargo xtask reference ordinal_reference",
+          "report": "docs/reliability/runs/categories-dfcad86.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
@@ -31726,12 +31777,19 @@
       "tests": [
         "tests/encoding.rs",
         "tests/test_ordinal.py",
+        "tests/test_declared_categories.py",
         "benchmarks/tests/ordinal_reference.rs",
+        "benchmarks/tests/ordinal_reference/declared.rs",
         "tests/test_fitted_state.py",
         "tests/test_reference.py",
         "tests/test_one_hot.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/Baselines.lean",
+          "name": "declared_code_stability",
+          "scope": "Every old ordinary index decodes to the same label under a new vocabulary exactly when the old vocabulary is a prefix of the new one. This is a statement about positions in a single field."
+        },
         {
           "path": "proofs/KeyStorage.lean",
           "name": "stored_keys",
@@ -31789,6 +31847,17 @@
         }
       ],
       "checks": [
+        {
+          "test": "declared_ordinal_codes_and_independent_inverse_match",
+          "revision": "dfcad863b2d222aa4b5a8b25efe53ddeddb42366",
+          "status": "passed",
+          "date": "2026-12-17",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 32768,
+          "options": "Declare a binary field, 131,073 permuted adjacent IDs ending at u64::MAX and a constant. Validate the training table, then compare vocabulary order, 98,307 held-out codes (including unknowns set to −1) and 12,291 decoded values from independently chosen positions.",
+          "command": "cargo xtask reference ordinal_reference",
+          "report": "docs/reliability/runs/categories-dfcad86.txt"
+        },
         {
           "test": "observed_missing_and_unknown_are_feature_local",
           "status": "passed",

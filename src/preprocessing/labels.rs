@@ -27,6 +27,55 @@ pub(super) fn lookup<T: PartialOrd>(keys: &[T], value: &T) -> Result<Option<usiz
         .ok())
 }
 
+/// Sorted rank → declared position for both MultiLabelBinarizer and
+/// categorical fields. Learned or already sorted labels need no allocation.
+/// Keep the actual labels in output order for decoding.
+#[derive(Clone, Default)]
+pub(super) struct LabelOrder(Box<[usize]>);
+
+impl LabelOrder {
+    pub(super) fn sorted<T: PartialOrd>(keys: &[T]) -> Result<Self> {
+        if keys.iter().any(|v| v.partial_cmp(v).is_none()) || !keys.is_sorted_by(|a, b| a < b) {
+            return Err("expected strictly ordered categories");
+        }
+        Ok(Self::default())
+    }
+
+    pub(super) fn declared<T: PartialOrd>(keys: &[T]) -> Result<Self> {
+        if keys.iter().any(|v| v.partial_cmp(v).is_none()) {
+            return Err("unordered category");
+        }
+        if keys.is_sorted_by(|a, b| a < b) {
+            return Ok(Self::default());
+        }
+        let mut order: Vec<_> = (0..keys.len()).collect();
+        order.sort_unstable_by(|&a, &b| keys[a].partial_cmp(&keys[b]).unwrap_or(Ordering::Equal));
+        if !order.is_sorted_by(|&a, &b| keys[a] < keys[b]) {
+            return Err(
+                "the predefined categories contain duplicate elements or incomparable keys",
+            );
+        }
+        Ok(Self(order.into_boxed_slice()))
+    }
+
+    pub(super) fn is_identity(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(super) fn lookup<T: PartialOrd>(&self, keys: &[T], value: &T) -> Result<Option<usize>> {
+        if self.is_identity() {
+            return lookup(keys, value);
+        }
+        if value.partial_cmp(value).is_none() {
+            return Err("unordered category");
+        }
+        let found = self
+            .0
+            .binary_search_by(|&i| keys[i].partial_cmp(value).unwrap_or(Ordering::Less));
+        Ok(found.ok().map(|rank| self.0[rank]))
+    }
+}
+
 /// Sorted, distinct classes. Codes run from zero to `classes().len() - 1`.
 /// Accepts strings, integers and ordered floating-point values.
 #[derive(Debug, Clone)]
@@ -47,9 +96,9 @@ impl<'de, T: serde::Deserialize<'de> + PartialOrd> serde::Deserialize<'de> for L
     }
 }
 
-// Unlike LabelEncoder, both binarizers require at least one output.
+// A learned binarizer vocabulary always has at least one output.
 #[cfg(feature = "serde")]
-fn nonempty_labels<'de, D, T>(d: D) -> std::result::Result<LabelEncoder<T>, D::Error>
+pub(super) fn nonempty_labels<'de, D, T>(d: D) -> std::result::Result<LabelEncoder<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::Deserialize<'de> + PartialOrd,
@@ -83,10 +132,6 @@ impl<T: PartialOrd + Clone> LabelEncoder<T> {
         Ok(Self { classes })
     }
 
-    pub fn classes(&self) -> &[T] {
-        &self.classes
-    }
-
     pub(super) fn lookup(&self, value: &T) -> Result<Option<usize>> {
         lookup(&self.classes, value)
     }
@@ -102,6 +147,16 @@ impl<T: PartialOrd + Clone> LabelEncoder<T> {
             .iter()
             .map(|&i| self.classes.get(i).cloned().ok_or("invalid class code"))
             .collect()
+    }
+}
+
+impl<T> LabelEncoder<T> {
+    pub fn classes(&self) -> &[T] {
+        &self.classes
+    }
+
+    pub(super) fn into_classes(self) -> Vec<T> {
+        self.classes
     }
 }
 
@@ -262,139 +317,5 @@ fn sparse_argmax(scores: &CsrMatrix, i: usize) -> usize {
         gap
     } else {
         best
-    }
-}
-
-/// Each row is a set of labels. Duplicates count once and unknown labels
-/// are ignored. Columns follow the sorted training vocabulary or the
-/// exact order supplied to [`Self::from_classes`].
-#[derive(Clone)]
-pub struct MultiLabelBinarizer<T> {
-    classes: Vec<T>,
-    // Sorted positions in `classes`, omitted for an already sorted axis.
-    search: Vec<usize>,
-}
-
-#[cfg(feature = "serde")]
-impl<T: serde::Serialize> serde::Serialize for MultiLabelBinarizer<T> {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-        // Preserve the sorted-array record. Only a nonstandard order
-        // needs a declaration, never a separately serialized search index.
-        if self.search.is_empty() {
-            self.classes.serialize(s)
-        } else {
-            s.serialize_newtype_variant("MultiLabelBinarizer", 0, "classes", &self.classes)
-        }
-    }
-}
-
-#[cfg(feature = "serde")]
-impl<'de, T: serde::Deserialize<'de> + PartialOrd> serde::Deserialize<'de>
-    for MultiLabelBinarizer<T>
-{
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        #[derive(serde::Deserialize)]
-        #[serde(bound(deserialize = "T: serde::Deserialize<'de> + PartialOrd"))]
-        enum State<T> {
-            #[serde(rename = "classes")]
-            Declared(Vec<T>),
-            #[serde(untagged)]
-            Sorted(#[serde(deserialize_with = "nonempty_labels")] LabelEncoder<T>),
-        }
-        match State::deserialize(d)? {
-            State::Sorted(encoder) => Ok(Self::sorted(encoder)),
-            State::Declared(classes) => {
-                Self::from_classes(classes).map_err(serde::de::Error::custom)
-            }
-        }
-    }
-}
-
-impl<T: PartialOrd> MultiLabelBinarizer<T> {
-    fn sorted(encoder: LabelEncoder<T>) -> Self {
-        Self {
-            classes: encoder.classes,
-            search: vec![],
-        }
-    }
-
-    /// Fix the column axis before seeing any rows, including classes
-    /// absent from a particular training split.
-    pub fn from_classes(classes: Vec<T>) -> Result<Self> {
-        if classes.is_empty() || classes.iter().any(|v| v.partial_cmp(v).is_none()) {
-            return Err("expected nonempty, ordered classes");
-        }
-        let mut search = Vec::new();
-        if !classes.is_sorted_by(|a, b| a < b) {
-            search.extend(0..classes.len());
-            search.sort_unstable_by(|&i, &j| {
-                classes[i]
-                    .partial_cmp(&classes[j])
-                    .unwrap_or(Ordering::Equal)
-            });
-            if !search.is_sorted_by(|&i, &j| classes[i] < classes[j]) {
-                return Err("classes contain duplicate or incomparable labels");
-            }
-        }
-        Ok(Self { classes, search })
-    }
-
-    pub fn classes(&self) -> &[T] {
-        &self.classes
-    }
-
-    fn column(&self, value: &T) -> Result<Option<usize>> {
-        if self.search.is_empty() {
-            return lookup(&self.classes, value);
-        }
-        if value.partial_cmp(value).is_none() {
-            return Err("unordered category");
-        }
-        Ok(self
-            .search
-            .binary_search_by(|&j| self.classes[j].partial_cmp(value).unwrap_or(Ordering::Less))
-            .ok()
-            .map(|rank| self.search[rank]))
-    }
-}
-
-impl<T: PartialOrd + Clone> MultiLabelBinarizer<T> {
-    pub fn fit(rows: &[impl AsRef<[T]>]) -> Result<Self> {
-        LabelEncoder::learn(rows.iter().flat_map(|r| r.as_ref())).map(Self::sorted)
-    }
-    pub fn transform_sparse(&self, rows: &[impl AsRef<[T]>]) -> Result<CsrMatrix> {
-        let mut ids = Vec::new();
-        indicators(rows.len(), self.classes().len(), 1., |i, cols| {
-            ids.clear();
-            for v in rows[i].as_ref() {
-                ids.extend(self.column(v)?);
-            }
-            ids.sort_unstable();
-            ids.dedup();
-            cols.extend_from_slice(&ids);
-            Ok(())
-        })
-    }
-    pub fn transform(&self, rows: &[impl AsRef<[T]>]) -> Result<Matrix> {
-        Ok(self.transform_sparse(rows)?.to_dense())
-    }
-    pub fn inverse_transform<'a>(
-        &self,
-        values: impl Into<crate::csr::Features<'a>>,
-    ) -> Result<Vec<Vec<T>>> {
-        let x = values.into();
-        x.validate(|&v| v == 0. || v == 1.)?;
-        if x.shape().1 != self.classes().len() {
-            return Err("expected one column per class");
-        }
-        let mut rows = vec![Vec::new(); x.shape().0];
-        for (i, row) in rows.iter_mut().enumerate() {
-            x.visit(i, |j, v| {
-                if v == 1. {
-                    row.push(self.classes()[j].clone());
-                }
-            });
-        }
-        Ok(rows)
     }
 }

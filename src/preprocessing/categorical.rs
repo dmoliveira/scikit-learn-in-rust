@@ -1,10 +1,11 @@
-use super::labels::{indicators, lookup, ordered_keys};
+use super::labels::{LabelOrder, indicators, ordered_keys};
 use crate::{
     Array2, Matrix, Result,
     csr::{CsrMatrix, Features},
 };
 
-/// Independent, sorted vocabularies, one per input column.
+/// One vocabulary per input column. Learning sorts the values; an explicit
+/// declaration can give each feature its own order.
 #[derive(Clone)]
 pub struct OrdinalEncoder<T> {
     columns: Vec<Column<T>>,
@@ -24,6 +25,19 @@ struct Column<T> {
     // optional last value is the missing marker, which may be unordered.
     values: Vec<T>,
     known: usize,
+    order: LabelOrder,
+}
+
+impl<T: PartialOrd> Column<T> {
+    fn position(&self, value: &T) -> Result<Option<usize>> {
+        self.order.lookup(&self.values[..self.known], value)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Layout {
+    Sorted,
+    Declared,
 }
 
 fn same_code(a: f64, b: f64) -> bool {
@@ -55,17 +69,44 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
         Self::learn(x, Some(Missing { detect, code }))
     }
 
-    /// Restore the ragged columns returned by [`Self::categories`]. Supply
+    /// Restore sorted columns returned by [`Self::categories`]. For custom
+    /// order use [`Self::from_declared_categories_with_missing`]. Supply
     /// the original missing-value predicate locally, never from a record.
     pub fn from_categories_with_missing(
         categories: Vec<Vec<T>>,
         detect: fn(&T) -> bool,
         code: f64,
     ) -> Result<Self> {
-        Self::from_columns(categories, Some(Missing { detect, code }))
+        Self::from_columns(categories, Some(Missing { detect, code }), Layout::Sorted)
     }
 
-    fn from_columns(categories: Vec<Vec<T>>, missing: Option<Missing<T>>) -> Result<Self> {
+    /// Assign codes by position, even to categories absent from the input.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, preprocessing::OrdinalEncoder};
+    /// let size = OrdinalEncoder::from_declared_categories(vec![vec!["S", "M", "L"]])?;
+    /// assert_eq!(size.transform(&array![["L"], ["S"]])?, array![[2.], [0.]]);
+    /// # Ok::<_, &'static str>(())
+    /// ```
+    pub fn from_declared_categories(categories: Vec<Vec<T>>) -> Result<Self> {
+        Self::from_columns(categories, None, Layout::Declared)
+    }
+
+    /// As in [`Self::from_declared_categories`], with an optional final
+    /// missing marker per column. Its code is reserved only in that column.
+    pub fn from_declared_categories_with_missing(
+        categories: Vec<Vec<T>>,
+        detect: fn(&T) -> bool,
+        code: f64,
+    ) -> Result<Self> {
+        Self::from_columns(categories, Some(Missing { detect, code }), Layout::Declared)
+    }
+
+    fn from_columns(
+        categories: Vec<Vec<T>>,
+        missing: Option<Missing<T>>,
+        layout: Layout,
+    ) -> Result<Self> {
         if categories.is_empty() {
             return Err("expected categorical columns");
         }
@@ -85,10 +126,15 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
                 }
             }
             let keys = &values[..known];
-            if keys.iter().any(|v| v.partial_cmp(v).is_none()) || !keys.is_sorted_by(|a, b| a < b) {
-                return Err("expected strictly ordered categories");
-            }
-            columns.push(Column { values, known });
+            let order = match layout {
+                Layout::Sorted => LabelOrder::sorted(keys)?,
+                Layout::Declared => LabelOrder::declared(keys)?,
+            };
+            columns.push(Column {
+                values,
+                known,
+                order,
+            });
         }
         Ok(Self {
             columns,
@@ -124,7 +170,11 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
                 }
                 values.push(v.clone());
             }
-            columns.push(Column { values, known });
+            columns.push(Column {
+                values,
+                known,
+                order: LabelOrder::default(),
+            });
         }
         Ok(Self {
             columns,
@@ -132,11 +182,17 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
             missing,
         })
     }
-    /// Ordinary values in sorted order, followed by the first observed
-    /// missing marker if the column contained one.
+    /// Values in code order, followed by the missing marker if present.
     pub fn categories(&self) -> impl Iterator<Item = &[T]> {
         self.columns.iter().map(|column| column.values.as_slice())
     }
+
+    /// Whether any searchable prefix needs a rank-to-position mapping.
+    /// Sorted schemas can still use the original strict checkpoint format.
+    pub fn has_custom_order(&self) -> bool {
+        self.columns.iter().any(|col| !col.order.is_identity())
+    }
+
     /// Fitted codes for unknown categories and observed missing markers.
     pub fn codes(&self) -> (Option<f64>, Option<f64>) {
         (self.unknown, self.missing.as_ref().map(|rule| rule.code))
@@ -160,15 +216,47 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
         Ok(())
     }
 
-    fn code(&self, j: usize, value: &T) -> Result<f64> {
+    fn known_code(&self, j: usize, value: &T) -> Result<Option<f64>> {
         let col = &self.columns[j];
-        let code = match &self.missing {
+        match &self.missing {
             Some(rule) if (rule.detect)(value) => {
-                (col.known < col.values.len()).then_some(rule.code)
+                Ok((col.known < col.values.len()).then_some(rule.code))
             }
-            _ => lookup(&col.values[..col.known], value)?.map(|k| k as f64),
-        };
-        code.or(self.unknown).ok_or("unknown category")
+            _ => Ok(col.position(value)?.map(|k| k as f64)),
+        }
+    }
+
+    fn code(&self, j: usize, value: &T) -> Result<f64> {
+        self.known_code(j, value)?
+            .or(self.unknown)
+            .ok_or("Found unknown categories during transform")
+    }
+
+    /// Check a training table against the declared schema without creating
+    /// an encoded matrix. Unknowns are allowed only with a fallback code.
+    pub fn validate_input(&self, x: &Array2<T>) -> Result<()> {
+        self.validate_table(x, self.unknown.is_some())
+    }
+
+    fn validate_table(&self, x: &Array2<T>, allow_unknown: bool) -> Result<()> {
+        self.check(x)?;
+        // With a fallback, membership cannot affect acceptance. Still
+        // reject unordered inputs unless they match the missing rule.
+        if allow_unknown {
+            if x.iter().any(|v| {
+                v.partial_cmp(v).is_none()
+                    && !self.missing.as_ref().is_some_and(|rule| (rule.detect)(v))
+            }) {
+                return Err("unordered category");
+            }
+            return Ok(());
+        }
+        for ((_, j), value) in x.indexed_iter() {
+            if self.known_code(j, value)?.is_none() {
+                return Err("Found unknown categories during fit");
+            }
+        }
+        Ok(())
     }
 
     pub fn transform(&self, x: &Array2<T>) -> Result<Matrix> {
@@ -244,26 +332,7 @@ pub struct OneHotEncoder<T> {
 }
 
 #[cfg(feature = "serde")]
-impl<T: serde::Serialize + PartialOrd + Clone> serde::Serialize for OneHotEncoder<T> {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-        (
-            self.categories().collect::<Vec<_>>(),
-            self.drop,
-            self.ignore_unknown,
-        )
-            .serialize(s)
-    }
-}
-
-#[cfg(feature = "serde")]
-impl<'de, T: serde::Deserialize<'de> + PartialOrd + Clone> serde::Deserialize<'de>
-    for OneHotEncoder<T>
-{
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        let (columns, drop, ignore) = serde::Deserialize::deserialize(d)?;
-        Self::from_categories(columns, drop, ignore).map_err(serde::de::Error::custom)
-    }
-}
+mod checkpoint;
 
 impl<T: PartialOrd + Clone> OneHotEncoder<T> {
     pub fn fit(x: &Array2<T>) -> Result<Self> {
@@ -277,14 +346,30 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
         Self::with_ordinal(OrdinalEncoder::fit(x)?, drop, ignore_unknown)
     }
 
-    /// Restore the fitted schema without materializing a rectangular training table.
+    /// Restore a sorted schema without materializing a rectangular training table.
     pub fn from_categories(
         categories: Vec<Vec<T>>,
         drop: DropCategory,
         ignore_unknown: bool,
     ) -> Result<Self> {
-        let ordinal = OrdinalEncoder::from_columns(categories, None)?;
+        let ordinal = OrdinalEncoder::from_columns(categories, None, Layout::Sorted)?;
         Self::with_ordinal(ordinal, drop, ignore_unknown)
+    }
+
+    /// Use the supplied order for each block. `First` drops the first
+    /// declared value even when no training row contains it.
+    pub fn from_declared_categories(
+        categories: Vec<Vec<T>>,
+        drop: DropCategory,
+        ignore_unknown: bool,
+    ) -> Result<Self> {
+        let ordinal = OrdinalEncoder::from_declared_categories(categories)?;
+        Self::with_ordinal(ordinal, drop, ignore_unknown)
+    }
+
+    /// Validate training rows without materializing their indicator blocks.
+    pub fn validate_input(&self, x: &Array2<T>) -> Result<()> {
+        self.ordinal.validate_table(x, self.ignore_unknown)
     }
 
     fn with_ordinal(
@@ -329,27 +414,52 @@ impl<T: PartialOrd + Clone> OneHotEncoder<T> {
     fn skip(&self, j: usize) -> usize {
         self.ordinal.columns[j].known - (self.offsets[j + 1] - self.offsets[j])
     }
-    fn encode(&self, row: ndarray::ArrayView1<'_, T>, mut hit: impl FnMut(usize)) -> Result<()> {
+    fn encode(
+        &self,
+        row: ndarray::ArrayView1<'_, T>,
+        mut hit: impl FnMut(usize),
+        unknown: &mut impl FnMut(usize),
+    ) -> Result<()> {
         for (j, value) in row.iter().enumerate() {
-            match lookup(&self.ordinal.columns[j].values, value)? {
+            match self.ordinal.columns[j].position(value)? {
                 Some(k) if k >= self.skip(j) => hit(self.offsets[j] + k - self.skip(j)),
-                None if !self.ignore_unknown => return Err("unknown category"),
-                _ => (),
+                Some(_) => (),
+                None if self.ignore_unknown => unknown(j),
+                None => return Err("Found unknown categories during transform"),
             }
         }
         Ok(())
     }
     pub fn transform_sparse(&self, x: &Array2<T>) -> Result<CsrMatrix> {
+        self.transform_sparse_with_unknowns(x, |_| {})
+    }
+
+    /// Emit the input column of each ignored value during the CSR pass.
+    /// Dropped baselines have the same empty block but do not call `unknown`.
+    pub fn transform_sparse_with_unknowns(
+        &self,
+        x: &Array2<T>,
+        mut unknown: impl FnMut(usize),
+    ) -> Result<CsrMatrix> {
         self.ordinal.check(x)?;
         indicators(x.nrows(), self.n_features_out(), 1., |i, columns| {
-            self.encode(x.row(i), |j| columns.push(j))
+            self.encode(x.row(i), |j| columns.push(j), &mut unknown)
         })
     }
     pub fn transform(&self, x: &Array2<T>) -> Result<Matrix> {
+        self.transform_with_unknowns(x, |_| {})
+    }
+
+    /// Dense counterpart of [`Self::transform_sparse_with_unknowns`].
+    pub fn transform_with_unknowns(
+        &self,
+        x: &Array2<T>,
+        mut unknown: impl FnMut(usize),
+    ) -> Result<Matrix> {
         self.ordinal.check(x)?;
         let mut out = Matrix::zeros((x.nrows(), self.n_features_out()));
         for (i, row) in x.rows().into_iter().enumerate() {
-            self.encode(row, |j| out[[i, j]] = 1.)?;
+            self.encode(row, |j| out[[i, j]] = 1., &mut unknown)?;
         }
         Ok(out)
     }

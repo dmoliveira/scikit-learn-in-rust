@@ -16,6 +16,17 @@ use sklearn_rust::{
 #[path = "preprocessing_reference/robust.rs"]
 mod robust;
 
+// MultiLabelBinarizer starts from a declared order; no rows are used to fit it.
+#[path = "preprocessing_reference/multilabel.rs"]
+mod multilabel;
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn declared_multilabel_columns_survive_restart_and_independent_sparse_probes() -> PyResult<()> {
+    Python::initialize();
+    Python::attach(multilabel::compare)
+}
+
 #[test]
 #[ignore = "requires the pinned scikit-learn reference environment"]
 fn robust_percentiles_match_independent_readings_and_scores() -> PyResult<()> {

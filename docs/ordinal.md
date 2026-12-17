@@ -28,6 +28,82 @@ Try lesson 102 in the [playbook](https://dmoliveira.github.io/scikit-learn-in-ru
 Replace `8` with a blank, refit, and check which code changes. Fitting on
 the test forms too would erase the distinction the example is measuring.
 
+## Why do S and XL both decode as S?
+
+A shop sells **S, M, L**, in that order. This week's orders contain
+only M and L. Can you keep a column for each size without looking at
+next week's orders? Yes: use the shop's catalog. Now try dropping the
+first column and ignoring unknown sizes.
+
+| Next order | Ordinal code | Kept bits `[M, L]` | Decoded bits |
+|---|---:|---|---|
+| S | 0 | `[0, 0]` | S |
+| M | 1 | `[1, 0]` | M |
+| L | 2 | `[0, 1]` | L |
+| XL | −1 | `[0, 0]` | S |
+
+**S is known but absent. XL is unknown.** Dropping S makes the two
+orders indistinguishable from their bits. You can still tell them
+apart during the forward pass:
+
+```rust
+use sklearn_rust::{array, preprocessing::{DropCategory, OneHotEncoder, OrdinalEncoder}};
+
+fn main() -> sklearn_rust::Result<()> {
+    let catalog = vec![vec!["S", "M", "L"]];
+    let orders = array![["M"], ["L"]];
+    let next = array![["S"], ["XL"]];
+    let sizes = OrdinalEncoder::from_declared_categories(catalog.clone())?
+        .with_unknown_value(-1.)?;
+    sizes.validate_input(&orders)?;
+    assert_eq!(sizes.transform(&next)?, array![[0.], [-1.]]);
+
+    let bits = OneHotEncoder::from_declared_categories(catalog, DropCategory::First, true)?;
+    bits.validate_input(&orders)?;
+    let mut unknowns = 0;
+    let z = bits.transform_sparse_with_unknowns(&next, |_| unknowns += 1)?;
+    assert_eq!(unknowns, 1);
+    assert_eq!(z.to_dense(), array![[0., 0.], [0., 0.]]);
+    assert_eq!(bits.inverse_transform(&z)?, array![[Some("S")], [Some("S")]]);
+    Ok(())
+}
+```
+
+**Try it:** append XL to the catalog. The second ordinal code becomes
+3 and the second row gains a 1 in the new column. The unknown count
+falls to zero. What if you insert XS at the front instead? Every old
+code now identifies a different size. The [Lean proof](../proofs/Baselines.lean)
+`declared_code_stability` shows that **every** old ordinary code keeps
+its meaning exactly when the original list is a prefix of the new one.
+This applies to one field. Widening its one-hot block shifts the columns
+of later fields.
+
+In Python, try `OneHotEncoder(categories=[["S", "M", "L"]], drop="first",
+handle_unknown="ignore")`. It warns once about columns with unknowns.
+Without a drop policy, use `"warn"` to get the same warning. With no
+frequency grouping, `"infrequent_if_exist"` encodes unknowns as zeros.
+The default `"error"` rejects unknowns during both fit and transform.
+Use `OrdinalEncoder(categories=[["S", "M", "L"]],
+handle_unknown="use_encoded_value", unknown_value=-1)` for the codes.
+
+Declare one nonempty list of distinct categories per field. Python
+numeric arrays require increasing values. String and object columns
+can use catalog order. Put NaN last to reserve a missing value even
+if none occurs during training. Without that declaration or an observed
+NaN, a blank follows the unknown policy.
+
+The [large comparison](../benchmarks/tests/ordinal_reference/declared.rs)
+permutes 131,073 adjacent IDs ending at `u64::MAX`. After validating
+32,768 training rows, it checks 32,769 new rows and **independently**
+builds 4,097 inverse probes. The one-hot comparison checks every CSR
+offset, index and value after reloading each of the three drop policies.
+The widest dense result would take over 32 GiB in doubles.
+Run `cargo xtask reference ordinal_reference` or inspect the
+[recorded run](reliability/runs/categories-dfcad86.txt) in the
+[one-hot](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.OneHotEncoder)
+and [ordinal](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.OrdinalEncoder)
+evidence panels.
+
 ## Can we recover the original form?
 
 A column with two ordinary levels uses indices 0 and 1. If it saw a
@@ -79,7 +155,7 @@ assert model.fit([[10], [20]]).transform([[30]]).item() == 3
 ```
 
 The check needs the largest **ordinary** vocabulary size, the configured
-unknown code and the missing code if any field observed a blank.
+unknown code and the missing code if any field observed or declared a blank.
 With `float16`, positions `0` through `2048` all fit, so a column can
 have 2,049 ordinary levels. A learned blank coded as `-1` does not use
 another ordinary position. `2049` cannot be a code, but `2050` is exact

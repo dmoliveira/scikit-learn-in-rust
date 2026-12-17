@@ -292,7 +292,10 @@ Try [a missing reading that becomes an outlier](examples/anomaly_forest.md#can-a
 [which tree and leaf produced a column](examples/anomaly_forest.md#which-tree-owns-column-three)
 with `get_feature_names_out()`. Choose `sparse_output=False` for dense NumPy output.
 
-To enable the optional 13 FerroLearn-backed estimators (SVMs, Gaussian
+`LinearSVR` accepts dense or sparse rows and sample weights in the default
+build. [Try both losses on one active row](docs/svm.md#can-a-zero-weight-row-overflow).
+
+To enable the 12 optional FerroLearn-backed estimators (the other six SVMs, Gaussian
 mixtures, `AdaBoost*`, `Bagging*`), install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and build with
 `maturin develop --release --features full`.
@@ -1182,10 +1185,14 @@ the first feature. [Periodic and sparse checks →](tests/splines.rs)
 
 `LabelEncoder` learns a sorted target vocabulary. `LabelBinarizer` uses
 one column for binary targets, while `MultiLabelBinarizer` treats each
-row as a set. For input features, use `OrdinalEncoder` for integer codes
-or `OneHotEncoder` for one indicator block per column. These Rust types
-accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
-include a sparse round trip with 10,000 categories.
+row as a set. [Choose the column order](docs/fitted-state.md#can-a-new-column-recover-a-missing-label)
+with `from_classes` in Rust or `classes=` in Python, even before the
+first row arrives.
+
+For input features, use `OrdinalEncoder` for integer codes or `OneHotEncoder`
+for one indicator block per column. Learn the order on training rows or
+declare it with `from_declared_categories` in Rust or `categories=` in
+Python. [Why do S and XL both decode as S?](docs/ordinal.md#why-do-s-and-xl-both-decode-as-s)
 
 In Python, `OneHotEncoder(drop="if_binary").fit([["tea"], ["coffee"]])`
 keeps just the tea indicator. Call `get_feature_names_out(["drink"])` for
@@ -1291,8 +1298,8 @@ the same Rust summaries.
 The default Rust build compiles imports for **all 207 paths** in scikit-learn
 1.10.0's [`all_estimators()` snapshot](docs/estimators.json). This includes
 transformers, selectors and meta-estimators. Python bindings export all
-**207 paths** (194 core and pure-Python estimators out of the box, plus
-13 optional FerroLearn-backed estimators when built with `--features full`
+**207 paths** (195 core and pure-Python estimators out of the box, plus
+12 optional FerroLearn-backed estimators when built with `--features full`
 and OpenBLAS).
 
 > [!IMPORTANT]

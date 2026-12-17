@@ -529,7 +529,7 @@ fn build() -> Result<Dashboard> {
             ensure!(
                 matches!(
                     check.scope.as_deref(),
-                    None | Some("pipeline" | "stateless")
+                    None | Some("pipeline" | "stateless" | "declared")
                 ),
                 "unknown legacy reference scope"
             );

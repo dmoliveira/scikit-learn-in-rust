@@ -304,6 +304,49 @@ grouped validation, pass `groups=` to `fit` with a splitter such as
 storing leave-one-out errors. `LogisticRegressionCV` sets `coefs_paths_`
 to `None` when `store_paths=False`. Check it before indexing.
 
+## Can a perfect prediction score only half?
+
+The two labels below differ by one. Train on signed integers and score
+on unsigned integers. What score should you get if you reverse every
+answer? And how many updates should the second copy of the penalty need?
+
+```python
+import numpy as np
+from scipy.sparse import csr_matrix
+from sklearn_rust import LogisticRegressionCV
+
+x = csr_matrix([[-1.], [1.]] * 10)
+y = np.array([2**53, 2**53 + 1] * 10, dtype=np.int64)
+answers = y.astype(np.uint64)
+model = LogisticRegressionCV(cv=2, alphas=[1., 1.], scoring="accuracy").fit(x, y)
+assert model.predict(x).tolist() == answers.tolist()
+assert model.score(x, answers) == 1.
+assert model.score(x, answers[::-1]) == 0.
+assert (model.n_iter_[:, 0, 1] == 0).all()
+np.testing.assert_array_equal(model.coefs_paths_[:, 0, 0], model.coefs_paths_[:, 0, 1])
+```
+
+**Zero correct after reversal, zero new steps.** At
+[`147736bc`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/147736bc493bb16f1b04e84f8beda6132af3ee66/python/sklearn_rust/_base.py)
+both scores were ½. Searching the signed classes for unsigned keys
+promoted them to `float64`, where `2**53 + 1` rounds to `2**53`. Both
+answers mapped to the first class. Looking up the original keys gives
+20 hits, then none. The same distinction matters when assigning
+[incremental Bayes counts](../../tests/test_bayes_weights.py) after reload.
+
+Try `from sklearn.linear_model import LogisticRegressionCV` instead.
+With scikit-learn 1.10.0 the first penalty took four steps per fold;
+Rust took five. Both reused the solution without an update. This is why
+the generic `check_non_transformer_estimators_n_iter` requirement of at
+least one step per entry can fail for both implementations.
+
+For this port, `score` requires known labels and accepts a vector of
+finite nonnegative weights with finite positive sum. In particular, it
+rejects an unseen class even for accuracy, where scikit-learn can count
+it as a miss. A single label column works for both `fit` (with a warning)
+and `score`. The [grouped checks](../../tests/test_logistic_cv.py)
+also try an invalid fit before reusing the same one-shot split iterator.
+
 ## Can a known word disappear in a projection?
 
 Train on three words and keep two axes. Which of `rose` and `snow`

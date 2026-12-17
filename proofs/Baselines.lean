@@ -495,6 +495,33 @@ theorem majority_errors (ys : List Nat) (mode other : Nat)
   have ho := complement other ys
   omega
 
+-- Decode an indicator row by reading active columns in declared order.
+-- Repeated observations activate one column. Absent labels disappear.
+def multilabelRow {α : Type} [DecidableEq α] (classes row : List α) : List α :=
+  classes.filter fun key => decide (key ∈ row)
+
+-- Can we change column order after discarding the original observations?
+-- This works for every row exactly when the old vocabulary covers the new
+-- one. A single label missing from the old vocabulary witnesses failure.
+theorem multilabel_reencode {α : Type} [DecidableEq α] (old new : List α) :
+    (∀ row, multilabelRow new (multilabelRow old row) = multilabelRow new row) ↔
+      ∀ key ∈ new, key ∈ old := by
+  constructor
+  · intro agree key present
+    have known : key ∈ multilabelRow new (multilabelRow old [key]) := by
+      rw [agree]
+      simp [multilabelRow, present]
+    simp [multilabelRow] at known
+    exact known.2
+  · intro covers row
+    induction new with
+    | nil => rfl
+    | cons head rest ih =>
+      have first : head ∈ old := covers head (by simp)
+      have tail := ih (fun k hk => covers k (by simp [hk]))
+      simp [multilabelRow] at tail
+      simp [multilabelRow, List.filter_cons, first, tail]
+
 -- With ignored unknowns, none denotes a block with no active bit.
 def oneHotLabel {α : Type} (keys : List α) (dropFirst : Bool) : Option Nat → Option α
   | none => if dropFirst then keys.head? else none
@@ -506,6 +533,27 @@ theorem one_hot_zero_gap {α : Type} (first : α) (rest : List α) :
     (∀ j, oneHotLabel (first :: rest) true (some j) = oneHotLabel rest false (some j)) ∧
     oneHotLabel (first :: rest) true none ≠ oneHotLabel rest false none := by
   simp [oneHotLabel]
+
+-- Each ordinary ordinal code is a position. Which vocabulary changes
+-- preserve the meaning of every previously valid code, even unused ones?
+theorem declared_code_stability {α : Type} (old new : List α) :
+    (∀ i, i < old.length → new[i]? = old[i]?) ↔ ∃ extra, new = old ++ extra := by
+  constructor
+  · induction old generalizing new with
+    | nil => exact fun _ => ⟨new, rfl⟩
+    | cons first rest ih =>
+      intro same
+      have zero := same 0 (by simp)
+      cases new with
+      | nil => simp at zero
+      | cons head other =>
+        have eq : head = first := by simpa using zero
+        obtain ⟨extra, tail⟩ := ih other (by
+          intro i hi
+          simpa using same (i + 1) (by simpa using hi))
+        exact ⟨extra, by simp [eq, tail]⟩
+  · rintro ⟨extra, rfl⟩ i hi
+    exact List.getElem?_append_left hi
 
 -- In a column with n ordinary levels and a learned NaN at index n,
 -- restore the missing index before checking for an unknown. The input

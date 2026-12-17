@@ -1,0 +1,13 @@
+Rust 1.100.1 • scikit-learn 1.10.0 • NumPy 2.3.5 • SciPy 1.18.1 • CPython 3.12.16 • macOS arm64 • 2026-12-17
+Source revision: d226b46e5284cdd5ef0033d463ae55d51e3fb43d
+cargo xtask reference preprocessing_reference
+
+running 6 tests
+test declared_multilabel_columns_survive_restart_and_independent_sparse_probes ... ok
+test robust_percentiles_match_independent_readings_and_scores ... ok
+test robust_sparse_percentiles_count_implicit_zeros_after_restart ... ok
+test row_maps_match_csr_pointers_indices_and_values ... ok
+test standard_scaler_constant_column_matches_sklearn ... ok
+test standard_scaler_constant_to_varying_partial_fit_matches_sklearn ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 38.72s

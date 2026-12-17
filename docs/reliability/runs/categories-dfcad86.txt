@@ -1,0 +1,11 @@
+Rust 1.100.1 • scikit-learn 1.10.0 • NumPy 2.3.5 • SciPy 1.18.1 • CPython 3.12.16 • macOS arm64 • 2026-12-17
+Source revision: dfcad863b2d222aa4b5a8b25efe53ddeddb42366
+cargo xtask reference ordinal_reference
+
+running 4 tests
+test declared_one_hot_blocks_and_independent_sparse_inverse_match_after_reload ... ok
+test declared_ordinal_codes_and_independent_inverse_match ... ok
+test observed_missing_and_unknown_are_feature_local ... ok
+test reloaded_one_hot_preserves_sparse_columns_above_signed_range ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.90s

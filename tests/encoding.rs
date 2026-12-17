@@ -71,7 +71,7 @@ fn wide_sparse_label_inverse_needs_only_the_stored_columns() -> Result<()> {
 }
 
 #[test]
-fn only_the_standalone_encoder_allows_an_empty_vocabulary() -> Result<()> {
+fn only_the_standalone_encoder_learns_an_empty_vocabulary() -> Result<()> {
     let enc = LabelEncoder::<usize>::fit(&[])?;
     assert!(enc.classes().is_empty());
     assert!(enc.inverse_transform(&enc.transform(&[])?)?.is_empty());
@@ -79,6 +79,85 @@ fn only_the_standalone_encoder_allows_an_empty_vocabulary() -> Result<()> {
     assert!(enc.inverse_transform(&array![0]).is_err());
     assert!(LabelBinarizer::<usize>::fit(&[]).is_err());
     assert!(MultiLabelBinarizer::<usize>::fit(&[vec![]]).is_err());
+    Ok(())
+}
+
+#[test]
+fn declared_columns_follow_every_permutation_not_sorted_rank() -> Result<()> {
+    let rows: Vec<_> = (0..125).map(|i| [i % 5, i / 5 % 5, i / 25]).collect();
+    let mut orders = std::collections::BTreeSet::new();
+    for mut code in 0..24 {
+        let mut classes = vec![0, 1, 2, 3];
+        for end in (1..4).rev() {
+            classes.swap(end, code % (end + 1));
+            code /= end + 1;
+        }
+        let model = MultiLabelBinarizer::from_classes(classes.clone())?;
+        let encoded = model.transform_sparse(&rows)?;
+        let decoded = model.inverse_transform(&encoded)?;
+        let dense = encoded.to_dense();
+        for (i, row) in rows.iter().enumerate() {
+            let expected: Vec<_> = classes
+                .iter()
+                .copied()
+                .filter(|c| row.contains(c))
+                .collect();
+            assert_eq!(decoded[i], expected);
+            for (j, c) in classes.iter().enumerate() {
+                assert_eq!(dense[[i, j]], f64::from(row.contains(c)));
+            }
+        }
+        orders.insert(classes);
+    }
+    assert_eq!(orders.len(), 24);
+    Ok(())
+}
+
+#[test]
+fn declared_vocabulary_reuses_one_row_and_reports_only_misses() -> Result<()> {
+    let high = (1_u64 << 53) + 1;
+    let fixed = MultiLabelBinarizer::from_classes(vec![high, u64::MAX, high - 1])?;
+    let mut columns = vec![99];
+    let mut unknown = vec![];
+    for (row, expected) in [
+        (&[high - 1, 3, high, high][..], &[0, 2][..]),
+        (&[], &[]),
+        (&[9, u64::MAX], &[1]),
+    ] {
+        fixed.active_columns(row, &mut columns, |&v| unknown.push(v))?;
+        assert_eq!(columns, expected);
+    }
+    assert_eq!(unknown, [3, 9]);
+    assert!(MultiLabelBinarizer::from_classes(vec![7, 3, 7]).is_err());
+    assert!(MultiLabelBinarizer::from_classes(vec![-0., 0.]).is_err());
+    assert!(MultiLabelBinarizer::from_classes(vec![f64::NAN]).is_err());
+    let empty = MultiLabelBinarizer::<i32>::from_classes(vec![])?;
+    let z = empty.transform(&[[1], [2]])?;
+    assert_eq!(z.dim(), (2, 0));
+    assert_eq!(empty.inverse_transform(&z)?, [Vec::<i32>::new(), vec![]]);
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn declared_checkpoints_rebuild_the_lookup_and_keep_sorted_records_strict() -> Result<()> {
+    use serde_json::{from_value, json, to_value};
+    type Labels = MultiLabelBinarizer<i32>;
+    let learned = Labels::fit(&[[1, 7, 3]])?;
+    assert_eq!(to_value(learned).unwrap(), json!([1, 3, 7]));
+    let fixed = Labels::from_classes(vec![7, 1, 3])?;
+    let state = to_value(&fixed).unwrap();
+    assert_eq!(state, json!({"classes": [7, 1, 3]}));
+    let restored = from_value::<Labels>(state).unwrap();
+    assert_eq!(restored.transform(&[[3, 7]])?, array![[1., 0., 1.]]);
+    for bad in [
+        json!([7, 1, 3]),
+        json!([[7, 1, 3]]),
+        json!({"classes": [7, 1, 7]}),
+        json!({"classes": [7, 1, 3], "by_label": [0, 1, 2]}),
+    ] {
+        assert!(from_value::<Labels>(bad).is_err());
+    }
     Ok(())
 }
 
@@ -191,9 +270,10 @@ fn multilabel_reload_rebuilds_the_search_index_only_from_valid_classes() -> Resu
             array![[1., 0., 1.]]
         );
     }
+    let empty = from_value::<MultiLabelBinarizer<i32>>(json!({"classes": []})).unwrap();
+    assert_eq!(empty.transform(&[[42]])?.dim(), (1, 0));
     for bad in [
         json!([[2, 1]]),
-        json!({"classes": []}),
         json!({"classes": [3, 1, 3]}),
         json!({"classes": [2, 1], "search": [0, 1]}),
     ] {
@@ -255,6 +335,123 @@ fn only_a_strict_vocabulary_can_certify_a_dropped_singleton() -> Result<()> {
         assert_eq!(model.inverse_partial(&z)?, expected);
         assert!(model.inverse_partial(&array![[0.5]]).is_err());
         assert!(model.inverse_partial(&array![[1., 0.]]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_declared_baseline_can_be_absent_from_training() -> Result<()> {
+    let sizes = vec![vec!["S", "M", "L"], vec!["west", "east"], vec!["shop"]];
+    let train = array![["M", "east", "shop"], ["L", "east", "shop"]];
+    let query = array![
+        ["S", "west", "shop"],
+        ["M", "east", "shop"],
+        ["L", "east", "shop"],
+        ["XL", "north", "other"],
+    ];
+    let ordinal = OrdinalEncoder::from_declared_categories(sizes.clone())?;
+    ordinal.validate_input(&train)?;
+    assert!(ordinal.validate_input(&query).is_err());
+    let ordinal = ordinal.with_unknown_value(-1.)?;
+    ordinal.validate_input(&query)?;
+    let codes = ordinal.transform(&query)?;
+    assert_eq!(
+        codes,
+        array![[0., 0., 0.], [1., 1., 0.], [2., 1., 0.], [-1., -1., -1.]]
+    );
+    let decoded = ordinal.inverse_transform(&codes)?;
+    assert_eq!(decoded.row(3).to_vec(), [None; 3]);
+    let strict =
+        OneHotEncoder::from_declared_categories(sizes.clone(), DropCategory::First, false)?;
+    strict.validate_input(&train)?;
+    assert!(strict.validate_input(&query).is_err());
+    assert!(strict.transform(&query).is_err());
+    for drop in [
+        DropCategory::None,
+        DropCategory::First,
+        DropCategory::IfBinary,
+    ] {
+        let model = OneHotEncoder::from_declared_categories(sizes.clone(), drop, true)?;
+        model.validate_input(&query)?;
+        assert!(model.validate_input(&array![["S", "west"]]).is_err());
+        assert_eq!(model.categories().collect::<Vec<_>>(), sizes);
+        let mut ignored = Vec::new();
+        let sparse = model.transform_sparse_with_unknowns(&query, |j| ignored.push(j))?;
+        assert_eq!(ignored, [0, 1, 2]);
+        ignored.clear();
+        let dense = model.transform_with_unknowns(&query, |j| ignored.push(j))?;
+        assert_eq!(ignored, [0, 1, 2]);
+        assert_eq!(dense, sparse.to_dense());
+        let mut expected = decoded.clone();
+        match drop {
+            DropCategory::First => {
+                assert_eq!(
+                    dense,
+                    array![[0., 0., 0.], [1., 0., 1.], [0., 1., 1.], [0., 0., 0.]]
+                );
+                expected.row_mut(3).assign(&decoded.row(0));
+            }
+            DropCategory::IfBinary => {
+                assert_eq!(model.drop_indices(), Some(vec![None, Some(0), None]));
+                assert_eq!(dense.row(0).to_vec(), [1., 0., 0., 0., 1.]);
+                expected[[3, 1]] = Some("west");
+            }
+            DropCategory::None => assert_eq!(dense.row(2).to_vec(), [0., 0., 1., 0., 1., 1.]),
+        }
+        assert_eq!(model.inverse_transform(&sparse)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn declared_missing_is_local_and_does_not_reorder_the_searchable_prefix() -> Result<()> {
+    let build = |categories| {
+        OrdinalEncoder::from_declared_categories_with_missing(categories, |v: &f64| v.is_nan(), -2.)
+    };
+    let nan = f64::NAN;
+    let enc = build(vec![vec![4., 2., nan], vec![nan], vec![4., 2.]])?.with_unknown_value(-1.)?;
+    let input = array![[nan, 4., nan], [2., nan, 4.], [4., nan, 2.]];
+    let codes = enc.transform_owned(input)?;
+    assert_eq!(codes, array![[-2., -1., -1.], [1., -2., 0.], [0., -2., 1.]]);
+    let restored = enc.inverse_transform(&codes)?;
+    assert!(restored[[0, 0]].unwrap().is_nan());
+    assert_eq!(restored[[0, 2]], None);
+    assert_eq!(restored[[1, 0]], Some(2.));
+    for invalid in [vec![nan, 1.], vec![nan, nan], vec![3., 1., 3.], vec![]] {
+        assert!(build(vec![invalid]).is_err());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn one_hot_reload_rebuilds_the_lookup_without_relaxing_old_records() -> Result<()> {
+    use serde_json::{from_value, json, to_value};
+
+    let top = u64::MAX;
+    let labels = vec![top, top - 2, top - 1];
+    let model =
+        OneHotEncoder::from_declared_categories(vec![labels.clone()], DropCategory::First, true)?;
+    let record = to_value(model).unwrap();
+    assert_eq!(
+        record,
+        json!({"categories":[labels], "drop":"First", "ignore_unknown":true})
+    );
+    let saved: OneHotEncoder<u64> = from_value(record).unwrap();
+    let x = array![[top - 1], [top], [top - 2]];
+    let z = saved.transform_sparse(&x)?;
+    assert_eq!(z.to_dense(), array![[0., 1.], [0., 0.], [1., 0.]]);
+    assert_eq!(saved.inverse_transform(&z)?, x.mapv(Some));
+    let sorted =
+        OneHotEncoder::from_declared_categories(vec![vec![1, 3]], DropCategory::None, false)?;
+    assert_eq!(to_value(sorted).unwrap(), json!([[[1, 3]], "None", false]));
+    for invalid in [
+        json!([[[3, 1]], "First", true]),
+        json!([[[1, 3]], "First", true, [0, 1]]),
+        json!({"categories":[[3,3]], "drop":"First", "ignore_unknown":true}),
+        json!({"categories":[[3,1]], "drop":"First", "ignore_unknown":true, "offsets":[0,1]}),
+    ] {
+        assert!(from_value::<OneHotEncoder<u64>>(invalid).is_err());
     }
     Ok(())
 }

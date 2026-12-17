@@ -1,11 +1,12 @@
 //! Copy potentially strided Python inputs once before detaching from the interpreter.
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{
     cluster::DBSCAN,
     linear_model::{ElasticNet, LinearModel, RidgeStats},
     naive_bayes::{GaussianBatch, GaussianNB},
     neighbors::KernelDensity,
+    svm::{LinearOptions, LinearSVR, LinearSVRFit},
 };
 use standard::Scale;
 
@@ -169,6 +170,60 @@ impl Linear {
             .map_err(invalid)?;
         Ok((Self(fit.model), fit.n_iter, fit.dual_gap, fit.converged))
     }
+    #[staticmethod]
+    fn svr(
+        py: Python<'_>,
+        x: &features::Input,
+        y: Y<'_>,
+        loss: (f64, f64, bool),
+        solver: (bool, f64, f64, usize),
+        weights: Option<Y<'_>>,
+    ) -> PyResult<(Self, usize, f64, bool)> {
+        let (c, epsilon, squared) = loss;
+        let (fit_intercept, intercept_scaling, tol, max_iter) = solver;
+        let cfg = LinearSVR {
+            epsilon,
+            squared,
+            options: LinearOptions {
+                c,
+                fit_intercept,
+                intercept_scaling,
+                tol,
+                max_iter,
+                ..Default::default()
+            },
+        };
+        let y = y.as_array().to_owned();
+        let w = weights.map(|w| w.as_array().to_owned());
+        let fit = py
+            .detach(|| match w {
+                Some(w) => cfg.fit_with_sample_weight(x.view(), &y, &w),
+                None => cfg.fit(x.view(), &y),
+            })
+            .map_err(invalid)?;
+        // Prediction needs the primal line, not one dual variable per training row.
+        let model = LinearModel {
+            coef: fit.coef,
+            intercept: fit.intercept,
+        };
+        let status = fit.status;
+        Ok((
+            Self(model),
+            status.n_iter,
+            status.violation,
+            status.converged,
+        ))
+    }
+    fn predict_svr<'py>(
+        &self,
+        py: Python<'py>,
+        x: &features::Input,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        Ok(py
+            .detach(|| LinearSVRFit::predict_primal(x.view(), &self.0.coef, self.0.intercept))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
     fn predict<'py>(
         &self,
         py: Python<'py>,
@@ -179,8 +234,8 @@ impl Linear {
             .map_err(invalid)?
             .into_pyarray(py))
     }
-    fn parameters(&self) -> (Vec<f64>, f64) {
-        (self.0.coef.to_vec(), self.0.intercept)
+    fn parameters<'py>(&self, py: Python<'py>) -> (Bound<'py, PyArray1<f64>>, f64) {
+        (self.0.coef.to_pyarray(py), self.0.intercept)
     }
 }
 
@@ -515,7 +570,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<svm::FerroSvc>()?;
         m.add_class::<svm::FerroSvr>()?;
         m.add_class::<svm::FerroLinearSvc>()?;
-        m.add_class::<svm::FerroLinearSvr>()?;
         m.add_class::<svm::FerroNuSvc>()?;
         m.add_class::<svm::FerroNuSvr>()?;
         m.add_class::<svm::FerroOneClassSvm>()?;

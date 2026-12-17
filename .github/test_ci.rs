@@ -24,7 +24,11 @@ fn independent_changes_combine() {
     route(&["proofs/Streaming.lean"], &["lean", "playbook"], &[]);
     route(&["notebooks/batch-loss.ipynb"], &["playbook"], &[]);
     route(
-        &["bindings/src/encoders.rs", "tests/test_full_coverage.py"],
+        &[
+            "bindings/src/encoders.rs",
+            "bindings/src/encoders/multilabel.rs",
+            "tests/test_full_coverage.py",
+        ],
         &["python"],
         &[],
     );
@@ -113,11 +117,30 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
         route(&[path], &JOBS, &["histogram_reference"]);
     }
     for path in [
+        "src/preprocessing/categorical.rs",
+        "src/preprocessing/categorical/checkpoint.rs",
+        "benchmarks/tests/ordinal_reference/declared.rs",
+    ] {
+        route(&[path], &JOBS, &["ordinal_reference"]);
+    }
+    route(
+        &["src/preprocessing/labels.rs"],
+        &JOBS,
+        &["ordinal_reference", "preprocessing_reference"],
+    );
+    route(
+        &["tests/encoding.rs"],
+        &["native", "benchmarks"],
+        &["ordinal_reference", "preprocessing_reference"],
+    );
+    for path in [
         "src/preprocessing.rs",
+        "src/preprocessing/multilabel.rs",
         "src/preprocessing/scaling.rs",
         "src/preprocessing/scaling/robust.rs",
         "benchmarks/examples/robust/input.rs",
         "benchmarks/tests/preprocessing_reference.rs",
+        "benchmarks/tests/preprocessing_reference/multilabel.rs",
         "benchmarks/tests/preprocessing_reference/robust.rs",
     ] {
         route(&[path], &JOBS, &["preprocessing_reference"]);

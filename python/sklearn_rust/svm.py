@@ -1,10 +1,17 @@
 """Support Vector Machines with native and FerroLearn pair solvers."""
 import warnings
+from numbers import Real
+from typing import TYPE_CHECKING, TypeVar
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _class_multipliers, _Classifier, _Estimator, _integer, _Regressor, _require_full
+from ._base import (_array, _class_multipliers, _Classifier, _Estimator, _features, _integer,
+                    _real_array, _Regressor, _require_full, _weight_vector)
+from ._row_types import _Rows
+
+_SVR = TypeVar("_SVR", bound="LinearSVR")
 
 
 def _gamma_args(gamma):
@@ -203,7 +210,13 @@ class LinearSVC(_Classifier, _Estimator):
 
 
 class LinearSVR(_Regressor, _Estimator):
-    """Linear Support Vector Regression."""
+    """Linear support vector regression with a regularized intercept and sparse row updates."""
+    _sparse_input = True
+    coef_: NDArray[np.float64]
+    intercept_: NDArray[np.float64]
+    n_iter_: int
+    converged_: bool
+    violation_: float
     _params = ("epsilon", "tol", "C", "loss", "fit_intercept", "intercept_scaling", "max_iter")
 
     def __init__(self, *, epsilon=0.0, tol=1e-4, C=1.0, loss="epsilon_insensitive",
@@ -211,17 +224,44 @@ class LinearSVR(_Regressor, _Estimator):
         self.epsilon, self.tol, self.C, self.loss = epsilon, tol, C, loss
         self.fit_intercept, self.intercept_scaling, self.max_iter = fit_intercept, intercept_scaling, max_iter
 
-    def fit(self, X, y):
-        _require_full("LinearSVR")
-        x = _array(X)
-        model = _native.FerroLinearSvr(
-            x, _array(y), float(self.C), float(self.epsilon), self.loss,
-            bool(self.fit_intercept), float(self.intercept_scaling),
-            float(self.tol), _integer(self.max_iter, "max_iter", 1),
-        )
-        self.coef_ = model.coef()
-        self.intercept_ = model.intercept()
+    def fit(self: _SVR, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _SVR:
+        if y is None:
+            raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
+        if self.loss not in ("epsilon_insensitive", "squared_epsilon_insensitive"):
+            raise ValueError("Unknown LinearSVR loss")
+        x = _features(self._checked_matrix(X))
+        target = _real_array(y)
+        if target.ndim == 2 and target.shape[1] == 1:
+            try:
+                from sklearn.exceptions import DataConversionWarning  # type: ignore[import-untyped]
+            except ImportError:
+                DataConversionWarning = UserWarning
+            warnings.warn("A column-vector y was passed when a 1d array was expected; "
+                          "use y.ravel() for a single target.", DataConversionWarning, stacklevel=2)
+            target = target[:, 0]
+        if target.shape != (x.shape[0],):
+            raise ValueError("Expected one target per row")
+        if sample_weight is not None and not isinstance(sample_weight, Real):
+            sample_weight = _real_array(sample_weight)
+        weights = _weight_vector(sample_weight, x.shape[0])
+        loss = (float(self.C), float(self.epsilon), self.loss == "squared_epsilon_insensitive")
+        solver = (bool(self.fit_intercept), float(self.intercept_scaling), float(self.tol),
+                  _integer(self.max_iter, "max_iter", 1))
+        model, steps, violation, converged = _native.Linear.svr(x, target, loss, solver, weights)
+        if not converged:
+            warnings.warn(f"LinearSVR reached max_iter with violation {violation:.3g}",
+                          RuntimeWarning, stacklevel=2)
+        coef, intercept = model.parameters()
+        self.coef_, self.intercept_ = np.asarray(coef), np.array([intercept])
+        self.n_iter_, self.violation_, self.converged_ = steps, violation, converged
         return self._store(model, x)
+
+    def predict(self, X: _Rows) -> NDArray[np.float64]:
+        model = self._fitted()
+        return model.predict_svr(_features(self._checked_matrix(X, self.n_features_in_)))
+
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
 
 class NuSVC(_ClassificationSvm):

@@ -41,6 +41,16 @@ def test_saved_aliases_follow_the_copy_even_when_the_native_value_comes_first(re
     assert_array_equal(predictor.parameters()[0], line.coef_)
 
 
+def test_linear_coefficient_export_is_a_writable_snapshot():
+    line = rust.Ridge().fit(X, Y)
+    before = line.predict(QUERY)
+    coef, _ = line._model.parameters()
+    assert isinstance(coef, np.ndarray) and coef.dtype == np.float64
+    coef[:] = np.nan
+    assert_array_equal(line._model.parameters()[0], line.coef_)
+    assert_array_equal(line.predict(QUERY), before)
+
+
 def test_ridge_reload_can_grow_past_the_initial_reservation():
     # 1,025 squared doubles exceed the reader's 8 MiB reservation.
     # Compare all statistics after updating the last column, without
@@ -206,7 +216,8 @@ def test_saved_label_indicators_keep_threshold_and_order(restore):
 def test_saved_multilabel_vocabulary_keeps_sparse_columns(restore):
     original = rust.MultiLabelBinarizer(sparse_output=True).fit([["c", "a"], [], ["b"]])
     resumed = restore(original)
-    result = resumed.transform([["b", "b", "z"], [], ["c", "a"]])
+    with pytest.warns(UserWarning, match="unknown class"):
+        result = resumed.transform([["b", "b", "z"], [], ["c", "a"]])
     assert result.format == "csr" and result.shape == (3, 3)
     assert_array_equal(result.indices, [1, 0, 2])
     assert resumed.inverse_transform(result) == [("b",), (), ("a", "c")]

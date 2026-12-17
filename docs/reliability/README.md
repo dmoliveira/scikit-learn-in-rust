@@ -532,7 +532,14 @@ as `../estimators.json`. Each estimator may contain:
 | `tests` | Repository-relative test file paths. A test-file link is not a test result. |
 | `theorems` | Objects with a Lean `path`, exact declaration `name` and plain-language `scope`. The validator checks the declaration text. Run `cargo xtask proofs` to build the proofs and validate the dashboard together. |
 | `benchmarks` | Objects with the exact `case` identifier from a report. Optional `report` selects an archived `docs/reliability/runs/<name>.json`; when omitted it uses `../benchmarks/report.json`. Include `revision` for a matched before/after comparison. The report's estimator name must match the inventory entry. |
-| `checks` | Dated outcomes. Each requires a Rust `test` function, `status` (`passed` or `failed`), ISO date, tool/library `version`, positive `samples` (training rows), `options`, exact `cargo xtask reference SUITE` command and raw test output `report`. The test must exist in a listed suite and its result line must match the log. Use `scope: "pipeline"` for composition or `scope: "stateless"` for a transform without fitting. The latter counts input rows. |
+| `checks` | Dated outcomes. Each requires a Rust `test` function, `status` (`passed` or `failed`), ISO date, tool/library `version`, positive `samples`, `options`, exact `cargo xtask reference SUITE` command and raw test output `report`. The test must exist in a listed suite and its result line must match the log. |
+
+Count training rows by default, including `scope: "pipeline"` for a
+composition. Count **input rows** for `scope: "stateless"` (no fit)
+or `scope: "declared"` (a fixed vocabulary with no training rows).
+For example, the [multilabel probe](runs/multilabel-d226b46.txt)
+declares 131,073 labels, transforms 32,769 input rows and checks a
+separate inverse probe. Only the 32,769 forward rows count as `samples`.
 
 For a step shared by many estimators, a top-level `shared_proofs` entry
 lists explicit `module.name` strings in `paths`, one `test` file naming

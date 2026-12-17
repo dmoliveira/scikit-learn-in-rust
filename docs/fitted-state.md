@@ -63,7 +63,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `QuantileTransformer` and `PowerTransformer` keep the [fitted mapping](#which-rank-does-a-tie-get)
   in both directions, even after a change to the constructor settings.
 - `LabelEncoder`, `LabelBinarizer` and `MultiLabelBinarizer` keep the
-  [class order](#where-does-an-absent-label-go). `OrdinalEncoder` remembers which columns saw a missing
+  [class order](#where-does-an-absent-label-go), including columns
+  [absent from a batch](#can-a-new-column-recover-a-missing-label).
+  `OrdinalEncoder` remembers which columns saw or declared a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
 - `DictVectorizer`, `CountVectorizer`, `TfidfVectorizer` and
   `TfidfTransformer` keep [column identities and weights](#what-if-the-columns-trade-places).
@@ -120,6 +122,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   resolved link, power and slopes. `warm_start=True` uses those saved
   slopes even if you edited the displayed `coef_` array. The [worker
   checks](../tests/test_glm.py) compare predictions, D² and the next fit.
+- [Python `LinearSVR`](svm.md#can-a-zero-weight-row-overflow) saves the
+  fitted line and stopping diagnostics. It can predict on dense or sparse
+  rows after reload. The training rows and their dual coefficients are
+  unnecessary for prediction. A new `fit` starts from zero.
 - A pipeline or search can be saved when **every** component supports it.
   A shared frozen model stays shared within the copy, even when the
   [search steps](model_selection.md#which-step-gets-the-setting) have separate wrappers.
@@ -210,7 +216,7 @@ from sklearn_rust import MultiLabelBinarizer
 rows = iter([["rain", "wind", "rain"], [], ["fog"], ["rain"]])
 model = MultiLabelBinarizer(classes=["wind", "hail", "rain"], sparse_output=True)
 model.fit(rows)  # A declared vocabulary needs no training rows.
-z = model.transform(rows)
+z = model.transform(rows)  # One warning about "fog".
 assert z.shape == (4, 3)
 assert z.indptr.tolist() == [0, 2, 2, 2, 3]
 assert z.indices.tolist() == [0, 2, 2]
@@ -224,13 +230,13 @@ boundary at `2`, so the last `rain` stays in row four. The inverse
 reports labels once each, in column order. It cannot reconstruct
 repetitions, the original order or ignored labels.
 
-Use a sequence of distinct scalar labels. Without `classes`, the encoder
+Use distinct scalars or tuples of scalars. Without `classes`, the encoder
 learns sorted keys from the rows. Python also supports empty batches and
 zero classes: five empty rows produce shape `(5, 0)` and six zero offsets.
-Rust's [`MultiLabelBinarizer::from_classes`](../src/preprocessing/labels.rs)
-requires at least one class, and native CSR requires both dimensions to
-be positive. A nonstandard order is saved explicitly; the sorted search
-index is rebuilt on [reload](../tests/test_fitted_state.py).
+Rust's [`MultiLabelBinarizer::from_classes`](../src/preprocessing/multilabel.rs)
+accepts an empty declaration for dense output. Native CSR requires both
+dimensions to be positive. A nonstandard order is saved explicitly; the
+sorted search index is rebuilt on [reload](../tests/test_fitted_state.py).
 
 [Lean](../proofs/IndicatorRows.lean) checks that sorting the lookup
 positions by key and mapping hits back to the declaration selects the
@@ -1011,6 +1017,54 @@ weights. The [numerical checks](../benchmarks/check_neighborhood_mass.py)
 use central differences and mirrored groups. Projected coordinates and
 optimizer steps still need to be representable.
 
+## Can a new column recover a missing label?
+
+Two weather stations share reports. The first saves only **wind** and
+**rain**. The second adds **snow**. Can the second station tell whether
+it snowed yesterday from the first station's saved indicators?
+
+| Original report | Saved `[wind, rain]` | Re-encoded `[rain, snow, wind]` | Direct from the report |
+|---|---|---|---|
+| rain, rain, wind | `[1, 1]` | `[1, 0, 1]` | `[1, 0, 1]` |
+| snow, wind | `[1, 0]` | `[0, 0, 1]` | `[0, 1, 1]` |
+| wind | `[1, 0]` | `[0, 0, 1]` | `[0, 0, 1]` |
+
+The last two saved rows are identical. The extra zero means **no
+record of snow**. To recover a one, you need the original observation.
+
+```rust
+use sklearn_rust::preprocessing::MultiLabelBinarizer;
+
+fn main() -> Result<(), &'static str> {
+    let old = MultiLabelBinarizer::from_classes(vec!["wind", "rain"])?;
+    let new = MultiLabelBinarizer::from_classes(vec!["rain", "snow", "wind"])?;
+    let report = [["snow", "wind"]];
+    let saved = old.transform_sparse(&report)?;
+    let recovered = old.inverse_transform(&saved)?;
+    assert_eq!(new.transform(&recovered)?.row(0).to_vec(), [0., 0., 1.]);
+    assert_eq!(new.transform(&report)?.row(0).to_vec(), [0., 1., 1.]);
+    Ok(())
+}
+```
+
+**Try it.** Declare `"snow"` in the first vocabulary too, even if it
+never snowed during training. Which assertion changes? Reordering or
+dropping columns is safe if you decode with the old names first. Adding
+an unknown name can lose information. The [Lean proof](../proofs/Baselines.lean)
+`multilabel_reencode` gives the exact condition for *every* report.
+
+In Python, `MultiLabelBinarizer(classes=["wind", "rain"], sparse_output=True)`
+leaves a generator untouched during `fit`. `transform` reads it once
+and warns once about ignored labels. A repeated label sets one bit.
+The Rust model saves class names in output order and rebuilds a sorted
+lookup index on reload. A sorted vocabulary still uses the v0.10 record.
+
+The [reference check](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.MultiLabelBinarizer)
+starts at ID `2⁵³`. Casting the next ID to a double would merge two
+columns. After a restart we check all 131,073 names, the sparse positions
+and values for 32,769 reports, then 4,097 independently generated inverse
+rows. Run `cargo xtask reference preprocessing_reference` to reproduce it.
+
 ## What does an empty indicator block mean?
 
 Two shops both show one column for **coffee** and one for **tea**.
@@ -1071,6 +1125,12 @@ can give two levels the same string. [Python tests](../tests/test_one_hot.py)
 also cover a row generator that reuses its buffer and a failed conversion
 during refit. `fit_transform` materializes each row once and publishes
 the new vocabulary only after encoding succeeds.
+
+The [declared-order example](ordinal.md#why-do-s-and-xl-both-decode-as-s)
+works even if the first shop has never sold its baseline item. A saved
+encoder keeps the catalog in output order. For a custom order it rebuilds
+a mapping from sorted rank to output position when loading. Sorted records
+retain the old format and still reject reordered or duplicate entries.
 
 An ordinal column also needs its own vocabulary. If a training NaN
 occurred only in the first column, a pair of NaNs in a new row can

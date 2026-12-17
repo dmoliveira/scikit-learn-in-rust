@@ -607,12 +607,16 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
             if(cards.querySelectorAll('a[href^="runs/higgs"]').length!==6 || cards.textContent.includes('SUSY'))
                 throw Error('scaling series filter');
             filter('scope','archived check');
-            for(const name of ['Binarizer','Normalizer']) {
+            for(const [name,kind,rows,revision] of [
+                ['Binarizer','Stateless transform',32771,'a9b1f6cb'],
+                ['Normalizer','Stateless transform',32771,'a9b1f6cb'],
+                ['MultiLabelBinarizer','Declared vocabulary',32769,'d226b46e'],
+            ]) {
                 filter('search',`preprocessing.${name}`);
                 const detail=cards.querySelector('details');
-                if(cards.children.length!==1 || !detail?.textContent.includes('Stateless transform') ||
-                   !detail.textContent.includes('Input rows: 32771') || detail.textContent.includes('Training rows') ||
-                   !detail.textContent.includes('Source revision: a9b1f6cb'))
+                if(cards.children.length!==1 || !detail?.textContent.includes(kind) ||
+                   !detail.textContent.includes(`Input rows: ${rows}`) || detail.textContent.includes('Training rows') ||
+                   !detail.textContent.includes(`Source revision: ${revision}`))
                     throw Error(`incorrect row transform evidence: ${name}`);
                 detail.open=true;
                 await frame();

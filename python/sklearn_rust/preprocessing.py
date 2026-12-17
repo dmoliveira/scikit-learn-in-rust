@@ -750,9 +750,15 @@ def _to_table_list(X):
     # iterating a sparse array can instead expand every implicit zero.
     if hasattr(X, "tocsr"):
         raise TypeError("Sparse input is unsupported; expected a dense category table")
+    if hasattr(X, "iloc") and getattr(X, "ndim", 0) == 2:
+        # Iterating a frame yields its column names. Convert directly to
+        # objects so an adjacent float column cannot round integer IDs.
+        X = X.to_numpy(dtype=object)
     if isinstance(X, np.ndarray):
         if X.ndim != 2:
             raise ValueError("Expected 2D array")
+        if X.dtype.kind == "c":
+            raise ValueError("Complex data not supported")
         return X.tolist()
     rows = [list(r) for r in X]
     if not rows or not rows[0]:
@@ -903,7 +909,8 @@ class MultiLabelBinarizer(_Transformer):
     """Encode sets of labels in sorted or explicitly declared class order.
 
     With ``classes`` supplied, fit leaves the row stream untouched. Repeated
-    labels count once, unknown labels are ignored, and empty rows are kept.
+    labels count once, unknown labels are ignored with one warning per
+    transform, and empty rows are kept.
     """
     _params = ("classes", "sparse_output")
     classes = None  # Earlier fitted objects always learned a sorted axis.
@@ -912,30 +919,45 @@ class MultiLabelBinarizer(_Transformer):
         self.classes = classes
         self.sparse_output = sparse_output
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.two_d_array = False
+        tags.target_tags.two_d_labels = True
+        return tags
+
+    @staticmethod
+    def _transform(model, y, sparse):
+        output, unknown = model.transform(y, sparse)
+        if unknown:
+            warnings.warn(f"unknown class(es) {sorted(unknown, key=str)} will be ignored",
+                          stacklevel=3)
+        return _unpack(output)
+
     def _fit(self, y, sparse):
+        if not isinstance(self.sparse_output, (bool, np.bool_)):
+            raise ValueError("sparse_output must be a boolean")
         if self.classes is None:
             model, output = _native.MultiLabelBin.fit(y, sparse)
+            z = _unpack(output)
         else:
             if (isinstance(self.classes, (str, bytes, Mapping, Set))
                     or not isinstance(self.classes, Iterable) or not hasattr(self.classes, "__len__")
                     or getattr(self.classes, "ndim", 1) != 1):
                 raise ValueError("Expected a one-dimensional sequence of classes")
-            keys = list(self.classes)
-            if any(v is not None and not isinstance(v, (str, bytes, numbers.Real, np.bool_)) for v in keys):
-                raise ValueError("Expected scalar classes")
-            model = _native.MultiLabelBin.from_classes(keys)
-            output = None if sparse is None else model.transform(y, sparse)
-        z = _unpack(output)
+            try:
+                model = _native.MultiLabelBin.from_classes(self.classes)
+            except TypeError as exc:
+                raise ValueError("Expected scalar or tuple classes") from exc
+            z = None if sparse is None else self._transform(model, y, sparse)
+        # Construct a vector explicitly: a list of equal-length tuples must
+        # not become a matrix, nor may a mixed vocabulary round large IDs.
         values = model.classes()
-        # The public classes and inverse must use the same representatives,
-        # even if small integer labels could all be promoted to floats.
-        if not values:
-            dtype = int
-        elif any(type(v) is not type(values[0]) for v in values):
-            dtype = object
-        else:
-            dtype = _category_dtype(None, [values])
-        self.classes_ = np.asarray(values, dtype=dtype)
+        limits = np.iinfo(np.intp)
+        # bool compares like int but must decode to the fitted representative.
+        integers = all(type(v) is int and limits.min <= v <= limits.max for v in values)
+        classes = np.empty(len(values), dtype=int if integers else object)
+        classes[:] = values
+        self.classes_ = classes
         self._model = model
         return z
 
@@ -944,19 +966,16 @@ class MultiLabelBinarizer(_Transformer):
         return self
 
     def transform(self, y):
-        return _unpack(self._fitted().transform(y, bool(self.sparse_output)))
+        return self._transform(self._fitted(), y, bool(self.sparse_output))
 
     def fit_transform(self, y):
         return self._fit(y, bool(self.sparse_output))
 
     def inverse_transform(self, yt):
         model = self._fitted()
-        if not hasattr(yt, "tocsr"):
-            yt = np.asarray(yt)
-        if yt.ndim == 2 and 0 in yt.shape:
-            if yt.shape[1] != model.n_classes() or getattr(yt, "nnz", 0):
-                raise ValueError("Expected one column per class")
-            return [()] * yt.shape[0]
+        if hasattr(yt, "tocsr") and yt.ndim == 2 and 0 in yt.shape and not yt.nnz:
+            # The native CSR type requires two nonempty dimensions.
+            yt = np.empty(yt.shape)
         return [tuple(r) for r in model.inverse(_indicator_input(yt))]
 
 
@@ -994,17 +1013,71 @@ def _category_dtype(X, values):
     return np.dtype(object)
 
 
-class OrdinalEncoder(_OneToOne):
-    """Encode each column separately, preserving observed NaNs by default.
+class _Categorical(_Transformer):
+    categories = "auto"  # wrappers saved before explicit vocabularies
+    _allow_nan = True
 
-    A NaN first seen at transform time follows the unknown-category policy.
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.categorical = True
+        return tags
+
+    def _declared(self, X, table):
+        if isinstance(self.categories, str) and self.categories == "auto":
+            return None
+        if not isinstance(self.categories, list):
+            raise ValueError("categories must be 'auto' or a list of vocabularies")
+        if not len(table) or len(self.categories) != len(table[0]):
+            raise ValueError("Shape mismatch: if categories is an array,"
+                             " it has to be of shape (n_features,).")
+
+        if hasattr(X, "iloc") and getattr(X, "ndim", 0) == 2:
+            dtypes = [np.asarray(X.iloc[:, i]).dtype for i in range(X.shape[1])]
+        else:
+            dtype = X.dtype if isinstance(X, np.ndarray) else np.asarray(table).dtype
+            if (dtype.kind == "f" and not isinstance(X, np.ndarray)
+                    and any(_wide_id(v) for row in table for v in row)):
+                dtype = np.dtype(object)
+            dtypes = [dtype] * len(self.categories)
+
+        levels = []
+        for i, (column, dtype) in enumerate(zip(self.categories, dtypes)):
+            # A training string can be shorter than an unobserved label.
+            values = np.array(column, dtype=object if dtype.kind == "U" else dtype, copy=True)
+            if values.ndim != 1 or not values.size:
+                raise ValueError(f"Expected nonempty 1D categories in column {i}")
+            if values.dtype.kind == "O" and isinstance(values[0], bytes):
+                first = X[0, i] if isinstance(X, np.ndarray) else table[0][i]
+                raise ValueError(f"In column {i}, the predefined categories have type 'bytes'"
+                                 f" which is incompatible with values of type '{type(first).__name__}'.")
+            if dtype.kind in "biuf":
+                if dtype.kind == "f" and np.isnan(values[:-1]).any():
+                    raise ValueError("Nan should be the last element in user provided categories")
+                if np.any(values[1:] < values[:-1]):
+                    raise ValueError("Unsorted categories are not supported for numerical categories")
+            levels.append(values)
+        return levels
+
+    @staticmethod
+    def _levels(X, model, declared):
+        if declared is not None:
+            return declared
+        values = model.categories()
+        dtype = _category_dtype(X, values)
+        return [np.asarray(c, dtype=dtype) for c in values]
+
+
+class OrdinalEncoder(_Categorical, _OneToOne):
+    """Encode columns by learned order or positions in ``categories``.
+
+    A final NaN reserves the missing code even if no training row uses it.
+    An undeclared NaN follows the unknown-category policy.
     A learned None is an ordinary category, distinct from NaN.
     """
-    _allow_nan = True
-    _params = ("dtype", "handle_unknown", "unknown_value", "encoded_missing_value")
 
-    def __init__(self, *, dtype=np.float64, handle_unknown="error", unknown_value=None,
+    def __init__(self, *, categories="auto", dtype=np.float64, handle_unknown="error", unknown_value=None,
                  encoded_missing_value=np.nan):
+        self.categories = categories
         self.dtype = dtype
         self.handle_unknown = handle_unknown
         self.unknown_value = unknown_value
@@ -1062,17 +1135,20 @@ class OrdinalEncoder(_OneToOne):
                 raise ValueError("unknown_value should be None when handle_unknown='error'")
             unk = None
         table = _ordinal_table(X)
-        model = _native.OrdinalEnc(table, unk, missing)
+        categories = self._declared(X, table)
+        model = _native.OrdinalEnc(table, unk, missing,
+                                   None if categories is None else [c.tolist() for c in categories])
         output = self._output_dtype(model)
-        values = model.categories()
-        dtype = _category_dtype(X, values)
-        categories = [np.asarray(c, dtype=dtype) for c in values]
+        categories = self._levels(X, model, categories)
+        dtype = categories[0].dtype
+        if any(c.dtype != dtype for c in categories):
+            dtype = _category_dtype(None, categories)
         # Reuse the materialized rows: X or its rows may be single-pass.
-        result = model.transform(table).astype(output, copy=False) if transform else None
+        out = model.transform(table).astype(output, copy=False) if transform else None
         self.categories_, self.n_features_in_ = categories, len(categories)
         self._numeric = isinstance(table, np.ndarray)
         self._dtype, self._model = dtype, model
-        return result
+        return out
 
     def fit(self, X, y=None):
         self._fit(X, False)
@@ -1112,19 +1188,20 @@ class OrdinalEncoder(_OneToOne):
         return np.asarray(out, dtype=object)
 
 
-class OneHotEncoder(_Transformer):
+class OneHotEncoder(_Categorical):
     """Encode categorical features as a one-hot numeric array.
 
-    ``dtype`` controls the indicators, not the fitted category labels.
+    ``categories`` sets each block's order before dropping a baseline.
+    Numeric arrays require increasing categories. ``dtype`` controls
+    the indicators, not the fitted category labels.
     ``feature_name_combiner`` can be a function of the input name and category.
     """
-    _allow_nan = True
-    _params = ("drop", "sparse_output", "dtype", "handle_unknown", "feature_name_combiner")
     dtype = np.float64
     feature_name_combiner = "concat"
 
-    def __init__(self, *, drop=None, sparse_output=True, dtype=np.float64, handle_unknown="error",
+    def __init__(self, *, categories="auto", drop=None, sparse_output=True, dtype=np.float64, handle_unknown="error",
                  feature_name_combiner="concat"):
+        self.categories = categories
         self.drop = drop
         self.sparse_output = sparse_output
         self.dtype = dtype
@@ -1147,18 +1224,20 @@ class OneHotEncoder(_Transformer):
     def _fit(self, X, transform):
         self._name_combiner()
         table = _to_table_list(X)
-        ignore = self.handle_unknown == "ignore"
-        if self.handle_unknown not in ("error", "ignore"):
-            raise ValueError("handle_unknown must be 'error' or 'ignore'")
-        model = _native.OneHotEnc(table, self.drop, ignore)
-        values = model.categories()
-        dtype = _category_dtype(X, values)
-        # Finish the requested conversion before publishing a replacement fit.
-        result = self._transform(model, table) if transform else None
-        self.categories_ = [np.asarray(c, dtype=dtype) for c in values]
+        if self.handle_unknown not in ("error", "ignore", "infrequent_if_exist", "warn"):
+            raise ValueError("Invalid handle_unknown policy for OneHotEncoder")
+        ignore = self.handle_unknown != "error"
+        warn = self.handle_unknown == "warn"
+        categories = self._declared(X, table)
+        model = _native.OneHotEnc(table, self.drop, ignore,
+                                  None if categories is None else [c.tolist() for c in categories])
+        categories = self._levels(X, model, categories)
+        out = self._transform(model, table, warn) if transform else None
+        self.categories_ = categories
         self._model = model
+        self._warn_unknown = warn
         self.n_features_in_ = len(self.categories_)
-        return result
+        return out
 
     def fit(self, X, y=None):
         self._fit(X, False)
@@ -1184,19 +1263,23 @@ class OneHotEncoder(_Transformer):
                            for value in levels], dtype=object)
 
     def transform(self, X):
-        return self._transform(self._fitted(), _to_table_list(X))
+        return self._transform(self._fitted(), _to_table_list(X), getattr(self, "_warn_unknown", False))
 
-    def _transform(self, model, table):
+    def _transform(self, model, table, warn):
         dtype = np.dtype(self.dtype)
         if dtype.kind not in "biufc" or dtype == np.float16:
             raise ValueError("Expected a numeric dtype supported by CSR indicators")
-        if self.sparse_output and model.n_features_out() == 0:
+        sparse = bool(self.sparse_output) and model.n_features_out() != 0
+        result, unknown = model.transform(table, sparse, warn)
+        if unknown:
+            warnings.warn(f"Found unknown categories in columns {unknown} during transform. "
+                          "These unknown categories will be encoded as all zeros", stacklevel=3)
+        if self.sparse_output and not sparse:
             # Native CSR requires positive width. The zero-column dense path
             # allocates no data and still checks width and unknown values.
             from scipy.sparse import csr_matrix
-            return csr_matrix(model.transform(table, False), dtype=dtype)
-        out = _unpack(model.transform(table, bool(self.sparse_output)))
-        return out.astype(dtype, copy=False)
+            return csr_matrix(result, dtype=dtype)
+        return _unpack(result).astype(dtype, copy=False)
 
     def inverse_transform(self, X):
         model = self._fitted()

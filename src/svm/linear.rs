@@ -117,7 +117,12 @@ impl LinearOptions {
         let mut order = Vec::new();
         for (i, &cost) in costs.iter().enumerate() {
             let mut norm = bias_norm;
-            x.visit(i, |_, v| norm += v * v);
+            // A zero-cost row has a fixed zero dual. Its finite entries can
+            // overflow when squared, but never contribute to an update.
+            if cost > 0. {
+                order.push(i);
+                x.visit(i, |_, v| norm += v * v);
+            }
             let quadratic = squared && cost > 0.;
             let diagonal = if quadratic { 0.5 / cost } else { 0. };
             if !(norm + diagonal).is_finite() {
@@ -134,9 +139,6 @@ impl LinearOptions {
                 norm,
                 diagonal,
             });
-            if cost > 0. {
-                order.push(i);
-            }
         }
         let mut rng = Mt19937::new(self.seed);
         let mut coef = Vector::zeros(p);
@@ -338,12 +340,22 @@ impl LinearSVR {
 
 impl LinearSVRFit {
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        Self::predict_primal(x, &self.coef, self.intercept)
+    }
+
+    /// Score with just the fitted line, after discarding the per-row dual variables.
+    /// Start at the bias and add features in column order, as in the solver.
+    pub fn predict_primal<'a>(
+        x: impl Into<Features<'a>>,
+        coef: &Vector,
+        intercept: f64,
+    ) -> Result<Vector> {
         let x = x.into();
         x.validate(|_| true)?;
-        if x.shape().1 != self.coef.len() {
+        if x.shape().1 != coef.len() {
             return Err("feature count mismatch");
         }
-        let out = Vector::from_shape_fn(x.shape().0, |i| score(x, i, &self.coef, self.intercept));
+        let out = Vector::from_shape_fn(x.shape().0, |i| score(x, i, coef, intercept));
         if out.iter().any(|v| !v.is_finite()) {
             return Err("nonfinite prediction");
         }

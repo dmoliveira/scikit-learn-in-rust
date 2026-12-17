@@ -1,7 +1,7 @@
 #![cfg(feature = "reference")]
 
-//! Reconstruct the training vocabularies before checking held-out rows.
-//! Missing is a learned marker per column. Unknown is an inference-time event.
+//! Reconstruct learned or declared vocabularies before checking held-out rows.
+//! A declared level can have a position without ever occurring in training.
 use numpy::{PyReadonlyArray2, ToPyArray};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use rand::{Rng, SeedableRng, rngs::StdRng};
@@ -9,6 +9,24 @@ use sklearn_rust::{
     Array2, Matrix, array,
     preprocessing::{DropCategory, OneHotEncoder, OrdinalEncoder},
 };
+
+#[path = "ordinal_reference/declared.rs"]
+mod declared;
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn declared_ordinal_codes_and_independent_inverse_match() -> PyResult<()> {
+    Python::initialize();
+    Python::attach(declared::ordinal)
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn reference environment"]
+fn declared_one_hot_blocks_and_independent_sparse_inverse_match_after_reload() -> anyhow::Result<()>
+{
+    Python::initialize();
+    Python::attach(declared::one_hot)
+}
 
 fn equal(a: f64, b: f64) {
     assert!(a == b || (a.is_nan() && b.is_nan()), "{a} vs {b}");

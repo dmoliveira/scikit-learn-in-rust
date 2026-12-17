@@ -330,15 +330,15 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 1565 across 89 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **207 paths** (previously 55) to **1375 distinct declarations**
-(previously 143) through 2345 scoped links. Of the 2172 added links, 148 point
-to existing declarations and 2024 to new ones. A link can describe just one
+to 1567 across 89 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **207 paths** (previously 55) to **1377 distinct declarations**
+(previously 143) through 2347 scoped links. Of the 2174 added links, 148 point
+to existing declarations and 2026 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
-The [reference results](../docs/reliability/README.md) are independent: 107 paths
-have a recorded pass and 100 have mappings without recorded outcomes.
+The [reference results](../docs/reliability/README.md) are independent: 108 paths
+have a recorded pass and 99 have mappings without recorded outcomes.
 The operation archives distinguish 19 directly
 compared paths, ten exercised in pipelines and six with known differences.
 These counts overlap: passing one comparison does not settle the others.
@@ -348,7 +348,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | Source | Public theorems | Examples of scope |
 |---|---:|---|
 | [AdaptiveGrid](AdaptiveGrid.lean) | 18 | Stable refinement, cached likelihoods, repeated penalties, failed scores, adjacent bounds and empirical baseline |
-| [Baselines](Baselines.lean) | 57 | Split gains, bootstrap and feature draws, signed votes, fold coverage, tied ranks, kernel centering, binary stacking penalties and exact margins |
+| [Baselines](Baselines.lean) | 59 | Split gains, bootstrap and feature draws, signed votes, fold coverage, tied ranks, kernel centering, declared vocabularies, binary stacking penalties and exact margins |
 | [BatchExtrema](BatchExtrema.lean) | 16 | Missing batches, endpoints, indexed absolute maxima, quartile slots and zero interquartile range |
 | [BitMasks](BitMasks.lean) | 6 | Lowest set bit, bounded traversal, reversal, strict winners and cross-block tie budgets |
 | [Bounded](Bounded.lean) | 8 | Saturating batch ends, indexed completions, arbitrary ordered updates, first errors and exact work counts |
@@ -464,8 +464,8 @@ three tables against the inventory and dashboard, including the totals above.
 | multioutput | `ClassifierChain`, `RegressorChain` | `chain_order`, `chain_prefix`, `rebuilt_design`, `history_readout`, `chain_design`, `column_hits`, `rolling_gather`, `scatter_gather` | Check constant-response substitution in a single-class fold, including hard labels, margins and probabilities. [Chains](../tests/chains.rs) |
 | compose | `ColumnTransformer` | `slot_layout`, `signed_positions`, `remainder_columns`, `named_slice`, `captured_slice`, `unique_source`, `nested_read`, `missing_witness`, `forced_reading`, `recovered_slice`, `forced_slice`, `fitted_cut`, `early_reduction` | Bound when rounding the density or narrowing the cutoff can change the strict comparison. [Density](../benchmarks/check_branch_storage.py), [inverse](../tests/test_column_recovery.py) |
 | pipeline | `FeatureUnion` | `same_boundaries`, `unique_owner`, `nested_widths`, `nested_slice`, `name_and_value`, `independent_calls`, `captured_slice`, `fitted_cell`, `zero_then_raw`, `product_range` | Characterize when mixed signed and unsigned branches can share a promoted dtype without rounding a product or an ID. [Storage](../tests/test_branch_storage.py), [composition](../tests/test_composed_names.py) |
-| preprocessing | `LabelBinarizer`, `OneHotEncoder`, `OrdinalEncoder` | `sparse_argmax`, `baseline_iff`, `row_collision`, `column_identity`, `read_packed`, `accepted_bit`, `forced_key`, `sparse_key`, `checked_domain`, `stored_roundtrip` | Check when a binary score threshold and multiclass maximum give the same label, including ties and implicit zeros. [Encoding](../tests/encoding.rs) |
-| preprocessing | `LabelEncoder`, `MultiLabelBinarizer` | `checked_lookup`, `key_roundtrip`, `decode_roundtrip`, `multilabel_columns`, `declared_row`, `repeated_offset`, `same_batch` | Characterize when extending a vocabulary preserves the old columns and which previously empty rows acquire entries. [Declared positions](../tests/test_label_sequences.py) |
+| preprocessing | `LabelBinarizer`, `OneHotEncoder`, `OrdinalEncoder` | `sparse_argmax`, `baseline_iff`, `row_collision`, `column_identity`, `read_packed`, `accepted_bit`, `forced_key`, `sparse_key`, `checked_domain`, `stored_roundtrip`, `declared_code_stability` | Check when a binary score threshold and multiclass maximum give the same label, including ties and implicit zeros. [Encoding](../tests/encoding.rs), [declared categories](../tests/test_declared_categories.py) |
+| preprocessing | `LabelEncoder`, `MultiLabelBinarizer` | `checked_lookup`, `key_roundtrip`, `decode_roundtrip`, `multilabel_columns`, `declared_row`, `repeated_offset`, `same_batch`, `multilabel_reencode` | For a particular saved batch, characterize which empty rows could gain entries under a larger vocabulary. [Declared positions](../tests/test_label_sequences.py), [independent probes](../benchmarks/tests/preprocessing_reference/multilabel.rs) |
 | preprocessing | `TargetEncoder` | `opaque_values`, `target_isolation`, `encoding_refit`, `stratified_prior`, `adaptive_weight` | Check per-class bounds and when blending preserves a multiclass row sum of one. Adaptive weights can differ by class. [Held-out means](../tests/target_encoding.rs), [class labels](../tests/test_target_encoding.py) |
 | preprocessing | `StandardScaler` | `corrected_scatter`, `column_scan`, `observed_energy`, `rebase_coordinate`, `same_inverse`, `cached_inverse`, `dense_second`, `sparse_second`, `independent_units` | Compose feature rebasing with the intercept correction to preserve a full affine score. [Rebasing](../tests/online_rebase.rs), [missing batches](../tests/test_standard_observed.py) |
 | feature_extraction | `DictVectorizer`, `FeatureHasher`, `HashingVectorizer` | `dictionary_known_entries`, `signed_bucket`, `term_count` | Preserve row boundaries and distinguish retained zeros from cancelled collisions under each storage policy. [Dictionaries](../tests/features.rs), [text](../tests/test_text.py) |

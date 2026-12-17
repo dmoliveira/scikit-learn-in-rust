@@ -701,12 +701,14 @@ function render(row, runs, operations, revision) {
   }
   for (const item of row.checks) {
     const details = document.createElement("details");
-    const stateless = item.scope === "stateless";
-    const scope = stateless ? "Stateless transform" : item.scope === "pipeline" ? "Pipeline" : "Archived check";
+    const scope = {
+      stateless: "Stateless transform", declared: "Declared vocabulary", pipeline: "Pipeline",
+    }[item.scope] ?? "Archived check";
+    const inputOnly = item.scope === "stateless" || item.scope === "declared";
     details.append(text("summary", `${scope} · ${item.test} · ${item.status} · ${item.date}`));
     for (const [label, value] of [
       ["Source revision", item.revision ?? "Not recorded in this log"],
-      ["Test", item.test], ["Version", item.version], [stateless ? "Input rows" : "Training rows", String(item.samples)],
+      ["Test", item.test], ["Version", item.version], [inputOnly ? "Input rows" : "Training rows", String(item.samples)],
       ["Options", item.options], ["Command", item.command],
     ]) details.append(text("p", `${label}: ${value}`, "detail"));
     details.append(link(item.report, "Recorded test output"));
