@@ -1642,7 +1642,8 @@
         "benchmarks/check_branch_storage.py",
         "tests/test_fitted_templates.py",
         "tests/test_frozen_composition.py",
-        "benchmarks/tests/selection_reference.rs"
+        "benchmarks/tests/selection_reference.rs",
+        "benchmarks/check_declared_keys.py"
       ],
       "theorems": [
         {
@@ -1954,6 +1955,16 @@
           "path": "proofs/Streaming.lean",
           "name": "bin_disjoint",
           "scope": "When branch offsets advance by output width, every valid column of a branch precedes all columns of the next branch."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "probe_result",
+          "scope": "For a prepared one-hot field with ignored unknowns, lookup and the fitted skip produce exactly the active local address and a separate flag for an absent key."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "retained_level",
+          "scope": "Within a fitted one-hot block, a probe emits local column j exactly when the j-th retained naming key equals the query, even when the declaration is out of search order."
         }
       ],
       "checks": [
@@ -30285,13 +30296,39 @@
         "tests/test_fitted_state.py",
         "tests/test_full_coverage.py",
         "benchmarks/tests/preprocessing_reference.rs",
-        "benchmarks/tests/preprocessing_reference/multilabel.rs"
+        "benchmarks/tests/preprocessing_reference/multilabel.rs",
+        "benchmarks/check_declared_keys.py"
       ],
       "theorems": [
         {
           "path": "proofs/Baselines.lean",
           "name": "multilabel_reencode",
           "scope": "For exact label membership, routing a row through an old vocabulary before encoding it in a new order preserves every possible row exactly when the old vocabulary contains every new label."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "missed_iff",
+          "scope": "The exact missed-label set consists of labels occurring in the batch but absent from the prepared vocabulary. Warning text formatting is outside the model."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "batch_transfer",
+          "scope": "On a fixed batch, encoding the old decoded rows under a new declaration gives the same packed rows as using the original reports exactly when no missed label is newly requested."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "gains_entry",
+          "scope": "For an original row with repeated adjacent offsets, its new offsets differ exactly when it contains a missed label with a position on the new axis."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "relocate",
+          "scope": "Moving a missed label to any nonempty subset of rows preserves the entire old packed batch and the exact set of missed labels."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "new_column",
+          "scope": "After assigning one label to selected rows, its column under any prepared declaration including it occurs exactly at those rows."
         },
         {
           "path": "proofs/KeyStorage.lean",
@@ -30417,6 +30454,71 @@
           "path": "proofs/IndicatorRows.lean",
           "name": "bit_run",
           "scope": "For binary contributions to one inverse coordinate, no positive gives zero, one gives one and two or more must fail. Source label multiplicities follow a separate rule."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "adjacent_check",
+          "scope": "For keys ranked in one exact order, strict increase between neighbors tests strict order of all pairs. Only the ordinary prefix participates in ordinal lookup."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "rank_layout",
+          "scope": "Sorting the range of declared positions by the keys they address gives a permutation with nondecreasing search keys. The model uses a reference comparison sort."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "rank_entries",
+          "scope": "Gathering keys at a permutation of all declared positions pairs each key with its own original position exactly once."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "rank_check",
+          "scope": "In a common exact order, the adjacent strict comparison on the sorted indirect keys succeeds exactly for a duplicate-free lookup axis."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "accepted",
+          "scope": "The index builder accepts exactly distinct search keys, including an empty axis. Shape, missing-value rules and allowed scalar types are separate checks."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "no_indices",
+          "scope": "The builder returns the empty index denoting direct search exactly when the original lookup keys are strictly increasing."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "index_bounds",
+          "scope": "Every physical position stored by the modeled index builder is within the original lookup axis."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "indirect_lookup",
+          "scope": "For any permutation inducing strictly increasing keys, binary lookup followed by reading the original position agrees with a direct scan. No sort stability is required."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "prepared_lookup",
+          "scope": "Both the direct and indirect searches on a prepared axis return the original declared position, or no match, assuming exact key comparisons."
+        },
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "position",
+          "scope": "In a distinct axis of exact key ranks, the first occurrence of a key is at a given position exactly when that position contains the key."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "lookup_at",
+          "scope": "For a prepared axis, a successful lookup at a specified position is equivalent to reading the queried key there. This includes keys absent from the fitting batch."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "retained_lookup",
+          "scope": "For two accepted axes, every old search key keeps its original position exactly when the old declaration is a prefix of the new one. Output offsets may still change."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "changed_key",
+          "scope": "At fixed width, changing any identity in an accepted declaration changes a lookup for at least one old key, which need not occur in training. Scalar conversion is checked separately."
         }
       ],
       "checks": [
@@ -31451,6 +31553,7 @@
       "source": [
         "src/preprocessing/categorical.rs",
         "src/preprocessing/categorical/checkpoint.rs",
+        "src/preprocessing/labels.rs",
         "bindings/src/encoders.rs",
         "python/sklearn_rust/preprocessing.py"
       ],
@@ -31463,9 +31566,20 @@
         "benchmarks/check_column_recovery.py",
         "tests/test_declared_categories.py",
         "benchmarks/tests/ordinal_reference.rs",
-        "benchmarks/tests/ordinal_reference/declared.rs"
+        "benchmarks/tests/ordinal_reference/declared.rs",
+        "benchmarks/check_declared_keys.py"
       ],
       "theorems": [
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "reported_iff",
+          "scope": "When reporting is enabled, a field's warning flag is set exactly when some row contains an unknown key. A dropped known level never sets the flag."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "warning_ambiguity",
+          "scope": "Given a nonempty prepared field, all its bits and the batch warning flag, whether a row is unknown can vary exactly when the field drops a baseline, warned, and this row and another are blank."
+        },
         {
           "path": "proofs/KeyStorage.lean",
           "name": "fixed_word",
@@ -31730,6 +31844,81 @@
           "path": "proofs/IndicatorRows.lean",
           "name": "bit_run",
           "scope": "For a binary run at a single coordinate, the exact indicator check rejects iff more than one entry is positive. Separate columns still need the block check."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "adjacent_check",
+          "scope": "For keys ranked in one exact order, strict increase between neighbors tests strict order of all pairs. Only the ordinary prefix participates in ordinal lookup."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "rank_layout",
+          "scope": "Sorting the range of declared positions by the keys they address gives a permutation with nondecreasing search keys. The model uses a reference comparison sort."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "rank_entries",
+          "scope": "Gathering keys at a permutation of all declared positions pairs each key with its own original position exactly once."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "rank_check",
+          "scope": "In a common exact order, the adjacent strict comparison on the sorted indirect keys succeeds exactly for a duplicate-free lookup axis."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "accepted",
+          "scope": "The index builder accepts exactly distinct search keys, including an empty axis. Shape, missing-value rules and allowed scalar types are separate checks."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "no_indices",
+          "scope": "The builder returns the empty index denoting direct search exactly when the original lookup keys are strictly increasing."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "index_bounds",
+          "scope": "Every physical position stored by the modeled index builder is within the original lookup axis."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "indirect_lookup",
+          "scope": "For any permutation inducing strictly increasing keys, binary lookup followed by reading the original position agrees with a direct scan. No sort stability is required."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "prepared_lookup",
+          "scope": "Both the direct and indirect searches on a prepared axis return the original declared position, or no match, assuming exact key comparisons."
+        },
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "position",
+          "scope": "In a distinct axis of exact key ranks, the first occurrence of a key is at a given position exactly when that position contains the key."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "lookup_at",
+          "scope": "For a prepared axis, a successful lookup at a specified position is equivalent to reading the queried key there. This includes keys absent from the fitting batch."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "retained_lookup",
+          "scope": "For two accepted axes, every old search key keeps its original position exactly when the old declaration is a prefix of the new one. Output offsets may still change."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "changed_key",
+          "scope": "At fixed width, changing any identity in an accepted declaration changes a lookup for at least one old key, which need not occur in training. Scalar conversion is checked separately."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "probe_result",
+          "scope": "For a prepared one-hot field with ignored unknowns, lookup and the fitted skip produce exactly the active local address and a separate flag for an absent key."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "retained_level",
+          "scope": "Within a fitted one-hot block, a probe emits local column j exactly when the j-th retained naming key equals the query, even when the declaration is out of search order."
         }
       ],
       "checks": [
@@ -31771,6 +31960,7 @@
       "imported": true,
       "source": [
         "src/preprocessing/categorical.rs",
+        "src/preprocessing/labels.rs",
         "bindings/src/encoders.rs",
         "python/sklearn_rust/preprocessing.py"
       ],
@@ -31782,7 +31972,8 @@
         "benchmarks/tests/ordinal_reference/declared.rs",
         "tests/test_fitted_state.py",
         "tests/test_reference.py",
-        "tests/test_one_hot.py"
+        "tests/test_one_hot.py",
+        "benchmarks/check_declared_keys.py"
       ],
       "theorems": [
         {
@@ -31844,6 +32035,71 @@
           "path": "proofs/Baselines.lean",
           "name": "ordinal_roundtrip",
           "scope": "For a learned missing position and reserved exact integer or NaN tokens, ordinary indices survive. Missing and unknown both round-trip exactly when the unknown token differs from the missing token and the restored position."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "adjacent_check",
+          "scope": "For keys ranked in one exact order, strict increase between neighbors tests strict order of all pairs. Only the ordinary prefix participates in ordinal lookup."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "rank_layout",
+          "scope": "Sorting the range of declared positions by the keys they address gives a permutation with nondecreasing search keys. The model uses a reference comparison sort."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "rank_entries",
+          "scope": "Gathering keys at a permutation of all declared positions pairs each key with its own original position exactly once."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "rank_check",
+          "scope": "In a common exact order, the adjacent strict comparison on the sorted indirect keys succeeds exactly for a duplicate-free lookup axis."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "accepted",
+          "scope": "The index builder accepts exactly distinct search keys, including an empty axis. Shape, missing-value rules and allowed scalar types are separate checks."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "no_indices",
+          "scope": "The builder returns the empty index denoting direct search exactly when the original lookup keys are strictly increasing."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "index_bounds",
+          "scope": "Every physical position stored by the modeled index builder is within the original lookup axis."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "indirect_lookup",
+          "scope": "For any permutation inducing strictly increasing keys, binary lookup followed by reading the original position agrees with a direct scan. No sort stability is required."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "prepared_lookup",
+          "scope": "Both the direct and indirect searches on a prepared axis return the original declared position, or no match, assuming exact key comparisons."
+        },
+        {
+          "path": "proofs/IndicatorRows.lean",
+          "name": "position",
+          "scope": "In a distinct axis of exact key ranks, the first occurrence of a key is at a given position exactly when that position contains the key."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "lookup_at",
+          "scope": "For a prepared axis, a successful lookup at a specified position is equivalent to reading the queried key there. This includes keys absent from the fitting batch."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "retained_lookup",
+          "scope": "For two accepted axes, every old search key keeps its original position exactly when the old declaration is a prefix of the new one. Output offsets may still change."
+        },
+        {
+          "path": "proofs/DeclaredKeys.lean",
+          "name": "changed_key",
+          "scope": "At fixed width, changing any identity in an accepted declaration changes a lookup for at least one old key, which need not occur in training. Scalar conversion is checked separately."
         }
       ],
       "checks": [

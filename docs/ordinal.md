@@ -104,6 +104,41 @@ Run `cargo xtask reference ordinal_reference` or inspect the
 and [ordinal](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=preprocessing.OrdinalEncoder)
 evidence panels.
 
+## Can a training row change an absent ID?
+
+Suppose the catalog contains two consecutive integer IDs, but the only
+training row arrives as a double. Both IDs would become `2**53` if the
+catalog used that row's storage. The second ID still needs its own column:
+
+```python
+import numpy as np
+from sklearn_rust import OneHotEncoder, OrdinalEncoder
+
+base = 2**53
+catalog = [[base, base + 1]]
+train = np.array([[float(base)]])
+query = [[base + 1], [base]]
+codes = OrdinalEncoder(categories=catalog).fit(train)
+hot = OneHotEncoder(categories=catalog).fit(train)
+assert codes.transform(query).tolist() == [[1], [0]]
+assert hot.transform(query).toarray().tolist() == [[0, 1], [1, 0]]
+assert hot.inverse_transform(hot.transform(query)).tolist() == query
+```
+
+Pass the integer keys before any lossy conversion. Python keeps object
+storage when a declared integer would round, a byte key would be cut short
+or a trailing zero would disappear. Floating declarations still follow the
+training column's floating precision. `dtype=` controls the **output codes**.
+Scikit-learn 1.10.0 casts this catalog to doubles and rejects the duplicate.
+
+The [shared search index](../src/preprocessing/labels.rs) sorts positions,
+leaving the catalog in declaration order. [Lean](../proofs/DeclaredKeys.lean)
+checks both search paths: increasing keys need no extra index, and searching
+the sorted positions returns the original code. At fixed width any change
+of key identity changes the lookup of at least one old key. That key may be
+absent from every training row, so the [checks](../benchmarks/check_declared_keys.py)
+also query the unused keys and their neighbors.
+
 ## Can we recover the original form?
 
 A column with two ordinary levels uses indices 0 and 1. If it saw a

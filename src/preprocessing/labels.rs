@@ -27,9 +27,9 @@ pub(super) fn lookup<T: PartialOrd>(keys: &[T], value: &T) -> Result<Option<usiz
         .ok())
 }
 
-/// Sorted rank → declared position for both MultiLabelBinarizer and
-/// categorical fields. Learned or already sorted labels need no allocation.
-/// Keep the actual labels in output order for decoding.
+/// Sorted rank → declared position. MultiLabelBinarizer and OneHotEncoder
+/// index the entire vocabulary; OrdinalEncoder excludes a missing marker.
+/// Increasing keys need no index. Keep labels in output order for decoding.
 #[derive(Clone, Default)]
 pub(super) struct LabelOrder(Box<[usize]>);
 

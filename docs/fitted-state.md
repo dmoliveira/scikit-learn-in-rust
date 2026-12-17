@@ -1053,6 +1053,16 @@ dropping columns is safe if you decode with the old names first. Adding
 an unknown name can lose information. The [Lean proof](../proofs/Baselines.lean)
 `multilabel_reencode` gives the exact condition for *every* report.
 
+For **this batch**, only the labels actually missed matter. Re-encoding
+the saved rows works exactly when the new vocabulary includes none of
+them. Suppose you also saved the set of missed labels, `{"snow"}`.
+You know the new snow column has a one somewhere. All seven nonempty
+subsets of these three rows remain possible. Moving snow to any of them
+preserves every old indicator, row offset and missed label.
+[Lean](../proofs/DeclaredKeys.lean) proves this for any batch length;
+the [small-batch check](../benchmarks/check_declared_keys.py) groups
+original reports by those same observations.
+
 In Python, `MultiLabelBinarizer(classes=["wind", "rain"], sparse_output=True)`
 leaves a generator untouched during `fit`. `transform` reads it once
 and warns once about ignored labels. A repeated label sets one bit.
@@ -1109,6 +1119,13 @@ on the composed output or `OneHotEncoder::inverse_partial` in Rust.
 Both fields above are ambiguous because the fitted encoder ignores
 unknowns. With unknowns forbidden the same empty row identifies both.
 
+**What if we kept the warning?** When enabled, it flags a field if at
+least one row there was unknown. If the first shop has just one blank
+drink block and the field was flagged, that row must be unknown. With
+two blank blocks either row could instead be cocoa. Without a warning
+in a reporting mode both are cocoa. The [ambiguity proof](../proofs/DeclaredKeys.lean)
+uses the whole batch and the flag. The inverse receives only the bits.
+
 For a nonempty batch of dropped constants the Python wrapper decodes
 even a zero-width CSR or CSC result. It uses the dense empty shape,
 which holds no values, since native CSR requires positive width.
@@ -1121,10 +1138,13 @@ part is an error.
 distinct fitted keys and shows that each column's name, dense bit and
 sparse address refer to the same retained level, even after several
 empty blocks. This is a position guarantee: a custom naming function
-can give two levels the same string. [Python tests](../tests/test_one_hot.py)
-also cover a row generator that reuses its buffer and a failed conversion
-during refit. `fit_transform` materializes each row once and publishes
-the new vocabulary only after encoding succeeds.
+can give two levels the same string. Python reads the retained keys from
+the fitted encoder before calling the naming function. Editing `categories_`
+cannot relabel an indicator, and a callback that refits the wrapper cannot
+mix two vocabularies in one result. [Tests](../tests/test_one_hot.py) also
+cover reused row buffers and failed conversions during refit. `fit_transform`
+materializes each row once and publishes the new vocabulary only after
+encoding succeeds.
 
 The [declared-order example](ordinal.md#why-do-s-and-xl-both-decode-as-s)
 works even if the first shop has never sold its baseline item. A saved

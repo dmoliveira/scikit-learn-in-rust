@@ -59,6 +59,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `OrdinalEncoder` and `OneHotEncoder` preserve [declared IDs and byte keys](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#can-a-training-row-change-an-absent-id)
+  that would round or truncate in training storage. Editing `categories_`
+  no longer renames one-hot columns.
 - Regression scores keep [small validation weights](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-reversing-a-validation-pair-change-the-penalty)
   and finite multi-output means even when the sum overflows. Repeating
   a response no longer rejects a valid `RidgeCV` fold.

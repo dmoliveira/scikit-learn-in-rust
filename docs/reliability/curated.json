@@ -36,6 +36,95 @@
   },
   "shared_proofs": [
     {
+      "test": "benchmarks/check_declared_keys.py",
+      "paths": [
+        "preprocessing.MultiLabelBinarizer", "preprocessing.OneHotEncoder", "preprocessing.OrdinalEncoder"
+      ],
+      "theorems": [
+        {
+          "name": "adjacent_check",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "For keys ranked in one exact order, strict increase between neighbors tests strict order of all pairs. Only the ordinary prefix participates in ordinal lookup."
+        },
+        {
+          "name": "rank_layout",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "Sorting the range of declared positions by the keys they address gives a permutation with nondecreasing search keys. The model uses a reference comparison sort."
+        },
+        {
+          "name": "rank_entries",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "Gathering keys at a permutation of all declared positions pairs each key with its own original position exactly once."
+        },
+        {
+          "name": "rank_check",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "In a common exact order, the adjacent strict comparison on the sorted indirect keys succeeds exactly for a duplicate-free lookup axis."
+        },
+        {
+          "name": "accepted",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "The index builder accepts exactly distinct search keys, including an empty axis. Shape, missing-value rules and allowed scalar types are separate checks."
+        },
+        {
+          "name": "no_indices",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "The builder returns the empty index denoting direct search exactly when the original lookup keys are strictly increasing."
+        },
+        {
+          "name": "index_bounds",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "Every physical position stored by the modeled index builder is within the original lookup axis."
+        },
+        {
+          "name": "indirect_lookup",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "For any permutation inducing strictly increasing keys, binary lookup followed by reading the original position agrees with a direct scan. No sort stability is required."
+        },
+        {
+          "name": "prepared_lookup",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "Both the direct and indirect searches on a prepared axis return the original declared position, or no match, assuming exact key comparisons."
+        },
+        {
+          "name": "position",
+          "path": "proofs/IndicatorRows.lean",
+          "scope": "In a distinct axis of exact key ranks, the first occurrence of a key is at a given position exactly when that position contains the key."
+        },
+        {
+          "name": "lookup_at",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "For a prepared axis, a successful lookup at a specified position is equivalent to reading the queried key there. This includes keys absent from the fitting batch."
+        },
+        {
+          "name": "retained_lookup",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "For two accepted axes, every old search key keeps its original position exactly when the old declaration is a prefix of the new one. Output offsets may still change."
+        },
+        {
+          "name": "changed_key",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "At fixed width, changing any identity in an accepted declaration changes a lookup for at least one old key, which need not occur in training. Scalar conversion is checked separately."
+        }
+      ]
+    },
+    {
+      "test": "benchmarks/check_declared_keys.py",
+      "paths": ["compose.ColumnTransformer", "preprocessing.OneHotEncoder"],
+      "theorems": [
+        {
+          "name": "probe_result",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "For a prepared one-hot field with ignored unknowns, lookup and the fitted skip produce exactly the active local address and a separate flag for an absent key."
+        },
+        {
+          "name": "retained_level",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "Within a fitted one-hot block, a probe emits local column j exactly when the j-th retained naming key equals the query, even when the declaration is out of search order."
+        }
+      ]
+    },
+    {
       "test": "benchmarks/check_estimator_scores.py",
       "paths": [
         "compose.TransformedTargetRegressor",
@@ -13638,6 +13727,31 @@
           "scope": "For exact label membership, routing a row through an old vocabulary before encoding it in a new order preserves every possible row exactly when the old vocabulary contains every new label."
         },
         {
+          "name": "missed_iff",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "The exact missed-label set consists of labels occurring in the batch but absent from the prepared vocabulary. Warning text formatting is outside the model."
+        },
+        {
+          "name": "batch_transfer",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "On a fixed batch, encoding the old decoded rows under a new declaration gives the same packed rows as using the original reports exactly when no missed label is newly requested."
+        },
+        {
+          "name": "gains_entry",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "For an original row with repeated adjacent offsets, its new offsets differ exactly when it contains a missed label with a position on the new axis."
+        },
+        {
+          "name": "relocate",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "Moving a missed label to any nonempty subset of rows preserves the entire old packed batch and the exact set of missed labels."
+        },
+        {
+          "name": "new_column",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "After assigning one label to selected rows, its column under any prepared declaration including it occurs exactly at those rows."
+        },
+        {
           "name": "stored_keys",
           "path": "proofs/KeyStorage.lean",
           "scope": "Guarding a sufficiently wide byte-string representation with exact object fallback preserves the identities at all fitted indicator positions."
@@ -13875,7 +13989,7 @@
       "module": "preprocessing",
       "name": "OneHotEncoder",
       "source": [
-        "src/preprocessing/categorical.rs", "src/preprocessing/categorical/checkpoint.rs",
+        "src/preprocessing/categorical.rs", "src/preprocessing/categorical/checkpoint.rs", "src/preprocessing/labels.rs",
         "bindings/src/encoders.rs", "python/sklearn_rust/preprocessing.py"
       ],
       "tests": [
@@ -13884,6 +13998,16 @@
         "benchmarks/tests/ordinal_reference.rs", "benchmarks/tests/ordinal_reference/declared.rs"
       ],
       "theorems": [
+        {
+          "name": "reported_iff",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "When reporting is enabled, a field's warning flag is set exactly when some row contains an unknown key. A dropped known level never sets the flag."
+        },
+        {
+          "name": "warning_ambiguity",
+          "path": "proofs/DeclaredKeys.lean",
+          "scope": "Given a nonempty prepared field, all its bits and the batch warning flag, whether a row is unknown can vary exactly when the field drops a baseline, warned, and this row and another are blank."
+        },
         {
           "name": "fixed_word",
           "path": "proofs/KeyStorage.lean",
@@ -14176,7 +14300,10 @@
     {
       "module": "preprocessing",
       "name": "OrdinalEncoder",
-      "source": ["src/preprocessing/categorical.rs", "bindings/src/encoders.rs", "python/sklearn_rust/preprocessing.py"],
+      "source": [
+        "src/preprocessing/categorical.rs", "src/preprocessing/labels.rs",
+        "bindings/src/encoders.rs", "python/sklearn_rust/preprocessing.py"
+      ],
       "tests": [
         "tests/encoding.rs", "tests/test_ordinal.py", "tests/test_declared_categories.py",
         "benchmarks/tests/ordinal_reference.rs", "benchmarks/tests/ordinal_reference/declared.rs",
