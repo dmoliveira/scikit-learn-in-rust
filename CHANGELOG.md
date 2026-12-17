@@ -35,6 +35,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python [stacking models](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_class_columns.py)
+  saved with positional columns or one shared class order preserve the
+  features their final estimator learned, even after `cv` changes.
 - Python [voting ensembles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_voting.py)
   saved before frozen classifiers could vote with original labels now
   reload with their fitted members and encoded votes.

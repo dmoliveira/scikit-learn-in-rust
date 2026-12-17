@@ -304,6 +304,22 @@ def _stack_predictions(model, x, method, classes, train_y=None, *, prefit=False)
     return pred[:, None] if pred.ndim == 1 else pred
 
 
+def _positional_stack_predictions(model, x, method, classes):
+    """Replay the feature layout learned before stacks saved member vocabularies."""
+    pred = np.asarray(getattr(model, method)(x))
+    if pred.ndim not in (1, 2) or len(pred) != x.shape[0]:
+        raise ValueError("Expected one prediction per row")
+    if method == "predict":
+        if classes is not None and pred.dtype.kind not in "biuf":
+            pred = _Classifier._known_labels(pred, classes)
+    elif method == "predict_proba":
+        if pred.shape != (x.shape[0], len(classes)):
+            raise ValueError("Expected one probability column per class")
+        if len(classes) == 2:
+            return pred[:, 1:]
+    return pred[:, None] if pred.ndim == 1 else pred
+
+
 def _stack_query(model, x, method, classes, *, prefit):
     # Fold results are written straight to cols[test]. Full batches must
     # survive other members that return views of the same scratch array.
@@ -331,6 +347,19 @@ class _Stacking(_EnsembleMembers):
         self.n_jobs = n_jobs
         self.passthrough = passthrough
         self.verbose = verbose
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if "estimators_" not in state:
+            return
+        if "classes_" in state and "_original_final" not in state:
+            self._original_final = False
+        if "_member_classes" in state and "_prefit" not in state:
+            # Shared-vocabulary stacks used the stored keys as numeric
+            # features. In CV those keys were already codes; in prefit
+            # stacks they could be the original labels. Ignore today's cv.
+            self._member_classes = (state["_member_classes"],) * len(self.estimators_)
+            self._prefit = True
 
     def _fit_stack(self, X, y, groups, sample_weight):
         from .model_selection import _cv_splits, _fold_indices
@@ -423,8 +452,15 @@ class _Stacking(_EnsembleMembers):
         x = X if hasattr(X, "tocsr") else _array(X)
         if x.ndim != 2 or x.shape[1] != self.n_features_in_:
             raise ValueError("Input width does not match the fitted stack")
-        blocks = [_stack_query(m, x, method, keys, prefit=self._prefit)
-                  for m, method, keys in zip(members, self.stack_method_, self._member_classes, strict=True)]
+        if hasattr(self, "_member_classes"):
+            batches = zip(members, self.stack_method_, self._member_classes, strict=True)
+            blocks = [_stack_query(m, x, method, keys, prefit=self._prefit) for m, method, keys in batches]
+        else:
+            # Realigning an older stack would silently permute the inputs
+            # to its fitted final estimator. Its current cv may have changed.
+            classes = getattr(self, "classes_", None)
+            blocks = [_positional_stack_predictions(m, x, method, classes).copy()
+                      for m, method in zip(members, self.stack_method_, strict=True)]
         if [b.shape[1] for b in blocks] != self._n_feature_outs:
             raise ValueError("Prediction widths do not match the fitted stack")
         return _stack_columns(blocks, x, self._passthrough)
