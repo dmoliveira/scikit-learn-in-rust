@@ -237,11 +237,7 @@ impl BisectingClusters {
                     match self.nodes[node] {
                         Node::Leaf(label) => return Ok(label),
                         Node::Split(left) => {
-                            let [a, b] = metric.squared(i, left - 1);
-                            if !a.min(b).is_finite() {
-                                return Err("distance overflow; rescale X");
-                            }
-                            node = left + usize::from(b < a);
+                            node = left + metric.nearer_child(i, left - 1)?;
                         }
                     }
                 }

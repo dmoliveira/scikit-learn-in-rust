@@ -723,6 +723,44 @@ fn sparse_center_distance_keeps_the_fractional_part_of_an_unshared_square() -> R
 }
 
 #[test]
+fn distinct_centers_can_have_zero_squared_distance() -> Result<()> {
+    // At the smallest spacing even the whole triangle has zero rounded
+    // squared length. The common coordinate must cancel before scaling.
+    let h = 2_f64.powi(1023);
+    for u in [f64::from_bits(1), 2_f64.powi(-540), 2_f64.powi(-538)] {
+        let centers = array![[h, 0., 0.], [h, 3. * u, 4. * u]];
+        let sparse = Features::from(&centers).to_csr()?;
+        let query = array![[h, 2. * u, 2. * u], [h, 0., 0.]];
+        let rows = Features::from(&query).to_csr()?;
+        for (x, q) in [
+            (Features::from(&centers), Features::from(&query)),
+            (Features::from(&sparse), Features::from(&rows)),
+        ] {
+            let init = CentroidInit::Centers(centers.clone());
+            let fit = KMeans::new(2).fit_with_options(x, None, &init, None, 0.)?;
+            assert_eq!(fit.labels, array![0, 1]);
+            assert_eq!(fit.centers, centers);
+            assert_eq!(fit.inertia, 0.);
+            assert_eq!(fit.transform(x)?, array![[0., 5. * u], [5. * u, 0.]]);
+            // Squared lengths 5u² and 8u² can round to the same value.
+            assert_eq!(fit.predict(q)?, array![1, 0]);
+            let online = MiniBatchKMeans {
+                init,
+                reassignment_ratio: 0.,
+                ..MiniBatchKMeans::new(2)
+            }
+            .partial_fit(x)?;
+            assert_eq!(online.centers(), &centers);
+            assert_eq!(online.predict(q)?, array![1, 0]);
+            let split = BisectingKMeans::new(2).fit(x)?;
+            assert_ne!(split.labels[0], split.labels[1]);
+            assert_eq!(split.predict(q)?, array![split.labels[1], split.labels[0]]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn sparse_center_pairs_keep_ties_and_the_last_strided_center() -> Result<()> {
     // Both shared squares overflow. Only the middle column matters,
     // whether its zero is stored explicitly or left out of the row.

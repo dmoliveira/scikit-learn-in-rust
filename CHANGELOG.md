@@ -29,6 +29,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- K-means [assignments and transforms](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
+  distinguish nearby centers even when squaring their distances rounds
+  to zero. The reported squared loss can still be zero.
 - Sparse K-means queries keep [small differences between centers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/cluster.rs)
   when a large shared coordinate used to round distinct distances to a
   tie. Rounding can still affect assignments near a boundary.

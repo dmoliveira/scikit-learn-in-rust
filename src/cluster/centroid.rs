@@ -4,7 +4,7 @@ use crate::{
     Axis, Labels, Matrix, Result, Vector, check,
     csr::Features,
     distance2,
-    metrics::pairwise::squared_distance,
+    metrics::pairwise::{self, squared_distance},
     mt19937::Mt19937,
     reduction::roundoff,
     sample_weight::{self, Rules},
@@ -609,8 +609,9 @@ impl<'a> Distances<'a> {
         };
         Ok(Self { x, centers, energy })
     }
+
     fn nearest(&self, i: usize) -> (usize, f64) {
-        if let Features::Dense(x) = self.x
+        let (j, d) = if let Features::Dense(x) = self.x
             && let Some(data) = x.as_slice()
             && let Some(centers) = self.centers.as_slice()
         {
@@ -618,8 +619,13 @@ impl<'a> Distances<'a> {
             let row = &data[i * p..(i + 1) * p];
             // For spatial data, load the query coordinates once. Subtract
             // directly rather than cancelling squared norms at large offsets.
-            return match row {
-                [x] => closest(centers.iter().map(|a| (x - a).powi(2))),
+            match row {
+                [x] => {
+                    // One coordinate needs no sum of squares. Compare
+                    // lengths directly, including exact matches.
+                    let (j, d) = closest(centers.iter().map(|a| (x - a).abs()));
+                    return (j, d * d);
+                }
                 [x, y] => closest(
                     centers
                         .as_chunks::<2>()
@@ -639,9 +645,67 @@ impl<'a> Distances<'a> {
                         .chunks_exact(p)
                         .map(|center| row.iter().zip(center).map(|(a, b)| (a - b).powi(2)).sum()),
                 ),
-            };
+            }
+        } else {
+            closest(self.distances(i))
+        };
+        if d < f64::MIN_POSITIVE {
+            self.refine(i, j)
+        } else {
+            (j, d)
         }
-        closest(self.distances(i))
+    }
+
+    // Subtract before scaling: shared coordinates can be arbitrarily large.
+    // Even the smallest nonzero difference then squares to a normal 2^-868.
+    fn enlarged(&self, i: usize, j: usize) -> f64 {
+        let scale = 2_f64.powi(640);
+        let square = |x: f64, y: f64| ((x - y) * scale).powi(2);
+        if let Features::Sparse(a) = self.x {
+            // A coincident sparse row should not require a dense scan.
+            let center = self.centers.row(j);
+            let (mut sum, mut count) = (0., 0);
+            for (c, v) in a.row(i) {
+                sum += square(v, center[c]);
+                count += usize::from(center[c] != 0.);
+            }
+            if count == self.energy[j].count {
+                return sum;
+            }
+        }
+        pairwise::sum(self.x, i, self.centers.into(), j, square)
+    }
+
+    #[cold]
+    fn refine(&self, i: usize, best: usize) -> (usize, f64) {
+        let first = self.enlarged(i, best);
+        if first == 0. {
+            return (best, 0.);
+        }
+        // Distant centers can overflow in these units, but at least
+        // one center is known to be close. Keep the original tie order.
+        let (j, d) = closest((0..self.centers.nrows()).map(|j| {
+            if j == best {
+                first
+            } else {
+                self.enlarged(i, j)
+            }
+        }));
+        let scale = 2_f64.powi(640);
+        (j, (d / scale) / scale)
+    }
+
+    pub fn nearer_child(&self, i: usize, j: usize) -> Result<usize> {
+        let [a, b] = self.squared(i, j);
+        if !a.min(b).is_finite() {
+            return Err("distance overflow; rescale X");
+        }
+        let right = if a.max(b) < f64::MIN_POSITIVE {
+            self.enlarged(i, j + 1) < self.enlarged(i, j)
+        } else {
+            b < a
+        };
+        Ok(usize::from(right))
     }
 
     fn distances(&self, i: usize) -> impl Iterator<Item = f64> + '_ {
@@ -653,7 +717,7 @@ impl<'a> Distances<'a> {
 
     // Share each CSR index and value across adjacent centers while keeping
     // the center order, including the tie rule at a bisection.
-    pub fn squared<const N: usize>(&self, i: usize, j: usize) -> [f64; N] {
+    fn squared<const N: usize>(&self, i: usize, j: usize) -> [f64; N] {
         let a = match self.x {
             Features::Dense(x) => {
                 return std::array::from_fn(|k| distance2(x.row(i), self.centers.row(j + k)));
@@ -721,8 +785,12 @@ pub(super) fn transform(x: Features<'_>, centers: &Matrix) -> Result<Matrix> {
         .with_min_len(128)
         .enumerate()
         .for_each(|(i, mut row)| {
-            for (d, square) in row.iter_mut().zip(metric.distances(i)) {
-                *d = square.sqrt();
+            for (j, square) in metric.distances(i).enumerate() {
+                row[j] = if square < f64::MIN_POSITIVE {
+                    metric.enlarged(i, j).sqrt() / 2_f64.powi(640)
+                } else {
+                    square.sqrt()
+                };
             }
         });
     check(&out, centers.nrows())?;
