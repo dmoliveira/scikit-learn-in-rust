@@ -1,6 +1,10 @@
 """Compare TargetEncoder's streamed IDs to sorted plans and literal training-row refits."""
+import argparse
 from fractions import Fraction
 from itertools import product
+import json
+from pathlib import Path
+import subprocess
 import tracemalloc
 
 import numpy as np
@@ -37,13 +41,30 @@ def small_plans():
             yield 4, plan
 
 
-def check_plans():
+def lean_assignments():
+    def side(rows):
+        return ",".join(map(str, rows))
+
+    def request(n, plan):
+        return " ".join([str(n), *(f"{side(a)}:{side(b)}" for a, b in plan)])
+
+    payload = "".join(request(n, plan) + "\n" for n, plan in small_plans())
+    worker = Path(__file__).with_suffix(".lean")
+    run = subprocess.run(["lake", "env", "lean", "--run", str(worker)], input=payload,
+                         stdout=subprocess.PIPE, text=True, check=True, timeout=90)
+    return [json.loads(line) for line in run.stdout.splitlines()]
+
+
+def check_plans(lean):
     from sklearn_rust.model_selection import _checked_pairs
     from sklearn_rust.preprocessing import _fold_assignments
 
+    answers = lean_assignments() if lean else None
     count = valid = 0
     for n, plan in small_plans():
         expected = reference(plan, n)
+        if answers is not None:
+            assert answers[count] == expected, plan
         try:
             ids = _fold_assignments(_checked_pairs(iter(plan), range(n), None, None), n)
         except ValueError:
@@ -53,6 +74,9 @@ def check_plans():
             valid += 1
         count += 1
     print(f"{count} plans: {valid} exact ID vectors, {count - valid} expected rejections")
+    if answers is not None:
+        assert len(answers) == count
+        print(f"Lean, Python and sorted reference agree on all {count} plans")
 
 
 def reused(plan, n, style):
@@ -142,7 +166,9 @@ def peak(k, masks):
 
 
 if __name__ == "__main__":
-    check_plans()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lean", action="store_true", help="also run the built TargetSplits model")
+    check_plans(parser.parse_args().lean)
     check_refits()
     for masks in (False, True):
         short, long = peak(8, masks), peak(128, masks)
