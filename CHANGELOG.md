@@ -37,7 +37,8 @@ one training transform; `fit_transform` still uses combined training methods.
 
 - Python [calibration](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_calibration.py)
   configurations saved before `ensemble` was added refit with fold
-  averaging, including when the base classifier is frozen.
+  averaging, including when the base classifier is frozen. Older fitted
+  folds recover the probability or margin scale from each calibration map.
 - Python `VotingClassifier` and `StackingClassifier` now distinguish [original
   labels from class indices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#is-1-a-label-or-an-index)
   for frozen classifiers, including a stack's final estimator. With labels

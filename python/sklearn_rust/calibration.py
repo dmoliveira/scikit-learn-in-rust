@@ -106,6 +106,11 @@ class CalibratedClassifierCV(_Classifier, _Estimator):
         self.__dict__.update(state)
         # Before pooling was supported even frozen classifiers averaged folds.
         self.__dict__.setdefault("ensemble", True)
+        if "calibrated_classifiers_" in state and "_response_inputs" not in state:
+            # Folds predating pairwise slicing used all columns. The fitted
+            # map knows the response units even if the classifier API changed.
+            self._response_inputs = [(curve.response_method, None)
+                                     for _, curve in self.calibrated_classifiers_]
 
     @property
     def _pairwise_input(self):

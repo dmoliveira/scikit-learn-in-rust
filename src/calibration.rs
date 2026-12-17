@@ -218,6 +218,11 @@ impl CalibrationInput {
 }
 
 impl CalibrationMap {
+    /// Response units expected by these fitted curves at prediction time.
+    pub fn input(&self) -> CalibrationInput {
+        self.input
+    }
+
     /// Fit on responses from rows the base classifier did **not** train on.
     /// `classes` lists the classifier's labels in ascending column order,
     /// including any absent from this holdout. For binary classification a

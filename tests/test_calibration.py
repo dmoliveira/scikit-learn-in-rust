@@ -88,6 +88,27 @@ class _ReportedProbability(ClassifierMixin, BaseEstimator):
         raise AssertionError("1.10 prefers predict_proba when both responses exist")
 
 
+def test_older_calibration_keeps_the_fitted_response_even_if_a_method_appears():
+    x = np.array([0., 1.] * 4)[:, None]
+    y = np.array([11, 37] * 4)
+    model = rust.CalibratedClassifierCV(_Margins(), method="isotonic", cv=2).fit(x, y)
+    # Older folds stored the response type in the native curve alone.
+    # A new probability method would invert every prediction if preferred.
+    del model.ensemble, model._response_inputs
+    for fitted, _ in model.calibrated_classifiers_:
+        fitted.predict_proba = lambda X: np.column_stack([X[:, 0], 1. - X[:, 0]])
+    saved = copy(model.set_params(estimator=_ReportedProbability(True)))
+    assert_array_equal(saved.predict(x), y)
+    assert saved.get_params()["ensemble"] is True
+    with pytest.raises(ValueError, match="at least two classes"):
+        saved.fit(x, np.zeros(len(y)))
+    assert_array_equal(saved.predict(x), y)
+    assert_array_equal(saved.fit(x, y).predict(x), y)
+    # On refit the new classifier uses probabilities in reverse class order.
+    del saved._response_inputs
+    assert_array_equal(copy(saved).predict(x), y)
+
+
 def test_older_pairwise_calibration_keeps_its_training_columns():
     x = np.arange(8.)
     distances = abs(x[:, None] - x)

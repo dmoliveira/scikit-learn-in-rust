@@ -34,6 +34,14 @@ impl CalibrationMap {
             .map_err(invalid)
     }
 
+    #[getter]
+    fn response_method(&self) -> &'static str {
+        match self.0.input() {
+            CalibrationInput::Probabilities => "predict_proba",
+            CalibrationInput::DecisionScores => "decision_function",
+        }
+    }
+
     fn predict_proba<'py>(
         &self,
         py: Python<'py>,
