@@ -40,6 +40,22 @@
   },
   "shared_proofs": [
     {
+      "test": "tests/test_native_cv.py",
+      "paths": ["ensemble.StackingClassifier", "ensemble.StackingRegressor", "preprocessing.TargetEncoder"],
+      "theorems": [
+        {
+          "name": "coverage_iff",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Exactly n writes covering all n row positions are a permutation, even if repeated indices would leave the same bitmap."
+        },
+        {
+          "name": "owner_before",
+          "path": "proofs/ClassColumns.lean",
+          "scope": "Every assigned row carries an earlier fold ID than the next fold to be processed, even before checking final coverage."
+        }
+      ]
+    },
+    {
       "test": "benchmarks/check_split_inputs.py",
       "paths": [
         "covariance.GraphicalLassoCV", "linear_model.RidgeCV", "linear_model.RidgeClassifierCV",
@@ -15445,7 +15461,7 @@
         "tests/target_encoding.rs", "tests/test_target_encoding.py", "tests/test_native_cv.py",
         "tests/test_label_identity.py", "tests/test_fitted_templates.py", "tests/test_declared_categories.py",
         "benchmarks/check_category_pool.py", "benchmarks/check_target_blend.py",
-        "benchmarks/check_target_layout.py"
+        "benchmarks/check_target_layout.py", "benchmarks/check_target_splits.py"
       ],
       "theorems": [
         {
@@ -15472,6 +15488,131 @@
           "name": "checked_rows",
           "path": "proofs/SplitSnapshots.lean",
           "scope": "Before assigning fold IDs, each accepted one-dimensional mask or integer side decodes to a nonempty list of in-range row positions."
+        },
+        {
+          "name": "marked",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "After clearing the per-pair bitmap and marking the decoded training and validation sides, a row is marked exactly when either side contains it."
+        },
+        {
+          "name": "pair_iff",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "The combined side length and bitmap test accept precisely permutations of the n row positions. Overlap, repeats and gaps all fail."
+        },
+        {
+          "name": "prefix_bound",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "Every successful prefix claims at least one validation row per fold and at most n rows altogether."
+        },
+        {
+          "name": "sentinel",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "For each valid prefix the unsigned marker n identifies exactly the rows that have never belonged to a validation side."
+        },
+        {
+          "name": "next_pair",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "From a valid prefix the nonempty-side, coverage and unassigned-slot checks pass exactly when the extended prefix consists of complements with distinct validation rows."
+        },
+        {
+          "name": "rejected_suffix",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "Once a pair fails, no extension of the decoded prefix can restore success. The Python reader raises before advancing the outer generator."
+        },
+        {
+          "name": "scanned",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "A scan through any number of pairs returns a vector exactly for valid prefixes, and its entries are the validation owners or the unassigned marker."
+        },
+        {
+          "name": "assigned",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "The final check returns precisely a nonempty complementary plan whose concatenated validation sides are a permutation, with the corresponding owner vector."
+        },
+        {
+          "name": "stack",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "A complementary encoder partition implies stacking's weaker requirements of one validation write per row and no training overlap in that fold."
+        },
+        {
+          "name": "assigned_holdout",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "The assigned ID of each in-range row names the unique fold and test position holding it out, with that row excluded from training."
+        },
+        {
+          "name": "membership",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "For a successful assignment, equality with a fold ID recovers the validation side and inequality recovers the training side on the original row domain."
+        },
+        {
+          "name": "validation_id",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "Every accepted fold number appears at a source row in the emitted ID vector."
+        },
+        {
+          "name": "native_ids",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "The vector sent to the native partition check has length n, at least two and at most n distinct IDs, maximum k−1 and support exactly 0 through k−1."
+        },
+        {
+          "name": "reorder",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "Permuting the decoded training and validation lists independently within each fold preserves rejection or the entire ID vector. Fold order stays fixed."
+        },
+        {
+          "name": "yielded_membership",
+          "path": "proofs/TargetSplits.lean",
+          "scope": "With each side owned at its yield and both readers successful, the IDs recover membership at the two distinct yields, including masks and reused storage."
+        },
+        {
+          "name": "training_rows",
+          "path": "proofs/TargetRefits.lean",
+          "scope": "Removing the held ID from any permutation of the rows gives a permutation of the supplied training list, including multiplicities."
+        },
+        {
+          "name": "category_rows",
+          "path": "proofs/TargetRefits.lean",
+          "scope": "The same correspondence holds within the queried key, even when no peer survives on the training side."
+        },
+        {
+          "name": "prior_summary",
+          "path": "proofs/TargetRefits.lean",
+          "scope": "For fixed fold-sorted rows and deterministic reductions, the prior summary has the supplied positive training length and depends only on those targets."
+        },
+        {
+          "name": "explicit_isolation",
+          "path": "proofs/TargetRefits.lean",
+          "scope": "With fixed order, coding, keys and deterministic operations, agreement on the splitter's training list suffices for equality of the held encoding, without associativity."
+        },
+        {
+          "name": "perm_moments",
+          "path": "proofs/TargetEncoding.lean",
+          "scope": "Permuting rational targets preserves their exact count, mean and centered scatter. Rounded sums need not be invariant."
+        },
+        {
+          "name": "explicit_refit",
+          "path": "proofs/TargetRefits.lean",
+          "scope": "In exact arithmetic the two moment inputs or fallback mean can be computed directly from the yielded training indices in their supplied order."
+        },
+        {
+          "name": "explicit_class",
+          "path": "proofs/TargetRefits.lean",
+          "scope": "On a valid field the held class indicator result equals a rational refit on that fold's explicit training list with the same smoothing rule."
+        },
+        {
+          "name": "explicit_cell",
+          "path": "proofs/TargetRefits.lean",
+          "scope": "The column-major training address for a checked field, label and test row holds the rational class refit on the corresponding train side."
+        },
+        {
+          "name": "missing_label",
+          "path": "proofs/TargetRefits.lean",
+          "scope": "An original class absent from the supplied training list keeps its slot and receives exactly zero at the held row."
+        },
+        {
+          "name": "yielded_cell",
+          "path": "proofs/TargetRefits.lean",
+          "scope": "Given owned checked sides, accepted IDs and valid field and class axes, the exact cell of a row at the second yield uses the first yield's training rows, even if the generator overwrites both."
         },
         {
           "name": "permutation_order",
