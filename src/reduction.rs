@@ -5,7 +5,7 @@ use ndarray::ArrayView1;
 use std::array;
 
 mod products;
-pub(crate) use products::{Products, weighted_contrast, weighted_mean};
+pub(crate) use products::{Products, rounded_mean, weighted_contrast, weighted_mean};
 
 /// Power-of-two divisor for a finite, nonnegative maximum. Keep the
 /// smallest normal divisor for an all-zero or subnormal input.

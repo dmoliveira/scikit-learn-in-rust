@@ -52,6 +52,38 @@ fn mixed_binary_and_weighted_blocks_match_the_interval_formula() -> Result<()> {
 }
 
 #[test]
+fn tiny_weighted_blocks_can_move_or_cancel_the_whole_plateau() -> Result<()> {
+    let m = f64::MAX;
+    for (y, w, height) in [
+        (array![m, 1.], array![1., m], 2.),
+        (array![m, -1.], array![1., m], 0.),
+        (array![m, 0.], array![1., m], 1.),
+        (array![0., -m], array![m, 1.], -1.),
+        // The smaller *share* underflows even though the answer is normal.
+        (
+            array![2f64.powi(900), 0.],
+            array![2f64.powi(-700), 2f64.powi(700)],
+            2f64.powi(-500),
+        ),
+    ] {
+        for sign in [1., -1.] {
+            let cfg = IsotonicRegression {
+                increasing: Some(sign > 0.),
+                ..Default::default()
+            };
+            let targets = &y * sign;
+            let want = Vector::from_elem(2, sign * height);
+            assert_eq!(isotonic_regression(&targets, Some(&w), sign > 0.)?, want);
+            for x in [array![0., 1.], array![1., 1.]] {
+                let model = cfg.fit_with_sample_weight(&x, &targets, &w)?;
+                assert_eq!(model.predict(&x)?, want);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_binary_plateau_at_one_quarter_stays_on_the_bin_edge() -> Result<()> {
     // Ordered calibration rows 138..146 in the held-out digits exercise.
     // Merging the means of the first three and last five gives 0.25.next_up().

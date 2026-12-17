@@ -2,6 +2,7 @@
 //! linear after sorting; only the ends of each plateau survive in the fit.
 use crate::{
     Result, Vector,
+    reduction::rounded_mean,
     sample_weight::{self, Rules},
 };
 
@@ -158,10 +159,19 @@ impl Level {
         if !weight.is_finite() {
             return Err("sample weight overflow");
         }
-        Ok(Self::Weighted {
-            mean: blend(a, b, right / weight),
-            weight,
-        })
+        let t = right / weight;
+        let mean = blend(a, b, t);
+        // A share rounded to one can erase the entire other block.
+        // Also recover a tiny share or cancellation of opposite heights
+        // before the next comparison decides whether to pool again.
+        let mean = if a == b {
+            a
+        } else if !t.is_normal() || !mean.is_normal() || mean.abs() < 0.25 * a.abs() {
+            rounded_mean(&[(a, left), (b, right)])
+        } else {
+            mean.clamp(a.min(b), a.max(b))
+        };
+        Ok(Self::Weighted { mean, weight })
     }
 }
 

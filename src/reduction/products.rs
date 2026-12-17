@@ -3,6 +3,8 @@
 //! (including 2ab) needs at most 107 bits, and alignment adds at most 19.
 //! Split before adding: even four contributions per coordinate for 2^64
 //! coordinates fit comfortably in each i128 digit.
+use std::cmp::Ordering;
+
 const BITS: usize = 20;
 const BASE: i128 = 1 << BITS;
 const UNIT: usize = 1074;
@@ -39,9 +41,13 @@ impl Products {
         self.accumulate(a, b, 2);
     }
 
-    pub(crate) fn positive(mut self) -> bool {
+    fn sign(mut self) -> Ordering {
         self.carry();
-        self.0[PRODUCT - 1] >= 0 && self.0.iter().any(|&d| d != 0)
+        self.0.iter().rev().find(|&&d| d != 0).unwrap_or(&0).cmp(&0)
+    }
+
+    pub(crate) fn positive(self) -> bool {
+        self.sign().is_gt()
     }
 
     pub(crate) fn rounded(self) -> f64 {
@@ -153,7 +159,8 @@ impl<const N: usize> Digits<N> {
     }
 }
 
-/// Finite scores and nonnegative weights with at least one contributor.
+/// Finite scores with nonnegative weights after grouping equal scores
+/// and positive total weight. A distance may be supplied as two terms.
 /// Use original products when normalized weights would vanish, products
 /// overflow, or opposite scores can cancel. Round only after summation.
 #[cold]
@@ -179,6 +186,41 @@ pub(crate) fn weighted_mean(pairs: impl Iterator<Item = (f64, f64)>) -> f64 {
     // input scores, so the divisor exponent is still at least -124.
     let unit = (w.2 - 128).max(x.2.saturating_sub(900));
     dot.read(x, unit) / mass.read(w, unit)
+}
+
+/// Round a short convex combination once, even when the scaled numerator
+/// and denominator of `weighted_mean` both round before division. The
+/// estimate locates the neighbors; exact cross products decide between them.
+#[cold]
+pub(crate) fn rounded_mean(pairs: &[(f64, f64)]) -> f64 {
+    let mut y = weighted_mean(pairs.iter().copied()).clamp(-f64::MAX, f64::MAX);
+    loop {
+        // Is the true quotient beyond the midpoint toward z? Neither the
+        // midpoint nor a difference of two input coordinates needs to fit.
+        let prefer = |z: f64| {
+            if !z.is_finite() {
+                return false;
+            }
+            let mut gap = Products::ZERO;
+            for &(v, w) in pairs {
+                gap.add_twice(v, w);
+                gap.add(-y, w);
+                gap.add(-z, w);
+            }
+            match gap.sign() {
+                Ordering::Less => z < y,
+                Ordering::Greater => z > y,
+                Ordering::Equal => y.to_bits() & 1 != 0,
+            }
+        };
+        if prefer(y.next_up()) {
+            y = y.next_up();
+        } else if prefer(y.next_down()) {
+            y = y.next_down();
+        } else {
+            return y;
+        }
+    }
 }
 
 // A difference of weighted cross moments. For D_j=(x-x_j)(z-z_j),
@@ -273,6 +315,22 @@ mod tests {
             s.add(a, b);
             s.add(tiny, tiny);
             assert_eq!(s.rounded(), v.next_up());
+        }
+    }
+
+    #[test]
+    fn quotient_rounds_at_the_true_midpoint_after_cancellation() {
+        let tiny = f64::from_bits(1);
+        for a in [0., tiny, 0.5, 1., 1_f64.next_up(), f64::MAX.next_down()] {
+            let b = a.next_up();
+            let tie = if a.to_bits() & 1 == 0 { a } else { b };
+            for sign in [1., -1.] {
+                let mean =
+                    |extra| rounded_mean(&[(sign * a, 1.), (sign * b, 1.), (sign * extra, tiny)]);
+                assert_eq!(mean(a), sign * a);
+                assert_eq!(mean(b), sign * b);
+                assert_eq!(rounded_mean(&[(sign * a, 1.), (sign * b, 1.)]), sign * tie);
+            }
         }
     }
 }
