@@ -57,20 +57,26 @@ class _Voting(_EnsembleMembers):
         """One unweighted prediction column per active estimator."""
         members = self._members()
         rows = X.shape[0] if hasattr(X, "shape") else len(X)
+        classifier = self._estimator_type == "classifier"
+        if classifier:
+            votes = np.empty((rows, len(members)), dtype=np.intp)
         columns = []
-        for est, original in zip(members, self._original_labels, strict=True):
+        for j, (est, original) in enumerate(zip(members, self._original_labels, strict=True)):
             values = est.predict(X)
-            column = _label_array(values) if self._estimator_type == "classifier" else np.asarray(values)
+            column = _label_array(values) if classifier else np.asarray(values)
             if column.shape not in ((rows,), (rows, 1)):
                 raise ValueError("Expected one prediction per sample from each voter")
-            if self._estimator_type == "classifier":
+            # Capture before another predictor reuses the same output buffer.
+            if classifier:
                 # Mixing int64 and uint64 in column_stack would produce floats.
+                column = column.reshape(-1)
                 if original:
-                    column = self._known_labels(column.reshape(-1), self.classes_).view(np.intp)
+                    votes[:, j] = self._known_labels(column, self.classes_)
                 else:
-                    column = _class_indices(column, len(self.classes_))
-            columns.append(column)
-        return np.column_stack(columns)
+                    votes[:, j] = _class_indices(column, len(self.classes_))
+            else:
+                columns.append(column.copy())
+        return votes if classifier else np.column_stack(columns)
 
     def get_feature_names_out(self, input_features=None):
         self._members()
@@ -120,7 +126,7 @@ class VotingClassifier(_Classifier, _Voting):
     def _probabilities(self, X):
         members = self._members()
         codes = np.arange(len(self.classes_))
-        return [_class_probabilities(est, X, self.classes_ if original else codes)
+        return [_class_probabilities(est, X, self.classes_ if original else codes).copy()
                 for est, original in zip(members, self._original_labels, strict=True)]
 
     @property

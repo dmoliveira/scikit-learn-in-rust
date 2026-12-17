@@ -7,6 +7,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import ensemble
+from sklearn.base import BaseEstimator
 from sklearn.exceptions import NotFittedError
 from sklearn.kernel_ridge import KernelRidge
 from sklearn.model_selection import KFold
@@ -129,6 +130,36 @@ def test_frozen_and_trainable_kernels_share_rows_but_use_different_reference_col
         held[test] = KernelRidge().fit(x[train], y[train]).predict(x[test])
     assert_allclose(stack.final_estimator_.X_fit_, np.column_stack([original.predict(gram), held]),
                     rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("cv", [3, "prefit"])
+def test_each_stack_block_captures_its_own_view_before_the_next_response(cv):
+    x = np.arange(12.)[:, None]
+    y = np.array(["left", "right"] * 6)
+    scratch = np.empty((len(x), 2))
+
+    class Scores(BaseEstimator):
+        def __init__(self, p):
+            self.p = p
+
+        def fit(self, X, y):
+            self.classes_ = np.unique(y)
+            return self
+
+        def predict_proba(self, X):
+            scratch[:] = [1. - self.p, self.p]
+            return scratch[:len(X)]
+
+    class Record(BaseEstimator):
+        def fit(self, X, y):
+            self.inputs_ = X.copy()
+            return self
+
+    members = [("low", Scores(.25).fit(x, y)), ("high", Scores(.75).fit(x, y))]
+    stack = rust.StackingClassifier(members, Record(), cv=cv).fit(x, y)
+    expected = np.tile([.25, .75], (len(x), 1))
+    assert_array_equal(stack.final_estimator_.inputs_, expected)
+    assert_array_equal(stack.transform(x), expected)
 
 
 def test_member_parallelism_is_bounded_and_preserves_template_order():

@@ -304,6 +304,12 @@ def _stack_predictions(model, x, method, classes, train_y=None, *, prefit=False)
     return pred[:, None] if pred.ndim == 1 else pred
 
 
+def _stack_query(model, x, method, classes, *, prefit):
+    # Fold results are written straight to cols[test]. Full batches must
+    # survive other members that return views of the same scratch array.
+    return _stack_predictions(model, x, method, classes, prefit=prefit).copy()
+
+
 def _stack_columns(blocks, x, passthrough):
     if passthrough:
         if hasattr(x, "tocsr"):
@@ -372,7 +378,7 @@ class _Stacking(_EnsembleMembers):
                 if not _wrapped_is_fitted(est):
                     raise _not_fitted()
                 method = _stack_method(name, est, requested)
-                return est, method, _stack_predictions(est, x, method, classes, prefit=True), classes
+                return est, method, _stack_query(est, x, method, classes, prefit=True), classes
             fitted = _fresh_estimator(est).fit(x, y, **params)
             method = _stack_method(name, fitted, requested)
             keys = classes if _original_labels(fitted, classes) else encoded
@@ -417,7 +423,7 @@ class _Stacking(_EnsembleMembers):
         x = X if hasattr(X, "tocsr") else _array(X)
         if x.ndim != 2 or x.shape[1] != self.n_features_in_:
             raise ValueError("Input width does not match the fitted stack")
-        blocks = [_stack_predictions(m, x, method, keys, prefit=self._prefit)
+        blocks = [_stack_query(m, x, method, keys, prefit=self._prefit)
                   for m, method, keys in zip(members, self.stack_method_, self._member_classes, strict=True)]
         if [b.shape[1] for b in blocks] != self._n_feature_outs:
             raise ValueError("Prediction widths do not match the fitted stack")

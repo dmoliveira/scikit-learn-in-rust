@@ -92,6 +92,35 @@ def test_drop_is_a_string_marker_and_negative_jobs_use_python_arithmetic(monkeyp
     assert_array_equal(model.get_feature_names_out(), ["votingregressor_a", "votingregressor_b"])
 
 
+def test_reused_prediction_arrays_do_not_change_an_earlier_vote():
+    x, y = np.arange(6.)[:, None], np.array([7, 31] * 3)
+    hard = np.empty((len(x), 1), dtype=np.intp)
+    soft = np.empty((len(x), 2))
+
+    class Shared(_Constant):
+        def fit(self, X, y):
+            self.classes_ = np.unique(y)
+            return super().fit(X, y)
+
+        def predict(self, X):
+            hard[:] = self.label
+            return hard
+
+        def predict_proba(self, X):
+            soft[:] = [1 - self.label, self.label]
+            return soft
+
+    members = [("left", Shared(0)), ("right", Shared(1))]
+    reg = rust.VotingRegressor(members, weights=[3, 1]).fit(x, y)
+    vote = rust.VotingClassifier(members, weights=[3, 1]).fit(x, y)
+    assert_array_equal(reg.predict(x), np.full(len(x), .25))
+    assert_array_equal(vote.transform(x), np.tile([0, 1], (len(x), 1)))
+    assert_array_equal(vote.predict(x), np.full(len(x), 7))
+    vote.set_params(voting="soft")
+    assert_array_equal(vote.transform(x), np.tile([1., 0., 0., 1.], (len(x), 1)))
+    assert_array_equal(vote.predict_proba(x), np.tile([.75, .25], (len(x), 1)))
+
+
 @pytest.mark.parametrize("jobs", [1, 2])
 @pytest.mark.parametrize("passthrough", [False, True])
 def test_stack_keeps_the_method_and_inputs_requested_at_fit(jobs, passthrough):
