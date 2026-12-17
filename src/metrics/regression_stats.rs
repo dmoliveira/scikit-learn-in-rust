@@ -23,8 +23,30 @@ fn finite_nonnegative(v: f64) -> bool {
     v.is_finite() & (v >= 0.)
 }
 
-// Keep the mean relative to the first nonzero-weight value. A large
-// constant offset then cancels before any small increments are added.
+// All targets and residuals in the row use the same two weights.
+#[derive(Clone, Copy)]
+enum Blend {
+    Regular { fraction: f64, correction: f64 },
+    Extreme { mass: f64, weight: f64 },
+}
+
+impl Blend {
+    fn new(mass: f64, weight: f64, total: f64) -> Self {
+        let fraction = if weight == 0. { 0. } else { weight / total };
+        let correction = mass * fraction;
+        if (fraction < f64::MIN_POSITIVE) | (fraction == 1.) | (correction < f64::MIN_POSITIVE) {
+            Self::Extreme { mass, weight }
+        } else {
+            Self::Regular {
+                fraction,
+                correction,
+            }
+        }
+    }
+}
+
+// Keep the mean relative to a contributing value. A large constant
+// offset then cancels before any small increments are added.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 struct Moments {
@@ -41,6 +63,34 @@ impl Moments {
     fn merge(&mut self, other: Self, fraction: f64, correction: f64) {
         let d = (other.base - self.base) + (other.offset - self.offset);
         self.offset += fraction * d;
+        self.scatter += other.scatter + correction * d * d;
+    }
+
+    // Form the correction from the smaller mass and the *larger* share.
+    // The latter is at least 1/2, even when the other share rounds to zero.
+    // Anchor at the heavier side: adding a rounded share of one to a distant
+    // base can erase that side's mean and corrupt the next merge.
+    #[cold]
+    fn merge_extreme(&mut self, mut other: Self, a: f64, b: f64) {
+        if a < b {
+            std::mem::swap(self, &mut other);
+        }
+        let (small, large) = (a.min(b), a.max(b));
+        // Lift even half the smallest subnormal to normal range. Scale
+        // the two differences down before subtracting opposite extremes.
+        let unit = if small < 2. * f64::MIN_POSITIVE {
+            (1_u32 << 27) as f64
+        } else {
+            1.
+        };
+        let d = (other.base / unit - self.base / unit) + (other.offset / unit - self.offset / unit);
+        let correction = (small * unit * unit) * (large / (a + b));
+        let share = (small * unit) / (a + b);
+        self.offset += if share < f64::MIN_POSITIVE {
+            ((small * unit) * d) / (a + b)
+        } else {
+            share * d
+        };
         self.scatter += other.scatter + correction * d * d;
     }
 }
@@ -90,9 +140,21 @@ impl Output {
             relative: (w * d.abs()) / y.abs().max(f64::EPSILON),
         }
     }
-    fn merge(&mut self, other: Self, fraction: f64, correction: f64) {
-        self.truth.merge(other.truth, fraction, correction);
-        self.error.merge(other.error, fraction, correction);
+    #[inline]
+    fn merge(&mut self, other: Self, blend: Blend) {
+        match blend {
+            Blend::Regular {
+                fraction,
+                correction,
+            } => {
+                self.truth.merge(other.truth, fraction, correction);
+                self.error.merge(other.error, fraction, correction);
+            }
+            Blend::Extreme { mass, weight } => {
+                self.truth.merge_extreme(other.truth, mass, weight);
+                self.error.merge_extreme(other.error, mass, weight);
+            }
+        }
         self.under += other.under;
         self.over += other.over;
         self.squared += other.squared;
@@ -102,7 +164,7 @@ impl Output {
     // Check even excluded rows, but skip their residuals: two finite
     // values can have a difference outside the range of f64.
     #[inline]
-    fn observe(&mut self, y: f64, p: f64, weight: f64, mass: f64, fraction: f64) -> Result<()> {
+    fn observe(&mut self, y: f64, p: f64, weight: f64, mass: f64, blend: Blend) -> Result<()> {
         if !(y.is_finite() & p.is_finite()) {
             return Err("expected finite observations and predictions");
         }
@@ -111,16 +173,16 @@ impl Output {
             if mass == 0. {
                 *self = row;
             } else {
-                self.merge(row, fraction, mass * fraction);
+                self.merge(row, blend);
             }
         }
         Ok(())
     }
 
     #[inline]
-    fn try_merge(&mut self, other: Self, fraction: f64, correction: f64) -> Result<()> {
+    fn try_merge(&mut self, other: Self, blend: Blend) -> Result<()> {
         let mut next = *self;
-        next.merge(other, fraction, correction);
+        next.merge(other, blend);
         next.validate()?;
         *self = next;
         Ok(())
@@ -210,8 +272,7 @@ impl RegressionStats {
         let step = |i: usize, previous: f64| {
             let weight = w.map_or(1., |weights| weights[i]);
             let mass = previous + weight;
-            let fraction = if weight == 0. { 0. } else { weight / mass };
-            (weight, mass, fraction)
+            (weight, mass, Blend::new(previous, weight, mass))
         };
         // A single target needs no row views or inner column loop. Keep
         // logical order even when one of the inputs has a negative stride.
@@ -220,16 +281,16 @@ impl RegressionStats {
         {
             let mut summary = Output::default();
             for (i, (&v, &u)) in a.iter().zip(b).enumerate() {
-                let (weight, mass, fraction) = step(i, state.mass);
-                summary.observe(v, u, weight, state.mass, fraction)?;
+                let (weight, mass, blend) = step(i, state.mass);
+                summary.observe(v, u, weight, state.mass, blend)?;
                 state.mass = mass;
             }
             *out = summary;
         } else {
             for (i, (a, b)) in y.rows().into_iter().zip(p.rows()).enumerate() {
-                let (weight, mass, fraction) = step(i, state.mass);
+                let (weight, mass, blend) = step(i, state.mass);
                 for ((&v, &u), out) in a.iter().zip(b).zip(&mut state.outputs) {
-                    out.observe(v, u, weight, state.mass, fraction)?;
+                    out.observe(v, u, weight, state.mass, blend)?;
                 }
                 state.mass = mass;
             }
@@ -260,12 +321,18 @@ impl RegressionStats {
             return Err("expected finite observations and predictions");
         }
         let row = Output::observation(y, predicted, 1.);
-        if self.mass == 0. || self.outputs.len() != 1 {
+        // In this interval a unit row has a normal share at most 1/2
+        // and a correction of at least 1/2 (up to rounding).
+        if !(1. ..=1. / f64::MIN_POSITIVE).contains(&self.mass) || self.outputs.len() != 1 {
             return self.merge_outputs(1, 1., &[row]);
         }
         let (rows, mass) = self.checked_totals(1, 1.)?;
         let fraction = 1. / mass;
-        self.outputs[0].try_merge(row, fraction, self.mass * fraction)?;
+        let blend = Blend::Regular {
+            fraction,
+            correction: self.mass * fraction,
+        };
+        self.outputs[0].try_merge(row, blend)?;
         self.rows = rows;
         self.mass = mass;
         Ok(())
@@ -312,18 +379,17 @@ impl RegressionStats {
             self.outputs.clear();
             self.outputs.extend_from_slice(outputs);
         } else if weight > 0. {
-            let fraction = weight / mass;
-            let correction = self.mass * fraction;
+            let blend = Blend::new(self.mass, weight, mass);
             if let ([a], [b]) = (self.outputs.as_mut_slice(), outputs) {
-                a.try_merge(*b, fraction, correction)?;
+                a.try_merge(*b, blend)?;
             } else {
                 // Preflight every column before writing any, without a scratch vector.
                 for (mut next, &b) in self.outputs.iter().copied().zip(outputs) {
-                    next.merge(b, fraction, correction);
+                    next.merge(b, blend);
                     next.validate()?;
                 }
                 for (a, &b) in self.outputs.iter_mut().zip(outputs) {
-                    a.merge(b, fraction, correction);
+                    a.merge(b, blend);
                 }
             }
         }

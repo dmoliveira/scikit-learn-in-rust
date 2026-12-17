@@ -213,6 +213,73 @@ fn zero_and_small_weights_can_keep_extreme_observations_finite() -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "serde")]
+#[test]
+fn tiny_shares_and_subnormal_masses_survive_merges_in_both_orders() -> Result<()> {
+    let min = f64::from_bits(1);
+    let large = 2_f64.powi(1023);
+    for (a, b, left, right, r2) in [
+        // Only the light row has a residual. Its weight cancels in R².
+        (2_f64.powi(800), 2_f64.powi(-300), 0., 1., 0.75),
+        // The between-row coefficient is half the smallest subnormal.
+        (min, min, 0., 2_f64.powi(537), 0.5),
+        // The difference itself overflows, but its weighted square fits.
+        (min, min, -large, large, 0.75),
+    ] {
+        let y = array![[left, left], [right, right]];
+        let p = &y * array![0.5, 1.];
+        for order in [[0, 1], [1, 0]] {
+            let y = y.select(Axis(0), &order);
+            let p = p.select(Axis(0), &order);
+            let w = array![a, b].select(Axis(0), &order);
+            let direct = RegressionStats::from_weighted(&y, &p, &w)?;
+            let mut merged = RegressionStats::default();
+            for i in 0..2 {
+                merged.partial_fit_with_sample_weight(
+                    &y.select(Axis(0), &[i]),
+                    &p.select(Axis(0), &[i]),
+                    &array![w[i]],
+                )?;
+                merged = serde_json::from_slice(&serde_json::to_vec(&merged).unwrap()).unwrap();
+            }
+            for summary in [direct, merged] {
+                assert_eq!(summary.raw_values(R2, true)?, array![r2, 1.]);
+                assert_eq!(
+                    summary.raw_values(ExplainedVariance, true)?,
+                    array![0.75, 1.]
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_distant_light_anchor_cannot_erase_the_next_pair() -> Result<()> {
+    let far = array![[2_f64.powi(60)]];
+    let mut summary = RegressionStats::from_weighted(&far, &far, &array![2_f64.powi(-200)])?;
+    summary.partial_fit_one(1., 1.)?;
+    summary.partial_fit_one(2., 1.5)?;
+    // The first row contributes less than 2^-79 to the target scatter.
+    assert_eq!(summary.score(R2)?, 0.5);
+    assert_eq!(summary.score(ExplainedVariance)?, 0.75);
+    Ok(())
+}
+
+#[test]
+fn a_tiny_share_can_still_overflow_the_last_target() -> Result<()> {
+    let zero = array![[0., 0.]];
+    let mut stats = RegressionStats::from_weighted(&zero, &zero, &array![2_f64.powi(900)])?;
+    let far = array![[1., 2_f64.powi(650)]];
+    let shard = RegressionStats::from_weighted(&far, &far, &array![2_f64.powi(-200)])?;
+    // Perfect predictions, but the second target needs scatter 2^1100.
+    assert!(stats.merge(&shard).is_err());
+    assert_eq!(stats.count(), 1);
+    stats.merge(&RegressionStats::from_batch(&zero, &zero)?)?;
+    assert!(stats.raw_values(R2, false)?.iter().all(|x| x.is_nan()));
+    Ok(())
+}
+
 #[test]
 fn price_each_direction_after_merging() -> Result<()> {
     let mut stats = RegressionStats::from_vectors(&array![1e18], &array![0.])?;

@@ -184,6 +184,31 @@ fn pursuit_never_substitutes_an_empty_path_for_a_finite_validation_winner() -> R
 }
 
 #[test]
+fn ridge_fold_keeps_a_target_whose_weight_share_rounds_to_zero() -> Result<()> {
+    // Slope = 1/(1+alpha). Only the light row has an error, and its
+    // weight occurs in both the loss and the target scatter.
+    let x = array![[1.], [0.], [0.], [1.]];
+    let y = x.column(0).to_owned();
+    let w = array![1., 1., 2_f64.powi(800), 2_f64.powi(-300)];
+    let cfg = RidgeCV {
+        fit_intercept: false,
+        ..RidgeCV::new([3., 1.])
+    };
+    for test in [vec![2, 3], vec![3, 2]] {
+        let split = Split {
+            train: vec![0, 1],
+            test,
+        };
+        let fit = cfg.fit_with_splits(&x, &y, &[split], Some(&w))?;
+        assert_eq!(fit.alpha, array![1.]);
+        assert!((fit.scores[[0, 0]] - 7. / 16.).abs() < 1e-14);
+        assert!((fit.scores[[1, 0]] - 0.75).abs() < 1e-14);
+        assert!((fit.coef[0] - 0.5).abs() < 1e-14);
+    }
+    Ok(())
+}
+
+#[test]
 fn perfect_ridge_folds_have_unit_mean_at_every_repetition() -> Result<()> {
     let x = array![[-1.], [1.], [-1.], [1.]];
     let y = array![7, 11, 7, 11];
