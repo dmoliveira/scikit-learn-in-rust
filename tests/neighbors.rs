@@ -483,6 +483,105 @@ fn nca_separates_neighboring_classes() -> Result<()> {
 }
 
 #[test]
+fn nca_subtracts_large_squared_distances_before_exponentiation() -> Result<()> {
+    // For row zero, two hits have d² = a²+1, two misses d² = a²+4.
+    // Each outer point has just its opposite-class partner at distance
+    // one; other weights round to zero. Only the origin has a gradient.
+    let cfg = NeighborhoodComponentsAnalysis {
+        n_components: 2,
+        max_iter: 1,
+    };
+    let hit = 1. / (1. + (-3_f64).exp());
+    let gradient = 6. * hit * (1. - hit);
+    let init = array![[1., 0.], [0., 1.]];
+    for a in [64., 1e8, 2_f64.powi(40), 1e155, f64::MAX] {
+        let x = array![[0., 0.], [a, 1.], [a, 2.], [-a, 1.], [-a, 2.]];
+        let y = array![1, 1, 0, 1, 0];
+        let fit = cfg.fit_initialized(&x, &y, &init, 1.)?;
+        assert_eq!(fit.n_iter, 0);
+        assert!((fit.objective - hit).abs() < 1e-14, "a={a:e}");
+        assert!((fit.gradient_norm - gradient).abs() < 1e-14, "a={a:e}");
+        let step = cfg.fit(&x, &y)?;
+        assert_eq!(step.n_iter, 1);
+        // The small control uses the ordinary rounded matrix product.
+        let tol = if a == 64. { 2e-12 } else { 0. };
+        assert!((step.components[[0, 0]] - 1.).abs() <= tol);
+        assert_eq!(step.components[[0, 1]], 0.);
+        assert_eq!(step.components[[1, 0]], 0.);
+        assert!((step.components[[1, 1]] - 1. - gradient).abs() < 1e-14);
+    }
+    Ok(())
+}
+
+#[test]
+fn nca_probability_can_round_to_one_before_its_slope_vanishes() -> Result<()> {
+    let x = array![[0.], [1.], [8.]];
+    let fit = NeighborhoodComponentsAnalysis {
+        n_components: 1,
+        max_iter: 1,
+    }
+    .fit(&x, &array![1, 1, 0])?;
+    // The third point has no hits. The first two have one hit and one
+    // miss, with squared distance gaps 64−1 and 49−1 respectively.
+    let slope = |gap: f64| 2. * gap * (-gap).exp() / (1. + (-gap).exp()).powi(2);
+    assert_eq!(fit.objective, 2.);
+    assert!((fit.gradient_norm / (slope(63.) + slope(48.)) - 1.).abs() < 1e-14);
+    Ok(())
+}
+
+#[test]
+fn nca_mirrored_groups_cancel_even_with_three_distinct_weights() -> Result<()> {
+    let a = f64::MAX;
+    let x = array![
+        [a, 1.],
+        [a, 2.],
+        [a, 3.],
+        [0., 0.],
+        [-a, 1.],
+        [-a, 2.],
+        [-a, 3.]
+    ];
+    let cfg = NeighborhoodComponentsAnalysis {
+        n_components: 2,
+        max_iter: 1,
+    };
+    let y = array![1, 0, 0, 1, 1, 0, 0];
+    let fit = cfg.fit_initialized(&x, &y, &Matrix::eye(2), 1.)?;
+    // Origin: weights proportional to (1, e^-3, e^-8) on each side.
+    // Within each group only the two remaining heights contribute.
+    let w = (-3_f64).exp();
+    let v = (-8_f64).exp();
+    let p = 1. / (1. + w + v);
+    let q = 1. / (1. + w);
+    assert!((fit.objective - (p + 2. * (0.5 + q))).abs() < 1e-14);
+    let derivative = (6. * w + 16. * v) * p * p + 12. * w * q * q;
+    assert!((fit.gradient_norm - derivative).abs() < 1e-14);
+    let step = cfg.fit(&x, &y)?;
+    assert_eq!(step.components.row(0), array![1., 0.]);
+    assert_eq!(step.components[[1, 0]], 0.);
+    assert!((step.components[[1, 1]] - 1. - derivative).abs() < 1e-14);
+    Ok(())
+}
+
+#[test]
+fn nca_overflowing_distances_cannot_hide_a_neighbor_or_create_one() -> Result<()> {
+    let cfg = NeighborhoodComponentsAnalysis {
+        n_components: 1,
+        max_iter: 3,
+    };
+    let a = f64::MAX;
+    for x in [array![[-a], [a], [-a], [a]], array![[a], [-a], [a], [-a]]] {
+        let fit = cfg.fit(&x, &array![0, 1, 0, 1])?;
+        assert_eq!((fit.n_iter, fit.objective, fit.gradient_norm), (0, 4., 0.));
+    }
+    // With no finite squared distances the two closest endpoints still
+    // prefer zero, and the center splits its vote between both endpoints.
+    let fit = cfg.fit(&array![[a], [0.], [-a]], &array![1, 1, 0])?;
+    assert_eq!((fit.n_iter, fit.objective, fit.gradient_norm), (0, 1.5, 0.));
+    Ok(())
+}
+
+#[test]
 fn nca_constant_coordinates_do_not_supply_a_gradient() -> Result<()> {
     let mut x = array![[-2., 0.], [-1., 0.], [0., 0.], [3., 0.], [2., 0.]];
     let y = array![0, 0, 1, 0, 1];

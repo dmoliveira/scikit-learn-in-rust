@@ -8,11 +8,11 @@ use crate::{
 };
 use ndarray::ArrayView1;
 use rayon::prelude::*;
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 mod centroid;
 mod exact;
+mod nca;
 mod outlier;
 mod search;
 pub use crate::cluster::DistanceMetric;
@@ -262,7 +262,9 @@ impl KernelDensity {
 
 /// Learn a linear embedding maximizing leave-one-out stochastic neighbor accuracy.
 /// For n rows projected onto r axes, evaluating the pairwise probabilities
-/// takes O(n²r) work but only O(nr) additional space.
+/// takes O(n²r) work and O(nr) additional space. At extreme scales, each
+/// gradient cell needing a direct contrast costs up to O(n²) extra work.
+/// Removing a common feature offset also holds a translated copy of X.
 pub struct NeighborhoodComponentsAnalysis {
     pub n_components: usize,
     pub max_iter: usize,
@@ -325,93 +327,6 @@ impl Projection {
     }
 }
 
-// Both the loss and the gradient depend only on feature differences.
-// A common offset can erase those differences in X Aᵀ or amplify tiny
-// errors in the zero column sums of dZ when multiplying dZᵀ X. Shift a
-// column only when every subtraction is exact (Sterbenz's lemma).
-fn learning_coordinates(x: &Matrix) -> Cow<'_, Matrix> {
-    let origin = x.map_axis(Axis(0), |col| {
-        let (mut lo, mut hi) = (col[0], col[0]);
-        for &v in col {
-            lo = lo.min(v);
-            hi = hi.max(v);
-        }
-        if lo > 0. && hi * 0.5 <= lo {
-            lo
-        } else if hi < 0. && lo * 0.5 >= hi {
-            hi
-        } else {
-            0.
-        }
-    });
-    if origin.iter().all(|&v| v == 0.) {
-        Cow::Borrowed(x)
-    } else {
-        Cow::Owned(x - &origin)
-    }
-}
-
-// Keep just the shift, normalizer and hit probability for each row. Recompute
-// both directed probabilities when forming each row of the embedding gradient.
-fn objective(x: &Matrix, y: &Labels, params: &[f64], gradient: &mut [f64]) -> f64 {
-    let shape = (params.len() / x.ncols(), x.ncols());
-    let a = ndarray::ArrayView2::from_shape(shape, params).unwrap();
-    let z = x.dot(&a.t());
-    let stats: Vec<_> = z
-        .axis_iter(Axis(0))
-        .into_par_iter()
-        .with_min_len(32)
-        .enumerate()
-        .map(|(i, zi)| {
-            let (mut min, mut sum, mut hits) = (f64::INFINITY, 0., 0.);
-            for (j, zj) in z.rows().into_iter().enumerate() {
-                if i == j {
-                    continue;
-                }
-                let d = distance2(zi, zj);
-                if d < min {
-                    let scale = (d - min).exp();
-                    sum *= scale;
-                    hits *= scale;
-                    min = d;
-                }
-                let weight = (min - d).exp();
-                sum += weight;
-                if y[i] == y[j] {
-                    hits += weight;
-                }
-            }
-            (min, 1. / sum, hits / sum)
-        })
-        .collect();
-    let mut dz = Matrix::zeros(z.dim());
-    dz.axis_iter_mut(Axis(0))
-        .into_par_iter()
-        .with_min_len(32)
-        .enumerate()
-        .for_each(|(i, mut row)| {
-            let zi = z.row(i);
-            for (j, zj) in z.rows().into_iter().enumerate() {
-                if i == j {
-                    continue;
-                }
-                let d = distance2(zi, zj);
-                let same = f64::from(y[i] == y[j]);
-                let contribution =
-                    |(min, inv, hit): (f64, f64, f64)| (min - d).exp() * inv * (same - hit);
-                let factor = 2. * (contribution(stats[i]) + contribution(stats[j]));
-                for ((g, &a), &b) in row.iter_mut().zip(zi).zip(zj) {
-                    *g += factor * (a - b);
-                }
-            }
-        });
-    let da = dz.t().dot(x);
-    for (g, &v) in gradient.iter_mut().zip(&da) {
-        *g = v;
-    }
-    -stats.iter().map(|s| s.2).sum::<f64>()
-}
-
 impl NeighborhoodComponentsAnalysis {
     pub fn fit(&self, x: &Matrix, y: &Labels) -> Result<Projection> {
         if self.n_components > x.ncols() {
@@ -439,12 +354,12 @@ impl NeighborhoodComponentsAnalysis {
         {
             return Err("invalid NCA dimensions or optimizer settings");
         }
-        let coordinates = learning_coordinates(x);
+        let coordinates = nca::learning_coordinates(x);
         let fit = crate::lbfgs::minimize(
             init.iter().copied().collect(),
             self.max_iter,
             tol,
-            |params, gradient| objective(&coordinates, y, params, gradient),
+            |params, gradient| nca::objective(&coordinates, y, params, gradient),
         )?;
         Ok(Projection {
             components: Matrix::from_shape_vec(init.dim(), fit.params).unwrap(),
@@ -457,7 +372,7 @@ impl NeighborhoodComponentsAnalysis {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::nca::objective;
     use crate::array;
 
     #[test]

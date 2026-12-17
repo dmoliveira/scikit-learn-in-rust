@@ -4,6 +4,9 @@
 use ndarray::ArrayView1;
 use std::array;
 
+mod products;
+pub(crate) use products::{Products, weighted_contrast};
+
 /// Neumaier's correction for a rounded `sum = a + b` (also for `a + (-b)`).
 pub(crate) fn roundoff(a: f64, b: f64, sum: f64) -> f64 {
     if a.abs() >= b.abs() {
