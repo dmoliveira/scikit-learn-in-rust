@@ -12,7 +12,7 @@ from ._members import _fit_member, _fresh_member, _member_input
 from .frozen import _frozen
 from .preprocessing import FunctionTransformer
 from ._column_inverse import (ColumnLineage as ColumnLineage, PartialColumns as PartialColumns,
-                              _ColumnInverse)
+                              _ColumnFit, _ColumnInverse)
 
 
 _ColumnT = TypeVar("_ColumnT", bound="ColumnTransformer")
@@ -127,9 +127,12 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         verbose = self.verbose_feature_names_out
         if not isinstance(verbose, (bool, np.bool_, str)) and not callable(verbose):
             raise ValueError("verbose_feature_names_out must be a Boolean, format string or callable")
-        arr = np.asarray(X)
+        # A callback may also hold a reference to the caller's original
+        # arrays. Take one snapshot before distributing branch inputs.
+        arr = np.array(X, copy=True)
         if arr.ndim != 2:
             raise ValueError("Expected a feature matrix")
+        y = _member_input(y)
         blocks = []
         fitted = []
         passthrough = []
@@ -158,6 +161,10 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         positions = {b.name: b.output if b.inputs and b.capability != "drop" else slice(0, 0)
                      for b in layout}
         positions.setdefault("remainder", slice(0, 0))
+        # Share the fitted steps, but keep order, selectors, widths and
+        # storage together even if the caller rearranges the reports.
+        steps = tuple((b.name, step, b.inputs) for b, (_, step, _) in zip(layout, fitted))
+        self._column_fit = _ColumnFit(arr.shape[1], bool(sparse), steps, layout)
         self.lineage_ = layout
         self.sparse_output_ = sparse
         self.transformers_ = fitted
@@ -165,34 +172,34 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
         self.n_features_in_ = arr.shape[1]
         return result
 
-    def _active_branches(self):
-        if not hasattr(self, "transformers_"):
-            raise _not_fitted()
+    def _active_branches(self, state):
         active = []
-        # Older records may have only one layout, or predate both.
-        layout = getattr(self, "lineage_", None)
-        for i, (name, trans, idx) in enumerate(self.transformers_):
+        for i, (name, trans, idx) in enumerate(state.steps):
             if idx and trans != "drop":
-                span = layout[i].output if layout is not None else getattr(self, "output_indices_", {}).get(name)
+                span = (state.layout[i].output if state.layout is not None
+                        else getattr(self, "output_indices_", {}).get(name))
                 width = span.stop - span.start if span is not None else None
-                active.append((name, trans, idx, width))
+                active.append((name, trans, list(idx), width))
         return active
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Name each fitted branch using its original input positions."""
-        branches = self._active_branches()
-        names = _input_names(self.n_features_in_, input_features)
+        state = self._column_state()
+        branches = self._active_branches(state)
+        names = _input_names(state.width, input_features).copy()
+        verbose = self.verbose_feature_names_out
         blocks = []
         for name, trans, idx, width in branches:
             selected = names[idx]
             out = selected if trans == "passthrough" else _transform_names(name, trans, selected, width)
             blocks.append((name, out))
-        return _stack_names(blocks, self.verbose_feature_names_out)
+        return _stack_names(blocks, verbose)
 
     def transform(self, X):
-        branches = self._active_branches()
-        arr = np.asarray(X)
-        if arr.ndim != 2 or arr.shape[1] != self.n_features_in_:
+        state = self._column_state()
+        branches = self._active_branches(state)
+        arr = np.array(X, copy=True)
+        if arr.ndim != 2 or arr.shape[1] != state.width:
             raise ValueError("Expected a matrix with matching feature count")
         blocks = []
         passthrough = []
@@ -203,7 +210,7 @@ class ColumnTransformer(_ColumnInverse, _Transformer):
             else:
                 sub = _feature_block(trans.transform(sub), name, len(arr), width).copy()
             blocks.append(sub)
-        return _stack_columns(blocks, len(arr), self.sparse_output_, passthrough)
+        return _stack_columns(blocks, len(arr), state.sparse, passthrough)
 
 
 class TransformedTargetRegressor(_Regressor, _Estimator):

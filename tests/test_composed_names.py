@@ -156,6 +156,82 @@ def test_union_reuses_fitted_slots_and_weights_after_callbacks_and_failed_refit(
     assert_array_equal(model.transform(X), expected)
 
 
+@pytest.mark.parametrize("kind", ["columns", "union"])
+@pytest.mark.parametrize("method", ["fit", "fit_transform"])
+def test_callback_cannot_retarget_a_later_branch_through_the_original_batch(kind, method):
+    # This callback has another reference to the caller's objects. Copying
+    # only the argument of each individual branch is too late for the next.
+    x, y, names = X.copy(), np.arange(len(X), dtype=float), NAMES.copy()
+
+    class Writer:
+        def fit(self, rows, targets):
+            y[:] = -9.
+            return self
+
+        def transform(self, rows):
+            x[:] = -7.
+            return rows[:, :1]
+
+        def get_feature_names_out(self, fields):
+            names[:] = "edited"
+            return fields[:1]
+
+    class Reader:
+        def fit(self, rows, targets):
+            self.center = targets.mean()
+            return self
+
+        def transform(self, rows):
+            return rows[:, 1:2] - self.center
+
+        def get_feature_names_out(self, fields):
+            return fields[1:2]
+
+    model = _compose(kind, [("a", Writer()), ("b", Reader())])
+    fitted = getattr(model, method)(x, y)
+    expected = np.column_stack([X[:, 0], X[:, 1] - 1.])
+    if method == "fit_transform":
+        assert_array_equal(fitted, expected)
+    x[:] = X[::-1]
+    assert_array_equal(model.transform(x), expected[::-1])
+    assert_array_equal(model.get_feature_names_out(names), ["a__group", "b__height"])
+
+
+@pytest.mark.parametrize("threshold", [0., 1.])
+def test_fitted_mode_and_positions_stay_paired_with_the_inverse(restore, threshold):
+    model = rust.ColumnTransformer([("pair", "passthrough", [2, 0]),
+                                    ("key", rust.OneHotEncoder(), [1])],
+                                   remainder="passthrough", sparse_threshold=threshold)
+    train = model.fit_transform(X)
+    expected = train.toarray() if threshold else train.copy()
+    names = model.get_feature_names_out()
+    model.set_params(sparse_threshold=1. - threshold)
+    model.sparse_output_ = not threshold
+    model.transformers_[0][2].reverse()
+    model.transformers_.reverse()
+    model.output_indices_.clear()
+    model.lineage_ = model.lineage_[::-1]
+    saved = restore(model)
+    actual = saved.transform(X[::-1])
+    assert sparse.issparse(actual) == bool(threshold)
+    assert_array_equal(actual.toarray() if threshold else actual, expected[::-1])
+    assert_array_equal(saved.get_feature_names_out(), names)
+    assert_array_equal(saved.inverse_transform(actual), X[::-1])
+    assert sparse.issparse(saved.fit_transform(X)) != bool(threshold)
+
+
+def test_union_keeps_its_fitted_order_and_weights_together(restore):
+    model = rust.FeatureUnion([("unit", rust.StandardScaler()), ("raw", "passthrough")],
+                              transformer_weights={"unit": -2})
+    expected = model.fit_transform(X)
+    names = model.get_feature_names_out()
+    model.transformer_list_.reverse()
+    model.transformer_weights.clear()
+    saved = restore(model)
+    assert_array_equal(saved.get_feature_names_out(), names)
+    assert_array_equal(saved.transform(X[::-1]), expected[::-1])
+
+
 def test_union_rename_cannot_relabel_raw_branches():
     def rename(_, names):
         names[0] = "sensor"

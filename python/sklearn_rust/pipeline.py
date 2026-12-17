@@ -251,21 +251,26 @@ class FeatureUnion(_Transformer):
         self.verbose_feature_names_out = verbose_feature_names_out
 
     def _active_branches(self):
+        if hasattr(self, "_union_steps"):
+            return self._union_steps
         if not hasattr(self, "transformer_list_"):
             raise _not_fitted()
+        # Older records stored weights and widths separately.
         return [(name, trans, self._widths[name], self._weights.get(name))
                 for name, trans in self.transformer_list_ if name in self._widths]
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Concatenate branch names, prefixing each with its branch by default."""
         blocks = []
+        input_features = _member_input(input_features)
+        verbose = bool(self.verbose_feature_names_out)
         for name, trans, width, _ in self._active_branches():
             if trans == "passthrough":
                 out = _input_names(width, input_features)
             else:
                 out = _transform_names(name, trans, _member_input(input_features), width)
             blocks.append((name, out))
-        return _stack_names(blocks, bool(self.verbose_feature_names_out))
+        return _stack_names(blocks, verbose)
 
     @staticmethod
     def _capture(block, weight):
@@ -279,8 +284,9 @@ class FeatureUnion(_Transformer):
             raise ValueError("Unknown transformer name in transformer_weights")
         if any(not isinstance(w, Real) for w in weights.values()):
             raise ValueError("Expected a scalar weight per transformer")
+        X, y = _member_input(X), _member_input(y)
         rows = X.shape[0] if hasattr(X, "shape") else len(X)
-        fitted, widths, blocks = [], {}, []
+        fitted, active, blocks = [], [], []
         input_width = None
         for name, trans in steps:
             if trans in (None, "drop"):
@@ -304,7 +310,7 @@ class FeatureUnion(_Transformer):
                 if input_width is None:
                     input_width = getattr(trans, "n_features_in_", None)
             fitted.append((name, trans))
-            widths[name] = block.shape[1]
+            active.append((name, trans, block.shape[1], weights.get(name)))
             if combined:
                 blocks.append(self._capture(block, weights.get(name)))
         result = _stack_blocks(blocks, rows) if combined else self
@@ -314,13 +320,14 @@ class FeatureUnion(_Transformer):
         else:
             self.n_features_in_ = input_width
         self.transformer_list_ = fitted
-        self._widths, self._weights = widths, weights
+        self._union_steps = tuple(active)
         return result
 
     def fit(self, X, y=None):
         return self._fit(X, y, combined=False)
 
     def transform(self, X):
+        X = _member_input(X)
         rows = X.shape[0] if hasattr(X, "shape") else len(X)
         blocks = []
         for name, trans, width, weight in self._active_branches():

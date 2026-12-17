@@ -16,6 +16,13 @@ class ColumnLineage(NamedTuple):
     capability: str
 
 
+class _ColumnFit(NamedTuple):
+    width: int
+    sparse: bool
+    steps: tuple[tuple[str, Any, tuple[int, ...]], ...]
+    layout: tuple[ColumnLineage, ...] | None
+
+
 class PartialColumns(NamedTuple):
     values: NDArray[np.object_]
     missing: NDArray[np.bool_]
@@ -73,6 +80,17 @@ class _ColumnInverse:
     lineage_: tuple[ColumnLineage, ...]
     transformers_: list[tuple[str, Any, list[int]]]
     n_features_in_: int
+    _column_fit: _ColumnFit
+
+    def _column_state(self) -> _ColumnFit:
+        if hasattr(self, "_column_fit"):
+            return self._column_fit
+        if not hasattr(self, "transformers_"):
+            raise _not_fitted()
+        # Earlier records store only the reports, sometimes without slices.
+        steps = tuple((name, step, tuple(idx)) for name, step, idx in self.transformers_)
+        return _ColumnFit(self.n_features_in_, getattr(self, "sparse_output_", False),
+                          steps, getattr(self, "lineage_", None))
 
     @staticmethod
     def _column_lineage(fitted, blocks):
@@ -107,33 +125,33 @@ class _ColumnInverse:
         floating point. Sparse one-hot blocks stay sparse; the reconstructed
         input fields are dense.
         """
-        if not hasattr(self, "lineage_"):
-            if hasattr(self, "transformers_"):
-                raise ValueError("Refit ColumnTransformer to record fitted output slices")
-            raise _not_fitted()
+        state = self._column_state()
+        layout = state.layout
+        if layout is None or not hasattr(self, "lineage_"):
+            raise ValueError("Refit ColumnTransformer to record fitted output slices")
         values = X if hasattr(X, "tocsr") else np.asarray(X)
-        width = self.lineage_[-1].output.stop if self.lineage_ else 0
+        width = layout[-1].output.stop if layout else 0
         if values.ndim != 2 or not values.shape[0] or values.shape[1] != width:
             raise ValueError("Expected a nonempty matrix with the fitted output width")
         if hasattr(values, "tocsr"):
             values = _inverse_rows(values)
-        shape = (values.shape[0], self.n_features_in_)
+        shape = (values.shape[0], state.width)
         decoded = np.full(shape, None, dtype=object)
         missing = np.ones(shape, dtype=bool)
         counts = np.zeros(shape[1], dtype=int)
         # Dense extrema and passthrough branches all preserve the same
         # floating query dtype. A different branch or CSR conversion need not.
         may_widen = hasattr(values, "tocsr")
-        for i, branch in enumerate(self.lineage_):
+        for i, branch in enumerate(layout):
             if branch.capability != "drop" and branch.inputs:
                 if (branch.capability != "passthrough" and
-                        type(self.transformers_[i][1]) not in (MaxAbsScaler, MinMaxScaler)):
+                        type(state.steps[i][1]) not in (MaxAbsScaler, MinMaxScaler)):
                     may_widen = True
                 for col in branch.inputs:
                     counts[col] += 1
         reasons = {j: "dropped input" if count == 0 else "repeated selection"
                    for j, count in enumerate(counts) if count != 1}
-        for i, branch in enumerate(self.lineage_):
+        for i, branch in enumerate(layout):
             kind = branch.capability
             if kind == "drop" or not branch.inputs:
                 continue
@@ -153,7 +171,7 @@ class _ColumnInverse:
             if kind == "onehot":
                 # Decode and mark ambiguous cells in one native pass using
                 # the same fitted vocabulary, drop and unknown policies.
-                block, ambiguous = self.transformers_[i][1]._inverse_partial(block)
+                block, ambiguous = state.steps[i][1]._inverse_partial(block)
             elif kind == "scale":
                 # A neighboring indicator branch can promote the whole
                 # stack to complex even though the scaled values are real.
@@ -161,7 +179,7 @@ class _ColumnInverse:
                     if np.any(block.imag):
                         raise ValueError("Expected real scaled values")
                     block = block.real
-                step = self.transformers_[i][1]
+                step = state.steps[i][1]
                 lost = step._undefined_scales()
                 # Check the scaled values before copy=False can overwrite
                 # them. Skip arithmetic on endpoints with no unique inverse.
