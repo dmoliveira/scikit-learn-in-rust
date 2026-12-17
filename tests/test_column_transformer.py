@@ -10,6 +10,83 @@ from sklearn.model_selection import KFold
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("threshold", [0., 1.])
+def test_fitted_slices_distinguish_skips_from_empty_outputs(restore, threshold):
+    x = np.array([[1., 7., 3., 2.], [2., 7., 4., 0.], [1., 7., 5., 1.]])
+
+    def make(cls, lib):
+        return cls([
+            ("ordered", "passthrough", [2, 0, 2]),
+            ("z", lib.OneHotEncoder(drop="first", sparse_output=False), [1]),
+            ("off", "drop", [0]),
+            ("none", "passthrough", []),
+            ("a", lib.OneHotEncoder(drop="first", sparse_output=False), [1]),
+            ("hot", lib.OneHotEncoder(), [0]),
+        ], sparse_threshold=threshold, remainder="passthrough")
+
+    # The reference's sparse hstack rejects an active zero-column block.
+    # Its dense mode gives the same offsets and independent cell values.
+    ref = make(Reference, preprocessing).set_params(sparse_threshold=0.).fit(x)
+    model = make(rust.ColumnTransformer, rust).fit(x)
+    saved = restore(model.set_params(transformers=[], remainder="drop"))
+    assert saved.output_indices_ == ref.output_indices_
+    assert saved.output_indices_["z"] == saved.output_indices_["a"] == slice(3, 3)
+    assert saved.output_indices_["off"] == saved.output_indices_["none"] == slice(0, 0)
+    query = x[::-1]
+    actual, expected = saved.transform(query), ref.transform(query)
+    if threshold:
+        assert actual.format == "csr"
+        actual = actual.toarray()
+    for name, sl in saved.output_indices_.items():
+        assert_array_equal(actual[:, sl], expected[:, ref.output_indices_[name]])
+    assert saved.fit_transform(x).shape == (3, 0)
+    assert saved.output_indices_ == {"remainder": slice(0, 0)}
+
+
+def test_selectors_are_resolved_before_transformer_callbacks():
+    x = np.arange(12.).reshape(3, 4)
+    later = [-1]
+    branches = []
+
+    def change_plan(block):
+        later[:] = [0, 1]
+        branches.clear()
+        return block
+
+    branches.extend([("first", rust.FunctionTransformer(change_plan), [1]),
+                     ("last", "passthrough", later)])
+    model = rust.ColumnTransformer(branches, remainder="passthrough")
+    assert_array_equal(model.fit_transform(x), x[:, [1, 3, 0, 2]])
+    assert_array_equal(model.transform(x), x[:, [1, 3, 0, 2]])
+
+
+def test_callable_selector_cannot_rewrite_explicit_positions_or_input_values():
+    x = np.arange(12.).reshape(3, 4)
+    original = x.copy()
+    later = [1]
+
+    def choose(arr):
+        later.clear()
+        arr[:, 2] = -10.
+        return [-1]
+
+    model = rust.ColumnTransformer([("choose", "passthrough", choose),
+                                    ("later", "passthrough", later)], remainder="passthrough")
+    assert_array_equal(model.fit_transform(x), original[:, [3, 1, 0, 2]])
+    assert_array_equal(x, original)
+    assert model.transformers_[-1][2] == [0, 2]
+
+
+@pytest.mark.parametrize("bad", [[1.25], ["1"], [[1]], True])
+def test_invalid_column_cannot_silently_select_another_feature(bad):
+    x = np.arange(12.).reshape(3, 4)
+    model = rust.ColumnTransformer([("keep", "passthrough", [2])]).fit(x)
+    with pytest.raises(ValueError):
+        model.set_params(transformers=[("bad", "passthrough", bad)]).fit(x)
+    assert_array_equal(model.transform(x), x[:, 2:3])
+    assert model.output_indices_["keep"] == slice(0, 1)
+
+
 @pytest.mark.parametrize("method", ["fit", "fit_transform"])
 def test_remainder_fits_remaining_columns_in_input_order(method):
     x = np.array([[1., 5., 7., 4.], [2., 7., 3., 8.], [3., 9., 5., 12.]])

@@ -1,13 +1,14 @@
 """Pipeline and FeatureUnion estimators."""
 import copy
+from numbers import Real
 from typing import Any, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ._base import (_Estimator, _estimator_type_of, _feature_block, _fit_transform,
-                    _input_names, _not_fitted, _pairwise_input_of, _stack_blocks, _stack_names,
-                    _tags_of, _Transformer, _transform_names, _wrapped_is_fitted)
+from ._base import (_checked_steps, _Estimator, _estimator_type_of, _feature_block, _fit_transform,
+                    _fresh_estimator, _input_names, _not_fitted, _pairwise_input_of, _stack_blocks,
+                    _stack_names, _tags_of, _Transformer, _transform_names, _wrapped_is_fitted)
 
 
 _PipelineT = TypeVar("_PipelineT", bound="Pipeline")
@@ -123,13 +124,8 @@ class Pipeline(_Estimator):
     def _route_fit_params(self, fit_params):
         if not self.steps:
             raise ValueError("Cannot fit an empty pipeline")
-        routed = {}
-        for name, _ in self.steps:
-            if (not isinstance(name, str) or not name or "__" in name
-                    or name in self._params or name in routed):
-                raise ValueError(f"Invalid or duplicate step name: {name!r}")
-            routed[name] = {}
-        steps = self.named_steps
+        steps = dict(_checked_steps(self.steps, self._params))
+        routed = {name: {} for name in steps}
         for key, value in fit_params.items():
             name, _, param = key.partition("__")
             if not param:
@@ -202,7 +198,11 @@ class Pipeline(_Estimator):
 
 
 class FeatureUnion(_Transformer):
-    """Concatenate weighted branches, using CSR when any branch is sparse."""
+    """Concatenate weighted branches, using CSR when any branch is sparse.
+
+    Inspect ``transformer_list_`` for the independently fitted branches.
+    Training fixes each branch's output width, including zero-width outputs.
+    """
     _params = ("transformer_list", "transformer_weights", "verbose_feature_names_out")
     verbose_feature_names_out = True
 
@@ -212,56 +212,87 @@ class FeatureUnion(_Transformer):
         self.verbose_feature_names_out = verbose_feature_names_out
 
     def _active_branches(self):
-        return ((name, trans) for name, trans in self.transformer_list if trans not in (None, "drop"))
-
-    def _record_width(self, X):
-        # A union of text or dictionary vectorizers may have no input width.
-        self.__dict__.pop("n_features_in_", None)
-        for _, trans in self._active_branches():
-            if trans == "passthrough":
-                self.n_features_in_ = _feature_block(X).shape[1]
-                return
-            if hasattr(trans, "n_features_in_"):
-                self.n_features_in_ = trans.n_features_in_
-                return
+        if not hasattr(self, "transformer_list_"):
+            raise _not_fitted()
+        return [(name, trans, self._widths[name], self._weights.get(name))
+                for name, trans in self.transformer_list_ if name in self._widths]
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Concatenate branch names, prefixing each with its branch by default."""
         blocks = []
-        for name, trans in self._active_branches():
+        for name, trans, width, _ in self._active_branches():
             if trans == "passthrough":
-                if not hasattr(self, "n_features_in_"):
-                    raise _not_fitted()
-                out = _input_names(self.n_features_in_, input_features)
+                out = _input_names(width, input_features)
             else:
-                out = _transform_names(name, trans, input_features)
+                out = _transform_names(name, trans, self._input(input_features), width)
             blocks.append((name, out))
         return _stack_names(blocks, bool(self.verbose_feature_names_out))
 
-    def _weighted(self, name, arr):
-        if self.transformer_weights and name in self.transformer_weights:
-            return arr * self.transformer_weights[name]
-        return arr
+    @staticmethod
+    def _input(X):
+        # In-place scalers must not rewrite a sibling's input or a raw branch.
+        return X.copy() if hasattr(X, "copy") else X
+
+    @staticmethod
+    def _capture(block, weight):
+        # A second callback can overwrite the first one's scratch array.
+        return block.copy() if weight is None else block * weight
+
+    def _fit(self, X, y, *, combined):
+        steps = _checked_steps(self.transformer_list, self._params)
+        weights = dict(self.transformer_weights or {})
+        if not weights.keys() <= {name for name, _ in steps}:
+            raise ValueError("Unknown transformer name in transformer_weights")
+        if any(not isinstance(w, Real) for w in weights.values()):
+            raise ValueError("Expected a scalar weight per transformer")
+        rows = X.shape[0] if hasattr(X, "shape") else len(X)
+        fitted, widths, blocks = [], {}, []
+        input_width = None
+        for name, trans in steps:
+            if trans in (None, "drop"):
+                fitted.append((name, trans))
+                continue
+            if trans == "passthrough":
+                block = _feature_block(X, name, rows)
+                if input_width is None:
+                    input_width = block.shape[1]
+            else:
+                trans = _fresh_estimator(trans)
+                branch = self._input(X)
+                if combined:
+                    out = _fit_transform(trans, branch, y)
+                else:
+                    # A supervised fit need not support cross-fitting on
+                    # these rows. Measure the fitted transform one at a time.
+                    trans.fit(branch, y)
+                    out = trans.transform(branch)
+                block = _feature_block(out, name, rows)
+                if input_width is None:
+                    input_width = getattr(trans, "n_features_in_", None)
+            fitted.append((name, trans))
+            widths[name] = block.shape[1]
+            if combined:
+                blocks.append(self._capture(block, weights.get(name)))
+        result = _stack_blocks(blocks, rows) if combined else self
+        # Text and dictionary inputs may have no original matrix width.
+        if input_width is None:
+            self.__dict__.pop("n_features_in_", None)
+        else:
+            self.n_features_in_ = input_width
+        self.transformer_list_ = fitted
+        self._widths, self._weights = widths, weights
+        return result
 
     def fit(self, X, y=None):
-        for _, trans in self._active_branches():
-            if trans != "passthrough":
-                trans.fit(X, y)
-        self._record_width(X)
-        return self
-
-    def _combine(self, X, apply):
-        blocks = []
-        for name, trans in self._active_branches():
-            out = X if trans == "passthrough" else apply(trans)
-            blocks.append(self._weighted(name, _feature_block(out)))
-        rows = X.shape[0] if hasattr(X, "shape") else len(X)
-        return _stack_blocks(blocks, rows)
+        return self._fit(X, y, combined=False)
 
     def transform(self, X):
-        return self._combine(X, lambda trans: trans.transform(X))
+        rows = X.shape[0] if hasattr(X, "shape") else len(X)
+        blocks = []
+        for name, trans, width, weight in self._active_branches():
+            out = X if trans == "passthrough" else trans.transform(self._input(X))
+            blocks.append(self._capture(_feature_block(out, name, rows, width), weight))
+        return _stack_blocks(blocks, rows)
 
     def fit_transform(self, X, y=None):
-        result = self._combine(X, lambda trans: _fit_transform(trans, X, y))
-        self._record_width(X)
-        return result
+        return self._fit(X, y, combined=True)

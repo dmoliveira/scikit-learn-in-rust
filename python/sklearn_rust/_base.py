@@ -264,14 +264,34 @@ def _unpack(result: Any) -> Any:
     return csr_matrix((data, indices.view(np.intp), offsets.view(np.intp)), shape=shape)
 
 
-def _feature_block(values: Any) -> Any:
+def _checked_steps(steps: Any, reserved: tuple[str, ...]) -> list[tuple[Any, ...]]:
+    """Capture the declared slots and validate every key before running a step."""
+    plan = [tuple(step) for step in steps]
+    seen = set(reserved)
+    for step in plan:
+        name = step[0] if step else None
+        if not isinstance(name, str) or not name or "__" in name or name in seen:
+            raise ValueError(f"Invalid or duplicate step name: {name!r}")
+        seen.add(name)
+    return plan
+
+
+def _check_width(name: str, size: int, expected: int | None) -> None:
+    if expected is not None and size != expected:
+        raise ValueError(f"Transformer {name} returned {size} columns, expected {expected} from fit")
+
+
+def _feature_block(values: Any, name: str, rows: int, width: int | None = None) -> Any:
     """Keep sparse branch results out of NumPy's scalar object conversion."""
     if not hasattr(values, "tocsr"):
         values = np.asarray(values)
     if values.ndim == 1:
-        return values.reshape(-1, 1)
+        values = values.reshape(-1, 1)
     if values.ndim != 2:
         raise ValueError("Expected a vector or matrix from each transformer")
+    if values.shape[0] != rows:
+        raise ValueError("Expected one output row per sample from each transformer")
+    _check_width(name, values.shape[1], width)
     return values
 
 
@@ -284,11 +304,17 @@ def _input_names(width: int, supplied: ArrayLike | None) -> NDArray[np.object_]:
     return names
 
 
-def _transform_names(name: str, step: Any, inputs: ArrayLike | None) -> NDArray[np.object_]:
+def _transform_names(name: str, step: Any, inputs: ArrayLike | None,
+                     width: int | None = None) -> NDArray[np.object_]:
     get_names = getattr(step, "get_feature_names_out", None)
     if get_names is None:
         raise AttributeError(f"Transformer {name} ({type(step).__name__}) does not provide get_feature_names_out")
-    return get_names(inputs)
+    # A later branch may reuse the same naming buffer.
+    names = np.array(get_names(inputs), dtype=object, copy=True)
+    if names.ndim != 1:
+        raise ValueError(f"Transformer {name} must return a vector of feature names")
+    _check_width(name, len(names), width)
+    return names
 
 
 def _stack_names(blocks: list[tuple[str, NDArray[np.object_]]], verbose: Any) -> NDArray[np.object_]:
@@ -320,8 +346,6 @@ def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -
     """A union follows any sparse branch; a column transformer supplies its fitted policy."""
     if not blocks:
         return np.empty((rows, 0))
-    if any(block.shape[0] != rows for block in blocks):
-        raise ValueError("Expected one output row per sample from each transformer")
     if sparse is None:
         sparse = any(hasattr(block, "tocsr") for block in blocks)
     if sparse:

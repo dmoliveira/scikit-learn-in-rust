@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
 from sklearn import impute, preprocessing
 from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
@@ -13,6 +14,123 @@ import sklearn_rust as rust
 
 X = np.array([[1., 3., 2., 8.], [0., 1., 4., 7.], [1., 2., 3., 6.]])
 NAMES = ["group", "height", "size", "温度"]
+
+
+def _compose(kind, steps):
+    if kind == "columns":
+        return rust.ColumnTransformer([(key, trans, [0, 1]) for key, trans in steps],
+                                      sparse_threshold=1.)
+    return rust.FeatureUnion(steps)
+
+
+@pytest.mark.parametrize("kind", ["columns", "union"])
+@pytest.mark.parametrize("csr", [False, True])
+def test_branch_values_and_names_are_captured_before_scratch_reuse(kind, csr):
+    scratch = sparse.csr_matrix(np.ones((len(X), 1))) if csr else np.empty((len(X), 1))
+    labels = np.empty(1, dtype=object)
+
+    def select(j):
+        def transform(x):
+            (scratch.data if csr else scratch[:, 0])[:] = x[:, j]
+            return scratch
+
+        def names(_, supplied):
+            labels[0] = supplied[j]
+            return labels
+
+        return rust.FunctionTransformer(transform, feature_names_out=names)
+
+    # Include a genuine zero-width output between two callbacks. The
+    # second transformer writes to the very same dense/CSR and name buffers.
+    empty = rust.FunctionTransformer(lambda x: x[:, :0], feature_names_out=lambda t, n: [])
+    model = _compose(kind, [("z", select(1)), ("empty", empty), ("a", select(0))])
+    train = model.fit_transform(X)
+    query = model.transform(X[::-1])
+    for result, inputs in ((train, X), (query, X[::-1])):
+        values = result.toarray() if sparse.issparse(result) else result
+        assert_array_equal(values, inputs[:, [1, 0]])
+    assert_array_equal(model.get_feature_names_out(NAMES), ["z__height", "a__group"])
+
+
+@pytest.mark.parametrize("kind", ["columns", "union"])
+@pytest.mark.parametrize("method", ["fit", "fit_transform"])
+def test_equal_total_cannot_hide_moved_features_or_names(kind, method):
+    def branch(first):
+        def transform(x):
+            # From [0, 2] to [1, 1], changing order at fixed total width.
+            cut = int(len(x) == 1)
+            return x[:, :cut] if first else x[:, cut:2][:, ::-1]
+
+        return rust.FunctionTransformer(transform, feature_names_out=lambda _, n: n[:1])
+
+    model = _compose(kind, [("left", branch(True)), ("right", branch(False))])
+    getattr(model, method)(X)
+    with pytest.raises(ValueError, match="left"):
+        model.transform(X[:1])
+    with pytest.raises(ValueError, match="left"):
+        model.get_feature_names_out(NAMES)
+    assert_array_equal(model.transform(X), X[:, [1, 0]])
+
+
+@pytest.mark.parametrize("kind", ["columns", "union"])
+@pytest.mark.parametrize("bad", ["x", "x__arg", "verbose_feature_names_out"])
+def test_ambiguous_branch_name_fails_before_fitting(kind, bad):
+    called = []
+    first = rust.FunctionTransformer(lambda x: called.append(1) or x)
+    model = _compose(kind, [("x", first), (bad, "drop")])
+    with pytest.raises(ValueError, match="name"):
+        model.fit_transform(X)
+    assert not called
+
+
+@pytest.mark.parametrize("csr", [False, True])
+@pytest.mark.parametrize("method", ["fit", "fit_transform"])
+def test_union_in_place_scaler_cannot_rewrite_a_sibling_or_the_input(csr, method):
+    data = sparse.csr_matrix(X) if csr else X.copy()
+    scaler = rust.StandardScaler(with_mean=False, copy=False)
+    model = rust.FeatureUnion([("before", "passthrough"), ("scale", scaler),
+                               ("after", "passthrough")], transformer_weights={"after": -2.})
+    train = getattr(model, method)(data)
+    expected = np.hstack((X, X / X.std(axis=0), -2. * X))
+    if method == "fit_transform":
+        assert_allclose(train.toarray() if csr else train, expected)
+    result = model.transform(data)
+    assert_allclose(result.toarray() if csr else result, expected)
+    assert_array_equal(data.toarray() if csr else data, X)
+
+
+def test_union_reuses_fitted_slots_and_weights_after_callbacks_and_failed_refit():
+    steps, weights = [], {"last": -2.}
+
+    def change_plan(x):
+        steps.clear()
+        weights["last"] = 0.
+        return x[:, :1]
+
+    steps.extend([("first", rust.FunctionTransformer(change_plan)), ("last", "passthrough")])
+    model = rust.FeatureUnion(steps, transformer_weights=weights)
+    expected = np.column_stack([X[:, 0], -2. * X])
+    assert_array_equal(model.fit_transform(X), expected)
+    assert [name for name, _ in model.transformer_list_] == ["first", "last"]
+    assert_array_equal(model.transform(X), expected)
+    bad = rust.FunctionTransformer(lambda x: x[:-1])
+    with pytest.raises(ValueError, match="row"):
+        model.set_params(transformer_list=[("last", bad)]).fit_transform(X)
+    assert_array_equal(model.transform(X), expected)
+
+
+def test_union_rename_cannot_relabel_raw_branches():
+    def rename(_, names):
+        names[0] = "sensor"
+        return names
+
+    raw = np.array(NAMES, dtype=object)
+    model = rust.FeatureUnion([("before", "passthrough"),
+                               ("change", rust.FunctionTransformer(feature_names_out=rename)),
+                               ("after", "passthrough")]).fit(X)
+    assert_array_equal(model.get_feature_names_out(raw)[::len(raw)],
+                       ["before__group", "change__sensor", "after__group"])
+    assert_array_equal(raw, NAMES)
 
 
 @pytest.mark.parametrize("verbose", [

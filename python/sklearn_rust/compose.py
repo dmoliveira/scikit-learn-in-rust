@@ -3,9 +3,9 @@ import numbers
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ._base import (_Estimator, _feature_block, _fit_transform, _fresh_estimator, _input_names,
-                    _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
-                    _Transformer, _transform_names)
+from ._base import (_checked_steps, _Estimator, _feature_block, _fit_transform, _fresh_estimator,
+                    _input_names, _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names,
+                    _tags_of, _Transformer, _transform_names)
 from .preprocessing import FunctionTransformer
 
 
@@ -14,6 +14,7 @@ class ColumnTransformer(_Transformer):
 
     Inspect ``transformers_`` for the fitted branches, including any
     ``remainder`` applied to unselected columns in their original order.
+    ``output_indices_`` maps each branch name to its fitted column slice.
     Supervised encoders may return cross-fitted training values that differ
     from ``transform(X)``.
     With a sparse branch, training density strictly below ``sparse_threshold``
@@ -33,6 +34,8 @@ class ColumnTransformer(_Transformer):
     def _col_indices(arr, cols):
         n_cols = arr.shape[1]
         def _norm(c):
+            if not isinstance(c, numbers.Integral) or isinstance(c, (bool, np.bool_)):
+                raise ValueError("Expected integer column indices or a Boolean mask")
             idx = int(c)
             if idx < 0:
                 idx += n_cols
@@ -40,13 +43,13 @@ class ColumnTransformer(_Transformer):
                 raise IndexError(f"Column index {c} out of range for {n_cols} features")
             return idx
 
-        if callable(cols):
-            cols = cols(arr)
         if isinstance(cols, slice):
             return list(range(n_cols))[cols]
         if isinstance(cols, (int, np.integer)) and not isinstance(cols, bool):
             return [_norm(cols)]
         seq = np.asarray(cols)
+        if seq.ndim != 1:
+            raise ValueError("Expected a one-dimensional column selection")
         if seq.dtype == bool:
             if seq.shape != (n_cols,):
                 raise ValueError("Boolean mask length must match n_features_in_")
@@ -63,21 +66,30 @@ class ColumnTransformer(_Transformer):
             )
         if not valid:
             raise ValueError("remainder must be 'drop', 'passthrough' or a transformer")
+        # Freeze explicit positions before a callable can change a later
+        # selector. Each callback gets its own matrix, as fitted branches do.
+        steps = _checked_steps(self.transformers, self._params)
+        plan = [(name, trans, cols if callable(cols) else self._col_indices(arr, cols))
+                for name, trans, cols in steps]
+        branches = []
         used = set()
-        for name, trans, cols in self.transformers:
-            idx = self._col_indices(arr, cols)
+        for name, trans, idx in plan:
+            if callable(idx):
+                idx = self._col_indices(arr, idx(arr.copy()))
             used.update(idx)
-            yield name, trans, idx
+            branches.append((name, trans, idx))
         remaining = [j for j in range(arr.shape[1]) if j not in used]
         if remaining:
-            yield "remainder", remainder, remaining
+            branches.append(("remainder", remainder, remaining))
+        return branches
 
     def fit(self, X, y=None):
         self.fit_transform(X, y)
         return self
 
     def fit_transform(self, X, y=None):
-        if not isinstance(self.sparse_threshold, numbers.Real) or not 0 <= self.sparse_threshold <= 1:
+        threshold = self.sparse_threshold
+        if not isinstance(threshold, numbers.Real) or not 0 <= threshold <= 1:
             raise ValueError("sparse_threshold must be between 0 and 1")
         verbose = self.verbose_feature_names_out
         if not isinstance(verbose, (bool, np.bool_, str)) and not callable(verbose):
@@ -87,38 +99,56 @@ class ColumnTransformer(_Transformer):
             raise ValueError("Expected a feature matrix")
         blocks = []
         fitted = []
+        positions = {}
+        start = 0
+        # Resolve selectors and the remainder before any branch fits. A
+        # callback can mutate the caller's list or a later selector in place.
         for name, trans, idx in self._branches(arr):
             if idx and trans != "drop":
                 sub = arr[:, idx]
                 if trans != "passthrough":
                     trans = _fresh_estimator(trans)
-                    sub = _feature_block(_fit_transform(trans, sub, y))
+                    sub = _feature_block(_fit_transform(trans, sub, y), name, len(arr)).copy()
+                stop = start + sub.shape[1]
+                positions[name] = slice(start, stop)
+                start = stop
                 blocks.append(sub)
             fitted.append((name, trans, idx))
+        # A skipped branch has no output. An active branch returning zero
+        # columns keeps its actual position, even after another empty one.
+        for name, _, _ in fitted:
+            positions.setdefault(name, slice(0, 0))
+        positions.setdefault("remainder", slice(0, 0))
         sparse = False
         if any(hasattr(b, "tocsr") for b in blocks):
             stored = sum(b.nnz if hasattr(b, "tocsr") else b.size for b in blocks)
             total = sum(b.shape[0] * b.shape[1] for b in blocks)
-            sparse = total > 0 and stored / total < self.sparse_threshold
+            sparse = total > 0 and stored / total < threshold
         result = _stack_blocks(blocks, len(arr), sparse=sparse)
         self.sparse_output_ = sparse
         self.transformers_ = fitted
+        self.output_indices_ = positions
         self.n_features_in_ = arr.shape[1]
         return result
 
     def _active_branches(self):
         if not hasattr(self, "transformers_"):
             raise _not_fitted()
-        return ((name, trans, idx) for name, trans, idx in self.transformers_ if idx and trans != "drop")
+        active = []
+        for name, trans, idx in self.transformers_:
+            if idx and trans != "drop":
+                span = self.output_indices_[name]
+                active.append((name, trans, idx, span.stop - span.start))
+        return active
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Name each fitted branch using its original input positions."""
         branches = self._active_branches()
         names = _input_names(self.n_features_in_, input_features)
         blocks = []
-        for name, trans, idx in branches:
+        for name, trans, idx, width in branches:
             selected = names[idx]
-            out = selected if trans == "passthrough" else _transform_names(name, trans, selected)
+            out = selected if trans == "passthrough" else _transform_names(name, trans, selected, width)
             blocks.append((name, out))
         return _stack_names(blocks, self.verbose_feature_names_out)
 
@@ -128,9 +158,11 @@ class ColumnTransformer(_Transformer):
         if arr.ndim != 2 or arr.shape[1] != self.n_features_in_:
             raise ValueError("Expected a matrix with matching feature count")
         blocks = []
-        for _, trans, idx in branches:
+        for name, trans, idx, width in branches:
             sub = arr[:, idx]
-            blocks.append(sub if trans == "passthrough" else _feature_block(trans.transform(sub)))
+            if trans != "passthrough":
+                sub = _feature_block(trans.transform(sub), name, len(arr), width).copy()
+            blocks.append(sub)
         return _stack_blocks(blocks, len(arr), sparse=self.sparse_output_)
 
 
