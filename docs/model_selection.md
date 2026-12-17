@@ -265,6 +265,38 @@ Try changing the fold count in the [Ridge experiment](../BENCHMARKS.md#what-does
 Which grows with the number of folds: bytes held by the plan, bytes
 generated in one traversal, or both?
 
+## When do identical labels lead to different folds?
+
+For Python searches and feature selectors with integer `cv`, the
+classifier tag alone does not select stratification. The **input
+representation of `y`** matters too. With four zeros followed by four
+ones and `cv=2`:
+
+| Input | First test rows | Second test rows |
+|---|---|---|
+| Integer array | `0, 1, 4, 5` | `2, 3, 6, 7` |
+| Numeric `object` array | `0, 1, 2, 3` | `4, 5, 6, 7` |
+
+In the second case, scikit-learn's `check_cv` does not recognize the
+objects as discrete labels. It uses ordinary folds. Object strings do
+qualify for stratification. For floating responses the check converts to
+`int64` and back to the original precision. Even `1.e32`, which has no
+fractional part, fails that test.
+
+Here is how this can change a winner. Score one candidate by agreement
+with the first training label and the other by disagreement. The integer
+array gives `[0.5, 0.5]`, so the first wins. The boxed numbers give
+`[0, 1]`, so the second wins. [Tests](../tests/test_cv_splits.py) exercise
+both searches and two feature selectors. An [independent comparison](../benchmarks/check_fold_routes.py)
+uses the reference splits, sorts neighbors by distance and counts the votes.
+
+Calibration, stacking and threshold tuning have already validated a
+discrete class axis. They can use its integer positions for automatic
+stratification, including exact integer labels beyond 64 bits. External
+splitters receive the original labels. The [class grouping proof](../proofs/ClassRuns.lean)
+shows precisely what compact positions preserve: the ordered groups
+agree if and only if every pair of rows still agrees on label equality.
+
 ## Which row won the search?
 
 Python's `GridSearchCV` sorts parameter **names** within each dictionary
@@ -975,6 +1007,14 @@ place and the encoder shuffles the allocated IDs within each class.
 Specifying `target_type="binary"` for two fractional values still uses
 ordinary folds: the split decision precedes binary coding.
 
+The same distinction applies to [numeric objects](#when-do-identical-labels-lead-to-different-folds).
+With one constant feature, `target_type="binary"`, `cv=2` and
+`shuffle=False`, the response `[0, 0, 1, 1]` yields four `0.5` values
+as an integer array, but `[1, 1, 0, 0]` as a numeric object array.
+The fitted class keys and the prediction for a new row agree. In
+`target_type="auto"` this library also accepts exact boxed numeric
+labels that scikit-learn 1.10.0 treats as an unknown target type.
+
 An integer seed starts from the same state on every call. A shared
 `RandomState` or NumPy's global stream advances by the actual shuffles.
 For example, use `X = (np.arange(22) % 4)[:, None]`, `y = np.arange(22) + .25`,
@@ -983,6 +1023,13 @@ second generator used to give `12.112765` for row zero. The direct
 shuffle gives `10.387928` and leaves `2110012978` as the next unsigned
 32-bit draw, matching scikit-learn. Plain `fit` uses no shuffle. With an
 explicit split, only the splitter needs to draw.
+
+For `n` rows, an ordinary shuffle makes `n−1` bounded requests. Shuffling
+within `C` classes makes `n−C`; each singleton contributes zero. A
+failed class-size check makes none. The [stateful proof](../proofs/TargetStream.lean)
+composes two successive calls and connects each requested bound to
+the swap that uses its answer. The number of generator words can be
+larger: a single bounded request can discard several words.
 
 The [successive-fit comparison](../benchmarks/check_target_streams.py)
 checks the returned values, the full-data lookup and the complete NumPy

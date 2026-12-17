@@ -232,6 +232,10 @@ one class needs as many examples as there are folds. A rare class may
 be absent from a split, so choose a classifier and score that can handle
 the resulting labels. Neither method shuffles or protects time order.
 
+For the Python selectors, [the representation of the target](model_selection.md#when-do-identical-labels-lead-to-different-folds)
+can also change the split. In particular, a numeric `object` array
+selects ordinary folds even when the estimator is a classifier.
+
 In the [ordered-label example](../benchmarks/tests/selectors_reference.rs),
 the same logistic classifier gives these mean validation accuracies:
 

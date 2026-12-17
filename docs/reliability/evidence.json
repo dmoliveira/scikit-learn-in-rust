@@ -375,6 +375,21 @@
         },
         {
           "path": "proofs/ClassRuns.lean",
+          "name": "same_run",
+          "scope": "Two original row numbers occur together in a visited group exactly when their class keys are equal."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_iff",
+          "scope": "Once stratification is chosen, two representations give identical ordered row groups exactly when they agree on equality of every pair of observed labels."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_shape",
+          "scope": "The allocator visits distinct nonempty row lists whose concatenation is a permutation of the original positions, including singleton classes."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
           "name": "feasible",
           "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
         },
@@ -402,6 +417,11 @@
           "path": "proofs/ClassRuns.lean",
           "name": "run_partition",
           "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "compact_visit",
+          "scope": "For a strictly increasing vocabulary covering the input, replacing labels by compact slots preserves every visited row list after the stratified route has been selected."
         }
       ],
       "checks": [
@@ -8239,6 +8259,21 @@
         },
         {
           "path": "proofs/ClassRuns.lean",
+          "name": "same_run",
+          "scope": "Two original row numbers occur together in a visited group exactly when their class keys are equal."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_iff",
+          "scope": "Once stratification is chosen, two representations give identical ordered row groups exactly when they agree on equality of every pair of observed labels."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_shape",
+          "scope": "The allocator visits distinct nonempty row lists whose concatenation is a permutation of the original positions, including singleton classes."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
           "name": "feasible",
           "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
         },
@@ -8266,6 +8301,11 @@
           "path": "proofs/ClassRuns.lean",
           "name": "run_partition",
           "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "compact_visit",
+          "scope": "For a strictly increasing vocabulary covering the input, replacing labels by compact slots preserves every visited row list after the stratified route has been selected."
         },
         {
           "path": "proofs/ClassColumns.lean",
@@ -11843,6 +11883,21 @@
         },
         {
           "path": "proofs/ClassRuns.lean",
+          "name": "same_run",
+          "scope": "Two original row numbers occur together in a visited group exactly when their class keys are equal."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_iff",
+          "scope": "Once stratification is chosen, two representations give identical ordered row groups exactly when they agree on equality of every pair of observed labels."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_shape",
+          "scope": "The allocator visits distinct nonempty row lists whose concatenation is a permutation of the original positions, including singleton classes."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
           "name": "feasible",
           "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
         },
@@ -12531,6 +12586,21 @@
           "path": "proofs/ClassRuns.lean",
           "name": "visit_order",
           "scope": "Ordering the runs by their first row recovers the exact class encounter order used by the cyclic allocator."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "same_run",
+          "scope": "Two original row numbers occur together in a visited group exactly when their class keys are equal."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_iff",
+          "scope": "Once stratification is chosen, two representations give identical ordered row groups exactly when they agree on equality of every pair of observed labels."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_shape",
+          "scope": "The allocator visits distinct nonempty row lists whose concatenation is a permutation of the original positions, including singleton classes."
         },
         {
           "path": "proofs/ClassRuns.lean",
@@ -25416,6 +25486,7 @@
         "tests/test_frozen_composition.py",
         "tests/test_search_results.py",
         "tests/test_native_cv.py",
+        "benchmarks/check_fold_routes.py",
         "benchmarks/tests/selection_reference.rs"
       ],
       "theorems": [
@@ -25756,6 +25827,21 @@
         },
         {
           "path": "proofs/ClassRuns.lean",
+          "name": "same_run",
+          "scope": "Two original row numbers occur together in a visited group exactly when their class keys are equal."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_iff",
+          "scope": "Once stratification is chosen, two representations give identical ordered row groups exactly when they agree on equality of every pair of observed labels."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_shape",
+          "scope": "The allocator visits distinct nonempty row lists whose concatenation is a permutation of the original positions, including singleton classes."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
           "name": "feasible",
           "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
         },
@@ -25879,6 +25965,7 @@
         "tests/test_search_results.py",
         "tests/test_search_stream.py",
         "tests/test_native_cv.py",
+        "benchmarks/check_fold_routes.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
@@ -26219,6 +26306,21 @@
         },
         {
           "path": "proofs/ClassRuns.lean",
+          "name": "same_run",
+          "scope": "Two original row numbers occur together in a visited group exactly when their class keys are equal."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_iff",
+          "scope": "Once stratification is chosen, two representations give identical ordered row groups exactly when they agree on equality of every pair of observed labels."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_shape",
+          "scope": "The allocator visits distinct nonempty row lists whose concatenation is a permutation of the original positions, including singleton classes."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
           "name": "feasible",
           "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
         },
@@ -26488,6 +26590,21 @@
         },
         {
           "path": "proofs/ClassRuns.lean",
+          "name": "same_run",
+          "scope": "Two original row numbers occur together in a visited group exactly when their class keys are equal."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_iff",
+          "scope": "Once stratification is chosen, two representations give identical ordered row groups exactly when they agree on equality of every pair of observed labels."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_shape",
+          "scope": "The allocator visits distinct nonempty row lists whose concatenation is a permutation of the original positions, including singleton classes."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
           "name": "feasible",
           "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
         },
@@ -26515,6 +26632,11 @@
           "path": "proofs/ClassRuns.lean",
           "name": "run_partition",
           "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "compact_visit",
+          "scope": "For a strictly increasing vocabulary covering the input, replacing labels by compact slots preserves every visited row list after the stratified route has been selected."
         }
       ],
       "checks": [
@@ -38100,6 +38222,7 @@
         "benchmarks/check_target_splits.py",
         "benchmarks/check_target_folds.py",
         "benchmarks/check_target_streams.py",
+        "benchmarks/check_fold_routes.py",
         "tests/test_cv_splits.py",
         "benchmarks/check_branch_keys.py"
       ],
@@ -38348,6 +38471,71 @@
           "path": "proofs/TargetFolds.lean",
           "name": "permuted_refit",
           "scope": "In rational arithmetic the automatic cell equals a refit on the shuffled prefix and suffix, using the training prior for an unknown or empty group."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "bound_count",
+          "scope": "Descending swaps on a buffer of length m make m minus one bounded requests, with no request at lengths zero or one."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "draw_state",
+          "scope": "The state after building the shuffle trace is the result of advancing the supplied source at the successive descending bounds."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "draw_slot",
+          "scope": "At a positive swap index i below m, the trace returns the source's bounded result after precisely the m minus one minus i preceding requests."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "swap_trace",
+          "scope": "Interleaving bounded calls and immediate array swaps gives the same array and final state as drawing the trace and applying the checked prefix shuffle."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "class_count",
+          "scope": "A completed stratified shuffle of n rows in C visited classes uses n minus C bounded requests. This does not count raw generator words."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "walk_state",
+          "scope": "Carrying state between the successive class allocations consumes exactly the concatenation of the within-class request lists."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "walk_trace",
+          "scope": "For distinct row groups, one bounded trace per group suffices to reproduce all row and fold writes of the shared-state implementation."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "plan_state",
+          "scope": "Given a valid fold count and the raw routing decision, the shuffle advances the source by one row permutation, the class schedules or no draws on class-size rejection."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "successive",
+          "scope": "Two automatic plans sharing a source finish at the state obtained by concatenating their schedules, even if the two routing decisions differ."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "rejected",
+          "scope": "The stratified class-size gate returns failure and the original source state exactly when every observed class is smaller than the fold count."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "route_iff",
+          "scope": "With at least two observed classes and unchanged label equality, the sequence of requested bounds agrees exactly when the ordinary versus stratified decision agrees."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "coded_plan",
+          "scope": "Once the raw split decision is fixed, compact positions in a sorted covering vocabulary preserve admission, all fold IDs and the next generator state."
+        },
+        {
+          "path": "proofs/TargetStream.lean",
+          "name": "accepted",
+          "scope": "For two through n folds, every successful automatic plan with bounded draws is reproduced by some accepted sequence of complementary training and validation pairs."
         },
         {
           "path": "proofs/Sampling.lean",
@@ -38816,6 +39004,21 @@
         },
         {
           "path": "proofs/ClassRuns.lean",
+          "name": "same_run",
+          "scope": "Two original row numbers occur together in a visited group exactly when their class keys are equal."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_iff",
+          "scope": "Once stratification is chosen, two representations give identical ordered row groups exactly when they agree on equality of every pair of observed labels."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "visit_shape",
+          "scope": "The allocator visits distinct nonempty row lists whose concatenation is a permutation of the original positions, including singleton classes."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
           "name": "feasible",
           "scope": "The shared stratified size test passes exactly when at least one observed class has as many rows as folds. Individual estimators may impose stronger constraints."
         },
@@ -38843,6 +39046,11 @@
           "path": "proofs/ClassRuns.lean",
           "name": "run_partition",
           "scope": "Ascending train and test lists filtered from the class allocation form complementary pairs. The explicit fold reader reconstructs every in-bounds ID."
+        },
+        {
+          "path": "proofs/ClassRuns.lean",
+          "name": "compact_visit",
+          "scope": "For a strictly increasing vocabulary covering the input, replacing labels by compact slots preserves every visited row list after the stratified route has been selected."
         },
         {
           "path": "proofs/ClassColumns.lean",
