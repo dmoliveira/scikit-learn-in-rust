@@ -104,6 +104,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `KernelRidge` keeps the fitted kernel, training basis and response shape.
   `IsotonicRegression` keeps the ends of each plateau and the fitted
   policy for queries outside the training range.
+- `CalibratedClassifierCV` keeps each fitted classifier with its sigmoid
+  or isotonic curves, provided the classifier itself can be saved. The
+  [calibration map](../src/calibration.rs) remembers whether it received
+  probabilities or decision scores. Changing `method` affects the next fit.
 - The classifier and regressor versions of `DecisionTree`, `ExtraTree`,
   `RandomForest` and `ExtraTrees` keep their leaf IDs, feature importances
   and [out-of-bag votes](#when-does-zero-mean-no-votes).

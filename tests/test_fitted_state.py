@@ -470,6 +470,38 @@ def test_decision_columns_keep_their_class_order(restore, estimator, cuts):
         assert_array_equal(restored.predict_proba(QUERY), model.predict_proba(QUERY))
 
 
+@pytest.mark.parametrize("estimator", [rust.LogisticRegression, rust.RidgeClassifier])
+@pytest.mark.parametrize("cuts", [[0.], [-.5, .5]])
+@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
+def test_calibration_keeps_fitted_curves_and_response_units(restore, estimator, cuts, method):
+    labels = np.array(["red", "blue", "green"])[np.digitize(Y, cuts)]
+    model = rust.CalibratedClassifierCV(estimator(), cv=3, method=method).fit(X, labels)
+    expected = model.predict_proba(QUERY)
+    first = model.calibrated_classifiers_[0][1]
+    # Editing a future fit must not reinterpret previously calibrated responses.
+    next_method = "isotonic" if method == "sigmoid" else "sigmoid"
+    model.set_params(method=next_method, cv=2)
+    curve, saved = restore((first, model))
+    assert curve is saved.calibrated_classifiers_[0][1] and curve is not first
+    assert_array_equal(saved.classes_, model.classes_)
+    assert_array_equal(saved.predict_proba(QUERY), expected)
+    assert_array_equal(saved.predict(QUERY), model.predict(QUERY))
+    saved.fit(X, Y > 0.)
+    assert len(saved.calibrated_classifiers_) == 2
+    assert_array_equal(model.predict_proba(QUERY), expected)
+
+
+def test_calibration_rejects_nonfinite_sigmoid_scale():
+    scores = np.array([[-1.], [1.]])
+    curve = rust._native.CalibrationMap(scores, np.array([0, 1], dtype=np.uintp),
+                                        [0, 1], "sigmoid", False)
+    rebuild, (version, cls, data) = curve.__reduce__()
+    # Change the exact unit scale to infinity (CBOR half-precision floats).
+    bad = data.replace(b"escale\xf9\x3c\x00", b"escale\xf9\x7c\x00")
+    with pytest.raises(ValueError, match="invalid fitted model"):
+        rebuild(version, cls, bad)
+
+
 def test_grid_with_frozen_preprocessing_keeps_the_trained_winner(restore):
     scaler = rust.StandardScaler().fit(X + 1.)
     pipeline = rust.Pipeline([("scale", rust.FrozenEstimator(scaler)), ("line", rust.Ridge())])
