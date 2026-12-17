@@ -13,6 +13,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   retry one temporary HTTP failure. If playback is still unavailable,
   the saved figure stays visible. Use **Retry** to load just that chart
   and return to the linked frame.
+- `DictVectorizer.inverse_transform` now [adds repeated sparse readings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-two-columns-both-be-called-1)
+  before rounding to the input floating-point type. Cancellation could
+  drop a feature, invent one or reject a finite sum.
 
 ## 0.13.0 — 2026-12-17
 

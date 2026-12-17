@@ -194,6 +194,61 @@ def test_inverse_coalesces_privately_and_preserves_exact_input_values():
             model.inverse_transform(bad)
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("layout", ["csr", "csc", "coo"])
+def test_inverse_combines_repeated_readings_before_rounding_or_omitting_zeros(dtype, layout):
+    model = rust.DictVectorizer(sort=False).fit([{1: 0, "1": 0}])
+    hi = np.finfo(dtype).max
+    # A lost unit hides the first reading and invents a nonzero second
+    # reading. The last row overflows mid-sum but has a finite result.
+    data = np.array([hi, 1, -hi, hi, 1, -hi, -1, hi, hi, -hi], dtype)
+    rows = [0] * 3 + [1] * 4 + [3] * 3
+    if layout == "csr":
+        x = sp.csr_matrix((data, [0] * 10, [0, 3, 7, 7, 10]), shape=(4, 2))
+    elif layout == "csc":
+        x = sp.csc_array((data, rows, [0, 10, 10]), shape=(4, 2))
+    else:
+        x = sp.coo_array((data, (rows, [0] * 10)), shape=(4, 2))
+    before = x.data.copy()
+    with np.errstate(all="raise"):
+        result = model.inverse_transform(x)
+    assert result == [{1: 1}, {}, {}, {1: hi}]
+    assert isinstance(result[0][1], dtype) and isinstance(result[3][1], dtype)
+    assert_array_equal(x.data, before)
+    assert not x.has_canonical_format
+    x.data[-1] = hi
+    with pytest.raises(ValueError, match="finite"):
+        model.inverse_transform(x)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_inverse_rounds_once_even_just_above_a_halfway_value(dtype):
+    info = np.finfo(dtype)
+    # Rounding 1 + eps/2 + tiny to double first would lose the last
+    # contribution before the final conversion to float32.
+    data = np.array([1, info.eps / 2, info.smallest_subnormal], dtype)
+    model = rust.DictVectorizer().fit({"a": 1})
+    x = sp.csr_array((data, [0, 0, 0], [0, 3]), shape=(1, 1))
+    assert model.inverse_transform(x) == [{"a": np.nextafter(dtype(1), dtype(2))}]
+    x.data[2] = np.inf
+    with pytest.raises(ValueError, match="finite"):
+        model.inverse_transform(x)
+
+
+def test_inverse_uses_the_original_csr_from_a_row_adapter():
+    x = sp.csr_array(([2.**53, 4., 1., -(2.**53)], [1, 0, 1, 1], [0, 4]), shape=(1, 2))
+
+    class Rows:
+        shape, ndim, dtype = x.shape, x.ndim, x.dtype
+
+        def tocsr(self):
+            return x
+
+    model = rust.DictVectorizer().fit({"a": 0, "b": 0})
+    assert model.inverse_transform(Rows()) == [{"a": 4., "b": 1.}]
+    assert_array_equal(x.indices, [1, 0, 1, 1])
+
+
 def test_selection_errors_leave_the_model_usable_and_an_empty_selection_is_valid():
     model = rust.DictVectorizer(sort=False).fit([{"z": 1, "a": 2, "b": 3}])
     for support, indices in [([0, 3], True), ([0, 1, 0], True), ([False], False), ([[True]], False)]:

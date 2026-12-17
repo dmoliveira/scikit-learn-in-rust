@@ -1,5 +1,6 @@
 """Vocabulary models, configurable TF-IDF, feature hashing and image patches."""
 from collections.abc import Callable, Hashable, Iterable, Mapping, MutableMapping
+from math import fsum
 from numbers import Integral, Number
 from typing import Any, Literal, Protocol, SupportsIndex, TypeVar, overload
 
@@ -131,6 +132,58 @@ class _DictionaryCSR(_SparseRows, Protocol):
 
 
 _Encoded = NDArray[np.generic] | _DictionaryCSR
+
+
+def _reading_sum(values):
+    """Round one repeated reading once, in the matrix's own precision."""
+    if values.dtype == np.float64:
+        try:
+            return fsum(values)
+        except OverflowError:
+            pass  # A later contribution may cancel the overflowing subtotal.
+
+    # A float64 subtotal can round to the wrong side of a float32 midpoint.
+    # Count exact units of the smallest subnormal, then round ties to even.
+    info = np.finfo(values.dtype)
+    unit = info.minexp - info.nmant
+    total = 0
+    for value in values:
+        num, den = value.as_integer_ratio()
+        total += num << (1 - den.bit_length() - unit)
+    shift = total.bit_length() - (info.nmant + 1)
+    if shift > 0:
+        total, remainder = divmod(total, 1 << shift)
+        half = 1 << (shift - 1)
+        if remainder > half or (remainder == half and total % 2):
+            total += 1
+        unit += shift
+    return np.ldexp(values.dtype.type(total), unit)
+
+
+def _dictionary_rows(x):
+    """Keep the original terms available until each CSR reading is known."""
+    rows = x.tocsr()
+    # Row adapters may expose only tocsr(). In that case its result is
+    # the earliest available snapshot, before we merge any duplicates.
+    source = x if hasattr(x, "tocoo") and hasattr(x, "nnz") else rows
+    if not rows.has_canonical_format:
+        rows = rows.copy()
+        rows.sum_duplicates()
+    # A pair of floats already gets a single rounded addition. Three or
+    # more terms in one position must remove at least two stored entries.
+    if rows.dtype.kind != "f" or source.nnz - rows.nnz < 2:
+        return rows
+    entries = source.tocoo()
+    if not np.isfinite(entries.data).all():
+        raise ValueError("Expected finite feature values")
+    order = np.lexsort((entries.col, entries.row))
+    r, c = entries.row[order], entries.col[order]
+    # Sorted runs line up with the canonical CSR slots, including zeros.
+    edges = np.flatnonzero(np.r_[True, (r[1:] != r[:-1]) | (c[1:] != c[:-1]), True])
+    with np.errstate(over="ignore"):  # Validate the final readings below.
+        for j in np.flatnonzero(np.diff(edges) >= 3):
+            rows.data[j] = _reading_sum(entries.data[order[edges[j]:edges[j + 1]]])
+    return rows
 
 
 def _expanded_record(row, separator, *, fit_only=False, legacy=False, integer=None, known=None):
@@ -339,10 +392,7 @@ class DictVectorizer(_Estimator):
             raise ValueError("Expected numeric features")
         sparse = hasattr(x, "tocsr")
         if sparse:
-            x = x.tocsr()
-            if not x.has_canonical_format:
-                x = x.copy()
-                x.sum_duplicates()
+            x = _dictionary_rows(x)
         if not np.isfinite(x.data if sparse else x).all():
             raise ValueError("Expected finite feature values")
         result = []

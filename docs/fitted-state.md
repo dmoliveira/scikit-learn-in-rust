@@ -202,6 +202,13 @@ or a tag still expands into a string key: two mentions of rain yield
 both explicit and implicit zeros, so it cannot recover a list of tags
 or distinguish a missing reading from a measured zero.
 
+For a sparse floating-point matrix, `inverse_transform` adds repeated
+entries at each position before testing for zero. For example, the
+three entries `2**53, 1, -2**53` in a `float64` column recover **1**.
+Pass the original entries: if an earlier conversion to CSR rounded the
+sum to zero, the missing unit cannot be recovered. The [inverse tests](../tests/test_dict_vectorizer.py)
+also cover `float32` rounding and sums that exceed the input type's range.
+
 `restrict` changes the Python estimator in place. Pass a selector's
 Boolean mask to retain the existing order or use `indices=True` to
 choose another order. The [Rust method](../src/feature_extraction/dictionary.rs)
