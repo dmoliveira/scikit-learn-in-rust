@@ -35,6 +35,17 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python encoders and classifiers keep [trailing zero bytes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-padding-change-a-score)
+  in sequence labels. Mixed byte and Boolean categories retain their
+  fitted identities in indicator names and decoded values.
+- Python `OneHotEncoder` and `OrdinalEncoder` read single-pass training
+  rows once in `fit_transform`. A failed conversion preserves the prior
+  vocabulary. One-hot decoding now accepts [empty sparse blocks](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#what-does-an-empty-indicator-block-mean)
+  after dropping all constants. One-hot and multilabel inverses reject
+  nonzero imaginary parts.
+- Python `OrdinalEncoder` rejects [codes that would wrap or round](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/ordinal.md#will-every-code-fit).
+  Editing the unknown policy no longer changes how the fitted inverse
+  decodes an unseen category.
 - Sparse `VarianceThreshold` now [recovers finite statistics](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md#can-the-sum-overflow-when-the-variance-fits)
   when intermediate sums overflow and rejects impossible workspace sizes
   cleanly. On arm64, it and sparse `StandardScaler` match the reference's

@@ -163,6 +163,31 @@ rule assuming an exact common order. [Tests](../tests/test_label_identity.py)
 compare eight incremental classifiers with the same streams coded as
 small integers, including a class first seen in a later batch.
 
+### Can padding change a score?
+
+Yes. In a fixed-width NumPy string, a final zero byte can be padding.
+As Python keys, `b"cat"` and `b"cat\0"` are different. If the last byte
+disappears before comparison, two wrong predictions can look perfect:
+
+```python
+from sklearn_rust import LabelEncoder, metrics
+
+y = [b"cat", b"cat\0"]
+assert metrics.accuracy_score(y, y[::-1]) == 0.0
+encoder = LabelEncoder()
+assert encoder.fit_transform(iter(y)).tolist() == [0, 1]
+assert encoder.inverse_transform([1, 0]).tolist() == y[::-1]
+```
+
+Give the encoder the original sequence or an object array. Python checks
+the source keys before using a fixed-width dtype; it cannot reconstruct
+a suffix already lost in a caller's array. The [Lean model](../proofs/KeyStorage.lean)
+assumes enough space for the whole word. Two words then read back alike
+exactly when they differ only in the number of trailing zeros. Interior
+zeros are fine. A separate type check keeps byte keys distinct from text
+and numeric keys in [mixed vocabularies](../tests/test_reference.py).
+Classifiers still need labels with a common sort order.
+
 ## What if the columns trade places?
 
 Take a classifier that adds **3** per mention of `goal` and subtracts
@@ -596,6 +621,40 @@ rebuilds each block's position. Try the [Rust example](../tests/encoding.rs)
 with `cargo test --locked --features serde --test encoding identical_one_hot`.
 The [Lean proof](../proofs/Baselines.lean) `one_hot_zero_gap` works
 for any list of retained labels.
+
+For a **single fitted encoder**, two accepted rows give identical
+indicators exactly when, in every field, their keys agree or neither key
+has a visible column. In particular, an ignored unknown can match a
+known key only if that key is the dropped first level. `drop="if_binary"`
+does this only for fields with two fitted levels. With errors enabled,
+the encoder still checks unknowns in fields that contribute no columns.
+
+```python
+from sklearn_rust import OneHotEncoder
+
+hot = OneHotEncoder(drop="first", handle_unknown="ignore")
+z = hot.fit_transform(iter([["tea", 7], ["tea", 7]]))
+assert z.shape == (2, 0)
+assert hot.inverse_transform(z).tolist() == [["tea", 7], ["tea", 7]]
+assert hot.inverse_transform(hot.transform([["water", 9]])).tolist() == [["tea", 7]]
+```
+
+For a nonempty batch of dropped constants the Python wrapper decodes
+even a zero-width CSR or CSC result. It uses the dense empty shape,
+which holds no values, since native CSR requires positive width.
+Scikit-learn 1.10.0 rejects zero-width inverse inputs. In nonempty
+blocks the standalone inverse requires real zeros and at most one
+unit entry. A complex dtype can store these values; a nonzero imaginary
+part is an error.
+
+[Lean](../proofs/IndicatorBlocks.lean) checks the collision rule for
+distinct fitted keys and shows that each column's name, dense bit and
+sparse address refer to the same retained level, even after several
+empty blocks. This is a position guarantee: a custom naming function
+can give two levels the same string. [Python tests](../tests/test_one_hot.py)
+also cover a row generator that reuses its buffer and a failed conversion
+during refit. `fit_transform` materializes each row once and publishes
+the new vocabulary only after encoding succeeds.
 
 An ordinal column also needs its own vocabulary. If a training NaN
 occurred only in the first column, a pair of NaNs in a new row can

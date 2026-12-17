@@ -46,9 +46,53 @@ Two other choices can discard information even earlier:
 
 These are the two exceptions in the [Lean argument](../proofs/Baselines.lean)
 `ordinal_roundtrip`. It models exact integer codes and a distinct NaN
-token. Use a dtype that represents every chosen code. The
-[compiled-package checks](../tests/test_ordinal.py) cover integer and
+token. The fitted code table also controls whether Python needs object
+storage for an unknown `None`. Changing `handle_unknown` after fitting
+does not change this rule, including [after saving](../tests/test_fitted_state.py).
+The [compiled-package checks](../tests/test_ordinal.py) cover integer and
 floating outputs, object columns, strided inputs and failed refits.
+
+## Will every code fit?
+
+Suppose a sensor reports `10` or `20`, and we choose `257` for a new
+reading. The ordinary codes are `0` and `1`. Narrowing `257` to an
+unsigned byte can produce `1`, so a new reading would decode as `20`.
+Python now rejects this combination at fit time. It also checks a new
+`dtype` against the **fitted** codes before transforming any rows.
+
+```python
+import numpy as np
+from sklearn_rust import OrdinalEncoder
+
+model = OrdinalEncoder(dtype=np.uint16, handle_unknown="use_encoded_value",
+                       unknown_value=257).fit([[10], [20]])
+assert model.transform([[30]]).item() == 257
+assert model.inverse_transform([[257]]).item() is None
+model.set_params(dtype=np.uint8, unknown_value=3)
+try:
+    model.transform([[10]])  # The old code table still reserves 257.
+except ValueError as error:
+    assert "unknown_value" in str(error)
+else:
+    raise AssertionError("expected a code outside uint8")
+assert model.fit([[10], [20]]).transform([[30]]).item() == 3
+```
+
+The check needs the largest **ordinary** vocabulary size, the configured
+unknown code and the missing code if any field observed a blank.
+With `float16`, positions `0` through `2048` all fit, so a column can
+have 2,049 ordinary levels. A learned blank coded as `-1` does not use
+another ordinary position. `2049` cannot be a code, but `2050` is exact
+and can serve as a reserved value. Integer settings must also survive the
+native `float64` conversion: `2**63` does, `2**63 + 1` does not.
+
+[Lean](../proofs/OrdinalStorage.lean) proves the contiguous limit and
+the spacing above it for binary grids, then combines the native and
+output limits. The domain check is necessary and sufficient for the
+modeled codes to fit. Assuming exact casts on that domain, the two
+collision conditions above are unchanged. The NumPy casts and the
+compiled lookup are tested separately. Scikit-learn 1.10.0 can round
+some of these settings or raise only when transforming an unseen value.
 
 ## What does conversion cost?
 
