@@ -10,6 +10,22 @@ from sklearn.model_selection import KFold
 import sklearn_rust as rust
 
 
+def test_saved_column_branches_without_output_indices_still_transform(restore):
+    x = np.array([[2., 1., 6.], [4., 2., 9.]])
+    model = rust.ColumnTransformer([("scale", rust.StandardScaler(), [1]),
+                                    ("omit", "drop", [0])], remainder="passthrough").fit(x)
+    # Older records stored the fitted transformers and selections, without
+    # the output slices. Replaying a fit on the query would center it at zero.
+    del model.output_indices_
+    saved = restore(model)
+    assert_array_equal(saved.transform([[7., 3., 4.]]), [[3., 4.]])
+    assert_array_equal(saved.get_feature_names_out(), ["scale__x1", "remainder__x2"])
+    assert not hasattr(saved, "output_indices_")
+    saved.fit(x)
+    assert saved.output_indices_ == {"scale": slice(0, 1), "omit": slice(0, 0),
+                                     "remainder": slice(1, 2)}
+
+
 @pytest.mark.parametrize("threshold", [0., 1.])
 def test_fitted_slices_distinguish_skips_from_empty_outputs(restore, threshold):
     x = np.array([[1., 7., 3., 2.], [2., 7., 4., 0.], [1., 7., 5., 1.]])

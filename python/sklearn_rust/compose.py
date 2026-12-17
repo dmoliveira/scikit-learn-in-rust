@@ -137,11 +137,14 @@ class ColumnTransformer(_Transformer):
     def _active_branches(self):
         if not hasattr(self, "transformers_"):
             raise _not_fitted()
+        # Older fitted branches recorded their inputs but not their outputs.
+        positions = getattr(self, "output_indices_", None)
         active = []
         for name, trans, idx in self.transformers_:
             if idx and trans != "drop":
-                span = self.output_indices_[name]
-                active.append((name, trans, idx, span.stop - span.start))
+                span = None if positions is None else positions[name]
+                width = None if span is None else span.stop - span.start
+                active.append((name, trans, idx, width))
         return active
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
