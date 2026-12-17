@@ -92,6 +92,59 @@ fn every_four_row_three_level_ranking_matches_both_sorts_and_direct_recounts() -
 }
 
 #[test]
+fn merged_streams_match_per_positive_precision_and_every_observed_cut() -> Result<()> {
+    // 60 is divisible by every possible selection size. Give each positive
+    // its own exact credit, independently of both grouped score routines.
+    let (mut matrices, mut skipped) = (0, 0);
+    for n in 0..=5 {
+        for mut code in 0..8_usize.pow(n) {
+            let mut shards = [
+                DiscreteBinaryRanking::new(4)?,
+                DiscreteBinaryRanking::new(4)?,
+            ];
+            let mut rows = Vec::new();
+            for i in 0..n {
+                let (y, level) = (code % 2, code / 2 % 4);
+                code /= 8;
+                shards[i as usize % 2].partial_fit_one(y, level)?;
+                rows.push((y, level));
+            }
+            let [mut state, right] = shards;
+            state.merge(&right)?;
+            let mut sweep = state.confusion_matrix_at_thresholds();
+            for cut in (0..4).rev() {
+                if !rows.iter().any(|&(_, s)| s == cut) {
+                    skipped += 1;
+                    continue;
+                }
+                let mut counts = [[0; 2]; 2];
+                for &(y, s) in &rows {
+                    counts[y][usize::from(s >= cut)] += 1;
+                }
+                assert_eq!(sweep.next(), Some(threshold(cut, counts)));
+                matrices += 1;
+            }
+            assert_eq!(sweep.next(), None);
+            if rows.is_empty() {
+                assert!(state.average_precision_score().is_err());
+                continue;
+            }
+            let (mut positives, mut credit) = (0, 0);
+            for &(_, s) in rows.iter().filter(|row| row.0 == 1) {
+                let included = rows.iter().filter(|row| row.1 >= s);
+                let hits = included.clone().filter(|row| row.0 == 1).count();
+                credit += 60 * hits / included.count();
+                positives += 1;
+            }
+            let expected = credit as f64 / f64::from(60 * positives.max(1));
+            assert!((state.average_precision_score()? - expected).abs() <= f64::EPSILON);
+        }
+    }
+    assert_eq!((matrices, skipped), (112_472, 37_324));
+    Ok(())
+}
+
+#[test]
 fn class_shards_share_ties_across_sparse_levels() -> Result<()> {
     let mut negatives = DiscreteBinaryRanking::new(65_536)?;
     let mut positives = negatives.clone();
