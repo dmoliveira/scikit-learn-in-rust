@@ -2,9 +2,8 @@
 import numpy as np
 
 from ._base import (_array, _class_feature, _class_positions, _class_probabilities, _Classifier,
-                    _Estimator, _fresh_estimator, _label_array, _label_pair, _not_fitted,
-                    _Regressor, _seed)
-from ._members import _fit_member
+                    _Estimator, _label_array, _label_pair, _not_fitted, _Regressor, _seed)
+from ._members import _fit_member, _fresh_member
 
 
 def _training(X, Y, *, classifier):
@@ -160,7 +159,7 @@ class _ChainBase(_Estimator):
             if classifier:
                 keys, codes = _Classifier._labels(target)
                 classes.append(keys)
-            estimators.append(_fresh_estimator(self.base_estimator).fit(design, target.copy()))
+            estimators.append(_fresh_member(self.base_estimator).fit(design, target.copy()))
             if feedback is not None:
                 feedback[:] = _class_feature(keys, codes) if classifier else target
         # A fitted prefix cannot predict the remaining target columns.

@@ -12,7 +12,7 @@ def _frozen(estimator):
 
 
 def _isolate_frozen(value):
-    """Give a search its own editable wrapper, sharing the trained payload."""
+    """Give a clone its own editable wrapper, sharing the trained payload."""
     if _frozen(value):
         return copy.copy(value)
     # An external clone hook may have cloned an entire composition itself.

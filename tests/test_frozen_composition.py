@@ -121,6 +121,37 @@ def test_two_frozen_slots_can_share_a_source_but_take_different_settings(pipelin
     np.testing.assert_array_equal(fit.predict(x), control.predict(expected))
 
 
+@pytest.mark.parametrize("freeze", [rust.FrozenEstimator, FrozenEstimator])
+@pytest.mark.parametrize("pipeline", [rust.Pipeline, Pipeline])
+def test_member_templates_do_not_redirect_saved_outputs_on_a_failed_refit(freeze, pipeline):
+    x = np.arange(12.)[:, None]
+    y = np.array([1, 2] * 6)
+    first, second = (rust.DummyClassifier(strategy="constant", constant=c).fit(x, y)
+                     for c in (1, 2))
+    locked = freeze(first)
+    member = pipeline([("predictor", locked)])
+    voters = [("model", member)]
+    targets = np.column_stack([y, y])
+    for model, target in [
+        (rust.VotingClassifier(voters), y),
+        (rust.StackingClassifier(voters, member, cv=3, stack_method="predict"), y),
+        (rust.MultiOutputClassifier(member), targets),
+        (rust.ClassifierChain(member), targets),
+    ]:
+        locked.set_params(estimator=first)
+        model.fit(x, target)
+        locked.set_params(estimator=second)
+        np.testing.assert_array_equal(model.predict(x), np.ones_like(target))
+        if isinstance(model, rust.StackingClassifier):
+            np.testing.assert_array_equal(model.transform(x), np.zeros((len(x), 1)))
+        model.fit(x, target)
+        locked.set_params(estimator=rust.DummyClassifier())
+        with pytest.raises(NotFittedError):
+            model.fit(x, target)
+        np.testing.assert_array_equal(model.predict(x), np.full_like(target, 2))
+        assert model.estimators_[0].named_steps["predictor"].estimator is second
+
+
 def test_sampled_frozen_wrapper_remembers_the_model_at_draw_time():
     x = np.arange(8.)[:, None]
     y = x[:, 0]

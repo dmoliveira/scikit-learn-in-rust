@@ -8,6 +8,7 @@ import numpy as np
 
 from ._base import (_class_positions, _fresh_estimator, _input_names, _label_array, _not_fitted,
                     _tags_of, _Transformer)
+from .frozen import _isolate_frozen
 from .pipeline import _frozen_output
 
 
@@ -24,9 +25,15 @@ def _member_input(value):
     return value.copy() if hasattr(value, "copy") else value
 
 
+def _fresh_member(estimator):
+    # A later template edit must not retarget an already fitted member
+    # or change the meaning of its saved response columns.
+    return _fresh_estimator(estimator, _isolate_frozen)
+
+
 def _fit_member(estimator, x, y, sample_weight=None):
     params = {} if sample_weight is None else {"sample_weight": _member_input(sample_weight)}
-    return _fresh_estimator(estimator).fit(_member_input(x), y.copy(), **params)
+    return _fresh_member(estimator).fit(_member_input(x), y.copy(), **params)
 
 
 def _original_labels(model, classes):

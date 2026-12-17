@@ -4,11 +4,12 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _class_feature, _class_indices, _class_positions, _class_probabilities,
-                    _Classifier, _Estimator, _estimator_type_of, _features, _fresh_estimator,
+                    _Classifier, _Estimator, _estimator_type_of, _features,
                     _input_names, _integer, _label_array, _not_fitted, _Regressor, _require_full,
                     _seed, _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
-from ._members import _EnsembleMembers, _fit_member, _is_drop, _member_input, _original_labels
+from ._members import (_EnsembleMembers, _fit_member, _fresh_member, _is_drop, _member_input,
+                       _original_labels)
 from ._voting import VotingClassifier, VotingRegressor
 from .tree import _class_weights, _minimum, _TreeClassification, _TreeRegression, _TreeSettings
 
@@ -353,7 +354,7 @@ class _Stacking(_EnsembleMembers):
             from .linear_model import LogisticRegression, RidgeCV
             final = LogisticRegression() if classifier else RidgeCV()
         else:
-            final = _fresh_estimator(self.final_estimator)
+            final = _fresh_member(self.final_estimator)
             if _estimator_type_of(final) not in (None, self._estimator_type):
                 raise ValueError(f"Expected a {self._estimator_type} as final_estimator")
 
@@ -397,7 +398,7 @@ class _Stacking(_EnsembleMembers):
                 # Indexing already owns the fold rows and weights. Check
                 # missing classes against the targets before a fit can edit them.
                 target = train_y.copy() if classifier else train_y
-                m = _fresh_estimator(est).fit(rows[fit_idx], target, **fold_params)
+                m = _fresh_member(est).fit(rows[fit_idx], target, **fold_params)
                 pred = _stack_predictions(m, rows[predict_idx], method, keys, train_y)
                 if cols is None:
                     cols = np.empty((n, pred.shape[1]), dtype=np.float64)
