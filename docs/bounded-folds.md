@@ -95,10 +95,12 @@ lists prediction columns in member order, then input names if
 `passthrough=True`. For binary probabilities, only the second column is
 needed. See [examples checked against scikit-learn](../tests/test_stacking.py).
 
-For a member that uses a [precomputed kernel](model_selection.md#which-row-won-the-search)
-or distance matrix, both parts of a fold use only the training columns,
-in training target order. Other members and `passthrough=True` keep all
-input columns. At prediction time, supply one column per original training row.
+For a member learning from a [precomputed kernel](model_selection.md#which-rows-own-the-kernel-columns)
+or distance matrix, both sides of a fold use only the training columns,
+in training target order. A frozen member needs all its original reference
+columns. The [two members](../tests/test_stacking.py) can read different
+columns of the same matrix. Ordinary features and `passthrough=True` keep
+all input columns.
 
 These limits don't cap total threads or RAM. Both ensembles use Python worker
 threads; a native fit can itself use Rayon. Set `RAYON_NUM_THREADS` before

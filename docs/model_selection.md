@@ -245,14 +245,34 @@ such as `KMeans`, call `search.fit(X)` and `search.score(X)` without a
 target. The [sparse and grouped examples](../tests/test_native_cv.py)
 check the individual fold scores against a dense reference.
 
-For a precomputed kernel, pass the square training matrix to `fit`.
-For `KernelRidge(kernel="precomputed")` or a pipeline starting with
-`KernelCenterer`, each fold trains on
-`K[train][:, train]` and scores on `K[test][:, train]`. Both blocks
-use the same training columns in the same order. After refitting,
-predict with a rectangular matrix that compares each new row to all
-training rows. [The nested search example](../tests/test_native_cv.py)
-checks that the outer and inner folds both respect those columns.
+### Which rows own the kernel columns?
+
+Suppose a fold trains on rows `[4, 1, 3]` and scores row `2`. The first
+active step of each Python candidate determines which columns to supply:
+
+| First step | Training input | Scoring input |
+|---|---|---|
+| `KernelRidge(kernel="precomputed")` or `KernelCenterer` learning from this fold | `K[train][:, train]` | `K[[2]][:, [4, 1, 3]]` |
+| A frozen model trained on seven references | `K[train, :]` | All seven entries of `K[[2], :]` |
+| Ordinary feature input | `X[train, :]` | `X[[2], :]` |
+
+A trainable precomputed kernel needs a square matrix at `fit`. After the
+full refit, prediction uses one column per training row. A frozen model
+uses its **original** references throughout. A batch comparing seven new
+rows to seven references happens to be square; it still needs all seven
+columns. Disabled steps and nested passthrough pipelines consume no input.
+The [fold tests](../tests/test_native_cv.py) check both searches and
+threshold tuning. [Frozen centering](../tests/test_frozen_composition.py)
+also works inside scikit-learn cross-validation.
+
+When nesting searches, choose a template and candidates with the same
+input convention. The outer splitter sees only the template. Inner
+training positions `[2, 0]` in that first example select original
+columns `[3, 4]` for a trainable kernel. A frozen one keeps all seven.
+Also check for duplicate training rows: if the outer list is `[4, 1, 4]`,
+inner positions `0` and `2` refer to the same sample. [Lean checks](../proofs/FoldColumns.lean)
+that every disjoint inner split stays disjoint in the source exactly
+when the outer training list has no repeats.
 
 ### Was the default supplied or omitted?
 

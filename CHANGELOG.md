@@ -35,6 +35,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python cross-validation keeps every [original reference column](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-rows-own-the-kernel-columns)
+  for a frozen kernel or distance model. A trainable model behind skipped
+  pipeline steps receives its fold's training columns in target order.
 - Python searches now apply [nested settings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-step-gets-the-setting)
   to replacement steps supplied as lists or tuples. A frozen replacement
   can no longer redirect another candidate or a previously fitted winner.
