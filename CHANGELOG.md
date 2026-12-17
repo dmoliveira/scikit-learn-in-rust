@@ -18,6 +18,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
+- Use Rust `OneHotEncoder::inverse_partial` to [recover only identifiable
+  levels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lineage.md#how-can-we-check-a-recovered-category).
+  With ignored unknowns an empty block yields `None` even if a level was dropped.
 - Reserve [multilabel columns across folds](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#where-does-an-absent-label-go)
   with Python `MultiLabelBinarizer(classes=...)` or Rust
   `MultiLabelBinarizer::from_classes`. Python also handles empty batches
@@ -36,6 +39,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `ColumnTransformer` now checks [one-hot entries](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_column_recovery.py)
+  using both parts of the exact sum at each sparse coordinate. One-hot
+  and multilabel inverses reject exact numbers that only round to a bit.
 - Python encoders and classifiers keep [trailing zero bytes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-padding-change-a-score)
   in sequence labels. Mixed byte and Boolean categories retain their
   fitted identities in indicator names and decoded values.

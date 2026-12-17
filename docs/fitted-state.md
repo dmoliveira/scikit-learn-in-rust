@@ -239,8 +239,10 @@ the positive label.
 For one-hot and multilabel inverses, Python checks duplicate sums that
 can cancel using exact integer or rational arithmetic on the stored
 values. The result must be a real zero or one. Ordinary binary matrices
-take the usual CSR path. [Tests](../tests/test_one_hot.py) check both
-decoders and verify that the original sparse entries survive the call.
+take the usual CSR path. Dense object and text inputs are also checked
+before rounding: `1.0000000000000000001` as a decimal string is not a
+bit. [Tests](../tests/test_one_hot.py) check both decoders and verify
+that the original sparse entries survive the call.
 
 ## What if the columns trade places?
 
@@ -692,6 +694,12 @@ assert z.shape == (2, 0)
 assert hot.inverse_transform(z).tolist() == [["tea", 7], ["tea", 7]]
 assert hot.inverse_transform(hot.transform([["water", 9]])).tolist() == [["tea", 7]]
 ```
+
+To recover only what the indicators establish, use
+[`ColumnTransformer.inverse_transform(z, partial=True)`](research/lineage.md#how-can-we-check-a-recovered-category)
+on the composed output or `OneHotEncoder::inverse_partial` in Rust.
+Both fields above are ambiguous because the fitted encoder ignores
+unknowns. With unknowns forbidden the same empty row identifies both.
 
 For a nonempty batch of dropped constants the Python wrapper decodes
 even a zero-width CSR or CSC result. It uses the dense empty shape,

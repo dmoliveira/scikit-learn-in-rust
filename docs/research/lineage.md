@@ -63,8 +63,39 @@ reasons. In Python request `inverse_transform(z, partial=True)` for `values`,
 `missing` and `reasons`. Inspect the mask: `None` can itself be a category.
 The Python allowlist comprises passthrough, the four native affine scalers
 and OneHotEncoder. The mask is `True` at unavailable cells. The standalone
-encoder still interprets an all-zero block as its dropped baseline; the
-composition makes the more conservative choice illustrated above.
+encoder's `inverse_transform` still interprets an all-zero block as its
+dropped baseline. Rust's `OneHotEncoder::inverse_partial` applies the
+composition's rule directly: return `None` for a blank if unknowns were
+allowed, and the dropped key if they were forbidden. Both inverses reject
+malformed inputs, including two active positions in the same field.
+
+### How can we check a recovered category?
+
+Group possible input rows by their **entire encoded row**. An input field
+is determined if every row in the group agrees there. For example, with
+two unseen cities and no dropped level, a blank tells us the city was
+unseen, but either name could be right. Changing just the city leaves
+every other field's indicators untouched.
+
+For a one-hot branch with distinct fitted keys, [Lean](../../proofs/ColumnRecovery.lean)
+shows that any key returned by the partial inverse agrees with every
+admissible row. With at least two possible unseen keys for the field,
+the converse also holds: each masked cell has a different explanation.
+The extra assumption matters in a closed vocabulary with just one
+possible unseen key. The composition separately requires a unique source
+for the field. Neither claim covers rounding in numeric branches.
+
+The [enumeration](../../benchmarks/check_column_recovery.py) groups rows
+without consulting the decoder. Across 162 layouts with one to three
+levels per field, it checked dense, CSR, CSC and COO input. Of 93,312
+cells, 55,296 were determined and 38,016 had another explanation. Every
+value and mask agreed, including fields with no output columns.
+
+In Python a [repeated sparse coordinate](../fitted-state.md#do-two-entries-at-the-same-coordinate-count-twice)
+is checked within its own branch. Converting COO to CSR first could
+combine two `True` entries into a single `True`, or round away a small
+residual. The decoder sees the original contributions, so it rejects
+both `True + True` and `1 + 2⁻⁶⁰` at a single position.
 
 `get_feature_names_out` follows the fitted branches, including a fitted
 remainder, through nested pipelines. It skips empty selections and
