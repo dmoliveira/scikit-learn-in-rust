@@ -202,6 +202,36 @@ def test_missing_objects_and_leakage_guards():
         TargetEncoder(smooth=-1).fit(x, y)
 
 
+@pytest.mark.parametrize("bad", [
+    [([0, 1], [3, 4, 5])],                  # gap
+    [([0, 1, 2], [2, 3, 4])],               # overlap and gap, right total
+    [([0, 0, 1], [3, 4, 5])],               # repeated training row
+    [([0, 1, 2], [3, 3, 4])],               # repeated validation row
+    [([0, 1, 2], [3, 4, 5, 5])],            # full coverage, too many writes
+    [([4, 3, 2, 1, 0], [5]), ([0, 1, 2, 3, 4], [5])],
+])
+def test_rejects_a_bad_partition_before_resuming_the_source(bad):
+    x = np.array([0., 1., 2.] * 2)[:, None]
+    y = np.array([3., 2., 7., 5., 9., 4.])
+    model = TargetEncoder(target_type="continuous", smooth=0.).fit(x, y)
+    before = model.transform(x)
+
+    def splits():
+        yield from bad
+        pytest.fail("requested another fold after a bad partition")
+
+    with pytest.raises(ValueError, match="complementary"):
+        model.set_params(cv=splits()).fit_transform(x, y + 100)
+    assert_array_equal(model.transform(x), before)
+
+
+def test_disjoint_complements_still_have_to_cover_every_validation_row():
+    x = np.arange(6.)[:, None]
+    plan = [([3, 1, 4, 5], [2, 0]), ([5, 2, 0, 1], [4, 3])]
+    with pytest.raises(ValueError, match="cover every row"):
+        TargetEncoder(cv=iter(plan)).fit_transform(x, x[:, 0])
+
+
 @pytest.mark.parametrize("storage", [np.float64, object])
 @pytest.mark.parametrize("kind", ["continuous", "binary", "multiclass"])
 def test_reloaded_map_keeps_training_priors_and_exact_feature_class_positions(restore, storage, kind):

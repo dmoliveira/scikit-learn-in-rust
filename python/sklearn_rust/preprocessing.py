@@ -631,18 +631,26 @@ def _vocabulary(x, categories):
 
 
 def _fold_assignments(splits, n):
-    """Convert complementary validation splits to one fold ID per row."""
-    ids = np.full(n, -1, dtype=np.intp)
-    rows = np.arange(n)
+    """Reduce checked, nonempty pairs to one validation ID per row."""
+    def size(side):
+        return np.count_nonzero(side) if side.dtype == bool else len(side)
+
+    # n is outside the fold ID range: each successful fold claims at
+    # least one previously unassigned validation row.
+    ids = np.full(n, n, dtype=np.uintp)
+    seen = np.empty(n, dtype=bool)
     for f, (train, test) in enumerate(splits):
-        train, test = rows[train], rows[test]
-        if (not len(test) or (ids[test] != -1).any()
-                or not np.array_equal(np.sort(np.r_[train, test]), rows)):
+        # Exactly n writes covering n rows rule out duplicates within
+        # either side as well as overlap. Discard the pair after marking.
+        seen.fill(False)
+        seen[train] = True
+        seen[test] = True
+        if size(train) + size(test) != n or not seen.all() or (ids[test] != n).any():
             raise ValueError("Expected complementary splits with disjoint validation rows")
         ids[test] = f
-    if (ids < 0).any():
+    if (ids == n).any():
         raise ValueError("Validation folds must cover every row")
-    return ids.astype(np.uintp)
+    return ids
 
 
 class TargetEncoder(_Transformer):
@@ -715,7 +723,7 @@ class TargetEncoder(_Transformer):
         else:
             if training:
                 from ._members import _member_input
-                from .model_selection import _cv_splits
+                from .model_selection import _checked_pairs
                 # Even a bare iterator can reuse the caller's buffers when
                 # resumed. Compact codes and converted features are owned.
                 if np.may_share_memory(x, raw):
@@ -724,7 +732,7 @@ class TargetEncoder(_Transformer):
                     labels = labels.copy()
                 if hasattr(cv, "split"):
                     raw, y, groups = raw.copy(order="K"), _member_input(y), _member_input(groups)
-                folds = _fold_assignments(_cv_splits(cv, raw, y, groups=groups), len(x))
+                folds = _fold_assignments(_checked_pairs(cv, raw, y, groups), len(x))
             cv = 2
         settings = (kind, smooth, cv, shuffle, _seed(seed), training)
         model, z = _native.TargetMeans.fit(x, _array(labels), settings, categories, folds)

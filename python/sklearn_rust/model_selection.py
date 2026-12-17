@@ -103,9 +103,15 @@ def _cv_splits(cv, x, y=None, classifier=False, *, groups=None):
     """Reuse external folds across fits without retaining the splitter's buffers."""
     if cv is None:
         cv = 5
-    n = x.shape[0] if hasattr(x, "shape") else len(x)
     if isinstance(cv, numbers.Integral) and groups is None:
+        n = x.shape[0] if hasattr(x, "shape") else len(x)
         return _kfold_splits(n, cv, y=y, stratified=classifier)
+    return list(_checked_pairs(cv, x, y, groups))
+
+
+def _checked_pairs(cv, x, y, groups):
+    """Yield each owned external pair as soon as both sides pass the row checks."""
+    n = x.shape[0] if hasattr(x, "shape") else len(x)
 
     def checked(rows):
         # The snapshot preserves compact masks and narrow indices.
@@ -117,10 +123,12 @@ def _cv_splits(cv, x, y=None, classifier=False, *, groups=None):
             raise ValueError("Split indices out of range")
         return rows
 
-    splits = [(checked(a), checked(b)) for a, b in _split_pairs(cv, x, y, groups)]
-    if not splits:
+    empty = True
+    for a, b in _split_pairs(cv, x, y, groups):
+        empty = False
+        yield checked(a), checked(b)
+    if empty:
         raise ValueError("Expected at least one validation split")
-    return splits
 
 
 def _row_indices(rows, n):
