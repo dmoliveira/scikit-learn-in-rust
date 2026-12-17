@@ -31,6 +31,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `TunedThresholdClassifierCV` tracks the [same positive label](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-do-two-winning-cutoffs-disagree)
+  across different class orders and computes built-in scores from sorted responses.
+  Both threshold classifiers now keep the full cutoff precision with `float32` responses.
 - Python `GridSearchCV` and `RandomizedSearchCV` keep [masked result columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#was-the-default-supplied-or-omitted)
   aligned with the original settings, including wide integers and arrays.
   A distribution reusing one buffer can no longer replace earlier draws.

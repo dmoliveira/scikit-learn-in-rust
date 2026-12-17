@@ -52,6 +52,7 @@ class order, calibration and histogram histories:
 
 ```sh
 python -m pytest -q tests/test_cv_splits.py tests/test_native_cv.py tests/test_search_results.py tests/test_search_stream.py
+python -m pytest -q tests/test_threshold_curves.py
 python -m pytest -q tests/test_covariance.py
 python -m pytest -q tests/test_column_transformer.py tests/test_composed_names.py tests/test_frozen_composition.py
 python -m pytest -q tests/test_ridge.py tests/test_multitask.py tests/test_active.py
@@ -82,6 +83,9 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [Sampling](Sampling.lean) · `sample_mask`, `signed_support`, `local_positions`, `shuffled_ids` | A mask recovers every distinct sampled ID. Sorting column/value pairs preserves the value attached to each draw. Local supports map through distinct original IDs without collisions, and shuffling a filtered list preserves its contents. | [Bagging](../src/ensemble/bagging.rs) checks ten masks after feature draws. [Sparse projection](../tests/random_projection.rs) fixes signs before sorting. [Landmarks](../tests/kernels.rs) include identical rows. [FastMCD](../tests/test_covariance.py) reconstructs multivariate raw moments from original support rows, including 640 and 1,531 row fits. |
 | `permutation_order`, `sweep_resume`, `active_sweep` | Replaying the same bounded swaps from the saved order matches uninterrupted sweeps. Filtering inactive rows before the swaps agrees with shuffling compact coordinates and mapping them back. This assumes the same costs and draws. | [Linear SVM tests](../tests/svm_linear.rs) check all 63 nonempty six-row masks, two seeds, two sweep limits and both losses. The sparse and compact fits agree exactly for 504 regression and 392 binary classification cases. The other 112 classification cases lose a class and are rejected. [MLP restarts](../tests/mlp.rs) also test rejected epochs. |
 | `cutoff_interval` | For distinct labels and `lo ≤ hi`, the inclusive rules disagree somewhere iff a response lies in `[lo, hi)`. The positive label can be the smaller one. | [Thresholds](../src/model_selection/threshold.rs) use `>=`. Binary label decoding uses `>` and has a separate [boundary test](../tests/encoding.rs). |
+| [ThresholdCurves](ThresholdCurves.lean) · `checked_order`, `probability_column`, `margin_sign`, `oriented_labels` | Either order of the same two labels is valid. Select the intended probability directly, or negate an opposite margin. Indexing the original pair then recovers the requested labels even on equality. | On 1,344 [searches with reversed class order](../tests/test_threshold_curves.py), wrong scores fell from 8,004 to zero, wrong cutoffs from 684 to zero and wrong query labels from 10,032 to zero. All 192 ordinary controls agreed before and after. Comparing narrow responses in binary64 fixed 744 fixed and 372 tuned prediction batches at adjacent cutoffs. |
+| `negative_prefix`, `positive_tail`, `curve_counts`, `curve_winner` | Two binary searches on sorted responses reproduce direct accuracy, supported recall and F1 counts, including repeated scores and absent classes. Given the same ranking of those counts, the first winning explicit index agrees. | All 2,736 scores and 144 winners matched scikit-learn 1.10.0 on prefit logistic controls. For 4,096 rows and 100 shuffled cutoffs, median balanced-accuracy tuning time fell from 45.53 to 0.31 ms (11 local fits per development wheel, seed 123, fixed responses). All five paired sizes preserved every score and winner. |
+| `unoccupied_interval`, `same_decisions`, `representative`, `distinct_codes`, `coalesced_winner` | Matching the two insertion positions on each fold is equivalent to matching every held-out prediction. Keeping the first representative per signature preserves the original winning index for a fixed prediction-based score. [New rows can disagree](../docs/model_selection.md#when-do-two-winning-cutoffs-disagree). | On 24,576 grids, including 18,210 tied wins, all 245,760 cells matched direct counts. A separate scan of 81,216 representatives agreed on every index. [Callables](../tests/test_threshold_curves.py) still ran 5,376 times on 768 fits. Isolating their inputs and saved scores fixed 482 wrong winners and 256 altered targets. |
 | `partition_scan`, `time_window` | A shared bitmap accepts exactly in-range, jointly unique train and test indices and resets on success. Valid expanding windows have nonempty sides, `train_index + gap < test_index`, and the last test ends at `n`. | [Explicit plans](../tests/validation_plans.rs) allow omitted rows and repeated holdouts across folds. [Split tests](../tests/grid_search.rs) also check timestamp order and empty windows. Nonempty-list checks and timestamp validation are separate from the scan. |
 | [SplitSnapshots](SplitSnapshots.lean) · `safe_borrow`, `lazy_overwrite`, `snapshot_at`, `snapshot_prefix`, `snapshot_size` | For a finite stream of pairs, save each side when yielded. Reading both after unpacking is safe if both views keep their values until then. A later yield or the terminal call may change the whole buffer. | On 38,400 [Python plans](../python/sklearn_rust/model_selection.py) with tuples, lists, generators and list subclasses across ten dtypes, copying too late corrupted 18,240 plans and rejected 960 more. The new code preserved all 153,600 sides and their dtypes, without sharing memory with the producer. |
 | `mask_positions`, `mask_gather`, `checked_rows`, `word_index`, `native_rows`, `native_plan` | A mask gathers exactly its true rows in order. With a signed-size axis and representable IDs, checking bounds after conversion to an unsigned word gives the same result as checking the original values. The additional native uniqueness check is separate. | Both readers agreed on 8,184 mask shapes and contents (502 accepted) and 79,128 integer inputs (15,010 in range), including big-endian and unaligned views. [Tests](../tests/test_native_cv.py) also pass offset byte buffers through the [native binding](../bindings/src/folds.rs). |
@@ -186,10 +190,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 831 across 43 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **185 paths** (previously 55) to **773 distinct declarations**
-(previously 143) through 1303 scoped links. Of the 1130 added links, 148 point
-to existing declarations and 982 to new ones. A link can describe just one
+to 852 across 44 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **185 paths** (previously 55) to **794 distinct declarations**
+(previously 143) through 1329 scoped links. Of the 1156 added links, 148 point
+to existing declarations and 1008 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -235,7 +239,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
 | [SearchRanks](SearchRanks.lean) | 14 | Stable ordering, tie-group scans, scattered ranks, missing scores, selected rows and full-budget enumeration |
-| [Selection](Selection.lean) | 13 | Strict scans, winning indices, cutoffs, split and permutation validation, group isolation, time windows, label encoding and sparse decoding |
+| [Selection](Selection.lean) | 14 | Strict scans, ordered subsequences, winning indices, cutoffs, split and permutation validation, group isolation, time windows, label encoding and sparse decoding |
 | [Sparse](Sparse.lean) | 5 | Ordered sublists, CSR mask validation, index remapping, restoration and two-pass row offsets |
 | [SparseCenter](SparseCenter.lean) | 10 | Row factors, anchor cutoffs, sparse gap traversal, dense centered columns, norms, correlations and residual updates |
 | [SplitSnapshots](SplitSnapshots.lean) | 18 | Mutable split streams, mask and index conversion, ordered replay, training columns and adaptive refinement |
@@ -244,6 +248,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [Stratified](Stratified.lean) | 15 | First appearance, distinct keys, cyclic allocation, shuffling, per-row ID writes, class survival and exact fold sizes |
 | [Streaming](Streaming.lean) | 140 | Merges, feature masks, clustering, online state, ranks and metrics |
 | [TargetEncoding](TargetEncoding.lean) | 15 | Fold runs, reverse slices, prior and category exclusion, rational refits and adaptive weights |
+| [ThresholdCurves](ThresholdCurves.lean) | 20 | Binary response orientation, sorted class counts, tied decisions and first winning cutoff |
 | [TreeRouting](TreeRouting.lean) | 14 | Sorted and random cuts, in-place partitions, depth-first stack, training membership and flat traversal |
 | [Voting](Voting.lean) | 21 | Active weights, averaging, soft lookup, mass, signed hard winners, gap handling and scratch reuse |
 
@@ -251,10 +256,10 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 The next shared checks, in order:
 
-1. **Equivalent thresholds.** Check when two [cutoffs](../tests/grid_search.rs)
-   give identical decisions and how the first winning index survives a tie.
-2. **Fold response orientation.** Check that a [calibration curve](../src/calibration.rs)
-   receives the intended class column across differently ordered fold vocabularies.
+1. **Pooled calibration.** Trace each [curve input](../src/calibration.rs)
+   to its held-out row and class, through the single full-data refit.
+2. **Nested replacements.** Check that [search candidates](../tests/test_fitted_templates.py)
+   configure the replacement estimator even when its nested setting comes first.
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -265,7 +270,7 @@ per-estimator assumptions.
 | Module | Estimators | Linked now | Next property and test companion |
 |---|---|---|---|
 | model_selection | `GridSearchCV`, `RandomizedSearchCV` | `rank_table`, `recover_row`, `recovered_winner`, `sampled_field`, `ordered_evaluation` | Check whole-estimator replacements together with nested settings on the same candidate, independent of key insertion order. [Fitted templates](../tests/test_fitted_templates.py) |
-| model_selection | `FixedThresholdClassifier`, `TunedThresholdClassifierCV` | `cutoff_interval`, `unique_winner_perm`, `threshold_counts`, `threshold_winner` | Coalescing equivalent cutoffs preserves the original first-best index for a fixed prediction-based scorer. [Cutoff orders](../tests/grid_search.rs) |
+| model_selection | `FixedThresholdClassifier`, `TunedThresholdClassifierCV` | `oriented_labels`, `curve_counts`, `curve_winner`, `same_decisions`, `coalesced_winner` | Check endpoint extension and interpolation on automatic grids, including nearly constant folds and repeated grid points. [Threshold curves](../tests/test_threshold_curves.py) |
 | calibration | `CalibratedClassifierCV` | `training_vocabulary`, `binary_response`, `isotonic_curve`, `calibrated_ensemble`, `fallback_floor` | Connect the pooled out-of-fold matrix to each calibration curve's input column and the one full-data refit, including nonconsecutive labels. [Calibration](../src/calibration.rs) |
 | covariance | `GraphicalLassoCV` | `refinement_cache`, `cached_means`, `chosen_row`, `next_bracket`, `selected_payload` | Characterize when nearly repeated penalties can change the next bracket. Compare matched grids before comparing adaptive solutions. [Covariance](../tests/test_covariance.py) |
 | linear_model | `ElasticNetCV`, `LassoCV`, `MultiTaskElasticNetCV`, `MultiTaskLassoCV` | `indexed_fold`, `gap_rows`, `warm_start`, `fold_column`, `holdout`, `coordinate_winner` | Connect the automatic upper penalty to a zero first update, distinguishing positive, unconstrained and joint fits. [Paths](../tests/multitask.rs), [windows](../tests/validation_plans.rs) |

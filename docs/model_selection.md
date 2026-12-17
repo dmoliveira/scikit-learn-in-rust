@@ -714,6 +714,31 @@ with `cv="prefit", refit=False` and call `fit` on a separate validation
 set. All those rows score the cutoffs. The tuner uses the fitted model
 directly, including when only one of its two labels appears in the holdout.
 
+### When do two winning cutoffs disagree?
+
+Suppose the negative rows got probabilities `0.125, 0.25` and the positive
+rows got `0.5625, 0.875`. Both `0.3125` and `0.5` classify **every** row
+correctly. A new row at `0.375` is positive only under the first rule.
+That is why the tuner keeps the first winning **cutoff**, even when two
+settings give the same validation predictions.
+
+With ordinary cross-validation, the positive label is the second of the
+two sorted target labels. With `cv="prefit"`, it is the fitted model's
+`classes_[1]`. If a fold or refit reverses the columns, the tuner takes
+the other probability column or negates the margin. Both threshold
+wrappers compare responses on the grid's `float64` scale. For example, a
+`float32` response of `0.5` is below the cutoff `0.5000000000000001` at
+both validation and prediction time.
+
+For `accuracy`, `balanced_accuracy` and `f1`, the tuner sorts the responses
+once per true class per fold. Two searches count responses **strictly
+below** each cutoff: true negatives and false negatives. A whole group
+equal to the cutoff stays positive. [Lean checks](../proofs/ThresholdCurves.lean)
+that the counts recover the scores' numerators and denominators and
+preserve the first winner on an explicit grid. A [custom scorer](../tests/test_threshold_curves.py)
+still receives a fresh pair of label vectors at every cutoff, including
+repeated cutoffs, and must return one finite score per call.
+
 ### Can two wrong labels get a perfect score?
 
 For `k = 2**53`, suppose the true labels are `[k, k + 1]` as signed

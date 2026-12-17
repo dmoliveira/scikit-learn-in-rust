@@ -7234,13 +7234,35 @@
       ],
       "module": "model_selection",
       "name": "FixedThresholdClassifier",
+      "source": ["src/model_selection/threshold.rs", "python/sklearn_rust/model_selection.py"],
       "tests": [
         "src/model_selection/threshold.rs",
         "tests/test_cv_splits.py",
         "tests/test_label_identity.py",
+        "tests/test_threshold_curves.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "checked_order",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "For two distinct target keys, the binary fit check accepts exactly their two orders and identifies which column owns the positive label."
+        },
+        {
+          "name": "probability_column",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Given a probability per fitted key, selecting the checked position recovers the requested probability without assuming that a complement is exact."
+        },
+        {
+          "name": "margin_sign",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "When the two margins are opposites and the classifier reports its second label's margin, switching the sign for a first-column positive recovers the intended margin."
+        },
+        {
+          "name": "oriented_labels",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Indexing the original fitted pair with oriented inclusive decisions gives the requested labels, with equality selecting the positive key in either order."
+        },
         {
           "name": "slot_identity",
           "path": "proofs/LabelIdentity.lean",
@@ -7817,9 +7839,120 @@
         "tests/test_cv_splits.py",
         "tests/test_label_identity.py",
         "tests/test_native_cv.py",
+        "tests/test_threshold_curves.py",
         "benchmarks/tests/calibration_reference.rs"
       ],
       "theorems": [
+        {
+          "name": "checked_order",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "For a fixed pair of distinct keys each fold or refit can reverse the pair, but cannot substitute a different label or supply the same key twice."
+        },
+        {
+          "name": "probability_column",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Selecting the checked local column of a two-probability row reads the same positive key across fits, given probabilities supplied in fitted order."
+        },
+        {
+          "name": "margin_sign",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "A margin for the local second label is oriented to the common positive key by negating it on reversal, assuming opposite signed class margins."
+        },
+        {
+          "name": "oriented_labels",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "With oriented responses and a checked fitted pair, the inclusive comparison selects the same original keys for scoring and prediction in either class order."
+        },
+        {
+          "name": "search_window",
+          "path": "proofs/LabelIdentity.lean",
+          "scope": "On a nondecreasing response list, binary search of a valid window enclosing the left insertion point returns it, including the start of a run of ties."
+        },
+        {
+          "name": "negative_prefix",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Sorting and taking the left insertion point counts exactly the original responses strictly below a cutoff, including empty lists and repeated responses."
+        },
+        {
+          "name": "positive_tail",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Subtracting that insertion point from the list length counts all responses at or above the cutoff."
+        },
+        {
+          "name": "unoccupied_interval",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Ordered cutoffs have equal insertion points exactly when no response lies in the half-open interval from the lower cutoff to the upper."
+        },
+        {
+          "name": "supported_rows",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Splitting one response per held-out row by the true binary label gives precisely the support of each class, including zero support."
+        },
+        {
+          "name": "true_negatives",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "The negative-class insertion point counts the correctly predicted negatives in the original row order."
+        },
+        {
+          "name": "true_positives",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "The positive-class tail from its insertion point counts the correctly predicted positives, retaining every equality."
+        },
+        {
+          "name": "predicted_positives",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Adding the two class tails counts all predicted positives for the F1 denominator."
+        },
+        {
+          "name": "curve_counts",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Two lower bounds give the same accuracy counts, supported recall pairs and floored F1 counts as explicit binary prediction at any one cutoff."
+        },
+        {
+          "name": "curve_winner",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "For one nonempty explicit grid and a fixed ranking of the fold counts, scanning the count curves selects the first optimal position under direct prediction. Interpolation is separate."
+        },
+        {
+          "name": "same_bins",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "On a fixed holdout the two insertion positions agree for two cutoffs iff every binary decision agrees, in original row order."
+        },
+        {
+          "name": "same_decisions",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "The list of insertion pairs across folds identifies the complete set of held-out decision vectors, including overlapping folds. New query rows need not agree."
+        },
+        {
+          "name": "retained_index",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "In the coalesced reference scan an original grid position is retained exactly when no earlier position shares its decision signature."
+        },
+        {
+          "name": "representative",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Every supplied position has a retained representative at or before it with the same signature."
+        },
+        {
+          "name": "distinct_codes",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "The retained positions have distinct signatures, so at most one representative is needed for each pattern of decisions."
+        },
+        {
+          "name": "ordered_max",
+          "path": "proofs/Selection.lean",
+          "scope": "On a strictly increasing list of original indices, including a subsequence, the strict scan selects the smallest index attaining the highest rank."
+        },
+        {
+          "name": "compressed_scan",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "Keeping only first occurrences of codes preserves the winning original index if equal codes always receive equal scores."
+        },
+        {
+          "name": "coalesced_winner",
+          "path": "proofs/ThresholdCurves.lean",
+          "scope": "For any fixed ranking of held-out predictions, retaining the first cutoff per decision signature preserves the exact first winner. This does not justify skipping stateful scorer calls."
+        },
         {
           "name": "scaled_fold",
           "path": "proofs/FoldMeans.lean",
