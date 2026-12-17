@@ -396,6 +396,15 @@ on every yield, including the final call that checks the length of a pair.
 The [Python tests](../../tests/test_native_cv.py) exercise all 20 consumers
 with work arrays reused for both training and validation.
 
+For sparse `VarianceThreshold`, the [column proofs](../../proofs/SparseVariance.lean)
+separate the ordered entry scan, the exact variance and the decision on a
+measured statistic. The [one-step cutoff](../scaling.md#can-one-rounding-step-keep-a-sparse-feature)
+compares the latter with the local reference. The [overflow tests](../../tests/variance_threshold.rs)
+instead use known finite answers where a reference intermediate can overflow.
+The [mask proofs](../../proofs/FeatureMask.lean) apply after selection, including
+to univariate tests: the number of earlier survivors gives the same position
+for the name, the dense value and the stored CSR entry.
+
 For Python voting and stacking, the [member-order proofs](../../proofs/MemberOrder.lean)
 follow each active name through indexed worker results, rejection and
 publication. The [weight example](../bounded-folds.md#which-member-finished-first)

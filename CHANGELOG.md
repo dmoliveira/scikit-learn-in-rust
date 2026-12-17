@@ -35,6 +35,11 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Sparse `VarianceThreshold` now [recovers finite statistics](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md#can-the-sum-overflow-when-the-variance-fits)
+  when intermediate sums overflow and rejects impossible workspace sizes
+  cleanly. On arm64, it and sparse `StandardScaler` match the reference's
+  [rounding of implicit zeros](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/scaling.md#can-one-rounding-step-keep-a-sparse-feature)
+  at strict cutoffs.
 - Python voting and stacking [save predictions before buffer reuse](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#can-one-member-overwrite-anothers-answer).
   In-place steps can no longer change another member's input, another
   branch's targets or a [later chain step's features](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-features-reach-the-next-target).

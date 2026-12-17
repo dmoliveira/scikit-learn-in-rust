@@ -403,6 +403,68 @@ shows why this works: stored nonmissing entries plus implicit zeros
 equal the number of rows minus stored NaNs. The divisor can be zero
 only when every row explicitly stores a missing reading in that column.
 
+### Can one rounding step keep a sparse feature?
+
+Consider a sensor with one `1`, five implicit zeros and one stored `NaN`.
+Six readings count, so the exact variance is `5/36`. On arm64 the pinned
+scikit-learn 1.10.0 wheel gives `0.1388888888888889`. Rounding the five
+zeros' contribution separately gave `0.13888888888888892`. At the first
+value as cutoff, the old fit kept the sensor instead of dropping it.
+
+```python
+import numpy as np
+from scipy.sparse import csr_matrix
+from sklearn_rust import StandardScaler, VarianceThreshold
+
+x = csr_matrix([[1., 4.]] + [[0., 0.]] * 5 + [[np.nan, np.nan]])
+tie = StandardScaler(with_mean=False).fit(x).var_[0]
+assert VarianceThreshold(tie).fit(x).get_support(True).tolist() == [1]
+below = np.nextafter(tie, 0.)
+assert VarianceThreshold(below).fit(x).get_support(True).tolist() == [0, 1]
+```
+
+The [shared sparse calculation](../src/preprocessing.rs) first rounds
+`mean²`. On arm64 it then adds `zeros × mean²` to the stored sum of
+squares with one fused multiply-add. Other targets use separate operations.
+The [boundary test](../tests/test_feature_selection.py) takes the cutoff
+from the local reference wheel. On 494 CSR and CSC inputs on arm64,
+disagreements fell from 2,512 to zero across 37,870 variances and from
+2,694 to zero across 29,704 masks. In 36 cases this changed whether a
+feature survived at all.
+
+The [exact sparse model](../proofs/SparseVariance.lean) allows each
+implicit zero to be stored instead. Either way, two different observed
+readings are necessary and sufficient to survive at zero in exact
+arithmetic. The measured decision still needs a positive variance;
+for instance, a squared difference can underflow. Once a mask is fitted,
+the [column proof](../proofs/FeatureMask.lean) follows a retained sensor
+through its name, compact index and CSR row boundaries. A later batch
+can store different zeros and NaNs without moving that sensor.
+
+### Can the sum overflow when the variance fits?
+
+For `[-1e154, 1e154]`, the sum of squared deviations is about `2e308`,
+too large for a `float64`. The population variance is only `1e308`.
+At a zero cutoff the reported value is the still smaller range `2e154`.
+Add a stored `NaN` and the variance stays the same but the cap disappears.
+
+The [sparse selector](../src/feature_selection/variance/sparse.rs) retries
+columns with nonfinite scatter in two extra scans. It divides readings
+by `2**600`, uses compensated sums, divides scatter by the observed count,
+then multiplies by `2**600` twice. Only then does it apply the original
+range, and only for a complete column at zero. Recomputing every column
+could change an unrelated tie. A width too large for the column workspace
+or a final statistic that still overflows returns an error.
+
+At cutoff `0.125` the pinned wheel rejects the two readings alone.
+Add a second column `[0, 1]` and it reports infinity for the first
+column where the retry returns `1e308`. The [tests](../tests/variance_threshold.rs) use known
+variances, including a tie at `2**1022`, and check rejection when even
+the capped value overflows. The [unit proof](../proofs/SparseVariance.lean)
+assumes an exact conversion. The scaler needs the undivided scatter to
+resume training, so a representable selector statistic alone does not
+guarantee that a scaler can fit.
+
 ### How much do missing readings cost?
 
 In the [missing-data run](profiles/variance-missing.json), six of 16
