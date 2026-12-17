@@ -192,6 +192,29 @@ def test_fractional_binary_responses_split_before_class_coding(shuffle):
     assert_allclose(TargetEncoder(**opts).fit_transform(x, y), Reference(**opts).fit_transform(x, y))
 
 
+@pytest.mark.parametrize("keys,dtype,plain", [
+    ((0, 1), int, False), ((0, 1), object, True), ((False, True), object, True),
+    ((2**63, 2**63 + 1), np.uint64, False), ((2**63, 2**63 + 1), object, True),
+    ((.125, .25), object, True), ((0., 1.e32), float, True), (("a", "z"), object, False),
+])
+def test_binary_class_codes_do_not_choose_the_splitter(keys, dtype, plain):
+    x = np.zeros((4, 1))
+    y = np.repeat(np.asarray(keys, dtype=dtype), 2)
+    opts = dict(target_type="binary", shuffle=False, smooth=0., cv=2)
+    model = TargetEncoder(**opts)
+    held = model.fit_transform(x, y)
+    assert_array_equal(held[:, 0], [1., 1., 0., 0.] if plain else [.5] * 4)
+    assert_array_equal(model.classes_, y[::2], strict=True)
+    assert_array_equal(held, Reference(**opts).fit_transform(x, y))
+    model.set_params(cv=3)
+    if plain:
+        assert_allclose(model.fit_transform(x, y)[:, 0], [1., 1., 1/3, 1/3])
+    else:
+        with pytest.raises(ValueError):
+            model.fit_transform(x, y)
+    assert_array_equal(model.transform(x)[:, 0], [.5] * 4)
+
+
 def test_invalid_automatic_plan_does_not_spend_a_draw_or_replace_the_map():
     stream = np.random.RandomState(83)
     x = np.arange(12)[:, None] % 4

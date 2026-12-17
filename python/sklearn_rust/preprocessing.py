@@ -653,7 +653,21 @@ def _fold_assignments(splits, n):
     return ids
 
 
-def _target_folds(y, k, kind, shuffle, state):
+def _plain_binary_folds(labels):
+    """Match check_cv's decision on the response before binary coding."""
+    if labels.dtype.kind == "O":
+        # Object strings are recognized class labels. Boxed numbers are
+        # not, even when the encoder can map them exactly to zero and one.
+        return labels.size > 0 and not isinstance(labels[0], str)
+    if labels.dtype.kind == "f":
+        # The reference tests an int64 round trip in the source precision.
+        # Only use that cast for routing, never for the actual class keys.
+        with np.errstate(invalid="ignore", over="ignore"):
+            return not np.array_equal(labels, labels.astype(np.int64).astype(labels.dtype))
+    return False
+
+
+def _target_folds(y, k, kind, shuffle, state, *, plain_binary):
     """Use the caller's stream directly, leaving integer-seeded folds to Rust."""
     n = len(y)
     if k > n:
@@ -661,9 +675,6 @@ def _target_folds(y, k, kind, shuffle, state):
     if not shuffle and state is not None:
         raise ValueError("Setting a random_state has no effect since shuffle is False")
     shared = state is None or isinstance(state, np.random.RandomState)
-    # check_cv sees the response before binary coding. Fractional binary
-    # values use ordinary KFold even with an integer seed or no shuffle.
-    plain_binary = kind == "binary" and not _valid_label_numbers(y, discrete=True)
     if not plain_binary and not (shuffle and shared):
         return None
     if kind not in ("auto", "continuous", "binary", "multiclass"):
@@ -747,6 +758,9 @@ class TargetEncoder(_Transformer):
         _check_real(labels)
         if labels.dtype.kind == "O" and not _valid_label_numbers(labels, discrete=False):
             raise ValueError("expected finite targets")
+        cv = 5 if self.cv is None else self.cv
+        automatic = isinstance(cv, numbers.Integral) and groups is None
+        plain_binary = training and automatic and kind == "binary" and _plain_binary_folds(labels)
         classes = None
         # Preserve the native continuous-target decision for fractional
         # responses boxed with an integer too wide for float64.
@@ -764,8 +778,6 @@ class TargetEncoder(_Transformer):
         label_dtype = labels.dtype
         values = _array(labels)
         folds = None
-        cv = 5 if self.cv is None else self.cv
-        automatic = isinstance(cv, numbers.Integral) and groups is None
         custom_rng = isinstance(state, np.random.RandomState) and type(state) is not np.random.RandomState
         if training and (not automatic or custom_rng):
             # Splitters, iterators and overridden shuffle methods can
@@ -781,7 +793,7 @@ class TargetEncoder(_Transformer):
                 if not x.size or len(values) != len(x) or (
                         smooth is not None and (not np.isfinite(smooth) or smooth < 0)):
                     raise ValueError("expected one target per row and nonnegative finite smoothing")
-                folds = _target_folds(values, cv, kind, shuffle, state)
+                folds = _target_folds(values, cv, kind, shuffle, state, plain_binary=plain_binary)
         else:
             if training:
                 from ._members import _member_input
