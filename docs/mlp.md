@@ -85,9 +85,15 @@ stopping counter, learning rate and optimizer clock. SGD with momentum
 needs one extra number per parameter; Adam needs two. The native state
 also saves the random stream and the last shuffle order. A validation
 call draws a fresh split, so its training subset is discarded. Python
-keeps the class labels and any supplied `RandomState` in the outer object.
-Each training call draws one seed from that object. An integer seed repeats; `None`
-uses the caller's global NumPy stream, which is outside the record.
+keeps the fitted class labels and any supplied `RandomState` in the outer
+object. Editing `classes_` or `loss_curve_` cannot reassign the outputs or
+change the number of iterations reported by the next call.
+
+Each training call draws one seed after checking the feature and target
+arrays, weights, layer sizes and solver options. A wrong feature count
+therefore leaves the next draw available. A later error, such as a failed
+validation split, can still consume that seed. An integer seed repeats;
+`None` uses the caller's global NumPy stream, which is outside the record.
 
 The [Rust checks](../tests/mlp_state.rs) compare a restart with six
 uninterrupted epochs and reject malformed records. Training also rejects
@@ -97,8 +103,38 @@ The weight can still look finite because dividing by infinity gives zero.
 
 ```sh
 cargo test --locked --features serde --test mlp_state --test mlp
+cargo test --locked --features serde --lib -- patience::tests
 python -m pytest -q tests/test_mlp_state.py
+python benchmarks/check_mlp_state.py
 ```
+
+### Which training histories can explain a saved state?
+
+Suppose the first call trained on three rows in batches of one. The next
+call trained on five rows in batches of two. `t_` is eight either way.
+But the last epoch took **three** optimizer steps: two full batches and
+one short batch. A warm refit ends at step three; `partial_fit` ends at
+six. A saved count of two or seven cannot be right.
+
+The [reader](../src/neural_network/optimizer.rs) can recover the most recent
+training size from the saved shuffle, or from `t_` after just one epoch.
+If the last epoch used `n` rows in `k` chunks, the step count lies between
+`k` and `t_ − n + k`. [Lean](../proofs/EpochClock.lean) checks these
+bounds even when earlier batches used different widths. They need not
+identify the actual sequence of updates.
+
+The stopping counter has a separate check. For example, losses `[4, 1]`
+at tolerance 1 cannot explain a best of 1 and one stalled epoch. A fresh
+monitor at 1 has no stalls. Starting at 4 makes 1 a clear improvement.
+Checking the last loss against the *final* best misses this contradiction.
+
+The [reader](../src/patience.rs) finds the lowest possible best just
+before the claimed run of stalls, then replays those observations.
+[Lean](../proofs/MonitorSuffix.lean) shows why a single replay suffices:
+lowering that starting best makes each stall easier to satisfy. The check
+allows a change of monitor and a counter reset before the run, because the
+record omits their dates. It assumes the computed cutoff is monotone. For
+validation, the observations are negated scores.
 
 ### What if the next validation split is harder?
 
@@ -150,7 +186,9 @@ moves it by **−0.15**. The difference is the old velocity times momentum
 squared. [Lean checks this identity](../proofs/Streaming.lean).
 
 The first layer reads only stored CSR entries for both the forward product
-and its gradient. With sample weights each batch divides its loss and
+and its gradient. Python combines repeated coordinates before training and
+prediction, so `2⁶⁰ + 1 − 2⁶⁰` at one site supplies a feature value of one.
+With sample weights each batch divides its loss and
 gradient by that batch’s weight sum, including the penalty. The epoch
 still weights batch losses by **row count**. A rejected update leaves
 the model and optimizer available for the next call.
