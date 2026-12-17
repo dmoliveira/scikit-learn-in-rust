@@ -1,4 +1,4 @@
-//! Numeric dictionaries, text and single-channel image features.
+//! Numeric dictionaries, text and image features.
 use crate::{Matrix, Result, check, csr::CsrMatrix};
 use std::collections::{BTreeMap, HashSet};
 
@@ -196,19 +196,56 @@ impl HashingVectorizer {
     }
 }
 
-/// Every valid, overlapping patch, flattened in row-major order.
+/// Overlapping patches of the given height and width, flattened in row-major order.
 pub struct PatchExtractor(pub usize, pub usize);
 impl PatchExtractor {
+    /// Extract every valid patch of a single-channel image.
     pub fn transform(&self, image: &Matrix) -> Result<Matrix> {
+        self.transform_interleaved(image, 1, None)
+    }
+
+    /// Each pixel occupies `channels` consecutive columns. Positions index
+    /// valid top-left pixels in row-major order, with repetitions allowed.
+    /// `None` visits all positions; an empty selection returns zero rows.
+    pub fn transform_interleaved(
+        &self,
+        image: &Matrix,
+        channels: usize,
+        positions: Option<&[usize]>,
+    ) -> Result<Matrix> {
         check(image, image.ncols())?;
+        if channels == 0 || !image.ncols().is_multiple_of(channels) {
+            return Err("invalid image channels");
+        }
+        let width = image.ncols() / channels;
         let (h, w) = (self.0, self.1);
-        if h == 0 || w == 0 || h > image.nrows() || w > image.ncols() {
+        if h == 0 || w == 0 || h > image.nrows() || w > width {
             return Err("invalid patch size");
         }
-        let stride = image.ncols() - w + 1;
-        Ok(Matrix::from_shape_fn(
-            ((image.nrows() - h + 1) * stride, h * w),
-            |(i, j)| image[[i / stride + j / w, i % stride + j % w]],
-        ))
+        // Both the number of origins and the size of one patch are
+        // bounded by image.len(). Their product need not fit.
+        let stride = width - w + 1;
+        let available = (image.nrows() - h + 1) * stride;
+        if positions.is_some_and(|ids| ids.iter().any(|&i| i >= available)) {
+            return Err("patch position outside image");
+        }
+        let count = positions.map_or(available, <[usize]>::len);
+        let span = w * channels;
+        let size = h * span;
+        let err = "patch output too large";
+        let mut values = Vec::new();
+        values
+            .try_reserve_exact(count.checked_mul(size).ok_or(err)?)
+            .map_err(|_| err)?;
+        for i in 0..count {
+            let id = positions.map_or(i, |ids| ids[i]);
+            let top = id / stride;
+            let left = id % stride * channels;
+            for y in top..top + h {
+                let line = image.slice(ndarray::s![y, left..left + span]);
+                values.extend(line.iter().copied());
+            }
+        }
+        Matrix::from_shape_vec((count, size), values).map_err(|_| err)
     }
 }

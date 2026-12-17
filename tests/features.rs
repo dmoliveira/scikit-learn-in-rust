@@ -82,6 +82,28 @@ fn fitted_vocabulary_and_missingness_do_not_leak() -> Result<()> {
 }
 
 #[test]
+fn interleaved_patches_follow_selected_origins_even_on_strided_images() -> Result<()> {
+    let image = Matrix::from_shape_fn((12, 3), |(x, y)| (100 * y + x) as f64).reversed_axes();
+    let step = PatchExtractor(2, 2);
+    let all = step.transform_interleaved(&image, 3, None)?;
+    assert_eq!(all.dim(), (6, 12));
+    for (i, corner) in [0, 3, 6, 100, 103, 106].into_iter().enumerate() {
+        let expected = (0..6).chain(100..106).map(|j| (j + corner) as f64);
+        assert!(all.row(i).iter().copied().eq(expected));
+    }
+    let ids = [5, 0, 1, 1, 3, 0, 2];
+    let subset = step.transform_interleaved(&image, 3, Some(&ids))?;
+    assert_eq!(subset, all.select(Axis(0), &ids));
+    let empty = step.transform_interleaved(&image, 3, Some(&[]))?;
+    assert_eq!(empty.dim(), (0, 12));
+    assert!(step.transform_interleaved(&image, 3, Some(&[6])).is_err());
+    for channels in [0, 5, 12, usize::MAX] {
+        assert!(step.transform_interleaved(&image, channels, None).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn explicit_kernel_maps() -> Result<()> {
     let k = array![[1., 2.], [2., 4.]];
     assert_eq!(
