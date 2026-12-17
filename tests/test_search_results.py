@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import model_selection as ref
+from sklearn.base import BaseEstimator
 from sklearn.linear_model import Ridge
 
 import sklearn_rust as rust
@@ -76,6 +77,61 @@ def test_parameter_cells_can_hold_whole_sequences(labels):
     assert values.shape == (3,) and values.dtype == object
     assert_array_equal(values.mask, [False, False, True])
     assert values.tolist() == expected.cv_results_["param_label"].tolist()
+
+
+class Setting(BaseEstimator):
+    def __init__(self, setting=None):
+        self.setting = setting
+
+    def fit(self, x, y):
+        return self
+
+    def score(self, x, y):
+        return float(type(self.setting) is int and self.setting == 2**53 + 1)
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("values", [
+    [1., 2**53 + 1, 2**53, 2**53 + 1],
+    [0, 2**63 + 1],
+    [np.int64(-1), np.uint64(2**64 - 1)],
+    [True, 1, 1.],
+    [b"x\0", b"x"],
+    [np.array(2), np.array(3)],
+    [np.ma.masked, None],
+    [np.ma.array([1, 2], mask=[0, 1]), np.array([3, 4])],
+])
+def test_masked_columns_recover_the_parameter_supplied_at_each_position(kind, values):
+    grid = [{}, {"setting": values}, {}]
+    opts = {} if kind == "GridSearchCV" else dict(n_iter=len(values) + 2, random_state=3)
+    fit = getattr(rust, kind)(Setting(), grid, cv=2, **opts).fit(X, Y)
+    result = fit.cv_results_
+    column = result["param_setting"]
+    assert_array_equal(column.mask, [True, *([False] * len(values)), True])
+    for i, value in enumerate(values, start=1):
+        assert result["params"][i]["setting"] is value
+        if column.dtype == object:
+            assert column.data[i] is value
+        else:
+            assert type(column.data[i].item()) is type(value)
+            assert column.data[i].item() == value
+    winner = next((i for i, v in enumerate(values, start=1)
+                   if type(v) is int and v == 2**53 + 1), 0)
+    assert fit.best_index_ == winner
+    if winner:
+        assert column[winner] == fit.best_params_["setting"] == fit.best_estimator_.setting
+    else:
+        assert fit.best_params_ == {}
+
+
+def test_reporting_an_opaque_parameter_never_requests_an_array():
+    class Opaque:
+        def __array__(self, *args, **kwargs):
+            raise AssertionError("a single setting is not a feature array")
+
+    token = Opaque()
+    fit = rust.GridSearchCV(Setting(), {"setting": [token]}, cv=2, refit=False).fit(X, Y)
+    assert fit.cv_results_["param_setting"][0] is token
 
 
 @pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])

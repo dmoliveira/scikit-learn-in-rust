@@ -146,6 +146,28 @@ def _native_cv(cv, x, y, groups, *, default=5):
     return _native.Splits((_row_indices(a, n), _row_indices(b, n)) for a, b in pairs)
 
 
+def _parameter_dtype(entries):
+    """Use a numeric column only for like scalar settings with a lossless type."""
+    first = entries[0][1]
+    kind = type(first)
+    if any(type(value) is not kind for _, value in entries):
+        # Even 1 and 1.0 can mean a count and a fraction respectively.
+        return object
+    if kind is int:
+        # Inference can choose float64 for Python ints spanning both ranges.
+        if all(-(2**63) <= value < 2**63 for _, value in entries):
+            return np.int64
+        if all(0 <= value < 2**64 for _, value in entries):
+            return np.uint64
+        return object
+    if kind in (bool, float, complex):
+        return kind
+    if isinstance(first, np.generic) and first.dtype.kind in "biufc" and first.dtype.type is kind:
+        return first.dtype
+    # A string, array (even 0-D), sequence or estimator is one opaque cell.
+    return object
+
+
 def _parameter_columns(candidates):
     """A missing key in one grid is a mask, not that estimator's default."""
     columns = {}
@@ -153,20 +175,14 @@ def _parameter_columns(candidates):
         for key, value in params.items():
             columns.setdefault(key, []).append((i, value))
     for key, entries in columns.items():
-        # Strings can have different lengths. A sequence or estimator is
-        # one setting, not another axis or a model to clone for reporting.
-        dtype = object
-        try:
-            values = np.asarray([value for _, value in entries])
-        except ValueError:
-            pass  # ragged sequences
-        else:
-            if values.ndim == 1 and values.dtype.kind != "U":
-                dtype = values.dtype
-        column = np.ma.masked_all(len(candidates), dtype=dtype)
+        # Write the payload and presence bit separately. Assigning through
+        # MaskedArray would consume a supplied setting's own mask.
+        data = np.empty(len(candidates), dtype=_parameter_dtype(entries))
+        missing = np.ones(len(candidates), dtype=bool)
         for i, value in entries:
-            column[i] = value
-        yield f"param_{key}", column
+            data[i] = value
+            missing[i] = False
+        yield f"param_{key}", np.ma.MaskedArray(data, mask=missing, copy=False)
 
 
 def _search_ranks(scores):
