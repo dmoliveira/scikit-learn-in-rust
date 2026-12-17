@@ -191,6 +191,33 @@ fn image_panels_keep_scalar_rounding_and_check_the_last_partial_panel() -> Resul
 }
 
 #[test]
+fn small_distance_votes_can_change_the_winner_without_changing_the_closest_rows() -> Result<()> {
+    let far = 2_f64.powi(54);
+    let x = array![[1.], [1.], [far], [far], [far], [far]];
+    let y = array![3, 9, 9, 9, 9, 9];
+    let q = array![[0.], [1.]];
+    let k = KNeighborsClassifier::new()
+        .with_n_neighbors(6)
+        .with_weights(Weights::Distance)
+        .fit(&x, &y)?;
+    let radius = RadiusNeighborsClassifier::new()
+        .with_radius(far)
+        .with_weights(Weights::Distance)
+        .fit(&x, &y)?;
+    for model in [k, radius] {
+        // At zero the masses are 1 and 1 + 2^-52. The denominator
+        // 2 + 2^-52 rounds to 2, but the smaller probability rounds down.
+        // At one only the two exact matches count, so class 3 wins the tie.
+        assert_eq!(model.predict(&q)?, array![9, 3]);
+        assert_eq!(
+            model.predict_proba(&q)?,
+            array![[0.5_f64.next_down(), 0.5], [0.5, 0.5]]
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn wide_votes_match_single_queries_for_small_and_large_class_sets() -> Result<()> {
     let x = Matrix::from_shape_fn((113, 23), |(i, j)| ((i * (j + 11)) as f64).cos());
     let mut q = Matrix::from_shape_fn((19, 23), |(i, j)| ((i * j) as f64).sin());

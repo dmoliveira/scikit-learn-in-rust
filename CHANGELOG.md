@@ -40,6 +40,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `KNeighborsClassifier` and `RadiusNeighborsClassifier` retain
+  [small inverse-distance votes](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/neighbors.rs).
+  A group of distant rows can break a tie lost to rounding in a direct sum.
 - Python `Pipeline` exposes the final step's supported responses by name.
   Scikit-learn scorers can select the right binary probability or margin.
   Cloning also preserves subclass constructor settings

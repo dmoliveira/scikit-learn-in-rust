@@ -1,6 +1,7 @@
 use super::{Graph, Index};
-use crate::{Labels, Matrix, Result, Vector, argmax, check, classes, supervised};
-use ndarray::ArrayViewMut1;
+use crate::{
+    Labels, Matrix, Result, Vector, argmax, check, classes, reduction::roundoff, supervised,
+};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_neighbors::Weights;
@@ -306,10 +307,53 @@ impl FittedKNeighborsClassifier {
         &self.classes
     }
 
-    fn add_votes(&self, edges: &[(usize, f64)], mut votes: ArrayViewMut1<f64>) {
-        for (i, w) in weighted(edges, self.weights) {
-            votes[self.encoded[i]] += w;
+    // Keep both counts and their low parts on the stack for small class sets.
+    fn with_row<T>(&self, f: impl FnOnce(&mut [f64]) -> T) -> T {
+        let n = self.classes.len();
+        if let Some(row) = [0.; 32].get_mut(..n) {
+            f(row)
+        } else {
+            f(&mut vec![0.; n])
         }
+    }
+
+    fn probabilities(&self, edges: &[(usize, f64)], row: &mut [f64]) {
+        let nearest = edges[0].1;
+        if self.weights == Weights::Uniform || nearest == 0. {
+            // Integer counts are exact. With distance weights, only
+            // duplicates of the query vote when the nearest distance is zero.
+            let mut count = 0.;
+            for (i, w) in weighted(edges, self.weights) {
+                row[self.encoded[i]] += w;
+                count += w;
+            }
+            for v in row {
+                *v /= count;
+            }
+            return;
+        }
+        self.with_row(|errors| {
+            let (mut total, mut low) = (0., 0.);
+            for &(i, distance) in edges {
+                let w = nearest / distance;
+                let error = (-w).mul_add(distance, nearest) / distance;
+                let j = self.encoded[i];
+                let next = row[j] + w;
+                errors[j] += roundoff(row[j], w, next) + error;
+                row[j] = next;
+                let next = total + w;
+                low += roundoff(total, w, next) + error;
+                total = next;
+            }
+            // A small weight can round out of both sums but still change
+            // the nearest representable probability. Correct the quotient
+            // before comparing classes, including for label-only queries.
+            for (v, &error) in row.iter_mut().zip(errors.iter()) {
+                let p = *v / total;
+                let remainder = (-p).mul_add(total, *v) + (error - p * low);
+                *v = p + remainder / (total + low);
+            }
+        });
     }
 
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
@@ -318,17 +362,10 @@ impl FittedKNeighborsClassifier {
                 if edges.is_empty() {
                     return self.outlier_label.ok_or(EMPTY);
                 }
-                // Avoid a heap allocation per query for small class sets.
-                let mut local = [0.; 32];
-                let mut large;
-                let mut votes = if let Some(row) = local.get_mut(..self.classes.len()) {
-                    ArrayViewMut1::from(row)
-                } else {
-                    large = Vector::zeros(self.classes.len());
-                    large.view_mut()
-                };
-                self.add_votes(edges, votes.view_mut());
-                Ok(self.classes[argmax(votes.view())])
+                Ok(self.with_row(|row| {
+                    self.probabilities(edges, row);
+                    self.classes[argmax((&*row).into())]
+                }))
             })
             .map(Labels::from_vec)
     }
@@ -342,15 +379,13 @@ impl FittedKNeighborsClassifier {
             self.index.limits(),
             out.as_slice_mut().unwrap(),
             |edges, row| {
-                let mut row = ArrayViewMut1::from(row);
                 if edges.is_empty() {
                     let label = self.outlier_label.ok_or(EMPTY)?;
                     if let Ok(j) = self.classes.binary_search(&label) {
                         row[j] = 1.;
                     }
                 } else {
-                    self.add_votes(edges, row.view_mut());
-                    row /= row.sum();
+                    self.probabilities(edges, row);
                 }
                 Ok(())
             },
