@@ -34,6 +34,43 @@ def error(actual, expected):
     return float(np.max(np.abs(actual - expected)))
 
 
+def check_splitters():
+    class Split:
+        def __init__(self, writes):
+            self.writes = writes
+
+        def split(self, X, y, *, groups):
+            if self.writes & 1:
+                X[:] = 1
+            if self.writes & 2:
+                y[:] = 0
+            if self.writes & 4:
+                groups[:] = 1
+            yield [2, 3], [0, 1]
+            yield [0, 1], [2, 3]
+
+    altered = held = future = fits = 0
+    for dtype, label, kind in product((np.float32, np.float64, object), (int, float),
+                                      ("continuous", "binary", "multiclass")):
+        x = np.array([[1], [2]] * 2, dtype=dtype)
+        y = np.array([0, 1, 1, 0] if kind == "binary" else [0, 1, 2, 2], dtype=label)
+        groups = np.array([1, 1, 2, 2])
+        options = dict(target_type=kind, smooth=0.)
+        model = TargetEncoder(cv=Split(0), **options)
+        expected = model.fit_transform(x, y, groups=groups)
+        full = model.transform(x)
+        for writes in range(1, 8):
+            a, b, g = x.copy(), y.copy(), groups.copy()
+            model = TargetEncoder(cv=Split(writes), **options)
+            actual = model.fit_transform(a, b, groups=g)
+            altered += not (np.array_equal(a, x) and np.array_equal(b, y) and np.array_equal(g, groups))
+            held += not np.array_equal(actual, expected)
+            future += not np.array_equal(model.transform(x), full)
+            fits += 1
+    print(f"{fits} splitter fits; {altered} caller changes; {held} held and {future} future mismatches")
+    assert altered == held == future == 0
+
+
 def check():
     k = 2**100 + 1
     vocab = [[None, np.nan, 41], [k+1, k, k+2, k+3], ["empty", "a", "b", "c", "vacant"]]
@@ -97,3 +134,4 @@ def check():
 
 if __name__ == "__main__":
     check()
+    check_splitters()
