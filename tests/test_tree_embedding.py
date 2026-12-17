@@ -51,6 +51,45 @@ def test_unambiguous_leaf_ids_match_reference_for_splits_and_stumps(x):
     assert_array_equal(ours.transform([[-1.], [2.]]), ref.transform([[-1.], [2.]]))
 
 
+@pytest.mark.parametrize("sparse", [False, True])
+def test_training_indicators_belong_to_the_rows_that_selected_the_cuts(sparse):
+    class Batch:
+        reads = 0
+
+        def __array__(self, dtype=None, copy=None):
+            self.reads += 1
+            return np.asarray(TRAIN if self.reads == 1 else TRAIN[::-1], dtype)
+
+    batch = Batch()
+    model = RandomTreesEmbedding(n_estimators=2, max_depth=2, random_state=4, sparse_output=sparse)
+    z = model.fit_transform(batch)
+    expected = model.transform(TRAIN)
+    assert_array_equal(z.toarray() if sparse else z, expected.toarray() if sparse else expected)
+    assert batch.reads == 1
+
+
+def test_unpacking_failure_preserves_the_previous_indicator_columns(monkeypatch):
+    def fail(_):
+        raise MemoryError("cannot allocate indices")
+
+    model = RandomTreesEmbedding(n_estimators=2, random_state=4).fit(TRAIN)
+    before = model.get_feature_names_out()
+    monkeypatch.setattr("sklearn_rust.ensemble._unpack", fail)
+    with pytest.raises(MemoryError):
+        model.fit_transform([[0., 0.], [0., 0.]])
+    assert_array_equal(model.get_feature_names_out(), before)
+    assert model.n_features_in_ == 1
+    assert model.n_features_out_ == len(before)
+
+
+def test_complex_readings_cannot_lose_the_imaginary_part_before_routing():
+    model = RandomTreesEmbedding(n_estimators=1, random_state=4).fit(TRAIN)
+    for op in (model.fit, model.fit_transform, model.apply, model.transform):
+        with pytest.raises(ValueError, match="Complex"):
+            op(np.array([[1j], [0.]]))
+    assert_array_equal(model.apply(TRAIN), [[2], [3], [5], [6]])
+
+
 def test_names_need_a_fit_and_input_width_not_output_width():
     model = RandomTreesEmbedding(n_estimators=2, min_samples_split=5, random_state=5)
     with pytest.raises(NotFittedError):

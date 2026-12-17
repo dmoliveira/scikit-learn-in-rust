@@ -6,7 +6,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _features, _integer, _seed, _Transformer, _unpack
+from ._base import _features, _integer, _seed, _Transformer, _unpack
 from .linear_model import LinearRegression
 from .preprocessing import _names
 
@@ -24,9 +24,7 @@ class _ImputationNames(_Transformer):
     _removes_nan = True
 
     def _input(self, X, width=None):
-        if hasattr(X, "tocsr"):
-            raise ValueError(f"{type(self).__name__} requires dense input; sparse matrices are unsupported")
-        return _array(self._checked_matrix(X, width))
+        return self._checked_dense(X, width)
 
     def fit(self, X, y=None):
         return self._fit(self._input(X))

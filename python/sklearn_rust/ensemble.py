@@ -579,30 +579,40 @@ class RandomTreesEmbedding(_Transformer):
         self.sparse_output = sparse_output
         self.random_state = random_state
 
-    def fit(self, X, y=None):
+    def _input(self, X, width=None):
+        return _native.MissingInput(self._checked_dense(X, width))
+
+    def _fit(self, X, *, transform):
         if not isinstance(self.sparse_output, (bool, np.bool_)):
             raise ValueError("sparse_output must be a boolean")
-        x = _array(X)
-        if x.ndim != 2 or not x.size:
-            raise ValueError("Expected a nonempty dense matrix")
+        sparse = bool(self.sparse_output)
+        x = self._input(X)
         depth = None if self.max_depth is None else _integer(self.max_depth, "max_depth", 1)
         model = _native.TreeEmbedding(
             x, _integer(self.n_estimators, "n_estimators", 1),
-            depth, _minimum(self.min_samples_split, "min_samples_split", 2, len(x)),
+            depth, _minimum(self.min_samples_split, "min_samples_split", 2, x.shape[0]),
             _seed(self.random_state),
         )
+        result = _unpack(model.transform(x, sparse)) if transform else self
         # The reference uses one random response per row, then encodes leaves.
         self.n_outputs_ = 1
         self.n_features_out_ = model.n_output_features
-        self.sparse_output_ = bool(self.sparse_output)
-        return self._store(model, x)
+        self.sparse_output_ = sparse
+        self._store(model, x)
+        return result
+
+    def fit(self, X, y=None):
+        return self._fit(X, transform=False)
+
+    def fit_transform(self, X, y=None):
+        return self._fit(X, transform=True)
 
     def apply(self, X):
         """Return each row's leaf node in each tree, counting split nodes too."""
-        return self._fitted().apply(_array(X)).view(np.intp)
+        return self._fitted().apply(self._input(X, self.n_features_in_)).view(np.intp)
 
     def transform(self, X):
-        return _unpack(self._fitted().transform(_array(X), self.sparse_output_))
+        return _unpack(self._fitted().transform(self._input(X, self.n_features_in_), self.sparse_output_))
 
     def get_feature_names_out(self, input_features=None):
         model = self._fitted()

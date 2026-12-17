@@ -641,6 +641,11 @@ class _Estimator:
                              f"is expecting {width} features as input")
         return x
 
+    def _checked_dense(self, X: Any, width: int | None = None) -> NDArray[np.float64]:
+        if hasattr(X, "tocsr"):
+            raise ValueError(f"{type(self).__name__} requires dense input; sparse matrices are unsupported")
+        return _array(self._checked_matrix(X, width))
+
     def _store(self: _E, model: Any, x: Any) -> _E:
         self._model = model
         self.n_features_in_: int = x.shape[1]
