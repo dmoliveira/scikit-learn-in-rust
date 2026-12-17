@@ -132,6 +132,24 @@ def _valid_label_numbers(labels: NDArray[Any], *, discrete: bool) -> bool:
     return True
 
 
+def _class_target(labels: NDArray[Any]) -> bool:
+    """Match check_cv's split decision on the raw target, before class coding."""
+    if labels.ndim == 2 and labels.shape[1] == 1:
+        labels = labels.ravel()
+    if labels.ndim != 1 or not labels.size:
+        return False
+    if labels.dtype.kind == "O":
+        # Object strings are recognized class labels. Boxed numbers are
+        # not, even when the estimator can map them exactly to class IDs.
+        return isinstance(labels[0], str)
+    if labels.dtype.kind == "f":
+        # The reference round-trips through int64 in the source precision.
+        # Only use that cast for routing, never for the actual class keys.
+        with np.errstate(invalid="ignore", over="ignore"):
+            return bool(np.array_equal(labels, labels.astype(np.int64).astype(labels.dtype)))
+    return True
+
+
 def _label_pair(a: NDArray[Any], b: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
     """Keep comparisons and searches in a common, lossless label order."""
     if a.dtype.kind == b.dtype.kind:

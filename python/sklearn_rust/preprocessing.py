@@ -9,8 +9,8 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _check_real, _class_indices, _features, _input_names, _integer, _label_array,
-                    _names, _OneToOne as _OneToOne, _seed, _Transformer, _unpack,
+from ._base import (_array, _check_real, _class_indices, _class_target, _features, _input_names,
+                    _integer, _label_array, _names, _OneToOne as _OneToOne, _seed, _Transformer, _unpack,
                     _valid_label_numbers, _wide_id)
 from ._row_transform import Binarizer as Binarizer, Normalizer as Normalizer
 from ._sparse import combine_duplicates, logical_entries, numeric_entries
@@ -653,20 +653,6 @@ def _fold_assignments(splits, n):
     return ids
 
 
-def _plain_binary_folds(labels):
-    """Match check_cv's decision on the response before binary coding."""
-    if labels.dtype.kind == "O":
-        # Object strings are recognized class labels. Boxed numbers are
-        # not, even when the encoder can map them exactly to zero and one.
-        return labels.size > 0 and not isinstance(labels[0], str)
-    if labels.dtype.kind == "f":
-        # The reference tests an int64 round trip in the source precision.
-        # Only use that cast for routing, never for the actual class keys.
-        with np.errstate(invalid="ignore", over="ignore"):
-            return not np.array_equal(labels, labels.astype(np.int64).astype(labels.dtype))
-    return False
-
-
 def _target_folds(y, k, kind, shuffle, state, *, plain_binary):
     """Use the caller's stream directly, leaving integer-seeded folds to Rust."""
     n = len(y)
@@ -687,8 +673,7 @@ def _target_folds(y, k, kind, shuffle, state, *, plain_binary):
     rng = np.random if state is None else state
     if not shared:
         rng = np.random.RandomState(state)
-    continuous = kind == "continuous" or (kind == "auto" and not _valid_label_numbers(y, discrete=True))
-    if not (continuous or plain_binary):
+    if kind != "continuous" and not plain_binary:
         from .model_selection import _stratified_test_folds
         return _stratified_test_folds(y, k, rng=rng).view(np.uintp)
 
@@ -760,13 +745,14 @@ class TargetEncoder(_Transformer):
             raise ValueError("expected finite targets")
         cv = 5 if self.cv is None else self.cv
         automatic = isinstance(cv, numbers.Integral) and groups is None
-        plain_binary = training and automatic and kind == "binary" and _plain_binary_folds(labels)
+        plain_binary = training and automatic and kind == "binary" and not _class_target(labels)
         classes = None
-        # Preserve the native continuous-target decision for fractional
-        # responses boxed with an integer too wide for float64.
-        if (labels.dtype.kind == "O" and kind == "auto"
-                and not _valid_label_numbers(labels, discrete=True)):
-            labels = _array(labels)
+        # Decide before narrowing. An integral float can fail the int64
+        # round trip. Exact boxed IDs remain supported in automatic mode.
+        if kind == "auto" and (
+                (labels.dtype.kind == "f" and not _class_target(labels))
+                or (labels.dtype.kind == "O" and not _valid_label_numbers(labels, discrete=True))):
+            kind = "continuous"
         if kind != "continuous" and (labels.dtype.kind not in "biuf" or _wide_ids(labels)):
             classes, labels = np.unique(labels, return_inverse=True)
         shuffle = True if self.shuffle == "deprecated" else self.shuffle

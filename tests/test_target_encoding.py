@@ -215,6 +215,25 @@ def test_binary_class_codes_do_not_choose_the_splitter(keys, dtype, plain):
     assert_array_equal(model.transform(x)[:, 0], [.5] * 4)
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("high", [1.e32, -1.e32])
+def test_auto_float_targets_check_the_integer_round_trip_before_learning(dtype, high):
+    # Both values have zero fractional part but these are regression
+    # targets. Using class IDs instead would also force stratification.
+    x = np.zeros((8, 1))
+    y = np.repeat(np.array([0., high], dtype=dtype), 4)
+    opts = dict(cv=2, shuffle=False, smooth=0.)
+    model = TargetEncoder(**opts).fit(x, y)
+    assert model.target_type_ == "continuous" and model.classes_ is None
+    assert_allclose(model.transform(x), float(y[-1]) / 2)
+    with np.errstate(invalid="ignore"):
+        expected = Reference(**opts).fit_transform(x, y)
+    with np.errstate(invalid="raise"):
+        held = model.fit_transform(x, y)
+    assert_array_equal(held, expected)
+    assert_array_equal(held[:, 0], y[::-1])
+
+
 def test_invalid_automatic_plan_does_not_spend_a_draw_or_replace_the_map():
     stream = np.random.RandomState(83)
     x = np.arange(12)[:, None] % 4
