@@ -31,6 +31,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Python [feature selectors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_feature_selection.py)
+  now use the sum of repeated sparse readings for scoring, selection and
+  inverse transforms. Integer overflow could select the wrong column.
 - Python [`IncrementalPCA`](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_decomposition.py)
   now sums repeated sparse readings before converting each batch to dense
   values, so integer overflow no longer shifts the fitted mean and axes.

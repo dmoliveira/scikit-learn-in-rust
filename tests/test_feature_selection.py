@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
-from scipy.sparse import csr_matrix, issparse
+from scipy.sparse import coo_array, csr_matrix, issparse
 from sklearn import feature_selection as ref
 from sklearn.base import clone
 from sklearn.linear_model import LogisticRegression, Ridge
@@ -28,6 +28,27 @@ def test_column_statistics_match_scipy_tails(data, name, sparse):
     expected = getattr(ref, name)(x, y)
     actual = getattr(rust, name)(csr_matrix(x) if sparse else x, y)
     assert_allclose(actual, expected, rtol=1e-9, atol=1e-12)
+
+
+def test_repeated_sparse_readings_keep_the_perfectly_correlated_column():
+    y = np.array([-200, -50, 50, 200])
+    values = np.column_stack([y // 2, [-10, 5, -5, 10]]).astype(np.int8)
+    rows = np.repeat(np.arange(4), 4)
+    x = coo_array((values.ravel().repeat(2), (rows, np.tile([0, 0, 1, 1], 4))), shape=(4, 2))
+    model = rust.SelectKBest(rust.r_regression, k=1).fit(x, y)
+    assert_allclose(model.scores_[0], 1., rtol=1e-13)
+    assert_array_equal(model.get_support(True), [0])
+    assert_array_equal(model.transform(x).toarray(), y[:, None])
+
+    # The inverse can also receive a fresh, noncanonical sparse batch.
+    z = csr_matrix((values[:, 0].repeat(2), np.zeros(8, int), np.arange(0, 9, 2)), shape=(4, 1))
+    assert_array_equal(model.inverse_transform(z).toarray(), np.column_stack([y, np.zeros(4)]))
+    assert x.nnz == 16 and z.nnz == 8
+
+    # Unsorted but distinct coordinates need no sum or loss of integer precision.
+    ids = np.array([2**63 + 1, 2**63 + 2], dtype=np.uint64)
+    query = coo_array((ids, ([1, 0], [0, 0])), shape=(2, 2))
+    assert_array_equal(model.transform(query).toarray()[:, 0], ids[::-1], strict=True)
 
 
 def _check_selected_names(model, expected, width):
