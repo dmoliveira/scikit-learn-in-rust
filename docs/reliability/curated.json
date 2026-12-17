@@ -1063,7 +1063,8 @@
     {
       "module": "covariance",
       "name": "EllipticEnvelope",
-      "tests": ["tests/covariance.rs", "tests/test_covariance.py"],
+      "source": ["src/covariance/robust.rs", "bindings/src/covariance.rs", "python/sklearn_rust/covariance.py"],
+      "tests": ["tests/covariance.rs", "tests/test_covariance.py", "benchmarks/check_percentile_cuts.py"],
       "theorems": [
         {
           "name": "local_positions",
@@ -1074,6 +1075,31 @@
           "name": "sample_mask",
           "path": "proofs/Sampling.lean",
           "scope": "Marking a valid support list and scanning the resulting mask returns exactly those training rows. The outlier cutoff is separate."
+        },
+        {
+          "name": "offset_slots",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "For a computed training rank in range, floor and ceiling select valid equal or adjacent positions in the sorted negative distances."
+        },
+        {
+          "name": "rank_interval",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "Exact linear interpolation between ordered scores stays in their interval. Distance calculation, percentage conversion and rounding are separate."
+        },
+        {
+          "name": "contamination",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "For a cutoff in its computed score bracket, at most the upper zero-based index of training rows are outliers, and exactly that many if it exceeds the lower score."
+        },
+        {
+          "name": "changed_labels",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "Raising the fitted cutoff adds exactly the training scores in the half-open interval from old to new, counting repeated negative distances."
+        },
+        {
+          "name": "crossed_group",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "Moving the cutoff off its lower neighbor without exceeding the next score adds the entire lower tie group to the outlier count."
         }
       ]
     },
@@ -1730,7 +1756,7 @@
       "module": "dummy",
       "name": "DummyRegressor",
       "source": ["src/dummy.rs", "python/sklearn_rust/dummy.py"],
-      "tests": ["tests/test_reference.py", "tests/test_dummy.py"],
+      "tests": ["tests/test_reference.py", "tests/test_dummy.py", "benchmarks/check_percentile_cuts.py"],
       "theorems": [
         {
           "name": "mean_excess",
@@ -1746,6 +1772,26 @@
           "name": "median_minimizes_odd",
           "path": "proofs/Baselines.lean",
           "scope": "The absolute-loss result also holds when the median itself is the unpaired observation."
+        },
+        {
+          "name": "offset_slots",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "An in-range unweighted quantile position has valid equal or adjacent neighbor indices, including at either extreme."
+        },
+        {
+          "name": "from_either_end",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "For an unweighted baseline, interpolation from the nearer endpoint, averaging at half and using the convex combination for a wide span agree exactly."
+        },
+        {
+          "name": "median_slots",
+          "path": "proofs/BatchExtrema.lean",
+          "scope": "The unweighted median's exact rank interpolation selects the center observation or the average of the two middle values, according to parity."
+        },
+        {
+          "name": "split_halves",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "On a uniform nearest-even grid, separately rounding the two halves of an odd constant target loses one unit. The unweighted midpoint avoids that split."
         }
       ]
     },
@@ -2730,8 +2776,94 @@
       ],
       "module": "ensemble",
       "name": "IsolationForest",
+      "source": [
+        "src/ensemble/isolation_forest.rs", "bindings/src/isolation.rs", "python/sklearn_rust/ensemble.py"
+      ],
       "tests": [
-        "benchmarks/tests/anomaly_reference.rs"
+        "benchmarks/tests/anomaly_reference.rs", "tests/anomaly_forest.rs", "tests/isolation_state.rs",
+        "tests/test_isolation_forest.py", "benchmarks/check_partition_paths.py"
+      ],
+      "theorems": [
+        {
+          "name": "least_depth",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "For any positive sample size n, the bit width of n−1 is the least d with n ≤ 2^d, including the singleton case."
+        },
+        {
+          "name": "weighted_cut",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "For the same draw, weighting the endpoints agrees exactly with adding a fraction of the span. Overflow and draw consumption are tested separately."
+        },
+        {
+          "name": "split_iff",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "Given observed extrema and a cut at least as large as the minimum, both children are nonempty iff the cut is below the maximum or a training gap goes right."
+        },
+        {
+          "name": "stable_children",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "The left and scratch writes produce the two stable filters of the sample, preserving every repeated draw."
+        },
+        {
+          "name": "missing_route",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Without a sampled gap the larger child receives a new NaN, right on equal counts; otherwise the drawn direction is retained."
+        },
+        {
+          "name": "stored_decisions",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Replacing the unused missing direction with the size-based default preserves the training filter for every sampled occurrence."
+        },
+        {
+          "name": "stack_layout",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For a given split tree the left-first stack, including right-child patches, yields the preorder node sequence and its maximum depth."
+        },
+        {
+          "name": "matching_rows",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "The training slice at a query leaf is the original draw list filtered by equality of reached node IDs, including duplicates."
+        },
+        {
+          "name": "path_budget",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "If all leaves are occupied, the query leaf is nonempty and its size plus the number of decisions is at most the sample size."
+        },
+        {
+          "name": "flat_hit",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "For the annotated preorder tree the flat hit gives the decision depth and matching sample count used by the path correction. The logarithmic approximation is separate."
+        },
+        {
+          "name": "path_reads",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "The flat traversal succeeds exactly when its read budget exceeds the number of path decisions by at least the final leaf read."
+        },
+        {
+          "name": "sample_mass",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "Summing counts across leaves recovers the number of draws, even when multiple draws name the same row."
+        },
+        {
+          "name": "offset_slots",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "A computed percentile position in range selects valid equal or adjacent floor and ceiling slots. The percentage round trip is tested separately."
+        },
+        {
+          "name": "outlier_iff",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "A sorted training score is strictly below the supplied cutoff iff its zero-based index lies in the initial segment of outlier length."
+        },
+        {
+          "name": "contamination",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "For a cutoff in the computed rank bracket, the strict outlier count cannot exceed the upper index and reaches it whenever the cutoff exceeds the lower score."
+        },
+        {
+          "name": "tied_cut",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "A cutoff equal to the score at index i flags exactly i rows iff every earlier score is strictly smaller. Tied rows remain inliers."
+        }
       ]
     },
     {
@@ -2811,14 +2943,91 @@
       ],
       "module": "ensemble",
       "name": "RandomTreesEmbedding",
+      "source": ["src/ensemble/random_trees_embedding.rs", "bindings/src/tree_embedding.rs", "python/sklearn_rust/ensemble.py"],
       "tests": [
-        "benchmarks/tests/anomaly_reference.rs"
+        "benchmarks/tests/anomaly_reference.rs", "tests/anomaly_forest.rs",
+        "tests/test_tree_embedding.py", "benchmarks/check_partition_paths.py"
       ],
       "theorems": [
         {
           "name": "shared_leaf_count",
           "path": "proofs/Baselines.lean",
           "scope": "Summing indicator overlaps counts equal leaf IDs, given one pair per tree."
+        },
+        {
+          "name": "leaf_column_node",
+          "path": "proofs/Baselines.lean",
+          "scope": "In the fixed row-mask model, the local leaf column indexes the reached preorder node even when split nodes create gaps."
+        },
+        {
+          "name": "weighted_cut",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "For the same feature draw and fraction, the wide-span replacement formula gives the same threshold in exact arithmetic."
+        },
+        {
+          "name": "split_iff",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "Given observed extrema and a threshold at least the minimum, a right-going gap can supply a right child even if the threshold rounds to the maximum."
+        },
+        {
+          "name": "stable_children",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "Both output slices preserve the relative order of their input rows, including the first row used to seed replacement-search extrema."
+        },
+        {
+          "name": "emit_length",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "Preorder serialization consumes one node position per leaf or split, determining the starting node ID of the right subtree."
+        },
+        {
+          "name": "flat_traversal",
+          "path": "proofs/TreeRouting.lean",
+          "scope": "For fixed splits, walking the patched flat nodes recovers the same preorder ID and payload as recursive routing."
+        },
+        {
+          "name": "catalog_size",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "The list of preorder leaf IDs has exactly the fitted leaf count, excluding all split nodes."
+        },
+        {
+          "name": "leaf_order",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "Leaf IDs in local column order are strictly increasing in the preorder node array."
+        },
+        {
+          "name": "reached_column",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "The local indicator rank is in bounds and names exactly the node reached by the query, including for a stump."
+        },
+        {
+          "name": "training_catalog",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "When each leaf has a training occurrence, the fitted node catalog is precisely the set of node IDs reached by training rows."
+        },
+        {
+          "name": "labeled_hit",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "Annotating leaves with consecutive IDs preserves the reached node and returns the starting leaf offset plus the local path rank."
+        },
+        {
+          "name": "embedding_size",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "Each row supplies one indicator address per tree. The fitted number of columns is the sum of the individual leaf counts."
+        },
+        {
+          "name": "csr_order",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "The embedding row's active column indices are strictly increasing, so there are no repeated storage sites."
+        },
+        {
+          "name": "column_at",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "Adding preceding leaf counts to a tree's local rank gives its active address and retrieves the corresponding tree ID and reached node from the fitted column names."
+        },
+        {
+          "name": "row_pointer",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "After any prefix of query rows the number of stored indices equals the number of rows times the number of trees. Machine-size checks are separate."
         }
       ]
     },
@@ -5881,9 +6090,29 @@
       "tests": [
         "tests/preprocess.rs", "tests/imputation.rs", "tests/sparse_imputation.rs", "tests/numeric_state.rs",
         "tests/test_imputation.py", "tests/test_sparse_imputation.py", "tests/test_fitted_state.py",
-        "benchmarks/check_missing_flags.py"
+        "benchmarks/check_missing_flags.py", "benchmarks/check_percentile_cuts.py"
       ],
       "theorems": [
+        {
+          "name": "median_slots",
+          "path": "proofs/BatchExtrema.lean",
+          "scope": "For a nonempty sorted column of observed values, the median is the middle value or the midpoint of the two middle values, according to parity."
+        },
+        {
+          "name": "nearest_even",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "In integer subnormal units, rounding half the sum to nearest even is characterized by the exact sum or the adjacent even choice at a tie."
+        },
+        {
+          "name": "middle_pair",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "On a uniform nearest-even grid the rounded midpoint is bracketed by the two middle values, with an exact criterion for reaching either endpoint."
+        },
+        {
+          "name": "split_halves",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "On that grid, rounding each half separately can move the median by one unit, even for a constant column. Dense and sparse midpoint arithmetic is tested separately."
+        },
         {
           "name": "mean_excess",
           "path": "proofs/Baselines.lean",
@@ -10736,22 +10965,138 @@
         }
       ],
       "source": [
-        "src/neighbors.rs"
+        "src/neighbors.rs", "bindings/src/lib.rs", "python/sklearn_rust/neighbors.py"
       ],
       "tests": [
-        "tests/neighbors.rs",
-        "benchmarks/tests/sensor_reference.rs"
+        "tests/neighbors.rs", "tests/neighbor_state.rs", "tests/test_neighbor_state.py",
+        "tests/test_reference.py", "benchmarks/tests/sensor_reference.rs", "benchmarks/check_density_units.py"
+      ],
+      "theorems": [
+        {
+          "name": "separate_endpoints",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "Dividing two coordinates by the bandwidth before subtraction gives the same exact difference in bandwidth units."
+        },
+        {
+          "name": "half_square",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "Summing half-squares in bandwidth units equals dividing half the squared distance by the bandwidth twice. Binary64 range is tested separately."
+        },
+        {
+          "name": "bandwidth_units",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "Scaling all coordinates and the bandwidth by one positive factor leaves the exact Gaussian penalty unchanged. Density normalization is separate."
+        },
+        {
+          "name": "shifted_parts",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "With an exact product residual, rescaling the low part and adding the residual preserves the whole prior mass in the new units."
+        },
+        {
+          "name": "inserted_parts",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "With exact residual arithmetic, the two parts after addition represent the previous shifted sum plus the new weight."
+        },
+        {
+          "name": "new_peak",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "Given exact weight ratios and corrections, a new maximum rescales the old sum and contributes one unit of the new peak."
+        },
+        {
+          "name": "lower_or_equal",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "A positive weight at or below the peak adds its ratio to the shifted sum without changing the peak, including repeated maxima."
+        },
+        {
+          "name": "scan",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "Starting at any nonnegative peak, a block of supplied nonnegative weights adds its exact mass and updates the upper bounds on the peak."
+        },
+        {
+          "name": "running_mass",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "From the empty accumulator, multiplying the corrected shifted total by the peak yields the direct sum of supplied masses. Exponentials and rounding are separate."
+        },
+        {
+          "name": "peak_bound",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "An upper bound on the final peak is exactly a common bound on zero and all supplied nonnegative weights."
+        },
+        {
+          "name": "peak_positive",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "The final peak is positive iff at least one supplied weight is positive. A skipped negative-infinite log weight is modeled as zero."
+        },
+        {
+          "name": "shifted_bounds",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "With at least one positive mass, the exact shifted sum passed to the logarithm lies between one and the training row count."
+        },
+        {
+          "name": "direct_average",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "The exact reconstructed kernel average divides the direct sum by the full training count, before the bandwidth and Gaussian normalization factors."
+        },
+        {
+          "name": "peak_order",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "Reordering supplied nonnegative weights preserves the peak and reconstructed average under exact ratios and residuals, even with different high-part approximations."
+        },
+        {
+          "name": "skipped_row",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "Inserting a skipped zero-weight training row anywhere leaves the accumulator unchanged but increases the averaging denominator by one."
+        },
+        {
+          "name": "replicated",
+          "path": "proofs/GaussianMass.lean",
+          "scope": "Repeating the whole training sample a positive number of times preserves the exact mean of the supplied kernel weights."
+        }
       ]
     },
     {
       "module": "neighbors",
       "name": "LocalOutlierFactor",
-      "tests": ["tests/neighbors.rs"],
+      "source": ["src/neighbors/outlier.rs", "bindings/src/neighbors.rs", "python/sklearn_rust/neighbors.py"],
+      "tests": [
+        "tests/neighbors.rs", "tests/neighbor_state.rs", "tests/test_neighbors.py",
+        "tests/test_neighbor_state.py", "benchmarks/check_percentile_cuts.py"
+      ],
       "theorems": [
         {
           "name": "density_ratio",
           "path": "proofs/Neighbors.lean",
           "scope": "With positive denominator, the mean density ratio is at least one when every neighbor is at least as dense as the query."
+        },
+        {
+          "name": "offset_slots",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "An in-range numeric contamination rank selects valid equal or adjacent positions in the sorted leave-one-out scores."
+        },
+        {
+          "name": "from_either_end",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "Interpolating a training cutoff from either endpoint gives the same exact result. The floating-point operation order is tested separately."
+        },
+        {
+          "name": "rounded_bracket",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "Monotone final rounding that fixes both neighboring training scores preserves their bracket and fixes a tie. This assumes the pre-rounding value is inside."
+        },
+        {
+          "name": "contamination",
+          "path": "proofs/PartitionPaths.lean",
+          "scope": "Given a numeric cutoff between the rank neighbors, the number of strict training outliers is at most the upper index. Novelty queries are separate."
+        },
+        {
+          "name": "tie_jump",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "Raising a cutoff by one position on the score grid increases the outlier count by exactly the multiplicity of the old cutoff."
+        },
+        {
+          "name": "crossed_group",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "Moving strictly past the lower score but no higher than its successor adds the whole lower tie group and reaches the upper rank's index."
         }
       ]
     },
@@ -11494,6 +11839,16 @@
       "source": ["src/preprocessing/bins.rs", "python/sklearn_rust/preprocessing.py"],
       "tests": ["tests/discretization.rs", "tests/test_expansions.py"],
       "theorems": [
+        {
+          "name": "rank_interval",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "Given a clamped rank, exact linear interpolation keeps the candidate edge between the selected order statistics. Rank formulas and edge pruning are separate."
+        },
+        {
+          "name": "interior_rank",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "At a strictly fractional rank the exact interpolated edge reaches either supporting value iff those values coincide. Rounding can introduce additional ties."
+        },
         {
           "name": "bin_midpoint",
           "path": "proofs/Streaming.lean",
@@ -12413,9 +12768,19 @@
         "tests/preprocess.rs", "tests/numeric_state.rs", "tests/test_sparse_scaling.py",
         "tests/test_reference.py", "tests/test_fitted_state.py", "tests/test_estimator_protocol.py",
         "tests/test_column_recovery.py", "benchmarks/tests/continuation_reference/numeric.rs",
-        "benchmarks/check_scale_recovery.py", "benchmarks/check_batch_extrema.py"
+        "benchmarks/check_scale_recovery.py", "benchmarks/check_batch_extrema.py", "benchmarks/check_percentile_cuts.py"
       ],
       "theorems": [
+        {
+          "name": "middle_pair",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "On the uniform subnormal grid, rounding the midpoint once to nearest even keeps the center between the two observed middle readings."
+        },
+        {
+          "name": "split_halves",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "With nearest-even rounding on a uniform grid, rounding the two halves separately changes the midpoint of a constant odd reading by one unit."
+        },
         {
           "name": "rank_neighbors",
           "path": "proofs/BatchExtrema.lean",
@@ -12461,8 +12826,19 @@
     {
       "module": "preprocessing",
       "name": "SplineTransformer",
-      "tests": ["tests/splines.rs"],
+      "source": ["src/preprocessing/splines.rs", "python/sklearn_rust/preprocessing.py"],
+      "tests": ["tests/splines.rs", "tests/test_expansions.py"],
       "theorems": [
+        {
+          "name": "rank_interval",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "An unweighted interior quantile knot computed by exact linear interpolation lies between its supporting order statistics."
+        },
+        {
+          "name": "interior_rank",
+          "path": "proofs/RankInterpolation.lean",
+          "scope": "At a strictly fractional rank between distinct observations the exact knot is strictly interior. Rounding, weighting and extension of the grid are separate."
+        },
         {
           "name": "spline_split",
           "path": "proofs/Streaming.lean",
