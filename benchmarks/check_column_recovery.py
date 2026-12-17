@@ -4,7 +4,7 @@ import pickle
 import warnings
 
 import numpy as np
-from scipy.sparse import issparse
+from scipy.sparse import coo_matrix, csc_matrix, csr_matrix, issparse
 from sklearn import compose, preprocessing
 
 import sklearn_rust as rust
@@ -57,6 +57,39 @@ def check(scale, drop, ignore, threshold, seed):
     return issparse(actual), lost.size, lost.sum(), error
 
 
+def check_preimages(widths, drop, policy):
+    """A cell is known if every source row with that encoding agrees on it."""
+    train = np.array([[i % w for w in widths] + [8] for i in range(3)])
+    step = rust.OneHotEncoder(drop=drop, handle_unknown=policy, sparse_output=False)
+    model = rust.ColumnTransformer([("number", "passthrough", [3]), ("flags", step, [2, 0, 1])])
+    model.fit(train)
+    # Two unseen keys let even a field with no dropped baseline have
+    # distinct explanations for an ignored unknown.
+    axes = [range(-2 if policy == "ignore" else 0, w) for w in widths]
+    query = np.array([list(row) + [17] for row in itertools.product(*axes)])
+    encoded = model.transform(query)
+    groups = {}
+    for i, row in enumerate(encoded):
+        groups.setdefault(tuple(row), []).append(i)
+    lost = np.empty_like(query, dtype=bool)
+    for ids in groups.values():
+        lost[ids] = np.any(query[ids] != query[ids[0]], axis=0)
+    expected = query.astype(object)
+    expected[lost] = None
+    layouts = [encoded, csr_matrix(encoded), csc_matrix(encoded), coo_matrix(encoded)]
+    for z in layouts:
+        result = model.inverse_transform(z, partial=True)
+        np.testing.assert_array_equal(result.missing, lost)
+        np.testing.assert_array_equal(result.values, expected)
+        np.testing.assert_array_equal(sorted(result.reasons), np.flatnonzero(lost.any(axis=0)))
+        if lost.any():
+            with np.testing.assert_raises_regex(ValueError, "ambiguous"):
+                model.inverse_transform(z)
+        else:
+            np.testing.assert_array_equal(model.inverse_transform(z), query)
+    return len(layouts) * np.array([len(query), query.size, lost.sum()])
+
+
 if __name__ == "__main__":
     cases = itertools.product(["MaxAbsScaler", "MinMaxScaler", "RobustScaler", "StandardScaler"],
                               [None, "if_binary", "first"], [True, False], [0., 1.], range(6))
@@ -64,3 +97,7 @@ if __name__ == "__main__":
     sparse, cells, lost, error = zip(*results)
     print(f"{len(results)} reloads ({sum(sparse)} sparse); {sum(cells)} cells; "
           f"{sum(lost)} unavailable; max absolute error {max(error):.3g}")
+    cases = itertools.product(itertools.product(range(1, 4), repeat=3),
+                              [None, "if_binary", "first"], ["error", "ignore"])
+    rows, total, masked = sum(check_preimages(*case) for case in cases)
+    print(f"Equal encodings: {rows} rows; {total - masked} forced cells; {masked} ambiguous")
