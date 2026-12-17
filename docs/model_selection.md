@@ -254,6 +254,37 @@ predict with a rectangular matrix that compares each new row to all
 training rows. [The nested search example](../tests/test_native_cv.py)
 checks that the outer and inner folds both respect those columns.
 
+### Was the default supplied or omitted?
+
+`{}` and `{"alpha": 1.0}` can fit the same Ridge model. Only the second
+row supplies `alpha`. To reconstruct either dictionary, read the outer
+mask separately from the value:
+
+```python
+from sklearn_rust import GridSearchCV, Ridge
+
+search = GridSearchCV(Ridge(), [{}, {"alpha": [1.0]}], cv=2)
+result = search.fit([[0], [1], [2], [3]], [0, 2, 4, 6]).cv_results_
+
+def candidate(i):
+    return {key.removeprefix("param_"): col.data[i]
+            for key, col in result.items()
+            if key.startswith("param_") and not col.mask[i]}
+
+assert result["param_alpha"].mask.tolist() == [True, False]
+assert [candidate(i) for i in range(len(result["params"]))] == result["params"]
+```
+
+A supplied `None` or masked array still occupies one **present** cell.
+For mixed types, read the object column directly: `1` and `1.0` can mean a
+count and a fraction. In a grid containing `2**53 + 1` and `0.5`, the
+scikit-learn 1.10.0 result column rounded the integer down to `2**53`
+even though the selected dictionary kept the integer. This wrapper keeps
+both values. Homogeneous Python integers use signed or unsigned 64-bit
+storage when all entries fit, and objects otherwise.
+[Lean checks](../proofs/ParameterTable.lean) recovery up to key order;
+the [Python cases](../tests/test_search_results.py) exercise NumPy storage.
+
 ## What does a draw buy?
 
 With three penalties `[0.1, 1, 10]` and two intercept choices, a finite
@@ -304,6 +335,11 @@ and spends its full budget. Each draw chooses a dictionary and visits
 its keys in sorted order. A distribution can use several random numbers,
 so it receives the same stream as the next parameter. The [comparison](../tests/test_search_stream.py)
 checks both candidate order and the next Gaussian and integer draws.
+The wrapper saves each `rvs` result before asking for the next key.
+For instance, a sampler that repeatedly fills one array with `24, 3, 56,
+72, 0, 21` must score those six settings. Waiting until all draws finish
+would score `21` six times. Finite grid entries remain the supplied
+templates; each fold and refit trains a fresh estimator.
 
 ## Which Python search result gets refitted?
 

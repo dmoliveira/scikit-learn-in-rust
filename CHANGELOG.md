@@ -31,6 +31,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `GridSearchCV` and `RandomizedSearchCV` keep [masked result columns](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#was-the-default-supplied-or-omitted)
+  aligned with the original settings, including wide integers and arrays.
+  A distribution reusing one buffer can no longer replace earlier draws.
 - Python `ColumnTransformer` and `FeatureUnion` preserve earlier values
   and names when callbacks reuse buffers. They reject changes in individual
   branch widths and ambiguous names. Column selectors can mix signed and

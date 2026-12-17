@@ -76,6 +76,9 @@ for the Rust implementation. The Rust tests exercise that boundary.
 | [SearchRanks](SearchRanks.lean) · `cartesian_position`, `grid_entry`, `full_budget_order` | Given the same sorted parameter names, finite full-budget decoding agrees with exhaustive iteration of every dictionary and value position, including repeats. | In 256 two-key grids with reversed insertion order, the old [Python grid search](../python/sklearn_rust/model_selection.py) failed one refit and picked 20 wrong winners. The new one agreed with scikit-learn 1.10.0 in all 256. Both search paths matched explicit enumeration on 363 further grid pairs (6,843 entries each way, 214 ties for first). |
 | `stable_order`, `rank_scan`, `rank_table`, `rank_comparison`, `stable_refit`, `first_rank_one` | Given a stable descending permutation of the computed mean keys, carrying tie-group starts and scattering them to original positions gives one plus the number of strictly better candidates. The first sorted index equals the first rank-one row. | [Tests](../tests/test_cv_splits.py) count better opponents without sorting. On 2,500 four-position searches over NaN, both infinities, −1 and 0, with and without refit, all 10,000 ranks agreed with direct counts. There were 900 tied wins, 440 with separated winners. |
 | `missing_rank`, `missing_winner`, `all_missing`, `refit_row`, `drawn_refit` | Missing means tie below all numeric means. With an all-missing table, index zero wins. The selected index supplies the score and refit parameters together. A completed finite sample gives that draw a unique grid origin. | On the same 2,500 searches, the previous sentinel caused 32 refit failures and 32 missing parameter dictionaries without refit. Both counts fell to zero. The [NaN-last rule](../docs/model_selection.md#which-python-search-result-gets-refitted) differed from scikit-learn 1.10.0 on 56 cases containing only NaN and positive infinity; all other winners agreed. |
+| [ParameterTable](ParameterTable.lean) · `column_keys`, `write_order`, `stored_cell`, `missing_key`, `faithful_cell`, `integer_columns` | Each column receives one write per supplied key at that row. Only an absent key is masked. Reading the cell agrees with the original lookup iff the setting survives encoding. The integer storage proof covers signed, unsigned and object columns. | On 2,700 [mixed parameter tables](../docs/model_selection.md#was-the-default-supplied-or-omitted), the old conversion rejected 300, changed 5,760 payloads or scalar kinds and lost 960 presence bits. All 35,250 cells now match the original rows. |
+| `recover_row`, `recovered_winner` | With distinct dictionary keys and round-tripping settings, unmasked cells reconstruct each dictionary up to key order. A stable mean-key order recovers the first rank-one dictionary together with its score. | On 432 [Python searches](../tests/test_search_results.py), the old table rejected 48 and misreported 1,440 rows, including 240 winning rows. All 3,816 rows now agree. On 144 ordinary controls both versions matched scikit-learn 1.10.0 on all 288 columns, including types and masks. |
+| `capture_order`, `capture_at`, `sample_stream`, `sample_at`, `sampled_field` | Given the dictionary choice and field transitions, a pure snapshot after each draw preserves the next stream state. Replaying just the preceding calls and this field recovers its setting even if later draws overwrite every view. | On 384 [shared-buffer searches](../tests/test_search_stream.py), 2,682 incorrect scores, 252 wrong winning indices and 189 wrong refits fell to zero. All 2,688 draws matched direct replay, as did the same number with fresh buffers. Both versions preserved the next Gaussian and integer draws. |
 | [Sampling](Sampling.lean) · `sample_mask`, `signed_support`, `local_positions`, `shuffled_ids` | A mask recovers every distinct sampled ID. Sorting column/value pairs preserves the value attached to each draw. Local supports map through distinct original IDs without collisions, and shuffling a filtered list preserves its contents. | [Bagging](../src/ensemble/bagging.rs) checks ten masks after feature draws. [Sparse projection](../tests/random_projection.rs) fixes signs before sorting. [Landmarks](../tests/kernels.rs) include identical rows. [FastMCD](../tests/test_covariance.py) reconstructs multivariate raw moments from original support rows, including 640 and 1,531 row fits. |
 | `permutation_order`, `sweep_resume`, `active_sweep` | Replaying the same bounded swaps from the saved order matches uninterrupted sweeps. Filtering inactive rows before the swaps agrees with shuffling compact coordinates and mapping them back. This assumes the same costs and draws. | [Linear SVM tests](../tests/svm_linear.rs) check all 63 nonempty six-row masks, two seeds, two sweep limits and both losses. The sparse and compact fits agree exactly for 504 regression and 392 binary classification cases. The other 112 classification cases lose a class and are rejected. [MLP restarts](../tests/mlp.rs) also test rejected epochs. |
 | `cutoff_interval` | For distinct labels and `lo ≤ hi`, the inclusive rules disagree somewhere iff a response lies in `[lo, hi)`. The positive label can be the smaller one. | [Thresholds](../src/model_selection/threshold.rs) use `>=`. Binary label decoding uses `>` and has a separate [boundary test](../tests/encoding.rs). |
@@ -183,10 +186,10 @@ for the Rust implementation. The Rust tests exercise that boundary.
 
 This review covers the [207 inventory paths](../docs/estimators.json) in 32
 modules. Compared with `d4849bd`, public theorem declarations rose from 268
-to 814 across 42 Lean files. The [dashboard data](../docs/reliability/evidence.json)
-now links **185 paths** (previously 55) to **756 distinct declarations**
-(previously 143) through 1274 scoped links. Of the 1101 added links, 148 point
-to existing declarations and 953 to new ones. A link can describe just one
+to 831 across 43 Lean files. The [dashboard data](../docs/reliability/evidence.json)
+now links **185 paths** (previously 55) to **773 distinct declarations**
+(previously 143) through 1303 scoped links. Of the 1130 added links, 148 point
+to existing declarations and 982 to new ones. A link can describe just one
 step, such as choosing the first component after a mixture model computes
 its probabilities. It is not a verified fit.
 
@@ -227,6 +230,7 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 | [NewtonGain](NewtonGain.lean) | 10 | Step differences, optimal leaf costs, regularized gain, shrinkage and baseline sensitivity |
 | [Normalization](Normalization.lean) | 26 | Support, zero-mass policies, fold averages, scaling, binary tails, missing positives and scaled margins |
 | [OutputColumns](OutputColumns.lean) | 13 | Checked output matrices, independent prediction recovery, chain features and whole-row scores |
+| [ParameterTable](ParameterTable.lean) | 17 | Masked parameter columns, exact integer storage, dictionary recovery, winning settings and mutable distribution draws |
 | [PathWinners](PathWinners.lean) | 13 | Rectangular candidate order, two-index tie rules, saving winning coefficients and common pursuit budgets |
 | [Pending](Pending.lean) | 9 | Issue clocks, adjacent-pair replay, score suffixes, 32-bit answer history and checkpoint consistency |
 | [Sampling](Sampling.lean) | 18 | Draw order, distinct positions, refit indices, Cartesian grids, masks, signed supports and shuffled sweeps |
@@ -247,10 +251,10 @@ Metrics and other shared code can have proofs without a corresponding estimator.
 
 The next shared checks, in order:
 
-1. **Candidate identity.** Recover the original dictionaries from [search results](../tests/test_search_results.py)
-   when an absent parameter and an explicit default produce the same fitted model.
-2. **Equivalent thresholds.** Check when two [cutoffs](../tests/grid_search.rs)
+1. **Equivalent thresholds.** Check when two [cutoffs](../tests/grid_search.rs)
    give identical decisions and how the first winning index survives a tie.
+2. **Fold response orientation.** Check that a [calibration curve](../src/calibration.rs)
+   receives the intended class column across differently ordered fold vocabularies.
 
 The tables assign each estimator once, by the value of its **next** verification
 task. “Linked now” gives examples across the row; `—` means none have a
@@ -260,7 +264,7 @@ per-estimator assumptions.
 
 | Module | Estimators | Linked now | Next property and test companion |
 |---|---|---|---|
-| model_selection | `GridSearchCV`, `RandomizedSearchCV` | `rank_table`, `first_rank_one`, `refit_row`, `candidate_replay`, `ordered_evaluation` | Recover the original candidate dictionaries from masked parameter columns without filling missing keys with defaults. [Search results](../tests/test_search_results.py) |
+| model_selection | `GridSearchCV`, `RandomizedSearchCV` | `rank_table`, `recover_row`, `recovered_winner`, `sampled_field`, `ordered_evaluation` | Check whole-estimator replacements together with nested settings on the same candidate, independent of key insertion order. [Fitted templates](../tests/test_fitted_templates.py) |
 | model_selection | `FixedThresholdClassifier`, `TunedThresholdClassifierCV` | `cutoff_interval`, `unique_winner_perm`, `threshold_counts`, `threshold_winner` | Coalescing equivalent cutoffs preserves the original first-best index for a fixed prediction-based scorer. [Cutoff orders](../tests/grid_search.rs) |
 | calibration | `CalibratedClassifierCV` | `training_vocabulary`, `binary_response`, `isotonic_curve`, `calibrated_ensemble`, `fallback_floor` | Connect the pooled out-of-fold matrix to each calibration curve's input column and the one full-data refit, including nonconsecutive labels. [Calibration](../src/calibration.rs) |
 | covariance | `GraphicalLassoCV` | `refinement_cache`, `cached_means`, `chosen_row`, `next_bracket`, `selected_payload` | Characterize when nearly repeated penalties can change the next bracket. Compare matched grids before comparing adaptive solutions. [Covariance](../tests/test_covariance.py) |

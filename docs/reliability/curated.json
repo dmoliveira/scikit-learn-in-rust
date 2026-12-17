@@ -7343,6 +7343,66 @@
           "scope": "For a precomputed kernel, each gathered entry refers to its selected row and a training column aligned with that training target, for both fit and validation."
         },
         {
+          "name": "column_keys",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Exactly one result column is needed for each name appearing in at least one grid dictionary."
+        },
+        {
+          "name": "column_entry",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "The bucket for a key contains a row index and value exactly when that candidate supplies the value under that key."
+        },
+        {
+          "name": "write_order",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Each column's write positions are a sublist of the candidate index range, so no row can overwrite another."
+        },
+        {
+          "name": "write_count",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "The number of writes for a parameter counts candidates containing it, including repeated values and explicit defaults."
+        },
+        {
+          "name": "stored_cell",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Starting with an arbitrary payload buffer and all rows masked, a candidate writes its encoded value and clears its bit, or leaves the cell untouched."
+        },
+        {
+          "name": "missing_key",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "The outer mask is true exactly for a missing key, regardless of masks or sentinels inside a supplied setting."
+        },
+        {
+          "name": "faithful_cell",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Decoding a cell agrees with the original dictionary lookup iff the supplied value, when present, round-trips through its storage type."
+        },
+        {
+          "name": "integer_storage",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Testing all integers for signed range first, unsigned range second and using objects otherwise gives a lossless code. Word codes are within the selected width."
+        },
+        {
+          "name": "integer_columns",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Choosing storage independently from each column's actual integer entries satisfies the exact decoding condition across the grid."
+        },
+        {
+          "name": "recovered_keys",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Dropping masked cells retains a sublist of the table's column names, without adding a key from an estimator default."
+        },
+        {
+          "name": "recover_row",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "With unique dictionary keys and lossless values, reading the unmasked cells at a given grid position recovers its dictionary up to key order."
+        },
+        {
+          "name": "recovered_winner",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Given lossless dictionary storage and a stable ordering of the computed mean keys, the first rank-one row recovers the parameters and score selected for refitting."
+        },
+        {
           "name": "cartesian_position",
           "path": "proofs/SearchRanks.lean",
           "scope": "Inside a Python grid dictionary with sorted keys, iterating every Cartesian tuple gives the mixed-radix digits at each position, last key fastest."
@@ -7513,6 +7573,91 @@
           "name": "pairwise_cell",
           "path": "proofs/SplitSnapshots.lean",
           "scope": "For a sampled pairwise estimator, training and held-out kernel entries use the same training columns in the same order as the sampled estimator's training targets."
+        },
+        {
+          "name": "capture_order",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Given a selected dictionary's field order, capturing each setting immediately preserves key order and the state after executing all field draws."
+        },
+        {
+          "name": "capture_at",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "A field's captured value is its view immediately after its own draw, even when another field later overwrites that storage."
+        },
+        {
+          "name": "sample_stream",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "With pure snapshots, sampling with replacement emits the full budget and ends at the state reached by replaying the dictionary choices and field draws."
+        },
+        {
+          "name": "sample_at",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Sample i agrees with choosing and drawing one dictionary after replaying the first i transitions of the shared stream."
+        },
+        {
+          "name": "sampled_field",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Replaying earlier draws and the current field prefix recovers the exact key and setting at a sampled coordinate. Copying a setting must preserve its logical value."
+        },
+        {
+          "name": "column_keys",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "The parameter columns cover exactly the names of the sampled dictionaries, with no duplicates or names from unvisited blocks."
+        },
+        {
+          "name": "column_entry",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "The reported parameter bucket pairs each supplied value with its draw index, including repeated settings."
+        },
+        {
+          "name": "write_order",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "A column's destinations are a sublist of the draw order, hence distinct even when sampling with replacement."
+        },
+        {
+          "name": "write_count",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "The number of writes counts draws that supplied the key, independently of whether their values coincide."
+        },
+        {
+          "name": "stored_cell",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Starting with arbitrary payloads and all mask bits set, a draw clears its own bit and stores its encoded setting exactly when present."
+        },
+        {
+          "name": "missing_key",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "A result cell is masked exactly when the draw omitted that key. A parameter with its own internal mask is still present."
+        },
+        {
+          "name": "faithful_cell",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "A sampled cell decodes to the original lookup iff any supplied payload survives encoding and decoding unchanged."
+        },
+        {
+          "name": "integer_storage",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "For homogeneous integer draws, a common signed or unsigned word range suffices; otherwise object storage keeps the original integer."
+        },
+        {
+          "name": "integer_columns",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Choosing each integer column's storage from all supplied draws ensures exact decoding even with gaps."
+        },
+        {
+          "name": "recovered_keys",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Retaining only unmasked fields of one sampled row preserves their relative order in the table."
+        },
+        {
+          "name": "recover_row",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "Given unique keys and lossless stored settings, each sampled dictionary is recovered up to key order at its original draw index."
+        },
+        {
+          "name": "recovered_winner",
+          "path": "proofs/ParameterTable.lean",
+          "scope": "For a nonempty sample with lossless dictionary storage and a stable mean-key order, the first rank-one row recovers the selected draw's dictionary and score."
         },
         {
           "name": "grid_entry",
