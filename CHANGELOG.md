@@ -35,6 +35,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python [fixed and cross-validated thresholds](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_native_cv.py)
+  keep the frozen predictor used during fitting when its template changes.
+  Explicit `cv="prefit"` still uses the supplied classifier directly.
 - Python `VotingClassifier` and `StackingClassifier` now distinguish [original
   labels from class indices](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#is-1-a-label-or-an-index)
   for frozen classifiers, including a stack's final estimator. With labels

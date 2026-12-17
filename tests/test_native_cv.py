@@ -447,6 +447,36 @@ def test_outer_validation_and_thresholds_keep_external_distance_columns(freeze):
     assert_allclose(tuned.cv_results_["scores"], [np.mean(np.where(p >= t, 31, 7) == y) for t in cuts])
 
 
+@pytest.mark.parametrize("freeze", [rust.FrozenEstimator, FrozenEstimator])
+@pytest.mark.parametrize("pipeline", [None, Pipeline, rust.Pipeline])
+@pytest.mark.parametrize("mode", ["fixed", "single", "refit"])
+def test_fitted_thresholds_do_not_follow_frozen_template_edits(freeze, pipeline, mode):
+    x = np.arange(12.)[:, None]
+    y = np.array([7, 31] * 6)
+    first = KNeighborsClassifier(1).fit(x, y)
+    second = KNeighborsClassifier(1).fit(x, y[::-1])
+    locked = freeze(first)
+    base = locked if pipeline is None else pipeline([("classifier", locked)])
+    if mode == "fixed":
+        model = rust.FixedThresholdClassifier(base)
+    else:
+        cv = 3 if mode == "refit" else [(np.arange(6), np.arange(6, 12))]
+        model = rust.TunedThresholdClassifierCV(base, cv=cv, refit=mode == "refit", thresholds=[.25, .75])
+    model.fit(x, y)
+    locked.set_params(estimator=second)
+    # Both cutoffs separate probabilities 0 and 1. Changing the source of
+    # those probabilities would invert every prediction under either rule.
+    assert_array_equal(model.predict(x), y)
+    model.fit(x, y)
+    locked.set_params(estimator=KNeighborsClassifier(1))
+    with pytest.raises(NotFittedError):
+        model.fit(x, y)
+    assert_array_equal(model.predict(x), y[::-1])
+    fitted = model.estimator_
+    member = fitted if pipeline is None else fitted.named_steps["classifier"]
+    assert member.estimator is second
+
+
 def test_sklearn_folds_use_the_current_kernel_ridge_setting(data):
     x, y, _ = data
     x, y = x[:24], y[:24]

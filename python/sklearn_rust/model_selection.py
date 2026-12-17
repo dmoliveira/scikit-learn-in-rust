@@ -12,6 +12,7 @@ from . import _native
 from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _fresh_estimator,
                     _integer, _label_array, _label_pair, _not_fitted, _same_labels, _seed,
                     _tags_of, _valid_label_numbers)
+from ._members import _fresh_member
 from .frozen import _isolate_frozen
 from .pipeline import _pairwise_input_of
 
@@ -603,7 +604,7 @@ class FixedThresholdClassifier(_ThresholdClassifier):
     def fit(self, X, y, **fit_params):
         classes, _ = self._labels(y)
         self._positive(classes)
-        model = _fresh_estimator(self.estimator).fit(X, y, **fit_params)
+        model = _fresh_member(self.estimator).fit(X, y, **fit_params)
         _, threshold = self._rule(model)
         fitted = _label_array(model.classes_)
         _threshold_column(fitted, classes)
@@ -732,7 +733,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 m, held_x = base, x
             else:
                 fit_idx, score_idx = _fold_indices(base, x, train, test)
-                m = _fresh_estimator(base).fit(x[fit_idx], y_arr[train])
+                m = _fresh_member(base).fit(x[fit_idx], y_arr[train])
                 held_x = x[score_idx]
             fitted = _label_array(m.classes_).copy()
             pos = _threshold_column(fitted, classes)
@@ -759,7 +760,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             mean = total / len(splits)
         best = np.argmax(mean)
         results = {"thresholds": grid, "scores": mean} if store else None
-        model = _fresh_estimator(base).fit(x, y_arr) if refit else m
+        model = _fresh_member(base).fit(x, y_arr) if refit else m
         _threshold_column(_label_array(model.classes_), classes)
         self.estimator_ = model
         # A learned cutoff is meaningful only on the scale used to tune it.
