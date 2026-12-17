@@ -102,6 +102,38 @@ def test_simple_imputer_handles_zero_values_or_zero_flags():
     assert_array_equal(model.get_feature_names_out(), ["x0", "x1"])
 
 
+@pytest.mark.parametrize("fitted", [False, True])
+@pytest.mark.parametrize("name", ["KNNImputer", "SimpleImputer"])
+def test_failed_training_output_does_not_publish_a_new_indicator(name, fitted):
+    # Training statistics fit in both cases. Overflow only happens during
+    # the donor search or when converting sparse output back to float32.
+    if name == "KNNImputer":
+        bad = [[np.nan, 1e308], [2, -1e308]]
+    else:
+        from scipy.sparse import csr_matrix
+        big = np.finfo(np.float32).max
+        bad = csr_matrix((np.array([big, big, np.nan], np.float32), [1, 1, 0], [0, 2, 3]),
+                         shape=(2, 2))
+    model = getattr(rust, name)(add_indicator=True)
+    train = [[2, np.nan, 1], [4, 6, 5]]
+    if fitted:
+        expected = model.fit_transform(train)
+        indicator = model.indicator_
+    with pytest.raises(ValueError, match="overflow"):
+        model.fit_transform(bad)
+    if fitted:
+        assert model.indicator_ is indicator
+        assert_array_equal(model.get_feature_names_out(), ["x0", "x1", "x2", "missingindicator_x1"])
+        assert_array_equal(model.transform(train), expected)
+    else:
+        with pytest.raises(NotFittedError):
+            model.transform(train)
+        assert not hasattr(model, "indicator_")
+        assert not hasattr(model, "statistics_")
+    model.fit_transform([[np.nan, 8], [1, 9]])
+    assert_array_equal(model.indicator_.features_, [0])
+
+
 @pytest.mark.parametrize("name", ["SimpleImputer", "KNNImputer", "IterativeImputer"])
 def test_attached_indicator_selects_training_columns_from_a_precomputed_mask(name):
     train = [[1., np.nan, 3.], [np.nan, np.nan, 5.], [4., np.nan, 7.]]

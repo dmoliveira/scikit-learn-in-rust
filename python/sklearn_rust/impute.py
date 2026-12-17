@@ -1,5 +1,6 @@
 """Rust imputers for numeric inputs where NaN denotes a missing value."""
 from collections import namedtuple
+from copy import copy
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -33,8 +34,12 @@ class _ImputationNames(_Transformer):
     def fit_transform(self, X, y=None):
         # Reuse the owned training matrix, especially for CSC -> CSR conversion.
         x = self._input(X)
-        self._fit(x)
-        return self._output(X, self._model.transform(x))
+        # _fit replaces the fitted attributes. Stage them on a shallow copy:
+        # donor distances and sparse output casts can still fail after fit.
+        candidate = copy(self)._fit(x)
+        result = candidate._output(X, candidate._model.transform(x))
+        self.__dict__.update(vars(candidate))
+        return result
 
     def _output(self, X, result):
         return _unpack(result).tocsc() if isinstance(result, tuple) else result
