@@ -443,6 +443,9 @@ class _Estimator:
     _pairwise_input: bool = False
     _allow_nan: bool = False
     _params: tuple[str, ...] = ()
+    # Only a declared collection introduces names at the constructor level.
+    # For example, [("red", "blue")] may just be a category vocabulary.
+    _named_collection: str | None = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """A new constructor defines the cloneable parameters, unless declared explicitly."""
@@ -491,16 +494,19 @@ class _Estimator:
         tags.requires_fit = self._requires_fit
         return tags
 
-    @staticmethod
-    def _named_items(val: Any) -> list[tuple[str, Any]] | None:
-        if not isinstance(val, (list, tuple)):
-            return None
-        items = []
-        for entry in val:
-            if isinstance(entry, tuple) and len(entry) >= 2 and isinstance(entry[0], str):
-                items.append((entry[0], entry[1]))
-            else:
-                return None
+    def _named_items(self, entries: Any) -> dict[str, Any]:
+        # Malformed layouts are diagnosed at fit. Never expose an ambiguous
+        # key that would read one slot and replace another.
+        if not isinstance(entries, (list, tuple)):
+            return {}
+        items: dict[str, Any] = {}
+        for entry in entries:
+            if not isinstance(entry, (list, tuple)) or len(entry) < 2:
+                return {}
+            name = entry[0]
+            if not isinstance(name, str) or "__" in name or name in items or name in self._params:
+                return {}
+            items[name] = entry[1]
         return items
 
     def get_params(self, deep: bool = True) -> dict[str, Any]:
@@ -513,38 +519,13 @@ class _Estimator:
             if hasattr(val, "get_params"):
                 for sub_k, sub_v in val.get_params(deep=True).items():
                     out[f"{key}__{sub_k}"] = sub_v
-            elif (items := self._named_items(val)) is not None:
-                for name, est in items:
+            elif key == self._named_collection:
+                for name, est in self._named_items(val).items():
                     out[name] = est
                     if hasattr(est, "get_params"):
                         for sub_k, sub_v in est.get_params(deep=True).items():
                             out[f"{name}__{sub_k}"] = sub_v
         return out
-
-    def _replace_named(self, target_name: str, new_est: Any) -> bool:
-        for key in self._params:
-            val = getattr(self, key)
-            if (items := self._named_items(val)) is not None:
-                for idx, (name, _) in enumerate(items):
-                    if name == target_name:
-                        updated = list(val)
-                        entry = list(updated[idx])
-                        entry[1] = new_est
-                        updated[idx] = tuple(entry)
-                        setattr(self, key, tuple(updated) if isinstance(val, tuple) else updated)
-                        return True
-        return False
-
-    def _resolve_named(self, target_name: str) -> Any:
-        if target_name in self._params:
-            return getattr(self, target_name)
-        for key in self._params:
-            val = getattr(self, key)
-            if (items := self._named_items(val)) is not None:
-                for name, est in items:
-                    if name == target_name:
-                        return est
-        raise ValueError(f"Unknown parameter: {target_name}")
 
     def set_params(self: _E, **params: Any) -> _E:
         if not params:
@@ -554,15 +535,34 @@ class _Estimator:
         for key in self._params:
             if key in params:
                 setattr(self, key, params.pop(key))
+        if not params:
+            return self
+        collection = self._named_collection
+        entries = getattr(self, collection) if collection is not None and collection in self._params else ()
+        members = self._named_items(entries)
+        replacements = {}
         nested: dict[str, dict[str, Any]] = {}
         for key, value in params.items():
-            if "__" in key:
-                head, _, rest = key.partition("__")
+            head, sep, rest = key.partition("__")
+            if head not in members and head not in self._params:
+                raise ValueError(f"Unknown parameter: {head}")
+            if sep:
                 nested.setdefault(head, {})[rest] = value
-            elif not self._replace_named(key, value):
-                raise ValueError(f"Unknown parameter: {key}")
+            else:
+                replacements[head] = value
+        # Scan in declaration order once. Copy only the replaced slots,
+        # retaining a ColumnTransformer's selectors and the caller's layout.
+        if replacements and collection is not None:
+            updated = list(entries)
+            for i, entry in enumerate(entries):
+                name = entry[0]
+                if name in replacements:
+                    slot = list(entry)
+                    slot[1] = members[name] = replacements[name]
+                    updated[i] = tuple(slot) if isinstance(entry, tuple) else slot
+            setattr(self, collection, tuple(updated) if isinstance(entries, tuple) else updated)
         for head, sub_params in nested.items():
-            target = self._resolve_named(head)
+            target = members[head] if head in members else getattr(self, head)
             if not hasattr(target, "set_params"):
                 raise ValueError(f"Parameter '{head}' does not support nested parameters")
             target.set_params(**sub_params)

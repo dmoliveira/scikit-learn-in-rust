@@ -21,6 +21,7 @@ class ColumnTransformer(_Transformer):
     selects CSR for training and later queries. Dense branches count as full.
     """
     _params = ("transformers", "remainder", "sparse_threshold", "verbose_feature_names_out")
+    _named_collection = "transformers"
     verbose_feature_names_out = True
 
     def __init__(self, transformers, *, remainder="drop", sparse_threshold=0.3,

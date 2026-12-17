@@ -23,6 +23,8 @@ class _NamedEstimators(dict):
 
 
 class _EnsembleMembers(_Transformer):
+    _named_collection = "estimators"
+
     @property
     def named_estimators(self):
         return _NamedEstimators(self.estimators)

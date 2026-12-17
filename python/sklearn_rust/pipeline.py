@@ -41,6 +41,7 @@ class Pipeline(_Estimator):
     A separate ``score(..., sample_weight=v)`` weights only the final score.
     """
     _params = ("steps",)
+    _named_collection = "steps"
 
     def __init__(self, steps):
         self.steps = steps
@@ -204,6 +205,7 @@ class FeatureUnion(_Transformer):
     Training fixes each branch's output width, including zero-width outputs.
     """
     _params = ("transformer_list", "transformer_weights", "verbose_feature_names_out")
+    _named_collection = "transformer_list"
     verbose_feature_names_out = True
 
     def __init__(self, transformer_list, *, transformer_weights=None, verbose_feature_names_out=True):

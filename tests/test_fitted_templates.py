@@ -1,4 +1,6 @@
 """A template supplies settings. Only an explicit freeze reuses predictions."""
+from itertools import permutations
+
 import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
@@ -42,6 +44,70 @@ def test_search_step_replacements_do_not_train_the_parameter_grid():
     assert search.best_estimator_.named_steps["line"] is not line
     expected = _pipeline().set_params(line__alpha=.25).fit(X, Y)
     assert_array_equal(search.predict(QUERY), expected.predict(QUERY))
+
+
+@pytest.mark.parametrize("kind", [rust.GridSearchCV, rust.RandomizedSearchCV])
+def test_search_replaces_nested_steps_before_setting_their_parameters(kind):
+    # Grid search emits ascending keys; the finite sampler decodes in reverse.
+    # The old, intermediate and replacement pipelines have different names.
+    line = rust.Ridge(alpha=16.).fit(X, -Y)
+    before = line.predict(QUERY)
+    steps = [["scale", rust.StandardScaler()], ("line", "passthrough")]
+    middle = rust.Pipeline([("unused", rust.Ridge())])
+    grid = {"model__line__alpha": [.25, 10.], "model__line": [line],
+            "model__steps": [steps], "model": [middle]}
+    opts = {} if kind is rust.GridSearchCV else dict(n_iter=2, random_state=0)
+    source = rust.Pipeline([("model", rust.Ridge())])
+    fit = kind(source, grid, cv=3, **opts).fit(X, Y)
+    control = rust.GridSearchCV(_pipeline(), {"line__alpha": [.25, 10.]}, cv=3).fit(X, Y)
+    assert_array_equal(fit.cv_results_["mean_test_score"], control.cv_results_["mean_test_score"])
+    assert_array_equal(fit.predict(QUERY), control.predict(QUERY))
+    assert fit.best_params_["model__line"] is line
+    assert fit.best_params_["model__steps"] is steps
+    assert fit.best_estimator_.get_params()["model__line__alpha"] == control.best_params_["line__alpha"]
+    assert steps[1][1] == "passthrough" and list(middle.named_steps) == ["unused"]
+    assert line.alpha == 16.
+    assert_array_equal(line.predict(QUERY), before)
+
+
+@pytest.mark.parametrize("kind, key", [
+    (rust.Pipeline, "steps"), (rust.FeatureUnion, "transformer_list"),
+    (rust.ColumnTransformer, "transformers"), (rust.VotingRegressor, "estimators"),
+    (rust.VotingClassifier, "estimators"), (rust.StackingRegressor, "estimators"),
+    (rust.StackingClassifier, "estimators"),
+])
+def test_named_settings_follow_the_new_slots_in_every_order(kind, key):
+    columns = [2, 0]
+    tail = [columns] if key == "transformers" else []
+    transformer = key in ("transformers", "transformer_list")
+    member = rust.StandardScaler if transformer else (
+        rust.RidgeClassifier if kind.__name__.endswith("Classifier") else rust.Ridge)
+    setting, value = ("with_std", False) if transformer else ("alpha", .25)
+    steps = (["new", member(), *tail], ("keep", member(), *tail))
+    for order in permutations([key, "new", f"new__{setting}", "keep"]):
+        new, keep = member(), member()
+        params = {key: steps, "new": new, f"new__{setting}": value, "keep": keep}
+        model = kind([("old", member(), *tail)]).set_params(**{k: params[k] for k in order})
+        deep = model.get_params()
+        assert "old" not in deep and "new" not in model.get_params(deep=False)
+        assert deep["new"] is new and deep["keep"] is keep
+        assert deep[f"new__{setting}"] == value and getattr(steps[0][1], setting) != value
+        assert [s[0] for s in deep[key]] == ["new", "keep"]
+        if tail:
+            assert all(s[2] is columns for s in deep[key])
+
+
+def test_categories_are_values_even_when_they_look_like_named_steps():
+    categories = [("red", "blue"), ("categories", "green")]
+    encoder = rust.TargetEncoder(categories=categories)
+    assert encoder.get_params() == encoder.get_params(deep=False)
+    with pytest.raises(ValueError, match="red"):
+        encoder.set_params(red="yellow")
+    model = rust.Pipeline([("color", encoder), ("line", rust.Ridge())])
+    colors = np.tile([["red", "categories"], ["blue", "green"]], (len(Y) // 2, 1))
+    with pytest.raises(ValueError, match="red"):
+        rust.GridSearchCV(model, {"color__red": ["yellow"]}, cv=2).fit(colors, Y)
+    assert encoder.categories is categories
 
 
 @pytest.mark.parametrize("wrap", [
