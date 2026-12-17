@@ -1,4 +1,6 @@
 """Thresholds are in one positive class's units, including when fits swap columns."""
+from fractions import Fraction
+
 import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
@@ -200,6 +202,40 @@ class _Margins:
 
     def decision_function(self, x):
         return x[:, 0]
+
+
+def test_fold_permutations_keep_the_first_tied_accuracy_cutoff():
+    # The two cutoffs get the same three fold accuracies in different
+    # orders. Adding .8 + .2 + .2 or .2 + .2 + .8 can break the tie.
+    x = np.repeat([.5, 1., .5], 5)[:, None]
+    y = [1] * 4 + [0] + [1, 0, 0, 0, 0] * 2
+    rows = np.arange(len(x))
+    splits = [(rows[rows//5 != f], rows[rows//5 == f]) for f in range(3)]
+    for cv in (splits, splits[::-1]):
+        for grid in ([0., 1.], [1., 0.]):
+            model = rust.TunedThresholdClassifierCV(
+                _Margins(), cv=cv, scoring="accuracy", thresholds=grid, store_cv_results=True,
+            ).fit(x, y)
+            assert_array_equal(model.cv_results_["scores"], [.4, .4])
+            assert model.best_threshold_ == grid[0]
+            assert_array_equal(model.predict(x), x[:, 0] >= grid[0])
+
+
+def test_rare_f1_preserves_the_low_bits_of_each_fold():
+    # At the first cutoff all 2050 rows are positive predictions.
+    # Vary the ground truth so just one fold needs the second word.
+    size = 2050
+    x = np.full((3 * size, 1), .5)
+    rows = np.arange(len(x))
+    hits = [1, 3, 3]
+    y = np.concatenate([np.arange(size) < h for h in hits])
+    cv = [(rows[rows//size != i], rows[rows//size == i]) for i in range(3)]
+    expected = float(sum(Fraction(2 * h / (size + h)) for h in hits) / 3)
+    for order in (cv, cv[::-1]):
+        model = rust.TunedThresholdClassifierCV(
+            _Margins(), cv=order, scoring="f1", thresholds=[0., 1.], store_cv_results=True,
+        ).fit(x, y)
+        assert_array_equal(model.cv_results_["scores"], [expected, 0.])
 
 
 LIMIT = float(np.finfo(float).max)

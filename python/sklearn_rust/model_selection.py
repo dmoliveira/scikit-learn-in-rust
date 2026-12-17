@@ -843,30 +843,6 @@ def _interpolate_cutoffs(grid, knots, scores):
     return values
 
 
-class _CutoffMean:
-    """One running total per cutoff, after any fold interpolation."""
-
-    def __init__(self, count, custom):
-        self._total = [0] * count if custom else np.zeros(count)
-
-    def add(self, scores):
-        if isinstance(self._total, np.ndarray):
-            # Built-in classification scores are bounded by zero and one.
-            self._total += scores
-        else:
-            # Callbacks can return arbitrary signed scores. Keep even a
-            # subnormal contribution through overflow and cancellation,
-            # without storing every fold or calling a scorer twice.
-            for i, value in enumerate(scores):
-                self._total[i] += _fold_scores.units(value)
-
-    def mean(self, folds):
-        if isinstance(self._total, np.ndarray):
-            return self._total / folds
-        divisor = folds * _fold_scores.UNIT
-        return np.fromiter((v / divisor for v in self._total), float, count=len(self._total))
-
-
 class TunedThresholdClassifierCV(_ThresholdClassifier):
     """Tune a probability or margin cutoff by averaging validation fold scores.
 
@@ -928,8 +904,6 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             if grid.ndim != 1 or grid.size < 2 or not np.isfinite(grid).all():
                 raise ValueError("Expected at least two finite thresholds")
             count = len(grid)
-        total = _CutoffMean(count, callable(scoring))
-
         # Capture the whole plan before advancing a user-supplied splitter.
         if prefit:
             splits = [(None, slice(None))]
@@ -939,6 +913,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 raise ValueError("When cv has several folds, refit cannot be False.")
 
         # Unlike stacking, holdouts may omit rows or reuse them across folds.
+        total = _fold_scores.CutoffMean(count, len(splits), callable(scoring))
         for train, test in splits:
             if train is None:
                 m, held_x = base, x
@@ -966,7 +941,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
             grid = _cutoff_grid(min(g[0] for g, _ in curves), max(g[-1] for g, _ in curves), count)
             for knots, scores in curves:
                 total.add(_interpolate_cutoffs(grid, knots, scores))
-        mean = total.mean(len(splits))
+        mean = total.mean()
         best = np.argmax(mean)
         results = {"thresholds": grid, "scores": mean} if store else None
         model = _fresh_estimator(base).fit(x, y_arr) if refit else m
