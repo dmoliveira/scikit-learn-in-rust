@@ -3,6 +3,9 @@ use super::{Bin, BinaryCalibration, Sum, squared_error};
 use crate::{Result, metrics::checkpoint::Series};
 use serde::{Deserialize, Deserializer, de::Error};
 
+#[cfg(test)]
+mod tests;
+
 // The sequence length is the only stored bin configuration.
 fn read_bins<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<Bin>, D::Error> {
     d.deserialize_seq(Series {
