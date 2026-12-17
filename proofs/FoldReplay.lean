@@ -1,4 +1,6 @@
 import ClassRuns
+import DocumentCounts
+import PooledCalibration
 
 namespace FoldReplay
 
@@ -19,7 +21,7 @@ theorem smallest (k : Nat) (fits : k ≤ 2^64) :
 def pack (w n : Nat) (d : Nat → Nat) :=
   (List.range n).map fun i => BitVec.ofNat w (d i)
 
-variable {w n k f : Nat} {d : Nat → Nat} {p : Nat → Fold}
+variable {w n k : Nat} {d : Nat → Nat} {p : Nat → Fold}
 
 def mask (saved : List (BitVec w)) (f : Nat) :=
   saved.map fun id => id.toNat != f
@@ -110,8 +112,6 @@ def save (n k : Nat) (label : Nat → Nat) :=
 abbrev literal (n k : Nat) (label : Nat → Nat) :=
   stratified n (Stratified.ids Stratified.unshuffled n k label)
 
-variable {label : Nat → Nat}
-
 theorem automatic (hk : 2 ≤ k) (room : k ≤ 2^64) (n : Nat) (label : Nat → Nat) :
     pair (save n k label) = literal n k label := by
   rw [save, ClassRuns.same_ids _ hk]
@@ -151,5 +151,82 @@ theorem index_cost (n k : Nat) (label : Nat → Nat) (requests : List Nat) :
     simp only [saved, save, readback, stratified, List.partition_eq_filter_filter, Function.comp_def]
     rw [← List.length_append, (List.filter_append_perm _ _).length_eq, List.length_range]
   simp only [payload, count, size, List.map_const', List.sum_replicate_nat, and_self]
+
+variable {C A E X : Type}
+
+-- Rebuilding at each inner iteration preserves a stateful evaluation
+-- through the first failure, including repeated candidates.
+theorem candidates (hk : 2 ≤ k) (room : k ≤ 2^64) (n : Nat) (label : Nat → Nat)
+    (cs : List C) (step : A → C → Fold → Except E A) (init : A) :
+    cs.foldlM (fun a c => (List.range k).foldlM
+      (fun state f => step state c (pair (save n k label) f)) a) init =
+      (requests cs ((List.range k).map (literal n k label))).foldlM
+        (fun state cf => step state cf.1 cf.2) init := by
+  rw [automatic hk room, ← ordered_requests cs _ step init]
+  simp only [List.foldlM_map]
+
+-- Calibration stores the plan and fold rather than a second copy
+-- of each classifier's training columns. The query uses a Boolean
+-- mask directly, whereas fitting used the positions of its true bits.
+theorem query_columns (hk : 2 ≤ k) (room : k ≤ 2^64) (n : Nat) (label : Nat → Nat)
+    (f : Nat) (x : Nat → X) :
+    masked x (mask (save n k label) f) = (literal n k label f).train.map x := by
+  rw [mask_gather, ← automatic hk room]
+  rfl
+
+theorem partition (hk : 2 ≤ k) (fits : k ≤ n) (room : k ≤ 2^64) (label : Nat → Nat) :
+    TargetSplits.Partition n (pair (save n k label)) k := by
+  have done := ClassRuns.run_partition Stratified.unshuffled hk fits label
+  rw [ClassRuns.same_ids _ hk] at done
+  rw [automatic hk room]
+  exact ((TargetSplits.assigned ..).mp done).1
+
+-- Both the stacking owner scan and pooled calibration's mark-and-check
+-- scan can be skipped for these plans, including singleton classes.
+theorem coverage (hk : 2 ≤ k) (fits : k ≤ n) (room : k ≤ 2^64) (label : Nat → Nat) :
+    let plan := pair (save n k label)
+    ClassColumns.Accepted plan k n ∧
+      PooledCalibration.Filled n (ClassColumns.tests plan k) := by
+  have ok := TargetSplits.stack (partition hk fits room label)
+  exact ⟨ok, ((PooledCalibration.pooled_partition ..).mpr ok).1⟩
+
+-- This step concerns the *training* classes. Covering every validation
+-- row once does not by itself imply that every training set has a key.
+open DocumentCounts (tally term_count)
+
+theorem survives_iff (hk : 2 ≤ k) (room : k ≤ 2^64) (n : Nat) (label : Nat → Nat) (c : Nat) :
+    2 ≤ tally ((List.range n).map label) c ↔
+      ∀ f < k, c ∈ (pair (save n k label) f).train.map label := by
+  rw [term_count, automatic hk room]
+  by_cases hit : c ∈ (List.range n).map label
+  · obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hit
+    rw [List.count_eq_countP, List.countP_map, List.countP_eq_length_filter]
+    simp only [List.mem_map]
+    exact Stratified.class_survives Stratified.unshuffled n k i label hk (List.mem_range.mp hi)
+  · rw [List.count_eq_zero_of_not_mem hit]
+    refine ⟨by omega, fun all => False.elim (hit ?_)⟩
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp (all 0 (by omega))
+    exact List.mem_map_of_mem (by simp [literal, stratified] at hi; exact List.mem_range.mpr hi.1)
+
+def gate (ys : List Nat) (width : Nat) :=
+  (List.range width).all fun c => decide (2 ≤ tally ys c)
+
+def checks (p : Nat → Fold) (n k width : Nat) (label : Nat → Nat) (pool : Bool) :=
+  (∀ f < k, ((p f).train ++ (p f).test).Nodup ∧
+    ∀ c < width, 0 < tally ((p f).train.map label) c) ∧
+    (pool → PooledCalibration.Filled n (ClassColumns.tests p k))
+
+theorem calibration_iff (hk : 2 ≤ k) (fits : k ≤ n) (room : k ≤ 2^64)
+    (label : Nat → Nat) (width : Nat) (pool : Bool) :
+    gate ((List.range n).map label) width ↔
+      checks (pair (save n k label)) n k width label pool := by
+  simp only [gate, List.all_eq_true, List.mem_range, decide_eq_true_eq, survives_iff hk room]
+  simp only [checks, term_count, List.count_pos_iff]
+  constructor
+  · intro keeps
+    refine ⟨fun f hf => ⟨?_, fun c hc => keeps c hc f hf⟩,
+      fun _ => (coverage hk fits room label).2⟩
+    exact ((partition hk fits room label).2.1 f hf).2.2.symm.nodup List.nodup_range
+  · exact fun checked c hc f hf => (checked.1 f hf).2 c hc
 
 end FoldReplay
