@@ -4,7 +4,7 @@ import numpy as np
 
 from . import _native
 from ._base import _Estimator, _array, _integer, _seed
-from .model_selection import _native_cv
+from .model_selection import _cv_value, _native_cv
 
 
 class _Covariance(_Estimator):
@@ -200,15 +200,15 @@ class GraphicalLassoCV(_Graphical):
         self.cv = cv
 
     def fit(self, X, y=None, *, groups=None):
-        x = _array(X)
-        cv = _native_cv(self.cv, X, y, groups)
+        options = tuple(_cv_value(value) for value in self._options())
         rounds = _integer(self.n_refinements, "n_refinements", 1)
         if np.isscalar(self.alphas):
             count, fixed = _integer(self.alphas, "alphas", 2), None
         else:
-            count, fixed = 0, list(self.alphas)
+            count, fixed = 0, [_cv_value(a) for a in self.alphas]
+        cv, x = _native_cv(self.cv, X, y, groups, _array(X))
         result, alpha, alphas, scores, means = _native.Covariance.graphical_cv(
-            x, self._options(), cv, count, rounds, fixed)
+            x, options, cv, count, rounds, fixed)
         # Center before scaling so close, large scores keep their differences.
         # A failed fold still yields an undefined deviation.
         with np.errstate(invalid="ignore"):

@@ -178,6 +178,89 @@ def test_graphical_reuses_one_generator_for_all_refinements(alphas, data):
     assert_allclose(fit.precision_, expected.precision_, atol=1e-8)
 
 
+@pytest.mark.parametrize("name", [
+    "RidgeCV", "RidgeClassifierCV", "LogisticRegressionCV",
+    "LassoCV", "ElasticNetCV", "MultiTaskLassoCV", "MultiTaskElasticNetCV",
+    "LarsCV", "LassoLarsCV", "OrthogonalMatchingPursuitCV", "GraphicalLassoCV",
+])
+def test_finishing_the_split_iterator_cannot_replace_the_solver_inputs(name, data):
+    x, y, w = data
+    if name.startswith("MultiTask"):
+        y = np.column_stack((y, x[:, 2]))[:, ::-1]
+    if name in ("RidgeClassifierCV", "LogisticRegressionCV"):
+        y = np.where(y > 0, "red", "blue")
+    model = getattr(rust, name)()
+    if name == "LogisticRegressionCV":
+        model.set_params(scoring="neg_log_loss")
+    if hasattr(model, "alphas"):
+        model.set_params(alphas=np.array([.24, .07, .01]))
+    kwargs = ({"sample_weight": w} if hasattr(model, "alphas") and name != "GraphicalLassoCV"
+              else {})
+    plan = windows(x)
+    query = x[:7].copy()
+    control = clone(model).set_params(cv=plan).fit(x, y, **kwargs)
+
+    class Splitter:
+        def split(self, X, target, *, groups):
+            # Keep the original splitter protocol. Here the grouping column
+            # is also used for weights, even though weights aren't passed to split.
+            assert X is x and target is y and groups is w
+            yield from plan
+            X.fill(0.)
+            target.fill(0)
+            groups.fill(0.)
+            if hasattr(model, "alphas"):
+                model.alphas.fill(np.nan)
+
+    actual = model.set_params(cv=Splitter()).fit(x, y, groups=w, **kwargs)
+    assert not w.any()
+    if name == "GraphicalLassoCV":
+        for key, values in control.cv_results_.items():
+            assert_array_equal(actual.cv_results_[key], values)
+        assert_array_equal(actual.precision_, control.precision_)
+    else:
+        for key in ("scores_", "mse_path_", "coef_", "intercept_", "classes_"):
+            if hasattr(control, key):
+                assert_array_equal(getattr(actual, key), getattr(control, key))
+        assert_array_equal(actual.predict(query), control.predict(query))
+
+
+def test_ridge_freezes_the_refit_even_for_a_row_omitted_from_every_split():
+    # Row 6 is absent from selection. Changing just its target from 2
+    # to 0 would move the refitted slope from 34/41 to 22/41.
+    x = np.array([0., 1., 2., 0., 1., 2., 2.])[:, None]
+    y = x[:, 0].copy()
+
+    def folds():
+        yield [0, 1, 2], [3, 4, 5]
+        y[-1] = 0.
+        model.set_params(fit_intercept=False, alpha_per_target=True)
+
+    model = rust.RidgeCV(alphas=[1., 2.], cv=folds())
+    model.fit(x, y)
+    assert_allclose(model.scores_[:, 0], [8/9, 3/4])
+    assert model.alpha_ == 1.
+    assert_allclose(model.coef_, [34/41])
+    assert_allclose(model.predict([[0.]]), [8/41])
+
+
+def test_graphical_splitter_may_reuse_scalar_option_storage():
+    x = np.random.default_rng(513).normal(size=(55, 5))
+    plan = [(np.arange(25), np.arange(27, 55))]
+    options = np.array([1.e-5, 1.e-5, .01, .08])
+
+    def folds():
+        yield from plan
+        options.fill(1.)
+
+    expected = rust.GraphicalLassoCV(cv=plan, tol=1.e-5, enet_tol=1.e-5, alphas=[.01, .08]).fit(x)
+    tol, inner, *grid = (value.reshape(()) for value in np.split(options, len(options)))
+    actual = rust.GraphicalLassoCV(cv=folds(), tol=tol, enet_tol=inner, alphas=grid).fit(x)
+    assert_array_equal(actual.precision_, expected.precision_)
+    for key, values in expected.cv_results_.items():
+        assert_array_equal(actual.cv_results_[key], values)
+
+
 @pytest.mark.parametrize("bad", [
     [], [None], [(0, 1, 2)], [([], [2])], [([1], [])], [([0, 1], [1, 3])],
     [([0, 0], [1])], [([0], [1, 1])], [([-1], [1])], [([0], [191])],

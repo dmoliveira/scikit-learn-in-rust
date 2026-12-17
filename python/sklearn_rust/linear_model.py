@@ -13,7 +13,7 @@ from ._base import (_array, _class_factors, _Classifier, _Estimator, _features, 
 from ._row_types import _Rows
 from ._sparse import numeric_entries
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
-from .model_selection import _native_cv
+from .model_selection import _cv_value, _native_cv
 
 _Margin = TypeVar("_Margin", bound="RidgeClassifier")
 _MarginCV = TypeVar("_MarginCV", bound="RidgeClassifierCV")
@@ -231,7 +231,7 @@ def _cv_features(design, cv, weights, *, targets=None):
 
 
 class _RidgeGrid:
-    def _grid(self, X, y, groups, *, alpha_per_target=False):
+    def _grid(self, X, y, groups, *buffers, alpha_per_target=False):
         alphas = _real_array(self.alphas)
         if alphas.ndim != 1:
             raise ValueError("Expected a vector of penalties")
@@ -244,8 +244,9 @@ class _RidgeGrid:
                 raise ValueError(f"{name} must be boolean")
         if self.cv is not None and (self.store_cv_results or alpha_per_target):
             raise ValueError("Storing deleted errors and per-target selection require leave-one-out")
-        cv = _native_cv(self.cv, X, y, groups, default=None)
-        return alphas.tolist(), self.fit_intercept, cv, self.store_cv_results
+        penalties, intercept, store = alphas.tolist(), self.fit_intercept, self.store_cv_results
+        cv, *owned = _native_cv(self.cv, X, y, groups, *buffers, default=None)
+        return (penalties, intercept, cv, store), *owned
 
     def _results(self, results, single=False):
         alpha, best, self.scores_, errors = results
@@ -283,8 +284,9 @@ class RidgeCV(_RidgeGrid, _Linear):
             raise ValueError("Expected one target row per sample")
         w = _linear_sample_weight(sample_weight, len(targets))
         x = _cv_features(design, self.cv, w, targets=targets)
-        grid = self._grid(X, y, groups, alpha_per_target=self.alpha_per_target)
-        model, results = _native.ridge_cv(x, targets, single, grid, self.alpha_per_target, w)
+        per_target = self.alpha_per_target
+        grid, targets, w = self._grid(X, y, groups, targets, w, alpha_per_target=per_target)
+        model, results = _native.ridge_cv(x, targets, single, grid, per_target, w)
         self._results(results, single)
         return self._linear(model, x)
 
@@ -395,8 +397,9 @@ class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
             *, groups: ArrayLike | None = None) -> _MarginCV:
         design, classes, codes, w = self._training(X, y, sample_weight)
         x = _cv_features(design, self.cv, w)
-        grid = self._grid(X, y, groups)
-        model, results = _native.Margins.select(x, codes, grid, self.class_weight == "balanced", w)
+        balanced = self.class_weight == "balanced"
+        grid, w = self._grid(X, y, groups, w)
+        model, results = _native.Margins.select(x, codes, grid, balanced, w)
         self._results(results)
         return self._store_margins(model, x, classes)
 
@@ -649,19 +652,21 @@ class ElasticNetCV(_Coordinate):
         self.cv, self.positive, self.n_jobs = cv, positive, n_jobs
 
     def fit(self, X, y, sample_weight=None, *, groups=None):
-        cv = _native_cv(self.cv, X, y, groups)
-        x, y, w = self._inputs(X, y, sample_weight)
-        parallel = _parallel_limit(self.n_jobs, cv if isinstance(cv, int) else len(cv))
-        settings = (cv, parallel, self.fit_intercept, _integer(self.max_iter, "max_iter", 1),
-                    self.tol, self.positive)
+        x, targets, w = self._inputs(X, y, sample_weight)
+        jobs = self.n_jobs
+        solver = (self.fit_intercept, _integer(self.max_iter, "max_iter", 1),
+                  _cv_value(self.tol), self.positive)
         ratios = np.atleast_1d(_array(self.l1_ratio))
         auto = isinstance(self.alphas, (int, np.integer))
         fixed = None if auto else _array(self.alphas)
         if ratios.ndim != 1 or (fixed is not None and fixed.ndim != 1):
             raise ValueError("Expected one-dimensional penalty grids")
         count = _integer(self.alphas, "alphas", 1) if auto else 0
-        grid = (ratios.tolist(), None if auto else fixed.tolist(), count, self.eps)
-        fit, alpha, ratio, grids, scores = _native.coordinate_path(x, y, grid, settings, w)
+        grid = (ratios.tolist(), None if auto else fixed.tolist(), count, _cv_value(self.eps))
+        cv, targets, w = _native_cv(self.cv, X, y, groups, targets, w)
+        parallel = _parallel_limit(jobs, cv if isinstance(cv, int) else len(cv))
+        settings = (cv, parallel, *solver)
+        fit, alpha, ratio, grids, scores = _native.coordinate_path(x, targets, grid, settings, w)
         self._finish(x, fit)
         self.alpha_ = alpha
         if "l1_ratio" in self._params:
@@ -790,9 +795,9 @@ class OrthogonalMatchingPursuitCV(_Linear):
     def fit(self, X, y, *, groups=None):
         x = _features(X)
         limit = None if self.max_iter is None else _integer(self.max_iter, "max_iter", 0) or None
-        cv = _native_cv(self.cv, X, y, groups)
-        result = _native.pursuit_cv(x, _targets(y, single=True)[0], cv,
-                                    self.fit_intercept, limit)
+        intercept = self.fit_intercept
+        cv, target = _native_cv(self.cv, X, y, groups, _targets(y, single=True)[0])
+        result = _native.pursuit_cv(x, target, cv, intercept, limit)
         model, self.n_iter_, self.n_nonzero_coefs_, self.mse_path_ = result
         return self._linear(model, x)
 
@@ -873,9 +878,9 @@ class LarsCV(_Angle):
     def fit(self, X, y, *, groups=None):
         x = _features(X)
         settings = (self.fit_intercept, _integer(self.max_iter, "max_iter", 1), self.positive)
-        cv = _native_cv(self.cv, X, y, groups)
-        result = _native.Angle.select(x, _targets(y, single=True)[0], settings, self._lasso,
-                                      cv, _integer(self.max_n_alphas, "max_n_alphas", 1))
+        limit = _integer(self.max_n_alphas, "max_n_alphas", 1)
+        cv, target = _native_cv(self.cv, X, y, groups, _targets(y, single=True)[0])
+        result = _native.Angle.select(x, target, settings, self._lasso, cv, limit)
         model, self.alpha_, self.cv_alphas_, self.mse_path_ = result
         return self._knots(x, [model])
 
@@ -1033,14 +1038,17 @@ class LogisticRegressionCV(LogisticRegression):
         if alphas.ndim != 1 or ratios.ndim != 1:
             raise ValueError("Expected one-dimensional alphas and l1_ratios")
         x = _cv_features(design, self.cv, weights)
-        cv = _native_cv(self.cv, X, y, groups)
-        count = cv if isinstance(cv, int) else len(cv)
-        parallel = (_parallel_limit(self.n_jobs, count) if self.parallel_folds is None
-                    else _integer(self.parallel_folds, "parallel_folds", 1))
-        grid = (alphas.tolist(), ratios.tolist(), cv, self.scoring == "neg_log_loss", self.refit)
+        jobs, override = self.n_jobs, self.parallel_folds
+        log_loss, refit = self.scoring == "neg_log_loss", self.refit
         solver = (self.fit_intercept, self.class_weight == "balanced", _integer(self.max_iter, "max_iter", 1),
-                  self.tol, self.store_paths, parallel)
-        model, alpha, ratio, scores, steps, paths, converged = _native.Logit.select(x, codes, grid, solver, weights)
+                  _cv_value(self.tol), self.store_paths)
+        cv, weights = _native_cv(self.cv, X, y, groups, weights)
+        count = cv if isinstance(cv, int) else len(cv)
+        parallel = (_parallel_limit(jobs, count) if override is None
+                    else _integer(override, "parallel_folds", 1))
+        grid = (alphas.tolist(), ratios.tolist(), cv, log_loss, refit)
+        model, alpha, ratio, scores, steps, paths, converged = _native.Logit.select(
+            x, codes, grid, (*solver, parallel), weights)
         if not converged:
             warnings.warn("L-BFGS stopped before all logistic fits converged", RuntimeWarning, stacklevel=2)
         self.classes_, self.alphas_, self.l1_ratios_ = classes, alphas, ratios

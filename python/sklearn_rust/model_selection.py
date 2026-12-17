@@ -68,7 +68,7 @@ def _kfold_splits(n, cv, y=None, stratified=False):
 
 
 def _split_source(cv, x, y, groups):
-    """Call a splitter only once, before feature conversion or label encoding."""
+    """Call a splitter only once with the original feature and target representations."""
     if not isinstance(cv, str) and hasattr(cv, "split"):
         if groups is None:
             return cv.split(x, y)
@@ -139,18 +139,31 @@ def _row_indices(rows, n):
     return rows.astype(np.uintp, copy=not rows.flags.aligned)
 
 
-def _native_cv(cv, x, y, groups, *, default=5):
-    """Keep integer plans compact; snapshot generator buffers one split at a time."""
+def _cv_value(value):
+    # Even a scalar option (e.g. a tolerance) can be a writable NumPy
+    # view. Preserve its type for the native argument checks.
+    return value.copy(order="K") if isinstance(value, np.ndarray) else value
+
+
+def _native_cv(cv, x, y, groups, *buffers, default=5):
+    """Return the plan and solver arrays as they were before splitting.
+
+    Native Input already owns its dense or CSR data. NumPy responses,
+    weights and raw covariance inputs may still be views of caller storage.
+    Only external plans run Python between conversion and the native fit.
+    """
     if cv is None:
         cv = default
     if groups is None:
         if cv is None:
-            return None  # Ridge leave-one-out
+            return None, *buffers  # Ridge leave-one-out
         if isinstance(cv, numbers.Integral):
-            return _integer(cv, "cv", 2)
+            return _integer(cv, "cv", 2), *buffers
+    owned = tuple(_cv_value(a) for a in buffers)
     pairs = _split_pairs(cv, x, y, groups, native=True)
     n = x.shape[0] if hasattr(x, "shape") else len(x)
-    return _native.Splits((_row_indices(a, n), _row_indices(b, n)) for a, b in pairs)
+    plan = _native.Splits((_row_indices(a, n), _row_indices(b, n)) for a, b in pairs)
+    return plan, *owned
 
 
 def _parameter_dtype(entries):
