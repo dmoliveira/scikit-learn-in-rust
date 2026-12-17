@@ -1,8 +1,38 @@
 use sklearn_rust::{
     Result, array,
     csr::Features,
-    svm::{Kernel, SVR},
+    svm::{Kernel, NuSVR, SVR},
 };
+
+#[test]
+fn a_common_target_offset_cannot_close_the_tube_gap() -> Result<()> {
+    let base = 2_f64.powi(52);
+    let x = array![[7.], [0.], [2.]];
+    let y = array![-f64::MAX, base - 1., base + 3.];
+    let w = array![0., 1., 1.];
+    let mut solver = SVR::default().with_kernel(Kernel::Linear);
+    solver.epsilon = 1.75;
+    // The targets differ by 4. The two tube edges are still 1/2 apart,
+    // so the slope is 1/4. Nu=1/8 puts exactly 1/8 on each side too.
+    for fit in [
+        solver.fit_with_sample_weight(&x, &y, &w)?,
+        solver.fit_with_reference_updates(&x, &y, Some(&w), true)?,
+        NuSVR::new(0.125)
+            .with_kernel(Kernel::Linear)
+            .fit_with_sample_weight(&x, &y, &w)?,
+    ] {
+        assert!(fit.model.status.converged);
+        assert_eq!(fit.model.support, [1, 2]);
+        assert_eq!(fit.model.dual_coef, array![-0.125, 0.125]);
+        assert_eq!(fit.epsilon, 1.75);
+        // The reported bias rounds from base + 3/4 to base + 1. Round
+        // the prediction at 10 only after adding the slope term 5/2.
+        assert_eq!(fit.model.intercept, base + 1.);
+        let query = array![[0.], [2.], [10.]];
+        assert_eq!(fit.predict(&query)? - base, array![1., 1., 3.]);
+    }
+    Ok(())
+}
 
 #[test]
 fn two_tube_sides_share_a_kernel_row_but_keep_separate_bounds() -> Result<()> {
@@ -72,6 +102,27 @@ fn zero_linear_term_is_not_a_one_class_start() -> Result<()> {
             .fit_with_reference_updates(&x, &array![-f64::MAX, 0., f64::MAX], None, true)
             .is_err()
     );
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn a_saved_intercept_remainder_must_round_back_to_the_reported_bias() -> Result<()> {
+    use serde_json::{from_value, json, to_value};
+    use sklearn_rust::svm::SVRFit;
+
+    let base = 2_f64.powi(52);
+    let mut solver = SVR::default().with_kernel(Kernel::Linear);
+    solver.epsilon = 1.75;
+    let fit = solver.fit(&array![[0.], [2.]], &array![base - 1., base + 3.])?;
+    let mut data = to_value(&fit).unwrap();
+    let predict = |fit: SVRFit| fit.predict(&array![[10.]]).unwrap()[0] - base;
+    assert_eq!(predict(from_value(data.clone()).unwrap()), 3.);
+    data["intercept_tail"] = json!(1.);
+    assert!(from_value::<SVRFit>(data.clone()).is_err());
+    // Earlier checkpoints carried only the rounded bias.
+    data.as_object_mut().unwrap().remove("intercept_tail");
+    assert_eq!(predict(from_value(data).unwrap()), 4.);
     Ok(())
 }
 

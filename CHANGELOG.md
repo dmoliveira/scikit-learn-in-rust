@@ -62,6 +62,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- A [large offset in regression targets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#can-adding-a-constant-flatten-the-line)
+  could turn a sloped `SVR` fit into a constant and change the winning
+  `epsilon`. Rust `SVR` and `NuSVR` and Python `SVR` now keep small
+  target differences through fitting, prediction and reload.
 - [Keep tied Ridge classes together across penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/sample-weights.md#can-the-penalty-break-a-class-tie).
   With one feature and no intercept, `RidgeClassifier` and
   `RidgeClassifierCV` use a shared denominator when the weighted sums

@@ -7,6 +7,7 @@ use crate::{
     Array1, Labels, Matrix, Result, Vector, argmax, check,
     csr::Features,
     metrics::pairwise::{Basis, squared_distance, sum},
+    reduction::roundoff,
 };
 
 #[cfg(feature = "serde")]
@@ -560,12 +561,30 @@ pub struct SVRFit {
     pub epsilon: f64,
     vectors: Vectors,
     training_rows: usize,
+    intercept_tail: f64,
 }
 
 pub(super) enum Regression {
     Epsilon,
     Reference { shrinking: bool },
     Nu(f64),
+}
+
+// A common translation changes only the unpenalized intercept. When the
+// offset consumes at least half the significand, form both tube edges
+// around the active midrange instead. These subtractions are exact; a
+// zero-weight outlier must not influence the choice of origin.
+fn target_origin(y: &Vector, ids: &[usize]) -> f64 {
+    let (mut lo, mut hi) = (y[ids[0]], y[ids[0]]);
+    for &i in &ids[1..] {
+        lo = lo.min(y[i]);
+        hi = hi.max(y[i]);
+    }
+    if hi - lo <= lo.abs().min(hi.abs()) * f64::EPSILON.sqrt() {
+        lo.midpoint(hi)
+    } else {
+        0.
+    }
 }
 
 impl SVR {
@@ -621,9 +640,11 @@ impl SVR {
         }
         let costs = regression(x, y, self.c, w, self.epsilon)?;
         let ids: Vec<_> = (0..y.len()).filter(|&i| costs[i] > 0.).collect();
+        let origin = target_origin(y, &ids);
         let mut vars = Vec::with_capacity(2 * ids.len());
-        let variable =
-            |row, i, sign| Variable::new(row, y[i] - sign * self.epsilon, sign, costs[i]);
+        let variable = |row, i, sign| {
+            Variable::new(row, (y[i] - origin) - sign * self.epsilon, sign, costs[i])
+        };
         let kernel;
         let solution = if let Regression::Reference { shrinking } = problem {
             kernel = self.options.resolve_reference(x)?;
@@ -654,12 +675,21 @@ impl SVR {
             self.epsilon
         };
         let mut model = SupportModel::new(&ids, solution);
+        let local = model.intercept;
+        if origin != 0. {
+            model.intercept += origin;
+        }
+        if !model.intercept.is_finite() {
+            return Err("nonfinite kernel intercept; rescale inputs");
+        }
+        let intercept_tail = roundoff(origin, local, model.intercept);
         let vectors = Vectors::collect(x, kernel, std::slice::from_mut(&mut model))?;
         Ok(SVRFit {
             model,
             epsilon,
             vectors,
             training_rows: x.shape().0,
+            intercept_tail,
         })
     }
 }
@@ -675,9 +705,21 @@ impl SVRFit {
     }
 
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
-        let scores = self
-            .vectors
-            .scores(x.into(), std::slice::from_ref(&self.model), true)?;
+        let mut scores = self.vectors.scores(
+            x.into(),
+            std::slice::from_ref(&self.model),
+            self.intercept_tail == 0.,
+        )?;
+        if self.intercept_tail != 0. {
+            // Adding the rounded public bias alone can round the prediction
+            // a second time, even when every kernel product was exact.
+            let bias = self.model.intercept;
+            for value in &mut scores {
+                let total = *value + bias;
+                *value = total + (roundoff(*value, bias, total) + self.intercept_tail);
+            }
+            check(&scores, 1)?;
+        }
         Ok(scores.column(0).to_owned())
     }
 }

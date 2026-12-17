@@ -123,6 +123,12 @@ impl<'de> Deserialize<'de> for OneClassSVMFit {
 struct Tube<T> {
     epsilon: f64,
     expansion: T,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    intercept_tail: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.
 }
 
 impl Serialize for SVRFit {
@@ -130,6 +136,7 @@ impl Serialize for SVRFit {
         Tube {
             epsilon: self.epsilon,
             expansion: State::new(self.training_rows, &self.model, &self.vectors),
+            intercept_tail: self.intercept_tail,
         }
         .serialize(s)
     }
@@ -137,16 +144,24 @@ impl Serialize for SVRFit {
 
 impl<'de> Deserialize<'de> for SVRFit {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let Tube { epsilon, expansion } = Tube::<Expansion>::deserialize(d)?;
+        let Tube {
+            epsilon,
+            expansion,
+            intercept_tail,
+        } = Tube::<Expansion>::deserialize(d)?;
         if !epsilon.is_finite() || epsilon < 0. {
             return Err(D::Error::custom("invalid regression epsilon"));
         }
         let (training_rows, model, vectors) = expansion.restore(false).map_err(D::Error::custom)?;
+        if model.intercept + intercept_tail != model.intercept {
+            return Err(D::Error::custom("invalid regression intercept remainder"));
+        }
         Ok(Self {
             epsilon,
             training_rows,
             model,
             vectors,
+            intercept_tail,
         })
     }
 }

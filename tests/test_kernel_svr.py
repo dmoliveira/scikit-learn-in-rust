@@ -18,6 +18,23 @@ Y = 2. * X[:, 0]
 W = np.array([0., .25, .5, 1.])
 
 
+@pytest.mark.parametrize("sign", [-1., 1.])
+def test_large_target_offset_preserves_the_winning_tube_after_reload(sign):
+    base = 2.**52
+    x = sparse.csr_array([[0.], [2.], [0.], [10.]])
+    y = sign * (base + np.array([-1., 3., 1., 3.]))
+    grid = GridSearchCV(SVR(kernel="linear"), {"epsilon": [2., 1.75]},
+                        cv=[([0, 1], [2, 3])])
+    grid.fit(x, y)
+    # At width 2 the line is constant. At 1.75 the first two tube
+    # edges require slope 1/4 and an intercept of base + 3/4, up to sign.
+    assert_array_equal(grid.cv_results_["mean_test_score"], [-1., 1.])
+    assert grid.best_params_ == {"epsilon": 1.75}
+    saved = pickle.loads(pickle.dumps(grid))
+    assert_array_equal(saved.best_estimator_.coef_.toarray(), [[sign * .25]])
+    assert_array_equal(saved.predict(x), sign * (base + np.array([1., 1., 1., 3.])))
+
+
 def test_unregularized_bias_and_opposite_sides_of_the_tube():
     x = np.arange(-1., 3.)[:, None]
     y = 2. * x[:, 0]

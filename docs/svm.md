@@ -156,6 +156,22 @@ variance behind `gamma="scale"`: the maximum prediction gap is `2.66e-3`
 at default tolerance. Fixing `gamma=.5` gives `6.59e-4`; tightening
 `tol` to `1e-8` at that fixed scale gives `5.98e-9`.
 
+## Can adding a constant flatten the line?
+
+It should only move the intercept. Fit a linear `SVR` at `x = [0, 2]`
+with targets `B − 1, B + 3` and `epsilon = 1.75`. The two closest tube
+edges are `B + 0.75` and `B + 1.25`, so the slope is `0.5 / 2 = 0.25`.
+At `B = 2**52`, both edges round to `B + 1` in `float64`. Fitting the
+rounded edges gives a constant, as in scikit-learn 1.10.0.
+
+When a common offset takes up at least half the available precision,
+the Rust solver subtracts the midpoint of the active target range before
+forming the edges. Rows with zero penalty do not set that range.
+`intercept_` rounds to `B + 1`, but prediction keeps the missing quarter:
+at `x = 10` the result rounds from `B + 3.25` to `B + 3`, not `B + 4`.
+[Saved fits](../tests/svm_epsilon.rs) preserve that remainder. Refit older
+models to recover information lost during training.
+
 ## Which class wins a tie?
 
 There are two `ash` rows and one `sky` row. Give the last `ash` row
