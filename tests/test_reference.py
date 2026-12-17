@@ -63,6 +63,21 @@ def test_a_separate_bytes_column_cannot_turn_numeric_categories_into_bytes():
         assert model.inverse_transform(encoded).tolist() == rows
 
 
+@pytest.mark.parametrize("flag", [bool, np.bool_])
+@pytest.mark.parametrize("number", [20, 2.5, 2**63 + 1])
+def test_mixed_categories_preserve_boolean_representatives(flag, number):
+    rows = [[flag(True), number], [flag(False), number]]
+    hot = rust.OneHotEncoder().fit(rows)
+    assert hot.get_feature_names_out().tolist() == ["x0_False", "x0_True", f"x1_{number}"]
+    for model in (hot, rust.OrdinalEncoder().fit(rows), rust.MultiLabelBinarizer().fit(rows)):
+        keys = model.classes_ if hasattr(model, "classes_") else model.categories_[0]
+        assert keys.tolist()[0] is False and keys.tolist()[1] is True
+        # Numeric comparisons still accept 0 and 1, but fitted values decode as flags.
+        out = model.transform([[1, number], [0, number]])
+        values = model.inverse_transform(out)
+        assert values[0][0] is True and values[1][0] is False
+
+
 @pytest.mark.parametrize("name", ["OrdinalEncoder", "OneHotEncoder"])
 @pytest.mark.parametrize("rows", [
     np.array([[b"\xff"], [b"a"], [b"\x00x"]], dtype="S2"),

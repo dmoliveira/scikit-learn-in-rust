@@ -156,6 +156,10 @@ fn extract_cat(obj: &Bound<'_, PyAny>) -> PyResult<CatVal> {
         })
     } else if let Ok(bytes) = obj.cast::<PyBytes>() {
         Ok(CatVal::Bytes(bytes.as_bytes().to_vec()))
+    } else if let Ok(b) = obj.extract::<bool>() {
+        // A NumPy boolean scalar is not a PyBool, but PyO3 recognizes
+        // it. Keep its type before trying the numeric conversions.
+        Ok(CatVal::Bool(b))
     } else if let Ok(i) = obj.extract::<i64>() {
         Ok(CatVal::Int(i))
     } else if let Ok(i) = obj.extract::<u64>() {

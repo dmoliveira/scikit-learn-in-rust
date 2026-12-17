@@ -513,6 +513,10 @@ def _category_dtype(X, values):
     # common byte dtype that would stringify the numeric categories.
     if inferred.kind == "S" and any(c.kind != "S" for c in columns):
         return np.dtype(object)
+    # Booleans compare like 0 and 1, but the fitted representatives must
+    # still appear as False and True in names, vocabularies and inverses.
+    if inferred.kind in "iuf" and any(isinstance(v, bool) for col in values for v in col):
+        return np.dtype(object)
     if inferred.kind in "biuS":
         return inferred
     # A float promotion must not merge distinct integer keys in the public vocabulary.
