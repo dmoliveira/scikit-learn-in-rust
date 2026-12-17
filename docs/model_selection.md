@@ -844,6 +844,14 @@ redetecting the classes can change those conditions. A class present
 only in the held fold keeps its column in a multiclass encoding, with
 training probability zero.
 
+For an external split, `TargetEncoder` captures the training buffers
+before consuming the split iterator. A splitter can reuse its copies of
+`X`, `y` and `groups` as scratch. It still controls which rows are held
+out. The [two native sorts](../proofs/TargetCells.lean) visit each
+category in the same fold and row order as filtering the global sort.
+The [saved table](fitted-state.md#which-target-table-gets-saved) keeps
+the estimates from the forward scan over all folds.
+
 **Why test the fitted map too?** With two consecutive folds, let the first
 two keys be `k = 2**53` and `k + 1` and the last two both be `0`. Give the
 rows targets `[0, 6, 12, 18]`. Use `target_type="continuous"`, `cv=2`,

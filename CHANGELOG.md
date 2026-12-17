@@ -23,6 +23,9 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Added
 
+- Save and restore the [full-data target encoding map](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#which-target-table-gets-saved)
+  with Rust `serde` or Python pickle. The fitted class order, missing
+  categories and fallback values survive reload.
 - Save fitted `PoissonRegressor`, `GammaRegressor` and `TweedieRegressor`
   models with Rust `serde` or Python pickle. Restored models retain the
   fitted link, diagnostics and warm-start coefficients.
@@ -58,6 +61,8 @@ one training transform; `fit_transform` still uses combined training methods.
 
 ### Fixed
 
+- Python `TargetEncoder` isolates training inputs from external splitters
+  and rejects complex targets and nonfinite class labels before encoding.
 - `TargetEncoder` keeps [small prior contributions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#do-target-encoded-class-columns-sum-to-one)
   in held-out and future rows even when the local weight rounds to one.
 - Python `OneHotEncoder` matches a floating baseline at the training

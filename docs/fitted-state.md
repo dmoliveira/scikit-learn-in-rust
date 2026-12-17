@@ -68,6 +68,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   `OrdinalEncoder` remembers which columns saw or declared a missing
   value. `OneHotEncoder` remembers [which category was dropped](#what-does-an-empty-indicator-block-mean).
   Both remember [which labels share the last code](ordinal.md#which-size-wins-a-tie).
+- `TargetEncoder` keeps the [full-data map](#which-target-table-gets-saved),
+  including the fitted class order and the fallback for an unknown category.
 - `DictVectorizer`, `CountVectorizer`, `TfidfVectorizer` and
   `TfidfTransformer` keep [column identities and weights](#what-if-the-columns-trade-places).
   `PolynomialFeatures` saves one index range per fitted degree.
@@ -245,6 +247,48 @@ positions by key and mapping hits back to the declaration selects the
 right columns, assuming exact comparisons and a permutation of the
 original positions. Changing the declaration order can change the
 column numbers but preserves every row boundary.
+
+### Which target table gets saved?
+
+Suppose the labels are `A`, `B` and `C`. Only the second fold contains
+`C`. In the training features for that fold, the `C` column is zero for
+every input field. On reload, `transform` uses **all** the training rows,
+so `C` can have a positive value even on the same inputs:
+
+```python
+import pickle
+from sklearn_rust import TargetEncoder
+
+folds = [([2, 3], [0, 1]), ([0, 1], [2, 3])]
+X = [["red", 1], ["blue", 1], ["red", 2], ["blue", 2]]
+enc = TargetEncoder(target_type="multiclass", cv=folds, smooth=0)
+held = enc.fit_transform(X, ["B", "A", "C", "C"])
+saved = pickle.loads(pickle.dumps(enc))
+assert held[2].tolist() == [0, 1, 0, 0.5, 0.5, 0]
+assert saved.transform([X[2]])[0].tolist() == [0, 0.5, 0.5, 0, 0, 1]
+```
+
+The first three columns belong to color; the last three belong to the
+number. `encodings_[5]` lists the estimates for class `C` across the
+number categories. The [column layout proof](../proofs/TargetLayout.lean)
+connects this position to the feature name and both outputs, even though
+the two matrices use different memory strides.
+
+The [native map](../src/preprocessing/target.rs) stores the category keys,
+tables, priors, class order and resolved target type. The loader checks
+the axes, table dimensions and scalar ranges. It accepts [adaptive rows
+whose sum is below one](model_selection.md#do-target-encoded-class-columns-sum-to-one).
+Python keeps the labels behind compact codes and restores the lookup key
+for `NaN`, distinct from `None`. Editing the public reports does not change
+the saved lookup or the names of its output columns.
+
+**How can a reload test catch every changed value?** With fixed keys and
+class positions, query each declared key and one miss per field. The keys
+read every table row, including unused rows initialized to the prior.
+Only a miss tests the separate fallback. [Lean](../proofs/TargetTable.lean)
+proves this criterion for decoded tables with valid shapes. The
+[Python control](../benchmarks/check_target_layout.py) checks the byte
+round trip separately: all 51,273 output cells matched bit for bit.
 
 ### Do two entries at the same coordinate count twice?
 
