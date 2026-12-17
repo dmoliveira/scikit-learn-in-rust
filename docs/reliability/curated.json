@@ -1045,6 +1045,21 @@
           "scope": "A feature view survives every possible in-place write to a target view exactly when they have no common storage cells. This address criterion motivates copying targets before scaling."
         },
         {
+          "name": "baseline_safe",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "For a Python target-function pair, the inverse probe can safely read a live control under all writes only if no sampled target row can change."
+        },
+        {
+          "name": "python_stride",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "The Python function-pair target probe selects at most 199 training rows and at least 100 when there are 100 or more available."
+        },
+        {
+          "name": "complete_iff",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "For arbitrary row-local target round-trip tests, success on the probe implies success on the whole batch exactly for unit stride or at most one row."
+        },
+        {
           "name": "template_bindings",
           "path": "proofs/FrozenSlots.lean",
           "scope": "A fixed regressor and inverse stored in disjoint fitted wrappers stay paired through edits to either Python template, including edits followed by a failed refit."
@@ -12115,6 +12130,97 @@
           "name": "packed_hits",
           "path": "proofs/RowUnits.lean",
           "scope": "For a canonical input row and a nonnegative cutoff, the corresponding output offset pair recovers exactly the passing columns in strictly increasing order and inside the original width."
+        }
+      ]
+    },
+    {
+      "module": "preprocessing",
+      "name": "FunctionTransformer",
+      "source": ["src/preprocessing/function.rs", "python/sklearn_rust/preprocessing.py"],
+      "tests": [
+        "tests/polynomial.rs", "tests/test_function_transformer.py", "tests/test_composed_names.py",
+        "benchmarks/check_inverse_probes.py"
+      ],
+      "theorems": [
+        {
+          "name": "probe_index",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "For any positive stride, an index is inside the computed probe length iff its stride multiple is a training row."
+        },
+        {
+          "name": "sampled_row",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "Each position of the probe yields exactly its zero-based stride multiple while that row is inside the batch, and no row thereafter."
+        },
+        {
+          "name": "probed",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "The sample consists exactly of the in-range multiples of a positive stride."
+        },
+        {
+          "name": "ordered_probe",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "Both schedules at positive stride are subsequences of the training axis; no repeat, reordering or extra position is possible."
+        },
+        {
+          "name": "fits_budget",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "A positive stride yields no more than the row budget exactly when its product with the budget covers the batch."
+        },
+        {
+          "name": "native_stride",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "For positive batch size, the Rust ceiling stride is the smallest positive stride keeping the verification sample at or below 100 rows."
+        },
+        {
+          "name": "python_stride",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "The Python floor stride, clamped to at least one, samples at most 199 rows and at least 100 if that many are available."
+        },
+        {
+          "name": "sharp_bound",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "The Python sample shrinks from 199 to 100 as the training count increases from 199 to 200."
+        },
+        {
+          "name": "same_schedule",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "For nonempty inputs the two ordered probe schedules agree exactly up to 100 rows or at multiples of 100."
+        },
+        {
+          "name": "detects",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "With a fixed row-local comparison, failure is equivalent to a bad row at an in-range multiple of the stride. Batch-dependent callbacks are outside this statement."
+        },
+        {
+          "name": "complete_iff",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "A successful probe implies whole-batch agreement for every row-local comparison iff there is at most one row or the stride is one."
+        },
+        {
+          "name": "baseline_safe",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "A live sampled control survives all edits to writable rows exactly when those rows exclude every in-range multiple of the stride. Actual copying is tested independently."
+        },
+        {
+          "name": "paired_cells",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "A length guard followed by pairwise comparison accepts exactly equal-length lists satisfying the supplied test at every position. Numerical tolerances are parameters."
+        },
+        {
+          "name": "same_shape",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "Successful checked row and cell comparisons require identical lists of row widths, ruling out shape changes even for constant data."
+        },
+        {
+          "name": "gathered_check",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "Given original and reconstructed rows indexed on the same axis, paired comparison of the two ordered gathers tests exactly the in-range multiples of the stride."
+        },
+        {
+          "name": "sparse_check",
+          "path": "proofs/InverseProbe.lean",
+          "scope": "At matching shape after zero elimination, equal packed CSR offsets and columns plus aligned flat value comparisons are equivalent to matching column lists and paired value checks row by row."
         }
       ]
     },
