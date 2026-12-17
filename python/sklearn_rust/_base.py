@@ -240,7 +240,10 @@ def _stack_blocks(blocks: list[Any], rows: int, *, sparse: bool | None = None) -
         sparse = any(hasattr(block, "tocsr") for block in blocks)
     if sparse:
         from scipy.sparse import csr_matrix, hstack
-        return hstack([csr_matrix(block) for block in blocks], format="csr")
+        # Let SciPy return a CSR array if any branch supplied a sparse array.
+        # Dense-only queries can still have a fitted sparse output policy.
+        compressed = [b.tocsr() if hasattr(b, "tocsr") else csr_matrix(b) for b in blocks]
+        return hstack(compressed, format="csr")
     return np.hstack([block.toarray() if hasattr(block, "tocsr") else block for block in blocks])
 
 
@@ -278,6 +281,12 @@ def _pairwise_input_of(estimator: Any) -> bool:
 def _tags_of(estimator: Any) -> Tags:
     from sklearn.utils import get_tags
     return get_tags(estimator)
+
+
+def _sparse_branch(step: Any) -> bool:
+    if isinstance(step, str):
+        return step in ("passthrough", "drop")
+    return hasattr(step, "__sklearn_tags__") and _tags_of(step).input_tags.sparse
 
 
 def _fresh_estimator(estimator: Any) -> Any:

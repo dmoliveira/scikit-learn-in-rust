@@ -84,6 +84,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Forest sampling rescales extreme weight totals to avoid overflow while
   accumulating probabilities and preserve small draw intervals
   ([#432](https://github.com/dmoliveira/scikit-learn-in-rust/issues/432)).
+- Python `FeatureUnion` reports sparse support from its branches and
+  preserves SciPy sparse arrays when joining them with dense outputs
+  ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 
 ## 0.6.0 — 2026-12-17
 

@@ -419,6 +419,28 @@ def test_feature_union_preserves_sparse_outputs_and_weights(kind):
     _same_blocks(model.transform(q), ref.transform(q))
 
 
+@pytest.mark.parametrize("storage", ["csr_matrix", "csc_array"])
+def test_feature_union_keeps_the_sparse_array_family_with_a_dense_sibling(storage):
+    from scipy import sparse
+    from sklearn.pipeline import FeatureUnion
+    from sklearn.utils import get_tags
+
+    def make(cls):
+        return cls([("raw", "passthrough"), ("skip", "drop"),
+                    ("dense", sr.FunctionTransformer(lambda x: x.toarray()))],
+                   transformer_weights={"raw": -2.})
+
+    x = getattr(sparse, storage)([[0., 3.], [1., 0.], [0., 0.]])
+    model, ref = make(sr.FeatureUnion), make(FeatureUnion)
+    assert get_tags(model).input_tags.sparse and get_tags(ref).input_tags.sparse
+    for actual, expected in [(model.fit_transform(x), ref.fit_transform(x)),
+                             (model.transform(x[:2]), ref.transform(x[:2]))]:
+        assert type(actual) is type(expected)
+        _same_blocks(actual, expected)
+    model.set_params(transformer_list=[("center", sr.StandardScaler())])
+    assert not get_tags(model).input_tags.sparse
+
+
 def test_wide_sparse_branches_stay_compressed(monkeypatch):
     from scipy import sparse
 
