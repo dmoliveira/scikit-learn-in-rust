@@ -2540,6 +2540,8 @@ The [runner](benchmarks/benchatlas.py) verifies CSV, row ID and participant
 file hashes against each `stats.json`. It checks that source rows and HAR
 participants do not cross the supplied split. The report records exact test
 matches after projection: different events can share predictors and target.
+Use `--suite prepared` for all 12 prepared tasks, or `--suite local` for
+[35 offline workloads](docs/benchatlas.md), including single-archive datasets.
 
 | Dataset | Holdout | Primary score |
 |---|---|---|
@@ -2583,6 +2585,21 @@ uv run --no-project python benchmarks/benchatlas.py "$ATLAS" --datasets har --mo
 Each pair of rounds reverses process order. The check requires distinct
 extensions and bit-identical predictions or probability matrices. Repeats
 measure timing variation on a fixed split, not variation across populations.
+
+For **old Rust / new Rust / scikit-learn** in a single table, keep the
+previous wheel installed as above. The extra raw loaders use pandas.
+The [report](benchmarks/benchatlas_report.py) compares quality, fit time,
+response time for the entire query set and sampled peak worker RSS. Run one
+expensive suite at a time. Use `--datasets bike bank fraud --models extra`
+instead of `--suite local` to focus on the forest changes.
+
+```sh
+uv pip install pandas==2.2.3
+uv run --no-project python benchmarks/benchatlas.py "$ATLAS" --suite local --tol 1e-4 \
+  --baseline target/previous --three-way --output target/atlas-all.jsonl
+uv run --no-project python benchmarks/benchatlas_report.py target/atlas-all.jsonl \
+  --old "$OLD_REV" --new "$NEW_REV" > target/atlas-all.md
+```
 
 **Why check both scores and outputs?** On the HAR split (7,352 training
 windows, 2,947 queries, 561 features), the [dense logistic solver](src/linear_model/logistic.rs)

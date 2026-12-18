@@ -1,0 +1,194 @@
+"""Render a three-way BenchAtlas report from one or more local JSONL files."""
+import argparse
+from collections import defaultdict
+import json
+from math import isclose, isfinite
+from pathlib import Path
+from statistics import mean, median
+
+
+ENGINES = ("baseline", "rust", "sklearn")
+LABELS = ("Old Rust", "New Rust", "Python")
+LOWER = {"rmse", "mae", "log_rmse", "load_rmse", "rmspe", "wrmsse"}
+METRICS = {"average_precision": "AP", "anomaly_ap": "AP", "roc_auc": "ROC AUC",
+           "macro_f1": "Macro F1", "c_index": "C-index", "ndcg10": "NDCG@10",
+           "load_rmse": "Mean load RMSE", "log_rmse": "Log RMSE", "accuracy": "Accuracy"}
+
+
+def validate_trial(trial, repeats):
+    if set(trial) != set(ENGINES):
+        raise ValueError("missing engine measurements")
+    for engine, run in trial.items():
+        for phase in ("fit", "predict"):
+            stats = run[phase]
+            calls = stats["trials_ms"]
+            if (len(calls) != repeats or not all(isfinite(v) and v > 0 for v in calls)
+                    or not isclose(median(calls), stats["median_ms"])):
+                raise ValueError(f"inconsistent {engine} {phase} timing")
+            start, peak = stats["baseline_mib"], stats["peak_mib"]
+            if not (0 < start <= peak and isfinite(peak) and isclose(peak - start, stats["extra_mib"])):
+                raise ValueError(f"inconsistent {engine} {phase} RSS")
+
+
+def load(paths):
+    host, rows, identities = None, [], set()
+    extensions = {}
+    for path in paths:
+        with path.open(encoding="utf-8") as f:
+            environment = json.loads(next(f))
+            if host is not None and environment != host:
+                raise ValueError("mixed runner, environment or timing settings")
+            host = environment
+            for row in map(json.loads, f):
+                key = (row["name"], row["model"], row["tag"])
+                if key in identities:
+                    raise ValueError(f"duplicate case {key}")
+                identities.add(key)
+                if set(row["quality"]) != set(ENGINES):
+                    raise ValueError("use --three-way with --baseline")
+                if row["quality"]["baseline"] != row["quality"]["rust"]:
+                    raise ValueError(f"different Rust results for {key}")
+                if not all(isfinite(q["score"]) for q in row["quality"].values()):
+                    raise ValueError(f"non-finite score for {key}")
+                if len(row["trials"]) != host["rounds"]:
+                    raise ValueError(f"missing rounds for {key}")
+                for trial in row["trials"]:
+                    validate_trial(trial, host["repeats"])
+                    for engine in ENGINES[:2]:
+                        sha = trial[engine]["extension_sha256"]
+                        if extensions.setdefault(engine, sha) != sha:
+                            raise ValueError(f"mixed {engine} builds")
+                rows.append(row)
+    if len(set(extensions.values())) != 2:
+        raise ValueError("need two distinct Rust builds")
+    return host, rows
+
+
+def title(row, tag=True):
+    model = row["estimator"]
+    if row["model"] == "calendar":
+        model += " calendar"
+    if tag and row["tag"]:
+        model += " " + row["tag"]
+    return row["name"] + " · " + model
+
+
+def metric(row):
+    name = row["metric"]
+    return METRICS.get(name, name.upper()) + (" ↓" if name in LOWER else " ↑")
+
+
+def timing(row, engine, phase):
+    return median(t[engine][phase]["median_ms"] for t in row["trials"])
+
+
+def peak(row, engine, phases=("fit", "predict")):
+    return max(t[engine][p]["peak_mib"] for t in row["trials"] for p in phases)
+
+
+def triplet(fn, fmt):
+    return " / ".join(format(fn(e), fmt) for e in ENGINES)
+
+
+def speed(group, phase):
+    return median(timing(r, "baseline", phase) / timing(r, "rust", phase) for r in group)
+
+
+def summary(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        groups[title(row, tag=row["name"] == "mnist")].append(row)
+    yield "| Dataset · model | Metric | Quality | Fit ms | Response ms | Peak MiB | Fit / response speedup |"
+    yield "|---|---|---:|---:|---:|---:|---:|"
+    for label, group in groups.items():
+        if len(group) > 1:
+            label += f" (n={len(group)})"
+        quality = triplet(lambda e: mean(r["quality"][e]["score"] for r in group), ".6f")
+        fit, predict = [triplet(lambda e: median(timing(r, e, phase) for r in group), ",.3f")
+                        for phase in ("fit", "predict")]
+        memory = triplet(lambda e: max(peak(r, e) for r in group), ".1f")
+        ratios = " / ".join(f"{speed(group, p):.2f}×" for p in ("fit", "predict"))
+        yield f"| {label} | {metric(group[0])} | {quality} | {fit} | {predict} | {memory} | {ratios} |"
+
+
+def spread(row, engine, phase):
+    calls = [ms for t in row["trials"] for ms in t[engine][phase]["trials_ms"]]
+    return f"{timing(row, engine, phase):,.3f} ({min(calls):,.3f}–{max(calls):,.3f})"
+
+
+def render(host, rows, old, new):
+    yield "# BenchAtlas: old Rust / new Rust / Python\n"
+    yield (f"{len({r['name'] for r in rows})} local datasets, {len(rows)} scored cases. "
+           f"Rust `{old}` and `{new}` are release Python extensions. Python means "
+           f"scikit-learn {host['sklearn']}. {host['cpu']}, {host['host']}, "
+           f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
+           f"one thread requested per engine.\n")
+    yield ("**Every triple is old Rust / new Rust / Python.** The last column is old Rust time "
+           "divided by new Rust time; values below 1 mean a slowdown. Response time covers the "
+           "entire query set. RSS is sampled worker memory, including the runtime and inputs; "
+           "it excludes the data-preparation process. All old/new Rust output hashes matched.\n")
+    yield (f"{host['rounds']} round(s) × {host['repeats']} timed calls per engine after a separate "
+           "RSS warm-up. Median of round medians. For repeated seeds or folds: mean quality, "
+           "median times and speedups, maximum sampled RSS. These are local measurements. "
+           "Seeds in different libraries do not necessarily produce the same trees.\n")
+    yield from summary(rows)
+    yield "\n## Checks and task-specific results\n"
+    for r in rows:
+        notes = []
+        if r.get("naive") is not None:
+            notes.append(f"control {r['naive']:.6f}")
+        if r.get("margin_gap"):
+            notes.append(f"max absolute old/new margin difference {r['margin_gap']['baseline']:.3g}")
+        q = r["quality"]
+        for key in ("log_loss", "macro_f1", "heating", "cooling", "rolling_min", "rolling_last", "brier"):
+            if key in q["rust"]:
+                notes.append(key + " " + triplet(lambda e: q[e][key], ".6f"))
+        if "iterations" in r["trials"][0]["rust"]:
+            notes.append("steps " + triplet(lambda e: r["trials"][0][e]["iterations"], "d"))
+        for key in ("by_sex", "recall", "pairs", "closure_errors"):
+            if key in q["rust"]:
+                notes.append(key + " " + " / ".join(json.dumps(q[e][key]) for e in ENGINES))
+        for name, engine in zip(LABELS, ENGINES):
+            for warning in sorted({w for t in r["trials"] for w in t[engine]["warnings"]}):
+                notes.append(f"**{name}:** {warning}")
+        if notes:
+            yield f"- {title(r)}: " + "; ".join(notes)
+    yield "\n## Individual cases and timing ranges\n"
+    yield ("Ranges span all timed calls. The two memory columns are per-phase peaks. "
+           "The online case uses summed update and prediction time and one shared replay peak. "
+           "The retrieval case includes indexing and ranking. Unsupervised fits receive no labels.\n")
+    yield "| Case | Train / query × features | Engine | Score | Fit ms (range) | Response ms (range) | µs/query | Fit MiB | Query MiB |"
+    yield "|---|---|---|---:|---:|---:|---:|---:|---:|"
+    for row in rows:
+        n, p, q = row["shape"]
+        for label, e in zip(LABELS, ENGINES):
+            yield (f"| {title(row)} | {n:,} / {q:,} × {p:,} | {label} | {row['quality'][e]['score']:.6f} | "
+                   f"{spread(row, e, 'fit')} | {spread(row, e, 'predict')} | "
+                   f"{1000 * timing(row, e, 'predict') / q:.3f} | {peak(row, e, ['fit']):.1f} | "
+                   f"{peak(row, e, ['predict']):.1f} |")
+    yield "\n## Data and split notes\n"
+    yield ("Controls: training mean or class priors for the original numeric splits, item means "
+           "for movies, prevalence for anomaly detection, persistence for electricity, BM25 for "
+           "SciFact, historical popularity for Amazon and weekly repetition for M5.\n")
+    seen = set()
+    for row in rows:
+        src = {k: v for k, v in row["source"].items() if k not in ("hashes", "missing")}
+        if row["name"] not in seen:
+            seen.add(row["name"])
+            yield f"- **{row['name']}**: {src.pop('revision')}; {src.pop('split')}. " + ", ".join(
+                f"{key}: {value}" for key, value in src.items() if key != "excluded_train")
+        if row["name"] == "esc":
+            yield f"  - {row['tag']}: {src['excluded_train']} training clips excluded for shared sources."
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reports", nargs="+", type=Path)
+    parser.add_argument("--old", default="baseline")
+    parser.add_argument("--new", default="candidate")
+    args = parser.parse_args()
+    print("\n".join(render(*load(args.reports), args.old, args.new)))
+
+
+if __name__ == "__main__":
+    main()

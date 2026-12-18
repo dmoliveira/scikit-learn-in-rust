@@ -33,6 +33,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Dense `LogisticRegression` and `LogisticRegressionCV` share work across
   rows when fitting 3–8 classes and predicting multiclass scores. [Compare
   two builds on the same local holdout](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#local-benchatlas-splits).
+- Extra Trees uses integer counts for unweighted binary Gini splits. Random
+  Forest and Extra Trees predict several rows together, keeping the original
+  order of votes. [Compare training and response time](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/benchatlas.md).
+- Tall dense `RidgeClassifier` fits can share a smaller Cholesky solve across
+  classes. [Check margins as well as labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/benchatlas.md#how-to-read-a-run):
+  the change of solver can affect rounding near ties.
 
 ### Fixed
 
