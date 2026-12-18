@@ -17,7 +17,8 @@ python benchmarks/benchatlas_report.py target/bank.jsonl \
 
 The reporter accepts multiple **disjoint** JSONL files with the same runner,
 engines, environment, rounds and repeats. It rejects duplicate cases and
-mixed binaries. Use fresh output paths. To compare just the installed
+mixed binaries. Add `--csv target/results.csv` to keep each engine, fold
+and seed on its own spreadsheet row. Use fresh output paths. To compare just the installed
 Rust package with scikit-learn, omit `--baseline` and `--three-way` and
 read the console or JSONL results.
 
@@ -59,13 +60,24 @@ in both phases. On HAR and Cover scikit-learn remained faster.
 - Peak MiB includes Python, libraries, inputs and the estimator in the
   worker. It excludes the coordinator and may miss brief allocations.
   The raw report also records growth above each phase's starting RSS.
-- The old and new builds must return bit-identical labels, predictions,
-  rankings or probabilities. `RidgeClassifier` also compares every signed
-  margin (`atol=rtol=1e-7`). Its tall dense path uses one penalized Cholesky
-  factor for all responses when the penalty bounds the condition number.
-  Weak penalties, wide designs and non-finite products retain the previous
-  solver. Rounding can still change a label on a near tie; the benchmark
-  would reject that run.
+- By default the two builds must return bit-identical predictions,
+  rankings or probabilities. `KMeans` also checks the centers, inertia
+  and iteration count. `RidgeClassifier` compares every signed margin
+  (`atol=rtol=1e-7`) and rejects even one changed label.
+- `--check-ridge` changes the check only for dense multi-output `Ridge`
+  in a three-way run. For Energy and M5 the parent centers the training
+  features and responses and appends `sqrt(alpha) I` and zero target rows.
+  It solves this system with NumPy `lstsq` and rejects the run if **any**
+  prediction from either new Rust or scikit-learn differs by more than
+  `1e-8` in absolute value. Old Rust's errors and all three output hashes
+  remain in the report. The independent solve runs outside timing.
+- Tall dense Ridge models can use one penalized Cholesky factor for
+  all targets when the penalty bounds the condition number. Weak
+  penalties and wide dense designs use the SVD. If the SVD detects
+  dependent features and the slopes fail the normal equations, the
+  [solver](../src/linear_model/least_squares.rs) first removes redundant
+  directions with pivoted QR. The [four-row regression test](../tests/least_squares.rs)
+  checks both stationarity and the minimum-norm solution.
 - scikit-learn is an independent quality reference. Different forest random
   draws, clustering assignments and convergence rules can move scores.
   `--rounds` repeats the same inputs, not independent holdouts. Read the
@@ -91,9 +103,9 @@ models. `--models` applies only to the eight numeric splits.
 | `energy` | Joint Ridge, mean and individual heating/cooling RMSE | Five grouped folds on the first five geometry fields |
 | `thyroid`, `shuttle` | Isolation Forest, average precision (AP) | Three 80/20 splits by distinct feature vector; training includes unlabelled anomalies, auto contamination, negative score_samples |
 | `veterans` | Pairwise logistic ranking, concordance | Five event-stratified folds. Train on mirrored differences where an observed death precedes another follow-up. Exclude tied times, count tied risks as half. Training size counts pairs in both directions. |
-| `electricity` | Online Gaussian NB, accuracy and rolling 1,000-row diagnostics | Warm up on 1,000 rows. Predict before every update, compare with previous label. Report summed update and response times and one replay RSS peak. |
+| `electricity` | Online Gaussian NB, accuracy and rolling 1,000-row diagnostics | Warm up on 1,000 rows. Predict before every update. Compare the eight raw inputs with the previous label and relative changes in the quoted NSW price against the previous quote and a trailing average (four-hour half-life). Control: repeat the last label. |
 | `digits` | K-means, adjusted Rand index (ARI) | Standardize the full set, three initializations, labels for scoring only |
-| `mnist` | K-means, held-out ARI | Official split, raw pixels vs shared training-only PCA with 32 components. Same initial row indices and 30-step budget. |
+| `mnist` | K-means, held-out ARI | Official split, raw pixels vs shared training-only PCA with 32 components. Same initial row indices and 30-step budget. Report shared PCA time and reconstruction MSE separately. |
 | `cifar` | Ridge classifier, accuracy | Official CIFAR-10 batches; pool each RGB plane into 8×8 block averages |
 | `esc` | Ridge classifier, accuracy | Mean and deviation of 64 log-power bands, all five official query folds. Exclude any matching recording ID from training. |
 | `mol`, `arxiv` | Extra Trees on atom counts, ROC AUC / Ridge classifier on node features, accuracy | Official scaffold / temporal indices, validation unused. No graph edges or message passing. |

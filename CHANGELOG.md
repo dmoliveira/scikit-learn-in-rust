@@ -36,12 +36,18 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Extra Trees uses integer counts for unweighted binary Gini splits. Random
   Forest and Extra Trees predict several rows together, keeping the original
   order of votes. [Compare training and response time](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/benchatlas.md).
-- Tall dense `RidgeClassifier` fits can share a smaller Cholesky solve across
-  classes. [Check margins as well as labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/benchatlas.md#how-to-read-a-run):
+- Tall dense `RidgeClassifier` and multi-output `Ridge` fits can share a
+  smaller Cholesky solve across targets. [Check margins as well as labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/benchatlas.md#how-to-read-a-run):
   the change of solver can affect rounding near ties.
+- `KMeans` compares multiple centers at once for wide dense batches.
+  [Compare assignments](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/benchatlas.md#how-to-read-a-run)
+  on pixels and PCA features with the same starting rows.
 
 ### Fixed
 
+- Dense `LinearRegression` and `Ridge` check the solution when columns
+  are linearly dependent. [Four rows with a redundant feature](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/least_squares.rs)
+  could give inaccurate slopes even for a positive Ridge penalty.
 - Feature-name errors now report the expected and supplied input widths
   in the form used by scikit-learn's estimator checks.
 - [Notebook charts](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)

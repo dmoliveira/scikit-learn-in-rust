@@ -1,6 +1,7 @@
 """Render a three-way BenchAtlas report from one or more local JSONL files."""
 import argparse
 from collections import defaultdict
+import csv
 import json
 from math import isclose, isfinite
 from pathlib import Path
@@ -124,6 +125,23 @@ def spread(row, engine, phase):
     return f"{timing(row, engine, phase):,.3f} ({min(calls):,.3f}–{max(calls):,.3f})"
 
 
+def spreadsheet(rows, stream):
+    """One case per engine, keeping seeds and folds separate."""
+    table = csv.writer(stream)
+    table.writerow(["dataset", "model", "variant", "seed", "train", "features", "queries", "metric",
+                    "engine", "score", "log_loss", "fit_ms", "response_ms", "us_per_query",
+                    "fit_peak_MiB", "query_peak_MiB", "peak_MiB", "result_sha256"])
+    for row in rows:
+        for engine, label in zip(ENGINES, LABELS):
+            q = row["quality"][engine]
+            response = timing(row, engine, "predict")
+            table.writerow([row["name"], row["estimator"], row["tag"] or row["model"], row["seed"],
+                            *row["shape"], row["metric"], label, q["score"], q.get("log_loss", ""),
+                            timing(row, engine, "fit"), response, 1000 * response / row["shape"][2],
+                            peak(row, engine, ["fit"]), peak(row, engine, ["predict"]),
+                            peak(row, engine), q["sha256"]])
+
+
 def render(host, rows, old, new):
     yield "# BenchAtlas: old Rust / new Rust / Python\n"
     yield (f"{len({r['name'] for r in rows})} local datasets, {len(rows)} scored cases. "
@@ -211,8 +229,13 @@ def main():
     parser.add_argument("reports", nargs="+", type=Path)
     parser.add_argument("--old", default="baseline")
     parser.add_argument("--new", default="candidate")
+    parser.add_argument("--csv", type=Path, help="also write separate per-case rows to a fresh CSV")
     args = parser.parse_args()
-    print("\n".join(render(*load(args.reports), args.old, args.new)))
+    host, rows = load(args.reports)
+    if args.csv:
+        with args.csv.open("x", encoding="utf-8", newline="") as stream:
+            spreadsheet(rows, stream)
+    print("\n".join(render(host, rows, args.old, args.new)))
 
 
 if __name__ == "__main__":

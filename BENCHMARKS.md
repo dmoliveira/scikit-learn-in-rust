@@ -2593,12 +2593,16 @@ response time for the entire query set and sampled peak worker RSS. Run one
 expensive suite at a time. Use `--datasets bike bank fraud --models extra`
 instead of `--suite local` to focus on the forest changes.
 
+When comparing across the multi-output Ridge solver change, pass
+`--check-ridge`. This [checks every Energy and M5 prediction](docs/benchatlas.md#how-to-read-a-run)
+against an independent fit. Omit it to require exact old/new hashes there too.
+
 ```sh
 uv pip install pandas==2.2.3
 uv run --no-project python benchmarks/benchatlas.py "$ATLAS" --suite local --tol 1e-4 \
-  --baseline target/previous --three-way --output target/atlas-all.jsonl
+  --baseline target/previous --three-way --check-ridge --output target/atlas-all.jsonl
 uv run --no-project python benchmarks/benchatlas_report.py target/atlas-all.jsonl \
-  --old "$OLD_REV" --new "$NEW_REV" > target/atlas-all.md
+  --old "$OLD_REV" --new "$NEW_REV" --csv target/atlas-all.csv > target/atlas-all.md
 ```
 
 **Why check both scores and outputs?** On the HAR split (7,352 training
