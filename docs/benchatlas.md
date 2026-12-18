@@ -18,25 +18,48 @@ python benchmarks/benchatlas_report.py target/bank.jsonl \
 The reporter accepts multiple **disjoint** JSONL files with the same runner,
 engines, environment, rounds and repeats. It rejects duplicate cases and
 mixed binaries. Add `--csv target/results.csv` to keep each engine, fold
-and seed on its own spreadsheet row. Use fresh output paths. To compare just the installed
-Rust package with scikit-learn, omit `--baseline` and `--three-way` and
-read the console or JSONL results.
+and seed on its own spreadsheet row. Use fresh output paths. To compare
+just the installed Rust package with scikit-learn, omit `--baseline` and
+`--three-way` and read the console or JSONL results.
 
 ## What the optimization changed
 
-One local screen on an Apple M5 Pro, Python 3.12.16, NumPy 2.3.5 and
-SciPy 1.18.1. Each cell reads **Rust `fdfa4413` / Rust `4fb736c9` /
-scikit-learn 1.10.0**. These are medians of three calls in one round,
-with logistic tolerance `1e-4`. The two Rust builds produced identical
-outputs on these queries. The timing ratios are specific to this machine.
+On Fashion-MNIST, `RidgeClassifier` fit **13.69× faster** and used
+706 MiB less peak worker memory. Responses took 1.68 ms longer per 10,000
+images. Scikit-learn was still faster at both steps. On Fraud, Extra Trees
+fit faster than scikit-learn but scored lower on average precision.
+
+Each cell reads **Rust `fdfa4413` / Rust `746357ff` / scikit-learn 1.10.0**.
+One local screen on an Apple M5 Pro with macOS 26.4.1, rustc 1.100.1,
+Python 3.12.16, NumPy 2.3.5 and SciPy 1.18.1. One thread, three timed
+calls in one round, logistic tolerance `1e-4`. Times are medians. For
+Energy the table shows mean error, median times and maximum RSS across
+five geometry folds. Response time covers the full query set.
 
 | Dataset, estimator | Quality | Fit ms | Response ms | Peak MiB |
 |---|---|---:|---:|---:|
-| Bike, Extra Trees | MAE ↓ 71.516 / 71.516 / 71.676 | 177.7 / 171.5 / 144.1 | 11.41 / 2.95 / 3.25 | 83.5 / 82.8 / 155.0 |
-| Bank, Extra Trees | AP ↑ .42864 / .42864 / .42902 | 1,032 / 430 / 415 | 30.22 / 8.89 / 18.36 | 107.3 / 105.4 / 169.3 |
-| Fraud, Extra Trees | AP ↑ .78513 / .78513 / .79510 | 5,258 / 1,531 / 2,738 | 146.72 / 56.20 / 61.63 | 213.3 / 207.7 / 266.3 |
-| HAR, logistic | Macro F1 ↑ .95447 / .95447 / .95468 | 2,439 / 749 / 223 | 6.94 / 1.86 / .60 | 149.4 / 148.1 / 164.0 |
-| Cover, logistic | Accuracy ↑ .72358 / .72358 / .72346 | 29,584 / 11,317 / 8,737 | 36.79 / 13.01 / 8.37 | 568.9 / 567.7 / 435.5 |
+| Bike, Extra Trees | MAE ↓ 71.516 / 71.516 / 71.676 | 184 / 179 / 160 | 12.54 / 3.45 / 3.90 | 83.2 / 87.6 / 157.1 |
+| Bank, Extra Trees | AP ↑ .42864 / .42864 / .42902 | 986 / 512 / 412 | 28.52 / 9.69 / 18.42 | 108.4 / 106.1 / 169.0 |
+| Fraud, Extra Trees | AP ↑ .78513 / .78513 / .79510 | 4,997 / 1,553 / 2,765 | 173.43 / 58.94 / 61.01 | 213.1 / 209.7 / 264.0 |
+| HAR, logistic | Macro F1 ↑ .95447 / .95447 / .95468 | 2,433 / 757 / 226 | 6.59 / 1.81 / .57 | 148.4 / 148.5 / 163.3 |
+| Cover, logistic | Accuracy ↑ .72358 / .72358 / .72346 | 29,611 / 12,922 / 16,743 | 36.45 / 18.33 / 12.91 | 569.1 / 569.6 / 436.9 |
+| Fashion-MNIST, Ridge classifier | Accuracy ↑ .81120 / .81120 / .81120 | 33,488 / 2,446 / 270 | 11.25 / 12.92 / 4.60 | 1,635.2 / 929.3 / 1,292.2 |
+| CIFAR-10, Ridge classifier | Accuracy ↑ .40710 / .40710 / .40710 | 1,327 / 92 / 24 | 1.60 / 1.56 / .70 | 393.1 / 246.5 / 365.9 |
+| Energy, Ridge | Load RMSE ↓ 4.40839 / 4.40852 / 4.40852 | .054 / .026 / .225 | .003 / .002 / .036 | 59.5 / 59.1 / 118.3 |
+| M5, Ridge | WRMSSE ↓ .74908 / .74908 / .74908 | 92.49 / 12.14 / 3.79 | 2.48 / 2.60 / 1.01 | 144.5 / 118.3 / 176.6 |
+| MNIST, K-means on pixels | ARI ↑ .40381 / .40381 / .40381 | 7,289 / 2,602 / 520 | 38.10 / 16.68 / 2.89 | 899.1 / 898.8 / 910.6 |
+
+The full screen covered 35 datasets and 70 cases. The Rust builds
+returned identical prediction hashes on 64. The other six passed
+the [independent Ridge check](#how-to-read-a-run) for the new build.
+Across the eight Ridge classifier cases, the largest old/new margin
+difference was 1.1 × 10⁻¹². No worker reported a solver warning.
+
+The three new Rust fits ranged from 1,520 to 1,579 ms on Fraud and
+2,316 to 2,502 ms on Fashion-MNIST. Machine load matters: an earlier
+screen with the same inputs timed scikit-learn's Cover fit at 8,737 ms,
+reversing the comparison with Rust. Use `--rounds 4` or more for
+paired measurements before choosing an engine.
 
 The [split search](../src/tree/split.rs) counts left-hand rows and positives
 for unit-weight binary Gini splits. Up to 2²⁶ rows the squared counts are
@@ -44,7 +67,23 @@ exact in float64. A [regression test](../tests/forest.rs) forces the general
 weighted path by doubling every weight and checks the resulting leaves.
 At prediction time the [forest](../src/tree/forest.rs) walks four independent
 queries together. Bike benefited mainly at prediction time; Fraud benefited
-in both phases. On HAR and Cover scikit-learn remained faster.
+in both phases. [K-means](../src/cluster/centroid.rs) computes distances
+to blocks of eight centers, preserving the order of additions within a
+distance. The two Rust builds agreed on every center, assignment, iteration
+count and inertia for both MNIST variants and all three Digits runs.
+
+**Why did Energy RMSE increase?** On fold 3 the old model happened to
+score slightly better on held-out buildings, but its slopes did not solve
+the training problem. The largest prediction difference from an independent
+augmented least-squares fit fell from 0.01365 to 8.2 × 10⁻¹⁴. The corrected
+RMSE matches scikit-learn's. On all five folds and M5, the largest new Rust
+prediction error against the independent fit was below 2 × 10⁻¹¹.
+
+**What changed the predictions on Electricity?** With the same online
+Gaussian NB in all three engines, accuracy rose from 72.49% on raw features
+to 89.91% with recent price changes and the previous label. Repeating the
+last label scored 85.32%. The worst rolling 1,000-row accuracy went from
+51.0% to 83.0%. This was a feature experiment on one stream.
 
 ## How to read a run
 
