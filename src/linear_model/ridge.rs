@@ -206,6 +206,7 @@ impl RidgeClassifier {
         let data = RegressionData::new(x, targets.view(), Some(&weights))?;
         let model = SignedColumn::new(&data, self.fit_intercept, 0..y.len())
             .and_then(|column| column.solve(self.alpha))
+            .or_else(|| press::tall_classifier(&data, self.fit_intercept, self.alpha))
             .map_or_else(|| data.full_ridge(self.fit_intercept, self.alpha), Ok)?;
         Ok(RidgeDecision { model, classes })
     }

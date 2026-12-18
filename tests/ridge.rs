@@ -6,6 +6,36 @@ use sklearn_rust::{
 };
 
 #[test]
+fn tall_signed_margins_match_weighted_svd_and_weak_penalty_fallback() -> Result<()> {
+    // Two identical columns, a constant and a partial final block. The
+    // independent general Ridge solver always takes the dense SVD path.
+    let x = Matrix::from_shape_fn((523, 9), |(i, j)| match j {
+        0 | 1 => (i % 13) as f64,
+        2 => 1.,
+        _ => ((i * j) as f64).sin(),
+    });
+    let y = sklearn_rust::Labels::from_shape_fn(x.nrows(), |i| [4, 19, 51][i % 3]);
+    let signed = Matrix::from_shape_fn((x.nrows(), 3), |(i, j)| if i % 3 == j { 1. } else { -1. });
+    let weights = Vector::from_shape_fn(x.nrows(), |i| (i % 5) as f64 / 3.);
+    for intercept in [true, false] {
+        for alpha in [2., 1e-12, 0.] {
+            let fit = RidgeClassifier {
+                fit_intercept: intercept,
+                ..RidgeClassifier::new(alpha)
+            }
+            .fit_with_sample_weight(&x, &y, &weights)?;
+            let control = Ridge::new(alpha).solve(&x, signed.view(), Some(&weights), intercept)?;
+            let gap = fit.decision_function(&x)? - control.predict(&x)?;
+            assert!(gap.iter().all(|v| v.abs() < 1e-10));
+            if alpha < 1e-10 {
+                assert_eq!(fit.model.coef, control.coef);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn weighted_ridge_obeys_normal_equations_on_both_designs() -> Result<()> {
     let x = Matrix::from_shape_fn((43, 6), |(i, j)| match j {
         0 | 1 => (i % 5) as f64,

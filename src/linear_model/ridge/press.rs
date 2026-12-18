@@ -1,11 +1,52 @@
-//! Prediction sum of squares (PRESS). A single eigensystem supplies all
-//! deleted residuals, penalties, responses and the general coefficient fit.
+//! Centered products for ridge fits and prediction sum of squares (PRESS).
+//! A single eigensystem supplies all deleted residuals and penalties.
 use super::{MultiLinearModel, RegressionData, RidgeCV, RidgeSelection};
 use crate::{
     Matrix, Result, Vector, covariance::symmetric_eigen, csr::Features,
     linear_model::least_squares::Centering, metrics::pairwise,
 };
+use nalgebra::DMatrix;
 use ndarray::{Array3, linalg::general_mat_mul, s};
+
+fn responses(data: &RegressionData<'_>, c: &Centering) -> Matrix {
+    Matrix::from_shape_fn(data.y.dim(), |(i, t)| {
+        if c.root[i] == 0. {
+            0.
+        } else {
+            c.root[i] * (data.y[[i, t]] - c.my[t])
+        }
+    })
+}
+
+// A tall classifier needs only p² centered products, not the n × p left
+// singular vectors. Use one Cholesky factor for all signed responses when
+// the penalty bounds the condition number; otherwise keep the SVD path.
+pub(super) fn tall_classifier(
+    data: &RegressionData<'_>,
+    intercept: bool,
+    alpha: f64,
+) -> Option<MultiLinearModel> {
+    let (n, p) = data.x.shape();
+    if !matches!(data.x, Features::Dense(_)) || p < 2 || n < 512 || n / p < 4 || alpha <= 0. {
+        return None;
+    }
+    let c = data.center(&(0..n).collect::<Vec<_>>(), intercept).ok()?;
+    let penalty = alpha / c.scale;
+    if !penalty.is_normal() {
+        return None;
+    }
+    let (mut gram, rhs) = products(data.x, &c, responses(data, &c), false);
+    // λmax(AᵀA) ≤ trace(AᵀA); λmin(AᵀA + penalty I) ≥ penalty.
+    let trace = gram.diag().sum();
+    if !(trace + penalty).is_finite() || penalty < f64::EPSILON.sqrt() * trace {
+        return None;
+    }
+    gram.diag_mut().mapv_inplace(|v| v + penalty);
+    let factor = DMatrix::from_row_slice(p, p, gram.as_slice()?).cholesky()?;
+    let solution = factor.solve(&DMatrix::from_row_slice(p, rhs.ncols(), rhs.as_slice()?));
+    let solution = Matrix::from_shape_fn(rhs.dim(), |ij| solution[ij]);
+    coefficients(data.x, &c, solution, false).ok()
+}
 
 // A = diag(root) (X - mx), B = diag(root) (Y - my).
 // Tall: return AᵀA and AᵀB. Wide: return AAᵀ and B, avoiding p² storage.
@@ -136,14 +177,7 @@ pub(super) fn fit(
     if opts.fit_intercept && c.root.iter().filter(|&&v| v > 0.).count() < 2 {
         return Err("a deleted fit has zero weight");
     }
-    let b = Matrix::from_shape_fn((n, k), |(i, t)| {
-        if c.root[i] == 0. {
-            0.
-        } else {
-            c.root[i] * (data.y[[i, t]] - c.my[t])
-        }
-    });
-    let (gram, rhs) = products(data.x, &c, b, dual);
+    let (gram, rhs) = products(data.x, &c, responses(data, &c), dual);
     let (mut values, mut vectors) = symmetric_eigen(&gram)?;
     drop(gram);
     values.mapv_inplace(|v| v.max(0.));
