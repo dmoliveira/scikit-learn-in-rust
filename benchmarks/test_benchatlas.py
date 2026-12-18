@@ -152,6 +152,19 @@ class AtlasControls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "augmented Ridge"):
             check_ridge(case, 2., predicted)
 
+    def test_ridge_report_requires_the_reference_even_when_predictions_agree(self):
+        host = dict(check_ridge=True)
+        row = dict(estimator="Ridge", target_shape=[8, 2], nnz=[],
+                   quality={e: dict(score=1., sha256="same") for e in report.ENGINES})
+        with self.assertRaisesRegex(ValueError, "independent Ridge"):
+            report.validate_quality(row, host, "test")
+        row["ridge_errors"] = dict(baseline=.01, rust=1e-12, sklearn=1e-13)
+        row["quality"]["baseline"]["sha256"] = "old"
+        report.validate_quality(row, host, "test")
+        row["nnz"] = [24, 4]
+        with self.assertRaisesRegex(ValueError, "unexpected Ridge"):
+            report.validate_quality(row, host, "test")
+
     def test_schematic_hierarchy_reconciles_items_and_stores(self):
         import pandas as pd
         from atlas.commerce import hierarchy

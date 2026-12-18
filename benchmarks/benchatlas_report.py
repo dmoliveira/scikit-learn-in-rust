@@ -31,6 +31,25 @@ def validate_trial(trial, repeats):
                 raise ValueError(f"inconsistent {engine} {phase} RSS")
 
 
+def validate_quality(row, host, key):
+    quality = row["quality"]
+    if set(quality) != set(ENGINES):
+        raise ValueError("use --three-way with --baseline")
+    if not all(isfinite(q["score"]) for q in quality.values()):
+        raise ValueError(f"non-finite score for {key}")
+    shape = row.get("target_shape") or []
+    independent = (host.get("check_ridge") and row["estimator"] == "Ridge" and not row["nnz"]
+                   and len(shape) == 2 and shape[1] > 1)
+    errors = row.get("ridge_errors")
+    if independent:
+        if (not isinstance(errors, dict) or set(errors) != set(ENGINES)
+                or not all(isfinite(v) and v >= 0 for v in errors.values())
+                or max(errors["rust"], errors["sklearn"]) > 1e-8):
+            raise ValueError(f"invalid independent Ridge check for {key}")
+    elif errors is not None or quality["baseline"] != quality["rust"]:
+        raise ValueError(f"different Rust results or unexpected Ridge check for {key}")
+
+
 def load(paths):
     host, rows, identities = None, [], set()
     extensions = {}
@@ -45,24 +64,15 @@ def load(paths):
                 if key in identities:
                     raise ValueError(f"duplicate case {key}")
                 identities.add(key)
-                if set(row["quality"]) != set(ENGINES):
-                    raise ValueError("use --three-way with --baseline")
-                errors = row.get("ridge_errors")
-                if errors is not None:
-                    if (not host.get("check_ridge") or row["estimator"] != "Ridge" or row["nnz"]
-                            or len(row["target_shape"]) != 2 or row["target_shape"][1] < 2
-                            or set(errors) != set(ENGINES)
-                            or not all(isfinite(v) and v >= 0 for v in errors.values())
-                            or max(errors["rust"], errors["sklearn"]) > 1e-8):
-                        raise ValueError(f"invalid independent Ridge check for {key}")
-                elif row["quality"]["baseline"] != row["quality"]["rust"]:
-                    raise ValueError(f"different Rust results for {key}")
-                if not all(isfinite(q["score"]) for q in row["quality"].values()):
-                    raise ValueError(f"non-finite score for {key}")
+                validate_quality(row, host, key)
                 if len(row["trials"]) != host["rounds"]:
                     raise ValueError(f"missing rounds for {key}")
                 for trial in row["trials"]:
                     validate_trial(trial, host["repeats"])
+                    if row["estimator"] == "KMeans" and any(
+                            trial["baseline"].get(k) != trial["rust"].get(k)
+                            for k in ("iterations", "inertia", "centers_sha256")):
+                        raise ValueError(f"different Rust Lloyd fits for {key}")
                     for engine in ENGINES[:2]:
                         sha = trial[engine]["extension_sha256"]
                         if extensions.setdefault(engine, sha) != sha:

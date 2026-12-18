@@ -116,13 +116,15 @@ jobs:
       - run: cargo clippy --locked --package sklearn-rust-python --all-targets -- -D warnings
       - run: cargo clippy --locked --package sklearn-rust-python --all-targets --features full -- -D warnings
       - run: uv venv --python 3.12
-      - run: uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2' 'pandas==3.1.2'
+      - run: uv pip install . pytest -r benchmarks/requirements.txt 'maturin>=1.12,<2' 'pandas==3.1.2' 'psutil==7.2.2'
       - name: Test the installed default wheel
         run: |
           uv run --no-project python -c 'from sklearn_rust import _native; assert not hasattr(_native, "FerroSvc")'
           uv run --no-project pytest -q tests
       - name: Check operation fixtures, snapshots and rejection stages
         run: uv run --no-project python benchmarks/test_operations.py
+      - name: Check BenchAtlas splits, scoring and reports on synthetic inputs
+        run: uv run --no-project python benchmarks/test_benchatlas.py
       - name: Check all three forecast pilots, answer logs and frozen thresholds offline
         run: |
           uv pip install -r benchmarks/requirements.txt 'river==0.27.0'
