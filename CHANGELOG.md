@@ -28,6 +28,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   and [compares squared distances directly](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-square-root-change-the-winner).
   Existing saved searches default to automatic selection.
 
+### Changed
+
+- Dense `LogisticRegression` and `LogisticRegressionCV` share work across
+  rows when fitting 3–8 classes and predicting multiclass scores. [Compare
+  two builds on the same local holdout](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md#local-benchatlas-splits).
+
 ### Fixed
 
 - Feature-name errors now report the expected and supplied input widths

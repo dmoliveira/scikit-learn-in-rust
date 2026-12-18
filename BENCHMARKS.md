@@ -2521,11 +2521,84 @@ feature construction and staging inputs. The coordinator samples its own
 peak and incremental RSS during that pass. Download, verification and
 reference setup precede it. Worker clocks and memory are measured separately.
 
+#### Local BenchAtlas splits
+
+If you already have a [BenchAtlas](https://github.com/dmoliveira/bench-atlas)
+checkout with prepared data, compare the installed Rust **Python bindings**
+with scikit-learn. Use a fresh output name each time. The runner reads the
+local checkout and never fetches a dataset.
+
+```sh
+uv pip install . -r benchmarks/requirements.txt psutil
+uv run --no-project python benchmarks/benchatlas.py "$ATLAS" --output target/atlas.jsonl
+uv run --no-project python benchmarks/benchatlas.py "$ATLAS" --datasets har cover --models linear --tol 1e-4 --output target/atlas-multiclass.jsonl
+uv run --no-project python benchmarks/benchatlas.py "$ATLAS" --datasets fraud --output target/atlas-fraud.jsonl
+```
+
+Set `ATLAS` to the checkout containing `docs/datasets/` and `data/prepared/`.
+The [runner](benchmarks/benchatlas.py) verifies CSV, row ID and participant
+file hashes against each `stats.json`. It checks that source rows and HAR
+participants do not cross the supplied split. The report records exact test
+matches after projection: different events can share predictors and target.
+
+| Dataset | Holdout | Primary score |
+|---|---|---|
+| `cancer` | Stratified, malignant = 1 | ROC AUC ↑ |
+| `concrete` | Random, some mixes repeat | RMSE in MPa ↓ |
+| `bike` | Last 3,476 hours | MAE in rentals ↓ |
+| `housing` | Random, not spatial transfer | RMSE in dollars ↓ |
+| `bank` | Stratified, excludes call duration | Average precision ↑ |
+| `fraud` | Later transactions | Average precision ↑ |
+| `har` | Nine unseen participants | Macro F1 ↑ |
+| `cover` | Stratified, nearby sites may overlap | Accuracy ↑, also inspect macro F1 |
+
+The first five run by default. `--models linear extra hist` compares
+standardized Ridge or logistic regression, 32 depth-16 Extra Trees and 40
+histogram boosting stages. Both engines get the same float64 arrays. Fit
+medians, category vocabularies and scales on training rows only. The
+constant uses the training mean or class frequencies. On `bike`, `linear`
+also runs `calendar`: replace the numeric hour by a separate category for
+each hour and working-day combination, then one-hot encode the calendar.
+On the Atlas chronological 80/20 split this cut Ridge MAE from 168.24 to
+85.13 rentals per hour in both engines. The encoded matrix grew from 7 to
+75 columns. `cargo xtask benchmark bike` uses a different year boundary.
+
+Each worker measures a warm-up for sampled process RSS, then times three
+fresh fits and three full holdout predictions by default. Input preparation,
+imports and scoring are outside the clocks. JSONL records per-call times,
+peak and extra MiB, input and prediction hashes, classification log loss,
+solver warnings and the largest output gap. Check warnings before comparing
+solvers: logistic regression can reach 500 iterations at `--tol 1e-7`.
+Matching seeds do not synchronize Extra Trees' random draws.
+
+To check a speed change, [build each revision separately](#comparing-two-native-builds).
+Install the new wheel in the active environment and the previous wheel under
+`target/previous` with `uv pip install --no-deps --target target/previous OLD.whl`.
+Replace scikit-learn with that previous build for four paired rounds:
+
+```sh
+uv run --no-project python benchmarks/benchatlas.py "$ATLAS" --datasets har --models linear --tol 1e-4 --baseline target/previous --rounds 4 --output target/atlas-pair.jsonl
+```
+
+Each pair of rounds reverses process order. The check requires distinct
+extensions and bit-identical predictions or probability matrices. Repeats
+measure timing variation on a fixed split, not variation across populations.
+
+**Why check both scores and outputs?** On the HAR split (7,352 training
+windows, 2,947 queries, 561 features), the [dense logistic solver](src/linear_model/logistic.rs)
+shares slopes across four training rows for 3–8 classes, then scores eight
+queries together. The [ordered sums](tests/classify.rs) keep the same
+feature order for each logit and sample order for each gradient. In a local
+one-thread comparison with `fdfa4413`, both builds took 123 iterations at
+`tol=1e-4` and returned all 17,682 probabilities bit for bit. By contrast,
+scikit-learn 1.10.0 took 111 iterations. Its macro F1 was close (0.95468
+versus 0.95447), but one probability differed by 0.385.
+
+#### Covertype: how much does a larger training set help?
+
 [Covertype](https://doi.org/10.24432/C50K5N) by Jock Blackard, UCI Machine
 Learning Repository (1998), is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 The compressed file uses the same SHA-256 pin as scikit-learn's `fetch_covtype`.
-
-#### Covertype: how much does a larger training set help?
 
 ```sh
 cargo xtask benchmark covertype --quick --repeats 3 --output target/benchmarks/cover-1k

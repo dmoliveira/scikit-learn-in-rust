@@ -130,7 +130,7 @@ impl Training<'_> {
 
 // Match the sparse and strided paths: start with the bias, then add features
 // in their original order, including when cross-validation masks some rows.
-fn binary_score(row: &[f64], slopes: &[f64], bias: f64) -> f64 {
+fn linear_score(row: &[f64], slopes: &[f64], bias: f64) -> f64 {
     row.iter().zip(slopes).fold(bias, |z, (&x, &w)| z + x * w)
 }
 
@@ -169,7 +169,7 @@ impl Objective<'_> {
             if weight == 0. {
                 continue;
             }
-            let z = binary_score(row, &params[..p], bias);
+            let z = linear_score(row, &params[..p], bias);
             let (value, residual) = binary_loss(z, class);
             loss += weight * value;
             let error = weight * residual;
@@ -234,14 +234,85 @@ impl Objective<'_> {
         loss
     }
 
+    // Share each group of C adjacent slopes across four independent rows.
+    // Keep the sparse path's addition order, both along each row for logits
+    // and down each column for gradients (including explicit CV folds).
+    fn softmax_dense<const C: usize>(
+        &self,
+        data: &[f64],
+        training: Training<'_>,
+        params: &[f64],
+        gradient: &mut [f64],
+    ) -> f64 {
+        const BATCH: usize = 4;
+        let p = self.x.shape().1;
+        let (slopes, bias) = params.as_chunks::<C>().0.split_at(p);
+        let (grad, intercept) = gradient.as_chunks_mut::<C>().0.split_at_mut(p);
+        let initial = bias.first().copied().unwrap_or([0.; C]);
+        let mut active = (0..training.len())
+            .map(|k| training.rows.map_or(k, |rows| rows[k]))
+            .filter(|&i| training.weights[i] != 0.);
+        let mut loss = 0.;
+        while let Some(first) = active.next() {
+            // Pad a short final block with a valid row, but no residual.
+            let mut ids = [first; BATCH];
+            let mut count = 1;
+            for (slot, i) in ids[1..].iter_mut().zip(active.by_ref()) {
+                *slot = i;
+                count += 1;
+            }
+            let rows = ids.map(|i| &data[i * p..(i + 1) * p]);
+            let mut scores = [initial; BATCH];
+            for (j, w) in slopes.iter().enumerate() {
+                for (row, score) in rows.iter().zip(&mut scores) {
+                    let v = row[j];
+                    for k in 0..C {
+                        score[k] += v * w[k];
+                    }
+                }
+            }
+            for (&i, score) in ids.iter().zip(&mut scores[..count]) {
+                let weight = training.weights[i];
+                loss += weight * likelihood(score, self.codes[i]);
+                for v in &mut *score {
+                    *v *= weight;
+                }
+                if let Some(g) = intercept.first_mut() {
+                    for k in 0..C {
+                        g[k] += score[k];
+                    }
+                }
+            }
+            scores[count..].fill([0.; C]);
+            for (j, g) in grad.iter_mut().enumerate() {
+                for (row, score) in rows.iter().zip(&scores) {
+                    let v = row[j];
+                    for k in 0..C {
+                        g[k] += v * score[k];
+                    }
+                }
+            }
+        }
+        loss
+    }
+
     fn accumulate(&self, training: Training<'_>, params: &[f64], gradient: &mut [f64]) -> f64 {
         let c = self.outputs;
-        if c == 1
-            && let Features::Dense(x) = self.x
+        if let Features::Dense(x) = self.x
             && let Some(data) = x.as_slice()
-            && training.weights.as_slice().is_some()
         {
-            return self.binary_dense(data, training, params, gradient);
+            match c {
+                1 if training.weights.as_slice().is_some() => {
+                    return self.binary_dense(data, training, params, gradient);
+                }
+                3 => return self.softmax_dense::<3>(data, training, params, gradient),
+                4 => return self.softmax_dense::<4>(data, training, params, gradient),
+                5 => return self.softmax_dense::<5>(data, training, params, gradient),
+                6 => return self.softmax_dense::<6>(data, training, params, gradient),
+                7 => return self.softmax_dense::<7>(data, training, params, gradient),
+                8 => return self.softmax_dense::<8>(data, training, params, gradient),
+                _ => {}
+            }
         }
         let end = self.x.shape().1 * c;
         let mut scores = vec![0.; c];
@@ -513,7 +584,7 @@ impl LogisticModel {
             .enumerate()
             .try_for_each(|(i, dst)| {
                 let z = if let Some(data) = dense {
-                    binary_score(&data[i * p..(i + 1) * p], slopes, bias)
+                    linear_score(&data[i * p..(i + 1) * p], slopes, bias)
                 } else {
                     let mut z = bias;
                     x.visit(i, |j, v| z += v * slopes[j]);
@@ -528,6 +599,38 @@ impl LogisticModel {
         Ok(out)
     }
 
+    // The fitted matrix is class-major. Reuse each coefficient for eight
+    // independent dot products, always starting from the bias.
+    fn dense_scores(&self, data: &[f64], slopes: &[f64], out: &mut [f64]) {
+        const BATCH: usize = 8;
+        let (c, p) = self.coef.dim();
+        out.par_chunks_mut(BATCH * c)
+            .with_min_len(128 / BATCH)
+            .zip(data.par_chunks(BATCH * p))
+            .for_each(|(dst, rows)| {
+                if dst.len() < BATCH * c {
+                    for (row, scores) in rows.chunks_exact(p).zip(dst.chunks_exact_mut(c)) {
+                        for (j, w) in slopes.chunks_exact(p).enumerate() {
+                            scores[j] = linear_score(row, w, self.intercept[j]);
+                        }
+                    }
+                    return;
+                }
+                let inputs: [_; BATCH] = std::array::from_fn(|i| &rows[i * p..(i + 1) * p]);
+                for (j, w) in slopes.chunks_exact(p).enumerate() {
+                    let mut sums = [self.intercept[j]; BATCH];
+                    for (f, &v) in w.iter().enumerate() {
+                        for r in 0..BATCH {
+                            sums[r] += inputs[r][f] * v;
+                        }
+                    }
+                    for r in 0..BATCH {
+                        dst[r * c + j] = sums[r];
+                    }
+                }
+            });
+    }
+
     /// One column for binary log-odds, otherwise one score per class.
     pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         let x = x.into();
@@ -537,14 +640,21 @@ impl LogisticModel {
         self.validate(x)?;
         let n = x.shape().0;
         let mut out = Matrix::zeros((n, self.coef.nrows()));
-        out.axis_iter_mut(Axis(0))
-            .into_par_iter()
-            .with_min_len(128)
-            .enumerate()
-            .for_each(|(i, mut row)| {
-                row.assign(&self.intercept);
-                x.visit(i, |j, v| row.scaled_add(v, &self.coef.column(j)));
-            });
+        if let Features::Dense(x) = x
+            && let Some(data) = x.as_slice()
+            && let Some(slopes) = self.coef.as_slice()
+        {
+            self.dense_scores(data, slopes, out.as_slice_mut().unwrap());
+        } else {
+            out.axis_iter_mut(Axis(0))
+                .into_par_iter()
+                .with_min_len(128)
+                .enumerate()
+                .for_each(|(i, mut row)| {
+                    row.assign(&self.intercept);
+                    x.visit(i, |j, v| row.scaled_add(v, &self.coef.column(j)));
+                });
+        }
         if out.iter().any(|v| !v.is_finite()) {
             return Err("logit overflow; rescale query features");
         }
