@@ -2523,6 +2523,11 @@ reference setup precede it. Worker clocks and memory are measured separately.
 
 #### Local BenchAtlas splits
 
+[Replay the saved comparison](docs/benchatlas.md#replay-the-saved-measurements)
+with Python's standard library to see all 35 datasets, including fit time,
+response time, peak worker memory and quality for both Rust builds and
+scikit-learn.
+
 If you already have a [BenchAtlas](https://github.com/dmoliveira/bench-atlas)
 checkout with prepared data, compare the installed Rust **Python bindings**
 with scikit-learn. Use a fresh output name each time. The runner reads the

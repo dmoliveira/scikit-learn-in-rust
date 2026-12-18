@@ -1,5 +1,27 @@
 # Comparing two Rust builds with scikit-learn
 
+## Replay the saved measurements
+
+Use Python's standard library to regenerate the full table and spreadsheet
+without installing either estimator or obtaining any data:
+
+```sh
+python3 benchmarks/benchatlas_report.py docs/research/benchatlas-746357ff/screen.jsonl \
+  --old fdfa4413 --new 746357ff --csv atlas.csv > atlas.md
+```
+
+Choose one recording at a time. These files contain aggregate scores,
+timings, memory samples and hashes. They contain no dataset rows, fitted
+models or individual predictions.
+
+| Recording | What it covers |
+|---|---|
+| [screen.jsonl](research/benchatlas-746357ff/screen.jsonl) | 35 datasets, 70 cases, one round. Includes the original Isolation Forest defaults. |
+| [quality.jsonl](research/benchatlas-746357ff/quality.jsonl) | 13 follow-up cases on the same ECG, Thyroid and Shuttle rows, with matched row sampling for Isolation Forest. |
+| [paired.jsonl](research/benchatlas-746357ff/paired.jsonl) | Four cases in four rounds, reversing worker order within each pair. |
+
+## Measure your own builds
+
 Use a local [BenchAtlas](https://github.com/dmoliveira/bench-atlas) checkout.
 The [commands in BENCHMARKS.md](../BENCHMARKS.md#local-benchatlas-splits)
 compare installed release wheels from two independent builds. Set `OLD_REV`
@@ -100,6 +122,27 @@ Gaussian NB in all three engines, accuracy rose from 72.49% on raw features
 to 89.91% with recent price changes and the previous label. Repeating the
 last label scored 85.32%. The worst rolling 1,000-row accuracy went from
 51.0% to 83.0%. This was a feature experiment on one stream.
+
+### Which slowdowns repeated?
+
+Rossmann had the largest absolute fit slowdown. News and IMDb had the
+largest offline response slowdowns. We repeated them alongside Bank
+Extra Trees, using the same input, holdout and extension hashes. Every
+engine reproduced its first prediction hash. The numbers below are the
+medians of four round medians, **old Rust / new Rust / scikit-learn**.
+
+| Case | Fit ms | Response ms | Rounds where new Rust beat old Rust, fit / response |
+|---|---:|---:|---:|
+| Bank, Extra Trees | 1,126.97 / 516.28 / 462.88 | 27.97 / 10.77 / 19.50 | 4 / 4 |
+| News, multinomial NB | 4.75 / 4.58 / 8.78 | 14.83 / 15.42 / 5.22 | 3 / 0 |
+| IMDb, multinomial NB | 6.80 / 6.30 / 4.31 | 15.70 / 15.38 / 9.30 | 3 / 2 |
+| Rossmann, sparse Ridge | 919.90 / 981.63 / 285.69 | .643 / .613 / .227 | 0 / 2 |
+
+The Rossmann fit and News response remained slower in all four rounds.
+This comparison measures the whole installed build and does not isolate
+the cause. To repeat it, use `--datasets bank news imdb rossmann --models
+extra --rounds 4 --three-way --baseline target/previous`. The model
+override applies only to Bank in this group.
 
 ### Rare classes and larger forests
 
