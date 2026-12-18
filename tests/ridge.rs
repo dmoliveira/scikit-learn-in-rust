@@ -8,7 +8,7 @@ use sklearn_rust::{
 #[test]
 fn tall_signed_margins_match_weighted_svd_and_weak_penalty_fallback() -> Result<()> {
     // Two identical columns, a constant and a partial final block. The
-    // independent general Ridge solver always takes the dense SVD path.
+    // single-response fits take the dense SVD path independently.
     let x = Matrix::from_shape_fn((523, 9), |(i, j)| match j {
         0 | 1 => (i % 13) as f64,
         2 => 1.,
@@ -24,11 +24,19 @@ fn tall_signed_margins_match_weighted_svd_and_weak_penalty_fallback() -> Result<
                 ..RidgeClassifier::new(alpha)
             }
             .fit_with_sample_weight(&x, &y, &weights)?;
-            let control = Ridge::new(alpha).solve(&x, signed.view(), Some(&weights), intercept)?;
-            let gap = fit.decision_function(&x)? - control.predict(&x)?;
-            assert!(gap.iter().all(|v| v.abs() < 1e-10));
-            if alpha < 1e-10 {
-                assert_eq!(fit.model.coef, control.coef);
+            let cfg = Ridge::new(alpha);
+            let joint = cfg.solve(&x, signed.view(), Some(&weights), intercept)?;
+            let margins = fit.decision_function(&x)?;
+            for (j, target) in signed.columns().into_iter().enumerate() {
+                let control =
+                    cfg.solve(&x, target.insert_axis(Axis(1)), Some(&weights), intercept)?;
+                let gap = &margins.column(j) - &control.predict(&x)?.column(0);
+                assert!(gap.iter().all(|v| v.abs() < 1e-10));
+                let slope = &joint.coef.row(j) - &control.coef.row(0);
+                assert!(slope.iter().all(|v| v.abs() < 1e-10));
+                if alpha < 1e-10 {
+                    assert_eq!(fit.model.coef.row(j), control.coef.row(0));
+                }
             }
         }
     }

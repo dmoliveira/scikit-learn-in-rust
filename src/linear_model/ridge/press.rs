@@ -18,10 +18,10 @@ fn responses(data: &RegressionData<'_>, c: &Centering) -> Matrix {
     })
 }
 
-// A tall classifier needs only p² centered products, not the n × p left
-// singular vectors. Use one Cholesky factor for all signed responses when
+// A tall design needs only p² centered products, not the n × p left
+// singular vectors. Use one Cholesky factor for all responses when
 // the penalty bounds the condition number; otherwise keep the SVD path.
-pub(super) fn tall_classifier(
+pub(super) fn tall_ridge(
     data: &RegressionData<'_>,
     intercept: bool,
     alpha: f64,

@@ -48,8 +48,9 @@ impl Ridge {
     }
 
     /// Minimize the weighted sum of squared errors plus `alpha * ||coef||²`.
-    /// The optional intercept is not penalized. One SVD serves all dense
-    /// responses; sparse fits use an implicitly augmented LSQR operator.
+    /// The optional intercept is not penalized. Dense responses share an
+    /// SVD or a well-conditioned penalized Cholesky factor; sparse fits
+    /// use an implicitly augmented LSQR operator.
     pub fn solve<'a>(
         &self,
         x: impl Into<Features<'a>>,
@@ -58,6 +59,11 @@ impl Ridge {
         fit_intercept: bool,
     ) -> Result<MultiLinearModel> {
         let data = RegressionData::new(x.into(), y, weights)?;
+        if y.ncols() > 1
+            && let Some(model) = press::tall_ridge(&data, fit_intercept, self.alpha)
+        {
+            return Ok(model);
+        }
         data.full_ridge(fit_intercept, self.alpha)
     }
 
@@ -206,7 +212,7 @@ impl RidgeClassifier {
         let data = RegressionData::new(x, targets.view(), Some(&weights))?;
         let model = SignedColumn::new(&data, self.fit_intercept, 0..y.len())
             .and_then(|column| column.solve(self.alpha))
-            .or_else(|| press::tall_classifier(&data, self.fit_intercept, self.alpha))
+            .or_else(|| press::tall_ridge(&data, self.fit_intercept, self.alpha))
             .map_or_else(|| data.full_ridge(self.fit_intercept, self.alpha), Ok)?;
         Ok(RidgeDecision { model, classes })
     }
