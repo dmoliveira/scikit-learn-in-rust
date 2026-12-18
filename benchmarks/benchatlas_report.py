@@ -46,7 +46,15 @@ def load(paths):
                 identities.add(key)
                 if set(row["quality"]) != set(ENGINES):
                     raise ValueError("use --three-way with --baseline")
-                if row["quality"]["baseline"] != row["quality"]["rust"]:
+                errors = row.get("ridge_errors")
+                if errors is not None:
+                    if (not host.get("check_ridge") or row["estimator"] != "Ridge" or row["nnz"]
+                            or len(row["target_shape"]) != 2 or row["target_shape"][1] < 2
+                            or set(errors) != set(ENGINES)
+                            or not all(isfinite(v) and v >= 0 for v in errors.values())
+                            or max(errors["rust"], errors["sklearn"]) > 1e-8):
+                        raise ValueError(f"invalid independent Ridge check for {key}")
+                elif row["quality"]["baseline"] != row["quality"]["rust"]:
                     raise ValueError(f"different Rust results for {key}")
                 if not all(isfinite(q["score"]) for q in row["quality"].values()):
                     raise ValueError(f"non-finite score for {key}")
@@ -97,7 +105,7 @@ def speed(group, phase):
 def summary(rows):
     groups = defaultdict(list)
     for row in rows:
-        groups[title(row, tag=row["name"] == "mnist")].append(row)
+        groups[title(row, tag=not row["tag"].startswith(("fold", "seed")))].append(row)
     yield "| Dataset · model | Metric | Quality | Fit ms | Response ms | Peak MiB | Fit / response speedup |"
     yield "|---|---|---:|---:|---:|---:|---:|"
     for label, group in groups.items():
@@ -123,10 +131,17 @@ def render(host, rows, old, new):
            f"scikit-learn {host['sklearn']}. {host['cpu']}, {host['host']}, "
            f"Python {host['python']}, NumPy {host['numpy']}, SciPy {host['scipy']}, "
            f"one thread requested per engine.\n")
+    checked = sum(r.get("ridge_errors") is not None for r in rows)
+    identical = sum(r["quality"]["baseline"]["sha256"] == r["quality"]["rust"]["sha256"] for r in rows)
     yield ("**Every triple is old Rust / new Rust / Python.** The last column is old Rust time "
            "divided by new Rust time; values below 1 mean a slowdown. Response time covers the "
            "entire query set. RSS is sampled worker memory, including the runtime and inputs; "
-           "it excludes the data-preparation process. All old/new Rust output hashes matched.\n")
+           f"it excludes the data-preparation process. Old/new prediction hashes matched in "
+           f"{identical} of {len(rows)} cases.\n")
+    if checked:
+        yield (f"For {checked} dense multi-output Ridge cases, new Rust and scikit-learn each had "
+               "to match an independent augmented least-squares solution to 1e-8 absolute error "
+               "on every output. See the per-case maximum errors below.\n")
     yield (f"{host['rounds']} round(s) × {host['repeats']} timed calls per engine after a separate "
            "RSS warm-up. Median of round medians. For repeated seeds or folds: mean quality, "
            "median times and speedups, maximum sampled RSS. These are local measurements. "
@@ -139,12 +154,22 @@ def render(host, rows, old, new):
             notes.append(f"control {r['naive']:.6f}")
         if r.get("margin_gap"):
             notes.append(f"max absolute old/new margin difference {r['margin_gap']['baseline']:.3g}")
+        if r.get("ridge_errors"):
+            notes.append("max absolute error vs augmented solve " + triplet(lambda e: r["ridge_errors"][e], ".3g"))
+        if "reconstruction_mse" in r["source"]:
+            notes.append(f"PCA reconstruction MSE {r['source']['reconstruction_mse']:.6f}")
+        if "shared_pca_ms" in r["source"]:
+            notes.append(f"shared PCA fit and transforms {r['source']['shared_pca_ms']:,.1f} ms (one run)")
         q = r["quality"]
+        if "log_loss" in q["rust"]:
+            notes.append(f"max absolute new Rust/Python probability gap {r['max_output_gap']:.4g}")
         for key in ("log_loss", "macro_f1", "heating", "cooling", "rolling_min", "rolling_last", "brier"):
             if key in q["rust"]:
                 notes.append(key + " " + triplet(lambda e: q[e][key], ".6f"))
         if "iterations" in r["trials"][0]["rust"]:
             notes.append("steps " + triplet(lambda e: r["trials"][0][e]["iterations"], "d"))
+        if "inertia" in r["trials"][0]["rust"]:
+            notes.append("inertia " + triplet(lambda e: r["trials"][0][e]["inertia"], ".6g"))
         for key in ("by_sex", "recall", "pairs", "closure_errors"):
             if key in q["rust"]:
                 notes.append(key + " " + " / ".join(json.dumps(q[e][key]) for e in ENGINES))

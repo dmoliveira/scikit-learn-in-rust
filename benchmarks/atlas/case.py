@@ -27,7 +27,10 @@ class Case:
 
 def raw(root: Path, name: str):
     """Check the single pinned archive before parsing it, without extracting to disk."""
-    folder, = (root / "data/raw" / name).glob("*/receipt.json")
+    receipts = list((root / "data/raw" / name).glob("*/receipt.json"))
+    if len(receipts) != 1:
+        raise ValueError(f"{name}: expected one local receipt below {root / 'data/raw' / name}")
+    folder, = receipts
     receipt = json.loads(folder.read_bytes())
     file, = receipt["files"]
     path = folder.parent / Path(file["path"]).name
@@ -47,6 +50,27 @@ def standardize(x, q):
     from sklearn.preprocessing import StandardScaler
     scaler = StandardScaler().fit(x)
     return scaler.transform(x), scaler.transform(q)
+
+
+def check_ridge(case, alpha, predictions):
+    """Compare the dense multi-output solver with an independent augmented least squares fit."""
+    x, y = case.x, case.y
+    center, offset = x.mean(axis=0), y.mean(axis=0)
+    p = x.shape[1]
+    a = np.vstack((x - center, np.sqrt(alpha) * np.eye(p)))
+    b = np.vstack((y - offset, np.zeros((p, y.shape[1]))))
+    coef, _, rank, _ = np.linalg.lstsq(a, b, rcond=None)
+    if rank != p:
+        raise ValueError("rank-deficient augmented ridge reference")
+    expected = (case.q - center) @ coef + offset
+    errors = {}
+    for engine, actual in predictions.items():
+        if actual.shape != expected.shape:
+            raise ValueError("wrong multi-output prediction shape")
+        errors[engine] = float(np.max(abs(actual - expected)))
+        if engine != "baseline" and not errors[engine] <= 1e-8:
+            raise ValueError(f"{case.name}: {engine} failed the augmented Ridge check: {errors[engine]}")
+    return errors
 
 
 def score(metric, y, truth, output):

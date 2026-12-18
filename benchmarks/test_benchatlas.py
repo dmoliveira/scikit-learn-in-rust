@@ -9,7 +9,7 @@ import unittest
 import numpy as np
 from scipy.sparse import csr_matrix
 
-from atlas.case import Case, raw, score
+from atlas.case import Case, check_ridge, raw, score
 from atlas.prepared import calendar, load
 from atlas.worker import online, pack, unpack
 import benchatlas_report as report
@@ -124,6 +124,33 @@ class AtlasControls(unittest.TestCase):
         from atlas.tabular import comparable
         a, b = comparable(np.array([1, 2, 2, 3]), np.array([False, True, True, False]))
         self.assertEqual(list(zip(a, b)), [(1, 3), (2, 3)])
+
+    def test_online_features_exclude_current_label_and_future_quotes(self):
+        from atlas.tabular import price_history
+        price = np.array([0., 0., 1., 5., 3.])
+        labels = np.array([0, 1, 0, 1, 0])
+        x = price_history(price, labels)
+        self.assertTrue(np.isfinite(x).all())
+        np.testing.assert_array_equal(x[1:, 0], labels[:-1])
+        labels[2:] = 1 - labels[2:]
+        price[3:] = 42.
+        np.testing.assert_array_equal(price_history(price, labels)[:3], x[:3])
+
+    def test_ridge_gate_rejects_a_shared_error_even_if_scores_match(self):
+        # Identical features. With alpha=2 the two slopes per response are
+        # both one third of the difference between the high row and the mean.
+        x = np.array([[-1., -1.], [1., 1.]])
+        case = Case("example", "ridge", "load_rmse", x, np.array([[0., 1.], [6., 13.]]),
+                    x[1:], np.array([[5., 11.]]), {})
+        predicted = {e: case.truth.copy() for e in report.ENGINES}
+        predicted["baseline"] += .01
+        errors = check_ridge(case, 2., predicted)
+        self.assertAlmostEqual(errors["baseline"], .01)
+        self.assertLess(errors["rust"], 1e-10)
+        for e in ("rust", "sklearn"):
+            predicted[e] = predicted["baseline"].copy()
+        with self.assertRaisesRegex(ValueError, "augmented Ridge"):
+            check_ridge(case, 2., predicted)
 
     def test_schematic_hierarchy_reconciles_items_and_stores(self):
         import pandas as pd

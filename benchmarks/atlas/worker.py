@@ -156,6 +156,10 @@ def run(engine, config, baseline=None):
         result["extension_sha256"] = sha256(Path(api._native.__file__).read_bytes()).hexdigest()
     if model == "LogisticRegression":
         result["iterations"] = int(estimator.n_iter_[0])
+    if model == "KMeans":
+        centers = np.asarray(estimator.cluster_centers_, dtype="<f8")
+        result.update(iterations=int(estimator.n_iter_), inertia=float(estimator.inertia_),
+                      centers_sha256=sha256(centers.tobytes()).hexdigest())
     if model == "RidgeClassifier":
         # Labels can hide changes near a decision boundary. Check all margins
         # separately, outside both response timing and the RSS sample.

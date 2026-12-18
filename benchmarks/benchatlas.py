@@ -15,7 +15,7 @@ from workload_curve import cpu_name, engine_orders
 import numpy as np
 
 from atlas import prepared, worker
-from atlas.case import quality, raw
+from atlas.case import check_ridge, quality, raw
 
 
 DEFAULT_DATASETS = ("cancer", "concrete", "bike", "housing", "bank")
@@ -76,7 +76,7 @@ def compare(case, args, rng):
     shape = [*case.x.shape, case.q.shape[0]]
     config = dict(shape=shape, nnz=nnz, targets=case.y.shape if case.y is not None else None,
                   module=module, estimator=model, options=options, method=method, repeats=args.repeats)
-    trials, scores = [], {}
+    trials, scores, ridge_errors = [], {}, None
     engines = ["rust", "baseline"] if args.baseline else ["rust", "sklearn"]
     if args.three_way:
         engines.append("sklearn")
@@ -106,8 +106,14 @@ def compare(case, args, rng):
         if args.baseline:
             if trial["rust"]["extension_sha256"] == trial["baseline"]["extension_sha256"]:
                 raise ValueError("both workers loaded the same extension")
-            if scores["rust"]["sha256"] != scores["baseline"]["sha256"]:
+            if (args.check_ridge and model == "Ridge" and not nnz
+                    and case.y.ndim == 2 and case.y.shape[1] > 1):
+                ridge_errors = check_ridge(case, options["alpha"], predictions)
+            elif scores["rust"]["sha256"] != scores["baseline"]["sha256"]:
                 raise ValueError(f"{case.name}: {model} outputs changed between builds")
+            if model == "KMeans" and any(trial["rust"][k] != trial["baseline"][k]
+                                         for k in ("iterations", "inertia", "centers_sha256")):
+                raise ValueError(f"{case.name}: Lloyd fit changed between builds")
             if margins:
                 np.testing.assert_allclose(margins["rust"], margins["baseline"], rtol=1e-7, atol=1e-7)
     reference = "sklearn" if "sklearn" in engines else "baseline"
@@ -115,8 +121,10 @@ def compare(case, args, rng):
     margin_gap = {k: float(np.max(abs(v - margins["rust"]))) for k, v in margins.items() if k != "rust"}
     return dict(name=case.name, tag=case.tag, seed=case.seed, model=case.model, shape=shape, nnz=nnz,
                 sha256=sha256(buffers).hexdigest(), source=case.source, estimator=model, options=options,
+                target_shape=config["targets"],
                 truth_sha256=sha256(np.asarray(case.truth, "<f8").tobytes()).hexdigest(), margin_gap=margin_gap,
-                metric=case.metric, naive=case.naive, quality=scores, max_output_gap=gap, trials=trials)
+                metric=case.metric, naive=case.naive, quality=scores, max_output_gap=gap,
+                ridge_errors=ridge_errors, trials=trials)
 
 
 def main():
@@ -131,12 +139,17 @@ def main():
     parser.add_argument("--baseline", type=Path, help="previous wheel installed with uv pip --target; "
                         "require identical Rust predictions")
     parser.add_argument("--three-way", action="store_true", help="include scikit-learn with --baseline")
+    parser.add_argument("--check-ridge", action="store_true",
+                        help="for dense multi-output Ridge, require candidate and sklearn to match "
+                             "augmented least squares within 1e-8 instead of exact old/new hashes")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.three_way and not args.baseline:
         parser.error("--three-way needs --baseline")
+    if args.check_ridge and not args.three_way:
+        parser.error("--check-ridge needs --three-way")
     if args.baseline and not (args.baseline / "sklearn_rust/__init__.py").is_file():
         parser.error("--baseline must contain sklearn_rust")
     if not np.isfinite(args.tol) or args.tol <= 0:
@@ -156,7 +169,8 @@ def main():
         pandas = None
     host = dict(cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__, pandas=pandas,
-                sklearn=sklearn.__version__, rounds=args.rounds, repeats=args.repeats,
+                 sklearn=sklearn.__version__, rounds=args.rounds, repeats=args.repeats,
+                 check_ridge=args.check_ridge,
                 runner_sha256=sha256(b"".join(p.read_bytes() for p in scripts)).hexdigest())
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x") as report:

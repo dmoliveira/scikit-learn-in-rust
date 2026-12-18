@@ -4,6 +4,7 @@ import gzip
 from io import BytesIO, TextIOWrapper
 import json
 import tarfile
+from time import perf_counter
 from zipfile import ZipFile
 
 import numpy as np
@@ -35,11 +36,14 @@ def mnist(path, info):
     truth = data[60000:, -1]
     info.update(split="official 60k/10k, labels only for ARI")
     yield Case("mnist", "cluster", "ari", x, None, q, truth, info, tag="pixels")
+    start = perf_counter()
     pca = PCA(n_components=32, svd_solver="randomized", random_state=42).fit(x)
+    train = pca.transform(x)
     projected = pca.transform(q)
+    elapsed = 1000 * (perf_counter() - start)
     error = np.mean((pca.inverse_transform(projected) - q) ** 2)
-    yield Case("mnist", "cluster", "ari", pca.transform(x), None, projected, truth,
-               dict(info, reconstruction_mse=error), tag="PCA32")
+    yield Case("mnist", "cluster", "ari", train, None, projected, truth,
+               dict(info, reconstruction_mse=error, shared_pca_ms=elapsed), tag="PCA32")
 
 
 def cifar(path, info):

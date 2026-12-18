@@ -135,6 +135,19 @@ def veterans(path, info):
                         training_subjects=len(train)), tag=f"fold{i + 1}", evaluate=evaluate)
 
 
+def price_history(price, labels):
+    """Inputs available before the current update, including the current quoted price."""
+    previous = np.r_[price[0], price[:-1]]
+    # Half-hourly quotes: weight the last four hours more heavily.
+    reference = pd.Series(previous).ewm(halflife=8, adjust=False).mean().to_numpy()
+
+    def change(past):
+        scale = abs(price) + abs(past)
+        return np.divide(price - past, scale, out=np.zeros_like(price), where=scale > 0)
+
+    return np.column_stack((np.r_[.5, labels[:-1]], change(previous), change(reference)))
+
+
 def electricity(path, info):
     frame = pd.DataFrame(arff.loadarff(path)[0])
     y = (frame.pop("class").to_numpy() == b"UP").astype(int)
@@ -146,6 +159,8 @@ def electricity(path, info):
         rolling = np.convolve(correct, np.ones(1000) / 1000, mode="valid")
         return dict(score=correct.mean(), rolling_min=rolling.min(), rolling_last=rolling[-1])
 
-    yield Case("electricity", "online", "accuracy", x[:1000], y, x[1000:], truth,
-               dict(info, split="1000 warmup; predict then update each row, rolling 1000"),
-               evaluate=evaluate, naive=float(np.mean(y[999:-1] == truth)))
+    history = price_history(frame.nswprice.to_numpy(), y)
+    for tag, features in (("raw", x), ("history", history)):
+        yield Case("electricity", "online", "accuracy", features[:1000], y, features[1000:], truth,
+                   dict(info, split="1000 warmup; predict then update each row, rolling 1000"),
+                   tag=tag, evaluate=evaluate, naive=float(np.mean(y[999:-1] == truth)))
