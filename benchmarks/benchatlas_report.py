@@ -52,6 +52,7 @@ def validate_quality(row, host, key):
 
 def load(paths):
     host, rows, identities = None, [], set()
+    forest_inputs = {}
     extensions = {}
     for path in paths:
         with path.open(encoding="utf-8") as f:
@@ -61,6 +62,13 @@ def load(paths):
             host = environment
             for row in map(json.loads, f):
                 key = (row["name"], row["model"], row["tag"])
+                if row["model"] in ("extra", "isolation"):
+                    options = row["options"].copy()
+                    trees = options.pop("n_estimators")
+                    inputs = (row["shape"], row["sha256"], row["truth_sha256"], options)
+                    if forest_inputs.setdefault(key, inputs) != inputs:
+                        raise ValueError(f"unmatched forest inputs or settings for {key}")
+                    key += (trees,)
                 if key in identities:
                     raise ValueError(f"duplicate case {key}")
                 identities.add(key)
@@ -87,6 +95,8 @@ def title(row, tag=True):
     model = row["estimator"]
     if row["model"] == "calendar":
         model += " calendar"
+    if row["model"] in ("extra", "isolation"):
+        model += f" ({row['options']['n_estimators']} trees)"
     if tag and row["tag"]:
         model += " " + row["tag"]
     return row["name"] + " · " + model
@@ -140,7 +150,8 @@ def spreadsheet(rows, stream):
     table = csv.writer(stream)
     table.writerow(["dataset", "model", "variant", "seed", "train", "features", "queries", "metric",
                     "engine", "score", "log_loss", "fit_ms", "response_ms", "us_per_query",
-                    "fit_peak_MiB", "query_peak_MiB", "peak_MiB", "result_sha256"])
+                    "fit_peak_MiB", "query_peak_MiB", "peak_MiB", "result_sha256",
+                    "trees", "adjusted_macro_f1"])
     for row in rows:
         for engine, label in zip(ENGINES, LABELS):
             q = row["quality"][engine]
@@ -149,7 +160,8 @@ def spreadsheet(rows, stream):
                             *row["shape"], row["metric"], label, q["score"], q.get("log_loss", ""),
                             timing(row, engine, "fit"), response, 1000 * response / row["shape"][2],
                             peak(row, engine, ["fit"]), peak(row, engine, ["predict"]),
-                            peak(row, engine), q["sha256"]])
+                            peak(row, engine), q["sha256"], row["options"].get("n_estimators", ""),
+                            q.get("adjusted_macro_f1", "")])
 
 
 def render(host, rows, old, new):
@@ -176,6 +188,15 @@ def render(host, rows, old, new):
            "Seeds in different libraries do not necessarily produce the same trees.\n")
     yield from summary(rows)
     yield "\n## Checks and task-specific results\n"
+    if any("adjusted_macro_f1" in r["quality"]["rust"] for r in rows):
+        yield ("For ECG, adjusted decisions divide each probability by the square root of its "
+               "class's training count before taking the argmax. This is a scoring diagnostic "
+               "outside the timed calls. The main table and log loss use the original probabilities.\n")
+    if any(r["model"] == "isolation" for r in rows):
+        matched = all(r["options"].get("bootstrap") for r in rows if r["model"] == "isolation")
+        yield ("Isolation Forest: " + ("all three engines sampled rows with replacement."
+               if matched else "the Rust bindings sampled rows with replacement; scikit-learn "
+               "used its default without replacement.") + " Tree draws differ across libraries.\n")
     for r in rows:
         notes = []
         if r.get("naive") is not None:
@@ -191,14 +212,15 @@ def render(host, rows, old, new):
         q = r["quality"]
         if "log_loss" in q["rust"]:
             notes.append(f"max absolute new Rust/Python probability gap {r['max_output_gap']:.4g}")
-        for key in ("log_loss", "macro_f1", "heating", "cooling", "rolling_min", "rolling_last", "brier"):
+        for key in ("log_loss", "macro_f1", "adjusted_macro_f1", "heating", "cooling",
+                    "rolling_min", "rolling_last", "brier"):
             if key in q["rust"]:
                 notes.append(key + " " + triplet(lambda e: q[e][key], ".6f"))
         if "iterations" in r["trials"][0]["rust"]:
             notes.append("steps " + triplet(lambda e: r["trials"][0][e]["iterations"], "d"))
         if "inertia" in r["trials"][0]["rust"]:
             notes.append("inertia " + triplet(lambda e: r["trials"][0][e]["inertia"], ".6g"))
-        for key in ("by_sex", "recall", "pairs", "closure_errors"):
+        for key in ("by_sex", "recall", "adjusted_recall", "pairs", "closure_errors"):
             if key in q["rust"]:
                 notes.append(key + " " + " / ".join(json.dumps(q[e][key]) for e in ENGINES))
         for name, engine in zip(LABELS, ENGINES):

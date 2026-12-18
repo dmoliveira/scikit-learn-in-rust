@@ -116,6 +116,13 @@ def quality(case, output):
     if case.name == "cover":
         result["macro_f1"] = score("macro_f1", y, truth, output)
     if case.name == "ecg":
-        pred = np.unique(y)[output.argmax(axis=1)]
-        result["recall"] = metrics.recall_score(truth, pred, average=None).tolist()
+        # Compare decisions on the same forest votes. The prior is estimated
+        # from the training beats alone; log loss uses the original votes.
+        labels, counts = np.unique(y, return_counts=True)
+        pred = labels[output.argmax(axis=1)]
+        adjusted = labels[(output / np.sqrt(counts)).argmax(axis=1)]
+        result["recall"] = metrics.recall_score(truth, pred, labels=labels, average=None).tolist()
+        result["adjusted_recall"] = metrics.recall_score(
+            truth, adjusted, labels=labels, average=None).tolist()
+        result["adjusted_macro_f1"] = metrics.f1_score(truth, adjusted, average="macro")
     return result

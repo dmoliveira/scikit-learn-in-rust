@@ -37,21 +37,22 @@ def cases(root, name, models):
     yield from loader(*raw(root, name))
 
 
-def settings(case, tol):
+def settings(case, tol, trees=None):
     kind = case.model
     classify = case.metric not in ("mae", "rmse", "log_rmse", "rmspe", "wrmsse", "load_rmse")
     suffix = "Classifier" if classify else "Regressor"
     method = "predict_proba" if classify else "predict"
     if kind == "extra":
         return "ensemble", "ExtraTrees" + suffix, method, dict(
-            n_estimators=32, max_depth=16, random_state=case.seed)
+            n_estimators=trees or 32, max_depth=16, random_state=case.seed)
     if kind == "hist":
         return "ensemble", "HistGradientBoosting" + suffix, method, dict(
             max_iter=40, max_leaf_nodes=15, max_bins=64, l2_regularization=1.,
             early_stopping=False, random_state=case.seed)
     if kind == "isolation":
         return "ensemble", "IsolationForest", "score_samples", dict(
-            n_estimators=64, max_samples=256, contamination="auto", random_state=case.seed)
+            n_estimators=trees or 64, max_samples=256, bootstrap=True, contamination="auto",
+            random_state=case.seed)
     if kind == "cluster":
         return "cluster", "KMeans", "predict", dict(
             n_clusters=10, n_init=1, max_iter=30, random_state=case.seed)
@@ -72,7 +73,7 @@ def settings(case, tol):
 
 def compare(case, args, rng):
     buffers, nnz = worker.pack(case)
-    module, model, method, options = settings(case, args.tol)
+    module, model, method, options = settings(case, args.tol, args.trees)
     shape = [*case.x.shape, case.q.shape[0]]
     config = dict(shape=shape, nnz=nnz, targets=case.y.shape if case.y is not None else None,
                   module=module, estimator=model, options=options, method=method, repeats=args.repeats)
@@ -136,6 +137,7 @@ def main():
     parser.add_argument("--models", nargs="+", choices=("linear", "extra", "hist"),
                         help="override model families for the original eight numeric splits")
     parser.add_argument("--tol", type=float, default=1e-7, help="logistic gradient tolerance")
+    parser.add_argument("--trees", type=int, help="override Extra Trees (32) and Isolation Forest (64) size")
     parser.add_argument("--baseline", type=Path, help="previous wheel installed with uv pip --target; "
                         "require identical Rust predictions")
     parser.add_argument("--three-way", action="store_true", help="include scikit-learn with --baseline")
@@ -154,6 +156,8 @@ def main():
         parser.error("--baseline must contain sklearn_rust")
     if not np.isfinite(args.tol) or args.tol <= 0:
         parser.error("expected a finite positive tolerance")
+    if args.trees is not None and args.trees < 1:
+        parser.error("--trees must be positive")
     if args.repeats < 1 or (args.rounds != 1 and (args.rounds < 4 or args.rounds % 2)):
         parser.error("use positive repeats and either one round or an even number >= 4")
     names = args.datasets or {"prepared": tuple(prepared.METRICS), "local": DATASETS,
@@ -169,8 +173,8 @@ def main():
         pandas = None
     host = dict(cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__, pandas=pandas,
-                 sklearn=sklearn.__version__, rounds=args.rounds, repeats=args.repeats,
-                 check_ridge=args.check_ridge,
+                sklearn=sklearn.__version__, rounds=args.rounds, repeats=args.repeats,
+                check_ridge=args.check_ridge,
                 runner_sha256=sha256(b"".join(p.read_bytes() for p in scripts)).hexdigest())
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x") as report:

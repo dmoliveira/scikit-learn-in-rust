@@ -9,10 +9,16 @@ import unittest
 import numpy as np
 from scipy.sparse import csr_matrix
 
-from atlas.case import Case, check_ridge, raw, score
+from atlas.case import Case, check_ridge, quality, raw, score
 from atlas.prepared import calendar, load
 from atlas.worker import online, pack, unpack
 import benchatlas_report as report
+
+
+def trial(elapsed, build):
+    phase = dict(median_ms=elapsed, trials_ms=[elapsed], peak_mib=8.,
+                 baseline_mib=5., extra_mib=3.)
+    return dict(fit=phase, predict=phase, extension_sha256=build)
 
 
 class AtlasControls(unittest.TestCase):
@@ -60,6 +66,18 @@ class AtlasControls(unittest.TestCase):
             self.assertEqual(score(metric, [1, 0], [0, 1], probabilities), 1.)
         self.assertEqual(score("macro_f1", [2, 1], [1, 2], probabilities), 1.)
         self.assertEqual(score("accuracy", [7, 4], [4, 4], probabilities), .5)
+
+    def test_rare_beat_decisions_use_training_counts_and_preserve_probabilities(self):
+        # The holdout is balanced, but class 5 was nine times rarer in training.
+        y = np.array([5] + [1] * 9)
+        case = Case("ecg", "extra", "macro_f1", None, y, None, np.array([1, 5]), {})
+        probabilities = np.array([[.9, .1], [.7, .3]])
+        result = quality(case, probabilities)
+        self.assertEqual(result["recall"], [1., 0.])
+        self.assertEqual(result["adjusted_recall"], [1., 1.])
+        self.assertAlmostEqual(result["score"], 1 / 3)
+        self.assertEqual(result["adjusted_macro_f1"], 1.)
+        self.assertAlmostEqual(result["log_loss"], -np.log([.9, .3]).mean())
 
     def test_no_participant_may_supply_windows_to_both_splits(self):
         self.data.parent.rename(self.data.parent.with_name("har"))
@@ -176,12 +194,25 @@ class AtlasControls(unittest.TestCase):
         self.assertEqual(totals.sum(), 12 * 17)
         np.testing.assert_array_equal(totals[-4:], [2., 3., 5., 7.])
 
-    def test_table_uses_old_over_new_and_rejects_mixed_binaries(self):
-        def trial(elapsed, build):
-            phase = dict(median_ms=elapsed, trials_ms=[elapsed], peak_mib=8.,
-                         baseline_mib=5., extra_mib=3.)
-            return dict(fit=phase, predict=phase, extension_sha256=build)
+    def test_forest_budgets_stay_separate_and_must_use_identical_rows(self):
+        row = dict(name="test", tag="seed42", model="isolation", estimator="IsolationForest",
+                   metric="anomaly_ap", options=dict(n_estimators=64), shape=[50, 6, 10],
+                   sha256="train", truth_sha256="holdout",
+                   quality={e: dict(sha256="same", score=.5) for e in report.ENGINES},
+                   trials=[dict(sklearn=trial(1., None), rust=trial(2., "new"), baseline=trial(6., "old"))])
+        first = '{"rounds": 1, "repeats": 1}\n' + json.dumps(row) + "\n"
+        row["options"]["n_estimators"] = 256
+        self.report.write_text(first + json.dumps(row))
+        _, rows = report.load([self.report])
+        summary = list(report.summary(rows))
+        self.assertIn("64 trees", summary[-2])
+        self.assertIn("256 trees", summary[-1])
+        row["truth_sha256"] = "other"
+        self.report.write_text(first + json.dumps(row))
+        with self.assertRaisesRegex(ValueError, "unmatched forest"):
+            report.load([self.report])
 
+    def test_table_uses_old_over_new_and_rejects_mixed_binaries(self):
         row = dict(name="test", tag="", model="ridge", estimator="Ridge", metric="rmse",
                    quality={e: dict(sha256="same", score=2.) for e in report.ENGINES},
                    trials=[dict(sklearn=trial(1., None), rust=trial(2., "new"), baseline=trial(6., "old"))])
