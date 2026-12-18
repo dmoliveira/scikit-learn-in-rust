@@ -2529,7 +2529,7 @@ with scikit-learn. Use a fresh output name each time. The runner reads the
 local checkout and never fetches a dataset.
 
 ```sh
-uv pip install . -r benchmarks/requirements.txt psutil
+uv pip install . -r benchmarks/requirements.txt psutil==7.2.2
 uv run --no-project python benchmarks/benchatlas.py "$ATLAS" --output target/atlas.jsonl
 uv run --no-project python benchmarks/benchatlas.py "$ATLAS" --datasets har cover --models linear --tol 1e-4 --output target/atlas-multiclass.jsonl
 uv run --no-project python benchmarks/benchatlas.py "$ATLAS" --datasets fraud --output target/atlas-fraud.jsonl
@@ -2591,7 +2591,9 @@ previous wheel installed as above. The extra raw loaders use pandas.
 The [report](benchmarks/benchatlas_report.py) compares quality, fit time,
 response time for the entire query set and sampled peak worker RSS. Run one
 expensive suite at a time. Use `--datasets bike bank fraud --models extra`
-instead of `--suite local` to focus on the forest changes.
+instead of `--suite local` to focus on the forest changes. To measure the
+tradeoff between prediction quality and latency, [compare two forest
+sizes](docs/benchatlas.md#compare-two-forest-sizes) with `--trees`.
 
 When comparing across the multi-output Ridge solver change, pass
 `--check-ridge`. This [checks every Energy and M5 prediction](docs/benchatlas.md#how-to-read-a-run)

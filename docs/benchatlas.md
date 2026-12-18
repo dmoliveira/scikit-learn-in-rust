@@ -15,12 +15,28 @@ python benchmarks/benchatlas_report.py target/bank.jsonl \
   --old "$OLD_REV" --new "$NEW_REV" > target/bank.md
 ```
 
-The reporter accepts multiple **disjoint** JSONL files with the same runner,
-engines, environment, rounds and repeats. It rejects duplicate cases and
-mixed binaries. Add `--csv target/results.csv` to keep each engine, fold
+The reporter accepts multiple JSONL files with the same runner, engines,
+environment, rounds and repeats. It rejects duplicate cases and mixed
+binaries. Add `--csv target/results.csv` to keep each engine, fold
 and seed on its own spreadsheet row. Use fresh output paths. To compare
 just the installed Rust package with scikit-learn, omit `--baseline` and
 `--three-way` and read the console or JSONL results.
+
+### Compare two forest sizes
+
+`--trees` overrides the number of trees in Extra Trees (default 32)
+and Isolation Forest (default 64). The reporter keeps both sizes in the
+table and rejects a changed input, holdout or other estimator setting for
+the same split. Use the same two wheels for both commands:
+
+```sh
+python benchmarks/benchatlas.py "$ATLAS" --datasets ecg thyroid shuttle \
+  --baseline target/previous --three-way --output target/standard.jsonl
+python benchmarks/benchatlas.py "$ATLAS" --datasets thyroid shuttle --trees 256 \
+  --baseline target/previous --three-way --output target/more-trees.jsonl
+python benchmarks/benchatlas_report.py target/standard.jsonl target/more-trees.jsonl \
+  --old "$OLD_REV" --new "$NEW_REV" --csv target/trees.csv > target/trees.md
+```
 
 ## What the optimization changed
 
@@ -85,6 +101,51 @@ to 89.91% with recent price changes and the previous label. Repeating the
 last label scored 85.32%. The worst rolling 1,000-row accuracy went from
 51.0% to 83.0%. This was a feature experiment on one stream.
 
+### Rare classes and larger forests
+
+The original screen used runner `1e40a523`. The [follow-up](#compare-two-forest-sizes)
+at `a6061a71` used the same wheels and verified the same input and holdout
+hashes. The following changes affect the benchmark protocol. They apply
+equally to the old and new Rust models.
+
+**ECG5000.** The 500 training beats include only two from class 5. Both
+libraries missed all 22 held-out examples of that class. Dividing the
+votes for each class by the square root of its training count before
+taking the argmax changed the results as follows:
+
+| Decision on the same probabilities | Rust macro F1 ↑ | Python macro F1 ↑ | Rust class 5 hits | Python class 5 hits |
+|---|---:|---:|---:|---:|
+| Largest vote | .54178 | .55871 | 0 / 22 | 0 / 22 |
+| Count-adjusted vote | .58737 | .60121 | 5 / 22 | 6 / 22 |
+
+This cost some recall on class 2 (Rust: 95.09% to 88.74%). The original
+low recall prompted the experiment. We selected the rule on training
+beats using stratified two-fold splits at seeds 42–46. We compared
+count exponents 0, ¼, ½, ¾ and 1 with and without balanced training
+weights. Unweighted trees with exponent ½ had the highest mean out-of-fold
+macro F1 across splits and libraries. The reporter shows both decisions;
+the alternative is outside the prediction timer. Log loss still uses the
+unmodified probabilities.
+
+**Isolation Forest.** The Rust binding draws rows with replacement.
+Scikit-learn defaults to drawing without replacement. The follow-up
+sets `bootstrap=True` in scikit-learn. Its 64-tree mean AP changed from
+.33255 to .33377 on Thyroid and .96934 to .97007 on Shuttle. The Rust
+scores repeated exactly. Here are the matched sampling results, with
+mean AP, median times and maximum peak RSS over three splits. Each
+cell reads **old Rust / new Rust / scikit-learn**.
+
+| Dataset, trees | AP ↑ | Fit ms | Response ms | Peak MiB |
+|---|---|---:|---:|---:|
+| Thyroid, 64 | .30767 / .30767 / .33377 | .64 / .59 / 25.85 | 2.43 / 2.53 / 4.10 | 59.5 / 59.7 / 128.2 |
+| Thyroid, 256 | .32826 / .32826 / .33920 | 2.48 / 2.42 / 92.40 | 11.14 / 11.18 / 13.95 | 60.3 / 60.5 / 131.5 |
+| Shuttle, 64 | .97556 / .97556 / .97007 | .76 / .83 / 27.74 | 16.60 / 16.94 / 16.95 | 66.2 / 66.0 / 133.2 |
+| Shuttle, 256 | .97894 / .97894 / .97917 | 2.95 / 2.70 / 108.57 | 83.92 / 76.22 / 62.80 | 67.1 / 67.6 / 137.3 |
+
+Larger forests helped on average but reduced Rust AP on seed 44 in both
+datasets. On Shuttle, an improvement of .00337 in mean AP cost about
+59 ms per query batch. Labels were used for scoring only.
+
 ## How to read a run
 
 - Each triple is **old Rust / new Rust / scikit-learn**. A speedup is
@@ -138,9 +199,9 @@ models. `--models` applies only to the eight numeric splits.
 | `news`, `imdb` | Multinomial NB, macro F1 / accuracy | Prepared cleaned posts or labelled reviews; training TF-IDF, sublinear counts, min DF 2, at most 50k terms |
 | `adult` | Logistic, ROC AUC, Brier score, error and counts by sex | Official holdout; trim labels and encode missing categories separately |
 | `ames` | Ridge on log prices, log RMSE | Labelled train.csv only, remove Id, shuffled 80/20 |
-| `ecg` | Extra Trees, macro F1 and recall by class | Official beats, no claim of patient separation |
+| `ecg` | Extra Trees, macro F1 and recall by class | Official beats, no claim of patient separation. Also score a decision weighted by inverse square root of training counts. |
 | `energy` | Joint Ridge, mean and individual heating/cooling RMSE | Five grouped folds on the first five geometry fields |
-| `thyroid`, `shuttle` | Isolation Forest, average precision (AP) | Three 80/20 splits by distinct feature vector; training includes unlabelled anomalies, auto contamination, negative score_samples |
+| `thyroid`, `shuttle` | Isolation Forest, average precision (AP) | Three 80/20 splits by distinct feature vector; training includes unlabelled anomalies. Sample 256 rows with replacement per tree, use auto contamination and rank by negative `score_samples`. |
 | `veterans` | Pairwise logistic ranking, concordance | Five event-stratified folds. Train on mirrored differences where an observed death precedes another follow-up. Exclude tied times, count tied risks as half. Training size counts pairs in both directions. |
 | `electricity` | Online Gaussian NB, accuracy and rolling 1,000-row diagnostics | Warm up on 1,000 rows. Predict before every update. Compare the eight raw inputs with the previous label and relative changes in the quoted NSW price against the previous quote and a trailing average (four-hour half-life). Control: repeat the last label. |
 | `digits` | K-means, adjusted Rand index (ARI) | Standardize the full set, three initializations, labels for scoring only |
