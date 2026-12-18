@@ -109,6 +109,13 @@ fn goes_left(v: f64, threshold: f64, missing_left: bool) -> bool {
     }
 }
 
+// Raw features have already passed the float32 range check. NaN is
+// the only missing value here (unsorted data never uses the +∞ sentinel).
+fn raw_left(v: f64, threshold: f64, missing_left: bool) -> bool {
+    let v = v as f32 as f64;
+    (v <= threshold) | (v.is_nan() & missing_left)
+}
+
 impl Tree {
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
@@ -131,7 +138,10 @@ impl Tree {
     }
 
     fn leaf(&self, row: ArrayView1<f64>) -> (usize, &Vector) {
-        let mut id = 0;
+        self.leaf_from(row, 0)
+    }
+
+    fn leaf_from(&self, row: ArrayView1<f64>, mut id: usize) -> (usize, &Vector) {
         loop {
             match &self.nodes[id] {
                 Node::Leaf(values) => return (id, values),
@@ -141,8 +151,7 @@ impl Tree {
                     missing_left,
                     right,
                 } => {
-                    let x = row[feature] as f32 as f64;
-                    let left = goes_left(x, threshold, missing_left);
+                    let left = raw_left(row[feature], threshold, missing_left);
                     id = if left { id + 1 } else { right };
                 }
             }

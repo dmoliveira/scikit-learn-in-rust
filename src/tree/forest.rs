@@ -1,5 +1,5 @@
 use super::{
-    ClassificationCriterion, MaxFeatures, Tree, TreeOptions, check_features, encode,
+    ClassificationCriterion, MaxFeatures, Node, Tree, TreeOptions, check_features, encode,
     split::{self, Target},
 };
 use crate::{
@@ -122,6 +122,45 @@ impl Deref for FittedForestRegressor {
     }
 }
 
+// Interleave independent paths to hide the dependent loads along a deep
+// branch. When one query reaches a leaf finish the other paths individually.
+fn add_votes(tree: &Tree, queries: &[f64], p: usize, scores: &mut [f64], outputs: usize) {
+    const LANES: usize = 4;
+    for (rows, dst) in queries
+        .chunks(LANES * p)
+        .zip(scores.chunks_mut(LANES * outputs))
+    {
+        let mut ids = [0; LANES];
+        if rows.len() == LANES * p {
+            'walk: loop {
+                for (i, id) in ids.iter_mut().enumerate() {
+                    let Node::Split {
+                        feature,
+                        threshold,
+                        missing_left,
+                        right,
+                    } = tree.nodes[*id]
+                    else {
+                        break 'walk;
+                    };
+                    let left = super::raw_left(rows[i * p + feature], threshold, missing_left);
+                    *id = if left { *id + 1 } else { right };
+                }
+            }
+        }
+        for ((row, score), id) in rows
+            .chunks_exact(p)
+            .zip(dst.chunks_exact_mut(outputs))
+            .zip(ids)
+        {
+            let (_, values) = tree.leaf_from(row.into(), id);
+            for (v, &w) in score.iter_mut().zip(values) {
+                *v += w;
+            }
+        }
+    }
+}
+
 impl Forest {
     pub fn trees(&self) -> &[Tree] {
         &self.trees
@@ -136,19 +175,38 @@ impl Forest {
     pub fn apply(&self, x: &Matrix) -> Result<Array2<usize>> {
         super::apply_trees(&self.trees, x)
     }
-    // Parallelize over queries. Per-row summation always follows estimator order.
+    // Walk one tree over a block of queries while its upper nodes are hot.
+    // Blocks are independent; each prediction still sums in estimator order.
     fn average(&self, x: &Matrix, outputs: usize) -> Result<Matrix> {
+        const BLOCK: usize = 512;
         check_features(x, self.n_features())?;
         let mut result = Matrix::zeros((x.nrows(), outputs));
         result
-            .axis_iter_mut(Axis(0))
-            .into_par_iter()
+            .as_slice_mut()
+            .unwrap()
+            .par_chunks_mut(BLOCK * outputs)
             .enumerate()
-            .for_each(|(i, mut row)| {
-                for t in &self.trees {
-                    row += t.leaf(x.row(i)).1;
+            .for_each(|(block, scores)| {
+                if let Some(data) = x.as_slice() {
+                    let p = x.ncols();
+                    let first = block * BLOCK * p;
+                    let queries = &data[first..first + scores.len() / outputs * p];
+                    for t in &self.trees {
+                        add_votes(t, queries, p, scores, outputs);
+                    }
+                } else {
+                    for t in &self.trees {
+                        for (i, row) in scores.chunks_exact_mut(outputs).enumerate() {
+                            let (_, values) = t.leaf(x.row(block * BLOCK + i));
+                            for (dst, &v) in row.iter_mut().zip(values) {
+                                *dst += v;
+                            }
+                        }
+                    }
                 }
-                row /= self.trees.len() as f64;
+                for v in scores {
+                    *v /= self.trees.len() as f64;
+                }
             });
         Ok(result)
     }

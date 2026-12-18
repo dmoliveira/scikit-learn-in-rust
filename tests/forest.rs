@@ -1,6 +1,42 @@
 use sklearn_rust::{ensemble::*, *};
 
 #[test]
+fn extra_binary_counts_and_block_votes_match_weighted_walks() -> Result<()> {
+    // Doubling every mass forces the general splitter while preserving ties.
+    // Exercise all-missing, finite vs missing, constant and rounded columns.
+    let x = Matrix::from_shape_fn((1031, 6), |(i, j)| match j {
+        0 => f64::NAN,
+        1 if i % 3 == 0 => f64::NAN,
+        1 => 2.,
+        2 => 1. + (i % 2) as f64 * 1e-10,
+        3 if i % 11 == 0 => f64::NAN,
+        _ => ((i * 31 + j * 17) % (53 + j)) as f64,
+    });
+    let columns = x.t().as_standard_layout().into_owned().reversed_axes();
+    let y = Labels::from_shape_fn(x.nrows(), |i| if i % 7 == 2 { 5 } else { 17 });
+    let options = ExtraTreesClassifier::new()
+        .with_n_estimators(9)
+        .with_random_state(42)
+        .with_min_samples_leaf(3);
+    let model = options.fit(&columns, &y)?;
+    let control = options.fit_with_sample_weight(&x, &y, &Vector::from_elem(y.len(), 2.))?;
+    let leaves = control.apply(&x)?;
+    assert_eq!(model.apply(&columns)?, leaves);
+    assert_eq!(model.feature_importances(), control.feature_importances());
+    let mut expected = Matrix::zeros((x.nrows(), 2));
+    for ((i, j), &id) in leaves.indexed_iter() {
+        let tree::Node::Leaf(values) = &control.trees()[j].nodes()[id] else {
+            panic!("apply returned an internal node");
+        };
+        expected.row_mut(i).scaled_add(1., values);
+    }
+    expected /= control.trees().len() as f64;
+    assert_eq!(model.predict_proba(&columns)?, expected);
+    assert_eq!(model.predict_proba(&x)?, expected);
+    Ok(())
+}
+
+#[test]
 fn fractional_draws_truncate_after_population_balance_and_before_normalization() -> Result<()> {
     let x = Matrix::from_shape_fn((12, 1), |(i, _)| i as f64);
     let y = Labels::from_shape_fn(12, |i| usize::from(i != 0));

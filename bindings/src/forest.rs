@@ -37,6 +37,16 @@ enum Model {
 pub struct Grove(Model);
 
 impl Grove {
+    // Training repeatedly scans a single feature at a time. Make the
+    // detached copy column-major so those scans touch fewer cache lines.
+    fn training_matrix(x: X<'_>) -> sklearn_rust::Matrix {
+        x.as_array()
+            .t()
+            .as_standard_layout()
+            .into_owned()
+            .reversed_axes()
+    }
+
     fn forest(&self) -> &Forest {
         match &self.0 {
             Model::Classes(m) => m,
@@ -78,7 +88,7 @@ impl Grove {
             }
         };
         let (options, fraction) = options(settings);
-        let x = x.as_array().to_owned();
+        let x = Self::training_matrix(x);
         let y = y.as_array().to_owned();
         let w = tree::weights(w, y.len());
         py.detach(|| {
@@ -103,7 +113,7 @@ impl Grove {
         w: Option<Y<'_>>,
     ) -> PyResult<(Self, usize)> {
         let (options, fraction) = options(settings);
-        let x = x.as_array().to_owned();
+        let x = Self::training_matrix(x);
         let y = y.as_array().to_owned();
         let w = tree::weights(w, y.len());
         py.detach(|| {

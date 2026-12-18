@@ -92,9 +92,34 @@ struct Search<'a> {
     weights: &'a Vector,
     options: TreeOptions,
     random: bool,
+    unit_binary: Option<&'a Labels>,
     rng: StdRng,
     features: Vec<usize>,
     sorted: Vec<(f64, usize)>,
+}
+
+// For unit-weight binary Gini, only two counts describe a partition.
+// No sorted buffer, bin allocations or floating-point updates per sample.
+fn binary_partition(
+    column: ndarray::ArrayView1<'_, f64>,
+    rows: &[usize],
+    codes: &Labels,
+    threshold: f64,
+    missing_left: bool,
+) -> (usize, usize) {
+    let (mut n, mut positives) = (0, 0);
+    for &i in rows {
+        let left = usize::from(super::raw_left(column[i], threshold, missing_left));
+        n += left;
+        positives += codes[i] & left;
+    }
+    (n, positives)
+}
+
+fn binary_loss(n: usize, positives: usize) -> f64 {
+    let a = (n - positives) as f64;
+    let b = positives as f64;
+    n as f64 - (a * a + b * b) / n as f64
 }
 
 impl Search<'_> {
@@ -111,42 +136,52 @@ impl Search<'_> {
             let feature = self.features[j];
             self.sorted.clear();
             let (mut min, mut max, mut missing) = (f64::INFINITY, f64::NEG_INFINITY, 0);
-            for &i in rows {
-                let mut v = self.x[[i, feature]] as f32 as f64;
-                if v.is_nan() {
-                    missing += 1;
-                    v = f64::INFINITY;
-                } else {
+            let column = self.x.column(feature);
+            if self.unit_binary.is_some() {
+                for &i in rows {
+                    let v = column[i] as f32 as f64;
+                    missing += usize::from(v.is_nan());
                     min = min.min(v);
                     max = max.max(v);
                 }
-                self.sorted.push((v, i));
+            } else {
+                for &i in rows {
+                    let mut v = column[i] as f32 as f64;
+                    if v.is_nan() {
+                        missing += 1;
+                        v = f64::INFINITY;
+                    } else {
+                        min = min.min(v);
+                        max = max.max(v);
+                    }
+                    self.sorted.push((v, i));
+                }
             }
             if missing == rows.len() || (missing == 0 && max <= min + 1e-7) {
                 continue;
             }
             examined += 1;
+            let large_enough = |n: usize| n.min(rows.len() - n) >= self.options.min_samples_leaf;
+            let mut candidate = |threshold: f64, missing_left: bool, n: usize, gain: f64| {
+                if gain.is_finite() && best.as_ref().is_none_or(|s| gain > s.gain) {
+                    let missing_left = if missing == 0 {
+                        n > rows.len() - n
+                    } else {
+                        missing_left
+                    };
+                    best = Some(Split {
+                        feature,
+                        threshold,
+                        missing_left,
+                        gain,
+                    });
+                }
+            };
             let mut consider =
                 |threshold: f64, missing_left: bool, n: usize, left: &Stats, right: &Stats| {
-                    if n.min(rows.len() - n) < self.options.min_samples_leaf
-                        || left.mass <= 0.
-                        || right.mass <= 0.
-                    {
-                        return;
-                    }
-                    let gain = loss - left.loss(self.y).max(0.) - right.loss(self.y).max(0.);
-                    if gain.is_finite() && best.as_ref().is_none_or(|s| gain > s.gain) {
-                        let missing_left = if missing == 0 {
-                            n > rows.len() - n
-                        } else {
-                            missing_left
-                        };
-                        best = Some(Split {
-                            feature,
-                            threshold,
-                            missing_left,
-                            gain,
-                        });
+                    if large_enough(n) && left.mass > 0. && right.mass > 0. {
+                        let gain = loss - left.loss(self.y).max(0.) - right.loss(self.y).max(0.);
+                        candidate(threshold, missing_left, n, gain);
                     }
                 };
             let move_row = |i: usize, left: &mut Stats, right: &mut Stats| {
@@ -162,6 +197,16 @@ impl Search<'_> {
                     self.rng.random_range(min..max)
                 };
                 let missing_left = missing > 0 && min != max && self.rng.random();
+                if let Some(codes) = self.unit_binary {
+                    let (n, ones) = binary_partition(column, rows, codes, threshold, missing_left);
+                    if large_enough(n) {
+                        let gain = loss
+                            - binary_loss(n, ones)
+                            - binary_loss(rows.len() - n, parent.bins[1] as usize - ones);
+                        candidate(threshold, missing_left, n, gain);
+                    }
+                    continue;
+                }
                 let mut left = Stats::new(self.y, rows[0]);
                 let mut right = parent.clone();
                 let mut n = 0;
@@ -267,15 +312,26 @@ pub(super) fn grow(
 ) -> Result<Tree> {
     let (n, p) = x.dim();
     let mass = weights.sum();
+    // Up to 2^26 rows every squared count and their sum is exact in f64,
+    // so integer counts reproduce Stats::add, including split ties.
+    let unit_binary = match y {
+        Target::Classes(codes, 2, Criterion::Gini)
+            if random && n <= 1 << 26 && weights.iter().all(|&w| w == 1.) =>
+        {
+            Some(codes)
+        }
+        _ => None,
+    };
     let mut search = Search {
         x,
         y,
         weights,
         options,
         random,
+        unit_binary,
         rng: StdRng::seed_from_u64(options.random_state),
         features: (0..p).collect(),
-        sorted: Vec::with_capacity(n),
+        sorted: Vec::with_capacity(if unit_binary.is_some() { 0 } else { n }),
     };
     let mut tree = Tree {
         nodes: Vec::new(),
