@@ -226,17 +226,17 @@ fn kmeans_rejects_seeds_that_do_not_fit_in_32_bits() -> Result<()> {
 
 #[test]
 fn lloyd_matches_strided_search_through_reassignments_and_ties() -> Result<()> {
-    for p in [1, 2, 3, 7] {
+    for (p, k) in [(1, 3), (2, 3), (3, 3), (7, 3), (16, 4), (33, 11)] {
         let x = Matrix::from_shape_fn((2049, p), |(i, j)| {
             1e10 + ((i * (3 + j) + 11 * j) % 53) as f64
         });
         let strided = x.t().as_standard_layout().into_owned().reversed_axes();
-        let init = CentroidInit::Centers(x.select(Axis(0), &[0, 1, 2]));
+        let init = CentroidInit::Centers(x.select(Axis(0), &(0..k).collect::<Vec<_>>()));
         let weights = Vector::from_shape_fn(x.nrows(), |i| (i % 7) as f64);
         for max_iter in [1, 100] {
             let cfg = KMeans {
                 max_iter,
-                ..KMeans::new(3)
+                ..KMeans::new(k)
             };
             let fit = |data: &Matrix| cfg.fit_with_options(data, Some(&weights), &init, None, 0.);
             let mut model = fit(&x)?;
@@ -249,7 +249,13 @@ fn lloyd_matches_strided_search_through_reassignments_and_ties() -> Result<()> {
             assert_eq!(model.labels, reference.labels);
             model.centers.row_mut(0).fill(1e10);
             model.centers.row_mut(1).fill(1e10 + 2.);
-            model.centers.row_mut(2).fill(1e10 + 3.);
+            for center in 2..k {
+                model.centers.row_mut(center).fill(1e10 + 3.);
+            }
+            assert_eq!(
+                model.predict(&Matrix::from_elem((37, p), 1e10 + 1.))?,
+                Labels::zeros(37)
+            );
             assert_eq!(
                 model.predict(&Matrix::from_elem((1, p), 1e10 + 1.))?,
                 array![0]
