@@ -30,26 +30,25 @@ enum CsrIndices<'py> {
 }
 
 impl CsrIndices<'_> {
-    fn into_vec(self) -> PyResult<Vec<usize>> {
-        fn widen<T: Element + Copy>(values: PyReadonlyArray1<'_, T>) -> PyResult<Vec<usize>>
+    fn into_vec(self) -> Vec<usize> {
+        fn widen<T: Element + Copy>(values: PyReadonlyArray1<'_, T>) -> Vec<usize>
         where
             usize: TryFrom<T>,
         {
-            let values = values.as_array();
-            let mut owned = Vec::with_capacity(values.len());
-            for &value in &values {
-                owned.push(usize::try_from(value).map_err(|_| {
-                    invalid("CSR indices and offsets must be nonnegative and fit usize")
-                })?);
+            // The CSR constructor rejects usize::MAX as either an index or
+            // an offset. Use that sentinel so widening has no early exit.
+            let index = |&value: &T| usize::try_from(value).unwrap_or(usize::MAX);
+            if let Ok(slice) = values.as_slice() {
+                return slice.iter().map(index).collect();
             }
-            Ok(owned)
+            values.as_array().iter().map(index).collect()
         }
 
         // Widen directly into the owned CSR buffers before releasing Python.
         match self {
             Self::I32(values) => widen(values),
             Self::I64(values) => widen(values),
-            Self::Native(values) => Ok(values.as_array().to_vec()),
+            Self::Native(values) => values.as_array().to_vec(),
         }
     }
 }
@@ -89,8 +88,8 @@ macro_rules! input {
                 indices: CsrIndices<'_>,
                 values: Y<'_>,
             ) -> PyResult<Self> {
-                let offsets = offsets.into_vec()?;
-                let indices = indices.into_vec()?;
+                let offsets = offsets.into_vec();
+                let indices = indices.into_vec();
                 let values = values.as_array().to_vec();
                 py.detach(move || CsrMatrix::$constructor(shape, offsets, indices, values))
                     .map(|x| Self(Storage::Sparse(x)))
