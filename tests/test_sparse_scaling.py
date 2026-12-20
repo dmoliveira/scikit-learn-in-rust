@@ -50,6 +50,9 @@ def test_native_csr_accepts_wide_indices_and_rejects_negative_signed_indices():
         with pytest.raises(ValueError, match="CSR"):
             storage.csr(shape, np.array([0, -1, 1], dtype=np.int32),
                         np.array([0], dtype=np.int64), np.array([1.]))
+        with pytest.raises(ValueError, match="CSR"):
+            storage.csr((2, np.iinfo(np.uintp).max), offsets, np.array([-2], dtype=np.int64),
+                        np.array([1.]))
 
 
 @pytest.mark.parametrize("sparse_first", [True, False])

@@ -30,24 +30,32 @@ enum CsrIndices<'py> {
 }
 
 impl CsrIndices<'_> {
-    fn into_vec(self) -> Vec<usize> {
-        fn widen<T: Element + Copy>(values: PyReadonlyArray1<'_, T>) -> Vec<usize>
-        where
-            usize: TryFrom<T>,
-        {
-            // The CSR constructor rejects usize::MAX as either an index or
-            // an offset. Use that sentinel so widening has no early exit.
-            let index = |&value: &T| usize::try_from(value).unwrap_or(usize::MAX);
+    fn into_vec(self, upper_bound: usize) -> Vec<usize> {
+        fn widen<T: Element>(
+            values: PyReadonlyArray1<'_, T>,
+            index: impl Fn(&T) -> usize,
+        ) -> Vec<usize> {
             if let Ok(slice) = values.as_slice() {
                 return slice.iter().map(index).collect();
             }
             values.as_array().iter().map(index).collect()
         }
 
-        // Widen directly into the owned CSR buffers before releasing Python.
+        // With ordinary dimensions, casting a negative signed value places
+        // it above the bound that the CSR constructor checks. A large column
+        // dimension or a narrowing conversion needs the explicit sentinel.
+        let ordinary = upper_bound <= isize::MAX as usize;
         match self {
-            Self::I32(values) => widen(values),
-            Self::I64(values) => widen(values),
+            Self::I32(values) if ordinary => widen(values, |&value| value as usize),
+            Self::I64(values) if ordinary && usize::BITS == 64 => {
+                widen(values, |&value| value as usize)
+            }
+            Self::I32(values) => widen(values, |&value| {
+                usize::try_from(value).unwrap_or(usize::MAX)
+            }),
+            Self::I64(values) => widen(values, |&value| {
+                usize::try_from(value).unwrap_or(usize::MAX)
+            }),
             Self::Native(values) => values.as_array().to_vec(),
         }
     }
@@ -88,9 +96,10 @@ macro_rules! input {
                 indices: CsrIndices<'_>,
                 values: Y<'_>,
             ) -> PyResult<Self> {
-                let offsets = offsets.into_vec();
-                let indices = indices.into_vec();
-                let values = values.as_array().to_vec();
+                let values = values.as_array();
+                let offsets = offsets.into_vec(values.len());
+                let indices = indices.into_vec(shape.1);
+                let values = values.to_vec();
                 py.detach(move || CsrMatrix::$constructor(shape, offsets, indices, values))
                     .map(|x| Self(Storage::Sparse(x)))
                     .map_err(invalid)
