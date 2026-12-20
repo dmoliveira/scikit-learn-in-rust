@@ -24,9 +24,9 @@ pub(crate) enum Storage<const ALLOW_NAN: bool> {
 
 #[derive(FromPyObject)]
 enum CsrIndices<'py> {
+    Native(Classes<'py>),
     I32(PyReadonlyArray1<'py, i32>),
     I64(PyReadonlyArray1<'py, i64>),
-    Native(Classes<'py>),
 }
 
 impl CsrIndices<'_> {

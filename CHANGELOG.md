@@ -37,6 +37,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- [Large sparse Python inputs](https://github.com/dmoliveira/scikit-learn-in-rust/issues/605)
+  widen SciPy's signed indices directly into the owned Rust CSR buffers,
+  reducing peak memory during fit and prediction.
 - [Dense K-means](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-lloyd.md)
   can group center comparisons for wide rows and update centers using
   contiguous slices. Distances retain the original feature order and

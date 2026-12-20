@@ -308,7 +308,10 @@ def _features(x: Any, *, allow_nan: bool = False) -> Any:
         csr.sum_duplicates()
     offsets, indices = csr.indptr, csr.indices
     index_types = (np.int32, np.int64, np.uintp)
-    if offsets.dtype not in index_types or indices.dtype not in index_types:
+    # Keep the NumPy path for smaller inputs. At this scale, copying the
+    # widened indices alone costs another 16 MiB on a 64-bit build.
+    if (indices.size < (1 << 21) or offsets.dtype not in index_types
+            or indices.dtype not in index_types):
         offsets = offsets.astype(np.uintp, copy=False)
         indices = indices.astype(np.uintp, copy=False)
     return storage.csr(csr.shape, offsets, indices, csr.data)
