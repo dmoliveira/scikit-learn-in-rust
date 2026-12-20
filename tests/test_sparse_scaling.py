@@ -13,7 +13,8 @@ import sklearn_rust as rust
 
 
 @pytest.mark.parametrize("container", [sparse.csr_matrix, sparse.csr_array, sparse.csc_array])
-def test_max_abs_matches_dense_fit_with_empty_rows_and_columns(container):
+@pytest.mark.parametrize("index_dtype", [np.int32, np.int64])
+def test_max_abs_matches_dense_fit_with_empty_rows_and_columns(container, index_dtype):
     # The first row stores 5 and -7 at the same coordinate. Its magnitude is
     # 2, not 7. The third column contains an explicit zero; the fourth is empty.
     x = sparse.csr_matrix(([0., 5., -7., -3.], [2, 0, 0, 1], [0, 3, 3, 4]), shape=(3, 4))
@@ -25,6 +26,8 @@ def test_max_abs_matches_dense_fit_with_empty_rows_and_columns(container):
     assert not x.has_canonical_format
 
     q = container(sparse.csr_matrix(([4., 0., -1., 7.], [0, 2, 1, 3], [0, 2, 2, 4]), shape=x.shape))
+    q.indptr = q.indptr.astype(index_dtype)
+    q.indices = q.indices.astype(index_dtype)
     z = model.transform(q)
     assert z.format == "csr" and z.nnz == q.nnz
     assert_allclose(z.toarray(), ref.transform(q.toarray()), rtol=1e-15)
@@ -33,6 +36,20 @@ def test_max_abs_matches_dense_fit_with_empty_rows_and_columns(container):
     assert restored.format == "csr" and restored.nnz == q.nnz
     assert_allclose(restored.toarray(), q.toarray(), rtol=1e-15)
     assert_array_equal(q.toarray(), [[4., 0., 0., 0.], [0.] * 4, [0., -1., 0., 7.]])
+
+
+def test_native_csr_accepts_wide_indices_and_rejects_negative_signed_indices():
+    from sklearn_rust import _native
+    shape = (2, 2**31 + 2)
+    offsets = np.array([0, 1, 1], dtype=np.int32)
+    for storage in (_native.Input, _native.MissingInput):
+        assert storage.csr(shape, offsets, np.array([2**31], dtype=np.int64),
+                           np.array([1.])).shape == shape
+        with pytest.raises(ValueError, match="CSR"):
+            storage.csr(shape, offsets, np.array([-1], dtype=np.int64), np.array([1.]))
+        with pytest.raises(ValueError, match="CSR"):
+            storage.csr(shape, np.array([0, -1, 1], dtype=np.int32),
+                        np.array([0], dtype=np.int64), np.array([1.]))
 
 
 @pytest.mark.parametrize("sparse_first", [True, False])

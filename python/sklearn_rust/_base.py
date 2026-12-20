@@ -306,8 +306,12 @@ def _features(x: Any, *, allow_nan: bool = False) -> Any:
     if not csr.has_canonical_format:
         csr = csr.copy()
         csr.sum_duplicates()
-    return storage.csr(csr.shape, csr.indptr.astype(np.uintp, copy=False),
-                       csr.indices.astype(np.uintp, copy=False), csr.data)
+    offsets, indices = csr.indptr, csr.indices
+    index_types = (np.int32, np.int64, np.uintp)
+    if offsets.dtype not in index_types or indices.dtype not in index_types:
+        offsets = offsets.astype(np.uintp, copy=False)
+        indices = indices.astype(np.uintp, copy=False)
+    return storage.csr(csr.shape, offsets, indices, csr.data)
 
 
 def _estimator_type_of(estimator: Any) -> str | None:
