@@ -11,6 +11,8 @@ use crate::{
 use rayon::prelude::*;
 
 mod bounds;
+#[cfg(target_os = "macos")]
+mod products;
 #[cfg(test)]
 mod study;
 
@@ -315,9 +317,18 @@ impl<'a> Batch<'a> {
         max_iter: usize,
         threshold: f64,
     ) -> Result<(Matrix, Assignments, usize)> {
+        #[cfg(target_os = "macos")]
+        let (start, converged) = products::advance(self, &mut centers, max_iter, threshold);
+        #[cfg(not(target_os = "macos"))]
+        let (start, converged) = (0, false);
+        // Always compute final distances and inertia with the ordered scan.
+        // If a product step was inconclusive, resume at its input centers.
         let mut assigned = self.assign(&centers)?;
+        if converged {
+            return Ok((centers, assigned, start));
+        }
         let mut lower = None;
-        let mut iterations = 0;
+        let mut iterations = start;
         let mut changed = true;
         while iterations < max_iter {
             iterations += 1;
@@ -328,7 +339,7 @@ impl<'a> Batch<'a> {
             let moved = shift(&centers, &next);
             // Early center moves are large. Skip the extra work altogether
             // if the first two updates already stabilized the partition.
-            if iterations == 3 && iterations < max_iter {
+            if iterations - start == 3 && iterations < max_iter {
                 lower = bounds::workspace(self, &centers);
             }
             changed = self.reassign(
