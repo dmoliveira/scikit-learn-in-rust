@@ -186,6 +186,21 @@ td {font:13px var(--mono);white-space:nowrap}
 summary {cursor:pointer;color:#d3dce6}
 details p {max-width:88ch;margin:14px 0}
 footer {border-top:1px solid var(--border);margin-top:30px;padding:24px 0 42px;color:var(--muted)}
+@media(prefers-reduced-motion:no-preference) {
+  #versions i::after,#history td[style]::after,.track::after {animation:grow .55s cubic-bezier(.2,.65,.3,1) backwards}
+  #versions i::after {transition:transform .45s,background .2s}
+  .track::after {transform-origin:left}
+  .leader,#scores a,.outlier,.extreme {animation:appear .36s ease-out backwards}
+  .leader:nth-child(2),#scores a:nth-child(n+15) {animation-delay:45ms}
+  .leader:nth-child(3),#scores a:nth-child(n+29) {animation-delay:90ms}
+  .leader:nth-child(4),#scores a:nth-child(n+43) {animation-delay:135ms}
+  .leader:nth-child(n+5),#scores a:nth-child(n+57),.outlier,.extreme {animation-delay:180ms}
+  @keyframes grow {from {transform:scaleX(0)}}
+  @keyframes appear {from {opacity:0;translate:0 4px}}
+}
+@media(prefers-reduced-motion:reduce) {
+  .metrics button {transition:none}
+}
 @media(max-width:1100px) {
   .timeline {display:block}
   .timeline>div:first-child {display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}

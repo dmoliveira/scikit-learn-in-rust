@@ -31,6 +31,10 @@ figure,.sheet {min-width:0;margin:0;padding:clamp(20px,2.5vw,32px);border:1px so
 .count b {font:14px var(--mono);color:var(--mint)}
 .tiles {display:grid;grid-template-columns:repeat(var(--columns,35),minmax(0,1fr));gap:3px;margin-top:6px}
 .tiles i {aspect-ratio:1;border-radius:1px}
+@media(prefers-reduced-motion:no-preference) {
+  .tiles i,.bar {animation:reveal .42s ease-out;transform-origin:left}
+  @keyframes reveal {from {transform:scaleX(0);opacity:.4}}
+}
 .lower,#legend span:first-child::before {background:var(--mint)}
 .higher,#legend span:nth-child(2)::before {background:var(--orange)}
 .equal,#legend span:last-child::before {background:#8c97a0}
