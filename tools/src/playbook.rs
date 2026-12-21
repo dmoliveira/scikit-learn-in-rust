@@ -1,3 +1,4 @@
+use super::site::sha256;
 use super::{chrome::Browser, notebooks::BOOKS, site};
 use anyhow::{Context, Result, ensure};
 use image::imageops::FilterType;
@@ -4100,14 +4101,6 @@ pub fn lessons() -> Result<()> {
         BOOKS.len()
     );
     Ok(())
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 fn check_published_file(browser: &mut Browser, filename: &str, local: &str) -> Result<()> {
