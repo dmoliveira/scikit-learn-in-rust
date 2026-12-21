@@ -96,16 +96,36 @@ def online(ctor, x, y, q, repeats, timed):
     return fit, predict, output, cpu
 
 
+
+def rust_api(engine, baseline):
+    """Load the selected Rust installation with the same check as a worker."""
+    if engine == "baseline":
+        sys.path.insert(0, baseline)
+    import sklearn_rust as api
+    if engine == "baseline" and not Path(api._native.__file__).resolve().is_relative_to(baseline):
+        raise ValueError("failed to load the requested baseline")
+    return api
+
+
+def build_identity(api, check_bytecode):
+    from .builds import wrapper_digest
+    return dict(extension_sha256=sha256(Path(api._native.__file__).read_bytes()).hexdigest(),
+                wrapper_sha256=wrapper_digest(api, check_bytecode=check_bytecode))
+
+
+def identify(engine, check_bytecode, baseline=None):
+    """An identity-only subprocess: no model, input buffers or timed calls."""
+    if engine not in ("rust", "baseline"):
+        raise ValueError("expected a Rust engine")
+    print(json.dumps(build_identity(rust_api(engine, baseline), check_bytecode)))
+
+
 def run(engine, config, baseline=None):
     model, options = config["estimator"], config["options"]
     if engine == "sklearn":
         api = importlib.import_module("sklearn." + config["module"])
     else:
-        if engine == "baseline":
-            sys.path.insert(0, baseline)
-        import sklearn_rust as api
-        if engine == "baseline" and not Path(api._native.__file__).resolve().is_relative_to(baseline):
-            raise ValueError("failed to load the requested baseline")
+        api = rust_api(engine, baseline)
         # Use the historical Rust default in both wheels. The baseline
         # wheel predates the explicit bootstrap keyword.
         if model == "IsolationForest" and not options.pop("bootstrap"):
@@ -174,9 +194,7 @@ def run(engine, config, baseline=None):
         result["replay"] = replay_cpu
     if engine != "sklearn":
         # Both identities are collected outside the timed calls and RSS sample.
-        from .builds import wrapper_digest
-        result["extension_sha256"] = sha256(Path(api._native.__file__).read_bytes()).hexdigest()
-        result["wrapper_sha256"] = wrapper_digest(api, check_bytecode=config.get("check_bytecode", False))
+        result.update(build_identity(api, config.get("check_bytecode", False)))
     if model == "LogisticRegression":
         result["iterations"] = int(estimator.n_iter_[0])
     if model == "QuantileRegressor":

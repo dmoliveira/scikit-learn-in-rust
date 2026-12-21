@@ -14,6 +14,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Opt in to resumable frozen three-engine BenchAtlas recordings with
+  `--resumable` and recover verified prefixes with `--resume-from` into a fresh output.
+  [Resume a frozen run](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-resume.md) ([#694](https://github.com/dmoliveira/scikit-learn-in-rust/issues/694)).
 - Score binary and multiclass predictions with weighted `matthews_corrcoef`
   in Rust and Python. [Compare two 90%-accurate classifiers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost)
   or use the score to select search candidates and tune a binary cutoff.

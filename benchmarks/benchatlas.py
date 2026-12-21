@@ -20,8 +20,10 @@ from atlas import prepared, worker
 from atlas.builds import check_builds
 from atlas.case import check_ridge, quality, raw
 from atlas.ridge import sparse_reference
+from benchatlas_resume import key as row_key, record_resumable, validate_case_metadata
 
 
+BENCHMARK_VERSION = 7  # Coordinate the version bump before merging resume support.
 DEFAULT_DATASETS = ("cancer", "concrete", "bike", "housing", "bank")
 # Only the published 35-dataset screen predates the Taxi split.
 ORIGINAL_SCREEN = "d6ef0ff47b596652bea06a0f78a0654c102d28dbea541c5607551fcb5419b693"
@@ -78,7 +80,7 @@ def settings(case, tol, trees=None):
     return "linear_model", "LogisticRegression", "predict_proba", dict(max_iter=500, tol=tol)
 
 
-def compare(case, args, rng, builds, frozen=None):
+def prepare_case(case, args, frozen=None):
     buffers, nnz = worker.pack(case)
     module, model, method, options = settings(case, args.tol, args.trees)
     shape = [*case.x.shape, case.q.shape[0]]
@@ -94,7 +96,6 @@ def compare(case, args, rng, builds, frozen=None):
             if case.source.get(field) != frozen[key]["source"].get(field):
                 raise ValueError(f"{key}: dataset provenance changed: {field}")
     sparse = args.check_ridge and case.name in ("rossmann", "taxi") and model == "Ridge" and nnz
-    expected = sparse_reference(case)[0] if sparse else None
     sklearn_options = options
     if sparse:
         if case.name == "taxi":
@@ -104,6 +105,19 @@ def compare(case, args, rng, builds, frozen=None):
     config = dict(shape=shape, nnz=nnz, targets=case.y.shape if case.y is not None else None,
                   module=module, estimator=model, options=options, method=method, repeats=args.repeats,
                   profile_csr=args.profile_csr, check_bytecode=args.check_bytecode, record_cpu=True)
+    metadata = dict(**identity, source=case.source, estimator=model, options=options,
+                    sklearn_options=sklearn_options, target_shape=config["targets"],
+                    naive=case.naive, ridge_reference="sparse" if sparse else None)
+    if getattr(args, "resumable", False) or getattr(args, "resume_from", None):
+        validate_case_metadata(metadata, frozen[row_key(metadata)])
+    return buffers, metadata, config, sparse
+
+
+def compare(case, args, rng, builds, frozen=None):
+    buffers, metadata, config, sparse = prepare_case(case, args, frozen)
+    model, options, nnz = config["estimator"], config["options"], config["nnz"]
+    sklearn_options = metadata["sklearn_options"]
+    expected = sparse_reference(case)[0] if sparse else None
     trials, scores, ridge_errors = [], {}, None
     engines = ["rust", "baseline"] if args.baseline else ["rust", "sklearn"]
     if args.three_way:
@@ -154,15 +168,109 @@ def compare(case, args, rng, builds, frozen=None):
     reference = "sklearn" if "sklearn" in engines else "baseline"
     gap = float(np.max(abs(predictions["rust"] - predictions[reference])))
     margin_gap = {k: float(np.max(abs(v - margins["rust"]))) for k, v in margins.items() if k != "rust"}
-    row = dict(**identity, source=case.source, estimator=model, options=options,
-               sklearn_options=sklearn_options, target_shape=config["targets"],
-               margin_gap=margin_gap, naive=case.naive, quality=scores, max_output_gap=gap,
-               ridge_errors=ridge_errors, ridge_reference="sparse" if sparse else None, trials=trials)
+    naive = metadata.pop("naive")
+    ridge_reference = metadata.pop("ridge_reference")
+    row = dict(**metadata, margin_gap=margin_gap, naive=naive, quality=scores,
+               max_output_gap=gap, ridge_errors=ridge_errors,
+               ridge_reference=ridge_reference, trials=trials)
     # The three-way gap above compares Rust with scikit-learn. An independent
     # Ridge reference permits changes between Rust builds, so quantify those too.
     if ridge_errors is not None:
         row["max_rust_output_gap"] = float(np.max(abs(predictions["rust"] - predictions["baseline"])))
     return row
+
+
+
+def selected_cases(args, names):
+    for name in names:
+        yield from cases(args.root, name, args.models)
+
+
+def require_complete_selection(args, frozen, observed):
+    if args.suite in ("comparable", "local") and frozen is not None:
+        missing = frozen.keys() - set(observed)
+        if args.suite == "comparable":
+            missing = {key for key in missing if key[0] not in ADDED}
+        if missing:
+            raise ValueError(f"missing frozen cases: {sorted(missing)}")
+
+
+def planned_selection(args, names, frozen):
+    """Prepare one case at a time, before opening a resumable destination."""
+    selection = []
+    for case in selected_cases(args, names):
+        # There is no exception for Taxi here. All resumable cases must
+        # already exist in the frozen screen.
+        _, metadata, _, _ = prepare_case(case, args, frozen)
+        selection.append(row_key(metadata))
+    if not selection or len(selection) != len(set(selection)):
+        raise ValueError("resume requires a nonempty, unique frozen selection")
+    require_complete_selection(args, frozen, selection)
+    return tuple(selection)
+
+
+def planned_builds(args):
+    """Read the two Rust identities in fresh processes before any fit."""
+    builds = {}
+    for engine in ("rust", "baseline"):
+        command = [sys.executable]
+        if args.check_bytecode:
+            command.append("-B")
+        command.extend([__file__, "--identify-worker", engine,
+                        json.dumps(args.check_bytecode)])
+        if engine == "baseline":
+            command.append(str(args.baseline.resolve()))
+        result = json.loads(subprocess.check_output(command, timeout=60))
+        builds[engine] = result["extension_sha256"], result["wrapper_sha256"]
+    # Apply the same rule used by measured workers, including wrappers-only.
+    check_builds({engine: dict(zip(("extension_sha256", "wrapper_sha256"), identity,
+                                   strict=True))
+                  for engine, identity in builds.items()}, builds, args.wrappers_only)
+    return builds
+
+
+def print_row(row):
+    print(row["name"], row["model"], row["tag"], row["metric"])
+    for engine, result in row["quality"].items():
+        runs = [t[engine] for t in row["trials"]]
+        times = [np.median([r[p]["median_ms"] for r in runs]) for p in ("fit", "predict")]
+        peak = max(r[p]["peak_mib"] for r in runs for p in ("fit", "predict"))
+        print(f'  {engine}: {result["score"]:.6f}  fit {times[0]:.3f} ms  '
+              f'predict {times[1]:.3f} ms  peak {peak:.1f} MiB', flush=True)
+        for warning in sorted({w for r in runs for w in r["warnings"]}):
+            print(f"    {warning}", flush=True)
+
+
+def run_resumable(args, names, screen, frozen, host, check_runner):
+    """Compute the plan, then measure only missing cases in exact order."""
+    selection = planned_selection(args, names, frozen)
+    builds = planned_builds(args)
+    host["resume_plan"] = dict(selection=selection, builds=builds, datasets=list(names),
+                               models=args.models, suite=args.suite, tol=args.tol, trees=args.trees)
+
+    iterator = iter(selected_cases(args, names))
+    position = 0
+
+    def measure(expected, rng, verified_builds):
+        nonlocal position
+        # Reopen inputs lazily after preflight. Skip completed cases without
+        # launching measured workers or consuming their RNG a second time.
+        target = selection.index(expected)
+        while position <= target:
+            case = next(iterator, None)
+            if case is None or (case.name, case.model, case.tag) != selection[position]:
+                raise ValueError("case selection changed after preflight")
+            position += 1
+        check_runner()
+        return compare(case, args, rng, verified_builds, frozen)
+
+    check_runner()
+    prefix = record_resumable(args.output, screen, host, selection, builds, measure,
+                              resume_from=args.resume_from,
+                              benchmark_version=BENCHMARK_VERSION, on_record=print_row)
+    if prefix.remaining and next(iterator, None) is not None:
+        raise ValueError("case selection changed after preflight")
+    return prefix
 
 
 def main():
@@ -192,10 +300,19 @@ def main():
     parser.add_argument("--new-revision", help="source commit of the candidate release wheel")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=3)
+    resume = parser.add_mutually_exclusive_group()
+    resume.add_argument("--resumable", action="store_true",
+                        help="record an opt-in, frozen three-engine resume plan")
+    resume.add_argument("--resume-from", type=Path,
+                        help="validate and copy a prefix made by this same resumable runner")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.three_way and not args.baseline:
         parser.error("--three-way needs --baseline")
+    resumable = args.resumable or args.resume_from is not None
+    if resumable and not (args.three_way and args.verify_screen and args.old_revision
+                          and args.new_revision):
+        parser.error("resume requires --three-way, --verify-screen and both revision labels")
     if args.wrappers_only and not args.baseline:
         parser.error("--wrappers-only needs --baseline")
     if args.check_ridge and not args.three_way:
@@ -217,6 +334,7 @@ def main():
     rng = random.Random(42)
     frozen = None
     screen_digest = None
+    screen = None
     if args.verify_screen:
         screen = args.verify_screen.read_bytes()
         _, *recorded = map(json.loads, screen.splitlines())
@@ -226,13 +344,18 @@ def main():
         screen_digest = sha256(screen).hexdigest()
     scripts = [Path(__file__), Path(__file__).with_name("workload_curve.py"),
                *sorted(Path(__file__).with_name("atlas").glob("*.py"))]
+    if resumable:
+        # Resume validation also depends on these two sources. A changed
+        # validator is a changed runner for an opt-in recording.
+        scripts.extend(Path(__file__).with_name(name) for name in
+                       ("benchatlas_resume.py", "benchatlas_report.py"))
     runner_digest = sha256(b"".join(p.read_bytes() for p in scripts)).hexdigest()
     # Read the versions the coordinator actually imports. Distribution
     # metadata can be missing or belong to a different installation.
     def optional_version(name):
         return import_module(name).__version__ if find_spec(name) is not None else None
 
-    host = dict(benchmark_version=7, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
+    host = dict(benchmark_version=BENCHMARK_VERSION, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
                 cpu_timer="process_time_ns", cpu_resolution_s=time.get_clock_info("process_time").resolution,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
                 pandas=optional_version("pandas"), pyarrow=optional_version("pyarrow"),
@@ -245,38 +368,32 @@ def main():
         host["wrappers_only"] = True
     if args.check_bytecode:
         host["check_bytecode"] = True
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    builds = {}
-    observed = set()
-    with args.output.open("x") as report:
-        print(json.dumps(host), file=report, flush=True)
-        for name in names:
-            for case in cases(args.root, name, args.models):
+    def check_runner():
+        if sha256(b"".join(p.read_bytes() for p in scripts)).hexdigest() != runner_digest:
+            raise ValueError("the benchmark runner changed during recording")
+
+    if resumable:
+        run_resumable(args, names, screen, frozen, host, check_runner)
+    else:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        builds = {}
+        observed = set()
+        with args.output.open("x") as report:
+            print(json.dumps(host), file=report, flush=True)
+            for case in selected_cases(args, names):
                 unrecorded = screen_digest == ORIGINAL_SCREEN and case.name == "taxi"
                 row = compare(case, args, rng, builds, None if unrecorded else frozen)
                 observed.add((case.name, case.model, case.tag))
                 print(json.dumps(row, allow_nan=False), file=report, flush=True)
-                print(name, case.model, case.tag, case.metric)
-                for engine, result in row["quality"].items():
-                    runs = [t[engine] for t in row["trials"]]
-                    times = [np.median([r[p]["median_ms"] for r in runs]) for p in ("fit", "predict")]
-                    peak = max(r[p]["peak_mib"] for r in runs for p in ("fit", "predict"))
-                    print(f'  {engine}: {result["score"]:.6f}  fit {times[0]:.3f} ms  '
-                          f'predict {times[1]:.3f} ms  peak {peak:.1f} MiB', flush=True)
-                    for warning in sorted({w for r in runs for w in r["warnings"]}):
-                        print(f"    {warning}", flush=True)
-    if args.suite in ("comparable", "local") and frozen is not None:
-        missing = frozen.keys() - observed
-        if args.suite == "comparable":
-            missing = {key for key in missing if key[0] not in ADDED}
-        if missing:
-            raise ValueError(f"missing frozen cases: {sorted(missing)}")
-    if sha256(b"".join(p.read_bytes() for p in scripts)).hexdigest() != runner_digest:
-        raise ValueError("the benchmark runner changed during recording")
+                print_row(row)
+        require_complete_selection(args, frozen, observed)
+    check_runner()
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--worker"]:
         worker.run(sys.argv[2], json.loads(sys.argv[3]), *sys.argv[4:])
+    elif sys.argv[1:2] == ["--identify-worker"]:
+        worker.identify(sys.argv[2], json.loads(sys.argv[3]), *sys.argv[4:])
     else:
         main()

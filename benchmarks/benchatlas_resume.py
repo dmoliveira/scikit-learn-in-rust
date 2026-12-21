@@ -1,14 +1,15 @@
-"""Offline validation of a BenchAtlas v7 prefix before resuming a recording.
+"""Validate a BenchAtlas prefix and append only missing cases to a new file.
 
-The caller must provide independently prepared current host metadata, Rust
-worker identities and the ordered case selection. No input is repaired and
-no worker is launched here. Keep this module outside atlas/ so the existing
-v7 recorder's source digest is unchanged.
+The caller supplies independently prepared host metadata, Rust worker
+identities and the ordered frozen selection. Historical v7 prefixes remain
+available to validate_prefix; the writer requires an opt-in resume plan
+recorded by the same runner. No input file is ever repaired or overwritten.
 """
 from dataclasses import dataclass
 from hashlib import sha256
 import json
 from math import isfinite
+from pathlib import Path
 import random
 from re import fullmatch
 
@@ -131,7 +132,7 @@ def validate_diagnostics(row, trial, reference_trial):
         raise ValueError(f"{case}: changed Lloyd fit")
 
 
-def validate_prefix(data, screen, expected_host, selection, expected_builds):
+def validate_prefix(data, screen, expected_host, selection, expected_builds, *, benchmark_version=7):
     """Validate a prefix, returning its original bytes and next RNG state.
 
     selection is the *planned* ordered sequence of (name, model, tag) keys.
@@ -141,20 +142,22 @@ def validate_prefix(data, screen, expected_host, selection, expected_builds):
     screen, not the special historical screen extension for Taxi.
     """
     try:
-        return _validate_prefix(data, screen, expected_host, selection, expected_builds)
+        return _validate_prefix(data, screen, expected_host, selection, expected_builds,
+                                benchmark_version)
     except (KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError(f"malformed prefix or plan: {exc}") from exc
 
 
-def _validate_prefix(data, screen, expected_host, selection, expected_builds):
+def _validate_prefix(data, screen, expected_host, selection, expected_builds, benchmark_version):
     host, *rows = records(data)
     _, *frozen = records(screen)
     if not all(field in expected_host for field in HOST_FIELDS):
         raise ValueError("incomplete expected host metadata")
     if not same(host, expected_host):
         raise ValueError("changed host, settings or revisions")
-    if host["benchmark_version"] != 7 or host["threads"] != 1 or host["seed"] != 42:
-        raise ValueError("expected the v7 single-thread seeded recorder")
+    if (host["benchmark_version"] != benchmark_version
+            or host["threads"] != 1 or host["seed"] != 42):
+        raise ValueError(f"expected the v{benchmark_version} single-thread seeded recorder")
     if host["cpu_timer"] != "process_time_ns" or not (
             isfinite(host["cpu_resolution_s"]) and 0 < host["cpu_resolution_s"] < 1):
         raise ValueError("expected process CPU clock and resolution")
@@ -191,39 +194,117 @@ def _validate_prefix(data, screen, expected_host, selection, expected_builds):
         case = key(row)
         if case != selection[index]:
             raise ValueError(f"case {index + 1}: not an exact prefix of the selection")
-        reference = cases[case]
-        for field in CASE_FIELDS:
-            if not same(row[field], reference[field]):
-                raise ValueError(f"{case}: changed {field}")
-        source, original = row["source"], reference["source"]
-        for field in ("revision", "hashes", "split"):
-            if field not in source or field not in original or not same(source[field], original[field]):
-                raise ValueError(f"{case}: changed dataset {field}")
-        # Other preparation controls must also agree, except separately
-        # measured shared PCA elapsed time (the report's replay rule).
-        if not same({k: v for k, v in source.items() if k != "shared_pca_ms"},
-                    {k: v for k, v in original.items() if k != "shared_pca_ms"}):
-            raise ValueError(f"{case}: changed dataset provenance")
-        validate_quality(row, host, case)
-        for engine in ("baseline", "sklearn"):
-            if not same(row["quality"][engine], reference["quality"][engine]):
-                raise ValueError(f"{case}: changed {engine} control results")
-        if len(row["trials"]) != rounds:
-            raise ValueError(f"{case}: incomplete rounds")
-        reference_trials = reference["trials"]
-        if len(reference_trials) not in (1, rounds):
-            raise ValueError(f"{case}: expected one or matching frozen reference rounds")
-        for round_index, (trial, order) in enumerate(zip(
-                row["trials"], recorded_orders(rounds, rng), strict=True)):
-            original_trial = reference_trials[0 if len(reference_trials) == 1 else round_index]
-            if list(trial) != order:
-                raise ValueError(f"{case}: changed seeded engine order")
-            validate_trial(trial, repeats, cpu=True, online=row["model"] == "online")
-            check_builds(trial, builds, host.get("wrappers_only", False))
-            validate_diagnostics(row, trial, original_trial)
-            if row["estimator"] == "LogisticRegression":
-                first = row["trials"][0]
-                if (trial["baseline"]["iterations"] != trial["rust"]["iterations"]
-                        or any(trial[e]["iterations"] != first[e]["iterations"] for e in ENGINES)):
-                    raise ValueError(f"{case}: changed logistic iterations")
+        validate_recorded_case(row, cases[case], host, builds, rng)
     return ValidatedPrefix(data, selection[:len(rows)], selection[len(rows):], builds, rng)
+
+
+
+def validate_case_metadata(row, reference):
+    """Check current prepared inputs, options and provenance without fitting."""
+    case = key(row)
+    for field in CASE_FIELDS:
+        if not same(row[field], reference[field]):
+            raise ValueError(f"{case}: changed {field}")
+    source, original = row["source"], reference["source"]
+    for field in ("revision", "hashes", "split"):
+        if field not in source or field not in original or not same(source[field], original[field]):
+            raise ValueError(f"{case}: changed dataset {field}")
+    # Other preparation controls must also agree, except separately
+    # measured shared PCA elapsed time (the report's replay rule).
+    if not same({k: v for k, v in source.items() if k != "shared_pca_ms"},
+                {k: v for k, v in original.items() if k != "shared_pca_ms"}):
+        raise ValueError(f"{case}: changed dataset provenance")
+
+
+
+def validate_recorded_case(row, reference, host, builds, rng):
+    """Validate one complete row and advance the supplied seeded RNG."""
+    case = key(row)
+    rounds, repeats = host["rounds"], host["repeats"]
+    validate_case_metadata(row, reference)
+    validate_quality(row, host, case)
+    for engine in ("baseline", "sklearn"):
+        if not same(row["quality"][engine], reference["quality"][engine]):
+            raise ValueError(f"{case}: changed {engine} control results")
+    if len(row["trials"]) != rounds:
+        raise ValueError(f"{case}: incomplete rounds")
+    reference_trials = reference["trials"]
+    if len(reference_trials) not in (1, rounds):
+        raise ValueError(f"{case}: expected one or matching frozen reference rounds")
+    for round_index, (trial, order) in enumerate(zip(
+            row["trials"], recorded_orders(rounds, rng), strict=True)):
+        original_trial = reference_trials[0 if len(reference_trials) == 1 else round_index]
+        if list(trial) != order:
+            raise ValueError(f"{case}: changed seeded engine order")
+        validate_trial(trial, repeats, cpu=True, online=row["model"] == "online")
+        check_builds(trial, builds, host.get("wrappers_only", False))
+        validate_diagnostics(row, trial, original_trial)
+        if row["estimator"] == "LogisticRegression":
+            first = row["trials"][0]
+            if (trial["baseline"]["iterations"] != trial["rust"]["iterations"]
+                    or any(trial[e]["iterations"] != first[e]["iterations"] for e in ENGINES)):
+                raise ValueError(f"{case}: changed logistic iterations")
+
+
+
+def json_line(value):
+    return json.dumps(value, allow_nan=False).encode("utf-8") + b"\n"
+
+
+def record_resumable(destination, screen, host, selection, expected_builds, measure,
+                     *, resume_from=None, benchmark_version=7, on_record=None):
+    """Write a new recording; the callback measures only verified missing keys.
+
+    The plan must have been independently derived by the coordinator. The
+    header's exact runner digest and plan are checked against the prefix.
+    The destination is opened exclusively *after* validation, so a race
+    cannot overwrite either the source or another process's output.
+    """
+    selection = tuple(selection)
+    plan = host.get("resume_plan")
+    if (not isinstance(plan, dict)
+            or not same(plan.get("selection"), selection)
+            or not same(plan.get("builds"), expected_builds)):
+        raise ValueError("expected an independently prepared resume plan")
+    data = Path(resume_from).read_bytes() if resume_from is not None else json_line(host)
+    prefix = validate_prefix(data, screen, host, selection, expected_builds,
+                             benchmark_version=benchmark_version)
+    _, *frozen = records(screen)
+    references = {key(row): row for row in frozen}
+    # Validate the frozen baseline identity and required controls for every
+    # selected case, even on a header-only prefix, before opening output.
+    old_extension, old_wrapper = prefix.builds["baseline"]
+    for case in selection:
+        reference = references[case]
+        reference_trials = reference["trials"]
+        if len(reference_trials) not in (1, host["rounds"]):
+            raise ValueError(f"{case}: expected one or matching frozen reference rounds")
+        for original in reference_trials:
+            baseline = original["baseline"]
+            if (baseline.get("extension_sha256") != old_extension
+                    or (baseline.get("wrapper_sha256") is not None
+                        and baseline["wrapper_sha256"] != old_wrapper)):
+                raise ValueError(f"{case}: changed historical Rust build")
+            validate_diagnostics(reference, original, original)
+
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open("xb") as report:
+        report.write(prefix.data)
+        report.flush()
+        for case in prefix.remaining:
+            # A distinct RNG reproduces the expected order during validation;
+            # the measured call itself uses and advances the original RNG.
+            check_rng = random.Random()
+            check_rng.setstate(prefix.rng.getstate())
+            row = measure(case, prefix.rng, prefix.builds)
+            if key(row) != case:
+                raise ValueError(f"{case}: measured a case outside the planned order")
+            validate_recorded_case(row, references[case], host, prefix.builds, check_rng)
+            if check_rng.getstate() != prefix.rng.getstate():
+                raise ValueError(f"{case}: measured RNG state differs from seeded order")
+            report.write(json_line(row))
+            report.flush()
+            if on_record is not None:
+                on_record(row)
+    return prefix
