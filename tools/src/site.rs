@@ -29,20 +29,18 @@ pub(super) fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
-// Download only the pinned browser asset. Never run package install scripts.
-fn three(out: &Path) -> Result<()> {
+// Only extract the pinned browser bundles and licenses. Never run package scripts.
+fn browser_bundle(out: &Path, name: &str, files: &[&str]) -> Result<()> {
     let lock: serde_json::Value = serde_json::from_slice(&fs::read("package-lock.json")?)?;
-    let pkg = &lock["packages"]["node_modules/three"];
-    let version = pkg["version"]
-        .as_str()
-        .context("missing Three.js version")?;
+    let pkg = &lock["packages"][format!("node_modules/{name}")];
+    let version = pkg["version"].as_str().context("missing bundle version")?;
     ensure!(
         version.split('.').all(|s| s.parse::<u32>().is_ok()),
-        "invalid Three.js version"
+        "invalid {name} version"
     );
-    let url = format!("https://registry.npmjs.org/three/-/three-{version}.tgz");
-    ensure!(pkg["resolved"] == url, "unexpected Three.js registry");
-    let cache = PathBuf::from(format!("target/three-{version}.tgz"));
+    let url = format!("https://registry.npmjs.org/{name}/-/{name}-{version}.tgz");
+    ensure!(pkg["resolved"] == url, "unexpected {name} registry");
+    let cache = PathBuf::from(format!("target/{name}-{version}.tgz"));
     let bytes = if cache.is_file() {
         fs::read(&cache)?
     } else {
@@ -60,32 +58,31 @@ fn three(out: &Path) -> Result<()> {
     let digest = BASE64_STANDARD.encode(Sha512::digest(&bytes));
     ensure!(
         pkg["integrity"] == format!("sha512-{digest}"),
-        "Three.js integrity check failed for {}",
+        "{name} integrity check failed for {}",
         cache.display()
     );
     if !cache.exists() {
         fs::write(&cache, &bytes)?;
     }
-    fs::create_dir_all(out)?;
+    let out = out.join(name);
+    fs::create_dir_all(&out)?;
     for f in tar::Archive::new(GzDecoder::new(bytes.as_slice())).entries()? {
         let mut f = f?;
         let path = f.path()?.into_owned();
-        if matches!(
-            path.to_str(),
-            Some(
-                "package/build/three.module.min.js"
-                    | "package/build/three.core.min.js"
-                    | "package/LICENSE"
-            )
-        ) {
+        if files.iter().any(|file| path == Path::new(file)) {
             let mut dest = fs::File::create(out.join(path.file_name().unwrap()))?;
             io::copy(&mut f, &mut dest)?;
         }
     }
-    for name in ["three.module.min.js", "three.core.min.js", "LICENSE"] {
-        ensure!(out.join(name).is_file(), "missing Three.js file {name}");
+    for file in files {
+        let dest = out.join(Path::new(file).file_name().unwrap());
+        ensure!(dest.is_file(), "missing {name} file {file}");
     }
     Ok(())
+}
+
+pub(super) fn d3(out: &Path) -> Result<()> {
+    browser_bundle(out, "d3", &["package/dist/d3.min.js", "package/LICENSE"])
 }
 
 pub fn stage() -> Result<()> {
@@ -105,7 +102,16 @@ pub fn stage() -> Result<()> {
         .tempdir_in("target")?;
     let out = build.path();
     copy_tree(Path::new("docs"), out)?;
-    three(&out.join("three"))?;
+    browser_bundle(
+        out,
+        "three",
+        &[
+            "package/build/three.module.min.js",
+            "package/build/three.core.min.js",
+            "package/LICENSE",
+        ],
+    )?;
+    d3(out)?;
     super::notebooks::build(&out.join("notebooks"), false)?;
     for (name, example) in [
         ("forest", "forest_surface"),
