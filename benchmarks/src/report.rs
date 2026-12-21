@@ -538,7 +538,7 @@ pub fn write(
     );
     fs::write(
         out.join("index.html"),
-        include_str!("../../docs/benchmarks/index.html").replace("<!--snapshot-->", &embed),
+        include_str!("../../docs/benchmarks/experiments.html").replace("<!--snapshot-->", &embed),
     )?;
     if publish {
         save(Path::new(SITE))?;

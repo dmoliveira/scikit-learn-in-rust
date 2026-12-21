@@ -136,7 +136,7 @@ export function distribution(items, mode, choose) {
     index = items.indexOf(selected);
     cursor.attr('display', index < 0 ? 'none' : null);
     if (index < 0) {
-      slider.setAttribute('aria-valuetext', 'Shared replay. Use arrow keys to choose a batch case.');
+      slider.setAttribute('aria-valuetext', `${selected.reading}. Use arrow keys to choose a ranked case.`);
       slider.setAttribute('aria-valuenow', 1);
     } else {
       slide(index);
@@ -195,13 +195,15 @@ function boxplot(items, ratios, choose) {
   el('spread').setAttribute('aria-label', `Whiskers ${ratioLabel(min)} to ${ratioLabel(max)}. ${outside.length} outliers.`);
 }
 
-// Interleaved replays have two actual CPU readings, never a fit-plus-batches estimate.
+// For early replays, sum the recorded elapsed intervals within each call.
+// Never turn interleaved updates and predictions into a batch projection.
 export function curve(row, other, clock) {
   const online = row.model === 'online';
-  const count = online ? 2 : 100;
-  const data = d3.range(1,count+1).map(n => online ?
-    ['rust', other].map(e => row.trials[0][e].replay.cpu_trials_ms[n-1]) :
-    projection(row,other,n)[clock].map(v => v/ticksPerMs));
+  const data = online ? row.trials.flatMap(trial => trial.rust.fit.trials_ms.map((_,i) =>
+    ['rust',other].map(e => trial[e].replay?.cpu_trials_ms[i] ??
+      (trial[e].fit.trials_ms[i] + trial[e].predict.trials_ms[i])))) :
+    d3.range(1,101).map(n => projection(row,other,n)[clock].map(v => v/ticksPerMs));
+  const count = data.length;
   const {svg,width} = canvas('curve',188);
   const x = d3.scaleLinear([1,count],[48,width-14]);
   const y = d3.scaleLinear([0,d3.max(data.flat())],[155,12]).nice(4);
@@ -209,7 +211,7 @@ export function curve(row, other, clock) {
     rule(svg,43,y(t),width-9,y(t));
     text(svg,36,y(t)+4,d3.format('.3~s')(t),'end');
   }
-  for (const t of online ? [1,2] : [1,25,50,75,100]) text(svg,x(t),180,t);
+  for (const t of online ? d3.range(1,count+1) : [1,25,50,75,100]) text(svg,x(t),180,t);
   const guide = rule(svg,0,6,0,155,'guide');
   const points = ['candidate','reference'].map((cls,i) => {
     const path = d3.line().x((_,j) => x(j+1)).y(d => y(d[i]));

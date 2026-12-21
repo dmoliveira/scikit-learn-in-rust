@@ -1,4 +1,4 @@
-import {curve, distribution, ratioLabel, ring} from './atlas-plots.js';
+import {curve, distribution, ratioLabel, ring} from './atlas-plots.js?v=2';
 
 // Case numbers are the data-line positions in the checksum-pinned v9 recording.
 // Keep folds, seeds and representations separate, including in the issue ledger.
@@ -23,7 +23,24 @@ let other = params.get('vs') === 'baseline' ? 'baseline' : 'sklearn';
 let clock = params.get('clock') === 'cpu' ? 'cpu' : 'elapsed';
 let metric = Object.hasOwn(titles,params.get('metric')) ? params.get('metric') : 'fit';
 let mode = params.get('view') === 'bars' ? 'bars' : 'line';
-let cases, selected, highlight;
+let edition, host, cases, selected, highlight;
+let pending = 0;
+const recordings = new Map();
+
+function load(d) {
+  if (!recordings.has(d)) {
+    const request = verifiedRecording(`v${d.version}`,dataFile(d),d.sha256).catch(error => {
+      recordings.delete(d);
+      throw error;
+    });
+    recordings.set(d,request);
+  }
+  return recordings.get(d);
+}
+
+const ratioText = m => m.newValue === 0 ? (m.oldValue === 0 ? 'Both zero' : 'Rust zero') :
+  ratioLabel(m.oldValue/m.newValue);
+const verdict = gap => ({win:'Better',loss:'Worse',tie:'Tied'})[state(gap)];
 
 function measure(row,key) {
   if (key === 'quality' || key === 'rss') return difference(row,other,key);
@@ -37,7 +54,7 @@ function outcome(item,key) {
   const m = item.stats[key];
   if (!m) return 'Shared replay';
   if (key === 'quality') return `${metrics[item.row.metric]} · Rust ${m.newValue.toFixed(6)} vs ${m.oldValue.toFixed(6)}`;
-  return `${ratioLabel(m.oldValue/m.newValue)} · Rust ${cost(m.newValue,key)} vs ${cost(m.oldValue,key)}`;
+  return `${ratioText(m)} · Rust ${cost(m.newValue,key)} vs ${cost(m.oldValue,key)}`;
 }
 
 function describe(row,i) {
@@ -69,15 +86,45 @@ function summary(button) {
   ring(button, counts);
 }
 
-function currentLink(item) {
-  const url = new URL('atlas-v9.html',location.href);
-  url.searchParams.set('case',item.id);
-  if (other !== 'sklearn') url.searchParams.set('vs',other);
-  if (clock !== 'elapsed') url.searchParams.set('clock',clock);
-  if (metric !== 'fit') url.searchParams.set('metric',metric);
-  if (mode !== 'line') url.searchParams.set('view',mode);
+function currentLink(item, d = edition) {
+  const url = chartURL(d,item.id,other,clock,metric,mode);
   url.hash = 'detail';
   return url;
+}
+
+function versionLink(d, hash) {
+  const a = element('a');
+  a.href = chartURL(d,selected.id,other,clock,metric,mode) + hash;
+  a.onclick = event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    switchEdition(d,selected.id,hash);
+  };
+  return a;
+}
+
+function versions() {
+  const timed = ['fit','response'].includes(metric);
+  const cpu = timed && clock === 'cpu';
+  const key = cpu ? metric+'CPU' : metric;
+  const label = timed ? `${clock === 'cpu' ? 'CPU' : 'Elapsed'} ${metric === 'fit' ? 'fit' : 'prediction'}` : titles[metric];
+  el('stripNote').textContent = `${label} wins`;
+  for (const [i,d] of editions.entries()) {
+    const count = d[other][key];
+    const total = cpu || metric.endsWith('RSS') ? d.batch : d.cases;
+    const a = el('versions').children[i] ?? versionLink(d,'');
+    if (!a.parentNode) {
+      a.append(element('b',`v${d.version}`),element('span'),element('i'));
+      el('versions').append(a);
+    }
+    a.querySelector('span').textContent = count == null ? '—' : `${count}/${total}`;
+    a.style.setProperty('--portion',(count ?? 0)/total);
+    a.title = `v${d.version} · Rust ${d.candidate} · ${count == null ? 'No CPU clock. Open elapsed times' :
+      `${count} wins in ${total} cases`}`;
+    a.setAttribute('aria-label',a.title);
+    if (d === edition) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  }
 }
 
 function link(item,cls) {
@@ -117,6 +164,8 @@ function leaders(items) {
     return a;
   }));
   el('leaders').classList.toggle('scroll',quality);
+  if (!losses.length) el('leaders').append(element('p','No shortfalls for this measure.'));
+  el('showGaps').hidden = !losses.length;
   el('showGaps').textContent = losses.length === 1 ? 'See the case in the index →' : `See all ${losses.length} cases with gaps →`;
   el('showGaps').onclick = () => {
     el('search').value = '';
@@ -138,27 +187,38 @@ function scoreGrid() {
 
 function plots() {
   const quality = metric === 'quality';
-  const items = cases.filter(d => d.stats[metric]);
+  const measured = cases.filter(d => d.stats[metric]);
+  // A sampled increase of zero is real, but has no position on a logarithmic axis.
+  const onScale = d => quality || (d.ratio > 0 && Number.isFinite(d.ratio));
+  const items = measured.filter(onScale);
+  const omitted = measured.filter(d => !onScale(d));
+  el('unscaled').hidden = !omitted.length;
+  el('unscaled').replaceChildren('Zero increase · off log scale: ',...omitted.map(item => {
+    const a = link(item,item.state);
+    a.textContent = `#${item.code} ${item.name}`;
+    a.title = item.reading;
+    return a;
+  }));
   const count = items.length;
   el('plotTitle').textContent = quality ? 'Score by case' : `${titles[metric]} ratios`;
   el('plotNote').textContent = quality ? 'Primary score at six decimals · + better, = tied, − worse' :
     `${referenceName(other)} ÷ Rust · ${count} ranked cases · log scale · above 1× favors Rust`;
   if (!quality) {
-    const method = element('a','One round ↘');
+    const method = element('a',host.rounds === 1 ? 'One round ↘' : `${host.rounds} rounds ↘`);
     method.href = '#method';
     method.onclick = () => { el('method').open = true; };
     el('plotNote').append(' · ', method);
   }
   el('scope').hidden = !memory.includes(metric);
-  el('plotMode').hidden = el('ranked').hidden = el('box').hidden = quality;
+  el('plotMode').hidden = el('ranked').hidden = el('box').hidden = quality || !count;
   el('scores').hidden = !quality;
   if (quality) {
     scoreGrid();
     highlight = null;
-  } else {
+  } else if (count) {
     items.sort((a,b) => a.ratio-b.ratio);
     highlight = distribution(items,mode, item => select(item));
-  }
+  } else highlight = null;
   highlight?.(selected);
 }
 
@@ -169,8 +229,13 @@ function measurements(item) {
   el('caseTitle').textContent = item.name;
   const [n,p,q] = row.shape.map(number);
   el('shape').textContent = `${item.model} · ${n} train / ${q} test · ${p} features`;
-  el('calls').href = `benchatlas.html?run=v9&case=${item.id}&vs=${other}#results`;
-  el('permalink').href = currentLink(item);
+  const url = currentLink(item);
+  el('permalink').href = url;
+  url.pathname += 'benchatlas.html';
+  url.searchParams.set('run',runKey(edition));
+  url.searchParams.set('vs',other);
+  url.hash = 'results';
+  el('calls').href = el('trials').href = url;
   el('versus').textContent = referenceName(other);
   const online = row.model === 'online';
   const table = el('values');
@@ -193,26 +258,33 @@ function measurements(item) {
     const label = score ? metrics[row.metric] : `${titles[key]} · ${memory.includes(key) ? 'MiB' : unit}`;
     add(label,m.newValue,m.oldValue,score ? n => n.toFixed(6) : number,state(m.gap));
   }
-  if (online) {
+  if (online && host.cpu_timer) {
     const cpu = e => cpuTime(row,e,'replay');
     add('Replay CPU · ms',cpu('rust'),cpu(other),number,state(cpu('rust')-cpu(other)));
   }
   const notes = [];
-  if (online) notes.push('Elapsed update and prediction totals share one replay CPU interval and peak.');
+  if (online) notes.push(`Elapsed update and prediction totals share one replay ${host.cpu_timer ? 'CPU interval and ' : ''}peak.`);
   const controls = {electricity:'persistence',beir:'BM25',taxi:'pickup-zone median'};
-  if (item.control) notes.push(`Both engines trail the ${controls[row.name]} control (${row.naive.toFixed(6)}).`);
+  if (item.control) notes.push(`Rust trails the ${controls[row.name] ?? 'simple'} control (${row.naive.toFixed(6)}).`);
   if (row.name === 'taxi') notes.push('The scikit-learn fit uses sparse CG at tolerance 10⁻¹².');
-  if (item.code === '33') notes.push('The corrected Ridge solve is closer to the independent solution despite higher RMSE than old Rust.');
-  if (row.model === 'extra' || row.model === 'isolation') notes.push('Matching seeds across libraries can produce different trees.');
+  if (item.id === 'energy-ridge-fold3' && row.ridge_errors?.rust < row.ridge_errors?.baseline &&
+      row.quality.rust.score > row.quality.baseline.score) notes.push('The corrected Ridge solve is closer to the independent solution despite higher RMSE than old Rust.');
+  if (row.model === 'isolation' && !row.options.bootstrap) notes.push('In v1 Rust sampled with replacement and scikit-learn without replacement.');
+  else if (row.model === 'extra' || row.model === 'isolation') notes.push('Matching seeds across libraries can produce different trees.');
   el('context').textContent = notes.join(' ');
-  const issues = [724,...Object.keys(investigations).filter(n => investigations[n].includes(+item.code))];
-  el('issues').replaceChildren('Findings',...issues.map(n => {
-    const a = element('a', `#${n} ↗`);
-    a.href = `https://github.com/dmoliveira/scikit-learn-in-rust/issues/${n}`;
-    return a;
-  }));
-  el('curveTitle').textContent = online ? 'Measured replay CPU' : 'One fit, repeated predictions';
-  el('curveNote').textContent = online ? 'Two recorded calls · CPU ms per full replay' :
+  const issues = el('issues');
+  issues.hidden = edition.version !== 9;
+  issues.replaceChildren();
+  if (!issues.hidden) {
+    issues.append('Findings');
+    for (const n of [724,...Object.keys(investigations).filter(n => investigations[n].includes(+item.code))]) {
+      const a = element('a', `#${n} ↗`);
+      a.href = `https://github.com/dmoliveira/scikit-learn-in-rust/issues/${n}`;
+      issues.append(a);
+    }
+  }
+  el('curveTitle').textContent = online ? (host.cpu_timer ? 'Measured replay CPU' : 'Measured replay time') : 'One fit, repeated predictions';
+  el('curveNote').textContent = online ? `${host.repeats * host.rounds} recorded calls · ${host.cpu_timer ? 'CPU' : 'Update + prediction elapsed'} ms per replay` :
     `Projected ${clock} ms for 1–100 batches of ${q} rows, at a constant cost per batch.`;
 }
 
@@ -221,6 +293,10 @@ function select(item,hash = location.hash) {
   measurements(item);
   highlight?.(item);
   curve(item.row,other,clock);
+  for (const [i,a] of [...el('versions').children].entries()) {
+    a.href = chartURL(editions[i],item.id,other,clock,metric,mode);
+  }
+  compareCase();
   const a = el('active');
   a.replaceChildren(element('b',`${item.code} · ${item.name}`),element('span',item.reading,item.state),element('b','Inspect →'));
   a.setAttribute('aria-label',`Inspect ${item.name} ${item.model} · ${item.reading}`);
@@ -257,7 +333,7 @@ function register() {
       const cell = tr.insertCell();
       const m = item.stats[key];
       const cls = m ? state(m.gap) : 'shared';
-      const label = !m ? '—' : key === 'quality' ? {win:'Better',loss:'Worse',tie:'Tied'}[cls] : ratioLabel(m.oldValue/m.newValue);
+      const label = !m ? '—' : key === 'quality' ? verdict(m.gap) : ratioText(m);
       cell.append(element('span',label,cls));
       cell.title = outcome(item,key);
     }
@@ -266,7 +342,7 @@ function register() {
   }));
 }
 
-function update() {
+function update(hash) {
   for (const item of cases) {
     item.stats = Object.fromEntries(Object.keys(titles).map(k => [k,measure(item.row,k)]));
     const m = item.stats[metric];
@@ -278,21 +354,124 @@ function update() {
   for (const button of document.querySelectorAll('[data-clock]')) button.setAttribute('aria-pressed',button.dataset.clock === clock);
   for (const button of document.querySelectorAll('[data-view]')) button.setAttribute('aria-pressed',button.dataset.view === mode);
   document.querySelectorAll('[data-metric]').forEach(summary);
+  versions();
   leaders(cases.filter(item => item.stats[metric]));
   register();
   plots();
-  select(selected);
+  select(selected,hash);
+}
+
+// Fetch older recordings only when the reader asks for this case's history.
+async function compareCase() {
+  const panel = el('history');
+  if (!panel.open) return;
+  const item = selected;
+  const note = el('historyNote');
+  const table = panel.querySelector('table');
+  table.hidden = true;
+  note.textContent = 'Checking the other recordings…';
+  const results = await Promise.allSettled(editions.map(load));
+  if (selected !== item || !panel.open) return;
+  const score = metric === 'quality';
+  const timed = metric === 'fit' || metric === 'response';
+  const unit = score ? metrics[item.row.metric] : `${titles[metric]} · ${timed ? clock+' ms' : 'MiB'}`;
+  note.textContent = `${item.name} · ${item.model} · ${unit}. Each version uses its own reference measurement.`;
+  el('historyRef').textContent = referenceName(other);
+  const body = el('historyRows');
+  body.replaceChildren();
+  const cells = [];
+  for (const [i,result] of results.entries()) {
+    const d = editions[i];
+    const tr = body.insertRow();
+    const th = element('th');
+    tr.append(th);
+    const row = result.value?.rows.find(r => caseId(r) === item.id);
+    const a = row ? versionLink(d,'#detail') : element('span');
+    a.textContent = `v${d.version}`;
+    if (d === edition) a.setAttribute('aria-current','page');
+    th.append(a);
+    const missing = result.status === 'rejected' ? 'Verification failed' : !row ? 'Not recorded' :
+      timed && clock === 'cpu' && !result.value.host.cpu_timer ? 'No CPU clock' : null;
+    const m = missing ? null : measure(row,metric);
+    if (!m) {
+      const td = tr.insertCell();
+      td.colSpan = 3;
+      td.textContent = missing ?? 'Shared replay';
+      continue;
+    }
+    for (const v of [m.newValue,m.oldValue]) {
+      const td = tr.insertCell();
+      td.textContent = score ? v.toFixed(6) : number(v);
+      if (!score) cells.push([td,v]);
+    }
+    const td = tr.insertCell();
+    td.textContent = score ? verdict(m.gap) : ratioText(m);
+    td.className = state(m.gap);
+  }
+  const max = Math.max(...cells.map(([,v]) => v),0);
+  for (const [td,v] of cells) td.style.setProperty('--portion',max ? v/max : 0);
+  table.hidden = false;
+}
+
+async function switchEdition(d,id,hash,notice = '') {
+  const token = ++pending;
+  const status = el('status');
+  const dashboard = el('dashboard');
+  dashboard.setAttribute('aria-busy','true');
+  let data;
+  try {
+    data = await load(d);
+  } catch (error) {
+    if (pending !== token) return;
+    dashboard.removeAttribute('aria-busy');
+    status.hidden = false;
+    status.textContent = `${error.message} ${edition ? `Still showing v${edition.version}.` : ''}`;
+    return;
+  }
+  if (pending !== token) return;
+  dashboard.removeAttribute('aria-busy');
+  edition = d;
+  host = data.host;
+  cases = data.rows.map(describe);
+  const requested = cases.find(item => item.id === id);
+  selected = requested ?? cases.find(item => item.id === 'ieee-linear') ?? cases[0];
+  const version = `v${d.version}`;
+  const messages = [notice];
+  if (id && !requested) messages.push(`Case not recorded in ${version}. Showing ${selected.name}.`);
+  if (!host.cpu_timer && clock === 'cpu') {
+    clock = 'elapsed';
+    messages.push(`No CPU clock in ${version}. Showing elapsed time.`);
+  }
+  status.textContent = messages.filter(Boolean).join(' ');
+  status.hidden = !status.textContent;
+  document.title = `BenchAtlas ${version} · Benchmarks`;
+  el('edition').textContent = `BenchAtlas ${version}`;
+  el('coverage').replaceChildren(`${d.cases} cases · ${d.datasets} datasets `,
+    element('span',`${host.cpu} · ${host.threads} thread${host.threads === 1 ? '' : 's'}`));
+  el('candidate').textContent = `Rust ${d.version === 9 ? '0.14.0' : d.candidate} vs`;
+  el('reference').options[0].text = `scikit-learn ${host.sklearn}`;
+  el('reference').options[1].text = `Old Rust · ${host.baseline_revision?.slice(0,8) ?? 'fdfa4413'}`;
+  el('cpu').disabled = !host.cpu_timer;
+  el('cpu').textContent = host.cpu_timer ? 'CPU' : 'CPU from v6';
+  el('sample').textContent = `${version} · Rust ${d.candidate} · ${host.rounds} round${host.rounds === 1 ? '' : 's'} × ${host.repeats} timed calls per phase. ` +
+    `Timings are medians. ${d.batch} batch cases support projections. ` +
+    (host.cpu_timer ? 'CPU time sums work across process threads.' : 'Only elapsed time was recorded.');
+  el('guide').href = guide(d);
+  el('download').href = dataFile(d);
+  el('download').download = `benchatlas-${version}.jsonl`;
+  el('findings').textContent = d.version === 9 ? 'v9 findings by case ↗' : 'BenchAtlas roadmap ↗';
+  el('findings').href = `https://github.com/dmoliveira/scikit-learn-in-rust/issues/${d.version === 9 ? 724 : 588}`;
+  el('pick').replaceChildren(...cases.map(item => new Option(`${item.code} · ${item.name} · ${item.model}`,item.id)));
+  dashboard.hidden = false;
+  update(hash);
+  if (['#detail','#cases','#method'].includes(hash)) {
+    if (hash === '#method') el('method').open = true;
+    el(hash.slice(1)).scrollIntoView();
+  }
 }
 
 async function start() {
   if (!window.d3) throw Error('D3 is unavailable. Open the staged playbook or retry the live page.');
-  const {rows} = await verifiedRecording('v9',`../research/${v9.file}.jsonl`,v9.sha256);
-  cases = rows.map(describe);
-  const requested = cases.find(d => d.id === params.get('case'));
-  selected = requested ?? cases.find(d => d.id === 'ieee-linear');
-  if (requested || !params.has('case')) el('status').hidden = true;
-  else el('status').textContent = 'Unknown v9 case. Showing IEEE-CIS Fraud. Choose a case below.';
-  el('dashboard').hidden = false;
   el('reference').value = other;
   el('reference').onchange = e => {other = e.target.value; update();};
   if (memory.includes(metric)) el('memory').value = metric;
@@ -310,8 +489,8 @@ async function start() {
   for (const button of document.querySelectorAll('[data-view]')) {
     button.onclick = () => {mode = button.dataset.view; update();};
   }
-  el('pick').replaceChildren(...cases.map(d => new Option(`${d.code} · ${d.name} · ${d.model}`,d.id)));
   el('pick').onchange = e => select(cases[e.target.selectedIndex]);
+  el('history').ontoggle = compareCase;
   el('permalink').onclick = async event => {
     event.preventDefault();
     const link = el('permalink');
@@ -330,8 +509,10 @@ async function start() {
     register();
     el('search').focus();
   };
-  update();
-  if (['#detail','#cases','#method'].includes(location.hash)) el(location.hash.slice(1)).scrollIntoView();
+  const requested = editionFor(params.get('run'));
+  await switchEdition(requested ?? latest,params.get('case'),location.hash,
+    !requested && params.has('run') ? `Unknown edition. Showing v${latest.version}.` : '');
+  if (!edition) return;
   let width = el('dashboard').clientWidth;
   new ResizeObserver(() => {
     if (width === el('dashboard').clientWidth) return;

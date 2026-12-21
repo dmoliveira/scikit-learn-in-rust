@@ -3,313 +3,193 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Rust vs Python scikit-learn · Training, inference, RAM and model quality</title>
-  <meta name="description" content="Compare Rust and Python scikit-learn on identical train and test splits. Explore training time, inference throughput, memory and held-out quality by use case.">
-  <meta name="theme-color" content="#101417">
-  <style>
-    :root{color-scheme:dark;--bg:#101417;--card:#161c20;--line:#334047;--text:#f5f1e9;--muted:#adbac0;--rust:#ff875a;--py:#91e8d0;--mono:ui-monospace,Menlo,Consolas,monospace}
-    *{box-sizing:border-box}
-    html{scroll-padding:20px}
-    body{margin:0;color:var(--text);background:var(--bg);font:16px/1.55 system-ui,sans-serif}
-    main,nav{width:min(1200px,92%);margin:auto}
-    nav,.line,.legend,.switches,.intro{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-    header{border-bottom:1px solid var(--line)}
-    nav{min-height:74px;font-size:14px;gap:22px}
-    a,button,select{color:inherit;cursor:pointer;font:inherit}
-    button,select{border:1px solid var(--line);border-radius:8px;background:var(--card)}
-    button:hover,select:hover{border-color:var(--muted)}
-    :focus-visible{outline:2px solid var(--py);outline-offset:3px}
-    a{text-decoration:none;color:var(--py)}
-    a:hover{text-decoration:underline;text-underline-offset:4px}
-    nav a:first-child{margin-right:auto;font-weight:650;color:var(--text)}
-    .intro,.line{justify-content:space-between}
-    .intro{margin:54px 0 32px;align-items:end}
-    small,p,footer,.hint{color:var(--muted)}
-    p{margin:10px 0}
-    .intro p{max-width:66ch}
-    .tag{font:12px/1.5 var(--mono);text-transform:uppercase;letter-spacing:1.6px;color:var(--py)}
-    h1,h2,h3{margin:0;line-height:1.1;letter-spacing:-.047em}
-    h1{font-size:clamp(38px,5vw,66px);margin:14px 0 18px}
-    h2{font-size:26px}
-    h3{font-size:20px;margin:28px 0 10px}
-    .rs{color:var(--rust)}.py{color:var(--py)}
-    code{font:14px/1.6 var(--mono);color:var(--text);overflow-wrap:anywhere}
-    .intro code{background:#0a0e10;border:1px solid var(--line);border-radius:10px;padding:13px 16px;margin-bottom:10px}
-    .switches{gap:8px;margin:28px 0 18px}
-    .switches button{padding:9px 15px;font-size:14px;font-weight:550}
-    .switches [aria-pressed=true]{background:var(--rust);color:#1b130e;border-color:var(--rust)}
-    .grid{display:grid;grid-template-columns:1.24fr 1fr;gap:20px;align-items:start}
-    article{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
-    .legend{font:13px var(--mono)}
-    .legend span:before{content:"";display:inline-block;width:9px;height:9px;background:currentColor;margin-right:6px;border-radius:2px}
-    .hint,article p{font-size:14px}
-    #pairs{margin:22px -10px 0}
-    .pair{display:grid;grid-template-columns:minmax(165px,38%) 1fr;align-items:center;text-align:left;gap:14px;width:100%;padding:15px 10px;border:1px solid transparent}
-    .pair+.pair{margin-top:4px}
-    .pair:hover{background:#ffffff07}
-    .pair[aria-pressed=true]{border-color:#ff875a70;background:#ff875a0b}
-    .pair strong{display:block;font-size:16px;letter-spacing:-.03em}
-    .pair small{display:block;font:12px/1.8 var(--mono);overflow-wrap:anywhere}
-    .bars{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 12px;font:13px var(--mono);text-align:right}
-    .track{height:9px;background:#304048;border-radius:4px;overflow:hidden}
-    .track i{display:block;height:100%;background:currentColor;border-radius:inherit;transform-origin:left}
-    @media(prefers-reduced-motion:no-preference){
-      .track i{animation:enter .45s ease-out both}
-      @keyframes enter{from{transform:scaleX(0)} to{transform:scaleX(1)}}
+  <meta name="theme-color" content="#0d1218">
+  <meta name="description" content="Compare Rust and scikit-learn across BenchAtlas editions. Explore time, memory and prediction quality, from distributions down to individual calls.">
+  <title>Benchmarks · Scikit-learn in Rust</title>
+  <script>
+    // Links to the original seven experiments used only a fragment.
+    if (!location.search && /^#(ridge|logistic|digits|kmeans|scale|kde|forest|metrics)$/.test(location.hash)) {
+      location.replace('experiments.html' + location.hash);
     }
-    #detail select{padding:10px;width:100%;margin-top:12px;font-size:19px;font-weight:600}
-    #detail code{color:var(--muted);font-size:13px}
-    table{border-collapse:collapse;width:100%;text-align:right;font:13px/1.5 var(--mono);font-variant-numeric:tabular-nums}
-    th,td{border-bottom:1px solid var(--line);padding:8px 0 8px 10px;white-space:nowrap}
-    th{font-weight:500}
-    th:first-child,td:first-child{white-space:normal;color:var(--muted);padding-left:0;text-align:left;font:14px/1.4 system-ui,sans-serif}
-    th:nth-child(2){color:var(--rust)}
-    th:nth-child(3){color:var(--py)}
-    #agreement{color:var(--py);font:13px/1.5 var(--mono);margin:15px 0 0}
-    #spread{margin-top:18px;font-size:14px}
-    #spread table{margin-top:8px}
-    #ratio{border-left:2px solid var(--rust);padding-left:12px;font-size:15px;color:var(--text);margin-block:18px}
-    footer{margin:34px 0 64px;font-size:14px;max-width:94ch}
-    summary{color:var(--text);font-weight:600;cursor:pointer}
-    footer code{font-size:13px}
-    #back{display:none}
-    @media(max-width:1000px){
-      .grid{grid-template-columns:minmax(0,1fr)}
-      main{max-width:720px}
-      #back{display:inline-block;margin-top:18px}
-    }
-    @media(max-width:560px){
-      nav{font-size:13px;gap:12px;min-height:62px}
-      .intro{margin:36px 0 16px}
-      .intro code{font-size:12px}
-      .switches{gap:6px}
-      .switches button{padding:8px 10px;font-size:13px}
-      article{padding:18px}
-      .pair{grid-template-columns:1fr;gap:8px;padding-block:12px}
-      .pair small{font-size:11px}
-      .pair strong{font-size:16px}
-      .bars{gap:6px 10px}
-      table{font-size:12px}
-      th,td{padding-left:6px}
-      th:first-child,td:first-child{font-size:13px}
-    }
-  </style>
+  </script>
+  <link rel="stylesheet" href="atlas.css">
+  <script src="../d3/d3.min.js?v=7.9.0" defer></script>
+  <script src="editions.js" defer></script>
+  <script src="benchatlas-data.js?v=2" defer></script>
+  <script type="module" src="atlas.js"></script>
 </head>
 <body>
-<header><nav>
-  <a href="https://dmoliveira.github.io/scikit-learn-in-rust/#speed">← Playbook</a>
-  <a href="benchatlas.html?run=v9#results">BenchAtlas v9 · 36 datasets</a>
-  <a href="atlas-v9.html">Chart all 71 cases →</a>
-  <a href="https://dmoliveira.github.io/scikit-learn-in-rust/reliability/">Estimator evidence</a>
-  <a href="report.csv" download>CSV ↓</a><a href="report.json" download>Raw trials ↓</a>
-</nav></header>
-<main>
-  <div class="intro">
-    <div>
-      <div class="tag">Benchmark lab / Early experiments</div>
-      <h1><span class="rs">Rust</span> vs. <span class="py">Python</span></h1>
-      <p>Same training rows, same held-out cases. Pick a metric to compare implementations, then select an experiment to check prediction quality.</p>
-      <div id="run" class="hint"></div>
-    </div>
-    <code id="command">cargo xtask benchmark all</code>
-  </div>
-  <div class="switches" id="metrics" role="group" aria-label="Compare by"></div>
-  <div class="grid">
-    <article>
-      <div class="line">
-        <h2 id="measure"></h2>
-        <div class="legend"><span class="rs">Rust</span><span class="py">Python</span></div>
+  <a class="skip" href="#cases">Skip to all cases</a>
+  <header>
+    <nav class="wrap" aria-label="Benchmarks">
+      <a class="brand" href="./">
+        <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+          <path d="M2 16 16 8l14 8-14 8z" fill="#409b90"/>
+          <path d="m2 22 14 8 14-8" fill="none" stroke="#6ce2bd" stroke-width="2.5"/>
+          <path d="M2 10 16 2l14 8-14 8z" fill="#6ce2bd" stroke="#0d1218" stroke-width="2"/>
+        </svg>Benchmarks <span id="edition">BenchAtlas</span>
+      </a>
+      <a href="#cases">Case index</a>
+      <a href="benchatlas.html#results" id="trials">Raw trials</a>
+      <a href="experiments.html">Quick suite</a>
+      <a href="../#speed">Playbook ↗</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div class="intro row">
+      <div>
+        <h1>Performance by case</h1>
+        <p id="coverage"></p>
       </div>
-      <p id="scale"></p>
-      <div id="pairs"></div>
-    </article>
-    <article id="detail">
-      <label for="experiment" class="tag">Experiment details</label>
-      <select id="experiment"></select>
-      <p id="model"></p>
-      <div id="shape" class="hint"></div>
-      <p id="ratio"></p>
-      <table aria-label="Performance by engine">
-        <thead><tr><th>Per full pass</th><th>Rust</th><th>Python</th></tr></thead>
-        <tbody id="performance"></tbody>
-      </table>
-      <h3>Held-out quality</h3>
-      <table aria-label="Test metrics by engine">
-        <thead><tr><th>Better ↑ / ↓</th><th>Rust</th><th>Python</th><th id="dummy" hidden>Dummy</th></tr></thead>
-        <tbody id="quality"></tbody>
-      </table>
-      <div id="agreement"></div>
-      <p id="curves" hidden><a>What changes with the batch size? →</a></p>
-      <details id="spread">
-        <summary>Timing range across trials</summary>
-        <table aria-label="Fastest and slowest calls">
-          <thead><tr><th>ms</th><th>Rust</th><th>Python</th></tr></thead>
-          <tbody id="ranges"></tbody>
-        </table>
+      <div class="controls">
+        <label><span id="candidate">Rust vs</span>
+          <select id="reference">
+            <option value="sklearn">scikit-learn</option>
+            <option value="baseline">Old Rust</option>
+          </select>
+        </label>
+        <div class="switch" role="group" aria-label="Timing clock">
+          <button data-clock="elapsed" aria-pressed="true">Elapsed</button>
+          <button data-clock="cpu" aria-pressed="false" id="cpu">CPU</button>
+        </div>
+      </div>
+    </div>
+    <p id="status" role="status">Checking the recording…</p>
+    <noscript><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md">Read the measurements without JavaScript →</a></noscript>
+    <div id="dashboard" hidden>
+      <div class="metrics" role="group" aria-label="Choose a metric to explore">
+        <button data-metric="fit"></button>
+        <button data-metric="response"></button>
+        <button data-metric="rss"></button>
+        <button data-metric="quality"></button>
+      </div>
+      <section class="timeline" aria-labelledby="stripTitle">
+        <div><h2 id="stripTitle">Versions</h2><p id="stripNote"></p></div>
+        <div id="versions"></div>
+      </section>
+      <div class="overview">
+        <section class="panel distribution" aria-labelledby="plotTitle">
+          <div class="row">
+            <h2 id="plotTitle"></h2>
+            <div class="switch" id="plotMode" role="group" aria-label="Ranked chart type">
+              <button data-view="line" aria-pressed="true">
+                <svg viewBox="0 0 18 14" aria-hidden="true"><path d="m1 12 5-6 4 3 7-8"/></svg>Line
+              </button>
+              <button data-view="bars" aria-pressed="false">
+                <svg viewBox="0 0 18 14" aria-hidden="true"><path d="M3 13V8m6 5V1m6 12V5" stroke-width="3"/></svg>Bars
+              </button>
+            </div>
+          </div>
+          <div class="row" id="scope" hidden>
+            <label>Memory
+              <select id="memory">
+                <option value="rss">Worker peak</option>
+                <option value="fitRSS">Training increase</option>
+                <option value="queryRSS">Prediction increase</option>
+              </select>
+            </label>
+          </div>
+          <p id="plotNote"></p>
+          <div id="ranked" role="slider" tabindex="0" aria-valuemin="1" aria-label="Case rank, lowest ratio first" aria-describedby="plotNote"></div>
+          <div id="scores" hidden></div>
+          <div id="box">
+            <div class="row">
+              <h3>Boxplot</h3>
+              <div id="quartiles"></div>
+            </div>
+            <div id="spread" role="group"></div>
+          </div>
+          <p id="unscaled" hidden></p>
+          <a id="active" href="#detail"></a>
+        </section>
+        <section class="panel gaps" aria-labelledby="gapTitle">
+          <h2 id="gapTitle"></h2>
+          <p id="gapNote"></p>
+          <div id="leaders"></div>
+          <a id="showGaps" href="#cases"></a>
+        </section>
+      </div>
+      <section class="panel" id="detail" aria-labelledby="caseTitle" tabindex="-1">
+        <div class="row">
+          <div class="picker">
+            <label for="pick" id="caseNumber"></label>
+            <select id="pick" aria-label="Inspect a case"></select>
+          </div>
+          <div class="caseLinks">
+            <a id="calls">Timed calls ↗</a>
+            <a id="permalink">Copy link</a>
+          </div>
+        </div>
+        <div class="split">
+          <div>
+            <h2 id="caseTitle"></h2>
+            <p id="shape"></p>
+            <table>
+              <thead><tr><th scope="col">Measure</th><th scope="col">Rust</th><th scope="col" id="versus"></th></tr></thead>
+              <tbody id="values"></tbody>
+            </table>
+            <p id="context"></p>
+            <div id="issues"></div>
+          </div>
+          <div>
+            <h2 id="curveTitle"></h2>
+            <p id="curveNote"></p>
+            <div id="curve"></div>
+            <div id="readout" aria-live="polite"></div>
+            <input id="batches" aria-label="Prediction batches" type="range" min="1" max="100" value="10">
+          </div>
+        </div>
+        <details id="history">
+          <summary>Compare this case across versions</summary>
+          <p id="historyNote" role="status"></p>
+          <table hidden>
+            <thead><tr><th scope="col">Version</th><th scope="col">Rust</th><th scope="col" id="historyRef"></th><th scope="col">Result</th></tr></thead>
+            <tbody id="historyRows"></tbody>
+          </table>
+        </details>
+      </section>
+      <section id="cases" aria-labelledby="listTitle">
+        <div class="row">
+          <h2 id="listTitle">Case index <span id="count" role="status"></span></h2>
+          <div class="controls">
+            <input id="search" type="search" placeholder="Dataset, model or case #" aria-label="Find a case">
+            <select id="filter" aria-label="Filter cases">
+              <option value="all">All outcomes</option>
+              <option value="fit">Slower training</option>
+              <option value="response">Slower prediction</option>
+              <option value="rss">Higher peak memory</option>
+              <option value="fitRSS">Larger training increase</option>
+              <option value="queryRSS">Larger prediction increase</option>
+              <option value="quality">Worse score</option>
+              <option value="control">Behind simple control</option>
+              <option value="joint">Meets all four criteria</option>
+            </select>
+          </div>
+        </div>
+        <p id="listNote"></p>
+        <div class="panel register">
+          <table>
+            <thead><tr>
+              <th scope="col">Case</th><th scope="col">Train</th><th scope="col">Predict</th>
+              <th scope="col">Peak</th><th scope="col">Score</th>
+            </tr></thead>
+            <tbody id="index"></tbody>
+          </table>
+          <p id="empty" hidden>No matching cases. <button>Clear filters</button></p>
+        </div>
+      </section>
+      <details id="method">
+        <summary>How to read these charts</summary>
+        <p id="sample"></p>
+        <p>Each case represents one dataset, model and variant, fold or seed. Each version shows its own recording. The version strip counts strict Rust wins for the selected measure. The original screen had 70 cases; v2 added NYC Taxi and changed the Isolation Forest sampling control. These are snapshots, not paired speedup tests.</p>
+        <p>Cost ratios divide the reference by Rust. On the log scale, 2× and 0.5× are equally far from parity. The shaded line joins ranked cases, not a time series or confidence band. Quartiles use linear interpolation on the ratios. Whiskers reach the most extreme observations within 1.5 interquartile ranges of the box. Dots outside are individual outliers.</p>
+        <p>Peak memory is the largest sampled resident set (RSS). A phase increase subtracts that phase’s starting RSS. Electricity replays share memory and, from v6, CPU across updates and predictions. Their elapsed times are totals per phase. Only batch cases have phase CPU, RSS increases and repeated-batch estimates.</p>
+        <p>Quality compares each primary metric at six decimals in its own direction. Meeting all four criteria requires an equal or better score and strictly lower training time, prediction time and worker peak against the same reference on the chosen clock.</p>
+        <a id="guide">Method, limitations and reproduction ↗</a>
       </details>
-      <a href="#metrics" id="back">↑ Compare experiments</a>
-    </article>
-  </div>
-  <footer>
-    <details open>
-      <summary>How to read these measurements</summary>
-      <p id="system"></p>
-      <p>Each pair runs in separate processes on one machine. Rust calls the native crate; the reference calls Python scikit-learn in embedded CPython. Time covers the estimator API, including its output allocation. Import, input preparation and quality scoring are outside the clock.</p>
-      <p>RAM is sampled resident process memory, including libraries, inputs and the allocator. The extra amount is peak minus the starting value for that phase. The first call is profiled at its boundaries and roughly every 0.5 ms, so short peaks can be missed. Timed trials run without sampling.</p>
-      <p id="provenance">The default suite uses UCI digits and six synthetic workloads. Independent forest draws and tied neighbors may produce different predictions. Each row describes one workload; combining unrelated scores into one ranking would hide these trade-offs.</p>
-      <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md">Datasets, scoring and reproduction ↗</a>
-    </details>
-  </footer>
-</main>
-<!--snapshot-->
-<script>
-const el = id => document.getElementById(id);
-const integer = v => Math.round(v).toLocaleString("en-US");
-const fields = [
-  ["Training time","fit","median_ms","ms"],
-  ["Inference time","inference","median_ms","ms"],
-  ["Training RAM","fit","peak_mib","MiB"],
-  ["Test RAM","inference","peak_mib","MiB"],
-  ["Training throughput","fit","rows_per_second","rows/s"],
-  ["Test throughput","inference","rows_per_second","rows/s"],
-  ["Quality"]
-];
-function add(parent,tag,text,cls) {
-  const node=document.createElement(tag);
-  if (text!=null) node.textContent=text;
-  if (cls) node.className=cls;
-  parent.append(node);
-  return node;
-}
-function row(table,label,a,b) {
-  const tr=add(table,"tr");
-  add(tr,"th",label).scope="row";
-  add(tr,"td",a);
-  add(tr,"td",b);
-  return tr;
-}
-function display(report) {
-  const cases=report.experiments, first=cases[0];
-  const select=el("experiment");
-  const date=new Date(report.unix_seconds*1000).toISOString().slice(0,10);
-  el("run").textContent=`${date} · ${first.threads} thread${first.threads===1?"":"s"} per engine · median of ${first.repeats} · seed ${first.seed}${report.quick?" · quick run":""}`;
-  el("system").textContent=`${report.system} · ${report.reference}`;
-  if (first.dataset) {
-    const note=el("provenance");
-    note.replaceChildren();
-    add(note,"a","Dataset source").href=first.dataset.source;
-    note.append(` · ${first.dataset.terms}. Dummy predictions use only training labels. See the raw trials for file hashes.`);
-  }
-  el("command").textContent=`cargo xtask benchmark ${cases.length===1?first.case:"all"}`+
-    (report.quick?" --quick":first.train_prefix?` --train-rows ${first.train_prefix}`:"")+
-    (first.case==="susy"&&first.features===8?" --low-level":"")+
-    (first.batch_rows?` --batch-rows ${first.batch_rows}`:"")+(first.average?" --average":"")+
-    (first.threads===1?"":` --threads ${first.threads}`)+
-    (first.seed===42?"":` --seed ${first.seed}`)+(first.repeats===7?"":` --repeats ${first.repeats}`);
-  cases.forEach(c=>select.add(new Option(c.name,c.case)));
-  if(cases.some(c=>c.case===location.hash.slice(1))) select.value=location.hash.slice(1);
-  let metric=0;
-  function detail() {
-    const c=cases[select.selectedIndex];
-    el("curves").hidden=!!el("snapshot") || !["digits","ridge","logistic"].includes(c.case);
-    el("curves").firstElementChild.href=`curves.html?model=${encodeURIComponent(c.case)}`;
-    for (const [i,pair] of [...el("pairs").children].entries())
-      pair.setAttribute("aria-pressed",i===select.selectedIndex);
-    el("model").textContent=`${c.model} · ${c.parameters}`;
-    el("shape").textContent=`${integer(c.train)} training · ${integer(c.test)} test · ${c.features} features`;
-    if (c.prepare_ms!=null) el("shape").textContent+=` · ${integer(c.prepare_ms)} ms shared input preparation`;
-    if (c.prepare_peak_mib!=null) el("shape").textContent+=` · ${c.prepare_peak_mib.toFixed(2)} MiB peak / ${c.prepare_extra_mib.toFixed(2)} MiB extra during preparation`;
-    if (c.rejected) el("shape").textContent+=` · Rejected rows: ${integer(c.rejected[0])} training / ${integer(c.rejected[1])} test`;
-    const time=(phase,k)=>`${phase}: ${k>=1?"Rust":"Python"} ${(k>=1?k:1/k).toFixed(2)}× as fast`;
-    el("ratio").textContent=`${time("Fit",c.fit_ratio)} · ${time("Test",c.inference_ratio)}`;
-    const t=el("performance");
-    t.replaceChildren();
-    el("ranges").replaceChildren();
-    el("spread").hidden=c.repeats===1;
-    const range=phase=>{
-      const times=phase.trials_ms;
-      return [Math.min(...times),Math.max(...times)].map(n=>Number(n.toPrecision(4))).join("–");
-    };
-    for(const [key,label] of [["fit","Training"],["inference","Test"]]) {
-      const a=c.rust[key], b=c.python[key];
-      row(t,label+" · ms",a.median_ms.toFixed(4),b.median_ms.toFixed(4));
-      row(t,label+" · rows/s",integer(a.rows_per_second),integer(b.rows_per_second));
-      row(t,label+" peak · MiB",a.peak_mib.toFixed(2),b.peak_mib.toFixed(2));
-      row(t,label+" extra · MiB",a.extra_mib.toFixed(2),b.extra_mib.toFixed(2));
-      row(el("ranges"),label,range(a),range(b));
-    }
-    el("quality").replaceChildren();
-    el("dummy").hidden=!c.dataset;
-    for(const s of c.scores) {
-      const show=s.name.endsWith(" errors")?integer:v=>v.toFixed(5);
-      const tr=row(el("quality"),`${s.name} ${s.higher_is_better?"↑":"↓"}`,show(s.rust),show(s.python));
-      if (s.dummy!=null) add(tr,"td",show(s.dummy));
-    }
-    el("agreement").textContent=c.comparison.name+": "+Number(c.comparison.value.toPrecision(5));
-    if (c.hash_width!=null)
-      add(el("agreement"),"p",`${integer(c.hash_width)} categorical buckets. Click prevalence: ${(100*c.train_prevalence).toFixed(4)}% training (dummy prior) / ${(100*c.test_prevalence).toFixed(4)}% test.`);
-    if (c.comparison.test_counts)
-      add(el("agreement"),"p","Test counts by class: "+c.comparison.test_counts.map((n,i)=>`${i}: ${integer(n)}`).join(" · "));
-    if (c.comparison.entity_means) {
-      add(el("agreement"), "p", "Dummy: global training mean. Unseen IDs fall back to this mean.");
-      for (const b of c.comparison.entity_means)
-        add(el("agreement"), "p", `${b.entity} mean · ${integer(b.known)} training IDs · ${integer(b.cold_rows)} cold test rows · RMSE ${b.rmse.toFixed(5)} · MAE ${b.mae.toFixed(5)}`);
-    }
-    const sparse=c.comparison.sparse;
-    if (sparse) {
-      const share=(n,rows)=>(100*n/rows).toFixed(2)+"%";
-      add(el("agreement"),"p","Train / test prevalence: "+sparse.topics.map((name,i)=>
-        `${name} ${share(sparse.train_positive[i],c.train)} / ${share(sparse.test_positive[i],c.test)}`).join(" · "));
-      add(el("agreement"),"p",`Nonzeros: ${integer(sparse.train_nnz)} train / ${integer(sparse.test_nnz)} test.`);
-      for(const [key,label,n] of [["fit","Training",sparse.train_nnz],["inference","Test",sparse.test_nnz]]) {
-        const bytes=engine=>(engine[key].peak_mib*1048576/n).toFixed(2);
-        row(t,label+" peak · B/nonzero",bytes(c.rust),bytes(c.python));
-      }
-    }
-  }
-  function render() {
-    const [name,phase,key,unit]=fields[metric];
-    el("measure").textContent=name;
-    el("scale").textContent=(phase?`${unit} · ${unit==="rows/s"?"Higher":"Lower"} is better.`:"↑ Higher or ↓ lower is better for that metric.")+" Each pair is scaled to its larger value.";
-    [...el("metrics").children].forEach((b,i)=>b.setAttribute("aria-pressed",i===metric));
-    el("pairs").replaceChildren();
-    cases.forEach((c,i)=>{
-      const button=add(el("pairs"),"button",null,"pair");
-      const text=add(button,"span");
-      add(text,"strong",c.name);
-      // Use nonnegative quality measures so every bar can start at zero.
-      const score=c.scores.find(s=>s.name==="Log density MAE"||s.name==="Purity")??c.scores[0];
-      const subtitle=phase?c.model:`${score.name} ${score.higher_is_better?"↑":"↓"}`;
-      add(text,"small",subtitle);
-      const bars=add(button,"span",null,"bars");
-      const value=engine=>phase?c[engine][phase][key]:score[engine];
-      const max=Math.max(value("rust"),value("python"));
-      const labels=[];
-      for (const [engine,color] of [["rust","rs"],["python","py"]]) {
-        const v=value(engine);
-        const val=unit==="rows/s"?integer(v):v.toFixed(unit==="MiB"?2:4);
-        add(add(bars,"span",null,"track"),"i",null,color).style.width=`${max?100*v/max:0}%`;
-        add(bars,"span",val,color);
-        labels.push(`${engine}: ${val} ${unit??""}`);
-      }
-      button.setAttribute("aria-label",`${c.name}, ${name}, ${subtitle}. ${labels.join(", ")}`);
-      button.onclick=()=>{
-        select.selectedIndex=i;
-        detail();
-        if (matchMedia("(max-width:1000px)").matches) el("detail").scrollIntoView();
-      };
-    });
-    detail();
-  }
-  fields.forEach(([name],i)=>add(el("metrics"),"button",name).onclick=()=>{metric=i;render()});
-  select.onchange=detail;
-  render();
-}
-async function start() {
-  const snapshot=el("snapshot");
-  display(snapshot?JSON.parse(snapshot.textContent):await (await fetch("report.json")).json());
-}
-start().catch(()=>el("run").textContent="Could not load this report. Download the CSV above for all values.");
-</script>
+    </div>
+    <footer class="row"><a id="findings" href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/588">BenchAtlas roadmap ↗</a><a id="download" download>Recording ↓</a><a href="#top">Back to top ↑</a></footer>
+  </main>
+  <div id="tip" hidden aria-hidden="true"></div>
 </body>
 </html>

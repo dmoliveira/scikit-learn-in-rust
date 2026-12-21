@@ -7,23 +7,25 @@
   <meta name="description" content="Compare two Rust builds and scikit-learn on 36 BenchAtlas datasets. Inspect quality, elapsed and CPU time for training and prediction, and peak memory. Download the recorded trials.">
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
-  <link rel="stylesheet" href="benchatlas.css?v=7">
-  <script src="benchatlas-data.js?v=1" defer></script>
-  <script src="benchatlas.js?v=24" defer></script>
+  <link rel="stylesheet" href="benchatlas.css?v=8">
+  <script src="editions.js" defer></script>
+  <script src="benchatlas-data.js?v=2" defer></script>
+  <script src="benchatlas.js?v=25" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
 <header class="wrap">
   <a class="brand" href="../#speed"><span>↖</span>Scikit-learn in Rust</a>
-  <nav aria-label="Study"><a href="./">Benchmarks</a><a href="#method">Method</a><a href="#replay">Downloads</a></nav>
+  <nav aria-label="Study"><a id="chartNav" href="./">Benchmark charts</a><a href="experiments.html">Quick suite</a><a href="#method">Method</a><a href="#replay">Downloads</a></nav>
 </header>
 <main class="wrap">
   <div class="lead">
     <div>
-      <p class="eyebrow"><i></i>BenchAtlas v9 &nbsp; / &nbsp; 21 Dec 2026 UTC</p>
+      <p class="eyebrow"><i></i><span id="editionName">BenchAtlas</span></p>
       <h1>Faster fits.<br><em>Same answers?</em></h1>
-      <p class="intro">Rust matched or beat scikit-learn’s score on 58 of 71 cases. On 31 it also trained faster, responded faster and used less peak memory. When can a lower peak hide a larger increase during prediction?</p>
-      <div class="links"><a class="primary" href="atlas-v9.html">Chart all 71 cases →</a><a href="?run=v9#results">Explore measurements ↓</a><a href="?run=v9#memory">Compare memory gaps</a><a href="?run=v9#reuse">Estimate repeated predictions</a><a href="?run=v8#results">Version 8</a><a id="v7" href="?run=v7#results">Version 7</a><a id="v6" href="?run=v6#results">Version 6</a><a id="v5" href="?run=v5#results">Version 5</a><a id="v4" href="?run=v4#results">Version 4</a><a id="v3" href="?run=v3#results">Version 3</a><a href="?run=v2#results">Version 2</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
+      <p class="intro" id="intro">Compare recorded calls, prediction quality and the memory each worker used.</p>
+      <div class="links"><a class="primary" id="chartAll" href="./">Explore all editions →</a><a href="#results">Explore measurements ↓</a><a href="#insights">What held up?</a></div>
+      <div class="links" id="screens"></div>
     </div>
     <figure id="overview" aria-labelledby="overviewTitle">
       <figcaption id="overviewTitle">Where did new Rust use less?</figcaption>
@@ -33,6 +35,7 @@
       </div>
       <div id="counts" aria-live="polite">Loading the recorded comparison…</div>
       <p class="key" id="legend" hidden><span>Lower</span><span>Higher</span><span>Equal</span>Each square is one case.</p>
+      <p class="key" id="editionNote" hidden>Times here are elapsed. Quality ties use six decimal places. <a href="#memory">Peak and phase memory</a> · <a href="#recurring">Gaps on both clocks</a> · <a href="#reuse">One fit, many batches</a></p>
       <p class="key" id="v9OverviewNote" hidden>Includes the <a href="?run=v9&amp;case=taxi-ridge#results">Taxi holdout</a>. Times here are elapsed. <a href="#memory">Peak and phase memory</a> · <a href="#recurring">Gaps on both clocks</a> · <a href="#reuse">One fit, many batches</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v9/report.md#how-often-did-new-rust-win">Original 70 →</a></p>
       <p class="key" id="v8OverviewNote" hidden>Includes the <a href="?run=v8&amp;case=taxi-ridge#results">Taxi holdout</a>. Times here are elapsed. <a href="#recurring">Gaps on both clocks</a> · <a href="#reuse">One fit, many batches</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v8/report.md#how-often-did-new-rust-win">Original 70 →</a></p>
       <p class="key" id="v7OverviewNote" hidden>Includes the <a href="?run=v7&amp;case=taxi-ridge#results">Taxi holdout</a>. Times here are elapsed. <a href="#recurring">Which gaps repeated on both clocks?</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v7/report.md#how-often-did-new-rust-win">Original 70 →</a></p>
@@ -92,8 +95,8 @@
   <section id="results" aria-labelledby="resultsTitle">
     <p class="eyebrow">01 / Recorded measurements</p>
     <h2 id="resultsTitle">Compare the same rows</h2>
-    <p><a href="atlas-v9.html">See the v9 distributions and boxplots →</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/724">Findings by case ↗</a></p>
-    <p id="v9">Version 9 compares historical Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and the 0.14.0 candidate <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/c0b779a6cea0121199a13d6cd1c3d761cd74dbd0"><code>c0b779a6</code></a> with scikit-learn 1.10.0. Compare with <a id="v8" href="?run=v8#results">version 8</a> or the <a href="?run=products#results">six-round K-means study</a>. Each full screen used one round. Under “All timed calls”, switch between elapsed and process CPU time.</p>
+    <p><a id="chartResults" href="./">See distributions and boxplots →</a> · <a id="editionGuide" href="#replay">Reproduce this edition ↗</a></p>
+    <p>Each full screen used one round. From v6, switch between elapsed and process CPU time under “All timed calls”. For repeated calls in reversed order, see the <a href="?run=products#results">six-round K-means study</a>.</p>
     <details id="joint" hidden>
       <summary id="jointTitle"></summary>
       <table class="paired" aria-describedby="jointNote">
@@ -196,15 +199,6 @@
     <div id="measurements" class="controls">
       <label>Recording
         <select id="run">
-          <option value="v9">Version 9 · 71 cases</option>
-          <option value="v8">Version 8 · 71 cases</option>
-          <option value="v7">Version 7 · 71 cases</option>
-          <option value="v6">Version 6 · 71 cases</option>
-          <option value="v5">Version 5 · 71 cases</option>
-          <option value="v4">Version 4 · 71 cases</option>
-          <option value="v3">Version 3 · 71 cases</option>
-          <option value="v2">Version 2 · 71 cases</option>
-          <option value="screen">Original screen · 70 cases</option>
           <option value="terms">Sparse text counts · 2 cases</option>
           <option value="lanes">Extra Trees paths · 9 cases</option>
           <option value="forest">Extra Trees blocks · 9 cases</option>

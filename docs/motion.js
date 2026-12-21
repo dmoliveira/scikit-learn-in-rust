@@ -214,7 +214,7 @@ async function comparison(panel) {
     const score = c.scores[0];
     const quality = `${score.name} ${score.higher_is_better?"↑":"↓"}: Rust ${score.rust.toFixed(4)}, Python ${score.python.toFixed(4)}.`;
     panel.querySelector("p").textContent = `${c.train.toLocaleString("en-US")} train / ${c.test.toLocaleString("en-US")} test · median of ${c.repeats} · ${c.threads} thread${c.threads===1?"":"s"} per engine. RAM is sampled peak RSS. ${quality}`;
-    document.getElementById("compareLink").href = "benchmarks/#"+c.case;
+    document.getElementById("compareLink").href = "benchmarks/experiments.html#"+c.case;
   }
   select.onchange = render;
   render();

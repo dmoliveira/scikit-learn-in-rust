@@ -261,7 +261,7 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
          return el('compareLink').href",
     )?;
     ensure!(
-        link == format!("{url}benchmarks/#digits"),
+        link == format!("{url}benchmarks/experiments.html#digits"),
         "benchmark link: {link}"
     );
     browser.open(link.as_str().unwrap())?;
@@ -312,7 +312,7 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
 fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
     for width in [1280, 320] {
         browser.resize(width, 850, 1.)?;
-        browser.open(&format!("{url}benchmarks/atlas-v9.html?case=har-hist"))?;
+        browser.open(&format!("{url}benchmarks/?run=v9&case=har-hist"))?;
         let ok = browser.eval(r#"
             const end=performance.now()+8000;
             while(el('dashboard').hidden && performance.now()<end) await frame();
@@ -363,14 +363,13 @@ fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
 fn benchatlas_study() -> Result<()> {
     let url = site::preview(super::root()?.join("docs"), 0)?;
     let mut browser = Browser::launch()?;
-    browser.open(&format!("{url}benchmarks/"))?;
+    browser.open(&format!("{url}benchmarks/experiments.html"))?;
     check_benchatlas(&mut browser, &url)
 }
 
 fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
-    let link = browser
-        .eval("return document.querySelector('a[href=\"benchatlas.html?run=v9#results\"]').href")?;
-    ensure!(link == format!("{url}benchmarks/benchatlas.html?run=v9#results"));
+    let link = browser.eval("return el('allTrials').href")?;
+    ensure!(link == format!("{url}benchmarks/benchatlas.html#results"));
     browser.open(link.as_str().unwrap())?;
     let mut study = Value::Null;
     for width in [1280, 320] {
@@ -800,7 +799,7 @@ fn workload_curves() -> Result<()> {
 }
 
 fn check_curves(browser: &mut Browser, url: &str) -> Result<()> {
-    browser.open(&format!("{url}benchmarks/#digits"))?;
+    browser.open(&format!("{url}benchmarks/experiments.html#digits"))?;
     let link = browser.eval(
         "const end=performance.now()+5000;
          while(el('curves').hidden && performance.now()<end) await frame();
@@ -4153,6 +4152,8 @@ pub fn live() -> Result<()> {
         "notebooks.css",
         "research/notebook-anchors.json",
         "benchmarks/index.html",
+        "benchmarks/experiments.html",
+        "benchmarks/editions.js",
         "benchmarks/report.json",
         "benchmarks/report.csv",
         "benchmarks/benchatlas.html",
@@ -4160,8 +4161,8 @@ pub fn live() -> Result<()> {
         "benchmarks/benchatlas-data.js",
         "benchmarks/benchatlas.js",
         "benchmarks/atlas-v9.html",
-        "benchmarks/atlas-v9.css",
-        "benchmarks/atlas-v9.js",
+        "benchmarks/atlas.css",
+        "benchmarks/atlas.js",
         "benchmarks/atlas-plots.js",
         "research/benchatlas-v9/screen.jsonl",
         "research/benchatlas-v8/screen.jsonl",
