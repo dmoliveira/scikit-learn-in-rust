@@ -335,21 +335,29 @@ fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
                 el(id).dispatchEvent(new Event('change'));
             };
             const counts=()=>[...document.querySelectorAll('.wins b')].map(b=>b.textContent).join();
+            const tiles=()=>[...document.querySelectorAll('.tiles')].map(t=>t.querySelectorAll('.win').length).join();
             const fits=[...document.querySelectorAll('#quartiles b')].map(b=>b.textContent);
             if(counts()!=='47,51,64,14' || fits.join()!=='0.811×,1.28×,4.46×' ||
-               el('pick').value!=='har-hist' || el('index').rows.length!==71 ||
-               el('spread').querySelectorAll('.outlier').length!==14 ||
+               tiles()!==counts() || !el('intro').textContent.includes('58 of 71') ||
+               !el('intro').textContent.includes('In 31 of those') || el('reportBody').childElementCount ||
+               el('pick').value!=='har-hist' || el('variant').value!=='har-hist' || el('index').rows.length!==71 ||
+               el('whiskers').querySelectorAll('.outlier').length!==14 ||
                document.documentElement.scrollWidth>innerWidth)
                 throw Error('v9 training distribution or deep link');
+            click('.tiles [data-case="energy-ridge-fold3"]');
+            if(el('pick').value!=='energy-ridge-fold3' || el('variant').value!==el('pick').value ||
+               el('counts').querySelectorAll('[data-active]').length!==4)
+                throw Error('tile did not select the same fold in all panels');
             el('ranked').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}));
-            if(el('pick').value!=='taxi-ridge' || !el('calls').href.includes('case=taxi-ridge'))
+            if(el('pick').value!=='taxi-ridge' || !el('timed').href.endsWith('case=taxi-ridge#spread'))
                 throw Error('wrong highest ratio case');
             click('[data-clock=cpu]');
             click('[data-view=bars]');
             const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
             if(!!el('ranked').querySelector('svg[data-moving]')===reduced)
                 throw Error('chart ignored the motion preference');
-            if(counts()!=='45,50,64,14' || el('ranked').querySelectorAll('rect').length!==69 ||
+            if(counts()!=='45,50,64,14' || tiles()!==counts() || el('clock').value!=='cpu' ||
+               el('counts').querySelectorAll('.shared').length!==4 || el('ranked').querySelectorAll('rect').length!==69 ||
                el('leaders').firstElementChild.dataset.case!=='har-hist')
                 throw Error('wrong CPU ranking or shared replay included');
             const bar=el('ranked').querySelector('rect');
@@ -359,7 +367,7 @@ fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
                (!reduced && bar.getAttribute('height')===start))
                 throw Error('keyboard navigation did not settle the chart');
             click('[data-metric=rss]');
-            choose('memory','queryRSS');
+            choose('memoryScope','queryRSS');
             if(el('leaders').firstElementChild.dataset.case!=='mnist-cluster-pixels')
                 throw Error('wrong query increase leader');
             click('[data-metric=quality]');
@@ -390,10 +398,11 @@ fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
                 a.click();
                 while(el('dashboard').hasAttribute('aria-busy') && performance.now()<until) await frame();
                 const number=i+1, run='v'+number, n=number===1?70:71;
-                const raw=new URL(el('calls').href).searchParams;
+                const raw=new URL(el('timed').href).searchParams;
                 if(!a.hasAttribute('aria-current') || el('pick').value!=='electricity-online-history' ||
-                   raw.get('run')!==(i?run:'screen') || raw.get('case')!==el('pick').value ||
-                   raw.get('vs')!=='sklearn' || el('cpu').disabled!==(number<6) ||
+                   raw.get('run')!==run || raw.get('case')!==el('pick').value ||
+                   el('variant').value!==el('pick').value || tiles()!==counts() ||
+                   (raw.get('vs')||'sklearn')!=='sklearn' || el('cpu').disabled!==(number<6) ||
                    el('issues').hidden!==(number!==9) || el('index').rows.length!==n ||
                    a.querySelector('span').textContent!==counts().split(',')[0]+'/'+n ||
                    el('ranked').querySelectorAll('rect').length!==n ||
@@ -404,7 +413,7 @@ fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
                 if(number===7) {
                     choose('reference','baseline');
                     click('[data-metric=rss]');
-                    choose('memory','queryRSS');
+                    choose('memoryScope','queryRSS');
                     if(el('unscaled').children.length!==2 || el('ranked').querySelectorAll('rect').length!==67 ||
                        /NaN|Infinity/.test(el('ranked').innerHTML)) throw Error('zero RSS on a log scale');
                     choose('reference','sklearn');
@@ -415,7 +424,9 @@ fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
         "#)?;
         ensure!(ok == true, "BenchAtlas charts failed at {width}px");
     }
-    println!("Verified every BenchAtlas edition, chart history and motion at 1280 and 320 px");
+    println!(
+        "Verified every BenchAtlas edition, chart history, outcome tiles and motion at 1280 and 320 px"
+    );
     Ok(())
 }
 
@@ -430,41 +441,78 @@ fn benchatlas_study() -> Result<()> {
 
 fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
     let link = browser.eval("return el('allTrials').href")?;
-    ensure!(link == format!("{url}benchmarks/benchatlas.html#results"));
+    ensure!(link == format!("{url}benchmarks/#results"));
     browser.open(link.as_str().unwrap())?;
-    let mut study = Value::Null;
+    let mut verified = 0;
     for width in [1280, 320] {
         browser.resize(width, 850, 1.)?;
-        study = browser.eval(r#"
-            let verified=0;
-            const ready=async()=>{
-                const end=performance.now()+5000;
-                while((el('result').hidden || el('versus').disabled) && performance.now()<end) await frame();
-                if(el('result').hidden || el('versus').disabled) throw Error(el('status').textContent);
-            };
-            const choose=(id,value)=>{
-                el(id).value=value;
-                el(id).dispatchEvent(new Event('change'));
-            };
-            choose('run','screen');
-            await ready();
-            choose('versus','sklearn');
-            if([...el('counts').querySelectorAll('b')].map(b=>parseInt(b.textContent)).join()!=='29,38,63' ||
-               !el('comparison').textContent.includes('vs scikit-learn') ||
-               new URL(el('share').href).searchParams.get('vs')!=='sklearn')
-                throw Error('wrong comparison with scikit-learn');
+        let runs = browser.eval(r#"
+             const end=performance.now()+5000;
+             while(el('result').hidden && performance.now()<end) await frame();
+             if(el('result').hidden) throw Error(el('status').textContent);
              const editions=[...el('run').options].map(o=>o.value).filter(k=>/^v\d+$/.test(k));
              if(editions.length<8) throw Error('missing benchmark editions');
-             for(const [run,expected] of [
+             return [
                  ['screen',70],...editions.map(k=>[k,71]),
                  ['forest',9],['lanes',9],['paths',6],['housing',2],['terms',2],
                  ['gradients',10],['recheck',4],
                  ['binary',5],['softmax',2],['query',5],['blocks',5],['maximum',3],['wide',3],['widecheck',3],['ridge',6],
                  ['bins',7],['scans',7],['histogram',7],['products',5],['bounds',5],['lloyd',5],['quality',13],['paired',4],
-             ]) {
+             ];
+        "#)?;
+        // Keep the browser timeout per recording as editions accumulate.
+        verified = 0;
+        for spec in runs.as_array().context("missing BenchAtlas recordings")? {
+            let check = r#"
+                 const [run,expected]=RUN_AND_SIZE;
+                 const choose=(id,value)=>{
+                     el(id).value=value;
+                     el(id).dispatchEvent(new Event('change'));
+                 };
                  choose('run',run);
-                 await ready();
-                 const version=editions.includes(run)?Number(run.slice(1)):run==='screen'?1:0;
+                 const deadline=performance.now()+5000;
+                 while(el('reference').disabled && performance.now()<deadline) await frame();
+                 if(el('reference').disabled || el('run').value!==run) throw Error(el('status').textContent);
+                 const version=/^v\d+$/.test(run)?Number(run.slice(1)):run==='screen'?1:0;
+                 choose('reference',version?'sklearn':'baseline');
+                 const screen={
+                     v9:['mnist-cluster-pixels','c0b779a6','47,51,64,14',31,52,35,'cancer-extra','v8',26,29,'ieee-linear',32],
+                     v8:['arxiv-ridge_class','164035a9','45,53,65,14',29,46,29,'cover-linear','v7',27,33,'mnist-cluster-pixels',30],
+                     v7:['fraud-hist','bb63a3ca','45,54,63,14',33,34,19,'cover-linear','v6',24,29,'cover-linear'],
+                     v6:['bank-hist','bf95fd5e','44,50,65,14',29,45,29,'har-linear','v5',25,28,'fraud-hist'],
+                     v5:['santander-linear','58fdd635','46,45,66,14',28,55,38,'har-linear','v4',21,24],
+                     v4:['cover-linear','66cd9b51','39,45,64,14',24,47,32,'har-linear','v3',20,25],
+                     v3:['mnist-cluster-pixels','0403547d','41,42,64,14',25,40,32,'concrete-hist'],
+                 }[run];
+                 const example=screen?.[0] ?? (version===2?'taxi-ridge':null);
+                 if(example) {
+                     choose('dataset',example.split('-')[0]);
+                     choose('variant',example);
+                 }
+                 if(el('counts').querySelectorAll('button').length!==4*expected ||
+                    el('report').hidden!==!version || el('markdown').hidden!==!version)
+                     throw Error(`wrong case matrix or report controls for ${run}`);
+                 if(version && window.d3) {
+                     el('report').open=true;
+                     const end=performance.now()+5000;
+                     while(!el('report-case') && performance.now()<end) await frame();
+                     const ids=[...el('pick').options].flatMap(o=>[o.value,o.value,o.value]);
+                     const report=el('report-case');
+                     if(!report || !el('reportStatus').textContent.includes(`Archived v${version} `) ||
+                        [...report.querySelectorAll('[data-case]')].map(b=>b.dataset.case).join()!==ids.join() ||
+                        report.querySelectorAll('[data-active]').length!==3 ||
+                        el('markdown').href!==new URL('report.md',el('jsonl').href).href ||
+                        !el('replayCommand').textContent.includes(`atlas-v${version}.md`) ||
+                        document.documentElement.scrollWidth>innerWidth)
+                         throw Error(`wrong ${run} written report: ${el('reportStatus').textContent}`);
+                     if(version===9) {
+                         report.querySelector('[data-case="energy-ridge-fold3"]').click();
+                         if(el('variant').value!=='energy-ridge-fold3' || el('pick').value!==el('variant').value)
+                             throw Error('written report lost the selected fold');
+                         choose('pick',example);
+                     }
+                     el('report').open=false;
+                 }
                  const priorRun=version>=7?'v'+(version-1):null;
                  if(el('clocks').hidden!==(version<6) || el('memory').hidden!==(version<9) ||
                     el('recurring').hidden!==!priorRun || el('reuse').hidden!==(version<8))
@@ -478,7 +526,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      const key=r=>[r.name,r.model,r.tag,r.model==='isolation' && r.options.n_estimators].filter(Boolean).join('-');
                      if(previous) el('recurring').open=true;
                      for(const engine of ['baseline','sklearn']) {
-                         choose('versus',engine);
+                         choose('reference',engine);
                          const links=[];
                          const suffix=engine==='baseline'?'&vs=baseline':'';
                          for(const [i,phase] of ['fit','predict'].entries()) {
@@ -584,21 +632,11 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      el('recurring').open=false;
                      el('reuse').open=false;
                  }
-                 const screen={
-                     v9:['mnist-cluster-pixels','c0b779a6','47,51,64,14',31,52,35,'cancer-extra','v8',26,29,'ieee-linear',32],
-                     v8:['arxiv-ridge_class','164035a9','45,53,65,14',29,46,29,'cover-linear','v7',27,33,'mnist-cluster-pixels',30],
-                     v7:['fraud-hist','bb63a3ca','45,54,63,14',33,34,19,'cover-linear','v6',24,29,'cover-linear'],
-                     v6:['bank-hist','bf95fd5e','44,50,65,14',29,45,29,'har-linear','v5',25,28,'fraud-hist'],
-                     v5:['santander-linear','58fdd635','46,45,66,14',28,55,38,'har-linear','v4',21,24],
-                     v4:['cover-linear','66cd9b51','39,45,64,14',24,47,32,'har-linear','v3',20,25],
-                     v3:['mnist-cluster-pixels','0403547d','41,42,64,14',25,40,32,'concrete-hist'],
-                 }[run];
                  if(screen) {
                      const [first,revision,counts,joint,faster,lower,selected,prior,both,before,slowest='cover-linear',fast=joint]=screen;
-                     if(el('versus').value!=='sklearn' || el('variant').value!==first ||
+                     if(el('reference').value!=='sklearn' || el('variant').value!==first ||
                         !el('measure').textContent.includes(revision) ||
                         !el('jsonl').href.endsWith(`/research/benchatlas-${run}/screen.jsonl`) ||
-                        el('counts').querySelectorAll('i').length!==284 ||
                         [...el('counts').querySelectorAll('b')].map(b=>parseInt(b.textContent)).join()!==counts)
                          throw Error(`wrong ${run} recording or scikit-learn overview`);
                      if(run==='v4' && el('numbers').rows[1].cells[2].textContent!=='0.631277')
@@ -625,7 +663,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      choose('gapMetric','quality');
                      if(el('gapRows').rows.length!==13 || document.documentElement.scrollWidth>innerWidth)
                          throw Error(`invalid ${run} quality gaps`);
-                     choose('versus','baseline');
+                     choose('reference','baseline');
                      if(totals()!==`All,70/71,${faster},${lower}` || el('jointCase').options.length!==lower+1 ||
                         el('jointCase').querySelector('option[value="energy-ridge-fold3"]'))
                          throw Error('wrong joint comparison with historical Rust');
@@ -643,7 +681,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                      !el('check').textContent.includes('7.4136 min') ||
                      !el('measure').textContent.includes('b872b275') ||
                      !el('counts').textContent.includes('Prediction quality') ||
-                     el('counts').querySelectorAll('i').length!==280 ||
+                     !el('originalCounts').textContent.includes('38 / 35 / 62 / 14') ||
                      !el('jsonl').href.endsWith('/research/benchatlas-v2/screen.jsonl')))
                      throw Error('the v2 Taxi case or the 70-case comparison is missing');
                  if(run==='terms' && (el('variant').value!=='imdb-nb' ||
@@ -653,14 +691,13 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                  if(run==='forest' || run==='lanes') {
                      const file=run==='forest'?'extra-trees':'forest-lanes';
                      if(el('dataset').value!=='fraud' || !el('check').textContent.includes('output hashes match') ||
-                        el('counts').querySelectorAll('i').length!==36 ||
                         !el('jsonl').href.endsWith(`/research/${file}.jsonl`) ||
                         (run==='lanes' && (el('calls').rows.length!==21 || el('clockControl').hidden)))
                          throw Error('the Extra Trees recheck is missing');
                      el('gaps').open=true;
                      choose('gapMetric','quality');
                      if(!el('gapTable').hidden) throw Error('identical forest predictions counted as losses');
-                     choose('versus','sklearn');
+                     choose('reference','sklearn');
                      if(el('gapTable').hidden || el('gapRows').rows.length!==5 ||
                         !el('gapRows').querySelector('a[href*="case=fraud-extra&vs=sklearn"]') ||
                         document.documentElement.scrollWidth>innerWidth)
@@ -669,7 +706,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                  if(run==='housing' &&
                     (el('variant').value!=='housing-extra-local' || !el('shape').textContent.includes('11 features') ||
                      !el('numbers').textContent.includes('Response CPU') ||
-                     !el('check').textContent.includes('48,165') || el('counts').querySelectorAll('i').length!==8))
+                     !el('check').textContent.includes('48,165')))
                      throw Error('the Housing recipe, coordinate check or CPU timing is missing');
                  if(run==='gradients' || run==='recheck') {
                      const [first,steps]=run==='gradients' ? ['ieee','108 / 108 / 100'] : ['har','123 / 123 / 111'];
@@ -680,7 +717,6 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                  }
                  if(run==='binary' &&
                     (el('dataset').value!=='santander' || !el('check').textContent.includes('8 / 8 / 8') ||
-                     el('counts').querySelectorAll('i').length!==20 ||
                      !el('jsonl').href.endsWith('/research/binary-logistic.jsonl')))
                      throw Error('the binary logistic comparison or its solver counts are missing');
                  if(run==='softmax' &&
@@ -715,7 +751,6 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                     (el('variant').value!=='m5-ridge' || !el('shape').textContent.includes('28 targets') ||
                      !el('check').textContent.includes('Largest change between Rust predictions') ||
                      !el('numbers').textContent.includes('Max solve error') ||
-                     el('counts').querySelectorAll('i').length!==24 ||
                      !el('jsonl').href.endsWith('/research/ridge-products.jsonl')))
                       throw Error('the M5 forecast or the independent Ridge check is missing');
                  if(run==='paths' &&
@@ -728,7 +763,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                  if(hist) {
                      const [first,file]=hist;
                      if(el('variant').value!==first || !el('check').textContent.includes('output hashes match') ||
-                        el('counts').querySelectorAll('i').length!==28 || el('calls').rows.length!==21 ||
+                        el('calls').rows.length!==21 ||
                         !el('jsonl').href.endsWith(`/research/histogram-${file}.jsonl`))
                          throw Error(`the six-round histogram ${file} study is missing`);
                  }
@@ -747,9 +782,10 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                         const key=new URL(el('share').href).searchParams.get('case');
                         const {host,row}=JSON.parse(el('raw').textContent);
                         const chart=new URL(el('chartCase').href||location.href).searchParams;
-                        if(el('chartCase').hidden!==!version || (version &&
+                        if(el('chartCase').hidden!==!(version && window.d3) || (version &&
                            (chart.get('run')!=='v'+version || chart.get('case')!==key ||
-                            (chart.get('vs')||'sklearn')!==el('versus').value)))
+                            (chart.get('vs')||'sklearn')!==el('reference').value ||
+                            (window.d3 && el('pick').value!==key))))
                             throw Error(`wrong chart return link for ${run} ${key}`);
                         if(el('clockControl').hidden===Boolean(host.cpu_timer) ||
                            el('csrNote').hidden===(run==='terms'))
@@ -812,7 +848,6 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                 const csv=await (await fetch(el('csv').href)).text();
                 if(cases.size!==expected || csv.trim().split('\n').length!==1+3*expected)
                     throw Error('missing BenchAtlas results: '+run);
-                verified+=cases.size;
                 if(version>=5 && ((csv.match(/,shared_replay,,,,/g)||[]).length!==6 ||
                    (csv.match(/,per_phase,/g)||[]).length!==207))
                     throw Error(`wrong memory scope in the ${run} CSV`);
@@ -825,39 +860,55 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                                                                    : !(+fit>0 && +query>0) || replay;
                         })) throw Error(`wrong CPU scope in the ${run} CSV`);
                 }
-            }
-            choose('dataset','news');
-            choose('versus','sklearn');
-            return {share:el('share').href,verified};
-        "#)?;
+                return cases.size;
+            "#.replace("RUN_AND_SIZE", &spec.to_string());
+            verified += browser
+                .eval(&check)?
+                .as_u64()
+                .context("missing trial count")?;
+        }
     }
-    browser.open(study["share"].as_str().context("missing BenchAtlas link")?)?;
+    let share = browser.eval(
+        "el('dataset').value='news';el('dataset').dispatchEvent(new Event('change'));
+         el('reference').value='sklearn';el('reference').dispatchEvent(new Event('change'));
+         return el('share').href",
+    )?;
+    browser.open(share.as_str().context("missing BenchAtlas link")?)?;
     ensure!(
         browser.eval(
             "const end=performance.now()+5000;
              while(el('result').hidden && performance.now()<end) await frame();
              return el('run').value==='paired' && el('dataset').value==='news' &&
-                 el('versus').value==='sklearn' && el('comparison').textContent.includes('vs scikit-learn') &&
+                 el('reference').value==='sklearn' && el('comparison').textContent.includes('vs scikit-learn') &&
                  el('calls').rows.length===15 && el('share').href===location.href"
         )? == true,
         "the shared News link lost its paired trials"
     );
-    browser.open(&format!(
-        "{url}benchmarks/benchatlas.html?case=fraud-extra#results"
-    ))?;
+    // The legacy URL immediately replaces its document. Keep the test's
+    // execution context alive across both navigations.
     ensure!(
-        browser.eval(
-            "const end=performance.now()+5000;
-             while(el('result').hidden && performance.now()<end) await frame();
-             return el('run').value==='screen' && el('variant').value==='fraud-extra' &&
-                 el('measure').textContent.includes('746357ff')"
-        )? == true,
-        "legacy case links must open the original recording"
+        browser.eval(r#"
+             for (const [query,run,key,other] of [
+                 ['case=fraud-extra','screen','fraud-extra','baseline'],
+                 ['run=v9','v9','mnist-cluster-pixels','sklearn']
+             ]) {
+                 const view=document.createElement('iframe');
+                 view.src=`benchatlas.html?${query}#results`;
+                 document.body.append(view);
+                 const get=id=>view.contentDocument?.getElementById(id);
+                 const end=performance.now()+5000;
+                 while(get('result')?.hidden!==false && performance.now()<end) await frame();
+                 const target=view.contentWindow.location;
+                 if(target.pathname!==location.pathname || target.hash!=='#results' ||
+                    get('run')?.value!==run || get('variant').value!==key || get('reference').value!==other)
+                     throw Error(`legacy link lost its recording or case: ${query}`);
+                 view.remove();
+             }
+             return true
+        "#)? == true,
+        "legacy BenchAtlas links must open the unified report"
     );
-    println!(
-        "Verified {} BenchAtlas cases at 1280 and 320 px and paired and legacy links",
-        study["verified"]
-    );
+    println!("Verified {verified} BenchAtlas cases at 1280 and 320 px and paired and legacy links");
     Ok(())
 }
 
@@ -4222,6 +4273,7 @@ pub fn live() -> Result<()> {
         "benchmarks/benchatlas.css",
         "benchmarks/benchatlas-data.js",
         "benchmarks/benchatlas.js",
+        "benchmarks/written-report.js",
         "benchmarks/atlas-v9.html",
         "benchmarks/atlas.css",
         "benchmarks/atlas.js",
@@ -4385,8 +4437,10 @@ pub fn live() -> Result<()> {
         let dir = entry.file_name();
         let dir = dir.to_string_lossy();
         if dir.starts_with("benchatlas-") && entry.path().join("screen.jsonl").is_file() {
-            let filename = format!("research/{dir}/screen.jsonl");
-            check_published_file(&mut browser, &filename, &format!("docs/{filename}"))?;
+            for file in ["screen.jsonl", "report.md"] {
+                let filename = format!("research/{dir}/{file}");
+                check_published_file(&mut browser, &filename, &format!("docs/{filename}"))?;
+            }
         }
     }
     for (id, _) in BOOKS {
