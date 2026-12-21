@@ -310,6 +310,17 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
 }
 
 fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
+    browser.open(&format!("{url}benchmarks/"))?;
+    ensure!(
+        browser.eval(
+            "const end=performance.now()+8000;
+             while(el('dashboard').hidden && performance.now()<end) await frame();
+             const last=el('versions').lastElementChild;
+             return last?.hasAttribute('aria-current') &&
+                 new URL(location.href).searchParams.get('run')===last.querySelector('b').textContent"
+        )? == true,
+        "Benchmarks should open the latest edition"
+    );
     for width in [1280, 320] {
         browser.resize(width, 850, 1.)?;
         browser.open(&format!("{url}benchmarks/?run=v9&case=har-hist"))?;
@@ -334,9 +345,18 @@ fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
                 throw Error('wrong highest ratio case');
             click('[data-clock=cpu]');
             click('[data-view=bars]');
+            const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+            if(!!el('ranked').querySelector('svg[data-moving]')===reduced)
+                throw Error('chart ignored the motion preference');
             if(counts()!=='45,50,64,14' || el('ranked').querySelectorAll('rect').length!==69 ||
                el('leaders').firstElementChild.dataset.case!=='har-hist')
                 throw Error('wrong CPU ranking or shared replay included');
+            const bar=el('ranked').querySelector('rect');
+            const start=bar.getAttribute('height');
+            el('ranked').dispatchEvent(new KeyboardEvent('keydown',{key:'Home'}));
+            if(el('ranked').querySelector('[data-moving]') || el('pick').value!=='ames-ridge' ||
+               (!reduced && bar.getAttribute('height')===start))
+                throw Error('keyboard navigation did not settle the chart');
             click('[data-metric=rss]');
             choose('memory','queryRSS');
             if(el('leaders').firstElementChild.dataset.case!=='mnist-cluster-pixels')
@@ -349,12 +369,52 @@ fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
             if(el('index').rows.length!==1 || el('index').querySelector('a').dataset.case!=='energy-ridge-fold3')
                 throw Error('wrong quality filter for historical Rust');
             choose('pick','electricity-online-history');
-            return counts()==='60,59,39,0' && el('curveTitle').textContent.includes('replay') &&
-                el('batches').max==='2' && document.documentElement.scrollWidth<=innerWidth;
+            if(counts()!=='60,59,39,0' || !el('curveTitle').textContent.includes('replay') ||
+               el('batches').max!=='2' || document.documentElement.scrollWidth>innerWidth)
+                throw Error('wrong v9 replay');
+
+            const versions=[...el('versions').children];
+            el('history').open=true;
+            const until=performance.now()+15000;
+            while(el('history').querySelector('table').hidden && performance.now()<until) await frame();
+            if(versions.length<9 || el('historyRows').rows.length!==versions.length ||
+               el('historyRows').textContent.includes('failed') || !el('permalink').href.endsWith('#history'))
+                throw Error('missing verified case history');
+            el('history').open=false;
+            choose('filter','all');
+            choose('reference','sklearn');
+            click('[data-metric=fit]');
+            click('[data-clock=elapsed]');
+            for(const [i,a] of versions.entries()) {
+                a.click();
+                while(el('dashboard').hasAttribute('aria-busy') && performance.now()<until) await frame();
+                const number=i+1, run='v'+number, n=number===1?70:71;
+                const raw=new URL(el('calls').href).searchParams;
+                if(!a.hasAttribute('aria-current') || el('pick').value!=='electricity-online-history' ||
+                   raw.get('run')!==(i?run:'screen') || raw.get('case')!==el('pick').value ||
+                   raw.get('vs')!=='sklearn' || el('cpu').disabled!==(number<6) ||
+                   el('issues').hidden!==(number!==9) || el('index').rows.length!==n ||
+                   a.querySelector('span').textContent!==counts().split(',')[0]+'/'+n ||
+                   el('ranked').querySelectorAll('rect').length!==n ||
+                   el('batches').max!==(i?'2':'3') || document.documentElement.scrollWidth>innerWidth)
+                    throw Error('wrong coverage, replay or trial link for '+run);
+                if(number===1 && counts()!=='29,38,63,13') throw Error('wrong original screen');
+                if(number===2 && counts()!=='39,35,62,14') throw Error('v2 charts must include Taxi');
+                if(number===7) {
+                    choose('reference','baseline');
+                    click('[data-metric=rss]');
+                    choose('memory','queryRSS');
+                    if(el('unscaled').children.length!==2 || el('ranked').querySelectorAll('rect').length!==67 ||
+                       /NaN|Infinity/.test(el('ranked').innerHTML)) throw Error('zero RSS on a log scale');
+                    choose('reference','sklearn');
+                    click('[data-metric=fit]');
+                }
+            }
+            return true;
         "#)?;
-        ensure!(ok == true, "BenchAtlas v9 charts failed at {width}px");
+        ensure!(ok == true, "BenchAtlas charts failed at {width}px");
     }
-    println!("Verified v9 charts, outliers, links and both clocks at 1280 and 320 px");
+    println!("Verified every BenchAtlas edition, chart history and motion at 1280 and 320 px");
     Ok(())
 }
 
@@ -392,8 +452,10 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                !el('comparison').textContent.includes('vs scikit-learn') ||
                new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
+             const editions=[...el('run').options].map(o=>o.value).filter(k=>/^v\d+$/.test(k));
+             if(editions.length<8) throw Error('missing benchmark editions');
              for(const [run,expected] of [
-                 ['screen',70],['v9',71],['v8',71],['v7',71],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],
+                 ['screen',70],...editions.map(k=>[k,71]),
                  ['forest',9],['lanes',9],['paths',6],['housing',2],['terms',2],
                  ['gradients',10],['recheck',4],
                  ['binary',5],['softmax',2],['query',5],['blocks',5],['maximum',3],['wide',3],['widecheck',3],['ridge',6],
@@ -401,10 +463,10 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
              ]) {
                  choose('run',run);
                  await ready();
-                 const priorRun={v9:'v8',v8:'v7',v7:'v6'}[run];
-                 if(el('clocks').hidden!==!['v6','v7','v8','v9'].includes(run) ||
-                    el('memory').hidden!==(run!=='v9') ||
-                    el('recurring').hidden!==!priorRun || el('reuse').hidden!==!['v8','v9'].includes(run))
+                 const version=editions.includes(run)?Number(run.slice(1)):run==='screen'?1:0;
+                 const priorRun=version>=7?'v'+(version-1):null;
+                 if(el('clocks').hidden!==(version<6) || el('memory').hidden!==(version<9) ||
+                    el('recurring').hidden!==!priorRun || el('reuse').hidden!==(version<8))
                      throw Error(`wrong CPU summary visibility for ${run}`);
                  if(!el('clocks').hidden) {
                      el('clocks').open=true;
@@ -453,8 +515,10 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                                  });
                              }
                          }
-                         if(run==='v9') {
+                         if(version>=9) {
                              el('memory').open=true;
+                             if(el('memoryPrior').textContent!==priorRun || el('memoryCurrent').textContent!==run)
+                                 throw Error(`wrong memory table headings for ${run}`);
                              const peak=w=>Math.max(w.fit.peak_mib,w.predict.peak_mib);
                              for(const phase of ['peak','fit','predict']) {
                                  choose('memoryPhase',phase);
@@ -681,6 +745,11 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                         choose('variant',variant.value);
                         const key=new URL(el('share').href).searchParams.get('case');
                         const {host,row}=JSON.parse(el('raw').textContent);
+                        const chart=new URL(el('chartCase').href||location.href).searchParams;
+                        if(el('chartCase').hidden!==!version || (version &&
+                           (chart.get('run')!=='v'+version || chart.get('case')!==key ||
+                            (chart.get('vs')||'sklearn')!==el('versus').value)))
+                            throw Error(`wrong chart return link for ${run} ${key}`);
                         if(el('clockControl').hidden===Boolean(host.cpu_timer) ||
                            el('csrNote').hidden===(run==='terms'))
                             throw Error(`wrong clock or sparse input controls for ${key}`);
@@ -743,10 +812,10 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                 if(cases.size!==expected || csv.trim().split('\n').length!==1+3*expected)
                     throw Error('missing BenchAtlas results: '+run);
                 verified+=cases.size;
-                if(['v5','v6','v7','v8','v9'].includes(run) && ((csv.match(/,shared_replay,,,,/g)||[]).length!==6 ||
+                if(version>=5 && ((csv.match(/,shared_replay,,,,/g)||[]).length!==6 ||
                    (csv.match(/,per_phase,/g)||[]).length!==207))
                     throw Error(`wrong memory scope in the ${run} CSV`);
-                if(['v6','v7','v8','v9'].includes(run)) {
+                if(version>=6) {
                     const [header,...rows]=csv.trim().split(/\r?\n/);
                     if(!header.endsWith(',fit_cpu_ms,response_cpu_ms,replay_cpu_ms') ||
                        rows.some(line=>{
@@ -4164,18 +4233,10 @@ pub fn live() -> Result<()> {
         "benchmarks/atlas.css",
         "benchmarks/atlas.js",
         "benchmarks/atlas-plots.js",
-        "research/benchatlas-v9/screen.jsonl",
-        "research/benchatlas-v8/screen.jsonl",
-        "research/benchatlas-v7/screen.jsonl",
-        "research/benchatlas-v6/screen.jsonl",
         "research/fraud-selection.jsonl",
         "research/fraud-holdout.jsonl",
-        "research/benchatlas-v5/screen.jsonl",
         "research/benchatlas-v5/bytecode.jsonl",
         "research/benchatlas-v5/uncached-candidate.jsonl",
-        "research/benchatlas-v4/screen.jsonl",
-        "research/benchatlas-v3/screen.jsonl",
-        "research/benchatlas-v2/screen.jsonl",
         "research/extra-trees.jsonl",
         "research/forest-lanes.jsonl",
         "research/binary-counts.jsonl",
@@ -4269,7 +4330,6 @@ pub fn live() -> Result<()> {
         "research/dense-ridge-response-confirm.jsonl",
         "research/dense-ridge-response-before.jsonl",
         "research/dense-ridge-response-after.jsonl",
-        "research/benchatlas-746357ff/screen.jsonl",
         "research/benchatlas-746357ff/paired.jsonl",
         "research/benchatlas-746357ff/quality.jsonl",
         "research/benchatlas-746357ff/ecg-training.json",
@@ -4326,6 +4386,15 @@ pub fn live() -> Result<()> {
         "streams/unpaced/report.json",
     ] {
         check_published_file(&mut browser, filename, &format!("docs/{filename}"))?;
+    }
+    for entry in fs::read_dir(super::root()?.join("docs/research"))? {
+        let entry = entry?;
+        let dir = entry.file_name();
+        let dir = dir.to_string_lossy();
+        if dir.starts_with("benchatlas-") && entry.path().join("screen.jsonl").is_file() {
+            let filename = format!("research/{dir}/screen.jsonl");
+            check_published_file(&mut browser, &filename, &format!("docs/{filename}"))?;
+        }
     }
     for (id, _) in BOOKS {
         let filename = format!("notebooks/{id}.ipynb");
