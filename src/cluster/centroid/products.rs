@@ -4,7 +4,7 @@ use super::{Batch, Features, Matrix, Tiles, shift};
 use crate::accelerate::gemm_scores;
 use ndarray::s;
 
-const BLOCK: usize = 1024;
+const MIN_ROWS: usize = 1024;
 
 fn max_norm(x: &Matrix) -> f64 {
     x.rows()
@@ -33,10 +33,10 @@ fn step(x: &Matrix, centers: &Matrix, x_max: f64) -> Option<Matrix> {
     let mut block_start = 0;
     while block_start < x.nrows() {
         // Join a short tail so every product amortizes the BLAS call.
-        let end = if x.nrows() - block_start < 2 * BLOCK {
+        let end = if x.nrows() - block_start < 3 * MIN_ROWS {
             x.nrows()
         } else {
-            block_start + BLOCK
+            block_start + 2 * MIN_ROWS
         };
         let block = x.slice(s![block_start..end, ..]);
         let scores = gemm_scores(block, centers)?;
@@ -87,7 +87,7 @@ pub(super) fn advance(
     if batch.ids.is_some()
         || batch.weights.is_some()
         || !x.is_standard_layout()
-        || x.nrows() < BLOCK
+        || x.nrows() < MIN_ROWS
         || x.ncols() < 256
         || !(8..=64).contains(&centers.nrows())
         || centers.len() > Tiles::MAX_VALUES

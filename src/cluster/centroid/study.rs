@@ -192,7 +192,7 @@ fn certified_steps_match_ordered_scans_at_both_stopping_rules() -> Result<()> {
 #[cfg(target_os = "macos")]
 #[test]
 fn uncertain_late_block_discards_partial_sums_and_resumes_at_the_last_mean() -> Result<()> {
-    let mut x = Matrix::zeros((2048, 256));
+    let mut x = Matrix::zeros((3072, 256));
     for i in 0..x.nrows() {
         x[[i, 0]] = (4 * (i % 8)) as f64;
     }
@@ -200,7 +200,7 @@ fn uncertain_late_block_discards_partial_sums_and_resumes_at_the_last_mean() -> 
     let mut initial = means.clone();
     initial[[0, 0]] = 1.;
     x[[0, 0]] = -2.;
-    x[[2040, 0]] = 2.; // Nearest to 1 initially, then tied between 0 and 4.
+    x[[3064, 0]] = 2.; // Nearest to 1 initially, then tied between 0 and 4.
     let batch = Batch::new((&x).into(), None)?;
     let mut centers = initial.clone();
     assert_eq!(
@@ -210,7 +210,7 @@ fn uncertain_late_block_discards_partial_sums_and_resumes_at_the_last_mean() -> 
     assert_eq!(centers, means);
     let (got, fit, steps) = batch.lloyd(initial, 8, 0.)?;
     assert_eq!(
-        (got, steps, fit.rows[2040], fit.inertia),
+        (got, steps, fit.rows[3064], fit.inertia),
         (means, 2, (0, 4.), 8.)
     );
     Ok(())
