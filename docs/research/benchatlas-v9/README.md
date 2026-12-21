@@ -1,7 +1,7 @@
 # BenchAtlas v9: did the call use less memory?
 
 [Explore 71 cases](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v9#results)
-· [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/atlas-v9.html)
+· [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v9)
 · [Findings by case](https://github.com/dmoliveira/scikit-learn-in-rust/issues/724)
 · [Compare memory](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v9#memory)
 · [Report](report.md)
@@ -22,7 +22,7 @@ All three engines reproduced their own v8 outputs.
 
 ## How large were the differences?
 
-On the [training chart](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/atlas-v9.html),
+On the [training chart](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v9),
 47 cases were faster than scikit-learn. The median elapsed time ratio
 (scikit-learn ÷ Rust) was **1.28×**. The middle half ranged from
 **0.81× to 4.46×**, crossing the 1× parity line. Each case has equal
@@ -31,8 +31,8 @@ across workloads, not uncertainty in an individual timing.
 
 Select a point or outlier to inspect the measurements. The ranked line
 shows relative cost; the bars beside it show the largest absolute gaps.
-For example, [IEEE-CIS](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/atlas-v9.html?case=ieee-linear#detail)
-had the largest elapsed training gap, but [HAR histogram boosting](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/atlas-v9.html?clock=cpu&case=har-hist#detail)
+For example, [IEEE-CIS](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v9&case=ieee-linear#detail)
+had the largest elapsed training gap, but [HAR histogram boosting](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v9&clock=cpu&case=har-hist#detail)
 had the largest CPU gap. Switch to quality to see each primary score in
 its own units. The case numbers match the data rows after the JSONL header
 and the [issue ledger](https://github.com/dmoliveira/scikit-learn-in-rust/issues/724).

@@ -1,6 +1,7 @@
 # BenchAtlas v7: which training and response gaps repeated?
 
 [Explore all 71 cases](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v7#results)
+· [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v7)
 · [Full report](report.md)
 · [Raw trials](screen.jsonl)
 · [Version 6](../benchatlas-v6/README.md)
