@@ -127,6 +127,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   [Later paired runs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-bounds.md)
   saved another 36.3% of pixel fit time against the previous wheel by
   skipping center scans when no rival can tie or beat the winner.
+  On macOS, [blocked center comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-products.md)
+  and a smaller training copy saved 52.18% fit CPU against the v8 wheel
+  on MNIST pixels. Scikit-learn still answered faster in every round.
 - Tall dense `RidgeClassifier` and multi-output `Ridge` fits can share a
   Cholesky factor across targets when the penalty bounds conditioning.
   The [large macOS fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md)
