@@ -81,10 +81,6 @@ fn browser_bundle(out: &Path, name: &str, files: &[&str]) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn d3(out: &Path) -> Result<()> {
-    browser_bundle(out, "d3", &["package/dist/d3.min.js", "package/LICENSE"])
-}
-
 pub fn stage() -> Result<()> {
     super::reliability::check(false)?;
     super::run(super::cargo().args([
@@ -111,7 +107,7 @@ pub fn stage() -> Result<()> {
             "package/LICENSE",
         ],
     )?;
-    d3(out)?;
+    browser_bundle(out, "d3", &["package/dist/d3.min.js", "package/LICENSE"])?;
     super::notebooks::build(&out.join("notebooks"), false)?;
     for (name, example) in [
         ("forest", "forest_surface"),
