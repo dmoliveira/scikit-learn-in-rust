@@ -4,6 +4,37 @@ use sklearn_rust::{
 };
 
 #[test]
+fn top_k_prefers_later_tied_columns_but_uses_strict_binary_thresholds() {
+    use native::top_k_accuracy_score as score;
+    let labels = array![0, 1, 2];
+    let scores = array![[0., -0., 0.], [1., 1., 1.], [5., 6., 5.]];
+    let w = array![4., 2., 1.];
+    assert_eq!(score(&labels, &scores, 2, true, Some(&w)), Ok(3. / 7.));
+    assert_eq!(score(&labels, &scores, 2, false, Some(&w)), Ok(3.));
+    assert_eq!(score(&labels, &scores, 1, false, None), Ok(0.));
+    let y = array![0, 1, 0];
+    let mut binary = array![[0.5], [0.6], [0.]];
+    assert_eq!(score(&y, &binary, 1, true, None), Ok(1.));
+    binary[[2, 0]] = -1.;
+    let weights = array![1., 1., 0.];
+    assert_eq!(score(&y, &binary, 1, true, Some(&weights)), Ok(0.5));
+}
+
+#[test]
+fn top_k_validates_even_perfect_shortlists_and_zero_weight_rows() {
+    use native::top_k_accuracy_score as score;
+    let y = array![0, 1];
+    let mut scores = array![[1., 2., 3.], [3., 2., 1.]];
+    let zero = Vector::zeros(2);
+    assert_eq!(score(&y, &scores, 5, false, Some(&zero)), Ok(0.));
+    assert!(score(&y, &scores, 5, true, Some(&zero)).is_err());
+    assert!(score(&y, &scores, 0, true, None).is_err());
+    assert!(score(&array![0, 3], &scores, 4, true, None).is_err());
+    scores[[1, 2]] = f64::NAN;
+    assert!(score(&y, &scores, 5, false, Some(&array![1., 0.])).is_err());
+}
+
+#[test]
 fn kappa_uses_ordered_label_distances_and_excludes_both_sides_of_a_miss() {
     use native::{KappaWeight::*, cohen_kappa_score as kappa};
     let a = array![8, 8, 5, usize::MAX, 11, 8];

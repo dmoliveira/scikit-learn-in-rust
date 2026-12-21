@@ -15,6 +15,7 @@ pub mod pairwise;
 mod probability;
 mod regression_stats;
 mod rolling_error_rank;
+mod top_k;
 mod weighted_ranking;
 #[cfg(feature = "full")]
 pub use ferrolearn_metrics::{
@@ -45,6 +46,7 @@ pub mod native {
         mean_absolute_percentage_error, mean_pinball_loss, r2_score,
     };
     pub use super::rolling_error_rank::RollingErrorRank;
+    pub use super::top_k::top_k_accuracy_score;
     pub use super::weighted_ranking::{
         BinaryThresholdCounts, average_precision_score_with_sample_weight, binary_threshold_counts,
         partial_roc_auc_score, roc_auc_score_with_sample_weight,
