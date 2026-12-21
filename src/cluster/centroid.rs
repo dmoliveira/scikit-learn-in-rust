@@ -11,6 +11,8 @@ use crate::{
 use rayon::prelude::*;
 
 mod bounds;
+mod dense;
+pub use dense::DenseKMeansInput;
 #[cfg(target_os = "macos")]
 mod products;
 #[cfg(test)]
@@ -142,6 +144,9 @@ impl<'a> Batch<'a> {
         self.x.visit(self.row(i), |c, v| to[[j, c]] = v);
     }
     pub fn tolerance(self, tol: f64) -> Result<f64> {
+        self.tolerance_for_width(tol, self.x.shape().1)
+    }
+    fn tolerance_for_width(self, tol: f64, width: usize) -> Result<f64> {
         if !tol.is_finite() || tol < 0. {
             return Err("tolerance must be finite and nonnegative");
         }
@@ -163,7 +168,7 @@ impl<'a> Batch<'a> {
         for (m, c) in mean.iter().zip(count) {
             scatter += m * m * c * ((n as f64 - c) / n as f64);
         }
-        let threshold = scatter / n as f64 / p as f64 * tol;
+        let threshold = scatter / n as f64 / width as f64 * tol;
         if !threshold.is_finite() {
             return Err("variance overflow; rescale X");
         }
@@ -787,10 +792,21 @@ impl KMeans {
         tol: f64,
     ) -> Result<Clusters> {
         let batch = Batch::new(x.into(), weights)?;
+        self.fit_batch(batch, init, n_init, tol, batch.x.shape().1)
+    }
+
+    fn fit_batch(
+        &self,
+        batch: Batch<'_>,
+        init: &CentroidInit,
+        n_init: Option<usize>,
+        tol: f64,
+        width: usize,
+    ) -> Result<Clusters> {
         if self.max_iter == 0 {
             return Err("max_iter must be positive");
         }
-        let threshold = batch.tolerance(tol)?;
+        let threshold = batch.tolerance_for_width(tol, width)?;
         let seed: u32 = self.seed.try_into().map_err(|_| "expected 32-bit seed")?;
         let mut rng = Mt19937::new(seed);
         let mut best: Option<Clusters> = None;
