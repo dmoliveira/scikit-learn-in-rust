@@ -4,8 +4,6 @@ use nalgebra::{DMatrix, DVector};
 use ndarray::{ArrayView1, ArrayView2, Zip, linalg::general_mat_mul, s};
 use rayon::prelude::*;
 
-#[cfg(target_os = "macos")]
-mod accelerate;
 mod active;
 mod pursuit;
 pub use pursuit::{
