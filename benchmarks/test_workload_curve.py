@@ -85,6 +85,28 @@ class WorkloadControls(unittest.TestCase):
         tie["trials"][0]["sklearn"] = case("other", .1, .1)["trials"][0]["rust"]
         self.assertFalse(reuse_wins([tie], "sklearn", 2))
 
+    def test_repeated_phase_increases_can_coexist_with_lower_worker_peaks(self):
+        from benchatlas_report import repeated_memory
+
+        def case(tag, start, fit, query, model="linear"):
+            def worker(base, a, b):
+                return dict(fit=dict(peak_mib=base + a, extra_mib=a),
+                            predict=dict(peak_mib=base + b, extra_mib=b))
+            trial = dict(rust=worker(start, fit, query), sklearn=worker(20, 2, 2),
+                         baseline=worker(10, 5, 5))
+            return dict(name="test", model=model, estimator="Ridge", tag=tag, trials=[trial])
+
+        stream = case("shared", 50, 10, 10, "online")
+        prior = [case("a", 10, 6, 1), case("b", 10, 5, 2), case("c", 10, 5, 3), stream]
+        rows = [stream, case("c", 17, 5, 3), case("a", 10, 4, 1), case("b", 10, 2, 4)]
+        report = list(repeated_memory(rows, prior))
+        self.assertIn("| scikit-learn | Worker peak | 1 | 1 | 1 | — |", report)
+        # c ties on current peak, b switches phases, and only a has two lower peaks.
+        self.assertIn("| scikit-learn | Fit increase | 3 | 2 | 2 | 1 |", report)
+        self.assertIn("| scikit-learn | Query increase | 1 | 2 | 1 | 0 |", report)
+        self.assertIn("| Old Rust | Fit increase | 1 | 0 | 0 | 0 |", report)
+        self.assertIn("| scikit-learn | Fit increase | test · Ridge a | 4.000 | 2.000 |", report)
+
     def test_cpu_trials_exclude_warmup_and_keep_interleaved_work_together(self):
         import csv
         from functools import partial
