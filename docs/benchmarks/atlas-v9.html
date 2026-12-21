@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1218">
+  <meta name="description" content="Explore all 71 BenchAtlas v9 cases. Compare Rust with scikit-learn or historical Rust on time, memory and predictive quality, from distributions down to the recorded calls.">
+  <title>Performance by case · BenchAtlas v9</title>
+  <link rel="stylesheet" href="atlas-v9.css">
+  <script src="../d3/d3.min.js?v=7.9.0" defer></script>
+  <script src="benchatlas-data.js?v=1" defer></script>
+  <script type="module" src="atlas-v9.js"></script>
+</head>
+<body>
+  <a class="skip" href="#cases">Skip to all cases</a>
+  <header>
+    <nav class="wrap" aria-label="BenchAtlas">
+      <a class="brand" href="benchatlas.html?run=v9">
+        <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+          <path d="M2 16 16 8l14 8-14 8z" fill="#409b90"/>
+          <path d="m2 22 14 8 14-8" fill="none" stroke="#6ce2bd" stroke-width="2.5"/>
+          <path d="M2 10 16 2l14 8-14 8z" fill="#6ce2bd" stroke="#0d1218" stroke-width="2"/>
+        </svg>BenchAtlas <span>v9</span>
+      </a>
+      <a href="#cases">Case index</a>
+      <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/724">Findings ↗</a>
+      <a href="benchatlas.html?run=v9#results">Raw trials ↗</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div class="intro row">
+      <div>
+        <h1>Performance by case</h1>
+        <p>71 cases · 36 datasets <span>Apple M5 Pro · 1 thread</span></p>
+      </div>
+      <div class="controls">
+        <label>Rust 0.14.0 vs
+          <select id="reference">
+            <option value="sklearn">scikit-learn 1.10.0</option>
+            <option value="baseline">Old Rust · fdfa4413</option>
+          </select>
+        </label>
+        <div class="switch" role="group" aria-label="Timing clock">
+          <button data-clock="elapsed" aria-pressed="true">Elapsed</button>
+          <button data-clock="cpu" aria-pressed="false">CPU</button>
+        </div>
+      </div>
+    </div>
+    <p id="status" role="status">Checking the v9 recording…</p>
+    <noscript><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v9/report.md">Read the full report without JavaScript →</a></noscript>
+    <div id="dashboard" hidden>
+      <div class="metrics" role="group" aria-label="Choose a metric to explore">
+        <button data-metric="fit"></button>
+        <button data-metric="response"></button>
+        <button data-metric="rss"></button>
+        <button data-metric="quality"></button>
+      </div>
+      <div class="overview">
+        <section class="panel distribution" aria-labelledby="plotTitle">
+          <div class="row">
+            <h2 id="plotTitle"></h2>
+            <div class="switch" id="plotMode" role="group" aria-label="Ranked chart type">
+              <button data-view="line" aria-pressed="true">
+                <svg viewBox="0 0 18 14" aria-hidden="true"><path d="m1 12 5-6 4 3 7-8"/></svg>Line
+              </button>
+              <button data-view="bars" aria-pressed="false">
+                <svg viewBox="0 0 18 14" aria-hidden="true"><path d="M3 13V8m6 5V1m6 12V5" stroke-width="3"/></svg>Bars
+              </button>
+            </div>
+          </div>
+          <div class="row" id="scope" hidden>
+            <label>Memory
+              <select id="memory">
+                <option value="rss">Worker peak</option>
+                <option value="fitRSS">Training increase</option>
+                <option value="queryRSS">Prediction increase</option>
+              </select>
+            </label>
+          </div>
+          <p id="plotNote"></p>
+          <div id="ranked" role="slider" tabindex="0" aria-valuemin="1" aria-label="Case rank, lowest ratio first" aria-describedby="plotNote"></div>
+          <div id="scores" hidden></div>
+          <div id="box">
+            <div class="row">
+              <h3>Boxplot</h3>
+              <div id="quartiles"></div>
+            </div>
+            <div id="spread" role="group"></div>
+          </div>
+          <a id="active" href="#detail"></a>
+        </section>
+        <section class="panel gaps" aria-labelledby="gapTitle">
+          <h2 id="gapTitle"></h2>
+          <p id="gapNote"></p>
+          <div id="leaders"></div>
+          <a id="showGaps" href="#cases"></a>
+        </section>
+      </div>
+      <section class="panel" id="detail" aria-labelledby="caseTitle" tabindex="-1">
+        <div class="row">
+          <div class="picker">
+            <label for="pick" id="caseNumber"></label>
+            <select id="pick" aria-label="Inspect a case"></select>
+          </div>
+          <div class="caseLinks">
+            <a id="calls">Timed calls ↗</a>
+            <a id="permalink">Copy link</a>
+          </div>
+        </div>
+        <div class="split">
+          <div>
+            <h2 id="caseTitle"></h2>
+            <p id="shape"></p>
+            <table>
+              <thead><tr><th scope="col">Measure</th><th scope="col">Rust</th><th scope="col" id="versus"></th></tr></thead>
+              <tbody id="values"></tbody>
+            </table>
+            <p id="context"></p>
+            <div id="issues"></div>
+          </div>
+          <div>
+            <h2 id="curveTitle"></h2>
+            <p id="curveNote"></p>
+            <div id="curve"></div>
+            <div id="readout" aria-live="polite"></div>
+            <input id="batches" aria-label="Prediction batches" type="range" min="1" max="100" value="10">
+          </div>
+        </div>
+      </section>
+      <section id="cases" aria-labelledby="listTitle">
+        <div class="row">
+          <h2 id="listTitle">Case index <span id="count" role="status"></span></h2>
+          <div class="controls">
+            <input id="search" type="search" placeholder="Dataset, model or case #" aria-label="Find a case">
+            <select id="filter" aria-label="Filter cases">
+              <option value="all">All outcomes</option>
+              <option value="fit">Slower training</option>
+              <option value="response">Slower prediction</option>
+              <option value="rss">Higher peak memory</option>
+              <option value="fitRSS">Larger training increase</option>
+              <option value="queryRSS">Larger prediction increase</option>
+              <option value="quality">Worse score</option>
+              <option value="control">Behind simple control</option>
+              <option value="joint">Meets all four criteria</option>
+            </select>
+          </div>
+        </div>
+        <p id="listNote"></p>
+        <div class="panel register">
+          <table>
+            <thead><tr>
+              <th scope="col">Case</th><th scope="col">Train</th><th scope="col">Predict</th>
+              <th scope="col">Peak</th><th scope="col">Score</th>
+            </tr></thead>
+            <tbody id="index"></tbody>
+          </table>
+          <p id="empty" hidden>No matching cases. <button>Clear filters</button></p>
+        </div>
+      </section>
+      <details id="method">
+        <summary>How to read these charts</summary>
+        <p>Each point represents one dataset, model and variant, fold or seed. The recording is one round, two timed calls per phase, on 21 December 2026. Compare medians, not total time across unrelated datasets. Use paired runs to confirm a speedup. Taxi’s large training ratio reflects the high-precision sparse solver used for its scikit-learn reference.</p>
+        <p>Cost ratios divide the reference by Rust. On the log scale, 2× and 0.5× are equally far from parity. The shaded line joins ranked cases, not a time series or confidence band. Quartiles use linear interpolation on the ratios. Whiskers reach the most extreme observations within 1.5 interquartile ranges of the box. Dots outside are individual outliers.</p>
+        <p>Peak memory is the largest sampled resident set (RSS). A phase increase subtracts that phase’s starting RSS. The two Electricity replays share CPU and memory across updates and predictions, so only 69 cases have per-phase CPU, RSS increases and batch estimates. Elapsed times for Electricity are totals per phase.</p>
+        <p>Quality compares each primary metric at six decimals in its own direction. Meeting all four criteria requires an equal or better score and strictly lower training time, prediction time and worker peak against the same reference on the chosen clock.</p>
+        <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v9">Method, limitations and reproduction ↗</a>
+      </details>
+    </div>
+    <footer class="row"><a href="benchatlas.html?run=v9#results">← BenchAtlas measurements</a><a href="#top">Back to top ↑</a></footer>
+  </main>
+  <div id="tip" hidden aria-hidden="true"></div>
+</body>
+</html>

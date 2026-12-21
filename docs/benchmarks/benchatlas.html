@@ -8,7 +8,8 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css?v=7">
-  <script src="benchatlas.js?v=22" defer></script>
+  <script src="benchatlas-data.js?v=1" defer></script>
+  <script src="benchatlas.js?v=24" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -22,7 +23,7 @@
       <p class="eyebrow"><i></i>BenchAtlas v9 &nbsp; / &nbsp; 21 Dec 2026 UTC</p>
       <h1>Faster fits.<br><em>Same answers?</em></h1>
       <p class="intro">Rust matched or beat scikit-learn’s score on 58 of 71 cases. On 31 it also trained faster, responded faster and used less peak memory. When can a lower peak hide a larger increase during prediction?</p>
-      <div class="links"><a class="primary" href="?run=v9#results">Explore all 71 cases ↓</a><a href="?run=v9#memory">Compare memory gaps</a><a href="?run=v9#reuse">Estimate repeated predictions</a><a href="?run=v8#results">Version 8</a><a id="v7" href="?run=v7#results">Version 7</a><a id="v6" href="?run=v6#results">Version 6</a><a id="v5" href="?run=v5#results">Version 5</a><a id="v4" href="?run=v4#results">Version 4</a><a id="v3" href="?run=v3#results">Version 3</a><a href="?run=v2#results">Version 2</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
+      <div class="links"><a class="primary" href="atlas-v9.html">Chart all 71 cases →</a><a href="?run=v9#results">Explore measurements ↓</a><a href="?run=v9#memory">Compare memory gaps</a><a href="?run=v9#reuse">Estimate repeated predictions</a><a href="?run=v8#results">Version 8</a><a id="v7" href="?run=v7#results">Version 7</a><a id="v6" href="?run=v6#results">Version 6</a><a id="v5" href="?run=v5#results">Version 5</a><a id="v4" href="?run=v4#results">Version 4</a><a id="v3" href="?run=v3#results">Version 3</a><a href="?run=v2#results">Version 2</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
     </div>
     <figure id="overview" aria-labelledby="overviewTitle">
       <figcaption id="overviewTitle">Where did new Rust use less?</figcaption>
@@ -91,6 +92,7 @@
   <section id="results" aria-labelledby="resultsTitle">
     <p class="eyebrow">01 / Recorded measurements</p>
     <h2 id="resultsTitle">Compare the same rows</h2>
+    <p><a href="atlas-v9.html">See the v9 distributions and boxplots →</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/724">Findings by case ↗</a></p>
     <p id="v9">Version 9 compares historical Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and the 0.14.0 candidate <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/c0b779a6cea0121199a13d6cd1c3d761cd74dbd0"><code>c0b779a6</code></a> with scikit-learn 1.10.0. Compare with <a id="v8" href="?run=v8#results">version 8</a> or the <a href="?run=products#results">six-round K-means study</a>. Each full screen used one round. Under “All timed calls”, switch between elapsed and process CPU time.</p>
     <details id="joint" hidden>
       <summary id="jointTitle"></summary>
@@ -235,7 +237,7 @@
     <p id="status" role="status"></p>
     <div id="result" hidden>
       <div class="sheet">
-        <div class="line"><h3 id="caseTitle"></h3><a id="share">Link to this case ↗</a></div>
+        <div class="line"><h3 id="caseTitle"></h3><a id="chartCase" hidden>Chart this case →</a><a id="share">Link to this case ↗</a></div>
         <p id="shape"></p>
         <p class="key"><span id="split"></span> · <a id="source">Dataset and access terms ↗</a></p>
         <table id="values">

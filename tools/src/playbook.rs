@@ -305,7 +305,57 @@ fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
         );
     }
     check_benchatlas(browser, url)?;
+    check_atlas_charts(browser, url)?;
     check_curves(browser, url)
+}
+
+fn check_atlas_charts(browser: &mut Browser, url: &str) -> Result<()> {
+    for width in [1280, 320] {
+        browser.resize(width, 850, 1.)?;
+        browser.open(&format!("{url}benchmarks/atlas-v9.html?case=har-hist"))?;
+        let ok = browser.eval(r#"
+            const end=performance.now()+8000;
+            while(el('dashboard').hidden && performance.now()<end) await frame();
+            if(el('dashboard').hidden) throw Error(el('status').textContent);
+            const click=selector=>document.querySelector(selector).click();
+            const choose=(id,value)=>{
+                el(id).value=value;
+                el(id).dispatchEvent(new Event('change'));
+            };
+            const counts=()=>[...document.querySelectorAll('.wins b')].map(b=>b.textContent).join();
+            const fits=[...document.querySelectorAll('#quartiles b')].map(b=>b.textContent);
+            if(counts()!=='47,51,64,14' || fits.join()!=='0.811×,1.28×,4.46×' ||
+               el('pick').value!=='har-hist' || el('index').rows.length!==71 ||
+               el('spread').querySelectorAll('.outlier').length!==14 ||
+               document.documentElement.scrollWidth>innerWidth)
+                throw Error('v9 training distribution or deep link');
+            el('ranked').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}));
+            if(el('pick').value!=='taxi-ridge' || !el('calls').href.includes('case=taxi-ridge'))
+                throw Error('wrong highest ratio case');
+            click('[data-clock=cpu]');
+            click('[data-view=bars]');
+            if(counts()!=='45,50,64,14' || el('ranked').querySelectorAll('rect').length!==69 ||
+               el('leaders').firstElementChild.dataset.case!=='har-hist')
+                throw Error('wrong CPU ranking or shared replay included');
+            click('[data-metric=rss]');
+            choose('memory','queryRSS');
+            if(el('leaders').firstElementChild.dataset.case!=='mnist-cluster-pixels')
+                throw Error('wrong query increase leader');
+            click('[data-metric=quality]');
+            if(el('scores').children.length!==71 || el('scores').querySelectorAll('.loss').length!==13)
+                throw Error('score directions');
+            choose('reference','baseline');
+            choose('filter','quality');
+            if(el('index').rows.length!==1 || el('index').querySelector('a').dataset.case!=='energy-ridge-fold3')
+                throw Error('wrong quality filter for historical Rust');
+            choose('pick','electricity-online-history');
+            return counts()==='60,59,39,0' && el('curveTitle').textContent.includes('replay') &&
+                el('batches').max==='2' && document.documentElement.scrollWidth<=innerWidth;
+        "#)?;
+        ensure!(ok == true, "BenchAtlas v9 charts failed at {width}px");
+    }
+    println!("Verified v9 charts, outliers, links and both clocks at 1280 and 320 px");
+    Ok(())
 }
 
 #[test]
@@ -4107,7 +4157,12 @@ pub fn live() -> Result<()> {
         "benchmarks/report.csv",
         "benchmarks/benchatlas.html",
         "benchmarks/benchatlas.css",
+        "benchmarks/benchatlas-data.js",
         "benchmarks/benchatlas.js",
+        "benchmarks/atlas-v9.html",
+        "benchmarks/atlas-v9.css",
+        "benchmarks/atlas-v9.js",
+        "benchmarks/atlas-plots.js",
         "research/benchatlas-v9/screen.jsonl",
         "research/benchatlas-v8/screen.jsonl",
         "research/benchatlas-v7/screen.jsonl",
@@ -4298,6 +4353,10 @@ pub fn live() -> Result<()> {
         &mut browser,
         "https://dmoliveira.github.io/scikit-learn-in-rust/",
         None,
+    )?;
+    check_atlas_charts(
+        &mut browser,
+        "https://dmoliveira.github.io/scikit-learn-in-rust/",
     )?;
     println!(
         "Published inventory, paired benchmarks, {} interactive models, {} notebooks and {count} lessons verified",

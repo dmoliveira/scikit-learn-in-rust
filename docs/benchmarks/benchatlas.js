@@ -1,6 +1,5 @@
 'use strict';
 
-const el = id => document.getElementById(id);
 const engines = {baseline: 'Old Rust', rust: 'New Rust', sklearn: 'Python'};
 const recordings = {
   screen: 'd6ef0ff47b596652bea06a0f78a0654c102d28dbea541c5607551fcb5419b693',
@@ -12,7 +11,7 @@ const recordings = {
   v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
   v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
   v7: '39450da4bf8f742f85f2cbf0dcecd4ea42b88089f5279a9919825c67cb185b85',
-  v9: '7c37f7c25c96fce7853a3c61e073c51c1a88eaad6de10b6dad453c9f9cd8c68e',
+  v9: v9.sha256,
   v8: '13b8ebf9a59b5dd5f857a85634083eb548c765339331c335b3b69601f5c3a917',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   lanes: '14d7ff00572b34e1e78a802eef6e2456d809a8973dcf656b5ace5ccc00c23d1d',
@@ -36,27 +35,8 @@ const recordings = {
   bounds: 'c383666ddd00eba3bcb84b3e2a7134897ed833f227cf8d18a7fbbe8b02529723',
   lloyd: '945f83e83c0c733b001681b6e68462d82ca9988b0c0a97f157369daa4a83abd2'
 };
-const datasets = {
-  adult: 'Adult Census Income', amazon: 'Amazon Reviews 2023', ames: 'Ames House Prices',
-  arxiv: 'OGBN-Arxiv', bank: 'Bank Marketing', beir: 'BEIR / SciFact', bike: 'Bike Sharing',
-  cancer: 'Breast Cancer Wisconsin', cifar: 'CIFAR-10', concrete: 'Concrete Strength',
-  cover: 'Forest CoverType', credit: 'Home Credit Default Risk', digits: 'Digits', ecg: 'ECG5000',
-  electricity: 'Electricity', energy: 'Energy Efficiency', esc: 'ESC-50', fashion: 'Fashion-MNIST',
-  fraud: 'Credit Card Fraud', har: 'Human Activity Recognition', housing: 'California Housing',
-  ieee: 'IEEE-CIS Fraud', imdb: 'IMDb Reviews', m5: 'M5 Forecasting', mnist: 'MNIST',
-  mol: 'OGBG-MolHIV', movies: 'MovieLens 100K', news: '20 Newsgroups', olist: 'Olist',
-  porto: 'Porto Seguro', rossmann: 'Rossmann Store Sales', santander: 'Santander Transactions',
-  shuttle: 'Shuttle', taxi: 'NYC Yellow Taxi', thyroid: 'AnnThyroid', veterans: 'Veterans Lung Cancer'
-};
-const metrics = {
-  accuracy: 'Accuracy ↑', anomaly_ap: 'Average precision ↑', ari: 'Adjusted Rand index ↑',
-  average_precision: 'Average precision ↑', c_index: 'Concordance ↑', gini: 'Normalized Gini ↑',
-  load_rmse: 'Mean load RMSE ↓', log_rmse: 'Log RMSE ↓', macro_f1: 'Macro F1 ↑',
-  mae: 'MAE ↓', ndcg10: 'NDCG@10 ↑', rmse: 'RMSE ↓', rmspe: 'RMSPE ↓',
-  roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
-};
 const comparisons = {
-  v9: {file: 'benchatlas-v9/screen', title: 'Version 9 · all 71 cases', reference: 'sklearn', prior: 'v8'},
+  v9: {file: v9.file, title: 'Version 9 · all 71 cases', reference: 'sklearn', prior: 'v8'},
   v8: {file: 'benchatlas-v8/screen', title: 'Version 8 · all 71 cases', reference: 'sklearn', prior: 'v7'},
   v7: {file: 'benchatlas-v7/screen', title: 'Version 7 · all 71 cases', reference: 'sklearn', prior: 'v6'},
   v6: {file: 'benchatlas-v6/screen', title: 'Version 6 · all 71 cases', reference: 'sklearn', prior: 'v5'},
@@ -88,26 +68,10 @@ const comparisons = {
 };
 const file = run => `../research/${comparisons[run]?.file ?? `benchatlas-746357ff/${run}`}.jsonl`;
 const defaultReference = run => comparisons[run]?.reference ?? 'baseline';
-const caseId = r => [r.name, r.model, r.tag, r.model === 'isolation' && r.options.n_estimators].filter(Boolean).join('-');
-const variant = r => [
-  r.estimator, r.model === 'calendar' && 'calendar',
-  r.options.n_estimators && `${r.options.n_estimators} trees`, r.tag.replace(/^(fold|seed)/, '$1 ')
-].filter(Boolean).join(' · ');
-const number = n => n.toLocaleString('en-US', {maximumSignificantDigits: 6});
-
 const cache = new Map();
 async function load(run) {
   if (!Object.hasOwn(recordings, run)) throw Error('Unknown recording.');
-  const response = await fetch(file(run));
-  if (!response.ok) throw Error(`Could not load ${run}.jsonl (HTTP ${response.status}).`);
-  const bytes = await response.arrayBuffer();
-  if (!window.crypto.subtle) throw Error('Open the study over HTTPS or localhost to verify the recording.');
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== recordings[run]) {
-    throw Error(`Checksum mismatch for ${run}.jsonl.`);
-  }
-  const [host, ...rows] = new TextDecoder().decode(bytes).trim().split('\n').map(line => JSON.parse(line));
-  return {host, rows};
+  return verifiedRecording(run, file(run), recordings[run]);
 }
 
 function recording(run) {
@@ -116,41 +80,6 @@ function recording(run) {
     throw error;
   }));
   return cache.get(run);
-}
-
-// Take the median across rounds, including for per-worker RSS increases.
-function typical(row, engine, phase, field = 'median_ms') {
-  const values = row.trials.map(t => t[engine][phase][field]).sort((a,b) => a-b);
-  const mid = Math.floor(values.length / 2);
-  return values.length % 2 ? values[mid] : (values[mid-1] + values[mid]) / 2;
-}
-const peak = (row, engine, phase) => Math.max(...row.trials.map(t => t[engine][phase].peak_mib));
-const rss = (row, engine) => Math.max(peak(row, engine, 'fit'), peak(row, engine, 'predict'));
-const fit = (r, e) => typical(r, e, 'fit');
-const response = (r, e) => typical(r, e, 'predict');
-const cpuTime = (r, e, phase) => typical(r, e, phase, 'cpu_median_ms');
-const measures = {
-  fit: ['Fit time', fit, 'ms'],
-  response: ['Response time', response, 'ms'],
-  rss: ['Peak memory', rss, 'MiB'],
-  quality: ['Prediction quality', (r, e) => Number(r.quality[e].score.toFixed(6))]
-};
-const referenceName = other => other === 'sklearn' ? 'scikit-learn' : 'old Rust';
-
-function element(name, text, className) {
-  const node = document.createElement(name);
-  if (text !== undefined) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-
-function difference(row, other, key) {
-  const measure = measures[key][1];
-  const oldValue = measure(row, other);
-  const newValue = measure(row, 'rust');
-  const higher = key === 'quality' && metrics[row.metric].endsWith('↑');
-  const gap = higher ? oldValue - newValue : newValue - oldValue;
-  return {row, gap, newValue, oldValue, qualifies: key === 'quality' ? gap <= 0 : gap < 0};
 }
 
 function overview(rows, run) {
@@ -207,19 +136,6 @@ function overview(rows, run) {
 }
 
 const batchCounts = [1, 10, 100];
-// Match the offline report's quarter-nanosecond units. Comparing decimal
-// milliseconds after multiplying or adding can turn a tie into a win.
-const ticksPerMs = 4_000_000;
-function projection(row, other, batches) {
-  const totals = clock => ['rust', other].map(engine =>
-    Math.round(clock(row, engine, 'fit') * ticksPerMs) +
-    batches * Math.round(clock(row, engine, 'predict') * ticksPerMs));
-  const elapsed = totals(typical);
-  const cpu = totals(cpuTime);
-  const qualifies = difference(row, other, 'quality').qualifies &&
-    elapsed[0] < elapsed[1] && cpu[0] < cpu[1];
-  return {elapsed, cpu, qualifies};
-}
 
 function showReuse(rows, other, run) {
   const panel = el('reuse');
@@ -676,6 +592,9 @@ function caseURL(row, run = el('run').value) {
 function display(row, host, updateURL) {
   const url = caseURL(row);
   el('share').href = url;
+  const chart = el('chartCase');
+  chart.hidden = el('run').value !== 'v9';
+  if (!chart.hidden) chart.href = `atlas-v9.html?case=${caseId(row)}&vs=${el('versus').value}#detail`;
   const prior = comparisons[el('run').value]?.prior;
   const previous = el('previousCase');
   previous.parentElement.hidden = !prior;
