@@ -25,17 +25,21 @@ class _Centroids(_Estimator):
     _params: tuple[str, ...] = ("n_clusters", "init", "max_iter", "random_state", "n_init", "tol")
 
     def _train(self, X, sample_weight, online):
-        x = _features(X)
         weights = None if sample_weight is None else _array(sample_weight)
         if online and hasattr(self, "_model"):
+            x = _features(X)
             model = self._model
             model.update(x, weights)
         else:
+            options = self._options(online)
+            # Dense Lloyd fits can strip zero padding while taking ownership.
+            dense = options == (None, None) and not hasattr(X, "tocsr")
+            x = _array(X) if dense else _features(X)
             runs = None if self.n_init == "auto" else _integer(self.n_init, "n_init", 1)
             initial = (self.init, None) if isinstance(self.init, str) else ("centers", _array(self.init))
             settings = (_integer(self.n_clusters, "n_clusters", 1),
                         _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), runs, self.tol)
-            model = _native.Centroids(x, settings, initial, weights, *self._options(online))
+            model = _native.Centroids(x, settings, initial, weights, *options)
         self.cluster_centers_ = model.centers()
         inertia, iterations, steps = model.diagnostics()
         labels = model.labels()

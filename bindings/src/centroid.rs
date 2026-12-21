@@ -2,8 +2,8 @@ use super::{X, Y, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::cluster::{
-    BisectingClusters, BisectingKMeans, BisectingStrategy, CentroidInit, Clusters, KMeans,
-    MiniBatchClusters, MiniBatchKMeans,
+    BisectingClusters, BisectingKMeans, BisectingStrategy, CentroidInit, Clusters,
+    DenseKMeansInput, KMeans, MiniBatchClusters, MiniBatchKMeans,
 };
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -19,6 +19,12 @@ pub struct Centroids(Fit);
 
 type MiniOptions = (usize, Option<usize>, Option<usize>, f64, bool, bool);
 
+#[derive(FromPyObject)]
+enum Training<'py> {
+    Owned(PyRef<'py, Input>),
+    Dense(X<'py>),
+}
+
 #[pymethods]
 impl Centroids {
     fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
@@ -32,7 +38,7 @@ impl Centroids {
     #[new]
     fn new(
         py: Python<'_>,
-        x: &Input,
+        x: Training<'_>,
         settings: (usize, usize, u32, Option<usize>, f64),
         initial: (&str, Option<X<'_>>),
         weights: Option<Y<'_>>,
@@ -51,6 +57,24 @@ impl Centroids {
             }
         };
         let weights = weights.map(|w| w.as_array().to_owned());
+        let lloyd = KMeans {
+            n_clusters,
+            max_iter,
+            seed: seed.into(),
+        };
+        let x: &Input = match &x {
+            Training::Owned(rows) => rows,
+            Training::Dense(rows) => {
+                if mini.is_some() || bisect.is_some() {
+                    return Err(invalid("expected owned input for this clustering strategy"));
+                }
+                let data = DenseKMeansInput::new(rows.as_array(), init).map_err(invalid)?;
+                return py
+                    .detach(move || data.fit(&lloyd, weights.as_ref(), n_init, tol))
+                    .map(|fit| Self(Fit::Lloyd(fit)))
+                    .map_err(invalid);
+            }
+        };
         py.detach(move || {
             if let Some(strategy) = bisect {
                 let cfg = BisectingKMeans {
@@ -81,13 +105,9 @@ impl Centroids {
                 online,
             )) = mini
             else {
-                return KMeans {
-                    n_clusters,
-                    max_iter,
-                    seed: seed.into(),
-                }
-                .fit_with_options(x.view(), weights.as_ref(), &init, n_init, tol)
-                .map(Fit::Lloyd);
+                return lloyd
+                    .fit_with_options(x.view(), weights.as_ref(), &init, n_init, tol)
+                    .map(Fit::Lloyd);
             };
             let cfg = MiniBatchKMeans {
                 n_clusters,
