@@ -1,4 +1,6 @@
-import {curve, distribution, ratioLabel, ring} from './atlas-plots.js?v=2';
+import {curve, distribution, ratioLabel, ring} from './atlas-plots.js?v=3';
+import {display, firstTrial, knownRun, overview, prepareTrials, recording} from './benchatlas.js?v=26';
+import {setReport, openReport} from './written-report.js';
 
 // Case numbers are the data-line positions in the checksum-pinned v9 recording.
 // Keep folds, seeds and representations separate, including in the issue ledger.
@@ -18,37 +20,15 @@ const primary = ['fit','response','rss','quality'];
 const memory = ['rss','fitRSS','queryRSS'];
 const state = gap => gap > 0 ? 'loss' : gap < 0 ? 'win' : 'tie';
 const cost = (value,key) => `${number(value)} ${memory.includes(key) ? 'MiB' : 'ms'}`;
-const params = new URLSearchParams(location.search);
-let other = params.get('vs') === 'baseline' ? 'baseline' : 'sklearn';
-let clock = params.get('clock') === 'cpu' ? 'cpu' : 'elapsed';
-let metric = Object.hasOwn(titles,params.get('metric')) ? params.get('metric') : 'fit';
-let mode = params.get('view') === 'bars' ? 'bars' : 'line';
-let edition, host, cases, selected, highlight;
+let other, clock, metric, mode;
+let run, edition, host, cases, selected, highlight;
 let pending = 0;
-const recordings = new Map();
-
-function load(d) {
-  if (!recordings.has(d)) {
-    const request = verifiedRecording(`v${d.version}`,dataFile(d),d.sha256).catch(error => {
-      recordings.delete(d);
-      throw error;
-    });
-    recordings.set(d,request);
-  }
-  return recordings.get(d);
-}
 
 const ratioText = m => m.newValue === 0 ? (m.oldValue === 0 ? 'Both zero' : 'Rust zero') :
   ratioLabel(m.oldValue/m.newValue);
 const verdict = gap => ({win:'Better',loss:'Worse',tie:'Tied'})[state(gap)];
 
-function measure(row,key) {
-  if (key === 'quality' || key === 'rss') return difference(row,other,key);
-  const phase = key === 'fit' || key === 'fitRSS' ? 'fit' : 'predict';
-  if (row.model === 'online' && (memory.includes(key) || clock === 'cpu')) return null;
-  return difference(row,other,key,(r,e) => memory.includes(key) ?
-    typical(r,e,phase,'extra_mib') : clock === 'cpu' ? cpuTime(r,e,phase) : typical(r,e,phase));
-}
+const measure = (row,key) => reading(row,other,key,clock);
 
 function outcome(item,key) {
   const m = item.stats[key];
@@ -86,11 +66,20 @@ function summary(button) {
   ring(button, counts);
 }
 
-function currentLink(item) {
-  const url = chartURL(edition,item.id,other,clock,metric,mode);
-  url.hash = 'detail';
+function reportURL(id, target, hash) {
+  const d = editionFor(target);
+  const url = d ? chartURL(d,id,other,clock,metric,mode) : new URL('./',location.href);
+  if (!d) {
+    url.searchParams.set('run',target);
+    url.searchParams.set('case',id);
+    if (other !== 'baseline') url.searchParams.set('vs',other);
+    if (clock === 'cpu') url.searchParams.set('clock',clock);
+  }
+  url.hash = hash;
   return url;
 }
+
+const currentLink = item => reportURL(item.id,run,el('dashboard').hidden ? '#results' : '#detail');
 
 function versionLink(d, hash) {
   const a = element('a');
@@ -98,7 +87,7 @@ function versionLink(d, hash) {
   a.onclick = event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    switchEdition(d,selected.id,hash);
+    switchRun(runKey(d),selected.id,hash);
   };
   return a;
 }
@@ -134,9 +123,7 @@ function link(item,cls) {
   a.onclick = event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    select(item,'#detail');
-    el('detail').focus({preventScroll:true});
-    el('detail').scrollIntoView();
+    inspect(item);
   };
   return a;
 }
@@ -206,7 +193,6 @@ function plots() {
   if (!quality) {
     const method = element('a',host.rounds === 1 ? 'One round ↘' : `${host.rounds} rounds ↘`);
     method.href = '#method';
-    method.onclick = () => { el('method').open = true; };
     el('plotNote').append(' · ', method);
   }
   el('scope').hidden = !memory.includes(metric);
@@ -228,15 +214,12 @@ function measurements(item) {
   el('pick').value = item.id;
   el('caseTitle').textContent = item.name;
   const [n,p,q] = row.shape.map(number);
-  el('shape').textContent = `${item.model} · ${n} train / ${q} test · ${p} features`;
+  el('caseInfo').textContent = `${item.model} · ${n} train / ${q} test · ${p} features`;
   const url = currentLink(item);
   if (el('history').open) url.hash = 'history';
   el('permalink').href = url;
-  url.pathname += 'benchatlas.html';
-  url.searchParams.set('run',runKey(edition));
-  url.searchParams.set('vs',other);
-  url.hash = 'results';
-  el('calls').href = el('trials').href = url;
+  url.hash = 'spread';
+  el('timed').href = url;
   el('versus').textContent = referenceName(other);
   const online = row.model === 'online';
   const table = el('values');
@@ -289,19 +272,37 @@ function measurements(item) {
     `Projected ${clock} ms for 1–100 batches of ${q} rows, at a constant cost per batch.`;
 }
 
+function inspect(item,key) {
+  const charts = !el('dashboard').hidden;
+  const target = charts ? 'detail' : 'measurements';
+  if (charts && key && key !== metric) {
+    selected = item;
+    metric = key;
+    el('memoryScope').value = 'rss';
+    update('#detail');
+  } else select(item,`#${target}`);
+  el(charts ? 'detail' : 'variant').focus({preventScroll:true});
+  el(target).scrollIntoView();
+}
+
 function select(item,hash = location.hash) {
   selected = item;
-  measurements(item);
-  highlight?.(item);
-  curve(item.row,other,clock);
-  for (const [i,a] of [...el('versions').children].entries()) {
-    a.href = chartURL(editions[i],item.id,other,clock,metric,mode);
+  display(item.row,host,other,clock);
+  el('trials').href = reportURL(item.id,run,'#spread');
+  if (edition) el('reportLink').href = reportURL(item.id,run,'#report');
+  if (!el('dashboard').hidden) {
+    measurements(item);
+    highlight?.(item);
+    curve(item.row,other,clock);
+    for (const [i,a] of [...el('versions').children].entries()) {
+      a.href = chartURL(editions[i],item.id,other,clock,metric,mode);
+    }
+    compareCase();
+    const a = el('active');
+    a.replaceChildren(element('b',`${item.code} · ${item.name}`),element('span',item.reading,item.state),element('b','Inspect →'));
+    a.setAttribute('aria-label',`Inspect ${item.name} ${item.model} · ${item.reading}`);
   }
-  compareCase();
-  const a = el('active');
-  a.replaceChildren(element('b',`${item.code} · ${item.name}`),element('span',item.reading,item.state),element('b','Inspect →'));
-  a.setAttribute('aria-label',`Inspect ${item.name} ${item.model} · ${item.reading}`);
-  for (const node of document.querySelectorAll('[data-case]')) {
+  for (const node of document.querySelectorAll(`[data-active], [data-case="${CSS.escape(item.id)}"]`)) {
     node.toggleAttribute('data-active',node.dataset.case === item.id);
   }
   const url = currentLink(item);
@@ -345,7 +346,8 @@ function register() {
 
 function update(hash) {
   for (const item of cases) {
-    item.stats = Object.fromEntries(Object.keys(titles).map(k => [k,measure(item.row,k)]));
+    item.stats = Object.fromEntries((edition ? Object.keys(titles) : primary).map(k => [k,measure(item.row,k)]));
+    if (!edition) continue;
     const m = item.stats[metric];
     item.state = m ? state(m.gap) : 'shared';
     item.gap = m?.gap;
@@ -353,25 +355,28 @@ function update(hash) {
     item.reading = outcome(item,metric);
   }
   for (const button of document.querySelectorAll('[data-clock]')) button.setAttribute('aria-pressed',button.dataset.clock === clock);
-  for (const button of document.querySelectorAll('[data-view]')) button.setAttribute('aria-pressed',button.dataset.view === mode);
-  document.querySelectorAll('[data-metric]').forEach(summary);
-  versions();
-  leaders(cases.filter(item => item.stats[metric]));
-  register();
-  plots();
+  overview(cases,run,other,clock,(id,key) => inspect(cases.find(c => c.id === id),key));
+  if (edition) register();
+  if (!el('dashboard').hidden) {
+    for (const button of document.querySelectorAll('[data-view]')) button.setAttribute('aria-pressed',button.dataset.view === mode);
+    document.querySelectorAll('[data-metric]').forEach(summary);
+    versions();
+    leaders(cases.filter(item => item.stats[metric]));
+    plots();
+  }
   select(selected,hash);
 }
 
 // Fetch older recordings only when the reader asks for this case's history.
 async function compareCase() {
   const panel = el('history');
-  if (!panel.open) return;
+  if (!edition || !panel.open) return;
   const item = selected;
   const note = el('historyNote');
   const table = panel.querySelector('table');
   table.hidden = true;
   note.textContent = 'Checking the other recordings…';
-  const results = await Promise.allSettled(editions.map(load));
+  const results = await Promise.allSettled(editions.map(d => recording(runKey(d))));
   if (selected !== item || !panel.open) return;
   const score = metric === 'quality';
   const timed = metric === 'fit' || metric === 'response';
@@ -414,32 +419,44 @@ async function compareCase() {
   table.hidden = false;
 }
 
-async function switchEdition(d,id,hash,notice = '') {
+// Load and verify once, then apply the selection to every section together.
+async function switchRun(next,id,hash,notice = '') {
   const token = ++pending;
   const status = el('status');
   const dashboard = el('dashboard');
   dashboard.setAttribute('aria-busy','true');
+  el('reference').disabled = true;
   let data;
   try {
-    data = await load(d);
+    data = await recording(next);
   } catch (error) {
     if (pending !== token) return;
     dashboard.removeAttribute('aria-busy');
+    el('reference').disabled = false;
     status.hidden = false;
-    status.textContent = `${error.message} ${edition ? `Still showing v${edition.version}.` : ''}`;
+    el('run').value = run ?? '';
+    el('controls').inert = false;
+    el('controls').querySelector('.controls').inert = !run;
+    status.textContent = `${error.message} ${run ? `Still showing ${edition ? 'v'+edition.version : run}.` : ''}`;
     return;
   }
   if (pending !== token) return;
   dashboard.removeAttribute('aria-busy');
+  el('reference').disabled = false;
+  const d = editionFor(next);
+  run = next;
   edition = d;
   host = data.host;
+  prepareTrials(run,data,(id,anchor) => select(cases.find(c => c.id === id),anchor),reportURL);
   cases = data.rows.map(describe);
   const requested = cases.find(item => item.id === id);
-  selected = requested ?? cases.find(item => item.id === 'ieee-linear') ?? cases[0];
-  const version = `v${d.version}`;
+  const start = d && !hash?.match(/^#(results|measurements|spread|reuse|memory|recurring|joint|clocks|gaps)$/) ?
+    'ieee-linear' : caseId(firstTrial(run,data.rows));
+  selected = requested ?? cases.find(item => item.id === start) ?? cases[0];
+  const version = d ? `v${d.version}` : run;
   const messages = [notice];
-  if (d.version === 2) messages.push('Charts include all 71 cases. The original v2 summary separates NYC Taxi from the first 70.');
   if (id && !requested) messages.push(`Case not recorded in ${version}. Showing ${selected.name}.`);
+  if (d && !window.d3) messages.push('Charts require D3. Open the staged or published report to see them.');
   if (!host.cpu_timer && clock === 'cpu') {
     clock = 'elapsed';
     messages.push(`No CPU clock in ${version}. Showing elapsed time.`);
@@ -447,43 +464,86 @@ async function switchEdition(d,id,hash,notice = '') {
   status.textContent = messages.filter(Boolean).join(' ');
   status.hidden = !status.textContent;
   document.title = `BenchAtlas ${version} · Benchmarks`;
-  el('edition').textContent = `BenchAtlas ${version}`;
-  el('coverage').replaceChildren(`${d.cases} cases · ${d.datasets} datasets `,
-    element('span',`${host.cpu} · ${host.threads} thread${host.threads === 1 ? '' : 's'}`));
-  el('candidate').textContent = `Rust ${d.version === 9 ? '0.14.0' : d.candidate} vs`;
+  el('edition').textContent = d ? `BenchAtlas ${version}` : 'Focused study';
+  el('candidate').textContent = `Rust ${d?.version === 9 ? '0.14.0' : d?.candidate ?? host.candidate_revision?.slice(0,8) ?? '746357ff'} vs`;
+  el('reference').value = other;
   el('reference').options[0].text = `scikit-learn ${host.sklearn}`;
   el('reference').options[1].text = `Old Rust · ${host.baseline_revision?.slice(0,8) ?? 'fdfa4413'}`;
   el('cpu').disabled = !host.cpu_timer;
-  el('cpu').textContent = host.cpu_timer ? 'CPU' : 'CPU from v6';
-  el('sample').textContent = `${version} · Rust ${d.candidate} · ${host.rounds} round${host.rounds === 1 ? '' : 's'} × ${host.repeats} timed calls per phase. ` +
-    `Timings are medians. ${d.batch} batch cases support projections. ` +
+  el('cpu').textContent = host.cpu_timer ? 'CPU' : d ? 'CPU from v6' : 'No CPU clock';
+  el('sample').textContent = `${version} · ${host.rounds} round${host.rounds === 1 ? '' : 's'} × ${host.repeats} timed calls per phase. ` +
+    (d ? `Timings are medians. ${d.batch} batch cases support projections. ` : '') +
     (host.cpu_timer ? 'CPU time sums work across process threads.' : 'Only elapsed time was recorded.');
-  el('guide').href = guide(d);
-  el('download').href = dataFile(d);
-  el('download').download = `benchatlas-${version}.jsonl`;
-  el('findings').textContent = d.version === 9 ? 'Findings ↗' : 'Roadmap ↗';
-  el('findings').href = `https://github.com/dmoliveira/scikit-learn-in-rust/issues/${d.version === 9 ? 724 : 588}`;
-  el('pick').replaceChildren(...cases.map(item => new Option(`${item.code} · ${item.name} · ${item.model}`,item.id)));
-  dashboard.hidden = false;
-  el('comparison').inert = false;
-  update(hash);
-  if (['#detail','#cases','#method','#history'].includes(hash)) {
-    const target = el(hash.slice(1));
-    if (target.matches('details')) target.open = true;
-    target.scrollIntoView();
+  el('guide').href = d ? guide(d) : '#insights';
+  el('summary').hidden = el('results').hidden = false;
+  el('controls').inert = false;
+  el('controls').querySelector('.controls').inert = false;
+  for (const node of document.querySelectorAll('[data-full]')) node.hidden = !d;
+  dashboard.hidden = !d || !window.d3;
+  for (const node of document.querySelectorAll('[data-charts]')) node.hidden = dashboard.hidden;
+  if (dashboard.hidden) {
+    el('chartAll').href = '#results';
+    el('chartAll').textContent = 'Explore measurements ↓';
   }
+  if (d) {
+    el('coverage').textContent = `${d.cases} cases · ${d.datasets} datasets · ${host.cpu} · ${host.threads} thread${host.threads === 1 ? '' : 's'}`;
+    el('download').href = dataFile(d);
+    el('download').download = `benchatlas-${version}.jsonl`;
+    el('findings').textContent = d.version === 9 ? 'Findings ↗' : 'Roadmap ↗';
+    el('findings').href = `https://github.com/dmoliveira/scikit-learn-in-rust/issues/${d.version === 9 ? 724 : 588}`;
+    el('pick').replaceChildren(...cases.map(item => new Option(`${item.code} · ${item.name} · ${item.model}`,item.id)));
+  }
+  setReport(d,cases,inspect);
+  update(hash);
+  reveal(hash);
+}
+
+function reveal(hash) {
+  if (!hash) return;
+  if (hash.startsWith('#report-')) return openReport(hash);
+  const target = el(hash.slice(1));
+  if (!target || target.hidden) return;
+  const panel = target.closest('details');
+  if (panel) panel.open = true;
+  target.scrollIntoView();
+}
+
+function fromLocation() {
+  const params = new URLSearchParams(location.search);
+  const requested = params.get('run');
+  const key = requested === 'v1' ? 'screen' : requested;
+  const target = knownRun(key) ? key : runKey(latest);
+  other = params.get('vs') === 'baseline' || (!editionFor(target) && !params.has('vs')) ? 'baseline' : 'sklearn';
+  clock = params.get('clock') === 'cpu' ? 'cpu' : 'elapsed';
+  metric = Object.hasOwn(titles,params.get('metric')) ? params.get('metric') : 'fit';
+  mode = params.get('view') === 'bars' ? 'bars' : 'line';
+  el('memoryScope').value = memory.includes(metric) ? metric : 'rss';
+  return switchRun(target,params.get('case'),location.hash,
+    key && key !== 'latest' && !knownRun(key) ? `Unknown edition. Showing v${latest.version}.` : '');
 }
 
 async function start() {
-  if (!window.d3) throw Error('D3 is unavailable. Open the staged playbook or retry the live page.');
-  el('reference').value = other;
+  el('run').onchange = e => {
+    const next = e.target.value;
+    el('run').value = run ?? '';
+    switchRun(next,edition && editionFor(next) ? selected.id : null,'');
+  };
+  el('clock').onchange = e => {clock = e.target.value; update();};
+  window.addEventListener('hashchange',() => reveal(location.hash));
+  window.addEventListener('popstate',() => {
+    if (selected && currentLink(selected).search !== location.search) fromLocation();
+  });
+  // A second click on the same fragment does not fire hashchange.
+  document.addEventListener('click',event => {
+    const link = event.target.closest('a');
+    if (link?.hash && link.href === location.href) reveal(link.hash);
+  });
   el('reference').onchange = e => {other = e.target.value; update();};
-  if (memory.includes(metric)) el('memory').value = metric;
-  el('memory').onchange = e => {metric = e.target.value; update();};
+  el('memoryScope').onchange = e => {metric = e.target.value; update();};
   for (const button of document.querySelectorAll('[data-metric]')) {
     button.onclick = () => {
       metric = button.dataset.metric;
-      el('memory').value = 'rss';
+      el('memoryScope').value = 'rss';
       update();
     };
   }
@@ -495,7 +555,7 @@ async function start() {
   }
   el('pick').onchange = e => select(cases[e.target.selectedIndex]);
   el('history').ontoggle = () => {
-    if (!selected) return;
+    if (!selected || !edition) return;
     const url = currentLink(selected);
     if (el('history').open) url.hash = 'history';
     el('permalink').href = url;
@@ -520,13 +580,10 @@ async function start() {
     register();
     el('search').focus();
   };
-  const requested = editionFor(params.get('run'));
-  await switchEdition(requested ?? latest,params.get('case'),location.hash,
-    !requested && params.has('run') ? `Unknown edition. Showing v${latest.version}.` : '');
-  if (!edition) return;
+  await fromLocation();
   let width = el('dashboard').clientWidth;
   new ResizeObserver(() => {
-    if (width === el('dashboard').clientWidth) return;
+    if (!edition || !window.d3 || width === el('dashboard').clientWidth) return;
     width = el('dashboard').clientWidth;
     plots();
     curve(selected.row,other,clock);

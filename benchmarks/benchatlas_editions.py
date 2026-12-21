@@ -41,6 +41,7 @@ def catalog(research):
     for version, path in enumerate([original, *numbered], 1):
         host, rows = report.load([path])
         digest = sha256(path.read_bytes()).hexdigest()
+        prior = None
         if version == 1:
             # This screen predates build IDs in the header. See its reproduction guide.
             candidate = "746357ff"
@@ -63,10 +64,19 @@ def catalog(research):
                 if inputs != frozen or len(rows) != 71 or rows[-1]["name"] != "taxi":
                     raise ValueError("expected the original inputs plus Taxi in v2")
             else:
-                report.verify_replay(host, rows, previous)
+                prior = report.verify_replay(host, rows, previous)
         if not (path.parent / "README.md").is_file():
             raise ValueError(f"{path}: add the edition's reproduction guide")
+        # Compare the archived text, including tables, with the same verified
+        # rows used by the interactive charts. Never overwrite a published report.
+        lines = report.render(host, rows, host.get("baseline_revision", "fdfa4413"),
+                              host.get("candidate_revision", candidate), prior=prior)
+        written = ("\n".join(lines) + "\n").encode()
+        markdown = path.with_name("report.md")
+        if not markdown.is_file() or markdown.read_bytes() != written:
+            raise ValueError(f"{markdown}: report does not match the verified recording")
         entries.append(dict(version=version, file=f"{path.parent.name}/screen", sha256=digest,
+                            reportSha256=sha256(written).hexdigest(),
                             candidate=candidate, cases=len(rows),
                             datasets=len({r["name"] for r in rows}),
                             batch=sum(r["model"] != "online" for r in rows),

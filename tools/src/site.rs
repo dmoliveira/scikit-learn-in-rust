@@ -81,6 +81,45 @@ fn browser_bundle(out: &Path, name: &str, files: &[&str]) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn sha256(bytes: &[u8]) -> String {
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+// Render each long report once at publication time. The edition index pins
+// its Markdown digest, so a cached page only loads its own version of the text.
+fn benchmark_reports(out: &Path) -> Result<()> {
+    use pulldown_cmark::{Event, Options, Parser, Tag, html};
+    for entry in fs::read_dir(out.join("research"))? {
+        let entry = entry?;
+        let dir = entry.path();
+        let name = entry.file_name();
+        if !name.to_string_lossy().starts_with("benchatlas-") || !dir.join("screen.jsonl").is_file()
+        {
+            continue;
+        }
+        let text = fs::read_to_string(dir.join("report.md"))?;
+        let digest = sha256(text.as_bytes());
+        let mut rendered = String::new();
+        // The generated reports consist solely of prose, lists and tables.
+        // No embedded markup or external resources belong in these fragments.
+        let events = Parser::new_ext(&text, Options::ENABLE_TABLES).filter(|event| {
+            !matches!(
+                event,
+                Event::Html(_)
+                    | Event::InlineHtml(_)
+                    | Event::Start(Tag::Image { .. } | Tag::Link { .. })
+                    | Event::End(pulldown_cmark::TagEnd::Image | pulldown_cmark::TagEnd::Link)
+            )
+        });
+        html::push_html(&mut rendered, events);
+        fs::write(dir.join(format!("report-{digest}.html")), rendered)?;
+    }
+    Ok(())
+}
+
 pub fn stage() -> Result<()> {
     super::reliability::check(false)?;
     super::run(super::cargo().args([
@@ -98,6 +137,7 @@ pub fn stage() -> Result<()> {
         .tempdir_in("target")?;
     let out = build.path();
     copy_tree(Path::new("docs"), out)?;
+    benchmark_reports(out)?;
     browser_bundle(
         out,
         "three",

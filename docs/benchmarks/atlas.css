@@ -27,14 +27,15 @@ nav {min-height:64px;gap:26px;font-size:13px;color:#c4ced8;font-weight:500}
 .brand span {color:var(--mint);font:13px var(--mono);letter-spacing:0;border:1px solid #345b54;background:#18312f;border-radius:5px;padding:2px 7px}
 h1,h2,h3,p {margin:0}
 h1,h2,h3 {font-family:Space,system-ui,sans-serif;line-height:1.2;font-weight:600}
-h1 {font-size:clamp(32px,3.2vw,46px);letter-spacing:-.054em}
+h1 {letter-spacing:-.054em}
 h2 {font-size:22px;letter-spacing:-.038em}
 h3 {font-size:16px;letter-spacing:-.02em}
 p {color:var(--muted);margin-top:6px}
-.intro {margin:26px 0 22px}
-.intro p {font:13px/1.6 var(--mono)}
-.intro p span {white-space:nowrap}
-.intro p span::before {content:"· "}
+#controls {margin-block:20px}
+#controls label {min-width:0}
+#charts {border-top:1px solid var(--rule);padding-top:24px}
+#charts a[href="#controls"] {color:var(--mint);font-size:13px}
+#coverage {margin:0 auto 0 6px;font:13px var(--mono)}
 .controls {gap:14px}
 label {display:flex;align-items:center;gap:10px;color:#c3ced9;font-size:13px;font-weight:550}
 select,input[type=search] {min-width:0;max-width:100%;height:40px;background:var(--panel);border:1px solid #394553;border-radius:8px;padding:0 12px;font-size:14px;color:var(--ink)}
@@ -68,7 +69,6 @@ svg .win,svg .loss,svg .tie {fill:currentColor}
 #status:not([hidden]) {margin:0 0 14px;color:var(--coral)}
 #dashboard[aria-busy] .timeline {cursor:progress}
 .timeline {display:flex;align-items:center;gap:16px;margin:16px 0}
-.timeline h2 {font-size:16px;letter-spacing:-.02em}
 #stripNote {font-size:12px;margin-top:2px}
 #versions {display:flex;flex:1;flex-wrap:wrap;gap:6px}
 #versions a {display:flex;flex:1 0 80px;align-items:center;justify-content:space-between;gap:5px;position:relative;padding:9px 9px 14px;border:1px solid var(--rule);border-radius:8px;background:#131a22;font:13px var(--mono)}
@@ -86,11 +86,11 @@ svg .win,svg .loss,svg .tie {fill:currentColor}
 .overview {grid-template-columns:minmax(0,1.95fr) minmax(345px,1fr);margin-block:16px}
 .panel {padding:clamp(18px,2vw,26px)}
 .distribution,.gaps {display:flex;flex-direction:column}
-#plotNote,#gapNote,#curveNote,#shape,#context,#listNote {font-size:13px}
+#plotNote,#gapNote,#curveNote,#caseInfo,#context,#listNote {font-size:13px}
 #scope {margin-top:10px}
 #scope select {height:35px}
 #ranked {cursor:crosshair;margin:10px 0 13px;touch-action:pan-y}
-#ranked svg,#curve svg,#spread svg {display:block;width:100%;overflow:visible}
+#ranked svg,#curve svg,#whiskers svg {display:block;width:100%;overflow:visible}
 svg text {font:11px var(--mono);fill:var(--muted)}
 line.grid {stroke:#34424e;stroke-dasharray:2 4}
 line.parity {stroke:#b9c7d2;stroke-dasharray:5 3}
@@ -102,7 +102,7 @@ svg path.trace {fill:none;stroke:currentColor;stroke-width:2.3;stroke-linejoin:r
 #box {border-top:1px solid var(--rule);padding-top:14px}
 #quartiles {font:12px var(--mono);color:var(--muted);gap:15px}
 #quartiles b {color:var(--ink);font-weight:400}
-#spread {margin:5px 0 12px}
+#whiskers {margin:5px 0 12px}
 .whisker,.iqr {stroke:var(--blue);stroke-width:1.5}
 .iqr {fill:#333f63}
 .median {stroke:#f4f5ff;stroke-width:2.5}
@@ -141,7 +141,7 @@ svg path.trace {fill:none;stroke:currentColor;stroke-width:2.3;stroke-linejoin:r
 .caseLinks a:last-child {min-width:63px;text-align:right}
 .split {grid-template-columns:repeat(2,minmax(0,1fr));gap:5%;margin-top:22px;border-top:1px solid var(--rule);padding-top:22px}
 .split>* {min-width:0;overflow-wrap:anywhere}
-#shape,#curveNote {min-height:42px}
+#caseInfo,#curveNote {min-height:42px}
 table {width:100%;border-collapse:collapse;text-align:right}
 td,th {padding:9px 0 9px 8px;border-bottom:1px solid var(--rule)}
 th {color:#c0ccd9;font-weight:500;font-size:13px}
@@ -211,7 +211,7 @@ footer {border-top:1px solid var(--border);margin-top:30px;padding:24px 0 42px;c
   .metrics button {padding:14px;grid-template-columns:1fr 30%;gap:2px 4px}
   .metrics,.overview {gap:12px}
   .overview {grid-template-columns:minmax(0,1.7fr) minmax(320px,1fr)}
-  .intro {margin-block:24px}
+  nav {gap:10px 16px;padding-block:10px}
   .wins {font-size:12px}
   .wins b {font-size:29px}
   .metric-name,.rest {font-size:12px}
@@ -223,8 +223,9 @@ footer {border-top:1px solid var(--border);margin-top:30px;padding:24px 0 42px;c
   .overview,.split {grid-template-columns:minmax(0,1fr);gap:16px}
   .split {gap:26px}
   .picker {flex-basis:100%}
-  .intro {gap:16px}
-  #shape,#curveNote {min-height:0}
+  #caseInfo,#curveNote {min-height:0}
+  #coverage {order:3;width:100%;margin:0}
+  .brand {width:100%}
   #leaders.scroll {max-height:none}
   .caseLinks {margin-left:auto}
 }
@@ -239,9 +240,10 @@ footer {border-top:1px solid var(--border);margin-top:30px;padding:24px 0 42px;c
   nav {gap:10px 18px;font-size:12px;padding-block:12px}
   .brand {width:100%;font-size:19px}
   .brand svg {width:25px;height:25px}
-  .intro {margin:22px 0 16px}
-  .intro p {font-size:11px}
-  h1 {font-size:clamp(27px,8.1vw,32px)}
+  #controls {margin:16px 0;gap:10px}
+  #controls>label {width:100%}
+  #run {flex:1}
+  #coverage {font-size:11px;line-height:1.5}
   .controls,.controls label,.controls select,.controls input {width:100%;min-width:0}
   .controls label {justify-content:space-between;white-space:nowrap}
   .controls {gap:10px}
@@ -297,13 +299,11 @@ footer {border-top:1px solid var(--border);margin-top:30px;padding:24px 0 42px;c
 }
 @media(max-width:365px) {
   #versions a {flex-direction:column}
-  .intro label {font-size:12px;gap:5px}
+  #controls label {font-size:12px;gap:5px}
   #reference {font-size:13px;padding-left:8px}
   nav {gap:8px}
   #history table {width:calc(100% + 16px);margin-inline:-8px}
   #history th {font-size:10px}
-  .intro p span {display:block}
-  .intro p span::before {content:none}
   .metrics button {padding:10px 8px}
   .wins b {font-size:20px}
   .wins {font-size:10px}

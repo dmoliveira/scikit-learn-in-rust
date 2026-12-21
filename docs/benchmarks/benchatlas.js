@@ -53,28 +53,27 @@ const comparisons = {
 for (const d of editions) {
   const run = runKey(d);
   const label = d.version === 1 ? 'Original screen' : `Version ${d.version}`;
-  el('run').prepend(new Option(`${label} · ${d.cases} cases`, run));
-  const a = element('a',`v${d.version}`);
-  a.id = `v${d.version}`;
-  a.href = `?run=${run}#results`;
-  el('screens').append(a);
-  if (d.version > 1) comparisons[run] = {
+  el('screens').prepend(new Option(`${label} · ${d.cases} cases`, run));
+  const a = element('a',`v${d.version} ↓`);
+  a.href = dataFile(d);
+  a.download = `benchatlas-v${d.version}.jsonl`;
+  el('allScreens').append(a);
+  comparisons[run] = {
     version: d.version,
-    title: d.version === 2 ? 'Version 2 on the original 70 cases' : `${label} · all ${d.cases} cases`,
-    reference: d.version >= 3 ? 'sklearn' : 'baseline',
+    title: `Version ${d.version} · all ${d.cases} cases`,
     prior: d.version >= 4 ? `v${d.version-1}` : null
   };
 }
 const file = run => editionFor(run) ? dataFile(editionFor(run)) :
   `../research/${comparisons[run]?.file ?? `benchatlas-746357ff/${run}`}.jsonl`;
-const defaultReference = run => comparisons[run]?.reference ?? 'baseline';
+export const knownRun = run => Object.hasOwn(recordings,run);
 const cache = new Map();
 async function load(run) {
   if (!Object.hasOwn(recordings, run)) throw Error('Unknown recording.');
   return verifiedRecording(run, file(run), recordings[run]);
 }
 
-function recording(run) {
+export function recording(run) {
   if (!cache.has(run)) cache.set(run, load(run).catch(error => {
     cache.delete(run);
     throw error;
@@ -82,68 +81,89 @@ function recording(run) {
   return cache.get(run);
 }
 
-function overview(rows, run) {
-  const other = el('versus').value;
-  const includeQuality = Object.hasOwn(comparisons, run);
+// The story, tile matrix and charts use the same measured values. A replay
+// without phase CPU keeps its place in each row but has no timing verdict.
+export function overview(cases, run, other, clock, inspect) {
+  const rows = cases.map(item => item.row);
+  const {version, prior, title} = comparisons[run] ?? {};
+  el('overviewTitle').textContent = title ?? el('run').selectedOptions[0].text;
   const losses = {};
   const joint = new Map(rows.map(row => [row, {}]));
   el('counts').replaceChildren();
   for (const [key, [label]] of Object.entries(measures)) {
     const quality = key === 'quality';
-    if (quality && !includeQuality) continue;
     losses[key] = [];
     const group = element('div', '', 'count');
     const tiles = element('div', '', 'tiles');
-    if (rows.length > 70) tiles.style.setProperty('--columns', Math.ceil(rows.length / 2));
-    tiles.setAttribute('aria-hidden', 'true');
+    const columns = rows.length > 36 ? Math.ceil(rows.length / 2) : rows.length;
+    tiles.style.setProperty('--columns', columns);
+    tiles.setAttribute('role','group');
+    tiles.setAttribute('aria-label', `${label} by case. Use arrow keys to move between cases.`);
     let lower = 0, equal = 0;
-    for (const row of rows) {
-      const result = difference(row, other, key);
-      const {gap, newValue, oldValue} = result;
+    for (const {row,id,stats,name,model,code} of cases) {
+      const result = stats[key];
+      const gap = result?.gap;
       if (gap < 0) lower++;
       if (gap === 0) equal++;
       if (gap > 0) losses[key].push(result);
-      joint.get(row)[key] = result.qualifies;
-      const tile = element('i', '', gap < 0 ? 'lower' : gap > 0 ? 'higher' : 'equal');
-      const detail = quality ? `${metrics[row.metric]}: ${oldValue} → ${newValue}` : change(oldValue, newValue);
-      tile.title = `${datasets[row.name]} · ${variant(row)}: ${detail}`;
+      joint.get(row)[key] = result?.qualifies;
+      const tile = element('button','', !result ? 'shared' : gap < 0 ? 'win' : gap > 0 ? 'loss' : 'tie');
+      const detail = !result ? 'shared replay' : quality ?
+        `${metrics[row.metric]}: ${result.oldValue.toFixed(6)} → ${result.newValue.toFixed(6)}` :
+        change(result.oldValue, result.newValue);
+      tile.dataset.case = id;
+      tile.tabIndex = tiles.childElementCount ? -1 : 0;
+      tile.title = `${code} · ${name} · ${model} · ${label}: ${detail}`;
+      tile.setAttribute('aria-label',tile.title);
+      tile.onfocus = tile.onpointerenter = () => {el('tileNote').textContent = tile.title;};
+      tile.onclick = () => inspect(id,key);
       tiles.append(tile);
     }
+    tiles.onkeydown = event => {
+      const i = [...tiles.children].indexOf(event.target);
+      const stride = getComputedStyle(tiles).gridTemplateColumns.split(' ').length;
+      const next = {ArrowLeft:i-1, ArrowRight:i+1, ArrowUp:i-stride, ArrowDown:i+stride, Home:0, End:rows.length-1};
+      if (!Object.hasOwn(next,event.key)) return;
+      event.preventDefault();
+      const target = tiles.children[next[event.key]];
+      if (!target) return;
+      event.target.tabIndex = -1;
+      target.tabIndex = 0;
+      target.focus();
+    };
+    const n = lower + equal + losses[key].length;
     const line = element('div', label, 'line');
-    line.append(element('b', `${lower} / ${rows.length} ${quality ? 'better' : 'lower'}`),
-      element('span', `${losses[key].length} ${quality ? 'worse' : 'higher'}, ${equal} equal`, quality ? 'key' : 'sr-only'));
+    line.append(element('b', `${lower} / ${n} ${quality ? 'better' : 'lower'}`));
+    if (quality) line.append(element('span', `${losses[key].length} worse · ${equal} tied`, 'key'));
     group.append(line, tiles);
     el('counts').append(group);
   }
-  const legend = el('legend');
-  const [better, worse] = legend.querySelectorAll('span');
-  better.textContent = includeQuality ? 'Better' : 'Lower';
-  worse.textContent = includeQuality ? 'Worse' : 'Higher';
-  legend.hidden = false;
-  if (includeQuality) {
-    const note = el(`${run}OverviewNote`) ?? el('editionNote');
-    note.hidden = false;
-    showJoint(joint, other, comparisons[run].prior);
-    const {version} = comparisons[run];
-    if (version >= 6) showClocks(rows, other);
-    if (version >= 7) showRecurring(rows, other, run);
-    if (version >= 8) showReuse(rows, other, run);
-    if (version >= 9) showMemory(rows, other, run);
-    el('gaps').hidden = false;
-    el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
-    el('gapReference').textContent = referenceName(other);
-    el('gapMetric').onchange = () => showGaps(losses);
-    showGaps(losses);
+  const eligible = cases.filter(c => c.stats.fit && c.stats.response);
+  el('sharedKey').hidden = eligible.length === cases.length;
+  const reset = () => {el('tileNote').textContent = 'Each square is one case. Select one to inspect it.';};
+  el('counts').onpointerleave = el('counts').onfocusout = reset;
+  reset();
+  const scores = cases.filter(c => c.stats.quality.qualifies).length;
+  const wins = [...joint.values()].filter(m => m.quality && m.fit && m.response && m.rss).length;
+  el('intro').textContent = `Rust matched or beat ${referenceName(other)} on quality in ${scores} of ${rows.length} cases. ` +
+    `In ${wins} of those, it also used less ${clock === 'cpu' ? 'CPU ' : ''}time for training and prediction and less peak memory.` +
+    (eligible.length < cases.length ? ` Phase CPU times cover ${eligible.length} batch cases.` : '');
+  el('originalCounts').hidden = version !== 2;
+  if (version === 2) {
+    const original = cases.filter(c => c.row.name !== 'taxi');
+    const counts = Object.keys(measures).map(key => original.filter(c => c.stats[key].gap < 0).length);
+    el('originalCounts').textContent = `Original 70 without Taxi: ${counts.join(' / ')} wins in the order above.`;
   }
-  const edition = editionFor(run);
-  if (edition) {
-    const all = [...joint.values()];
-    const scores = all.filter(m => m.quality).length;
-    const wins = all.filter(m => m.quality && m.fit && m.response && m.rss).length;
-    el('intro').textContent = includeQuality ?
-      `Rust matched or beat ${referenceName(other)} on quality in ${scores} of ${all.length} cases. In ${wins} of those, it also trained faster, predicted faster and used less peak memory.` :
-      `The original screen measured ${edition.cases} cases on ${edition.datasets} datasets. The charts include scores and timing distributions for each case.`;
-  }
+  showJoint(joint, other, clock === 'cpu' && version === 6 ? null : prior, clock);
+  if (version >= 6) showClocks(rows, other);
+  if (version >= 7) showRecurring(rows, other, run);
+  if (version >= 8) showReuse(rows, other, run);
+  if (version >= 9) showMemory(rows, other, run);
+  el('gaps').hidden = false;
+  el('lossTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
+  el('gapReference').textContent = referenceName(other);
+  el('gapMetric').onchange = () => showGaps(losses);
+  showGaps(losses);
 }
 
 const batchCounts = [1, 10, 100];
@@ -358,7 +378,7 @@ function showMemory(rows, other, run) {
   compare();
 }
 
-function showJoint(joint, other, prior) {
+function showJoint(joint, other, prior, clock) {
   const winners = [];
   const counts = new Map();
   for (const [row, {quality, fit, response, rss}] of joint) {
@@ -373,7 +393,7 @@ function showJoint(joint, other, prior) {
       if (faster && rss) values[3]++;
     }
   }
-  el('jointTitle').textContent = `${winners.length} of ${joint.size} cases matched or beat ${referenceName(other)} on quality with faster fits, faster responses and lower peak RSS`;
+  el('jointTitle').textContent = `${winners.length} of ${joint.size} cases matched or beat ${referenceName(other)} on quality with lower ${clock} times and peak RSS`;
   el('jointRows').replaceChildren();
   for (const name of [...counts.keys()].sort()) {
     const [total, quality, faster, lower] = counts.get(name);
@@ -402,7 +422,7 @@ function showJoint(joint, other, prior) {
       const {rows} = await recording(prior);
       if (!placeholder.isConnected) return;
       const previous = new Set(rows.filter(row =>
-        Object.keys(measures).every(key => difference(row, other, key).qualifies)).map(caseId));
+        Object.keys(measures).every(key => reading(row,other,key,clock)?.qualifies)).map(caseId));
       const both = options.filter(option => previous.has(option.value));
       for (const option of both) option.text += ` · also ${prior}`;
       note.textContent = `${both.length} of the ${previous.size} cases meeting all four conditions in ${prior} did so again against ${referenceName(other)}. ${options.length - both.length} more qualified this time. Each screen used one round.`;
@@ -421,7 +441,7 @@ function showGaps(losses) {
   // Score differences have different units across tasks. List every loss
   // in recording order instead of ranking, for example, RMSE against AUC.
   const shown = unit ? rows.slice().sort((a, b) => b.gap - a.gap).slice(0, 5) : rows;
-  el('gapNote').textContent = !shown.length ? 'No losses on this measure in the overview.' :
+  el('lossNote').textContent = !shown.length ? 'No losses on this measure in the overview.' :
     unit ? `Largest absolute gaps in ${unit} · showing ${shown.length} of ${rows.length} higher costs.` :
     `${rows.length} ${rows.length === 1 ? 'loss' : 'losses'} at six decimal places, in recording order.`;
   el('gapDetail').textContent = unit ? `Extra ${unit}` : 'Metric';
@@ -474,8 +494,8 @@ function drawTable(row, host) {
     tableRow('numbers', 'Adjusted F1 ↑', values(e => quality[e].adjusted_macro_f1), score);
     tableRow('numbers', 'Class 5 recall, adjusted ↑', values(e => quality[e].adjusted_recall[4]), score);
   }
-  tableRow('numbers', 'Fit · ms ↓', values(e => fit(row, e)), number, true);
-  tableRow('numbers', 'Response · ms ↓', values(e => response(row, e)), number, true);
+  tableRow('numbers', 'Fit elapsed · ms ↓', values(e => fit(row, e)), number, true);
+  tableRow('numbers', 'Response elapsed · ms ↓', values(e => response(row, e)), number, true);
   const mib = v => v.toFixed(2);
   tableRow('numbers', 'Peak RSS · MiB ↓', values(e => rss(row, e)), mib, true);
   const phases = host.benchmark_version >= 5;
@@ -496,7 +516,7 @@ function drawTable(row, host) {
     }
   }
   // The original three recordings predate revision fields in the header.
-  const builds = !Object.hasOwn(comparisons, el('run').value)
+  const builds = !host.candidate_revision
     ? `Rust fdfa4413 → 746357ff · scikit-learn ${host.sklearn}. `
     : `Rust ${host.baseline_revision.slice(0, 8)} → ${host.candidate_revision.slice(0, 8)} · scikit-learn ${host.sklearn}. `;
   el('measure').textContent = `${builds}${host.rounds} ${host.rounds === 1 ? 'round' : 'rounds'} × ${host.repeats} calls per phase. Arrows show the better direction. Bars compare costs within a row.` +
@@ -505,11 +525,7 @@ function drawTable(row, host) {
     (host.cpu_timer ? ' CPU time sums work across worker threads. Switch clocks under “All timed calls”.' : '') +
     (host.cpu_timer && row.model === 'online' ? ' One CPU interval covers the full replay.' : '');
   el('clockControl').hidden = !host.cpu_timer;
-  el('clock').onchange = () => {
-    drawCalls(row, host.cpu_timer && el('clock').value === 'cpu');
-    chartLinks(row);
-  };
-  el('clock').onchange();
+  drawCalls(row, host.cpu_timer && el('clock').value === 'cpu');
 }
 
 function callPhases(row, cpu) {
@@ -595,29 +611,20 @@ function change(oldValue, newValue) {
   return `${amount}% ${percent < 0 ? 'lower' : 'higher'}`;
 }
 
-function caseURL(row, run = el('run').value) {
-  const other = el('versus').value;
-  const url = new URL(location.pathname, location.origin);
-  url.searchParams.set('run', run);
-  url.searchParams.set('case', caseId(row));
-  if (other !== defaultReference(run)) url.searchParams.set('vs', other);
-  url.hash = 'results';
-  return url;
-}
+let caseURL;
 
-function chartLinks(row) {
-  const edition = editionFor(el('run').value);
-  if (!edition) return;
-  const url = chartURL(edition, caseId(row), el('versus').value, el('clock').value,
-    params.get('metric'), params.get('view'));
-  el('chartAll').href = el('chartNav').href = el('chartResults').href = url;
-  url.hash = 'detail';
-  el('chartCase').href = url;
-}
-
-function display(row, host, updateURL) {
+export function display(row, host, other, clock) {
+  const dataset = el('dataset'), variantSelect = el('variant');
+  if (dataset.value !== row.name || ![...variantSelect.options].some(o => o.value === caseId(row))) {
+    dataset.value = row.name;
+    variantSelect.replaceChildren(...variants(row.name).map(r => new Option(variant(r),caseId(r))));
+  }
+  variantSelect.value = caseId(row);
+  el('clock').value = clock;
   const url = caseURL(row);
   el('share').href = url;
+  url.hash = 'detail';
+  el('chartCase').href = url;
   const prior = comparisons[el('run').value]?.prior;
   const previous = el('previousCase');
   previous.parentElement.hidden = !prior;
@@ -625,8 +632,8 @@ function display(row, host, updateURL) {
     previous.href = caseURL(row, prior);
     previous.textContent = `See this case in ${prior} →`;
   }
-  if (updateURL) history.replaceState(null, '', url);
-  el('caseTitle').textContent = `${datasets[row.name]} · ${variant(row)}`;
+  el('trialTitle').textContent = `${datasets[row.name]} · ${variant(row)}`;
+  el('callCase').textContent = `${el('run').selectedOptions[0].text} · ${el('trialTitle').textContent}`;
   const [n, p, q] = row.shape.map(count => count.toLocaleString('en-US'));
   const width = row.width && row.width !== row.shape[1] ? `${row.width} features from ${p} inputs` : `${p} features`;
   const targets = row.target_shape?.[1] > 1 ? ` · ${row.target_shape[1]} targets` : '';
@@ -634,15 +641,15 @@ function display(row, host, updateURL) {
   el('split').textContent = `${row.source.revision} · ${row.source.split}`;
   el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
   drawTable(row, host);
-  const other = el('versus').value;
   if (host.benchmark_version >= 8 && editionFor(el('run').value)) showProjection(row, other);
-  const delta = measure => change(measure(row, other), measure(row, 'rust'));
-  el('comparison').textContent = `New Rust vs ${referenceName(other)}: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
+  const delta = key => {
+    const m = reading(row,other,key,clock);
+    return m ? change(m.oldValue,m.newValue) : 'shared replay';
+  };
+  el('comparison').textContent = `New Rust vs ${referenceName(other)}: ${clock} fit time ${delta('fit')}, response time ${delta('response')}, peak RSS ${delta('rss')}.`;
   el('check').textContent = describe(row);
   el('raw').textContent = JSON.stringify({host, row}, null, 2);
-  el('status').textContent = '';
   el('result').hidden = false;
-  el('unavailable').hidden = true;
 }
 
 // Same engine order and units as benchmarks/benchatlas_report.py, one row per engine.
@@ -681,35 +688,20 @@ function spreadsheet(run, rows, host) {
   el('csv').href = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], {type:'text/csv'}));
   el('csv').download = `benchatlas-${run}.csv`;
   el('jsonl').href = file(run);
-  el('scope').textContent = `Entire recording · ${rows.length} cases · ${rows.length * 3} measurements`;
+  el('trialScope').textContent = `Entire recording · ${rows.length} cases · ${rows.length * 3} measurements`;
 }
 
-function unavailable(message) {
-  el('status').textContent = message;
-  el('result').hidden = true;
-  el('unavailable').hidden = false;
-}
-
-async function chooseRun(run, requested, reference) {
+let variants;
+export function prepareTrials(run, {host,rows}, choose, link) {
+  caseURL = (row, target = run) => link(caseId(row),target,'#results');
+  variants = name => rows.filter(row => row.name === name);
   el('run').value = run;
   const edition = editionFor(run);
-  for (const link of el('screens').children) {
-    if (link.id === `v${edition?.version}`) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  }
-  el('editionName').textContent = edition ? `BenchAtlas v${edition.version} / Rust ${edition.candidate}` : 'BenchAtlas · follow-up';
-  el('intro').textContent = 'Compare recorded calls, prediction quality and the memory each worker used.';
-  el('chartAll').textContent = edition ? `Chart all ${edition.cases} cases →` : 'Explore all editions →';
-  el('chartCase').hidden = !edition;
-  el('chartResults').textContent = edition ? `See v${edition.version} distributions and boxplots →` : 'See all benchmark charts →';
-  el('chartAll').href = el('chartNav').href = el('chartResults').href = edition ? chartURL(edition) : './';
+  el('editionName').textContent = edition ? `BenchAtlas v${edition.version} / Rust ${edition.candidate} / ${edition.datasets} datasets` : 'BenchAtlas · follow-up';
+  el('chartAll').textContent = edition ? `Explore all ${edition.cases} cases ↓` : 'Explore measurements ↓';
+  el('chartAll').href = edition ? '#charts' : '#results';
   el('editionGuide').href = edition ? guide(edition) : '#replay';
   el('editionGuide').textContent = edition ? `Reproduce v${edition.version} ↗` : 'Recording downloads ↓';
-  const versionTwo = run === 'v2';
-  el('versus').value = ['baseline', 'sklearn'].includes(reference) ? reference : defaultReference(run);
-  el('versus').disabled = true;
-  el('counts').replaceChildren();
-  el('legend').hidden = true;
   el('gapPhase').onchange = null;
   el('memoryPhase').onchange = null;
   for (const panel of [el('gaps'), el('joint'), el('clocks'), el('recurring'), el('reuse'), el('memory')]) {
@@ -717,69 +709,35 @@ async function chooseRun(run, requested, reference) {
     panel.hidden = true;
     panel.open = false;
   }
-  for (const note of document.querySelectorAll('#overview [id$="OverviewNote"], #editionNote')) note.hidden = true;
-  recording(Object.hasOwn(comparisons, run) ? run : 'screen').then(({rows}) => {
-    if (el('run').value !== run) return;
-    const comparable = versionTwo ? rows.filter(row => row.name !== 'taxi') : rows;
-    el('overviewTitle').textContent = comparisons[run]?.title ?? 'Where did new Rust use less?';
-    el('versus').disabled = false;
-    el('versus').onchange = () => {
-      overview(comparable, run);
-      if (!el('result').hidden) el('variant').onchange();
-    };
-    overview(comparable, run);
-  }).catch(error => {
-    if (el('run').value === run) el('counts').textContent = error.message;
-  });
-  el('result').hidden = el('unavailable').hidden = true;
-  el('status').textContent = 'Checking the recording…';
-  for (const id of ['dataset', 'variant']) {
-    el(id).disabled = true;
-    el(id).replaceChildren();
+  for (const note of document.querySelectorAll('#overview [id$="OverviewNote"]')) {
+    note.hidden = note.id !== `${run}OverviewNote`;
   }
-  try {
-    const {host, rows} = await recording(run);
-    if (el('run').value !== run) return;
-    const names = [...new Set(rows.map(r => r.name))].sort((a,b) => datasets[a].localeCompare(datasets[b]));
-    const select = el('dataset');
-    const options = el('variant');
-    select.replaceChildren(...names.map(id => new Option(datasets[id], id)));
-    const showVariants = (first, updateURL) => {
-      const group = rows.filter(r => r.name === select.value);
-      options.replaceChildren(...group.map(r => new Option(variant(r), caseId(r))));
-      options.disabled = false;
-      options.value = caseId(first || group[0]);
-      options.onchange = () => display(group[options.selectedIndex], host, true);
-      display(first || group[0], host, updateURL);
-    };
-    select.onchange = () => showVariants(null, true);
-    const inspect = event => {
-      const row = rows.find(r => caseId(r) === event.target.value);
-      if (!row) return;
-      select.value = row.name;
-      const estimate = event.target === el('reuseCase');
-      showVariants(row, !estimate);
-      if (estimate) {
-        history.replaceState(null, '', el('projectionLink').href);
-      } else {
-        options.focus();
-        event.target.selectedIndex = 0;
-      }
-    };
-    el('jointCase').onchange = inspect;
-    if (edition?.version >= 8) {
-      const choices = rows.filter(r => r.model !== 'online')
-        .map(r => new Option(`${datasets[r.name]} · ${variant(r)}`, caseId(r)))
-        .sort((a, b) => a.text.localeCompare(b.text));
-      const placeholder = new Option('Choose a batch case…', '');
-      placeholder.disabled = true;
-      el('reuseCase').replaceChildren(placeholder, ...choices);
-      el('reuseCase').onchange = inspect;
-      el('projection').hidden = el('projectionLink').parentElement.hidden = true;
-    }
-    select.disabled = false;
-    spreadsheet(run, rows, host);
-    const initial = requested ? rows.find(r => caseId(r) === requested) :
+  const names = [...new Set(rows.map(r => r.name))].sort((a,b) => datasets[a].localeCompare(datasets[b]));
+  el('dataset').replaceChildren(...names.map(id => new Option(datasets[id], id)));
+  el('variant').replaceChildren();
+  el('dataset').disabled = el('variant').disabled = false;
+  el('dataset').onchange = e => choose(caseId(variants(e.target.value)[0]),'#measurements');
+  el('variant').onchange = e => choose(e.target.value,'#measurements');
+  el('jointCase').onchange = e => {
+    if (!e.target.value) return;
+    choose(e.target.value,'#measurements');
+    e.target.selectedIndex = 0;
+    el('variant').focus();
+  };
+  if (edition?.version >= 8) {
+    const choices = rows.filter(r => r.model !== 'online')
+      .map(r => new Option(`${datasets[r.name]} · ${variant(r)}`, caseId(r)))
+      .sort((a, b) => a.text.localeCompare(b.text));
+    const placeholder = new Option('Choose a batch case…', '');
+    placeholder.disabled = true;
+    el('reuseCase').replaceChildren(placeholder, ...choices);
+    el('reuseCase').onchange = e => choose(e.target.value,'#reuse');
+  }
+  spreadsheet(run, rows, host);
+}
+
+export function firstTrial(run, rows) {
+  return (
       run === 'v8' ? rows.find(r => r.name === 'arxiv') :
       run === 'v7' ? rows.find(r => r.name === 'fraud' && r.model === 'hist') :
       run === 'v6' ? rows.find(r => r.name === 'bank' && r.model === 'hist') :
@@ -795,30 +753,5 @@ async function chooseRun(run, requested, reference) {
       run === 'bins' ? rows.find(r => r.name === 'fraud') :
       run === 'histogram' ? rows.find(r => r.name === 'housing') :
       run === 'housing' ? rows.find(r => r.tag === 'local') :
-      versionTwo ? rows.find(r => r.name === 'taxi') : rows[0];
-    if (!initial) {
-      select.selectedIndex = -1;
-      unavailable('This case is not in the recording. Choose a dataset.');
-      return;
-    }
-    select.value = initial.name;
-    showVariants(initial, requested === undefined);
-  } catch (error) {
-    if (!el('run').value || el('run').value === run) unavailable(error.message);
-  }
+      run === 'v2' ? rows.find(r => r.name === 'taxi') : rows[0]);
 }
-
-const params = new URLSearchParams(location.search);
-if (params.get('clock') === 'cpu') el('clock').value = 'cpu';
-el('run').onchange = () => chooseRun(el('run').value);
-// Case links published before the recording selector refer to the original screen.
-const initialRun = params.get('run') || (params.has('case') ? 'screen' : runKey(latest));
-function revealTable() {
-  const panel = el(location.hash.slice(1));
-  if (panel?.matches('#reuse, #recurring, #memory') && !panel.hidden) {
-    panel.open = true;
-    panel.scrollIntoView();
-  }
-}
-window.addEventListener('hashchange', revealTable);
-chooseRun(initialRun === 'v1' ? 'screen' : initialRun, params.get('case'), params.get('vs')).then(revealTable);

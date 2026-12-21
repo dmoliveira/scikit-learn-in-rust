@@ -4,192 +4,1041 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d1218">
-  <meta name="description" content="Compare Rust and scikit-learn across BenchAtlas editions. Explore time, memory and prediction quality, from distributions down to individual calls.">
+  <meta name="description" content="BenchAtlas benchmark reports. Compare Rust and scikit-learn across versions, from the main findings and distributions down to every timed call.">
   <title>Benchmarks · Scikit-learn in Rust</title>
   <script>
-    // Links to the original seven experiments used only a fragment.
+    // Original quick-suite links identified the experiment by fragment alone.
     if (!location.search && /^#(ridge|logistic|digits|kmeans|scale|kde|forest|metrics)$/.test(location.hash)) {
       location.replace('experiments.html' + location.hash);
     }
   </script>
-  <link rel="stylesheet" href="atlas.css">
+  <link rel="stylesheet" href="atlas.css?v=3">
+  <link rel="stylesheet" href="benchatlas.css?v=9">
   <script src="../d3/d3.min.js?v=7.9.0" defer></script>
-  <script src="editions.js" defer></script>
-  <script src="benchatlas-data.js?v=2" defer></script>
-  <script type="module" src="atlas.js"></script>
+  <script src="editions.js?v=2" defer></script>
+  <script src="benchatlas-data.js?v=3" defer></script>
+  <script type="module" src="atlas.js?v=3"></script>
 </head>
 <body>
-  <a class="skip" href="#cases">Skip to all cases</a>
-  <header>
-    <nav class="wrap" aria-label="Benchmarks">
-      <a class="brand" href="./">
-        <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
-          <path d="M2 16 16 8l14 8-14 8z" fill="#409b90"/>
-          <path d="m2 22 14 8 14-8" fill="none" stroke="#6ce2bd" stroke-width="2.5"/>
-          <path d="M2 10 16 2l14 8-14 8z" fill="#6ce2bd" stroke="#0d1218" stroke-width="2"/>
-        </svg>Benchmarks <span id="edition">BenchAtlas</span>
-      </a>
-      <a href="#cases">Case index</a>
-      <a href="benchatlas.html#results" id="trials">Raw trials</a>
-      <a href="experiments.html">Quick suite</a>
-      <a id="findings" href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/588">Roadmap ↗</a>
-    </nav>
-  </header>
-  <main class="wrap">
-    <div class="intro row">
-      <div>
-        <h1>Performance by case</h1>
-        <p id="coverage"></p>
-      </div>
-      <div class="controls" id="comparison" inert>
-        <label><span id="candidate">Rust vs</span>
-          <select id="reference">
-            <option value="sklearn">scikit-learn</option>
-            <option value="baseline">Old Rust</option>
-          </select>
-        </label>
-        <div class="switch" role="group" aria-label="Timing clock">
-          <button data-clock="elapsed" aria-pressed="true">Elapsed</button>
-          <button data-clock="cpu" aria-pressed="false" id="cpu">CPU</button>
-        </div>
+<a class="skip" href="#results">Skip to measurements</a>
+<header>
+  <nav class="wrap" aria-label="Benchmarks">
+    <a class="brand" href="./">
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+        <path d="M2 16 16 8l14 8-14 8z" fill="#409b90"/>
+        <path d="m2 22 14 8 14-8" fill="none" stroke="#6ce2bd" stroke-width="2.5"/>
+        <path d="M2 10 16 2l14 8-14 8z" fill="#6ce2bd" stroke="#0d1218" stroke-width="2"/>
+      </svg>Benchmarks <span id="edition">BenchAtlas</span>
+    </a>
+    <a href="#charts" data-charts>Charts</a>
+    <a href="#cases" data-full>Case index</a>
+    <a href="#results">Measurements</a>
+    <a href="#report" data-full>Full report</a>
+    <a href="#insights">Studies</a>
+    <a href="#method">Method</a>
+    <a href="#replay">Downloads</a>
+    <a href="experiments.html">Quick suite ↗</a>
+  </nav>
+</header>
+<main class="wrap">
+  <div class="row" id="controls" inert>
+    <label>Recording
+      <select id="run">
+        <optgroup label="BenchAtlas editions" id="screens"></optgroup>
+        <optgroup label="Focused studies">
+          <option value="terms">Sparse text counts · 2 cases</option>
+          <option value="lanes">Extra Trees paths · 9 cases</option>
+          <option value="forest">Extra Trees blocks · 9 cases</option>
+          <option value="paths">Isolation Forest · 6 cases</option>
+          <option value="housing">Housing · 2 recipes</option>
+          <option value="gradients">Logistic gradients · 10 cases</option>
+          <option value="recheck">Logistic recheck · 4 cases</option>
+          <option value="binary">Binary logistic · 5 cases</option>
+          <option value="softmax">Multiclass logistic · 2 cases</option>
+          <option value="query">Logistic query memory · 5 cases</option>
+          <option value="blocks">Copying in blocks only · 5 cases</option>
+          <option value="maximum">First maximum · 3 cases</option>
+          <option value="wide">Wide Ridge queries · 3 cases</option>
+          <option value="widecheck">Wide Ridge repeat · 3 cases</option>
+          <option value="ridge">Multi-output Ridge · 6 cases</option>
+          <option value="bins">Histogram cuts · 7 cases</option>
+          <option value="scans">Histogram splits · 7 cases</option>
+          <option value="histogram">Histogram leaf updates · 7 cases</option>
+          <option value="products">K-means wide fits · 5 cases</option>
+          <option value="bounds">K-means bounds · 5 cases</option>
+          <option value="lloyd">K-means packing · 5 cases</option>
+          <option value="paired">Timing recheck · 4 cases</option>
+          <option value="quality">Quality follow-up · 13 cases</option>
+        </optgroup>
+      </select>
+    </label>
+    <div class="controls">
+      <label><span id="candidate">Rust vs</span>
+        <select id="reference">
+          <option value="sklearn">scikit-learn</option>
+          <option value="baseline">Old Rust</option>
+        </select>
+      </label>
+      <div class="switch" role="group" aria-label="Timing clock">
+        <button data-clock="elapsed" aria-pressed="true">Elapsed</button>
+        <button data-clock="cpu" aria-pressed="false" id="cpu">CPU</button>
       </div>
     </div>
-    <p id="status" role="status">Checking the recording…</p>
-    <noscript><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md">Read the measurements without JavaScript →</a></noscript>
-    <div id="dashboard" hidden>
+  </div>
+  <p id="status" role="status">Checking the recording…</p>
+  <noscript><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/benchmarks/editions.md">Read the reports without JavaScript →</a></noscript>
+  <div id="summary" class="lead" hidden>
+    <div class="story">
+      <p class="eyebrow"><i></i><span id="editionName">BenchAtlas</span></p>
+      <h1>Faster fits.<br><em>Same answers?</em></h1>
+      <p id="intro"></p>
+      <div class="links">
+        <a class="primary" id="chartAll" href="#charts">Explore cases ↓</a>
+        <a href="#report" data-full>Read full report</a>
+        <a href="#examples">Lessons from v1</a>
+        <a href="#insights">What held up?</a>
+      </div>
+    </div>
+    <figure class="panel" id="overview" aria-labelledby="overviewTitle">
+      <figcaption id="overviewTitle">Where did new Rust use less?</figcaption>
+      <div id="counts"></div>
+      <p id="legend"><span>Better</span><span>Worse</span><span>Tied</span><span id="sharedKey" hidden>Shared replay</span></p>
+      <p id="tileNote" class="key" role="status">Each square is one case. Select one to inspect it.</p>
+      <p class="key" id="originalCounts" hidden></p>
+      <p class="key" id="termsOverviewNote" hidden>Two text holdouts, six rounds each. Open “All timed calls” for separate sparse input costs. <a href="#terms">Why did IMDb improve?</a></p>
+      <p class="key" id="lanesOverviewNote" hidden>Eight queries at a time, six rounds per holdout. <a href="#lanes">How much CPU did it save?</a></p>
+      <p class="key" id="forestOverviewNote" hidden>All nine Extra Trees cases. Each square compares one score or cost across builds. Quality ties use six decimal places. <a href="#forest">Read the recheck →</a></p>
+      <p class="key" id="pathsOverviewNote" hidden>Three splits each for AnnThyroid and Shuttle, with 64 trees per fit. <a href="#paths">What changed for large batches?</a></p>
+      <p class="key" id="housingOverviewNote" hidden>Each square compares engines for one fixed recipe. <a href="#housing">Compare recipes on the same Rust build →</a></p>
+      <p class="key" id="gradientsOverviewNote" hidden>Nine binary fits and one multiclass control. <a href="#gradients">What did a second run confirm?</a></p>
+      <p class="key" id="recheckOverviewNote" hidden>Six more rounds on the same four inputs. <a href="#recheck">How did the CPU times change?</a></p>
+      <p class="key" id="binaryOverviewNote" hidden>Five binary classifiers, from 30 to 200 features. <a href="#binary">Compare the six paired rounds →</a></p>
+      <p class="key" id="softmaxOverviewNote" hidden>Six classes on HAR, seven on CoverType. <a href="#softmax">How did the paired timings vary?</a></p>
+      <p class="key" id="queryOverviewNote" hidden>Fewer input scans and smaller copies. <a href="#query">How much memory did prediction add?</a></p>
+      <p class="key" id="blocksOverviewNote" hidden>Same Rust extension, different Python wrappers. <a href="#blocks">What did blocking cost?</a></p>
+      <p class="key" id="maximumOverviewNote" hidden>Six rounds on three RidgeClassifier holdouts. <a href="#maximum">What changed at 40 classes?</a></p>
+      <p class="key" id="wideOverviewNote" hidden>Same Rust extension, six rounds with each wrapper. <a href="#wide">How much memory did the images add?</a></p>
+      <p class="key" id="widecheckOverviewNote" hidden>Six more rounds with the same inputs and wrappers. <a href="#widecheck">How much memory did prediction add?</a></p>
+      <p class="key" id="ridgeOverviewNote" hidden>One M5 forecast and five Energy folds. Each square is one case. <a href="#ridge">Read the M5 comparison →</a></p>
+      <p class="key" id="histogramOverviewNote" hidden>Seven histogram boosting fits, six rounds each. <a href="#histogram">Where did reusing leaves help?</a></p>
+      <p class="key" id="scansOverviewNote" hidden>Six rounds at 40 stages per fit. <a href="#scans">Which datasets benefited from a shorter split search?</a></p>
+      <p class="key" id="binsOverviewNote" hidden>Withdrawn candidate · six rounds. <a href="#bins">Did lower fit CPU mean a shorter wait?</a></p>
+      <p class="key" id="productsOverviewNote" hidden>Six rounds against v8 and scikit-learn. <a href="#products">Why did 64 columns disappear during training?</a></p>
+      <p class="key" id="boundsOverviewNote" hidden>Only MNIST pixels used distance bounds. <a href="#bounds">When can K-means skip the scan?</a></p>
+      <p class="key" id="lloydOverviewNote" hidden>Three Digits seeds and two MNIST feature sets. <a href="#lloyd">How much did the shorter distance scan save?</a></p>
+    </figure>
+  </div>
+
+  <div id="dashboard" hidden>
+    <section id="charts" aria-labelledby="chartTitle">
+      <div class="row">
+        <h2 id="chartTitle">Performance by case</h2>
+        <p id="coverage"></p>
+        <a href="#controls">Change comparison ↑</a>
+      </div>
+      <div class="timeline">
+        <div><h3>Versions</h3><p id="stripNote"></p></div>
+        <div id="versions"></div>
+      </div>
       <div class="metrics" role="group" aria-label="Choose a metric to explore">
         <button data-metric="fit"></button>
         <button data-metric="response"></button>
         <button data-metric="rss"></button>
         <button data-metric="quality"></button>
       </div>
-      <section class="timeline" aria-labelledby="stripTitle">
-        <div><h2 id="stripTitle">Versions</h2><p id="stripNote"></p></div>
-        <div id="versions"></div>
-      </section>
-      <div class="overview">
-        <section class="panel distribution" aria-labelledby="plotTitle">
-          <div class="row">
-            <h2 id="plotTitle"></h2>
-            <div class="switch" id="plotMode" role="group" aria-label="Ranked chart type">
-              <button data-view="line" aria-pressed="true">
-                <svg viewBox="0 0 18 14" aria-hidden="true"><path d="m1 12 5-6 4 3 7-8"/></svg>Line
-              </button>
-              <button data-view="bars" aria-pressed="false">
-                <svg viewBox="0 0 18 14" aria-hidden="true"><path d="M3 13V8m6 5V1m6 12V5" stroke-width="3"/></svg>Bars
-              </button>
-            </div>
-          </div>
-          <div class="row" id="scope" hidden>
-            <label>Memory
-              <select id="memory">
-                <option value="rss">Worker peak</option>
-                <option value="fitRSS">Training increase</option>
-                <option value="queryRSS">Prediction increase</option>
-              </select>
-            </label>
-          </div>
-          <p id="plotNote"></p>
-          <div id="ranked" role="slider" tabindex="0" aria-valuemin="1" aria-label="Case rank, lowest ratio first" aria-describedby="plotNote"></div>
-          <div id="scores" hidden></div>
-          <div id="box">
-            <div class="row">
-              <h3>Boxplot</h3>
-              <div id="quartiles"></div>
-            </div>
-            <div id="spread" role="group"></div>
-          </div>
-          <p id="unscaled" hidden></p>
-          <a id="active" href="#detail"></a>
-        </section>
-        <section class="panel gaps" aria-labelledby="gapTitle">
-          <h2 id="gapTitle"></h2>
-          <p id="gapNote"></p>
-          <div id="leaders"></div>
-          <a id="showGaps" href="#cases"></a>
-        </section>
-      </div>
-      <section class="panel" id="detail" aria-labelledby="caseTitle" tabindex="-1">
+    </section>
+    <div class="overview">
+      <section class="panel distribution" aria-labelledby="plotTitle">
         <div class="row">
-          <div class="picker">
-            <label for="pick" id="caseNumber"></label>
-            <select id="pick" aria-label="Inspect a case"></select>
-          </div>
-          <div class="caseLinks">
-            <a id="calls">Timed calls ↗</a>
-            <a id="permalink">Copy link</a>
+          <h2 id="plotTitle"></h2>
+          <div class="switch" id="plotMode" role="group" aria-label="Ranked chart type">
+            <button data-view="line" aria-pressed="true">
+              <svg viewBox="0 0 18 14" aria-hidden="true"><path d="m1 12 5-6 4 3 7-8"/></svg>Line
+            </button>
+            <button data-view="bars" aria-pressed="false">
+              <svg viewBox="0 0 18 14" aria-hidden="true"><path d="M3 13V8m6 5V1m6 12V5" stroke-width="3"/></svg>Bars
+            </button>
           </div>
         </div>
-        <div class="split">
-          <div>
-            <h2 id="caseTitle"></h2>
-            <p id="shape"></p>
-            <table>
-              <thead><tr><th scope="col">Measure</th><th scope="col">Rust</th><th scope="col" id="versus"></th></tr></thead>
-              <tbody id="values"></tbody>
-            </table>
-            <p id="context"></p>
-            <div id="issues"></div>
-          </div>
-          <div>
-            <h2 id="curveTitle"></h2>
-            <p id="curveNote"></p>
-            <div id="curve"></div>
-            <div id="readout" aria-live="polite"></div>
-            <input id="batches" aria-label="Prediction batches" type="range" min="1" max="100" value="10">
-          </div>
-        </div>
-        <details id="history">
-          <summary>Compare this case across versions</summary>
-          <p id="historyNote" role="status"></p>
-          <table hidden>
-            <thead><tr><th scope="col">Version</th><th scope="col">Rust</th><th scope="col" id="historyRef"></th><th scope="col">Result</th></tr></thead>
-            <tbody id="historyRows"></tbody>
-          </table>
-        </details>
-      </section>
-      <section id="cases" aria-labelledby="listTitle">
-        <div class="row">
-          <h2 id="listTitle">Case index <span id="count" role="status"></span></h2>
-          <div class="controls">
-            <input id="search" type="search" placeholder="Dataset, model or case #" aria-label="Find a case">
-            <select id="filter" aria-label="Filter cases">
-              <option value="all">All outcomes</option>
-              <option value="fit">Slower training</option>
-              <option value="response">Slower prediction</option>
-              <option value="rss">Higher peak memory</option>
-              <option value="fitRSS">Larger training increase</option>
-              <option value="queryRSS">Larger prediction increase</option>
-              <option value="quality">Worse score</option>
-              <option value="control">Behind simple control</option>
-              <option value="joint">Meets all four criteria</option>
+        <div class="row" id="scope" hidden>
+          <label>Memory
+            <select id="memoryScope">
+              <option value="rss">Worker peak</option>
+              <option value="fitRSS">Training increase</option>
+              <option value="queryRSS">Prediction increase</option>
             </select>
-          </div>
+          </label>
         </div>
-        <p id="listNote"></p>
-        <div class="panel register">
-          <table>
-            <thead><tr>
-              <th scope="col">Case</th><th scope="col">Train</th><th scope="col">Predict</th>
-              <th scope="col">Peak</th><th scope="col">Score</th>
-            </tr></thead>
-            <tbody id="index"></tbody>
-          </table>
-          <p id="empty" hidden>No matching cases. <button>Clear filters</button></p>
+        <p id="plotNote"></p>
+        <div id="ranked" role="slider" tabindex="0" aria-valuemin="1" aria-label="Case rank, lowest ratio first" aria-describedby="plotNote"></div>
+        <div id="scores" hidden></div>
+        <div id="box">
+          <div class="row"><h3>Boxplot</h3><div id="quartiles"></div></div>
+          <div id="whiskers" role="group"></div>
         </div>
+        <p id="unscaled" hidden></p>
+        <a id="active" href="#detail"></a>
       </section>
-      <details id="method">
-        <summary>How to read these charts</summary>
-        <p id="sample"></p>
-        <p>Each case represents one dataset, model and variant, fold or seed. Each version shows its own recording. The version strip counts strict Rust wins for the selected measure. The original screen had 70 cases; v2 added NYC Taxi and changed the Isolation Forest sampling control. These are snapshots, not paired speedup tests.</p>
-        <p>Cost ratios divide the reference by Rust. On the log scale, 2× and 0.5× are equally far from parity. The shaded line joins ranked cases, not a time series or confidence band. Quartiles use linear interpolation on the ratios. Whiskers reach the most extreme observations within 1.5 interquartile ranges of the box. Dots outside are individual outliers.</p>
-        <p>Peak memory is the largest sampled resident set (RSS). A phase increase subtracts that phase’s starting RSS. Electricity replays share memory and, from v6, CPU across updates and predictions. Their elapsed times are totals per phase. Only batch cases have phase CPU, RSS increases and repeated-batch estimates.</p>
-        <p>Quality compares each primary metric at six decimals in its own direction. Meeting all four criteria requires an equal or better score and strictly lower training time, prediction time and worker peak against the same reference on the chosen clock.</p>
-        <a id="guide">Method, limitations and reproduction ↗</a>
-      </details>
+      <section class="panel gaps" aria-labelledby="gapTitle">
+        <h2 id="gapTitle"></h2>
+        <p id="gapNote"></p>
+        <div id="leaders"></div>
+        <a id="showGaps" href="#cases"></a>
+      </section>
     </div>
-    <footer class="row"><a href="../#speed">← Playbook</a><a id="download" download>Recording ↓</a><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/benchmarks/editions.md">Rebuild the charts ↗</a><a href="#top">Back to top ↑</a></footer>
-  </main>
-  <div id="tip" hidden aria-hidden="true"></div>
+    <section class="panel" id="detail" aria-labelledby="caseTitle" tabindex="-1">
+      <div class="row">
+        <div class="picker">
+          <label for="pick" id="caseNumber"></label>
+          <select id="pick" aria-label="Inspect a case"></select>
+        </div>
+        <div class="caseLinks"><a id="timed" href="#spread">Timed calls ↓</a><a href="#report-case">Find in report ↓</a><a id="permalink">Copy link</a></div>
+      </div>
+      <div class="split">
+        <div>
+          <h2 id="caseTitle"></h2>
+          <p id="caseInfo"></p>
+          <table>
+            <thead><tr><th scope="col">Measure</th><th scope="col">Rust</th><th scope="col" id="versus"></th></tr></thead>
+            <tbody id="values"></tbody>
+          </table>
+          <p id="context"></p>
+          <div id="issues"></div>
+        </div>
+        <div>
+          <h2 id="curveTitle"></h2>
+          <p id="curveNote"></p>
+          <div id="curve"></div>
+          <div id="readout" aria-live="polite"></div>
+          <input id="batches" aria-label="Prediction batches" type="range" min="1" max="100" value="10">
+        </div>
+      </div>
+      <details id="history">
+        <summary>Compare this case across versions</summary>
+        <p id="historyNote" role="status"></p>
+        <table hidden>
+          <thead><tr><th scope="col">Version</th><th scope="col">Rust</th><th scope="col" id="historyRef"></th><th scope="col">Result</th></tr></thead>
+          <tbody id="historyRows"></tbody>
+        </table>
+      </details>
+    </section>
+  </div>
+
+  <section id="results" class="chapter" aria-labelledby="resultsTitle" hidden>
+    <div class="row">
+      <h2 id="resultsTitle">Recorded measurements</h2>
+      <div class="links"><a id="trials" href="#spread">Timed calls ↓</a><a href="#controls">Change recording ↑</a><a id="editionGuide" href="#replay">Reproduce this edition ↗</a></div>
+    </div>
+    <details id="joint" hidden>
+      <summary id="jointTitle"></summary>
+      <table class="paired" aria-describedby="jointNote">
+        <caption id="jointNote">Read left to right. Keep cases with equal or better quality at six decimals, then require both a faster fit and a faster response, then a lower memory peak. A tie counts only for quality.</caption>
+        <thead><tr><th scope="col">Estimator</th><th scope="col">Quality</th><th scope="col">+ Both times</th><th scope="col">+ Peak RSS</th></tr></thead>
+        <tbody id="jointRows"></tbody>
+      </table>
+      <p id="jointRepeat" class="key" aria-live="polite" hidden></p>
+      <div class="versus">
+        <label for="jointCase">Inspect a case meeting all four conditions</label>
+        <select id="jointCase"></select>
+        <a href="#controls">Change comparison ↑</a>
+      </div>
+    </details>
+    <details id="memory" hidden>
+      <summary id="memoryTitle"></summary>
+      <p>A worker can start with less memory, add more during a call and still stay below its competitor’s peak. Compare the worker peak with the increase above each phase’s own starting RSS.</p>
+      <div class="versus">
+        <label for="memoryPhase">Measure</label>
+        <select id="memoryPhase">
+          <option value="peak">Worker peak</option>
+          <option value="fit">Fit increase</option>
+          <option value="predict">Query increase</option>
+        </select>
+        <a href="#controls">Change comparison ↑</a>
+      </div>
+      <p id="memoryNote" class="key" aria-live="polite"></p>
+      <table id="memoryTable" class="paired" aria-describedby="memoryNote" hidden>
+        <caption>Extra MiB used by Rust. Open either amount for the original measurements. The last column compares whole-worker peaks in both versions.</caption>
+        <thead><tr><th scope="col">Case</th><th scope="col" id="memoryPrior"></th><th scope="col" id="memoryCurrent"></th><th scope="col">Rust peak</th></tr></thead>
+        <tbody id="memoryRows"></tbody>
+      </table>
+      <p class="key">Ties do not count. Worker peaks include all 71 cases. The two Electricity replays share one peak across updates and predictions, so each phase comparison covers 69 cases. Sampling can miss brief peaks.</p>
+    </details>
+    <details id="reuse" hidden>
+      <summary id="reuseTitle"></summary>
+      <p>Estimate one fit plus 1, 10 or 100 full responses at the recorded batch size. Each batch costs the same in this projection. We measured individual calls, not sustained throughput.</p>
+      <table class="paired">
+        <caption id="reuseNote" aria-live="polite"></caption>
+        <thead><tr><th scope="col">Batches</th><th scope="col" id="reusePrior"></th><th scope="col" id="reuseCurrent"></th><th scope="col">Both</th></tr></thead>
+        <tbody id="reuseRows"></tbody>
+      </table>
+      <p class="key">Count a case if Rust matched or beat the score at six decimals and the projected total was lower on both clocks. “Both” means the same case qualified in both versions. Memory is separate. Electricity interleaves updates and predictions, so its two cases are excluded.</p>
+      <div class="versus">
+        <label for="reuseCase">Estimate a case</label>
+        <select id="reuseCase"></select>
+        <a href="#controls">Change comparison ↑</a>
+      </div>
+      <table id="projection" class="paired">
+        <caption id="projectionNote" aria-live="polite"></caption>
+        <thead><tr><th scope="col">Batches</th><th scope="col">Elapsed</th><th scope="col">CPU</th><th scope="col">Qualifies?</th></tr></thead>
+        <tbody id="projectionRows"></tbody>
+      </table>
+      <p class="key"><a id="projectionLink">Share this estimate</a> · <a href="#measurements">Inspect the measured calls ↓</a></p>
+    </details>
+    <details id="clocks" hidden>
+      <summary id="clockTitle"></summary>
+      <table class="paired">
+        <caption id="clockNote"></caption>
+        <thead><tr><th scope="col">Phase</th><th scope="col">Elapsed</th><th scope="col">CPU</th><th scope="col">Both</th></tr></thead>
+        <tbody id="clockRows"></tbody>
+      </table>
+      <p class="key">Electricity has one CPU measurement per replay. A tie counts for neither clock. Clock overhead can affect very short calls.</p>
+      <p id="clockDifferences"></p>
+    </details>
+    <details id="recurring" hidden>
+      <summary id="recurringTitle"></summary>
+      <div class="versus">
+        <label for="gapPhase">Phase</label>
+        <select id="gapPhase">
+          <option value="fit">Fit</option>
+          <option value="predict">Response</option>
+        </select>
+        <a href="#controls">Change comparison ↑</a>
+      </div>
+      <p id="recurringNote" class="key" aria-live="polite"></p>
+      <table id="recurringTable" class="paired" aria-describedby="recurringNote" hidden>
+        <caption>Extra milliseconds for Rust, largest current CPU gap first. Open either run to inspect the timed calls.</caption>
+        <thead><tr><th scope="col">Case</th><th scope="col">Run</th><th scope="col">Elapsed</th><th scope="col">CPU</th></tr></thead>
+      </table>
+    </details>
+    <details id="gaps" hidden>
+      <summary id="lossTitle"></summary>
+      <div class="versus">
+        <label for="gapMetric">Measure</label>
+        <select id="gapMetric">
+          <option value="response">Response time</option>
+          <option value="fit">Fit time</option>
+          <option value="rss">Peak memory</option>
+          <option value="quality">Prediction quality</option>
+        </select>
+        <a href="#controls">Change comparison ↑</a>
+      </div>
+      <p id="lossNote" class="key" aria-live="polite"></p>
+      <table class="paired" id="gapTable" aria-describedby="lossNote">
+        <thead><tr><th scope="col">Case</th><th scope="col">New Rust</th><th scope="col" id="gapReference"></th><th scope="col" id="gapDetail"></th></tr></thead>
+        <tbody id="gapRows"></tbody>
+      </table>
+    </details>
+    <div id="measurements">
+      <label>Dataset<select id="dataset" disabled></select></label>
+      <label>Estimator and split<select id="variant" disabled></select></label>
+    </div>
+    <noscript>Enable JavaScript to inspect individual trials here, or <a href="#replay">replay the recordings offline</a>.</noscript>
+    <div id="result" hidden>
+      <div class="sheet panel">
+        <div class="line"><h3 id="trialTitle"></h3><a id="chartCase" href="#detail" data-charts>Chart this case ↑</a><a id="share">Link to this case ↗</a></div>
+        <p id="shape"></p>
+        <p class="key"><span id="split"></span> · <a id="source">Dataset and access terms ↗</a></p>
+        <table id="trialValues">
+          <caption id="measure"></caption>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody id="numbers"></tbody>
+        </table>
+        <p id="comparison"></p>
+        <p id="check"></p>
+        <p class="key" hidden><a id="previousCase"></a></p>
+        <details id="spread">
+          <summary>All timed calls, ranges and worker order</summary>
+          <p class="key" id="callCase"></p>
+          <label id="clockControl" hidden>Show times in
+            <select id="clock">
+              <option value="elapsed">Elapsed milliseconds</option>
+              <option value="cpu">Process CPU milliseconds</option>
+            </select>
+          </label>
+          <p class="key" id="csrNote" hidden>Fit and response already include input conversion. The two CSR columns time that step separately for the Rust wrappers. A dash means no separate measurement.</p>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Individual trial timings">
+            <table><thead><tr id="callColumns"></tr></thead><tbody id="calls"></tbody></table>
+          </div>
+        </details>
+        <details id="evidence">
+          <summary>Settings, checksums and full case record</summary>
+          <pre id="raw" tabindex="0"></pre>
+        </details>
+      </div>
+      <div class="line downloads"><span id="trialScope"></span><a id="csv" download>Download CSV ↓</a><a id="jsonl" download>Raw JSONL ↓</a><a id="markdown" data-full download>Report Markdown ↓</a></div>
+    </div>
+  </section>
+
+  <details id="report" class="panel" data-full hidden>
+    <summary id="reportTitle">Full benchmark report</summary>
+    <div class="line">
+      <p id="reportStatus" role="status"></p>
+      <a href="#report-case" id="reportCase" hidden>Find selected case ↓</a>
+      <a id="reportLink">Link to report ↗</a>
+      <a id="reportDownload" download>Markdown ↓</a>
+    </div>
+    <div id="reportBody"></div>
+  </details>
+
+  <section class="chapter" aria-labelledby="examples">
+    <p class="eyebrow" id="examples">Three lessons from the original screen · v1</p>
+    <div class="stories">
+      <article>
+        <h2><a href="https://dmoliveira.github.io/bench-atlas/datasets/fashion/">Fashion-MNIST</a></h2>
+        <strong>13.69× faster fit</strong>
+        <p>RidgeClassifier shared one matrix factorization across ten classes. Fit fell from 33.49 to 2.45 seconds with the same 81.12% accuracy. Classifying 10,000 images took <b>1.68 ms longer</b>. Python still won both timings.</p>
+        <a href="?run=v1&amp;case=fashion-ridge_class&amp;vs=baseline#detail">Inspect 784 pixel features →</a>
+      </article>
+      <article>
+        <h2><a href="https://dmoliveira.github.io/bench-atlas/datasets/fraud/">Credit Card Fraud</a></h2>
+        <strong>173 → 59 ms</strong>
+        <p>Extra Trees processed four queries together. On the last 56,962 transactions it beat Python’s 61 ms response, but <b>Python ranked fraud better</b>: average precision was 0.7951 versus 0.7851 for both Rust builds.</p>
+        <a href="?run=v1&amp;case=fraud-extra&amp;metric=response#detail">Compare the 32-tree forests →</a>
+      </article>
+      <article>
+        <h2><a href="https://dmoliveira.github.io/bench-atlas/datasets/energy/">Energy Efficiency</a></h2>
+        <strong>A better score hid a bug</strong>
+        <p>The old Ridge fit had slightly lower test error on fold 3, yet missed an independent solution by 0.01365. Correcting the solve for dependent columns cut that gap to <b>8.2 × 10⁻¹⁴</b>. The new test score matches Python’s.</p>
+        <a href="?run=v1&amp;case=energy-ridge-fold3&amp;vs=baseline#results">See the two error measures →</a>
+      </article>
+    </div>
+  </section>
+
+  <details id="insights" class="chapter">
+    <summary>Follow-up studies · Which differences held up?</summary>
+    <div class="two" id="terms">
+      <div>
+        <h3>Two scores per movie review</h3>
+        <p>For two classes, sparse MultinomialNB can keep both scores local while it reads a document. Predicting probabilities for 25,000 IMDb reviews took <b>6.83 ms</b>, down from 16.62 ms. Scikit-learn took 13.39 ms.</p>
+        <p>Rust answered sooner and used less CPU in all six rounds against both references. Scikit-learn still trained faster in four rounds and used less memory in all six. On the 20-class News control, it answered faster in five.</p>
+        <p class="key"><a href="?run=terms&amp;case=imdb-nb&amp;vs=sklearn#results">Compare IMDb with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-counts.md">Paired ranges and sparse input costs</a></p>
+      </div>
+      <div>
+        <table class="paired" id="terms-measures">
+          <caption>Median response CPU · ms per holdout · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=terms&amp;case=imdb-nb#results">IMDb</a></th><td>16.549</td><td>6.772</td><td>13.347</td></tr>
+            <tr><th scope="row"><a href="?run=terms&amp;case=news-nb#results">News</a></th><td>5.614</td><td>5.238</td><td>4.770</td></tr>
+          </tbody>
+        </table>
+        <p class="key">The two Rust builds returned the same 200,640 probabilities. All three engines scored 0.818960 accuracy on IMDb and 0.671604 macro F1 on News.</p>
+      </div>
+    </div>
+    <div class="two" id="lanes">
+      <div>
+        <h3>Extra Trees · when one path ends early</h3>
+        <p>Rust walks eight queries together. When one reaches a leaf, the rest keep moving together. All 188,456 predictions and probabilities matched the previous Rust build.</p>
+        <p>New Rust used less response CPU in <b>51 of 54 pairs</b> against previous Rust and <b>54 of 54</b> against scikit-learn. It finished sooner in 42 and 45 pairs respectively. On Fraud, scikit-learn still ranked transactions better.</p>
+        <p>Bike used less CPU in all six rounds but finished sooner in only one. With the three models kept in memory for a second comparison, it finished sooner in five.</p>
+        <p class="key"><a href="?run=lanes&amp;case=fraud-extra&amp;vs=sklearn#results">Compare Fraud with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/forest-lanes.md">Timing ranges and Bike recheck</a></p>
+      </div>
+      <div>
+        <table class="paired" id="lanes-measures">
+          <caption>Median response CPU · ms per holdout · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=cancer-extra#results">Cancer</a></th><td>0.206</td><td>0.147</td><td>2.192</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=concrete-extra#results">Concrete</a></th><td>0.548</td><td>0.433</td><td>3.121</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=bike-extra#results">Bike</a></th><td>7.360</td><td>5.983</td><td>8.668</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=housing-extra#results">Housing</a></th><td>15.783</td><td>11.584</td><td>29.152</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=bank-extra#results">Bank</a></th><td>24.539</td><td>17.366</td><td>37.234</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=fraud-extra#results">Fraud</a></th><td>111.465</td><td>75.327</td><td>115.999</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=har-extra#results">HAR</a></th><td>15.512</td><td>10.379</td><td>13.492</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=ecg-extra#results">ECG5000</a></th><td>7.294</td><td>5.803</td><td>8.233</td></tr>
+            <tr><th scope="row"><a href="?run=lanes&amp;case=mol-extra#results">MolHIV</a></th><td>9.468</td><td>6.218</td><td>9.146</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/forest-lanes.jsonl" download>Six rounds ↓</a> · <a href="../research/forest-lanes-bike.jsonl" download>Bike recheck ↓</a> · <a href="../research/forest-lanes-pilots.jsonl" download>Native pilots ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="forest">
+      <div>
+        <h3>Extra Trees · 85,489 queries, identical predictions</h3>
+        <p>The new Rust build trained and responded faster at the median on all nine holdouts. Across six rounds per dataset, it won <b>52 of 54 fit comparisons</b> and <b>52 of 54 response comparisons</b> against the previous Rust build.</p>
+        <p>Against scikit-learn, Rust trained faster on five datasets, responded faster on seven and used less peak memory on all nine. Scikit-learn still scored better on five, including Fraud. Its average precision there was 0.7951 versus Rust’s 0.7851.</p>
+        <p class="key"><a href="?run=forest#results">Explore all nine cases</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/extra-trees.md">Method and ranges</a> · <a href="../research/extra-trees.jsonl" download>Forest trials ↓</a></p>
+      </div>
+      <div>
+        <table class="paired" id="forest-measures">
+          <caption>Previous Rust time ÷ new Rust time · six rounds · 32 trees</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Fit speedup</th><th scope="col">Response speedup</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=forest&amp;case=fraud-extra#results">Fraud</a></th><td>3.55×</td><td>2.29×</td></tr>
+            <tr><th scope="row"><a href="?run=forest&amp;case=mol-extra#results">OGBG-MolHIV</a></th><td>4.90×</td><td>2.18×</td></tr>
+            <tr><th scope="row"><a href="?run=forest&amp;case=bank-extra#results">Bank</a></th><td>2.84×</td><td>3.14×</td></tr>
+            <tr><th scope="row"><a href="?run=forest&amp;case=har-extra#results">HAR</a></th><td>1.88×</td><td>1.53×</td></tr>
+            <tr><th scope="row">Median · all 9</th><td>1.88×</td><td>2.45×</td></tr>
+          </tbody>
+        </table>
+        <p>The largest training gain was on the molecular count table. Fit fell from 4,448 to 908 ms, still behind scikit-learn’s 874 ms.</p>
+      </div>
+    </div>
+    <div class="two" id="paths">
+      <div>
+        <h3>Isolation Forest · score queries by leaf</h3>
+        <p>Rows reaching the same leaf share one path calculation. Rust returned all 33,789 scores unchanged and answered faster than both the previous Rust wheel and scikit-learn in <b>36 of 36 pairs</b>.</p>
+        <p>Single queries still took about 5 µs in both Rust builds. Each library led on three average precision scores. On Shuttle seed 42, scikit-learn scored 0.9849 against Rust’s 0.9774.</p>
+        <p class="key"><a href="?run=paths&amp;case=shuttle-isolation-seed42-64&amp;vs=sklearn#results">Compare Shuttle with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/isolation-paths.md">Batch sizes and timing ranges</a></p>
+      </div>
+      <div>
+        <table class="paired" id="paths-measures">
+          <caption>Median response · ms per holdout · six rounds</caption>
+          <thead><tr><th scope="col">Split</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=paths&amp;case=thyroid-isolation-seed42-64#results">AnnThyroid 42</a></th><td>5.96</td><td>1.73</td><td>10.15</td></tr>
+            <tr><th scope="row"><a href="?run=paths&amp;case=thyroid-isolation-seed43-64#results">AnnThyroid 43</a></th><td>5.87</td><td>1.69</td><td>10.22</td></tr>
+            <tr><th scope="row"><a href="?run=paths&amp;case=thyroid-isolation-seed44-64#results">AnnThyroid 44</a></th><td>6.64</td><td>1.67</td><td>8.74</td></tr>
+            <tr><th scope="row"><a href="?run=paths&amp;case=shuttle-isolation-seed42-64#results">Shuttle 42</a></th><td>45.79</td><td>13.88</td><td>35.96</td></tr>
+            <tr><th scope="row"><a href="?run=paths&amp;case=shuttle-isolation-seed43-64#results">Shuttle 43</a></th><td>54.37</td><td>13.25</td><td>38.86</td></tr>
+            <tr><th scope="row"><a href="?run=paths&amp;case=shuttle-isolation-seed44-64#results">Shuttle 44</a></th><td>43.19</td><td>12.53</td><td>41.25</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/isolation-paths.jsonl" download>Full batches ↓</a> · <a href="../research/isolation-paths-batches.jsonl" download>1–1,024 rows ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="follow-ups">
+      <div>
+        <h3>Bike Sharing · a better hourly forecast</h3>
+        <p>Ridge learned how each season and year shifted demand at different hours. This calendar won all three validation windows inside training. On the next 3,476 hours, mean absolute error fell from <b>85.13 to 58.15 rentals per hour</b> in both Rust builds and scikit-learn.</p>
+        <table id="bike-measures" class="paired">
+          <caption>Same Rust wheel · eight rounds including feature preparation</caption>
+          <thead><tr><th scope="col">Measure ↓</th><th scope="col">Calendar</th><th scope="col">Hourly + lookup</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">MAE · rentals/h</th><td>85.13</td><td>58.15</td></tr>
+            <tr><th scope="row">Fit · ms</th><td>10.764</td><td>2.018</td></tr>
+            <tr><th scope="row">Response · ms</th><td>1.055</td><td>0.203</td></tr>
+            <tr><th scope="row">Peak RSS · MiB</th><td>140.5</td><td>129.6</td></tr>
+          </tbody>
+        </table>
+        <p>The sparse lookup reproduced every prediction of the hourly model. It beat the dense calendar on fit, response and memory in all eight rounds. With the same lookup, scikit-learn used less memory than Rust.</p>
+        <p class="key"><a href="?run=v2&amp;case=bike-calendar#results">Original calendar case</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-calendar.md">Training windows and replay</a> · <a href="../research/bike-calendar-lookup.jsonl" download>Bike trials ↓</a></p>
+        <p class="key"><a href="#bike-losses">Did predicting the median improve the forecast?</a></p>
+      </div>
+      <div>
+        <h3>Same predictions, lower costs</h3>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-ridge-response.md">Faster classification on macOS.</a> In eight rounds, median response fell from 16.70 to 8.77 ms on Fashion-MNIST and from 17.68 to 9.10 ms on Arxiv. All 58,603 labels matched. Training times varied widely; scikit-learn still responded faster.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/csr-input-buffers.md">Lower peak memory.</a> Passing large sparse indices straight to Rust cut peak worker RSS from 344 to 296 MiB on Rossmann and from 223 to 195 MiB on IMDb. Predictions matched byte for byte. Fit and response changes varied across rounds.</p>
+        <p class="key">Both changes compare with the version 2 Rust wheel. <a href="../research/dense-ridge-response-confirm.jsonl" download>Ridge trials ↓</a> · <a href="../research/csr-input-buffers.jsonl" download>CSR trials ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="housing">
+      <div>
+        <h3>California Housing · what nearby homes tell us</h3>
+        <p>A 16-tree forest learned from three price maps at different scales. Every training row got its price estimates from other folds. The recipe won all five validation folds and reduced test RMSE by <b>19.9%</b> on the original random split.</p>
+        <p>Of the 4,128 queries, 2,250 shared coordinates with training rows. Error fell 25.0% there and 14.1% across the remaining 1,878 queries. New coordinates can still be close to training homes.</p>
+        <p class="key"><a href="?run=housing&amp;case=housing-extra-local#results">Compare the three engines</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/housing-neighborhood.md">Maps and validation</a> · <a href="../research/housing-neighborhood.jsonl" download>First six rounds ↓</a></p>
+      </div>
+      <div>
+        <table id="housing-measures" class="paired">
+          <caption>Same Rust build · eight rounds including map construction and lookup</caption>
+          <thead><tr><th scope="col">Measure ↓</th><th scope="col"><a href="?run=housing&amp;case=housing-extra-original#results">32 trees</a></th><th scope="col"><a href="?run=housing&amp;case=housing-extra-local#results">16 + maps</a></th></tr></thead>
+          <tbody>
+            <tr><th scope="row">RMSE · USD</th><td>56,490</td><td>45,224</td></tr>
+            <tr><th scope="row">Fit · ms</th><td>745.456</td><td>417.793</td></tr>
+            <tr><th scope="row">Response · ms</th><td>14.593</td><td>5.780</td></tr>
+            <tr><th scope="row">Peak RSS · MiB</th><td>129.5</td><td>120.5</td></tr>
+          </tbody>
+        </table>
+        <p>Fit times were nearly tied in the first six rounds. In the <a href="../research/housing-neighborhood-confirm.jsonl" download>eight-round repeat ↓</a>, the smaller model won on fit, response and memory in every round. With the same maps, scikit-learn still trained faster.</p>
+      </div>
+    </div>
+    <div class="two" id="softmax">
+      <div>
+        <h3>Multiclass logistic regression · 831,103 matching probabilities</h3>
+        <p>Scoring adjacent classes together made Rust faster than its previous build on every fit and response. CoverType training fell from 17.67 to 11.76 seconds. Against scikit-learn, each won three of the six training rounds.</p>
+        <p>Scikit-learn won five CoverType responses and every HAR timing. On CoverType, Rust had slightly higher accuracy, but scikit-learn had lower log loss.</p>
+        <p class="key"><a href="?run=softmax&amp;case=cover-linear#results">Explore CoverType</a> · <a href="?run=softmax&amp;case=har-linear&amp;vs=sklearn#results">Compare HAR with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/softmax-tiles.md">Timing ranges and solver checks</a></p>
+      </div>
+      <div>
+        <table class="paired" id="softmax-measures">
+          <caption>Median time saved vs previous Rust within each pair · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Fit</th><th scope="col">Response</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=softmax&amp;case=cover-linear#results">CoverType</a></th><td>24.0%</td><td>37.9%</td></tr>
+            <tr><th scope="row"><a href="?run=softmax&amp;case=har-linear#results">HAR</a></th><td>28.3%</td><td>38.0%</td></tr>
+          </tbody>
+        </table>
+        <p>Peak worker memory rose by 3.4 MiB on CoverType and 4.3 MiB on HAR. The first prototype slowed down short queries, so inputs with fewer than 24 features keep the earlier scoring loop.</p>
+        <p class="key"><a href="../research/softmax-tiles-phases.jsonl" download>Native phases ↓</a> · <a href="../research/softmax-tiles-rejected.jsonl" download>First prototype ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="query">
+      <div>
+        <h3>Logistic regression · what did 40,000 queries add?</h3>
+        <p>On Santander, copying in 4 MiB blocks cut the extra memory for prediction from 61.39 to 4.77 MiB. The whole worker peaked at 636.2 MiB, down from 694.0 MiB. Training still copies the full input.</p>
+        <p id="blocks">With the same native scorer, blocking cost 9–13% in response time on the four large holdouts. When Rust also checked inputs while scoring, the combined changes won 19 of 24 response pairs against previous Rust. Scikit-learn was faster in 23 of 24.</p>
+        <p class="key"><a href="?run=query#results">Explore both changes</a> · <a href="?run=blocks#results">Isolate copying costs</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/logistic-query.md">Methods and timing ranges</a></p>
+      </div>
+      <div>
+        <table id="query-measures" class="paired">
+          <caption>Extra RSS during prediction · median MiB across six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=query&amp;case=santander-linear#results">Santander</a></th><td>61.39</td><td>4.77</td><td>0.08</td></tr>
+            <tr><th scope="row"><a href="?run=query&amp;case=porto-linear#results">Porto Seguro</a></th><td>53.40</td><td>5.69</td><td>2.02</td></tr>
+            <tr><th scope="row"><a href="?run=query&amp;case=adult-linear#results">Adult</a></th><td>13.67</td><td>4.95</td><td>0.03</td></tr>
+            <tr><th scope="row"><a href="?run=query&amp;case=fraud-linear#results">Fraud</a></th><td>13.30</td><td>4.99</td><td>0.33</td></tr>
+            <tr><th scope="row"><a href="?run=query&amp;case=cancer-linear#results">Breast Cancer</a></th><td>0.27</td><td>0.29</td><td>0.03</td></tr>
+          </tbody>
+        </table>
+        <p>All 464,800 Rust probabilities matched. Breast Cancer fits in one block. Sampling may miss short memory peaks.</p>
+        <p class="key"><a href="../research/logistic-blocks-python.jsonl" download>Block size trials ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="fraud-selection">
+      <div>
+        <h3>Fraud alerts · better rankings, worse log loss</h3>
+        <p>Both libraries chose the same logistic regression penalty in each of three earlier windows: 100 on Credit Card Fraud, 0.1 on IEEE-CIS. We <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/662#issuecomment-7893719275">froze those choices</a> before scoring the later transactions.</p>
+        <p>Rust’s ranking improved on both holdouts. On IEEE, tighter stopping explained most of the gain and scikit-learn’s default still scored highest. <b>Log loss rose for both libraries on both datasets.</b></p>
+        <p class="key"><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/fraud-selection.md">Validation, stopping controls and costs</a> · <a href="../research/fraud-selection.jsonl" download>Selection ↓</a> · <a href="../research/fraud-holdout.jsonl" download>Holdouts ↓</a></p>
+      </div>
+      <div>
+        <table id="fraud-measures" class="paired">
+          <caption>Later transactions · Fraud AP ↑ and IEEE ROC AUC ↑</caption>
+          <thead><tr><th scope="col">Dataset · engine</th><th scope="col">Default</th><th scope="col">Selected</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Fraud · Rust</th><td>0.737544</td><td>0.746091</td></tr>
+            <tr><th scope="row">Fraud · scikit-learn</th><td>0.740412</td><td>0.746091</td></tr>
+            <tr><th scope="row">IEEE · Rust</th><td>0.768767</td><td>0.770500</td></tr>
+            <tr><th scope="row">IEEE · scikit-learn</th><td>0.770620</td><td>0.770497</td></tr>
+          </tbody>
+        </table>
+        <p>Each engine tried four penalties on three training windows. The selected models use a tighter tolerance. The v6 cases keep the default settings.</p>
+        <p class="key">Inspect defaults: <a href="?run=v6&amp;case=fraud-linear#results">Fraud</a> · <a href="?run=v6&amp;case=ieee-linear#results">IEEE-CIS</a></p>
+      </div>
+    </div>
+    <div class="two" id="gradients">
+      <div>
+        <h3>One gradient pass for four training rows</h3>
+        <p>Dense binary logistic regression now adds four contributions to each slope in sample order. Both Rust builds returned the same 879,182 probabilities, including the multiclass control.</p>
+        <p>Across nine binary datasets the new build used less training CPU in <b>50 of 54 pairs</b> against previous Rust, but only 16 against scikit-learn. It finished sooner in 40 and nine pairs respectively.</p>
+        <p class="key"><a href="?run=gradients&amp;case=ieee-linear&amp;vs=sklearn#results">Compare IEEE-CIS with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ordered-gradients.md">Reproduce the study</a></p>
+      </div>
+      <div id="recheck">
+        <table class="paired" id="recheck-measures">
+          <caption>Second run · median fit CPU in ms · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=har-linear#results">HAR</a></th><td>722.01</td><td>757.56</td><td>275.83</td></tr>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=ieee-linear#results">IEEE-CIS</a></th><td>1,345.81</td><td>1,332.73</td><td>900.58</td></tr>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=fraud-linear#results">Fraud</a></th><td>120.90</td><td>113.65</td><td>88.83</td></tr>
+            <tr><th scope="row"><a href="?run=recheck&amp;case=cancer-linear#results">Cancer</a></th><td>0.34</td><td>0.29</td><td>1.60</td></tr>
+          </tbody>
+        </table>
+        <p class="key">Across both runs, Fraud saved fit CPU in 12 of 12 pairs against previous Rust. IEEE-CIS split 6–6. <a href="?run=recheck&amp;case=har-linear&amp;vs=sklearn#results">HAR</a> uses a separate multiclass path and lost nine. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ordered-tables.md#new-fits-on-resident-inputs">Check the refits on resident inputs →</a></p>
+      </div>
+    </div>
+    <div class="two" id="binary">
+      <div>
+        <h3>Binary logistic regression · the same 464,800 probabilities</h3>
+        <p>Rust now computes four scores at a time. On Santander and Adult, that cut training time by more than half at the median. Fit and response were faster in all six rounds on both datasets. Every Rust fit took the same number of steps as before.</p>
+        <p>Scikit-learn still trained and responded faster on four of the five datasets. Peak memory barely changed between Rust builds. On Santander, Rust used 690 MiB versus scikit-learn’s 439 MiB.</p>
+        <p class="key"><a href="?run=binary#results">Explore five cases</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-logistic.md">Timing ranges and input copies</a> · <a href="../research/binary-logistic.jsonl" download>Raw trials ↓</a></p>
+      </div>
+      <div>
+        <table id="binary-measures" class="paired">
+          <caption>Previous Rust time ÷ new Rust time · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Fit speedup</th><th scope="col">Response speedup</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=binary&amp;case=santander-linear#results">Santander</a></th><td>2.39×</td><td>1.63×</td></tr>
+            <tr><th scope="row"><a href="?run=binary&amp;case=porto-linear#results">Porto Seguro</a></th><td>1.30×</td><td>1.06×</td></tr>
+            <tr><th scope="row"><a href="?run=binary&amp;case=adult-linear#results">Adult</a></th><td>2.03×</td><td>1.76×</td></tr>
+            <tr><th scope="row"><a href="?run=binary&amp;case=fraud-linear#results">Fraud</a></th><td>1.24×</td><td>1.33×</td></tr>
+            <tr><th scope="row"><a href="?run=binary&amp;case=cancer-linear#results">Breast Cancer</a></th><td>1.25×</td><td>1.13×</td></tr>
+          </tbody>
+        </table>
+        <p>Porto fit and Breast Cancer response each split three rounds apiece. In an <a href="../research/binary-logistic-confirm.jsonl" download>eight-round repeat ↓</a>, both datasets had faster fits and responses in seven rounds each.</p>
+      </div>
+    </div>
+    <div class="two" id="wide">
+      <div>
+        <h3>How much memory did the images add?</h3>
+        <p>Predicting 10,000 Fashion-MNIST labels used to copy all 784 pixels per image in one call. Rust now copies groups of images and keeps the last group large enough to use the same matrix product. Every margin and label matched.</p>
+        <p>The worker’s peak fell in all 12 rounds. On the repeat, prediction used <b>12.13% less CPU</b> than the old wrapper at the paired median. Scikit-learn answered faster in all six rounds of the repeat.</p>
+        <p class="key"><a href="?run=wide&amp;case=fashion-ridge_class#results">First six rounds</a> · <a href="?run=widecheck&amp;case=fashion-ridge_class&amp;vs=sklearn#results">Repeat vs scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-query.md">All four policies and controls</a></p>
+      </div>
+      <div id="widecheck">
+        <table class="paired" id="widecheck-measures">
+          <caption>Median increase in RSS during prediction · MiB · repeat</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=widecheck&amp;case=fashion-ridge_class#results">Fashion</a></th><td>60.16</td><td>0.29</td><td>0.05</td></tr>
+            <tr><th scope="row"><a href="?run=widecheck&amp;case=cifar-ridge_class#results">CIFAR</a></th><td>14.94</td><td>14.95</td><td>0.06</td></tr>
+            <tr><th scope="row"><a href="?run=widecheck&amp;case=arxiv-ridge_class#results">Arxiv</a></th><td>0.23</td><td>0.23</td><td>0.05</td></tr>
+          </tbody>
+        </table>
+        <p class="key">Each worker starts from its own memory use just before prediction. The narrower CIFAR and Arxiv queries still use one call. Both Rust wrappers use the same native extension here.</p>
+      </div>
+    </div>
+    <div class="two" id="maximum">
+      <div>
+        <h3>Picking a label from 40 scores</h3>
+        <p>Rust keeps the winning score beside its index as it scans a contiguous row. The first class still wins ties. All three engines agreed on 68,603 labels.</p>
+        <p>On Arxiv, prediction used less CPU than previous Rust in <b>six of six rounds</b>. The median paired saving was 24.95%. With the models kept in memory, it was 21.88%. The ten-class datasets split the first six rounds evenly.</p>
+        <p class="key"><a href="?run=maximum&amp;case=arxiv-ridge_class&amp;vs=sklearn#results">Compare Arxiv with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/first-maximum.md">Compare the scan with the whole call</a></p>
+      </div>
+      <div>
+        <table class="paired" id="maximum-measures">
+          <caption>Median prediction CPU · ms per holdout · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=maximum&amp;case=fashion-ridge_class#results">Fashion</a></th><td>5.590</td><td>5.974</td><td>5.420</td></tr>
+            <tr><th scope="row"><a href="?run=maximum&amp;case=cifar-ridge_class#results">CIFAR</a></th><td>1.804</td><td>1.715</td><td>1.454</td></tr>
+            <tr><th scope="row"><a href="?run=maximum&amp;case=arxiv-ridge_class#results">Arxiv</a></th><td>14.006</td><td>10.138</td><td>10.220</td></tr>
+          </tbody>
+        </table>
+        <p class="key">The Arxiv medians are close, but scikit-learn won four of six paired comparisons in both studies. Open “All timed calls” and choose CPU to inspect the order and individual times.</p>
+      </div>
+    </div>
+    <div class="two" id="ridge">
+      <div>
+        <h3>M5 · 28 days of sales for 30,490 store-item pairs</h3>
+        <p>Multi-output Ridge now centers the targets in blocks and uses macOS matrix operations for large forecasts. Training was 3.65× faster than the previous Rust build and returning all 853,720 forecasts was 2.63× faster. Both gains held in all eight rounds.</p>
+        <p>Every engine scored 0.749083 on the weighted forecast error. The largest change between Rust predictions was 3.02 × 10⁻¹⁰. On the five Energy folds the two Rust builds returned identical predictions.</p>
+        <p class="key"><a href="?run=ridge&amp;case=m5-ridge#results">Explore M5</a> · <a href="?run=ridge&amp;case=energy-ridge-fold3#results">Check Energy fold 3</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-products.md">Read the study</a></p>
+      </div>
+      <div>
+        <table id="ridge-measures" class="paired">
+          <caption>M5 · median times and highest memory sample</caption>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">scikit-learn</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Fit · ms</th><td>9.446</td><td>2.590</td><td>3.460</td></tr>
+            <tr><th scope="row">Response · ms</th><td>2.394</td><td>0.912</td><td>0.863</td></tr>
+            <tr><th scope="row">Peak RSS · MiB</th><td>120.4</td><td>113.5</td><td>177.0</td></tr>
+          </tbody>
+        </table>
+        <p>New Rust trained faster and used less peak memory than scikit-learn in every round. Scikit-learn responded faster in seven of eight rounds.</p>
+        <p class="key"><a href="../research/ridge-products.jsonl" download>Eight rounds ↓</a> · <a href="../research/ridge-products-classifiers.jsonl" download>Classifier checks ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-products.md#a-second-change-we-dropped">Why we dropped a second change</a></p>
+      </div>
+    </div>
+    <div class="two" id="scifact">
+      <div>
+        <h3>SciFact · ten results per query</h3>
+        <p>All four methods returned the same <b>3,000 document IDs in order</b>. The Rust index searches lists of documents for each term and keeps one score buffer. The full sorts materialize 1,554,900 scores.</p>
+        <p>Against Python’s faster partial selection, Rust saved 86.2% of response time at the median of six pairs. Indexing cost more than the full-sort setup. TF-IDF still scored below BM25 on NDCG@10 (0.629 vs 0.660).</p>
+        <p class="key"><a href="?run=v3&amp;case=beir-retrieve#results">Original full sort</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/scifact-postings.md">Study and replay</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-i-search-a-saved-corpus">Use the index</a></p>
+      </div>
+      <div>
+        <table class="paired" id="scifact-measures">
+          <caption>5,183 documents · response for all 300 queries · six rounds</caption>
+          <thead><tr><th scope="col">Pipeline</th><th scope="col">Index ms</th><th scope="col">Query ms</th><th scope="col">Peak MiB</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Rust full sort</th><td>6.70</td><td>82.79</td><td>145.9</td></tr>
+            <tr><th scope="row">Python full sort</th><td>6.26</td><td>95.11</td><td>182.5</td></tr>
+            <tr><th scope="row">Python partial</th><td>8.02</td><td>29.60</td><td>158.9</td></tr>
+            <tr><th scope="row">Rust index</th><td>7.72</td><td>3.87</td><td>99.5</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/scifact-postings.jsonl" download>All four methods ↓</a> · <a href="../research/scifact-postings-first.jsonl" download>First index ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="bins">
+      <div>
+        <h3>Histogram cuts · less CPU, same wait?</h3>
+        <p>On Fraud, selecting cut points without sorting entire columns reduced training CPU in <b>six of six pairs</b>. The median saving was 7.39%. The candidate finished sooner in just three pairs.</p>
+        <p>We withdrew the change. It used 1.48% more training CPU on HAR and more response CPU on HAR and Concrete in repeated checks. All 157,730 Rust outputs matched. Scikit-learn used less training CPU in all 18 pairs on Bank, Fraud and HAR.</p>
+        <p class="key"><a href="?run=bins&amp;case=fraud-hist&amp;vs=sklearn#results">Compare Fraud with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-bins.md">Read the study and controls</a></p>
+      </div>
+      <div>
+        <table class="paired" id="bins-measures">
+          <caption>Median fit CPU time · ms · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">Candidate</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=bins&amp;case=cancer-hist#results">Cancer</a></th><td>6.01</td><td>6.23</td><td>18.30</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=concrete-hist#results">Concrete</a></th><td>4.32</td><td>4.32</td><td>18.39</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=bike-hist#results">Bike</a></th><td>37.59</td><td>38.03</td><td>43.33</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=housing-hist#results">Housing</a></th><td>64.96</td><td>65.59</td><td>73.63</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=bank-hist#results">Bank</a></th><td>583.43</td><td>564.08</td><td>452.05</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=fraud-hist#results">Fraud</a></th><td>2,061.46</td><td>1,917.66</td><td>1,235.80</td></tr>
+            <tr><th scope="row"><a href="?run=bins&amp;case=har-hist#results">HAR</a></th><td>5,519.79</td><td>5,552.05</td><td>3,725.32</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/histogram-bins.jsonl" download>All trials ↓</a> · <a href="../research/histogram-bins-confirm.jsonl" download>Short fits ↓</a> · Resident <a href="../research/histogram-bins-responses.jsonl" download>classifiers ↓</a> / <a href="../research/histogram-bins-regressors.jsonl" download>regressors ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="scans">
+      <div>
+        <h3>Histogram boosting · stop at the last possible split</h3>
+        <p>Rust now stops looking for splits when the right child would be too small even with every missing row. It also counts two-bin columns together. Bank has 44 of them.</p>
+        <p>Bike, Housing and Bank trained faster than previous Rust in <b>18 of 18 pairs</b>. On Housing the new build also beat scikit-learn in five of six fits. Bank split 3–3. Scikit-learn still led on Fraud and HAR.</p>
+        <p>All 157,730 Rust outputs matched. Rust responded faster and used less peak memory than scikit-learn in all 42 pairs. Neither advantage was consistent against previous Rust.</p>
+        <p class="key"><a href="?run=scans&amp;case=bank-hist&amp;vs=sklearn#results">Compare Bank with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-scans.md">Read the study and recheck</a></p>
+      </div>
+      <div>
+        <table class="paired" id="scans-measures">
+          <caption>Median fit time · ms · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=scans&amp;case=cancer-hist#results">Cancer</a></th><td>4.58</td><td>4.22</td><td>13.06</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=concrete-hist#results">Concrete</a></th><td>3.47</td><td>3.46</td><td>12.47</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=bike-hist#results">Bike</a></th><td>41.23</td><td>23.35</td><td>22.67</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=housing-hist#results">Housing</a></th><td>53.45</td><td>37.95</td><td>45.26</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=bank-hist#results">Bank</a></th><td>588.67</td><td>319.90</td><td>327.51</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=fraud-hist#results">Fraud</a></th><td>1,290.19</td><td>1,153.50</td><td>778.04</td></tr>
+            <tr><th scope="row"><a href="?run=scans&amp;case=har-hist#results">HAR</a></th><td>3,038.25</td><td>2,915.62</td><td>2,102.31</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/histogram-scans.jsonl" download>Six rounds ↓</a> · <a href="../research/histogram-scans-confirm.jsonl" download>Recheck with CPU time ↓</a> · <a href="../research/histogram-scans-responses.jsonl" download>Resident models ↓</a> · <a href="../research/histogram-scans-pilots.jsonl" download>Native trials ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="histogram">
+      <div>
+        <h3>Histogram boosting · reuse the rows in each leaf</h3>
+        <p>Each tree already groups the training rows by leaf. Updating their scores together saved a second walk down the tree. All 157,730 predictions and probabilities matched the previous Rust build.</p>
+        <p>On the five fits where scikit-learn led in version 3, Rust saved 11.7% of training time at the median. Housing improved in all six rounds. Bank and HAR each split 3–3. Scikit-learn still trained faster on all five, while Rust answered faster and used less memory on all seven holdouts.</p>
+        <p class="key"><a href="?run=histogram&amp;case=housing-hist#results">Explore Housing</a> · <a href="?run=histogram&amp;case=har-hist&amp;vs=sklearn#results">Compare HAR with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-training.md">Read the study</a></p>
+      </div>
+      <div>
+        <table class="paired" id="histogram-measures">
+          <caption>Median fit time · ms · six rounds</caption>
+          <thead><tr><th scope="col">Dataset</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=histogram&amp;case=bike-hist#results">Bike</a></th><td>48.11</td><td>42.49</td><td>23.92</td></tr>
+            <tr><th scope="row"><a href="?run=histogram&amp;case=housing-hist#results">Housing</a></th><td>81.82</td><td>58.99</td><td>48.05</td></tr>
+            <tr><th scope="row"><a href="?run=histogram&amp;case=bank-hist#results">Bank</a></th><td>620.87</td><td>609.46</td><td>341.60</td></tr>
+            <tr><th scope="row"><a href="?run=histogram&amp;case=fraud-hist#results">Fraud</a></th><td>1,314.69</td><td>1,149.24</td><td>729.45</td></tr>
+            <tr><th scope="row"><a href="?run=histogram&amp;case=har-hist#results">HAR</a></th><td>5,645.46</td><td>5,490.32</td><td>3,705.20</td></tr>
+          </tbody>
+        </table>
+        <p class="key"><a href="../research/histogram-training.jsonl" download>All seven holdouts ↓</a> · <a href="../research/histogram-training-confirm.jsonl" download>Eight-round recheck ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="bike-losses">
+      <div>
+        <h3>Bike Sharing · how often did demand fall inside the interval?</h3>
+        <p>The 10th and 90th percentile forecasts covered <b>2,648 of 3,476 hours</b> (76.18%), short of the 80% target. The interval averaged 257 rentals wide. The bounds never crossed.</p>
+        <p>Rust and scikit-learn agreed on every median and tail forecast. Predicting the median instead of the mean raised absolute error by 7.1%. Both used the same seven calendar features and 40 trees.</p>
+        <p class="key"><a href="?run=v3&amp;case=bike-hist#results">Original histogram case</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-losses.md">All timings and the split tie</a></p>
+      </div>
+      <div>
+        <table class="paired" id="bike-loss-measures">
+          <caption>Six rounds · same test loss to six decimals · fit in ms</caption>
+          <thead><tr><th scope="col">Forecast</th><th scope="col">Loss ↓</th><th scope="col">Rust fit</th><th scope="col">Python fit</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Mean</th><td>74.23</td><td>43.03</td><td>22.84</td></tr>
+            <tr><th scope="row">Median</th><td>79.51</td><td>43.37</td><td>33.65</td></tr>
+            <tr><th scope="row">10th percentile</th><td>18.46</td><td>38.15</td><td>44.94</td></tr>
+            <tr><th scope="row">90th percentile</th><td>15.26</td><td>40.88</td><td>49.33</td></tr>
+          </tbody>
+        </table>
+        <p>The first two rows show mean absolute error. Each tail uses its own pinball loss. Rust responded faster in all 24 pairs.</p>
+        <p class="key"><a href="../research/bike-losses.jsonl" download>Final trials ↓</a> · <a href="../research/bike-losses-initial.jsonl" download>First run ↓</a> · <a href="../research/bike-losses-slopes.jsonl" download>Precision fix ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="products">
+      <div>
+        <h3>MNIST · which pixels can training skip?</h3>
+        <p>In all 60,000 training images and all ten starting centers, 67 columns were zero. Rust left 64 of them out of its working copy, kept the rows aligned and restored the full width for prediction.</p>
+        <p>On macOS, a block of dot products can identify a clear winner for each row. If even one result is too close, Rust falls back to the usual distance calculation. Training saved 52.18% CPU at the median of six pairs against v8. All three engines agreed on every label.</p>
+        <p class="key"><a href="?run=products&amp;case=mnist-cluster-pixels#results">Inspect pixels</a> · <a href="?run=products&amp;case=mnist-cluster-PCA32&amp;vs=sklearn#results">Compare PCA32 with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-products.md">Two rejected builds and a prediction check</a></p>
+      </div>
+      <div>
+        <table class="paired" id="products-measures">
+          <caption>MNIST pixels · six round medians · ARI 0.403808</caption>
+          <thead><tr><th scope="col">Measure ↓</th><th scope="col">Rust v8</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Fit CPU · ms</th><td>1,548.23</td><td>750.83</td><td>734.90</td></tr>
+            <tr><th scope="row">Query CPU · ms</th><td>12.85</td><td>13.85</td><td>3.43</td></tr>
+            <tr><th scope="row">Fit extra · MiB</th><td>361.74</td><td>335.32</td><td>364.09</td></tr>
+            <tr><th scope="row">Peak · MiB</th><td>902.80</td><td>876.48</td><td>911.45</td></tr>
+          </tbody>
+        </table>
+        <p>Scikit-learn used less training CPU in three rounds and answered faster in all six. The explorer shows the maximum worker peak across rounds.</p>
+        <p class="key"><a href="../research/lloyd-products.jsonl" download>Final trials ↓</a> · <a href="../research/lloyd-products-initial.jsonl" download>First build ↓</a> · <a href="../research/lloyd-products-explicit.jsonl" download>Second build ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="bounds">
+      <div>
+        <h3>MNIST · when can a point keep its center?</h3>
+        <p>After each move, Rust checks whether another center could tie or beat the previous winner. If none can, it only needs the distance to that winner. This saved 36.3% of training time at the median of six paired rounds on MNIST pixels.</p>
+        <p>Both Rust builds kept the same centers, inertia and step counts. Scikit-learn still trained and answered faster in every pixel round. All three returned the same labels.</p>
+        <p class="key"><a href="?run=bounds&amp;case=mnist-cluster-pixels#results">Explore pixels</a> · <a href="?run=bounds&amp;case=mnist-cluster-PCA32&amp;vs=sklearn#results">Compare PCA32 with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-bounds.md">Why the first version changed</a></p>
+      </div>
+      <div>
+        <table class="paired" id="bounds-measures">
+          <caption>MNIST pixels · 60,000 training rows, 10,000 queries · six rounds</caption>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Fit · ms</th><td>2,665.12</td><td>1,733.61</td><td>971.98</td></tr>
+            <tr><th scope="row">Response · ms</th><td>15.42</td><td>14.42</td><td>5.03</td></tr>
+            <tr><th scope="row">Peak RSS · MiB</th><td>907.9</td><td>908.0</td><td>916.4</td></tr>
+          </tbody>
+        </table>
+        <p>Prediction uses full scans. Removing a second pass over dense queries helped reverse an earlier slowdown. The smaller Digits and PCA32 fits were mixed.</p>
+        <p class="key"><a href="../research/lloyd-bounds-confirm.jsonl" download>Confirmation ↓</a> · <a href="../research/lloyd-bounds.jsonl" download>First comparison ↓</a> · <a href="../research/lloyd-bounds-repeat.jsonl" download>Eight-round diagnostic ↓</a></p>
+      </div>
+    </div>
+    <div class="two" id="lloyd">
+      <div>
+        <h3>MNIST · ten centers, ten distances</h3>
+        <p>The old K-means loop handled eight centers at a time. For ten centers it did the work of sixteen. Choosing a group size that fits saved 42.1% of training time and 31.9% of response time on MNIST pixels.</p>
+        <p>Rust beat its previous time in every round on both datasets. Scikit-learn still had the fastest median fit and response in all five cases. All three builds assigned the same 25,391 labels.</p>
+        <p class="key"><a href="?run=lloyd&amp;case=mnist-cluster-pixels#results">Explore pixels</a> · <a href="?run=lloyd&amp;case=mnist-cluster-PCA32&amp;vs=sklearn#results">Compare PCA32 with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-tiles.md">Read the study</a></p>
+      </div>
+      <div>
+        <table class="paired" id="lloyd-measures">
+          <caption>MNIST pixels · 60,000 training rows, 10,000 queries · six rounds</caption>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Fit · ms</th><td>5,421.56</td><td>3,140.31</td><td>1,192.71</td></tr>
+            <tr><th scope="row">Response · ms</th><td>24.57</td><td>16.73</td><td>6.12</td></tr>
+            <tr><th scope="row">Peak RSS · MiB</th><td>903.1</td><td>902.8</td><td>914.4</td></tr>
+          </tbody>
+        </table>
+        <p>At 32 features and seven or eight centers, the new scan cost an extra 4–5 µs per 4,096 rows.</p>
+        <p class="key"><a href="../research/lloyd-tiles-phases.jsonl" download>Native phases ↓</a> · <a href="../research/lloyd-tiles-rejected.jsonl" download>Slower first attempt ↓</a></p>
+      </div>
+    </div>
+    <div class="two">
+      <div>
+        <h3>Reverse the running order</h3>
+        <p>We repeated three apparent slowdowns and one speedup in four rounds, reversing engine order within each pair. Every engine reproduced its original predictions.</p>
+        <table class="paired">
+          <caption>Median ms per phase · four rounds</caption>
+          <thead><tr><th scope="col">Case · phase</th><th scope="col">Old Rust</th><th scope="col">New Rust</th><th scope="col">Faster rounds¹</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="?run=paired&amp;case=bank-extra#results">Bank · fit</a></th><td>1,127</td><td>516</td><td>4 / 4</td></tr>
+            <tr><th scope="row"><a href="?run=paired&amp;case=rossmann-ridge#results">Rossmann · fit</a></th><td>920</td><td>982</td><td>0 / 4</td></tr>
+            <tr><th scope="row"><a href="?run=paired&amp;case=news-nb#results">News · response</a></th><td>14.83</td><td>15.42</td><td>0 / 4</td></tr>
+            <tr><th scope="row"><a href="?run=paired&amp;case=imdb-nb#results">IMDb · response</a></th><td>15.70</td><td>15.38</td><td>2 / 4</td></tr>
+          </tbody>
+        </table>
+        <p class="key">¹ Rounds in which the candidate beat old Rust. IMDb changed direction. Rossmann and News led to the solver and prediction studies below.</p>
+      </div>
+      <div>
+        <h3>Change the experiment</h3>
+        <p><a href="?run=v1&amp;case=electricity-online-history#results">Electricity.</a> Predicting before each update, all three engines went from 72.49% accuracy on raw inputs to 89.91% using past prices and the last label. Repeating the last label alone scored 85.32%.</p>
+        <p><a href="?run=quality&amp;case=ecg-extra#results">ECG5000.</a> A training-count adjustment raised Rust macro F1 from 0.542 to 0.587. It found 5 of 22 rare beats instead of zero, at the cost of class 2 recall (95.1% → 88.7%). This exploratory split doesn’t separate patients.</p>
+        <p><a href="?run=quality&amp;case=thyroid-isolation-seed42-256#results">AnnThyroid.</a> With row sampling matched, 64 → 256 trees raised mean Rust average precision from 0.308 to 0.328 over three seeds. Median response rose from 2.53 to 11.18 ms. <a href="?run=quality&amp;case=thyroid-isolation-seed44-256#results">Seed 44</a> scored worse.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/disjoint-quantiles.md">NYC Taxi.</a> Predicting a median by pickup zone and time lowered mean absolute error from <a href="?run=v5&amp;case=taxi-ridge#results">Ridge’s 7.81 minutes</a> to 7.41. The 99th percentile of absolute error rose from 36.96 to 39.08 minutes.</p>
+        <p class="key">These comparisons change inputs, decision rules, tree budgets or training objectives.</p>
+      </div>
+    </div>
+    <div class="two" id="merged">
+      <div>
+        <h3>Faster fits on main</h3>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md">Fashion-MNIST.</a> A shared factor and the symmetric macOS kernel cut RidgeClassifier fit from 43.09 s to 237 ms (<b>182×</b>) in four paired rounds. All 10,000 labels matched; peak worker memory went from 1,638 to 922 MiB. scikit-learn fit in 230 ms and responded in 3.24 ms, versus Rust’s 10.26 ms.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rossmann-ridge.md">Rossmann.</a> Sparse Ridge fit went from 1,016 to 54 ms (<b>18.8×</b>) with the same 0.187606 RMSPE.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-lloyd.md">MNIST pixels.</a> K-means fit went from 20.30 to 6.28 s (<b>3.23×</b>) with the same centers and assignments. scikit-learn fit in 1.79 s.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-logistic-batches.md">Human Activity Recognition.</a> Batched logistic regression cut fit from 4.52 to 1.54 s and response from 12.27 to 4.12 ms. All probabilities matched in four paired rounds.</p>
+      </div>
+      <div>
+        <h3>Response and quality checks</h3>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md">20 Newsgroups.</a> Sparse MultinomialNB response went from 52.47 to 15.54 ms (<b>3.38×</b>) with identical probabilities. IMDb needed a <a href="#terms">separate two-class change</a>.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/pull/597">Energy Efficiency.</a> The dependent-column fix reduced fold 3’s maximum prediction error against independent least squares to 3.55e-14.</p>
+        <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/isolation-sampling.md">IsolationForest.</a> Python can now select sampling without replacement. Both modes were replayed on the same AnnThyroid and Shuttle splits.</p>
+      </div>
+    </div>
+  </details>
+
+  <section id="cases" data-full hidden aria-labelledby="listTitle">
+    <div class="row">
+      <h2 id="listTitle">Case index <span id="count" role="status"></span></h2>
+      <div class="controls">
+        <input id="search" type="search" placeholder="Dataset, model or case #" aria-label="Find a case">
+        <select id="filter" aria-label="Filter cases">
+          <option value="all">All outcomes</option>
+          <option value="fit">Slower training</option>
+          <option value="response">Slower prediction</option>
+          <option value="rss">Higher peak memory</option>
+          <option value="fitRSS">Larger training increase</option>
+          <option value="queryRSS">Larger prediction increase</option>
+          <option value="quality">Worse score</option>
+          <option value="control">Behind simple control</option>
+          <option value="joint">Meets all four criteria</option>
+        </select>
+      </div>
+    </div>
+    <p id="listNote"></p>
+    <div class="panel register">
+      <table>
+        <thead><tr>
+          <th scope="col">Case</th><th scope="col">Train</th><th scope="col">Predict</th>
+          <th scope="col">Peak</th><th scope="col">Score</th>
+        </tr></thead>
+        <tbody id="index"></tbody>
+      </table>
+      <p id="empty" hidden>No matching cases. <button>Clear filters</button></p>
+    </div>
+  </section>
+
+  <section id="method" class="chapter" aria-labelledby="methodTitle">
+    <p class="eyebrow">Method and limits</p>
+    <h2 id="methodTitle">What was held constant?</h2>
+    <p id="sample"></p>
+    <p data-full>Each case represents a dataset, model and variant, fold or seed. The version strip counts strict Rust wins for the selected measure. The original screen had 70 cases; v2 added NYC Taxi and changed Isolation Forest sampling. Use paired studies to establish speedups.</p>
+    <p data-full>Cost ratios divide the reference by Rust. On the log scale, 2× and 0.5× are equally far from parity. The shaded line joins ranked cases. Quartiles use linear interpolation on the ratios. Whiskers reach the most extreme observations within 1.5 interquartile ranges of the box. Dots outside are individual outliers.</p>
+    <p data-full>Quality compares each primary metric at six decimals in its own direction. Meeting all four criteria requires an equal or better score and strictly lower training time, prediction time and peak RSS on the chosen clock. Electricity replays share CPU time and peak RSS across both phases. Only batch cases support phase CPU, memory increases and repeated-batch estimates.</p>
+    <a id="guide">Method, limitations and reproduction ↗</a>
+    <div class="two">
+      <div>
+        <h3>Inputs and splits in the original screen</h3>
+        <p>We used all 12 prepared splits and 23 complete local archives from the <a href="https://github.com/dmoliveira/bench-atlas/tree/0b742aab4769b17891922229da1ce40b525a969d/docs/datasets">50-dataset catalog</a>. We checked source hashes, kept supplied splits and time or group boundaries, and learned preprocessing on training rows. Digits clusters the full set without labels.</p>
+        <p>Each case is a model, dataset and particular fold, seed or variant. A dataset can contribute many cases. The 70 cases aren’t independent samples, and a win by a microsecond counts as much as a win by a second.</p>
+        <details>
+          <summary>Why were 15 datasets excluded from the original screen?</summary>
+          <p>Camelyon17, COCO, MSLR, MVTec, Speech Commands and Criteo Click Logs lacked complete local inputs. HIGGS, OTTO, RelBench, Criteo Uplift, RetailRocket and NYC Taxi exceeded this run’s size budget. GloVe, SIFT and RCV1 needed larger retrieval or multilabel evaluations.</p>
+          <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/adf5de1c76ff855ed762b6352bdaeb1e5bb89e7a/docs/benchatlas.md#workloads">All task definitions and limits ↗</a>
+        </details>
+      </div>
+      <div>
+        <h3>Clocks and memory</h3>
+        <p>Fresh processes received identical float64 buffers and a one-thread budget. We sampled peak resident memory (RSS) during warm-up, then timed three fresh fits and three full query batches per round in the original study and two per phase from v2 onward. Feature preparation, imports and scoring were outside the timers.</p>
+        <p>Elapsed time measures how long you wait. Since version 6, we also measure process CPU time across all worker threads. We read the CPU clock just outside the elapsed interval. With 1 µs resolution, clock overhead matters on very short calls. Electricity has one CPU interval for the whole replay.</p>
+        <p>RSS includes the interpreter, inputs and model. Sampling can miss brief peaks. Memory retained after fitting counts toward the query’s starting RSS. Electricity predicts before each update, so both phases share a single peak.</p>
+        <p>In a <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v5/bytecode.md">paired import check</a>, compiling Python wrappers on startup added about 4 MiB before fitting. Since version 5, the recorder verifies precompiled wrappers for both Rust builds.</p>
+        <details>
+          <summary>Machine, versions and quality checks</summary>
+          <p>Apple M5 Pro, 64 GiB, macOS 26.4.1, rustc 1.100.1, CPython 3.12.16, NumPy 2.3.5, SciPy 1.18.1, scikit-learn 1.10.0. Logistic tolerance 10⁻⁴. Equal seeds don’t make two libraries draw identical trees.</p>
+          <p>We checked Rust output hashes, K-means centers, inertia and steps, and RidgeClassifier margins with absolute and relative tolerances of 10⁻⁷. For Energy and M5 we required every new Rust and Python prediction to agree with an independent NumPy least-squares solution within 10⁻⁸ absolute error. No solver warnings were reported.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section id="replay" class="chapter" aria-labelledby="replayTitle">
+    <p class="eyebrow">Downloads and reproduction</p>
+    <h2 id="replayTitle">Check the numbers</h2>
+    <div id="editionFiles" hidden>
+      <p id="replayNote"></p>
+      <div class="links"><a id="download" download>Recording ↓</a><a id="csvDownload" download>CSV ↓</a><a id="reportFile" download>Written report ↓</a><a id="findings">Findings ↗</a></div>
+      <pre tabindex="0"><code id="replayCommand"></code></pre>
+    </div>
+    <h3>All full recordings</h3>
+    <div class="links" id="allScreens"></div>
+    <h3>Focused studies</h3>
+    <div class="links">
+      <a href="../research/benchatlas-v5/bytecode.jsonl" download>Import controls ↓</a>
+      <a href="../research/benchatlas-v5/uncached-candidate.jsonl" download>Unequal caches ↓</a>
+      <a href="../research/extra-trees.jsonl" download>Extra Trees ↓</a>
+      <a href="../research/housing-neighborhood-confirm.jsonl" download>Housing recipes ↓</a>
+      <a href="../research/ordered-gradients.jsonl" download>Logistic gradients ↓</a>
+      <a href="../research/ordered-recheck.jsonl" download>Logistic recheck ↓</a>
+      <a href="../research/binary-logistic.jsonl" download>Binary logistic ↓</a>
+      <a href="../research/softmax-tiles.jsonl" download>Multiclass logistic ↓</a>
+      <a href="../research/logistic-query.jsonl" download>Logistic query memory ↓</a>
+      <a href="../research/logistic-query-wrappers.jsonl" download>Copying in blocks only ↓</a>
+      <a href="../research/first-maximum.jsonl" download>First maximum ↓</a>
+      <a href="../research/ridge-query-wide.jsonl" download>Wide Ridge queries ↓</a>
+      <a href="../research/ridge-query-wide-confirm.jsonl" download>Wide Ridge repeat ↓</a>
+      <a href="../research/ridge-products.jsonl" download>Multi-output Ridge ↓</a>
+      <a href="../research/histogram-training.jsonl" download>Histogram boosting ↓</a>
+      <a href="../research/lloyd-products.jsonl" download>K-means wide fits ↓</a>
+      <a href="../research/lloyd-bounds-confirm.jsonl" download>K-means bounds ↓</a>
+      <a href="../research/lloyd-tiles.jsonl" download>K-means packing ↓</a>
+      <a href="../research/benchatlas-746357ff/paired.jsonl" download>Timing recheck ↓</a>
+      <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>
+      <a href="../research/benchatlas-746357ff/ecg-training.json" download>ECG training scores ↓</a>
+    </div>
+    <p><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/benchmarks/editions.md">Rebuild or publish a report ↗</a></p>
+  </section>
+</main>
+<footer class="wrap line">
+  <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/588">Pick up a research question · #588 ↗</a>
+  <a href="../#speed">Back to the playbook ↑</a>
+  <a href="#top">Back to top ↑</a>
+</footer>
+<div id="tip" hidden aria-hidden="true"></div>
 </body>
 </html>
