@@ -21,6 +21,9 @@ b {color:var(--text)}
 .intro {font-size:clamp(17px,1.45vw,20px);margin:20px 0 26px;max-width:49ch}
 .primary {background:var(--orange);color:#181614;border-radius:6px;padding:12px 18px;font-weight:650}
 .primary:hover {background:#ffb092;color:#101417;text-decoration:none}
+#screens {margin-top:22px;gap:8px}
+#screens a {padding:5px 9px;border-radius:6px;border:1px solid var(--line);font:13px var(--mono)}
+#screens a[aria-current] {color:var(--mint);border-color:currentColor}
 figure,.sheet {min-width:0;margin:0;padding:clamp(20px,2.5vw,32px);border:1px solid #394349;border-radius:12px;background:var(--card)}
 .versus {font-size:14px;margin:16px 0 22px;gap:6px}
 .versus select {min-height:38px;padding:5px 9px;background:var(--bg)}
@@ -28,6 +31,10 @@ figure,.sheet {min-width:0;margin:0;padding:clamp(20px,2.5vw,32px);border:1px so
 .count b {font:14px var(--mono);color:var(--mint)}
 .tiles {display:grid;grid-template-columns:repeat(var(--columns,35),minmax(0,1fr));gap:3px;margin-top:6px}
 .tiles i {aspect-ratio:1;border-radius:1px}
+@media(prefers-reduced-motion:no-preference) {
+  .tiles i,.bar {animation:reveal .42s ease-out;transform-origin:left}
+  @keyframes reveal {from {transform:scaleX(0);opacity:.4}}
+}
 .lower,#legend span:first-child::before {background:var(--mint)}
 .higher,#legend span:nth-child(2)::before {background:var(--orange)}
 .equal,#legend span:last-child::before {background:#8c97a0}

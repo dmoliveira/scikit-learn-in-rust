@@ -217,9 +217,12 @@ def main():
     rng = random.Random(42)
     frozen = None
     screen_digest = None
+    version = 9  # Current recorder format for standalone studies.
     if args.verify_screen:
         screen = args.verify_screen.read_bytes()
-        _, *recorded = map(json.loads, screen.splitlines())
+        prior, *recorded = map(json.loads, screen.splitlines())
+        if args.suite == "local":
+            version = max(version, prior.get("benchmark_version", 1) + 1)
         frozen = {(r["name"], r["model"], r["tag"]): r for r in recorded}
         if len(frozen) != len(recorded) or not frozen:
             parser.error("--verify-screen requires a single complete screen with unique cases")
@@ -232,7 +235,7 @@ def main():
     def optional_version(name):
         return import_module(name).__version__ if find_spec(name) is not None else None
 
-    host = dict(benchmark_version=9, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
+    host = dict(benchmark_version=version, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
                 cpu_timer="process_time_ns", cpu_resolution_s=time.get_clock_info("process_time").resolution,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
                 pandas=optional_version("pandas"), pyarrow=optional_version("pyarrow"),

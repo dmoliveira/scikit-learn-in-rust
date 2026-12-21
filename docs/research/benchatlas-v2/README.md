@@ -1,6 +1,7 @@
 # BenchAtlas v2: a fresh three-way comparison
 
 [Interactive recording](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v2#results)
+· [Chart all 71 cases](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v2)
 · [Original 35-dataset study](../benchatlas-746357ff/README.md)
 · [Roadmap](https://github.com/dmoliveira/scikit-learn-in-rust/issues/588)
 

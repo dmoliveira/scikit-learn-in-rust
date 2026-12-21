@@ -2,17 +2,9 @@
 
 const engines = {baseline: 'Old Rust', rust: 'New Rust', sklearn: 'Python'};
 const recordings = {
-  screen: 'd6ef0ff47b596652bea06a0f78a0654c102d28dbea541c5607551fcb5419b693',
+  ...Object.fromEntries(editions.map(d => [runKey(d), d.sha256])),
   paired: '16fa9e72392de0a8b7113578a9764e27192829efe6b1173bed76e15a5f0388f4',
   quality: '27f64530deaaf3b1ec5428ca55d22e94914905c1089f4d36fafa3495e4935946',
-  v2: 'd682d867d1b833d0b5daa37a65b649fbdda7c097bc8cc8b048ae6913380393f9',
-  v3: '4f8b78441008ddd37d72a221be524bbacda45b9df69e3a1858b2c176efbb667e',
-  v4: '88664f5866980041319db1f53a29189d010e8a56e19d4f7918f1f707131a3680',
-  v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
-  v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
-  v7: '39450da4bf8f742f85f2cbf0dcecd4ea42b88089f5279a9919825c67cb185b85',
-  v9: v9.sha256,
-  v8: '13b8ebf9a59b5dd5f857a85634083eb548c765339331c335b3b69601f5c3a917',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   lanes: '14d7ff00572b34e1e78a802eef6e2456d809a8973dcf656b5ace5ccc00c23d1d',
   terms: '150b11f6981580fb0dee39b2fb538b5a8ec0cdc60da2aecfe0b41a10730d38a1',
@@ -36,14 +28,6 @@ const recordings = {
   lloyd: '945f83e83c0c733b001681b6e68462d82ca9988b0c0a97f157369daa4a83abd2'
 };
 const comparisons = {
-  v9: {file: v9.file, title: 'Version 9 · all 71 cases', reference: 'sklearn', prior: 'v8'},
-  v8: {file: 'benchatlas-v8/screen', title: 'Version 8 · all 71 cases', reference: 'sklearn', prior: 'v7'},
-  v7: {file: 'benchatlas-v7/screen', title: 'Version 7 · all 71 cases', reference: 'sklearn', prior: 'v6'},
-  v6: {file: 'benchatlas-v6/screen', title: 'Version 6 · all 71 cases', reference: 'sklearn', prior: 'v5'},
-  v5: {file: 'benchatlas-v5/screen', title: 'Version 5 · all 71 cases', reference: 'sklearn', prior: 'v4'},
-  v4: {file: 'benchatlas-v4/screen', title: 'Version 4 · all 71 cases', reference: 'sklearn', prior: 'v3'},
-  v3: {file: 'benchatlas-v3/screen', title: 'Version 3 · all 71 cases', reference: 'sklearn'},
-  v2: {file: 'benchatlas-v2/screen', title: 'Version 2 on the original 70 cases'},
   forest: {file: 'extra-trees', title: 'Extra Trees on nine holdouts'},
   lanes: {file: 'forest-lanes', title: 'Extra Trees · eight queries at a time'},
   terms: {file: 'binary-counts', title: 'Sparse MultinomialNB · binary and 20-class text'},
@@ -66,7 +50,23 @@ const comparisons = {
   bounds: {file: 'lloyd-bounds-confirm', title: 'K-means · skipping center scans'},
   lloyd: {file: 'lloyd-tiles', title: 'K-means · packing centers'}
 };
-const file = run => `../research/${comparisons[run]?.file ?? `benchatlas-746357ff/${run}`}.jsonl`;
+for (const d of editions) {
+  const run = runKey(d);
+  const label = d.version === 1 ? 'Original screen' : `Version ${d.version}`;
+  el('run').prepend(new Option(`${label} · ${d.cases} cases`, run));
+  const a = element('a',`v${d.version}`);
+  a.id = `v${d.version}`;
+  a.href = `?run=${run}#results`;
+  el('screens').append(a);
+  if (d.version > 1) comparisons[run] = {
+    version: d.version,
+    title: d.version === 2 ? 'Version 2 on the original 70 cases' : `${label} · all ${d.cases} cases`,
+    reference: d.version >= 3 ? 'sklearn' : 'baseline',
+    prior: d.version >= 4 ? `v${d.version-1}` : null
+  };
+}
+const file = run => editionFor(run) ? dataFile(editionFor(run)) :
+  `../research/${comparisons[run]?.file ?? `benchatlas-746357ff/${run}`}.jsonl`;
 const defaultReference = run => comparisons[run]?.reference ?? 'baseline';
 const cache = new Map();
 async function load(run) {
@@ -121,17 +121,28 @@ function overview(rows, run) {
   worse.textContent = includeQuality ? 'Worse' : 'Higher';
   legend.hidden = false;
   if (includeQuality) {
-    el(`${run}OverviewNote`).hidden = false;
+    const note = el(`${run}OverviewNote`) ?? el('editionNote');
+    note.hidden = false;
     showJoint(joint, other, comparisons[run].prior);
-    if (['v6', 'v7', 'v8', 'v9'].includes(run)) showClocks(rows, other);
-    if (['v7', 'v8', 'v9'].includes(run)) showRecurring(rows, other, run);
-    if (['v8', 'v9'].includes(run)) showReuse(rows, other, run);
-    if (run === 'v9') showMemory(rows, other, run);
+    const {version} = comparisons[run];
+    if (version >= 6) showClocks(rows, other);
+    if (version >= 7) showRecurring(rows, other, run);
+    if (version >= 8) showReuse(rows, other, run);
+    if (version >= 9) showMemory(rows, other, run);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
     el('gapMetric').onchange = () => showGaps(losses);
     showGaps(losses);
+  }
+  const edition = editionFor(run);
+  if (edition) {
+    const all = [...joint.values()];
+    const scores = all.filter(m => m.quality).length;
+    const wins = all.filter(m => m.quality && m.fit && m.response && m.rss).length;
+    el('intro').textContent = includeQuality ?
+      `Rust matched or beat ${referenceName(other)} on quality in ${scores} of ${all.length} cases. In ${wins} of those, it also trained faster, predicted faster and used less peak memory.` :
+      `The original screen measured ${edition.cases} cases on ${edition.datasets} datasets. The charts include scores and timing distributions for each case.`;
   }
 }
 
@@ -295,6 +306,8 @@ function showMemory(rows, other, run) {
   const body = el('memoryRows');
   const peakGap = row => rss(row, 'rust') - rss(row, other);
   el('memoryTitle').textContent = `Where did Rust use more memory than ${referenceName(other)} in both ${prior} and ${run}?`;
+  el('memoryPrior').textContent = prior;
+  el('memoryCurrent').textContent = run;
   panel.hidden = false;
   const compare = async () => {
     if (!panel.open) return;
@@ -492,7 +505,10 @@ function drawTable(row, host) {
     (host.cpu_timer ? ' CPU time sums work across worker threads. Switch clocks under “All timed calls”.' : '') +
     (host.cpu_timer && row.model === 'online' ? ' One CPU interval covers the full replay.' : '');
   el('clockControl').hidden = !host.cpu_timer;
-  el('clock').onchange = () => drawCalls(row, host.cpu_timer && el('clock').value === 'cpu');
+  el('clock').onchange = () => {
+    drawCalls(row, host.cpu_timer && el('clock').value === 'cpu');
+    chartLinks(row);
+  };
   el('clock').onchange();
 }
 
@@ -589,12 +605,19 @@ function caseURL(row, run = el('run').value) {
   return url;
 }
 
+function chartLinks(row) {
+  const edition = editionFor(el('run').value);
+  if (!edition) return;
+  const url = chartURL(edition, caseId(row), el('versus').value, el('clock').value,
+    params.get('metric'), params.get('view'));
+  el('chartAll').href = el('chartNav').href = el('chartResults').href = url;
+  url.hash = 'detail';
+  el('chartCase').href = url;
+}
+
 function display(row, host, updateURL) {
   const url = caseURL(row);
   el('share').href = url;
-  const chart = el('chartCase');
-  chart.hidden = el('run').value !== 'v9';
-  if (!chart.hidden) chart.href = `atlas-v9.html?case=${caseId(row)}&vs=${el('versus').value}#detail`;
   const prior = comparisons[el('run').value]?.prior;
   const previous = el('previousCase');
   previous.parentElement.hidden = !prior;
@@ -612,7 +635,7 @@ function display(row, host, updateURL) {
   el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
   drawTable(row, host);
   const other = el('versus').value;
-  if (['v8', 'v9'].includes(el('run').value)) showProjection(row, other);
+  if (host.benchmark_version >= 8 && editionFor(el('run').value)) showProjection(row, other);
   const delta = measure => change(measure(row, other), measure(row, 'rust'));
   el('comparison').textContent = `New Rust vs ${referenceName(other)}: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
   el('check').textContent = describe(row);
@@ -669,6 +692,19 @@ function unavailable(message) {
 
 async function chooseRun(run, requested, reference) {
   el('run').value = run;
+  const edition = editionFor(run);
+  for (const link of el('screens').children) {
+    if (link.id === `v${edition?.version}`) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  el('editionName').textContent = edition ? `BenchAtlas v${edition.version} / Rust ${edition.candidate}` : 'BenchAtlas · follow-up';
+  el('intro').textContent = 'Compare recorded calls, prediction quality and the memory each worker used.';
+  el('chartAll').textContent = edition ? `Chart all ${edition.cases} cases →` : 'Explore all editions →';
+  el('chartCase').hidden = !edition;
+  el('chartResults').textContent = edition ? `See v${edition.version} distributions and boxplots →` : 'See all benchmark charts →';
+  el('chartAll').href = el('chartNav').href = el('chartResults').href = edition ? chartURL(edition) : './';
+  el('editionGuide').href = edition ? guide(edition) : '#replay';
+  el('editionGuide').textContent = edition ? `Reproduce v${edition.version} ↗` : 'Recording downloads ↓';
   const versionTwo = run === 'v2';
   el('versus').value = ['baseline', 'sklearn'].includes(reference) ? reference : defaultReference(run);
   el('versus').disabled = true;
@@ -681,7 +717,7 @@ async function chooseRun(run, requested, reference) {
     panel.hidden = true;
     panel.open = false;
   }
-  for (const key of Object.keys(comparisons)) el(`${key}OverviewNote`).hidden = true;
+  for (const note of document.querySelectorAll('#overview [id$="OverviewNote"], #editionNote')) note.hidden = true;
   recording(Object.hasOwn(comparisons, run) ? run : 'screen').then(({rows}) => {
     if (el('run').value !== run) return;
     const comparable = versionTwo ? rows.filter(row => row.name !== 'taxi') : rows;
@@ -731,7 +767,7 @@ async function chooseRun(run, requested, reference) {
       }
     };
     el('jointCase').onchange = inspect;
-    if (['v8', 'v9'].includes(run)) {
+    if (edition?.version >= 8) {
       const choices = rows.filter(r => r.model !== 'online')
         .map(r => new Option(`${datasets[r.name]} · ${variant(r)}`, caseId(r)))
         .sort((a, b) => a.text.localeCompare(b.text));
@@ -773,9 +809,10 @@ async function chooseRun(run, requested, reference) {
 }
 
 const params = new URLSearchParams(location.search);
+if (params.get('clock') === 'cpu') el('clock').value = 'cpu';
 el('run').onchange = () => chooseRun(el('run').value);
 // Case links published before the recording selector refer to the original screen.
-const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v9');
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : runKey(latest));
 function revealTable() {
   const panel = el(location.hash.slice(1));
   if (panel?.matches('#reuse, #recurring, #memory') && !panel.hidden) {
@@ -784,4 +821,4 @@ function revealTable() {
   }
 }
 window.addEventListener('hashchange', revealTable);
-chooseRun(initialRun, params.get('case'), params.get('vs')).then(revealTable);
+chooseRun(initialRun === 'v1' ? 'screen' : initialRun, params.get('case'), params.get('vs')).then(revealTable);

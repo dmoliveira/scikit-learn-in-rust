@@ -1,6 +1,7 @@
 # BenchAtlas v4: when did Rust win on the same case?
 
 [Explore all 71 cases](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v4#results)
+· [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v4)
 · [Full report](report.md)
 · [Raw trials](screen.jsonl)
 · [Version 3](../benchatlas-v3/README.md)

@@ -1,6 +1,7 @@
 # BenchAtlas v3: 71 cases against scikit-learn
 
 [Explore the cases](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v3#results)
+· [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v3)
 · [Full report](report.md)
 · [Raw trials](screen.jsonl)
 · [Version 2](../benchatlas-v2/README.md)

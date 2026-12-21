@@ -1,6 +1,7 @@
 # BenchAtlas v5: what costs memory, training or prediction?
 
 [Explore all 71 cases](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v5#results)
+· [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v5)
 · [Full report](report.md)
 · [Raw trials](screen.jsonl)
 · [Import controls](bytecode.md)

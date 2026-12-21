@@ -1,10 +1,22 @@
 'use strict';
 
-// Shared by the trial explorer and the v9 charts. Both read the same verified bytes.
-const v9 = {
-  file: 'benchatlas-v9/screen',
-  sha256: '7c37f7c25c96fce7853a3c61e073c51c1a88eaad6de10b6dad453c9f9cd8c68e'
-};
+// The original explorer published ?run=screen before editions were numbered.
+const latest = editions.at(-1);
+const runKey = edition => edition.version === 1 ? 'screen' : `v${edition.version}`;
+const editionFor = run => editions.find(d => run === `v${d.version}` || run === runKey(d));
+const guide = edition => `https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/${edition.file.split('/')[0]}`;
+const dataFile = edition => `../research/${edition.file}.jsonl`;
+
+function chartURL(edition, id, other, clock, metric, mode) {
+  const url = new URL('./', location.href);
+  url.searchParams.set('run', `v${edition.version}`);
+  if (id) url.searchParams.set('case', id);
+  if (other === 'baseline') url.searchParams.set('vs', other);
+  if (clock === 'cpu' && edition.sklearn.fitCPU != null) url.searchParams.set('clock', clock);
+  if (metric && metric !== 'fit') url.searchParams.set('metric', metric);
+  if (mode === 'bars') url.searchParams.set('view', mode);
+  return url;
+}
 const el = id => document.getElementById(id);
 const datasets = {
   adult: 'Adult Census Income', amazon: 'Amazon Reviews 2023', ames: 'Ames House Prices',
@@ -87,8 +99,8 @@ function projection(row, other, batches) {
     Math.round(clock(row, engine, 'fit') * ticksPerMs) +
     batches * Math.round(clock(row, engine, 'predict') * ticksPerMs));
   const elapsed = totals(typical);
-  const cpu = totals(cpuTime);
-  const qualifies = difference(row, other, 'quality').qualifies &&
+  const cpu = row.trials[0].rust.fit.cpu_trials_ms ? totals(cpuTime) : null;
+  const qualifies = cpu !== null && difference(row, other, 'quality').qualifies &&
     elapsed[0] < elapsed[1] && cpu[0] < cpu[1];
   return {elapsed, cpu, qualifies};
 }

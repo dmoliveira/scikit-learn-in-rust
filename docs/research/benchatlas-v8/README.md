@@ -1,6 +1,7 @@
 # BenchAtlas v8: one fit, how many predictions?
 
 [Explore 71 cases](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v8#results)
+· [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v8)
 · [Report](report.md)
 · [Raw trials](screen.jsonl)
 · [Version 7](../benchatlas-v7/README.md)

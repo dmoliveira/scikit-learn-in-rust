@@ -1,6 +1,7 @@
 # BenchAtlas v6: elapsed time and CPU time on the same calls
 
 [Explore all 71 cases](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v6#results)
+· [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v6)
 · [Full report](report.md)
 · [Raw trials](screen.jsonl)
 · [Version 5](../benchatlas-v5/README.md)
