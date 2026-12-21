@@ -306,6 +306,8 @@ function showMemory(rows, other, run) {
   const body = el('memoryRows');
   const peakGap = row => rss(row, 'rust') - rss(row, other);
   el('memoryTitle').textContent = `Where did Rust use more memory than ${referenceName(other)} in both ${prior} and ${run}?`;
+  el('memoryPrior').textContent = prior;
+  el('memoryCurrent').textContent = run;
   panel.hidden = false;
   const compare = async () => {
     if (!panel.open) return;
