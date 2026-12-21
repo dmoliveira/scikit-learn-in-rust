@@ -142,7 +142,7 @@ pub(super) fn predict(x: Features<'_>, coef: &Matrix, intercept: &Vector) -> Res
     x.validate(|_| true)?;
     let mut z = match x {
         #[cfg(target_os = "macos")]
-        Features::Dense(a) => super::accelerate::score_product(a, coef),
+        Features::Dense(a) => crate::accelerate::score_product(a, coef),
         #[cfg(not(target_os = "macos"))]
         Features::Dense(a) => a.dot(&coef.t()),
         Features::Sparse(a) => a.dot_transposed(coef),
