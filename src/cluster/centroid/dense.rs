@@ -12,18 +12,17 @@ pub struct DenseKMeansInput {
 }
 
 impl DenseKMeansInput {
-    /// Copy the rows before releasing the source buffer. Explicit starting
-    /// centers may be nonzero outside the training support, so keep all axes.
-    pub fn new(x: ArrayView2<'_, f64>, init: CentroidInit) -> Result<Self> {
+    /// Copy the rows before releasing the source buffer. Check explicit
+    /// starting centers too: they can be nonzero outside the training support.
+    pub fn new(x: ArrayView2<'_, f64>, mut init: CentroidInit) -> Result<Self> {
         if x.is_empty() {
             return Err("expected at least one sample and feature");
         }
         let width = x.ncols();
-        let compact = !matches!(init, CentroidInit::Centers(_))
-            && x.nrows() >= 1024
-            && width >= 256
-            && x.is_standard_layout();
-        let (x, columns) = if compact && let Some((data, ids)) = strip_padding(x) {
+        let (x, columns) = if let Some((data, ids)) = strip_padding(x, &init) {
+            if let CentroidInit::Centers(c) = &mut init {
+                *c = Matrix::from_shape_fn((c.nrows(), ids.len()), |(i, j)| c[[i, ids[j]]]);
+            }
             (data, Some(ids))
         } else {
             (x.to_owned(), None)
@@ -57,13 +56,22 @@ impl DenseKMeansInput {
     }
 }
 
-fn strip_padding(x: ArrayView2<'_, f64>) -> Option<(Matrix, Vec<usize>)> {
+fn strip_padding(x: ArrayView2<'_, f64>, init: &CentroidInit) -> Option<(Matrix, Vec<usize>)> {
     let (n, p) = x.dim();
+    if n < 1024 || p < 256 {
+        return None;
+    }
     let data = x.as_slice()?;
+    let initial = match init {
+        CentroidInit::Centers(c) if c.ncols() != p => return None,
+        CentroidInit::Centers(c) => c.as_slice()?,
+        _ => &[],
+    };
     // Only all-+0.0 columns disappear. Even one nonfinite value, subnormal
     // or negative zero survives the scan. Stop early on ordinary dense data.
     let mut bits = vec![0_u64; p];
-    for (i, row) in data.chunks_exact(p).enumerate() {
+    let rows = initial.chunks_exact(p).chain(data.chunks_exact(p));
+    for (i, row) in rows.enumerate() {
         for (seen, v) in bits.iter_mut().zip(row) {
             *seen |= v.to_bits();
         }
@@ -103,6 +111,23 @@ fn strip_padding(x: ArrayView2<'_, f64>) -> Option<(Matrix, Vec<usize>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_centers_extend_the_training_support() -> Result<()> {
+        let mut x = Matrix::zeros((1024, 272));
+        x[[17, 271]] = 1.;
+        let mut centers = Matrix::zeros((2, 272));
+        centers[[1, 3]] = 2.;
+        let data = DenseKMeansInput::new(x.view(), CentroidInit::Centers(centers.clone()))?;
+        assert_eq!(data.x.ncols(), 16);
+        let model = KMeans::new(2);
+        let fit = data.fit(&model, None, None, 0.)?;
+        let want = model.fit_with_options(&x, None, &CentroidInit::Centers(centers), None, 0.)?;
+        assert_eq!(fit.centers, want.centers);
+        assert_eq!(fit.labels, want.labels);
+        assert_eq!(fit.iterations, want.iterations);
+        Ok(())
+    }
 
     #[test]
     fn padding_keeps_the_original_variance_divisor_and_late_values() -> Result<()> {

@@ -33,7 +33,8 @@ class _Centroids(_Estimator):
         else:
             options = self._options(online)
             # Dense Lloyd fits can strip zero padding while taking ownership.
-            dense = options == (None, None) and not hasattr(X, "tocsr")
+            dense = (options == (None, None) and isinstance(X, np.ndarray) and X.ndim == 2
+                     and X.shape[0] >= 1024 and X.shape[1] >= 256 and X.flags.c_contiguous)
             x = _array(X) if dense else _features(X)
             runs = None if self.n_init == "auto" else _integer(self.n_init, "n_init", 1)
             initial = (self.init, None) if isinstance(self.init, str) else ("centers", _array(self.init))
