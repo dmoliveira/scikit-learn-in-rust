@@ -242,7 +242,7 @@ def _positive_index(classes, pos_label):
     return int(matches[0])
 
 
-def _probability_labels(y, labels, width):
+def _score_labels(y, labels, width, *, ordered=False):
     from ._base import _Classifier, _label_array
     if labels is None:
         classes, codes = _Classifier._labels(y)
@@ -252,14 +252,76 @@ def _probability_labels(y, labels, width):
         if classes.size != vocab.size:
             raise ValueError("Expected distinct class labels")
         if not np.array_equal(classes, vocab):
+            if ordered:
+                raise ValueError("Class labels must be ordered")
             warnings.warn("Probability columns assume labels are ordered lexicographically. "
                           f"Use labels={classes.tolist()!r}.", UserWarning, stacklevel=4)
         codes = _Classifier._known_labels(y, classes)
     if len(classes) < 2:
         raise ValueError("Expected at least two classes. Provide all class labels with labels.")
     if len(classes) != max(2, width):
-        raise ValueError("Number of classes does not match the probability columns")
+        raise ValueError("Number of classes does not match the score columns")
     return codes
+
+
+def _shortlist_block(raw, codes):
+    from ._base import _real_array
+    if raw.shape[1] > 1 and raw.dtype.kind in "iuO":
+        # Relative order against the true column is enough. Compare wide
+        # integers in their original dtype before making float64 keys.
+        if raw.dtype.kind == "O":
+            from numbers import Integral
+            if not all(isinstance(v, Integral) or isinstance(v, Real) and np.isfinite(v)
+                       for v in raw.flat):
+                raise ValueError("Expected finite real scores")
+        target = raw[np.arange(len(raw)), codes, None]
+        return np.subtract(raw > target, raw < target, dtype=np.float64)
+    return _real_array(raw)
+
+
+def top_k_accuracy_score(y_true, y_score, *, k=2, normalize=True, sample_weight=None, labels=None):
+    """Fraction or weighted count of labels among the k highest scores.
+
+    Columns follow sorted class labels. Ties favor the higher column index.
+    For binary data, give one score per sample for the higher label. The
+    cutoff is 0.5 if all scores are in [0, 1], otherwise zero. A score equal
+    to the cutoff selects the lower label. Weights must be nonnegative.
+    """
+    from ._base import _integer, _label_array, _real_array
+    k = _integer(k, "k", 1)
+    if not isinstance(normalize, (bool, np.bool_)):
+        raise ValueError("normalize must be a boolean")
+    y, scores = _vector(_label_array(y_true)), _label_array(y_score)
+    if scores.ndim == 1:
+        scores = scores[:, None]
+    if scores.ndim != 2 or not scores.size or y.shape != (len(scores),) or scores.shape[1] == 2:
+        raise ValueError("Expected one score per binary label or at least three class columns")
+    width = scores.shape[1]
+    codes = _score_labels(y, labels, width, ordered=True)
+    weights = None if sample_weight is None else _real_array(sample_weight)
+    if weights is not None and weights.shape != y.shape:
+        raise ValueError("Expected one real weight per observation")
+    classes = max(2, width)
+    if k >= classes:
+        _undefined(f"'k' ({k}) greater than or equal to 'n_classes' ({classes}) "
+                   "will result in a perfect score and is therefore meaningless.", stacklevel=3)
+        k = classes
+
+    # Keep binary scores together for the global threshold. For multiclass
+    # inputs copy at most 2 MiB of doubles or one row per native call.
+    size = max(1, (1 << 18) // width)
+    if width == 1 or len(y) <= size:
+        return _native.top_k(codes, _shortlist_block(scores, codes), k, bool(normalize), weights)
+    total = 0.
+    for start in range(0, len(y), size):
+        part = slice(start, start + size)
+        block = _shortlist_block(scores[part], codes[part])
+        w = None if weights is None else weights[part]
+        total += _native.top_k(codes[part], block, k, False, w)
+    mass = len(y) if weights is None else weights.sum()
+    if not np.isfinite(mass) or not np.isfinite(total) or (normalize and not mass):
+        raise ValueError("Expected finite total weight and positive mass for normalization")
+    return float(min(total / mass, 1.) if normalize else total)
 
 
 def _binary_brier_labels(y, pos_label):
@@ -293,7 +355,7 @@ def _probability_loss(y_true, y_proba, sample_weight, labels, metric, option, po
     if metric == "brier" and p.shape[1] == 1:
         codes = _binary_brier_labels(y, pos_label)
     else:
-        codes = _probability_labels(y, labels, p.shape[1])
+        codes = _score_labels(y, labels, p.shape[1])
     weights = None if sample_weight is None else _real_array(sample_weight)
     if weights is not None and weights.shape != y.shape:
         raise ValueError("Expected one real weight per observation")
