@@ -366,6 +366,52 @@ def reuse_comparisons(rows, prior):
             yield f"| {label} | {batches} | {len(before)} | {len(now)} | {len(before & now)} |"
 
 
+def memory_gaps(rows, other, phase):
+    """Positive candidate excess in MiB, before display rounding."""
+    def usage(row, engine):
+        return peak(row, engine) if phase is None else typical_rss(row, engine, phase, "extra_mib")
+
+    gaps = {}
+    for row in rows:
+        if phase is not None and row["model"] == "online":
+            continue
+        delta = usage(row, "rust") - usage(row, other)
+        if delta > 0:
+            gaps[row["name"], row["model"], row["tag"]] = delta
+    return gaps
+
+
+def repeated_memory(rows, prior):
+    yield "\n### Which memory gaps persisted?\n"
+    yield ("Count a gap when new Rust used strictly more memory than the reference. "
+           "Worker peak is the largest sampled RSS. Fit and query increases subtract each "
+           "phase’s own starting RSS and take the median across rounds. They exclude "
+           "interleaved updates. The last column counts repeated phase gaps where Rust "
+           "also had a **lower worker peak in both screens**. Retained allocations affect "
+           "the next phase’s starting RSS, and sampling can miss short peaks.\n")
+    yield "| Reference | Measure | Prior | Current | Repeated | Despite lower peaks |"
+    yield "|---|---|---:|---:|---:|---:|"
+    cases = {(r["name"], r["model"], r["tag"]): r for r in rows}
+    details = []
+    for engine, label in (("sklearn", "scikit-learn"), ("baseline", "Old Rust")):
+        def lower_peak(screen):
+            return {(r["name"], r["model"], r["tag"]) for r in screen if peak(r, "rust") < peak(r, engine)}
+
+        lower = lower_peak(prior) & lower_peak(rows)
+        for phase, name in ((None, "Worker peak"), ("fit", "Fit increase"), ("predict", "Query increase")):
+            before, now = (memory_gaps(screen, engine, phase) for screen in (prior, rows))
+            both = before.keys() & now.keys()
+            split = len(lower & both) if phase else "—"
+            yield f"| {label} | {name} | {len(before)} | {len(now)} | {len(both)} | {split} |"
+            for key in sorted(both, key=lambda k: (-now[k], k))[:5]:
+                details.append(f"| {label} | {name} | {title(cases[key])} | {before[key]:.3f} | {now[key]:.3f} |")
+    if details:
+        yield "\nUp to five repeated gaps per group, ranked by current excess in MiB.\n"
+        yield "| Reference | Measure | Case | Prior excess | Current excess |"
+        yield "|---|---|---|---:|---:|"
+        yield from details
+
+
 def cpu_comparisons(rows):
     batches = [r for r in rows if r["model"] != "online"]
     if not batches:
@@ -529,6 +575,8 @@ def render(host, rows, old, new, *, prior=None):
                 yield from repeated_gaps(rows, prior)
             if version >= 8:
                 yield from reuse_comparisons(rows, prior)
+            if version >= 9:
+                yield from repeated_memory(rows, prior)
         yield "\n## All datasets\n"
     reference_count = sum(r.get("ridge_errors") is not None for r in rows)
     sparse_rows = [r for r in rows if r.get("ridge_reference") == "sparse"]
