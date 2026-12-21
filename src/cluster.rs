@@ -11,7 +11,7 @@ pub use birch::{Birch, BirchClusters};
 mod bisect;
 pub use bisect::{BisectingClusters, BisectingKMeans, BisectingNode, BisectingStrategy};
 mod centroid;
-pub use centroid::{CentroidInit, Clusters, KMeans};
+pub use centroid::{CentroidInit, Clusters, DenseKMeansInput, KMeans};
 mod cut;
 pub use crate::manifold::SpectralAffinity;
 pub use cut::{AssignLabels, SpectralClustering, SpectralClusters};

@@ -193,6 +193,32 @@ def cloud():
     return x, w
 
 
+@pytest.mark.parametrize("init", ["random", "k-means++", "explicit"])
+def test_padded_lloyd_restores_full_centers_before_prediction(init):
+    rng = np.random.default_rng(41)
+    x = np.zeros((1043, 320))
+    x[:, 41:298] = rng.normal(size=(len(x), 257))
+    x[-1, 7] = 19.
+    if init == "explicit":
+        init = x[:8].copy()
+        init[0, 6] = 30.  # Zero in training, but relevant to the initial assignment.
+    args = dict(n_clusters=8, init=init, random_state=42, n_init=1, max_iter=6)
+    full = rust.KMeans(**args).fit(np.asfortranarray(x))
+    model = pickle.loads(pickle.dumps(rust.KMeans(**args).fit(x)))
+    assert model.n_features_in_ == x.shape[1]
+    assert_array_equal(model.cluster_centers_, full.cluster_centers_)
+    assert_array_equal(model.labels_, full.labels_)
+    assert (model.inertia_, model.n_iter_) == (full.inertia_, full.n_iter_)
+    q = rng.normal(size=(17, 320))
+    assert_array_equal(model.predict(q), full.predict(q))
+    assert_array_equal(model.transform(q), full.transform(q))
+    assert model.score(q) == full.score(q)
+    x[-1, 0] = np.nan
+    with pytest.raises(ValueError):
+        model.fit(x)
+    assert_array_equal(model.labels_, full.labels_)
+
+
 @pytest.mark.parametrize("name", ["KMeans", "MiniBatchKMeans"])
 @pytest.mark.parametrize("init", ["k-means++", "random", "explicit"])
 @pytest.mark.parametrize("compressed", [False, True])
