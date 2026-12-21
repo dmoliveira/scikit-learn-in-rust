@@ -7,75 +7,86 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+## 0.14.0 — 2026-12-21
+
 **Rust migration:** exhaustive matches on `DistanceMetric` need a
 `SquaredEuclidean` arm. Use squared units for its radius and results.
 Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 `RocAuc` arms for binary rankings and `NegBrierScore` for probabilities.
 
+All 60,000 MNIST training images leave the same 67 pixels blank.
+On macOS, K-means can skip 64 of those columns and still produce the
+same 10,000 predictions. [Inspect the six paired rounds](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=products&case=mnist-cluster-pixels#results):
+the new build used 52.18% less training CPU at the median against the
+previous Rust wheel. Scikit-learn still answered faster in every round.
+
+For classifiers, you can now select a model by ranking quality, tune
+a cutoff and score a shortlist. [Try a tie at the last spot](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#did-the-right-class-make-the-shortlist).
+
 ### Added
 
-- Check whether the correct class appears in a [shortlist](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#did-the-right-class-make-the-shortlist)
+- Check whether the correct class appears in a [shortlist](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#did-the-right-class-make-the-shortlist)
   with `top_k_accuracy_score` in Rust and Python. Choose a weighted count
   or fraction. Tied scores favor the higher column index.
-- Compare [ordered ratings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-far-apart-are-two-ratings)
+- Compare [ordered ratings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#how-far-apart-are-two-ratings)
   with `cohen_kappa_score` in Rust and Python. Choose equal, linear or
   quadratic disagreement costs without allocating a square table.
 - Score binary and multiclass predictions with weighted `matthews_corrcoef`
-  in Rust and Python. [Compare two 90%-accurate classifiers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost)
+  in Rust and Python. [Compare two 90%-accurate classifiers](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#what-does-a-missed-class-cost)
   or use the score to select search candidates and tune a binary cutoff.
 - Replay archived BenchAtlas Extra Trees response comparisons offline with
   `python3 -S benchmarks/benchatlas_forest_lanes_replay.py docs/research/forest-lanes.jsonl` ([#686](https://github.com/dmoliveira/scikit-learn-in-rust/issues/686)).
 - Replay the BenchAtlas ECG training decision grid offline with
   `python3 benchmarks/benchatlas_ecg_replay.py` ([#592](https://github.com/dmoliveira/scikit-learn-in-rust/issues/592)).
 - Integrate increasing or decreasing curve coordinates with Python
-  `metrics.auc`. [Compare precision–recall area with average precision](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-cutoff-keeps-false-alarms-under-budget).
+  `metrics.auc`. [Compare precision–recall area with average precision](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#which-cutoff-keeps-false-alarms-under-budget).
 - `roc_auc_score(max_fpr=...)` and Rust’s `partial_roc_auc_score` measure
   standardized binary ROC area under a false positive rate limit.
-  [See when two rankings switch places](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-the-lower-auc-model-catch-more-alerts-early).
+  [See when two rankings switch places](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#can-the-lower-auc-model-catch-more-alerts-early).
 - Inspect weighted binary decisions with `confusion_matrix_at_thresholds`,
   `precision_recall_curve`, `roc_curve` and `det_curve`. Rust exposes
   `metrics::native::binary_threshold_counts`.
-  [Choose a cutoff under a false alarm budget](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-cutoff-keeps-false-alarms-under-budget).
+  [Choose a cutoff under a false alarm budget](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#which-cutoff-keeps-false-alarms-under-budget).
 - Compare weighted binary and multiclass probabilities with log loss or
   Brier loss. Select classifiers with `neg_log_loss` or `neg_brier_score`
   in `LogisticRegressionCV` or either Python parameter search.
-  [Try two models with the same ranking](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-much-should-you-trust-a-probability).
+  [Try two models with the same ranking](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#how-much-should-you-trust-a-probability).
 - Score single-label predictions with weighted precision, recall, F-beta
   and adjusted balanced accuracy. Both Python searches accept `f1_macro`
-  and related scores. [See how missing a class affects each score](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#what-does-a-missed-class-cost).
+  and related scores. [See how missing a class affects each score](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#what-does-a-missed-class-cost).
 - Select a `LogisticRegressionCV` penalty with `average_precision` or
-  `roc_auc` on dense or sparse data. [See why the two scores can select different penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-penalty-ranks-the-alerts-best).
+  `roc_auc` on dense or sparse data. [See why the two scores can select different penalties](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#which-penalty-ranks-the-alerts-best).
 - Measure weighted binary average precision and ROC AUC in Rust and
   Python. Select models by `average_precision` or `roc_auc` in either
   Python search. Adjacent integer scores above 2⁵³ retain their order.
-  [Work through a tied alert](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#which-class-should-rank-first).
+  [Work through a tied alert](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#which-class-should-rank-first).
 - Select Python `GridSearchCV` and `RandomizedSearchCV` winners with a
   named metric or a callable. `return_train_score=True` adds training
-  scores for each fold. [See when switching from R² to MAE changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-does-the-metric-change-the-winner).
+  scores for each fold. [See when switching from R² to MAE changes the winner](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#when-does-the-metric-change-the-winner).
 - Refit binary and multiclass logistic regression from previous coefficients
   with Rust `fit_from` or Python `warm_start=True`. Each fit recomputes
-  class weights, penalties and convergence. [Older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md)
+  class weights, penalties and convergence. [Older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/fitted-state.md)
   keep the default cold start.
 - Fit Python `LogisticRegression` with `l1_ratio=1` for L1 or a fraction
   for elastic net. `solver="auto"` uses orthant-wise L-BFGS for a positive
-  L1 penalty and L-BFGS otherwise. [Compare weighted predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_model.py)
+  L1 penalty and L-BFGS otherwise. [Compare weighted predictions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/tests/test_linear_model.py)
   with scikit-learn, which can use a different solver and iteration count.
 - Set `bootstrap=False` on Python `IsolationForest` to sample without
-  replacement on dense or CSR inputs. [The default and older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#does-the-storage-format-matter)
+  replacement on dense or CSR inputs. [The default and older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/examples/anomaly_forest.md#does-the-storage-format-matter)
   keep the existing sampling with replacement.
 - [Explore BenchAtlas v9](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v9#results)
   on 36 datasets. Compare scores, training time, response time and peak memory.
   Find [recurring memory gaps](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v9#memory)
   even when Rust had the lower whole-worker peak.
   Estimate the time for one fit and 1, 10 or 100 full batches against
-  scikit-learn or historical Rust. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v9)
-  or try the [hourly Bike Sharing calendar](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-calendar.md)
-  and [California Housing price maps](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/housing-neighborhood.md).
+  scikit-learn or historical Rust. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/benchatlas-v9/README.md)
+  or try the [hourly Bike Sharing calendar](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/bike-calendar.md)
+  and [California Housing price maps](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/housing-neighborhood.md).
 - Python `SVC` can train, search and reload weighted dense and sparse
-  models in the default build. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md#which-column-casts-the-deciding-vote)
+  models in the default build. [Move a zero-weight row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/svm.md#which-column-casts-the-deciding-vote)
   to see why precomputed predictions can differ from scikit-learn.
   Probability calibration still requires `full`.
-- Build [neighbor graphs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#why-does-one-neighbor-give-two-edges)
+- Build [neighbor graphs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/fitted-state.md#why-does-one-neighbor-give-two-edges)
   from dense or sparse rows with `KNeighborsTransformer` and
   `RadiusNeighborsTransformer`. Choose Euclidean or Manhattan distance
   with `metric`, `p` and `metric_params`. Both return typed CSR graphs
@@ -84,101 +95,101 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   earlier training rows and the reference may select different columns.
 - Choose `algorithm="auto"`, `"brute"` or `"kd_tree"` on `NearestNeighbors`
   and both graph transformers. Dense `metric="sqeuclidean"` uses a scan
-  and [compares squared distances directly](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md#can-a-square-root-change-the-winner).
+  and [compares squared distances directly](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/fitted-state.md#can-a-square-root-change-the-winner).
   Existing saved searches default to automatic selection.
 
 ### Changed
 
 - Dense binary logistic training applies four residuals in sample order
-  in one pass through the gradient. [Nine binary datasets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ordered-gradients.md)
+  in one pass through the gradient. [Nine binary datasets](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/ordered-gradients.md)
   used less fit CPU than previous Rust in 50 of 54 comparisons. The two
   fresh-worker runs on IEEE-CIS split evenly.
-- The [histogram cut study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-bins.md)
+- The [histogram cut study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/histogram-bins.md)
   includes both clocks and repeated predictions from resident models.
   The candidate saved 7.39% training CPU on Fraud but increased response
   CPU on HAR and Concrete, so we kept the existing implementation.
 - Histogram boosting skips cuts that cannot produce a large enough
   right child and handles binary columns together. Fits on Bike, Housing
-  and Bank were faster in [18 of 18 paired comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/histogram-scans.md)
+  and Bank were faster in [18 of 18 paired comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/histogram-scans.md)
   with identical Rust predictions.
 - `QuantileRegressor` can fit disjoint one-hot groups independently on
   dense or CSR data. Disable the intercept and use at most one unit
   entry per row. Sample weights and the L1 penalty still apply.
-  [Compare group fits and Taxi duration errors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/disjoint-quantiles.md).
+  [Compare group fits and Taxi duration errors](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/disjoint-quantiles.md).
 - Extra Trees skips repeated scans of constant columns and counts
   class labels directly for unweighted Gini splits with 2–32 classes.
   Random Forest and Extra Trees now process batches of queries in
   blocks while preserving the order of every tree's vote.
-  [Nine Extra Trees comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/extra-trees.md)
+  [Nine Extra Trees comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/extra-trees.md)
   reproduced every prediction with faster median fits and responses.
 - Random Forest and Extra Trees walk eight dense queries together even
-  when one reaches a leaf early. [Six rounds on nine Extra Trees holdouts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/forest-lanes.md)
+  when one reaches a leaf early. [Six rounds on nine Extra Trees holdouts](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/forest-lanes.md)
   used 31% less response CPU at the median than the previous Rust build.
   All 188,456 predictions and probabilities matched.
 - `IsolationForest` shares the path correction among queries reaching
-  the same leaf in batches of 128 rows or more. [Six AnnThyroid and Shuttle splits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/isolation-paths.md)
+  the same leaf in batches of 128 rows or more. [Six AnnThyroid and Shuttle splits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/isolation-paths.md)
   reproduced all 33,789 scores with 72.9% less response time at the median.
 - Large SciPy CSR inputs can pass signed indices directly to Rust.
-  [Peak worker memory](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/csr-input-buffers.md)
+  [Peak worker memory](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/csr-input-buffers.md)
   fell by 48 MiB on Rossmann and 28 MiB on IMDb, with identical predictions.
-- [Dense K-means](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-lloyd.md)
+- [Dense K-means](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/dense-lloyd.md)
   can group center comparisons for wide rows and update centers using
   contiguous slices. Distances retain the original feature order and
   equal distances still select the first center. MNIST pixel fit took
   6.28 s instead of 20.30 s on an Apple M5 Pro with the same assignments.
-  [Later paired runs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-bounds.md)
+  [Later paired runs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/lloyd-bounds.md)
   saved another 36.3% of pixel fit time against the previous wheel by
   skipping center scans when no rival can tie or beat the winner.
-  On macOS, [blocked center comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-products.md)
+  On macOS, [blocked center comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/lloyd-products.md)
   and a smaller training copy saved 52.18% fit CPU against the v8 wheel
   on MNIST pixels. Scikit-learn still answered faster in every round.
 - Tall dense `RidgeClassifier` and multi-output `Ridge` fits can share a
   Cholesky factor across targets when the penalty bounds conditioning.
-  The [large macOS fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md)
+  The [large macOS fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/tall-dense-ridge.md)
   compute only the half of the feature product that the factorization needs.
   Fashion-MNIST fit fell from 43.09 s to 237 ms on an Apple M5 Pro,
   with the same predicted labels.
 - On macOS, `RidgeClassifier` scores large dense multiclass batches with
-  Accelerate. [Fashion-MNIST and Arxiv](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-ridge-response.md)
+  Accelerate. [Fashion-MNIST and Arxiv](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/dense-ridge-response.md)
   responses were about 1.9× faster in an eight-round repeat with the same
   labels. Rounding can affect nearly tied scores.
 - `RidgeClassifier` and `RidgeClassifierCV` now copy large, wide
   row-major queries in aligned blocks. Predicting 10,000 [Fashion-MNIST
-  labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-query.md)
+  labels](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/ridge-query.md)
   added 0.29 MiB of resident memory instead of 60.16 MiB in a repeat
   run. The wrappers agreed on every label and margin.
 - Choosing the first maximum in a contiguous row now keeps the winning
-  score beside its index. On [48,603 Arxiv queries](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/first-maximum.md),
+  score beside its index. On [48,603 Arxiv queries](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/first-maximum.md),
   `RidgeClassifier` used 24.95% less prediction CPU than previous Rust
   at the paired median. Both ten-class controls split the six rounds.
 - Tall dense `Ridge` fits center multiple targets in blocks. On macOS,
   large multi-output linear predictions also use Accelerate. In the
-  [M5 forecast](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/ridge-products.md),
+  [M5 forecast](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/ridge-products.md),
   fit fell from 9.45 to 2.59 ms and peak worker RSS from 120.4 to
   113.5 MiB. Each forecast agreed with an independent solve within 10⁻⁸.
 - Tall, unweighted sparse `Ridge` fits with indicator columns can count
   column co-occurrences once instead of revisiting the training rows
-  at every solver step. [The Rossmann fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/rossmann-ridge.md)
+  at every solver step. [The Rossmann fit](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/rossmann-ridge.md)
   took 54 ms instead of 1,016 ms in four one-thread rounds with the same RMSPE.
 - Sparse `MultinomialNB` visits each term's class weights together.
-  On [20 Newsgroups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/sparse-multinomial.md),
+  On [20 Newsgroups](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/sparse-multinomial.md),
   `predict_proba` took 15.5 ms instead of 52.5 ms with identical probabilities.
   For two-class models it now keeps both scores local to each row.
-  On [25,000 IMDb reviews](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-counts.md),
+  On [25,000 IMDb reviews](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/binary-counts.md),
   response time fell from 16.62 to 6.83 ms with identical probabilities.
-- [Dense multinomial logistic regression](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/dense-logistic-batches.md)
+- [Dense multinomial logistic regression](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/dense-logistic-batches.md)
   batches adjacent training rows and queries, preserving the order of
   additions in the scores and gradients. On HAR, fit and response each
   improved about 3× with identical probabilities.
-  [Scoring adjacent classes together](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/softmax-tiles.md)
+  [Scoring adjacent classes together](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/softmax-tiles.md)
   cut paired fit time another 28% on HAR and 24% on CoverType. Peak worker
   memory rose by 3–4 MiB in the six-round comparison.
-- [Binary logistic regression](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/binary-logistic.md)
+- [Binary logistic regression](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/binary-logistic.md)
   now scores four rows together during training and prediction on wide,
   row-major inputs. Each score still adds features in order, and each
   gradient still adds samples in order.
 - Python logistic models copy large dense queries in 4 MiB blocks and
-  Rust checks wide dense inputs while scoring them. On [Santander](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/logistic-query.md)
+  Rust checks wide dense inputs while scoring them. On [Santander](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/research/logistic-query.md)
   the median extra memory for 40,000 predictions fell from 61.39 to 4.77 MiB.
 
 ### Fixed
@@ -188,7 +199,7 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   underflows in float64.
 - `LogisticRegressionCV` clips log scores at probability precision during
   selection and in `score`. Previously, [two penalties with identical
-  probabilities](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#when-do-two-penalties-tie-on-log-loss)
+  probabilities](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#when-do-two-penalties-tie-on-log-loss)
   could get different scores and change the winner.
 - Dense `LinearRegression` and multi-output `Ridge` check the solve when
   columns are linearly dependent. On [Energy Efficiency](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?case=energy-ridge-fold3#results),
@@ -203,9 +214,25 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 - `cargo xtask live` checks linked forecast files as bytes. A temporary
   HTTP error now names the file and status and gets one retry unless
   the server asks the client to wait.
-- `TunedThresholdClassifierCV` now keeps [small differences between cutoff scores](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#can-reversing-a-threshold-list-change-the-winner)
+- `TunedThresholdClassifierCV` now keeps [small differences between cutoff scores](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/docs/model_selection.md#can-reversing-a-threshold-list-change-the-winner)
   when interpolating across folds, even when a scorer reuses its output.
   A close winner can differ from scikit-learn's rounded interpolation.
+
+### Known limits
+
+- A lower memory peak can coexist with a larger increase during a call.
+  The [71-case comparison](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v9#memory)
+  reports both. Its single round per case is best used to choose
+  workloads for repeated measurements.
+- The wide K-means product path uses macOS Accelerate. Other platforms,
+  weighted fits and ambiguous assignments use the ordinary Lloyd loop.
+- For a local `full` wheel on macOS, follow the [OpenBLAS instructions](https://github.com/dmoliveira/scikit-learn-in-rust/blob/v0.14.0/CONTRIBUTING.md#local-checks).
+  A wheel built with `--auditwheel skip` depends on that local installation.
+
+Thanks to @MDiniz-AI for the offline ECG and Extra Trees replays and
+the [recording prefix checks](https://github.com/dmoliveira/scikit-learn-in-rust/pull/708),
+and to @wevonosky for the [API parity report](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167).
+This experimental, community-driven release includes AI-assisted work.
 
 ## 0.13.0 — 2026-12-17
 
