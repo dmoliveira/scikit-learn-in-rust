@@ -91,6 +91,16 @@ function difference(row, other, key, measure = measures[key][1]) {
   return {row, gap, newValue, oldValue, qualifies: key === 'quality' ? gap <= 0 : gap < 0};
 }
 
+// Both the illustrated summary and the ranked plots use this clock and scope.
+function reading(row, other, key, clock) {
+  if (key === 'quality' || key === 'rss') return difference(row,other,key);
+  const phase = key === 'fit' || key === 'fitRSS' ? 'fit' : 'predict';
+  const memory = key.endsWith('RSS');
+  if (row.model === 'online' && (memory || clock === 'cpu')) return null;
+  return difference(row,other,key,(r,e) => memory ?
+    typical(r,e,phase,'extra_mib') : clock === 'cpu' ? cpuTime(r,e,phase) : typical(r,e,phase));
+}
+
 // Match the offline report's quarter-nanosecond units. Comparing decimal
 // milliseconds after multiplying or adding can turn a tie into a win.
 const ticksPerMs = 4_000_000;

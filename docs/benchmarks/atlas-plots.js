@@ -222,7 +222,7 @@ function boxplot(items, ratios, choose) {
     label.append(element('b', ratioLabel([q1,median,q3][i])));
     return label;
   }));
-  const {svg, width} = canvas('spread',70);
+  const {svg, width} = canvas('whiskers',70);
   const {scale:x, ticks} = logAxis(ratios,[23,width-24],width < 480 ? 40 : 52);
   // Pack overlapping dots vertically without jittering their measured ratios.
   const lanes = [];
@@ -269,7 +269,7 @@ function boxplot(items, ratios, choose) {
       if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); choose(d);}
     });
   svg.attr('aria-hidden',null);
-  el('spread').setAttribute('aria-label', `Whiskers ${ratioLabel(min)} to ${ratioLabel(max)}. ${outside.length} outliers.`);
+  el('whiskers').setAttribute('aria-label', `Whiskers ${ratioLabel(min)} to ${ratioLabel(max)}. ${outside.length} outliers.`);
 }
 
 // For early replays, sum the recorded elapsed intervals within each call.
