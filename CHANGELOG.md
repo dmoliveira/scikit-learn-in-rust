@@ -14,6 +14,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Check whether the correct class appears in a [shortlist](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#did-the-right-class-make-the-shortlist)
+  with `top_k_accuracy_score` in Rust and Python. Choose a weighted count
+  or fraction. Tied scores favor the higher column index.
 - Compare [ordered ratings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-far-apart-are-two-ratings)
   with `cohen_kappa_score` in Rust and Python. Choose equal, linear or
   quadratic disagreement costs without allocating a square table.

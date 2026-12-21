@@ -104,6 +104,23 @@ pub fn accuracy(
 }
 
 #[pyfunction]
+#[pyo3(signature = (labels, scores, k, normalize, sample_weight=None))]
+pub fn top_k(
+    py: Python<'_>,
+    labels: Classes<'_>,
+    scores: X<'_>,
+    k: usize,
+    normalize: bool,
+    sample_weight: Option<Y<'_>>,
+) -> PyResult<f64> {
+    let labels = labels.as_array().to_owned();
+    let scores = scores.as_array().to_owned();
+    let weights = sample_weight.map(|w| w.as_array().to_owned());
+    py.detach(|| top_k_accuracy_score(&labels, &scores, k, normalize, weights.as_ref()))
+        .map_err(invalid)
+}
+
+#[pyfunction]
 #[pyo3(signature = (a, b, sample_weight=None))]
 pub fn matthews(
     py: Python<'_>,

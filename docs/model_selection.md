@@ -303,6 +303,35 @@ takes an explicit label order and a `KappaWeight`. It returns NaN for
 undefined agreement and stores two counts per level, so doubling the
 number of levels doubles the space for counts.
 
+### Did the right class make the shortlist?
+
+A routing system suggests two teams for each ticket. If all three
+teams tie, the last two columns get the places. A missed billing
+ticket counts four times as much as a missed sales ticket here.
+
+```python
+from sklearn_rust.metrics import top_k_accuracy_score
+
+teams = ["billing", "returns", "sales"]
+scores = [[1, 1, 1]] * 3
+opts = dict(k=2, labels=teams, sample_weight=[4, 2, 1])
+assert top_k_accuracy_score(teams, scores, **opts) == 3 / 7
+assert top_k_accuracy_score(teams, scores, normalize=False, **opts) == 3
+
+# The second score is exactly at the probability cutoff.
+assert top_k_accuracy_score([0, 1], [0., .5], k=1) == .5
+# One value outside [0, 1] makes both scores margins.
+assert top_k_accuracy_score([0, 1], [-1., .5], k=1) == 1
+```
+
+Pass `labels` in sorted column order when a class is missing from
+`y_true`. Ties favor **higher** column indices, so even `k=1` can
+disagree with `argmax`. For binary data, supply one score for the
+second class. It wins only **above** the cutoff, which also depends
+on rows with zero weight. Python warns when `k` covers every class.
+The [Rust scorer](../src/metrics/top_k.rs) takes zero-based class
+indices and counts competing columns without sorting a row.
+
 ### How much should you trust a probability?
 
 Two classifiers rank four payments in exactly the same order. Both miss
