@@ -493,7 +493,7 @@ async function switchRun(next,id,hash,notice = '') {
     el('findings').href = `https://github.com/dmoliveira/scikit-learn-in-rust/issues/${d.version === 9 ? 724 : 588}`;
     el('pick').replaceChildren(...cases.map(item => new Option(`${item.code} · ${item.name} · ${item.model}`,item.id)));
   }
-  setReport(d);
+  setReport(d,cases,inspect);
   update(hash);
   reveal(hash);
 }

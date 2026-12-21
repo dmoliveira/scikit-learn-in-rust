@@ -3,25 +3,26 @@
 const panel = el('report');
 const body = el('reportBody');
 const status = el('reportStatus');
-let edition, request;
+let source, request;
 
-export function setReport(d) {
-  edition = d;
+export function setReport(d,cases,inspect) {
+  source = d && {edition:d,cases,inspect};
   request = null;
   body.replaceChildren();
   status.textContent = '';
+  el('reportCase').hidden = true;
   el('editionFiles').hidden = !d;
   if (!d) {
     panel.open = false;
     return;
   }
   const version = `v${d.version}`;
-  const source = `docs/research/${d.file}.jsonl`;
+  const recording = `docs/research/${d.file}.jsonl`;
   const flags = d.version === 1 ? ` --old fdfa4413 --new ${d.candidate}` :
     d.version === 2 ? '' : ` --verify-replay docs/research/${editions[d.version-2].file}.jsonl`;
   el('reportTitle').textContent = `Full benchmark report · ${version}`;
   el('replayNote').textContent = `Rebuild ${version} and export all ${3*d.cases} engine measurements from the repository root. Use a new CSV filename.`;
-  el('replayCommand').textContent = `python3 -S benchmarks/benchatlas_report.py ${source}${flags} --csv atlas-${version}.csv > atlas-${version}.md`;
+  el('replayCommand').textContent = `python3 -S benchmarks/benchatlas_report.py ${recording}${flags} --csv atlas-${version}.csv > atlas-${version}.md`;
   for (const id of ['markdown','reportFile','reportDownload']) {
     el(id).href = new URL('report.md',el('download').href);
     el(id).download = `benchatlas-${version}.md`;
@@ -31,14 +32,24 @@ export function setReport(d) {
   if (panel.open) openReport();
 }
 
-async function render(d) {
+// Match benchatlas_report.title(), including tags. Tables have different
+// orderings and can omit cases or repeat one for each of the three engines.
+function title({row}) {
+  const trees = ['extra','isolation'].includes(row.model) && `(${row.options.n_estimators} trees)`;
+  return [`${row.name} · ${row.estimator}`,row.model === 'calendar' && 'calendar',trees,row.tag].filter(Boolean).join(' ');
+}
+
+async function render(current) {
+  const {edition:d,cases,inspect} = current;
   status.textContent = 'Loading the written report…';
   const url = new URL(`report-${d.reportSha256}.html`,el('download').href);
   const response = await fetch(url);
   if (!response.ok) throw Error(`HTTP ${response.status}`);
   const doc = new DOMParser().parseFromString(await response.text(),'text/html');
-  if (edition !== d) return;
+  if (source !== current) return;
   if (!doc.querySelector('h1') || !doc.querySelector('table')) throw Error('Invalid report');
+  const byTitle = new Map(cases.map(item => [title(item),item]));
+  if (byTitle.size !== cases.length) throw Error('Ambiguous case labels');
   // The report has its own heading hierarchy. Give every section a stable
   // link and a keyboard-scrollable region for wide three-engine tables.
   const contents = element('div', '', 'contents');
@@ -63,26 +74,46 @@ async function render(d) {
       region.tabIndex = 0;
       region.setAttribute('role','region');
       region.setAttribute('aria-label',heading.textContent);
+      for (const cell of node.querySelectorAll('td')) {
+        const item = byTitle.get(cell.textContent);
+        if (!item) continue;
+        const button = element('button',cell.textContent);
+        button.dataset.case = item.id;
+        button.toggleAttribute('data-active',item.id === el('variant').value);
+        button.onclick = () => inspect(item);
+        cell.replaceChildren(button);
+      }
+      if (node.querySelector('thead')?.textContent.includes('Train / query')) {
+        region.id = 'report-case';
+        el('reportCase').hidden = false;
+      }
       region.append(node);
       sections.append(region);
     } else sections.append(node);
   }
   body.replaceChildren(contents,sections);
-  status.textContent = `Archived v${d.version} · all three engines · ${d.cases} cases. The tables use the original report’s order and clocks.`;
+  status.textContent = `Archived v${d.version} · all three engines · ${d.cases} cases. Select a case name to inspect its measurements.`;
 }
 
 export async function openReport(hash) {
-  if (!edition) return;
-  const current = edition;
+  if (!source) return;
+  const current = source;
   panel.open = true;
   request ??= render(current);
   try {
     await request;
-    if (edition === current && hash && location.hash === hash) el(hash.slice(1))?.scrollIntoView();
+    if (source !== current || !hash || location.hash !== hash) return;
+    const target = el(hash.slice(1));
+    if (hash === '#report-case') {
+      const selected = target?.querySelector('[data-active]');
+      selected?.focus({preventScroll:true});
+      selected?.scrollIntoView({block:'center'});
+    } else target?.scrollIntoView();
   } catch (error) {
-    if (edition !== current) return;
+    if (source !== current) return;
     request = null;
-    status.textContent = `Could not load v${edition.version} (${error.message}). Reopen to retry or download the Markdown.`;
+    status.textContent = `Could not load v${current.edition.version} (${error.message}). Reopen to retry or download the Markdown.`;
+    if (hash) panel.scrollIntoView();
   }
 }
 

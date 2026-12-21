@@ -91,6 +91,10 @@ pre:focus-visible {outline:2px solid var(--mint)}
 #reportBody ul {padding-left:20px}
 #reportBody table {text-align:left}
 #reportBody tr:nth-child(even) {background:#19222c}
+#reportBody button {color:var(--mint);text-align:left}
+#reportBody button:hover {text-decoration:underline}
+#reportBody tr:has([data-active]) {background:#1e3d37}
+#reportBody tr:has([data-active]) button {color:var(--ink)}
 #reportBody .contents {border-block:1px solid var(--border);padding:15px 0;margin-top:12px}
 #insights h3 {font-size:20px}
 #insights .two {border-top:1px solid var(--rule);padding-top:24px}
@@ -132,6 +136,7 @@ pre:focus-visible {outline:2px solid var(--mint)}
 }
 @media(max-width:360px) {
   .eyebrow {font-size:10px;letter-spacing:0}
+  #reportTitle {font-size:19px}
   /* Keep ten-character sub-millisecond medians in their own columns. */
   #trialValues {margin-inline:-9px;width:calc(100% + 18px)}
   #trialValues th:first-child {width:24%}
