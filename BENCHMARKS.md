@@ -3,7 +3,7 @@
 | Question | Where to start |
 |---|---|
 | How does Rust compare with scikit-learn? | [Seven workloads](#seven-default-experiments) · [Fit, inference and memory](#what-this-early-run-shows) · [How to read the comparison](#how-the-comparison-works) |
-| Where does scikit-learn still lead? | [BenchAtlas charts by version](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) · [Recorded calls](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html#results) · [Edition guides and publishing instructions](docs/benchmarks/editions.md) |
+| Where does scikit-learn still lead? | [BenchAtlas report](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) · [Recorded measurements](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/#results) · [Edition guides and publishing instructions](docs/benchmarks/editions.md) |
 | What changes on larger inputs? | [Public datasets](#opt-in-public-datasets) · [Sparse rows](#a-million-rows-of-sparse-preprocessing) · [Streaming](#when-rows-outgrow-memory) |
 | When does one-hot structure help? | [Quantile fits against HiGHS and previous Rust, plus Taxi duration errors](docs/research/disjoint-quantiles.md) |
 | Should I tune a fraud model for ranking? | [Earlier validation windows, later transactions and the log loss trade-off](docs/research/fraud-selection.md) |
@@ -13,12 +13,16 @@
 
 ## BenchAtlas editions
 
-[Open Benchmarks](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/), choose a
-measure and select a version. The strip shows how often Rust won on that measure.
-For example, [MNIST prediction](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v9&case=mnist-cluster-pixels&metric=response&clock=cpu#history)
-shows the CPU cost of the same query batch in every edition that recorded it.
-**Timed calls** opens that case in the trial explorer. Use paired measurements
-to establish a speedup: both engines can run at different speeds on another day.
+[Open Benchmarks](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/)
+and select a square in the overview. The chart, score, three-engine measurements
+and timed calls follow that case. **Find in report** takes you to its rows in
+the full written report. Try [Energy Efficiency, fold 3](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v9&case=energy-ridge-fold3&vs=baseline#report-case).
+
+Select a measure to compare win counts across versions, or open the history
+for the same case. [MNIST prediction](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v9&case=mnist-cluster-pixels&metric=response&clock=cpu#history)
+shows the CPU cost of the same query batch wherever it was recorded. Use
+paired measurements to establish a speedup: both engines can run at different
+speeds on another day.
 
 ## Native Rust vs Python scikit-learn
 

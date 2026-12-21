@@ -1,13 +1,24 @@
 # BenchAtlas editions
 
-[Benchmarks](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) opens
-the newest full recording. Choose a metric and a version. Each miniature bar
+[Benchmarks](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/)
+opens the newest full recording. The overview, charts and recorded calls
+share one case, reference and clock. Select a square to inspect a case, or
+focus a row of squares and use the arrow keys and Enter.
+
+**Full report** opens the original three-engine tables for that edition.
+They keep their published order, clocks and comparisons. Choose a case name
+in a table to chart it. **Find in report** returns to the three matching
+timing rows. For example, compare the [third Energy fold](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v9&case=energy-ridge-fold3&vs=baseline#report-case)
+with its [timed calls](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v9&case=energy-ridge-fold3&vs=baseline#spread).
+Use **Downloads** for the Markdown, CSV, JSONL and exact replay command.
+
+Choose a metric and a version. Each miniature bar
 shows the fraction of eligible cases where Rust strictly beat the selected
 reference. Open **Compare this case across versions** to see actual values.
 The bars in that table share a scale across both engines and all editions.
 **Copy link** keeps the edition, case, comparison, metric, clock and chart type.
 
-| Charts | Cases | What changed | Reproduction guide |
+| Report | Cases | What changed | Reproduction guide |
 |---|---:|---|---|
 | [v1](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v1) | 70 | Original 35 datasets, three calls per phase | [Original screen](../research/benchatlas-746357ff/README.md) |
 | [v2](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/?run=v2) | 71 | Added Taxi, matched Isolation Forest sampling, two calls per phase | [Three-way comparison](../research/benchatlas-v2/README.md) |
@@ -38,8 +49,9 @@ charts include Taxi; the original v2 summary compares the initial 70 separately.
   batch projection. The replay chart sums the elapsed update and prediction
   intervals per call through v5 and shows measured replay CPU from v6.
 - Changes in counts are descriptive. Confirm speedups with paired, reversed
-  runs. The [trial explorer](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html#results)
-  also includes focused rechecks. The [quick suite](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/experiments.html)
+  runs. The [follow-up studies](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/#insights)
+  link to their own recordings under **Recording → Focused studies**. The
+  [quick suite](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/experiments.html)
   uses a separate native Rust benchmark and keeps its standalone HTML export.
 
 ## Rebuild without measuring
@@ -47,8 +59,9 @@ charts include Taxi; the original v2 summary compares the initial 70 separately.
 From the repository root, Python 3.10+ and the standard library are sufficient
 to regenerate the [edition index](editions.js). The generator reuses the
 [reporter](../../benchmarks/benchatlas_report.py) to validate the workers,
-inputs, medians, scores and predecessor chain. The first two recordings have
-different schemas; from v3 it requires a complete matched replay.
+inputs, medians, scores and predecessor chain. It regenerates every `report.md`
+in memory and rejects missing or changed text before publishing. The first two
+recordings have different schemas; from v3 it requires a complete matched replay.
 
 ```sh
 python3 -S benchmarks/benchatlas_editions.py --check
@@ -58,9 +71,10 @@ cargo xtask serve 8000
 ```
 
 Open `benchmarks/` under the printed preview URL. The site build stages
-the pinned D3 bundle and license. The browser checks each recording's
-SHA-256 before rendering it. Initially only the selected recording is
-needed; opening case history loads the others on demand.
+the pinned D3 bundle and converts each report to HTML under a filename
+containing its Markdown SHA-256. The browser verifies the recording before
+displaying it. Opening **Full report** loads only the selected edition's
+tables. Opening case history loads the other recordings on demand.
 
 ## Publish the next full screen
 
@@ -92,6 +106,7 @@ needed; opening case history loads the others on demand.
 4. Run `python3 -S benchmarks/benchatlas_editions.py` and review the new
    `docs/benchmarks/editions.js` entry. Run the checks above and commit the
    edition directory and index together. The version strip, case history,
-   trial selector, previous-version links and latest default use this index.
+   recording selector, full report, downloads, previous-version links and
+   latest default use this index.
    Pages checks it before publishing. No chart template or list of versions
    in the application needs editing.

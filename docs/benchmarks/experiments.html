@@ -98,8 +98,8 @@
 <body>
 <header><nav>
   <a href="https://dmoliveira.github.io/scikit-learn-in-rust/#speed">← Playbook</a>
-  <a href="./" id="allCharts">BenchAtlas charts</a>
-  <a href="benchatlas.html#results" id="allTrials">Recorded trials</a>
+  <a href="./" id="allCharts">BenchAtlas report</a>
+  <a href="./#results" id="allTrials">Recorded trials</a>
   <a href="https://dmoliveira.github.io/scikit-learn-in-rust/reliability/">Estimator evidence</a>
   <a href="report.csv" download>CSV ↓</a><a href="report.json" download>Raw trials ↓</a>
 </nav></header>
@@ -309,7 +309,7 @@ async function start() {
   const snapshot=el("snapshot");
   if(snapshot) {
     el("allCharts").href="https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/";
-    el("allTrials").href=el("allCharts").href+"benchatlas.html#results";
+    el("allTrials").href=el("allCharts").href+"#results";
   }
   display(snapshot?JSON.parse(snapshot.textContent):await (await fetch("report.json")).json());
 }
