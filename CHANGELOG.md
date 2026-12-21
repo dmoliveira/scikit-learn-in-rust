@@ -63,10 +63,12 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 - Set `bootstrap=False` on Python `IsolationForest` to sample without
   replacement on dense or CSR inputs. [The default and older pickles](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#does-the-storage-format-matter)
   keep the existing sampling with replacement.
-- [Explore BenchAtlas v8](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v8#results)
+- [Explore BenchAtlas v9](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v9#results)
   on 36 datasets. Compare scores, training time, response time and peak memory.
+  Find [recurring memory gaps](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v9#memory)
+  even when Rust had the lower whole-worker peak.
   Estimate the time for one fit and 1, 10 or 100 full batches against
-  scikit-learn or historical Rust. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v8)
+  scikit-learn or historical Rust. [Replay the measurements](https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v9)
   or try the [hourly Bike Sharing calendar](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/bike-calendar.md)
   and [California Housing price maps](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/housing-neighborhood.md).
 - Python `SVC` can train, search and reload weighted dense and sparse
@@ -127,6 +129,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   [Later paired runs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-bounds.md)
   saved another 36.3% of pixel fit time against the previous wheel by
   skipping center scans when no rival can tie or beat the winner.
+  On macOS, [blocked center comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-products.md)
+  and a smaller training copy saved 52.18% fit CPU against the v8 wheel
+  on MNIST pixels. Scikit-learn still answered faster in every round.
 - Tall dense `RidgeClassifier` and multi-output `Ridge` fits can share a
   Cholesky factor across targets when the penalty bounds conditioning.
   The [large macOS fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md)
