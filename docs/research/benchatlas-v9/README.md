@@ -1,6 +1,8 @@
 # BenchAtlas v9: did the call use less memory?
 
 [Explore 71 cases](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v9#results)
+· [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/atlas-v9.html)
+· [Findings by case](https://github.com/dmoliveira/scikit-learn-in-rust/issues/724)
 · [Compare memory](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/benchatlas.html?run=v9#memory)
 · [Report](report.md)
 · [Raw trials](screen.jsonl)
@@ -17,6 +19,23 @@ On **31** it also trained faster, responded faster and used less peak
 memory. Of those, 26 met all four conditions in v8 too. Against
 historical Rust, 35 met all four conditions and 23 did so twice.
 All three engines reproduced their own v8 outputs.
+
+## How large were the differences?
+
+On the [training chart](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/atlas-v9.html),
+47 cases were faster than scikit-learn. The median elapsed time ratio
+(scikit-learn ÷ Rust) was **1.28×**. The middle half ranged from
+**0.81× to 4.46×**, crossing the 1× parity line. Each case has equal
+weight, including each fold and seed. The boxplot describes the spread
+across workloads, not uncertainty in an individual timing.
+
+Select a point or outlier to inspect the measurements. The ranked line
+shows relative cost; the bars beside it show the largest absolute gaps.
+For example, [IEEE-CIS](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/atlas-v9.html?case=ieee-linear#detail)
+had the largest elapsed training gap, but [HAR histogram boosting](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/atlas-v9.html?clock=cpu&case=har-hist#detail)
+had the largest CPU gap. Switch to quality to see each primary score in
+its own units. The case numbers match the data rows after the JSONL header
+and the [issue ledger](https://github.com/dmoliveira/scikit-learn-in-rust/issues/724).
 
 ## The full comparison
 

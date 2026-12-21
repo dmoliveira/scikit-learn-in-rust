@@ -592,6 +592,9 @@ function caseURL(row, run = el('run').value) {
 function display(row, host, updateURL) {
   const url = caseURL(row);
   el('share').href = url;
+  const chart = el('chartCase');
+  chart.hidden = el('run').value !== 'v9';
+  if (!chart.hidden) chart.href = `atlas-v9.html?case=${caseId(row)}&vs=${el('versus').value}#detail`;
   const prior = comparisons[el('run').value]?.prior;
   const previous = el('previousCase');
   previous.parentElement.hidden = !prior;
