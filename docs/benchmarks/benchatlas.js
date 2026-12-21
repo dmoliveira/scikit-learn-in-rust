@@ -31,6 +31,7 @@ const recordings = {
   histogram: '1869fab217ef7cdce9bb06878a5a51bebc77e0a9e0d800f30031172505d76479',
   scans: '600bc519157dfe25cdf486938b12e6e2d863a48f3901451f199555188d5cd468',
   bins: 'cdb2e800afae4a7a3784ba2b092604e1bc92d94a0cc1933ab2999cc9b5b4aab6',
+  products: '7b56cae824da7f3d1a0c15b53af38c0a2978bec73a696a3d91ebd87966eae9ce',
   bounds: 'c383666ddd00eba3bcb84b3e2a7134897ed833f227cf8d18a7fbbe8b02529723',
   lloyd: '945f83e83c0c733b001681b6e68462d82ca9988b0c0a97f157369daa4a83abd2'
 };
@@ -79,6 +80,7 @@ const comparisons = {
   histogram: {file: 'histogram-training', title: 'Histogram boosting on seven holdouts'},
   scans: {file: 'histogram-scans', title: 'Histogram split search · seven holdouts'},
   bins: {file: 'histogram-bins', title: 'Histogram cut estimation · seven holdouts'},
+  products: {file: 'lloyd-products', title: 'K-means · wide training rows'},
   bounds: {file: 'lloyd-bounds-confirm', title: 'K-means · skipping center scans'},
   lloyd: {file: 'lloyd-tiles', title: 'K-means · packing centers'}
 };
@@ -826,7 +828,7 @@ async function chooseRun(run, requested, reference) {
       run === 'v6' ? rows.find(r => r.name === 'bank' && r.model === 'hist') :
       run === 'v5' ? rows.find(r => r.name === 'santander') :
       run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
-      ['v3', 'lloyd', 'bounds'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
+      ['v3', 'lloyd', 'bounds', 'products'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' || run === 'lanes' ? rows.find(r => r.name === 'fraud') :
       run === 'terms' ? rows.find(r => r.name === 'imdb') :

@@ -125,10 +125,11 @@ pub(super) fn add_cross(a: ArrayView2<'_, f64>, b: ArrayView2<'_, f64>, rhs: &mu
 
 /// Multiply a large row-major query batch by all response weights.
 pub(super) fn score_product(query: &Matrix, weights: &Matrix) -> Matrix {
-    gemm_scores(query, weights).unwrap_or_else(|| query.dot(&weights.t()))
+    gemm_scores(query.view(), weights).unwrap_or_else(|| query.dot(&weights.t()))
 }
 
-fn gemm_scores(query: &Matrix, weights: &Matrix) -> Option<Matrix> {
+/// Row products for a contiguous block, without copying the input rows.
+pub(super) fn gemm_scores(query: ArrayView2<'_, f64>, weights: &Matrix) -> Option<Matrix> {
     let (rows, width) = query.dim();
     let targets = weights.nrows();
     if rows < 256
@@ -215,11 +216,20 @@ mod tests {
         let a = Matrix::from_shape_fn((1024, 128), |(i, j)| ((i + j) % 17) as f64 - 8.);
         let b = Matrix::from_shape_fn((16, 128), |(i, j)| ((2 * i + j) % 11) as f64 - 5.);
         let want = a.dot(&b.t());
-        assert_eq!(gemm_scores(&a, &b).unwrap(), want);
+        assert_eq!(gemm_scores(a.view(), &b).unwrap(), want);
         let column_major = b.t().as_standard_layout().into_owned().reversed_axes();
-        assert_eq!(gemm_scores(&a, &column_major).unwrap(), want);
+        assert_eq!(gemm_scores(a.view(), &column_major).unwrap(), want);
         let small = a.slice(s![..32, ..]).to_owned();
-        assert!(gemm_scores(&small, &b).is_none());
+        assert!(gemm_scores(small.view(), &b).is_none());
         assert_eq!(score_product(&small, &b), small.dot(&b.t()));
+    }
+
+    #[test]
+    fn row_products_respect_the_view_offset_and_reject_strides() {
+        let a = Matrix::from_shape_fn((1031, 256), |(i, j)| (i + j) as f64);
+        let b = Matrix::from_shape_fn((8, 256), |(i, j)| ((i + j) % 5) as f64);
+        let block = a.slice(s![7.., ..]);
+        assert_eq!(gemm_scores(block, &b).unwrap(), block.dot(&b.t()));
+        assert!(gemm_scores(a.slice(s![7.., ..;-1]), &b).is_none());
     }
 }

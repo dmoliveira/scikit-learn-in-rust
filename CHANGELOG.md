@@ -14,6 +14,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
 
 ### Added
 
+- Check whether the correct class appears in a [shortlist](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#did-the-right-class-make-the-shortlist)
+  with `top_k_accuracy_score` in Rust and Python. Choose a weighted count
+  or fraction. Tied scores favor the higher column index.
 - Compare [ordered ratings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/model_selection.md#how-far-apart-are-two-ratings)
   with `cohen_kappa_score` in Rust and Python. Choose equal, linear or
   quadratic disagreement costs without allocating a square table.
@@ -124,6 +127,9 @@ Exhaustive matches on `LogisticScore` need `AveragePrecision` and
   [Later paired runs](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-bounds.md)
   saved another 36.3% of pixel fit time against the previous wheel by
   skipping center scans when no rival can tie or beat the winner.
+  On macOS, [blocked center comparisons](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-products.md)
+  and a smaller training copy saved 52.18% fit CPU against the v8 wheel
+  on MNIST pixels. Scikit-learn still answered faster in every round.
 - Tall dense `RidgeClassifier` and multi-output `Ridge` fits can share a
   Cholesky factor across targets when the penalty bounds conditioning.
   The [large macOS fits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/tall-dense-ridge.md)

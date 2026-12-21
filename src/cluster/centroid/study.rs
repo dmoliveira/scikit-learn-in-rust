@@ -163,6 +163,84 @@ fn moving_winners_rescan_on_ties_and_uncertain_norms() -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn certified_steps_match_ordered_scans_at_both_stopping_rules() -> Result<()> {
+    let x = Matrix::from_shape_fn((2049, 257), |(i, j)| {
+        (i % 8) as f64 + ((i * 7 + j * 3) % 23) as f64 / 100.
+    });
+    let initial = x.select(crate::Axis(0), &[0, 1, 2, 3, 4, 5, 6, 7]);
+    let column_major = x.t().as_standard_layout().into_owned().reversed_axes();
+    let plain = Batch::new((&column_major).into(), None)?;
+    let batch = Batch::new((&x).into(), None)?;
+    for (limit, tol, steps) in [(1, 0., 1), (8, 0., 2), (8, 100., 1)] {
+        let mut centers = initial.clone();
+        let (count, _) = super::products::advance(batch, &mut centers, limit, tol);
+        assert_eq!(count, steps);
+        let (want, full, n) = plain.lloyd(initial.clone(), limit, tol)?;
+        let (got, fit, m) = batch.lloyd(initial.clone(), limit, tol)?;
+        assert_eq!((m, n), (steps, steps));
+        assert_eq!(centers, want);
+        assert_eq!(
+            (got, fit.rows, fit.inertia),
+            (want, full.rows, full.inertia)
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn uncertain_late_block_discards_partial_sums_and_resumes_at_the_last_mean() -> Result<()> {
+    let mut x = Matrix::zeros((3072, 256));
+    for i in 0..x.nrows() {
+        x[[i, 0]] = (4 * (i % 8)) as f64;
+    }
+    let means = x.select(crate::Axis(0), &[0, 1, 2, 3, 4, 5, 6, 7]);
+    let mut initial = means.clone();
+    initial[[0, 0]] = 1.;
+    x[[0, 0]] = -2.;
+    x[[3064, 0]] = 2.; // Nearest to 1 initially, then tied between 0 and 4.
+    let batch = Batch::new((&x).into(), None)?;
+    let mut centers = initial.clone();
+    assert_eq!(
+        super::products::advance(batch, &mut centers, 8, 0.),
+        (1, false)
+    );
+    assert_eq!(centers, means);
+    let (got, fit, steps) = batch.lloyd(initial, 8, 0.)?;
+    assert_eq!(
+        (got, steps, fit.rows[3064], fit.inertia),
+        (means, 2, (0, 4.), 8.)
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn product_screen_yields_to_repair_cancellation_and_extreme_scales() -> Result<()> {
+    for (scale, offset) in [(1., 0.), (1., 1e12), (1e-160, 0.), (1e154, 0.)] {
+        let x = Matrix::from_shape_fn((1024, 256), |(i, j)| {
+            offset + if j == 0 { (i % 8) as f64 * scale } else { 0. }
+        });
+        let mut initial = x.select(crate::Axis(0), &[0, 1, 2, 3, 4, 5, 6, 7]);
+        if (scale, offset) == (1., 0.) {
+            initial[[7, 0]] = 20.; // No ties, but one center has no members.
+        }
+        let batch = Batch::new((&x).into(), None)?;
+        let mut centers = initial.clone();
+        assert_eq!(
+            super::products::advance(batch, &mut centers, 3, 0.),
+            (0, false)
+        );
+        assert_eq!(centers, initial);
+        let (got, fit, _) = batch.lloyd(initial, 3, 0.)?;
+        let expected = direct(&x, &got, &Vector::ones(x.nrows()));
+        assert_eq!((fit.rows, fit.inertia), (expected.rows, expected.inertia));
+    }
+    Ok(())
+}
+
 fn elapsed_ms(mut phase: impl FnMut()) -> [f64; 5] {
     phase();
     std::array::from_fn(|_| {

@@ -9,7 +9,7 @@ use nalgebra::DMatrix;
 use ndarray::{Array3, ArrayView1, ArrayView2, ArrayViewMut2, Zip, linalg::general_mat_mul, s};
 
 #[cfg(target_os = "macos")]
-use crate::linear_model::accelerate;
+use crate::accelerate;
 
 fn center_rows(
     mut block: ArrayViewMut2<'_, f64>,

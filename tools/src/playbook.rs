@@ -348,7 +348,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                  ['forest',9],['lanes',9],['paths',6],['housing',2],['terms',2],
                  ['gradients',10],['recheck',4],
                  ['binary',5],['softmax',2],['query',5],['blocks',5],['maximum',3],['wide',3],['widecheck',3],['ridge',6],
-                 ['bins',7],['scans',7],['histogram',7],['bounds',5],['lloyd',5],['quality',13],['paired',4],
+                 ['bins',7],['scans',7],['histogram',7],['products',5],['bounds',5],['lloyd',5],['quality',13],['paired',4],
              ]) {
                  choose('run',run);
                  await ready();
@@ -579,8 +579,8 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                         !el('jsonl').href.endsWith(`/research/histogram-${file}.jsonl`))
                          throw Error(`the six-round histogram ${file} study is missing`);
                  }
-                 if(run==='lloyd'||run==='bounds') {
-                     const file=run==='bounds'?'lloyd-bounds-confirm':'lloyd-tiles';
+                 if(['lloyd','bounds','products'].includes(run)) {
+                     const file={lloyd:'lloyd-tiles',bounds:'lloyd-bounds-confirm',products:'lloyd-products'}[run];
                      if(el('variant').value!=='mnist-cluster-pixels' || !el('check').textContent.includes('30 / 30 / 30') ||
                         !el('check').textContent.includes('identical labels') || el('calls').rows.length!==21 ||
                         !el('jsonl').href.endsWith(`/research/${file}.jsonl`))
@@ -4140,6 +4140,12 @@ pub fn live() -> Result<()> {
         "research/histogram-scans-confirm.jsonl",
         "research/histogram-scans-responses.jsonl",
         "research/histogram-scans-pilots.jsonl",
+        "research/lloyd-products.jsonl",
+        "research/lloyd-products-initial.jsonl",
+        "research/lloyd-products-explicit.jsonl",
+        "research/lloyd-products-native.jsonl",
+        "research/lloyd-products-probes.jsonl",
+        "research/lloyd-products-resident.jsonl",
         "research/lloyd-bounds-confirm.jsonl",
         "research/lloyd-bounds.jsonl",
         "research/lloyd-bounds-repeat.jsonl",

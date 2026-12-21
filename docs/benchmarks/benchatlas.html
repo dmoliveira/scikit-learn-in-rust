@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css?v=7">
-  <script src="benchatlas.js?v=20" defer></script>
+  <script src="benchatlas.js?v=21" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -57,6 +57,7 @@
       <p class="key" id="histogramOverviewNote" hidden>Seven histogram boosting fits, six rounds each. <a href="#histogram">Where did reusing leaves help?</a></p>
       <p class="key" id="scansOverviewNote" hidden>Six rounds at 40 stages per fit. <a href="#scans">Which datasets benefited from a shorter split search?</a></p>
       <p class="key" id="binsOverviewNote" hidden>Withdrawn candidate · six rounds. <a href="#bins">Did lower fit CPU mean a shorter wait?</a></p>
+      <p class="key" id="productsOverviewNote" hidden>Six rounds against v8 and scikit-learn. <a href="#products">Why did 64 columns disappear during training?</a></p>
       <p class="key" id="boundsOverviewNote" hidden>Only MNIST pixels used distance bounds. <a href="#bounds">When can K-means skip the scan?</a></p>
       <p class="key" id="lloydOverviewNote" hidden>Three Digits seeds and two MNIST feature sets. <a href="#lloyd">How much did the shorter distance scan save?</a></p>
     </figure>
@@ -218,6 +219,7 @@
           <option value="bins">Histogram cuts · 7 cases</option>
           <option value="scans">Histogram splits · 7 cases</option>
           <option value="histogram">Histogram leaf updates · 7 cases</option>
+          <option value="products">K-means wide fits · 5 cases</option>
           <option value="bounds">K-means bounds · 5 cases</option>
           <option value="lloyd">K-means packing · 5 cases</option>
           <option value="paired">Timing recheck · 4 cases</option>
@@ -688,6 +690,28 @@
         <p class="key"><a href="../research/bike-losses.jsonl" download>Final trials ↓</a> · <a href="../research/bike-losses-initial.jsonl" download>First run ↓</a> · <a href="../research/bike-losses-slopes.jsonl" download>Precision fix ↓</a></p>
       </div>
     </div>
+    <div class="two" id="products">
+      <div>
+        <h3>MNIST · which pixels can training skip?</h3>
+        <p>In all 60,000 training images and all ten starting centers, 67 columns were zero. Rust left 64 of them out of its working copy, kept the rows aligned and restored the full width for prediction.</p>
+        <p>On macOS, a block of dot products can identify a clear winner for each row. If even one result is too close, Rust falls back to the usual distance calculation. Training saved 52.18% CPU at the median of six pairs against v8. All three engines agreed on every label.</p>
+        <p class="key"><a href="?run=products&amp;case=mnist-cluster-pixels#results">Inspect pixels</a> · <a href="?run=products&amp;case=mnist-cluster-PCA32&amp;vs=sklearn#results">Compare PCA32 with scikit-learn</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/lloyd-products.md">Two rejected builds and a prediction check</a></p>
+      </div>
+      <div>
+        <table class="paired" id="products-measures">
+          <caption>MNIST pixels · six round medians · ARI 0.403808</caption>
+          <thead><tr><th scope="col">Measure ↓</th><th scope="col">Rust v8</th><th scope="col">New Rust</th><th scope="col">Python</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Fit CPU · ms</th><td>1,548.23</td><td>750.83</td><td>734.90</td></tr>
+            <tr><th scope="row">Query CPU · ms</th><td>12.85</td><td>13.85</td><td>3.43</td></tr>
+            <tr><th scope="row">Fit extra · MiB</th><td>361.74</td><td>335.32</td><td>364.09</td></tr>
+            <tr><th scope="row">Peak · MiB</th><td>902.80</td><td>876.48</td><td>911.45</td></tr>
+          </tbody>
+        </table>
+        <p>Scikit-learn used less training CPU in three rounds and answered faster in all six. The explorer shows the maximum worker peak across rounds.</p>
+        <p class="key"><a href="../research/lloyd-products.jsonl" download>Final trials ↓</a> · <a href="../research/lloyd-products-initial.jsonl" download>First build ↓</a> · <a href="../research/lloyd-products-explicit.jsonl" download>Second build ↓</a></p>
+      </div>
+    </div>
     <div class="two" id="bounds">
       <div>
         <h3>MNIST · when can a point keep its center?</h3>
@@ -831,6 +855,7 @@
       <a href="../research/ridge-query-wide-confirm.jsonl" download>Wide Ridge repeat ↓</a>
       <a href="../research/ridge-products.jsonl" download>Multi-output Ridge ↓</a>
       <a href="../research/histogram-training.jsonl" download>Histogram boosting ↓</a>
+      <a href="../research/lloyd-products.jsonl" download>K-means wide fits ↓</a>
       <a href="../research/lloyd-bounds-confirm.jsonl" download>K-means bounds ↓</a>
       <a href="../research/lloyd-tiles.jsonl" download>K-means packing ↓</a>
       <a href="../research/benchatlas-746357ff/screen.jsonl" download>Original screen ↓</a>
