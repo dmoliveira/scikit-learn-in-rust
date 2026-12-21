@@ -443,6 +443,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(state::_restore_fitted, m)?)?;
     m.add_function(wrap_pyfunction!(hard_vote_indices, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::accuracy, m)?)?;
+    m.add_function(wrap_pyfunction!(metrics::top_k, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::matthews, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::kappa, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::class_prf, m)?)?;
