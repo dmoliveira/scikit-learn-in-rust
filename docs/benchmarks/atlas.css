@@ -161,7 +161,9 @@ td {font:13px var(--mono);white-space:nowrap}
 #history {border-top:1px solid var(--border);padding-top:16px;margin-top:20px}
 #history summary {color:var(--mint);font-weight:550}
 #historyNote {font-size:13px}
-#history table {margin-top:12px}
+#history table {margin-top:12px;table-layout:fixed}
+#history th:first-child {width:18%}
+#history th:last-child {width:22%}
 #history td {position:relative;padding-block:11px}
 #history td[style]::after {content:"";position:absolute;bottom:4px;right:0;width:calc(100% - 8px);height:3px;border-radius:2px;background:var(--mint);transform:scaleX(var(--portion));transform-origin:right}
 #history td:nth-child(3)::after {background:var(--blue)}

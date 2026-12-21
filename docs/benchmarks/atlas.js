@@ -86,8 +86,8 @@ function summary(button) {
   ring(button, counts);
 }
 
-function currentLink(item, d = edition) {
-  const url = chartURL(d,item.id,other,clock,metric,mode);
+function currentLink(item) {
+  const url = chartURL(edition,item.id,other,clock,metric,mode);
   url.hash = 'detail';
   return url;
 }
@@ -230,6 +230,7 @@ function measurements(item) {
   const [n,p,q] = row.shape.map(number);
   el('shape').textContent = `${item.model} · ${n} train / ${q} test · ${p} features`;
   const url = currentLink(item);
+  if (el('history').open) url.hash = 'history';
   el('permalink').href = url;
   url.pathname += 'benchatlas.html';
   url.searchParams.set('run',runKey(edition));
@@ -386,7 +387,7 @@ async function compareCase() {
     const th = element('th');
     tr.append(th);
     const row = result.value?.rows.find(r => caseId(r) === item.id);
-    const a = row ? versionLink(d,'#detail') : element('span');
+    const a = row ? versionLink(d,'#history') : element('span');
     a.textContent = `v${d.version}`;
     if (d === edition) a.setAttribute('aria-current','page');
     th.append(a);
@@ -437,6 +438,7 @@ async function switchEdition(d,id,hash,notice = '') {
   selected = requested ?? cases.find(item => item.id === 'ieee-linear') ?? cases[0];
   const version = `v${d.version}`;
   const messages = [notice];
+  if (d.version === 2) messages.push('Charts include all 71 cases. The original v2 summary separates NYC Taxi from the first 70.');
   if (id && !requested) messages.push(`Case not recorded in ${version}. Showing ${selected.name}.`);
   if (!host.cpu_timer && clock === 'cpu') {
     clock = 'elapsed';
@@ -459,14 +461,16 @@ async function switchEdition(d,id,hash,notice = '') {
   el('guide').href = guide(d);
   el('download').href = dataFile(d);
   el('download').download = `benchatlas-${version}.jsonl`;
-  el('findings').textContent = d.version === 9 ? 'v9 findings by case ↗' : 'BenchAtlas roadmap ↗';
+  el('findings').textContent = d.version === 9 ? 'Findings ↗' : 'Roadmap ↗';
   el('findings').href = `https://github.com/dmoliveira/scikit-learn-in-rust/issues/${d.version === 9 ? 724 : 588}`;
   el('pick').replaceChildren(...cases.map(item => new Option(`${item.code} · ${item.name} · ${item.model}`,item.id)));
   dashboard.hidden = false;
+  el('comparison').inert = false;
   update(hash);
-  if (['#detail','#cases','#method'].includes(hash)) {
-    if (hash === '#method') el('method').open = true;
-    el(hash.slice(1)).scrollIntoView();
+  if (['#detail','#cases','#method','#history'].includes(hash)) {
+    const target = el(hash.slice(1));
+    if (target.matches('details')) target.open = true;
+    target.scrollIntoView();
   }
 }
 
@@ -490,7 +494,14 @@ async function start() {
     button.onclick = () => {mode = button.dataset.view; update();};
   }
   el('pick').onchange = e => select(cases[e.target.selectedIndex]);
-  el('history').ontoggle = compareCase;
+  el('history').ontoggle = () => {
+    if (!selected) return;
+    const url = currentLink(selected);
+    if (el('history').open) url.hash = 'history';
+    el('permalink').href = url;
+    if (location.hash === '#history' || el('history').open) history.replaceState(null,'',url);
+    compareCase();
+  };
   el('permalink').onclick = async event => {
     event.preventDefault();
     const link = el('permalink');

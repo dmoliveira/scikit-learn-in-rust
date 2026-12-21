@@ -32,7 +32,7 @@
       <a href="#cases">Case index</a>
       <a href="benchatlas.html#results" id="trials">Raw trials</a>
       <a href="experiments.html">Quick suite</a>
-      <a href="../#speed">Playbook ↗</a>
+      <a id="findings" href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/588">Roadmap ↗</a>
     </nav>
   </header>
   <main class="wrap">
@@ -41,7 +41,7 @@
         <h1>Performance by case</h1>
         <p id="coverage"></p>
       </div>
-      <div class="controls">
+      <div class="controls" id="comparison" inert>
         <label><span id="candidate">Rust vs</span>
           <select id="reference">
             <option value="sklearn">scikit-learn</option>
@@ -188,7 +188,7 @@
         <a id="guide">Method, limitations and reproduction ↗</a>
       </details>
     </div>
-    <footer class="row"><a id="findings" href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/588">BenchAtlas roadmap ↗</a><a id="download" download>Recording ↓</a><a href="#top">Back to top ↑</a></footer>
+    <footer class="row"><a href="../#speed">← Playbook</a><a id="download" download>Recording ↓</a><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/benchmarks/editions.md">Rebuild the charts ↗</a><a href="#top">Back to top ↑</a></footer>
   </main>
   <div id="tip" hidden aria-hidden="true"></div>
 </body>
