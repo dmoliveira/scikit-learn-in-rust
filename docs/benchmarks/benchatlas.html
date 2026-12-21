@@ -8,7 +8,7 @@
   <title>Faster fits, same answers? · BenchAtlas · Scikit-learn in Rust</title>
   <link rel="stylesheet" href="../reliability/style.css">
   <link rel="stylesheet" href="benchatlas.css?v=7">
-  <script src="benchatlas.js?v=21" defer></script>
+  <script src="benchatlas.js?v=22" defer></script>
 </head>
 <body>
 <a class="skip" href="#results">Skip to measurements</a>
@@ -19,10 +19,10 @@
 <main class="wrap">
   <div class="lead">
     <div>
-      <p class="eyebrow"><i></i>BenchAtlas v8 &nbsp; / &nbsp; 21 Dec 2026 UTC</p>
+      <p class="eyebrow"><i></i>BenchAtlas v9 &nbsp; / &nbsp; 21 Dec 2026 UTC</p>
       <h1>Faster fits.<br><em>Same answers?</em></h1>
-      <p class="intro">Rust matched or beat scikit-learn’s score on 58 of 71 cases. On 29 it also trained faster, responded faster and used less peak memory. What changes when you train once and predict on 100 batches?</p>
-      <div class="links"><a class="primary" href="?run=v8#results">Explore all 71 cases ↓</a><a href="?run=v8#reuse">Estimate repeated predictions</a><a href="?run=v7#results">Version 7</a><a id="v6" href="?run=v6#results">Version 6</a><a id="v5" href="?run=v5#results">Version 5</a><a id="v4" href="?run=v4#results">Version 4</a><a id="v3" href="?run=v3#results">Version 3</a><a href="?run=v2#results">Version 2</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
+      <p class="intro">Rust matched or beat scikit-learn’s score on 58 of 71 cases. On 31 it also trained faster, responded faster and used less peak memory. When can a lower peak hide a larger increase during prediction?</p>
+      <div class="links"><a class="primary" href="?run=v9#results">Explore all 71 cases ↓</a><a href="?run=v9#memory">Compare memory gaps</a><a href="?run=v9#reuse">Estimate repeated predictions</a><a href="?run=v8#results">Version 8</a><a id="v7" href="?run=v7#results">Version 7</a><a id="v6" href="?run=v6#results">Version 6</a><a id="v5" href="?run=v5#results">Version 5</a><a id="v4" href="?run=v4#results">Version 4</a><a id="v3" href="?run=v3#results">Version 3</a><a href="?run=v2#results">Version 2</a><a href="?run=screen#results">Original screen</a><a href="#insights">What held up?</a></div>
     </div>
     <figure id="overview" aria-labelledby="overviewTitle">
       <figcaption id="overviewTitle">Where did new Rust use less?</figcaption>
@@ -30,8 +30,9 @@
         <label for="versus">Compare with</label>
         <select id="versus" disabled><option value="baseline">Old Rust</option><option value="sklearn">Python · scikit-learn</option></select>
       </div>
-      <div id="counts" aria-live="polite">Compared with scikit-learn: 45 faster fits, 54 faster responses and 63 lower memory peaks.</div>
+      <div id="counts" aria-live="polite">Loading the recorded comparison…</div>
       <p class="key" id="legend" hidden><span>Lower</span><span>Higher</span><span>Equal</span>Each square is one case.</p>
+      <p class="key" id="v9OverviewNote" hidden>Includes the <a href="?run=v9&amp;case=taxi-ridge#results">Taxi holdout</a>. Times here are elapsed. <a href="#memory">Peak and phase memory</a> · <a href="#recurring">Gaps on both clocks</a> · <a href="#reuse">One fit, many batches</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v9/report.md#how-often-did-new-rust-win">Original 70 →</a></p>
       <p class="key" id="v8OverviewNote" hidden>Includes the <a href="?run=v8&amp;case=taxi-ridge#results">Taxi holdout</a>. Times here are elapsed. <a href="#recurring">Gaps on both clocks</a> · <a href="#reuse">One fit, many batches</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v8/report.md#how-often-did-new-rust-win">Original 70 →</a></p>
       <p class="key" id="v7OverviewNote" hidden>Includes the <a href="?run=v7&amp;case=taxi-ridge#results">Taxi holdout</a>. Times here are elapsed. <a href="#recurring">Which gaps repeated on both clocks?</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v7/report.md#how-often-did-new-rust-win">Original 70 →</a></p>
       <p class="key" id="v6OverviewNote" hidden>Includes the <a href="?run=v6&amp;case=taxi-ridge#results">Taxi holdout</a>. Times here are elapsed. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v6/report.md#worker-cpu-time">Compare CPU time →</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v6/report.md#how-often-did-new-rust-win">Original 70 →</a></p>
@@ -90,7 +91,7 @@
   <section id="results" aria-labelledby="resultsTitle">
     <p class="eyebrow">01 / Recorded measurements</p>
     <h2 id="resultsTitle">Compare the same rows</h2>
-    <p id="v8">Version 8 compares Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/164035a9ec2fdfcbc6fab03e30f535e1496f9d63"><code>164035a9</code></a> with scikit-learn 1.10.0. All three reproduced their <a id="v7" href="?run=v7#results">version 7</a> outputs. Each screen used one round. Under “All timed calls”, switch between elapsed and process CPU time.</p>
+    <p id="v9">Version 9 compares historical Rust <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/fdfa44132d8e16ef243500d90043070a6d5f2d42"><code>fdfa4413</code></a> and the 0.14.0 candidate <a href="https://github.com/dmoliveira/scikit-learn-in-rust/commit/c0b779a6cea0121199a13d6cd1c3d761cd74dbd0"><code>c0b779a6</code></a> with scikit-learn 1.10.0. Compare with <a id="v8" href="?run=v8#results">version 8</a> or the <a href="?run=products#results">six-round K-means study</a>. Each full screen used one round. Under “All timed calls”, switch between elapsed and process CPU time.</p>
     <details id="joint" hidden>
       <summary id="jointTitle"></summary>
       <table class="paired" aria-describedby="jointNote">
@@ -107,7 +108,7 @@
     </details>
     <details id="memory" hidden>
       <summary id="memoryTitle"></summary>
-      <p>A worker can start with less memory, allocate more during a call and still finish below its competitor’s peak. Compare the worker peak with the increase above each phase’s own starting RSS.</p>
+      <p>A worker can start with less memory, add more during a call and still stay below its competitor’s peak. Compare the worker peak with the increase above each phase’s own starting RSS.</p>
       <div class="versus">
         <label for="memoryPhase">Measure</label>
         <select id="memoryPhase">
@@ -193,6 +194,7 @@
     <div id="measurements" class="controls">
       <label>Recording
         <select id="run">
+          <option value="v9">Version 9 · 71 cases</option>
           <option value="v8">Version 8 · 71 cases</option>
           <option value="v7">Version 7 · 71 cases</option>
           <option value="v6">Version 6 · 71 cases</option>
@@ -812,7 +814,7 @@
       </div>
       <div>
         <h3>Clocks and memory</h3>
-        <p>Fresh processes received identical float64 buffers and a one-thread budget. We sampled peak resident memory (RSS) during warm-up, then timed three fresh fits and three full query batches per round in the original study and two per phase in versions 2–8. Feature preparation, imports and scoring were outside the timers.</p>
+        <p>Fresh processes received identical float64 buffers and a one-thread budget. We sampled peak resident memory (RSS) during warm-up, then timed three fresh fits and three full query batches per round in the original study and two per phase in versions 2–9. Feature preparation, imports and scoring were outside the timers.</p>
         <p>Elapsed time measures how long you wait. Since version 6, we also measure process CPU time across all worker threads. We read the CPU clock just outside the elapsed interval. With 1 µs resolution, clock overhead matters on very short calls. Electricity has one CPU interval for the whole replay.</p>
         <p>RSS includes the interpreter, inputs and model. Sampling can miss brief peaks. Memory retained after fitting counts toward the query’s starting RSS. Electricity predicts before each update, so both phases share a single peak.</p>
         <p>In a <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/benchatlas-v5/bytecode.md">paired import check</a>, compiling Python wrappers on startup added about 4 MiB before fitting. Since version 5, the recorder verifies precompiled wrappers for both Rust builds.</p>
@@ -828,11 +830,12 @@
   <section id="replay" aria-labelledby="replayTitle">
     <p class="eyebrow">04 / Reproduction</p>
     <h2 id="replayTitle">Check the numbers</h2>
-    <p>From the repository root, check version 8 against the version 7 inputs and control results. Export all 213 measurements with Python’s standard library.</p>
-    <pre tabindex="0"><code>python3 -S benchmarks/benchatlas_report.py docs/research/benchatlas-v8/screen.jsonl \
-  --verify-replay docs/research/benchatlas-v7/screen.jsonl \
-  --csv atlas-v8.csv &gt; atlas-v8.md</code></pre>
+    <p>From the repository root, check version 9 against the version 8 inputs and control results. Export all 213 measurements with Python’s standard library.</p>
+    <pre tabindex="0"><code>python3 -S benchmarks/benchatlas_report.py docs/research/benchatlas-v9/screen.jsonl \
+  --verify-replay docs/research/benchatlas-v8/screen.jsonl \
+  --csv atlas-v9.csv &gt; atlas-v9.md</code></pre>
     <div class="links">
+      <a href="../research/benchatlas-v9/screen.jsonl" download>Version 9 ↓</a>
       <a href="../research/benchatlas-v8/screen.jsonl" download>Version 8 ↓</a>
       <a href="../research/benchatlas-v7/screen.jsonl" download>Version 7 ↓</a>
       <a href="../research/benchatlas-v6/screen.jsonl" download>Version 6 ↓</a>
@@ -863,7 +866,7 @@
       <a href="../research/benchatlas-746357ff/quality.jsonl" download>Quality follow-up ↓</a>
       <a href="../research/benchatlas-746357ff/ecg-training.json" download>ECG training scores ↓</a>
     </div>
-    <p>To measure a new build, use the <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v8">version 8 reproduction guide</a>. Earlier guides: <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v7">version 7</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v6">version 6</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v5">version 5</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v4">version 4</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v3">version 3</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v2">version 2</a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-746357ff">original</a>. The recordings contain measurements and hashes only.</p>
+    <p>To measure a new build, use the <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v9">version 9 reproduction guide</a>. Earlier guides: <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v8">version 8</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v7">version 7</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v6">version 6</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v5">version 5</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v4">version 4</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v3">version 3</a>, <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-v2">version 2</a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/research/benchatlas-746357ff">original</a>. The recordings contain measurements and hashes only.</p>
   </section>
 </main>
 <footer class="wrap line">

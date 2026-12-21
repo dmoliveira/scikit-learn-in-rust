@@ -12,6 +12,7 @@ const recordings = {
   v5: '760635a9f89dcb78dc7bf0f187411c8ba343963a24293542ec99e9578d119769',
   v6: 'c61803df3509fe35822d01e78011bc091ade23b7088f6ece69461c90b8250bc0',
   v7: '39450da4bf8f742f85f2cbf0dcecd4ea42b88089f5279a9919825c67cb185b85',
+  v9: '7c37f7c25c96fce7853a3c61e073c51c1a88eaad6de10b6dad453c9f9cd8c68e',
   v8: '13b8ebf9a59b5dd5f857a85634083eb548c765339331c335b3b69601f5c3a917',
   forest: '52078dd8572b24503ac306950cda812e869d06f6c184f717b16ed9413d65e701',
   lanes: '14d7ff00572b34e1e78a802eef6e2456d809a8973dcf656b5ace5ccc00c23d1d',
@@ -55,6 +56,7 @@ const metrics = {
   roc_auc: 'ROC AUC ↑', wrmsse: 'WRMSSE ↓'
 };
 const comparisons = {
+  v9: {file: 'benchatlas-v9/screen', title: 'Version 9 · all 71 cases', reference: 'sklearn', prior: 'v8'},
   v8: {file: 'benchatlas-v8/screen', title: 'Version 8 · all 71 cases', reference: 'sklearn', prior: 'v7'},
   v7: {file: 'benchatlas-v7/screen', title: 'Version 7 · all 71 cases', reference: 'sklearn', prior: 'v6'},
   v6: {file: 'benchatlas-v6/screen', title: 'Version 6 · all 71 cases', reference: 'sklearn', prior: 'v5'},
@@ -382,11 +384,11 @@ function showMemory(rows, other, run) {
     if (!panel.open) return;
     panel.ontoggle = null;
     table.hidden = true;
-    body.replaceChildren();
     note.textContent = `Checking ${prior}…`;
     try {
       const previous = await recording(prior);
       if (phase.onchange !== compare) return;
+      body.replaceChildren();
       const worker = phase.value === 'peak';
       const gap = row => worker ? peakGap(row) :
         typical(row, 'rust', phase.value, 'extra_mib') - typical(row, other, phase.value, 'extra_mib');
@@ -828,7 +830,7 @@ async function chooseRun(run, requested, reference) {
       run === 'v6' ? rows.find(r => r.name === 'bank' && r.model === 'hist') :
       run === 'v5' ? rows.find(r => r.name === 'santander') :
       run === 'v4' || run === 'softmax' ? rows.find(r => r.name === 'cover') :
-      ['v3', 'lloyd', 'bounds', 'products'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
+      ['v3', 'v9', 'lloyd', 'bounds', 'products'].includes(run) ? rows.find(r => r.name === 'mnist' && r.tag === 'pixels') :
       run === 'screen' ? rows.find(r => r.name === 'fashion') :
       run === 'forest' || run === 'lanes' ? rows.find(r => r.name === 'fraud') :
       run === 'terms' ? rows.find(r => r.name === 'imdb') :
@@ -854,7 +856,7 @@ async function chooseRun(run, requested, reference) {
 const params = new URLSearchParams(location.search);
 el('run').onchange = () => chooseRun(el('run').value);
 // Case links published before the recording selector refer to the original screen.
-const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v8');
+const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v9');
 function revealTable() {
   const panel = el(location.hash.slice(1));
   if (panel?.matches('#reuse, #recurring, #memory') && !panel.hidden) {
