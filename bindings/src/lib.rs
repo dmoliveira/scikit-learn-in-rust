@@ -444,6 +444,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hard_vote_indices, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::accuracy, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::matthews, m)?)?;
+    m.add_function(wrap_pyfunction!(metrics::kappa, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::class_prf, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::probability_score, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::ranking_score, m)?)?;

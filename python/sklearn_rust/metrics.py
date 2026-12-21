@@ -83,16 +83,15 @@ def balanced_accuracy_score(y_true, y_pred, *, sample_weight=None, adjusted=Fals
     return float(score)
 
 
-def _undefined(message):
+def _undefined(message, *, stacklevel=4):
     try:
         from sklearn.exceptions import UndefinedMetricWarning  # type: ignore[import-untyped]
     except ImportError:
         UndefinedMetricWarning = UserWarning
-    warnings.warn(message, UndefinedMetricWarning, stacklevel=4)
+    warnings.warn(message, UndefinedMetricWarning, stacklevel=stacklevel)
 
 
 def _selected_labels(classes, labels, pos_label, average):
-    from ._base import _label_array
     if average == "binary":
         if len(classes) > 2:
             raise ValueError("Target is multiclass but average='binary'")
@@ -103,6 +102,11 @@ def _selected_labels(classes, labels, pos_label, average):
     if pos_label not in (None, 1):
         warnings.warn(f"pos_label={pos_label!r} is ignored when average={average!r}",
                       UserWarning, stacklevel=3)
+    return _label_codes(classes, labels)
+
+
+def _label_codes(classes, labels):
+    from ._base import _label_array
     if labels is None:
         return np.arange(len(classes), dtype=np.uintp)
     selected = _label_array(labels)
@@ -112,6 +116,31 @@ def _selected_labels(classes, labels, pos_label, average):
     # for all absent classes, each with zero true and predicted mass.
     keys = {label: i for i, label in enumerate(classes.tolist())}
     return np.array([keys.get(v, len(keys)) for v in selected.tolist()], dtype=np.uintp)
+
+
+def cohen_kappa_score(y1, y2, *, labels=None, weights=None, sample_weight=None,
+                      replace_undefined_by=np.nan):
+    """Chance-corrected agreement between two sets of single-label ratings.
+
+    With weights="linear" or "quadratic", use the distance or squared
+    distance in label order. By default all mismatches cost one. Keep
+    a sample only when both ratings are selected. Sample weights must
+    be finite and nonnegative. Undefined scores warn and default to NaN.
+    """
+    if weights is not None and not isinstance(weights, str):
+        raise ValueError("weights must be None, 'linear' or 'quadratic'")
+    value = replace_undefined_by
+    if not isinstance(value, Real) or not (-1 <= value <= 1 or value != value):
+        raise ValueError("replace_undefined_by must be NaN or a number in [-1, 1]")
+    classes, a, b, w = _classification(y1, y2, sample_weight)
+    codes = _label_codes(classes, labels)
+    score = _native.kappa(a, b, codes, weights, w)
+    if len(codes) == 1:
+        warnings.warn("A single label was found in 'y_true' and 'y_pred'.", UserWarning, stacklevel=2)
+    if np.isnan(score):
+        _undefined(f"cohen_kappa_score is undefined and set to {value}.", stacklevel=3)
+        return float(value)
+    return score
 
 
 def _mean_score(values, weights):

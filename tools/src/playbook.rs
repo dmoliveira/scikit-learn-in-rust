@@ -319,8 +319,8 @@ fn benchatlas_study() -> Result<()> {
 
 fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
     let link = browser
-        .eval("return document.querySelector('a[href=\"benchatlas.html?run=v7#results\"]').href")?;
-    ensure!(link == format!("{url}benchmarks/benchatlas.html?run=v7#results"));
+        .eval("return document.querySelector('a[href=\"benchatlas.html?run=v8#results\"]').href")?;
+    ensure!(link == format!("{url}benchmarks/benchatlas.html?run=v8#results"));
     browser.open(link.as_str().unwrap())?;
     let mut study = Value::Null;
     for width in [1280, 320] {
@@ -344,7 +344,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                new URL(el('share').href).searchParams.get('vs')!=='sklearn')
                 throw Error('wrong comparison with scikit-learn');
              for(const [run,expected] of [
-                 ['screen',70],['v7',71],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],
+                 ['screen',70],['v8',71],['v7',71],['v6',71],['v5',71],['v4',71],['v3',71],['v2',71],
                  ['forest',9],['lanes',9],['paths',6],['housing',2],['terms',2],
                  ['gradients',10],['recheck',4],
                  ['binary',5],['softmax',2],['query',5],['blocks',5],['maximum',3],['wide',3],['widecheck',3],['ridge',6],
@@ -352,14 +352,15 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
              ]) {
                  choose('run',run);
                  await ready();
-                 if(el('clocks').hidden!==!['v6','v7'].includes(run) ||
-                    el('recurring').hidden!==(run!=='v7'))
+                 const priorRun={v8:'v7',v7:'v6'}[run];
+                 if(el('clocks').hidden!==!['v6','v7','v8'].includes(run) ||
+                    el('recurring').hidden!==!priorRun || el('reuse').hidden!==(run!=='v8'))
                      throw Error(`wrong CPU summary visibility for ${run}`);
-                 if(['v6','v7'].includes(run)) {
+                 if(!el('clocks').hidden) {
                      el('clocks').open=true;
                      const [, ...batch]=(await (await fetch(el('jsonl').href)).text()).trim().split('\n').map(JSON.parse);
                      const rows=batch.filter(r=>r.model!=='online');
-                     const previous=run==='v7' ? (await (await fetch('../research/benchatlas-v6/screen.jsonl')).text())
+                     const previous=priorRun ? (await (await fetch(`../research/benchatlas-${priorRun}/screen.jsonl`)).text())
                         .trim().split('\n').slice(1).map(JSON.parse) : null;
                      const key=r=>[r.name,r.model,r.tag,r.model==='isolation' && r.options.n_estimators].filter(Boolean).join('-');
                      if(previous) el('recurring').open=true;
@@ -390,7 +391,7 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                                     !el('recurringNote').textContent.includes(`${repeated.length} did so in both.`))
                                      throw Error(`wrong repeated ${phase} gaps against ${engine}`);
                                  repeated.forEach((r,j)=>{
-                                     for(const [k,v] of [run,'v6'].entries()) {
+                                     for(const [k,v] of [run,priorRun].entries()) {
                                          const tr=table.tBodies[j].rows[k];
                                          const recorded=k?before.get(key(r)):r;
                                          const shown=['median_ms','cpu_median_ms'].map(field=>
@@ -402,14 +403,37 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                                  });
                              }
                          }
+                         if(run==='v8') {
+                             el('reuse').open=true;
+                             const end=performance.now()+5000;
+                             while(!el('reuseRows').rows.length && performance.now()<end) await frame();
+                             const expected=engine==='baseline' ? '1,54,60,52,10,52,61,50,100,46,60,44'
+                                                                : '1,33,38,31,10,33,39,31,100,39,41,35';
+                             const shown=[...el('reuseRows').querySelectorAll('th,td')].map(c=>c.textContent).join();
+                             if(shown!==expected ||
+                                el('reuseCase').options.length!==70 || el('reuseCase').value!=='arxiv-ridge_class')
+                                 throw Error(`wrong ${engine} projections: ${shown} (${el('reuseNote').textContent}) `+
+                                     `case ${el('reuseCase').value} of ${el('reuseCase').options.length} at ${innerWidth}px`);
+                             if(engine==='sklearn') {
+                                 const outcomes=()=>[...el('projectionRows').rows].map(r=>r.cells[3].textContent).join();
+                                 if(outcomes()!=='Yes,No,No') throw Error('wrong Arxiv projection');
+                                 choose('reuseCase','fraud-hist');
+                                 if(outcomes()!=='No,No,Yes' || el('variant').value!=='fraud-hist' ||
+                                    !el('projectionLink').href.endsWith('?run=v8&case=fraud-hist#reuse'))
+                                     throw Error(`wrong Fraud projection ${outcomes()} or link ${el('projectionLink').href}`);
+                                 choose('reuseCase','arxiv-ridge_class');
+                             }
+                         }
                          if([...el('clockDifferences').querySelectorAll('a')].map(a=>a.search).join()!==links.join() ||
                             document.documentElement.scrollWidth>innerWidth)
                              throw Error(`wrong ${engine} single-clock links or overflow`);
                      }
                      el('clocks').open=false;
                      el('recurring').open=false;
+                     el('reuse').open=false;
                  }
                  const screen={
+                     v8:['arxiv-ridge_class','164035a9','45,53,65,14',29,46,29,'cover-linear','v7',27,33,'mnist-cluster-pixels',30],
                      v7:['fraud-hist','bb63a3ca','45,54,63,14',33,34,19,'cover-linear','v6',24,29,'cover-linear'],
                      v6:['bank-hist','bf95fd5e','44,50,65,14',29,45,29,'har-linear','v5',25,28,'fraud-hist'],
                      v5:['santander-linear','58fdd635','46,45,66,14',28,55,38,'har-linear','v4',21,24],
@@ -631,10 +655,10 @@ fn check_benchatlas(browser: &mut Browser, url: &str) -> Result<()> {
                 if(cases.size!==expected || csv.trim().split('\n').length!==1+3*expected)
                     throw Error('missing BenchAtlas results: '+run);
                 verified+=cases.size;
-                if(['v5','v6','v7'].includes(run) && ((csv.match(/,shared_replay,,,,/g)||[]).length!==6 ||
+                if(['v5','v6','v7','v8'].includes(run) && ((csv.match(/,shared_replay,,,,/g)||[]).length!==6 ||
                    (csv.match(/,per_phase,/g)||[]).length!==207))
                     throw Error(`wrong memory scope in the ${run} CSV`);
-                if(['v6','v7'].includes(run)) {
+                if(['v6','v7','v8'].includes(run)) {
                     const [header,...rows]=csv.trim().split(/\r?\n/);
                     if(!header.endsWith(',fit_cpu_ms,response_cpu_ms,replay_cpu_ms') ||
                        rows.some(line=>{
@@ -4045,6 +4069,7 @@ pub fn live() -> Result<()> {
         "benchmarks/benchatlas.html",
         "benchmarks/benchatlas.css",
         "benchmarks/benchatlas.js",
+        "research/benchatlas-v8/screen.jsonl",
         "research/benchatlas-v7/screen.jsonl",
         "research/benchatlas-v6/screen.jsonl",
         "research/fraud-selection.jsonl",

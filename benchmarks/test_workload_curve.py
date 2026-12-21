@@ -56,6 +56,35 @@ class WorkloadControls(unittest.TestCase):
         self.assertIn("| scikit-learn | Response | 1 | 1 | 0 |", report)
         self.assertIn("| scikit-learn | Fit | sample · Ridge a | 2.000 | 1.000 | 4.000 | 3.000 |", report)
 
+    def test_model_reuse_compares_whole_batches_on_both_clocks(self):
+        from benchatlas_report import reuse_comparisons, reuse_wins
+
+        def case(tag, fit, response, *, cpu=None, error=1.):
+            def engine(train, query, work):
+                return dict(fit=dict(median_ms=train, cpu_median_ms=work),
+                            predict=dict(median_ms=query, cpu_median_ms=query))
+            trial = dict(rust=engine(fit, response, fit if cpu is None else cpu),
+                         sklearn=engine(2., 1., 2.), baseline=engine(1., 0.5, 1.))
+            quality = {e: dict(score=error if e == "rust" else 1.) for e in trial}
+            return dict(name="sample", model="linear", tag=tag, metric="rmse", quality=quality, trials=[trial])
+
+        cheap_fit = case("train", 1., 1.1)
+        cheap_query = case("query", 7., .5)
+        rows = [cheap_fit, cheap_query, case("worse", .1, .1, error=1.000001),
+                case("cpu", .1, .1, cpu=100.), dict(model="online")]
+        self.assertEqual(reuse_wins(rows, "sklearn", 1), {("sample", "linear", "train")})
+        self.assertEqual(reuse_wins(rows, "sklearn", 10), set())  # Both totals tie at 12.
+        self.assertEqual(reuse_wins(rows, "sklearn", 100), {("sample", "linear", "query")})
+        self.assertFalse(reuse_wins(rows, "baseline", 100))
+        # Same number of qualifying cases in each screen, different variants.
+        prior = [case("other", 1., 1.1), cheap_query]
+        report = list(reuse_comparisons(rows, prior))
+        self.assertIn("| scikit-learn | 1 | 1 | 1 | 0 |", report)
+        self.assertIn("| scikit-learn | 100 | 1 | 1 | 1 |", report)
+        tie = case("decimal", .25, .025)
+        tie["trials"][0]["sklearn"] = case("other", .1, .1)["trials"][0]["rust"]
+        self.assertFalse(reuse_wins([tie], "sklearn", 2))
+
     def test_cpu_trials_exclude_warmup_and_keep_interleaved_work_together(self):
         import csv
         from functools import partial

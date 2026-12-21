@@ -65,6 +65,43 @@ def test_matthews_preserves_wide_labels_and_rare_classes():
             rust.matthews_corrcoef(y, y, sample_weight=bad)
 
 
+@pytest.mark.parametrize("mode", [None, "linear", "quadratic"])
+@pytest.mark.parametrize("labels", [None, ["high", "spare", "low", "mid"], ["mid", "low"]])
+def test_kappa_uses_label_positions_after_restricting_both_ratings(mode, labels):
+    y = np.array(["low", "mid", "mid", "low", "high", "mid"])
+    pred = np.array(["mid", "high", "low", "low", "high", "unknown"])
+    w = np.array([2., 4., 1., .25, 0., 3.])[::-1]
+    options = dict(labels=labels, weights=mode, sample_weight=w)
+    expected = metrics.cohen_kappa_score(y, pred, **options)
+    assert rust.cohen_kappa_score(y[:, None], pred, **options) == pytest.approx(expected)
+    assert rust.cohen_kappa_score(pred, y, **options) == pytest.approx(expected)
+
+
+def test_kappa_preserves_wide_labels_and_does_not_require_a_square_table():
+    values = np.arange(100_003, dtype=np.uint64) + np.uint64(2**63)
+    assert rust.cohen_kappa_score(values, values) == 1.
+    assert rust.cohen_kappa_score(values, values[::-1], weights="quadratic") == pytest.approx(-1.)
+    a, b, c = values[:3].tolist()
+    w = [np.finfo(float).max, np.nextafter(0., 1.), np.nextafter(0., 1.)]
+    assert rust.cohen_kappa_score([a, b, c], [a, c, b], sample_weight=w) == .5
+
+
+def test_kappa_warns_for_undefined_agreement_and_rejects_invalid_options():
+    kappa = rust.cohen_kappa_score
+    with pytest.warns(UndefinedMetricWarning, match="undefined"):
+        assert np.isnan(kappa([1, 2], [3, 3], labels=[1, 2]))
+    with pytest.warns(UndefinedMetricWarning):
+        assert kappa([0, 1], [0, 1], sample_weight=[0, 0], replace_undefined_by=-1) == -1
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert kappa(["a"], ["a"], replace_undefined_by=.25) == .25
+    assert [w.category for w in caught] == [UserWarning, UndefinedMetricWarning]
+    for opts in (dict(labels=[]), dict(labels=[2]), dict(weights="square"),
+                 dict(replace_undefined_by=1.1), dict(sample_weight=[-1, 2])):
+        with pytest.raises(ValueError):
+            kappa([0, 1], [2, 1], **opts)
+
+
 def test_undefined_metrics_warn_only_for_the_requested_component():
     with pytest.warns(UndefinedMetricWarning, match="Precision") as caught:
         assert rust.precision_score([1, 0], [0, 0]) == 0.

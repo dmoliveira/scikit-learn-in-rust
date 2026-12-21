@@ -118,6 +118,29 @@ pub fn matthews(
 }
 
 #[pyfunction]
+#[pyo3(signature = (a, b, labels, weights=None, sample_weight=None))]
+pub fn kappa(
+    py: Python<'_>,
+    a: Classes<'_>,
+    b: Classes<'_>,
+    labels: Classes<'_>,
+    weights: Option<&str>,
+    sample_weight: Option<Y<'_>>,
+) -> PyResult<f64> {
+    let mode = match weights {
+        None => KappaWeight::Nominal,
+        Some("linear") => KappaWeight::Linear,
+        Some("quadratic") => KappaWeight::Quadratic,
+        _ => return Err(invalid("weights must be None, 'linear' or 'quadratic'")),
+    };
+    let (a, b) = (a.as_array().to_owned(), b.as_array().to_owned());
+    let labels = labels.as_array().to_owned();
+    let w = sample_weight.map(|v| v.as_array().to_owned());
+    py.detach(|| cohen_kappa_score(&a, &b, &labels, mode, w.as_ref()))
+        .map_err(invalid)
+}
+
+#[pyfunction]
 #[pyo3(signature = (a, b, labels, beta, micro, sample_weight=None))]
 pub fn class_prf<'py>(
     py: Python<'py>,

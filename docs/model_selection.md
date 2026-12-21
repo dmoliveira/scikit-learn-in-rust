@@ -266,6 +266,43 @@ metric separately. The [Rust reduction](../src/metrics/class_scores.rs)
 returns NaN for a missing denominator and uses space proportional to
 the number of distinct labels.
 
+### How far apart are two ratings?
+
+Two reviewers each agree with the reference on one of three tickets.
+One swaps adjacent priorities. The other swaps the two extremes. With
+one ticket in each class, a random pairing also agrees one third of the
+time. Both reviewers therefore get a Cohen’s kappa of zero when all
+mistakes cost the same.
+
+```python
+from math import isclose
+from sklearn_rust.metrics import cohen_kappa_score
+
+priority = ["low", "medium", "high"]
+near = ["medium", "low", "high"]
+far = ["high", "medium", "low"]
+for ratings, linear, quadratic in [(near, .25, .5), (far, -.5, -1.)]:
+    opts = dict(labels=priority)
+    assert cohen_kappa_score(priority, ratings, **opts) == 0.
+    assert isclose(cohen_kappa_score(priority, ratings, weights="linear", **opts), linear)
+    assert isclose(cohen_kappa_score(priority, ratings, weights="quadratic", **opts), quadratic)
+```
+
+Pass the scale in order: the default sorts the observed labels, which
+would put “high” first here. A two-step mistake costs twice as much
+with linear weights and four times as much with quadratic weights.
+Unused levels still count as steps. If either rating falls outside
+`labels`, the entire pair drops out. At least one label must occur in
+the first set of ratings.
+
+Use `sample_weight` for finite, nonnegative weights on individual
+pairs. If no positive weight remains or chance disagreement is zero,
+Python warns and returns NaN. Set `replace_undefined_by` to a number
+from −1 to 1 to change that value. The [Rust implementation](../src/metrics/kappa.rs)
+takes an explicit label order and a `KappaWeight`. It returns NaN for
+undefined agreement and stores two counts per level, so doubling the
+number of levels doubles the space for counts.
+
 ### How much should you trust a probability?
 
 Two classifiers rank four payments in exactly the same order. Both miss

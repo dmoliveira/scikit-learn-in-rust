@@ -232,7 +232,7 @@ def main():
     def optional_version(name):
         return import_module(name).__version__ if find_spec(name) is not None else None
 
-    host = dict(benchmark_version=7, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
+    host = dict(benchmark_version=8, cpu=cpu_name(), host=platform.platform(), threads=1, seed=42,
                 cpu_timer="process_time_ns", cpu_resolution_s=time.get_clock_info("process_time").resolution,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
                 pandas=optional_version("pandas"), pyarrow=optional_version("pyarrow"),

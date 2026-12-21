@@ -4,6 +4,38 @@ use sklearn_rust::{
 };
 
 #[test]
+fn kappa_uses_ordered_label_distances_and_excludes_both_sides_of_a_miss() {
+    use native::{KappaWeight::*, cohen_kappa_score as kappa};
+    let a = array![8, 8, 5, usize::MAX, 11, 8];
+    let b = array![8, 5, usize::MAX, usize::MAX, 8, 11];
+    let ids = array![5, 6, 8, usize::MAX];
+    let w = array![1., 3., 2., 0., 100., 200.];
+    // Retained ranks (2,2), (2,0), (0,3). The unused 6 still has a rank.
+    for (mode, expected) in [(Nominal, -2. / 13.), (Linear, -0.5), (Quadratic, -0.8)] {
+        let value = kappa(&a, &b, &ids, mode, Some(&w)).unwrap();
+        assert!((value - expected).abs() < 1e-14);
+        assert_eq!(kappa(&b, &a, &ids, mode, Some(&w)), Ok(value));
+    }
+    assert!(kappa(&a, &b, &array![11], Linear, None).unwrap().is_nan());
+    assert!(kappa(&a, &b, &array![6], Nominal, None).is_err());
+    assert!(kappa(&a, &b, &ids, Linear, Some(&array![1.])).is_err());
+}
+
+#[test]
+fn kappa_keeps_rare_disagreement_when_the_dominant_rating_is_unanimous() {
+    use native::{KappaWeight::*, cohen_kappa_score as kappa};
+    let a = array![0, 1, 2];
+    let b = array![0, 2, 1];
+    let tiny = f64::from_bits(1);
+    let w = array![f64::MAX, tiny, tiny];
+    for (mode, expected) in [(Nominal, 0.5), (Linear, 2. / 3.), (Quadratic, 0.8)] {
+        let value = kappa(&a, &b, &a, mode, Some(&w)).unwrap();
+        assert!((value - expected).abs() < 1e-15);
+        assert_eq!(kappa(&a, &a, &a, mode, Some(&w)), Ok(1.));
+    }
+}
+
+#[test]
 fn matthews_uses_all_class_margins_and_handles_constant_predictions() {
     use native::matthews_corrcoef as mcc;
     let y = array![4, 4, 4, usize::MAX, usize::MAX, 9];

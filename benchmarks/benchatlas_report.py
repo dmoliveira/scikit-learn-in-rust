@@ -334,6 +334,38 @@ def repeated_gaps(rows, prior):
         yield from details
 
 
+def reuse_wins(rows, other, batches):
+    """Equal or better quality and strictly less total time on both clocks."""
+    def cost(row, engine, measure):
+        # Each median of round medians can have quarter-nanosecond steps.
+        # Use integer units so 0.1 + 2 × 0.1 ms ties 0.25 + 2 × 0.025 ms.
+        fit, response = (round(measure(row, engine, p) * 4_000_000) for p in ("fit", "predict"))
+        return fit + batches * response
+
+    return {(r["name"], r["model"], r["tag"]) for r in rows
+            if r["model"] != "online" and quality_cost(r, "rust") <= quality_cost(r, other)
+            and all(cost(r, "rust", clock) < cost(r, other, clock) for clock in (timing, cpu_time))}
+
+
+def reuse_comparisons(rows, prior):
+    count = sum(r["model"] != "online" for r in rows)
+    if not count:
+        return
+    yield "\n### What if you reuse the fitted model?\n"
+    yield (f"On {count} batch cases, estimate **one fit + N × one full response** from the "
+           "recorded medians. Count a case only if new Rust matched or beat the primary "
+           "score and the estimated total was strictly lower on both clocks. Repeated means "
+           "the same case qualified in both screens. This projection assumes fixed batch size "
+           "and cost. It excludes interleaved updates, does not require lower memory and "
+           "does not measure sustained throughput or single-row latency.\n")
+    yield "| Reference | Full batches | Prior | Current | Repeated |"
+    yield "|---|---:|---:|---:|---:|"
+    for engine, label in (("sklearn", "scikit-learn"), ("baseline", "Old Rust")):
+        for batches in (1, 10, 100):
+            before, now = (reuse_wins(screen, engine, batches) for screen in (prior, rows))
+            yield f"| {label} | {batches} | {len(before)} | {len(now)} | {len(before & now)} |"
+
+
 def cpu_comparisons(rows):
     batches = [r for r in rows if r["model"] != "online"]
     if not batches:
@@ -495,6 +527,8 @@ def render(host, rows, old, new, *, prior=None):
             yield from repeated_wins(rows, prior)
             if version >= 7:
                 yield from repeated_gaps(rows, prior)
+            if version >= 8:
+                yield from reuse_comparisons(rows, prior)
         yield "\n## All datasets\n"
     reference_count = sum(r.get("ridge_errors") is not None for r in rows)
     sparse_rows = [r for r in rows if r.get("ridge_reference") == "sparse"]
