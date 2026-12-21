@@ -104,12 +104,32 @@
         <a href="#overview">Change comparison ↑</a>
       </div>
     </details>
+    <details id="memory" hidden>
+      <summary id="memoryTitle"></summary>
+      <p>A worker can start with less memory, allocate more during a call and still finish below its competitor’s peak. Compare the worker peak with the increase above each phase’s own starting RSS.</p>
+      <div class="versus">
+        <label for="memoryPhase">Measure</label>
+        <select id="memoryPhase">
+          <option value="peak">Worker peak</option>
+          <option value="fit">Fit increase</option>
+          <option value="predict">Query increase</option>
+        </select>
+        <a href="#overview">Change comparison ↑</a>
+      </div>
+      <p id="memoryNote" class="key" aria-live="polite"></p>
+      <table id="memoryTable" class="paired" aria-describedby="memoryNote" hidden>
+        <caption>Extra MiB used by Rust. Open either amount for the original measurements. The last column compares whole-worker peaks in both versions.</caption>
+        <thead><tr><th scope="col">Case</th><th scope="col">v8</th><th scope="col">v9</th><th scope="col">Rust peak</th></tr></thead>
+        <tbody id="memoryRows"></tbody>
+      </table>
+      <p class="key">Ties do not count. Worker peaks include all 71 cases. The two Electricity replays share one peak across updates and predictions, so each phase comparison covers 69 cases. Sampling can miss brief peaks.</p>
+    </details>
     <details id="reuse" hidden>
       <summary id="reuseTitle"></summary>
       <p>Estimate one fit plus 1, 10 or 100 full responses at the recorded batch size. Each batch costs the same in this projection. We measured individual calls, not sustained throughput.</p>
       <table class="paired">
         <caption id="reuseNote" aria-live="polite"></caption>
-        <thead><tr><th scope="col">Batches</th><th scope="col">v7</th><th scope="col">v8</th><th scope="col">Both</th></tr></thead>
+        <thead><tr><th scope="col">Batches</th><th scope="col" id="reusePrior"></th><th scope="col" id="reuseCurrent"></th><th scope="col">Both</th></tr></thead>
         <tbody id="reuseRows"></tbody>
       </table>
       <p class="key">Count a case if Rust matched or beat the score at six decimals and the projected total was lower on both clocks. “Both” means the same case qualified in both versions. Memory is separate. Electricity interleaves updates and predictions, so its two cases are excluded.</p>

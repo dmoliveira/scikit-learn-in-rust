@@ -190,9 +190,10 @@ function overview(rows, run) {
   if (includeQuality) {
     el(`${run}OverviewNote`).hidden = false;
     showJoint(joint, other, comparisons[run].prior);
-    if (['v6', 'v7', 'v8'].includes(run)) showClocks(rows, other);
-    if (['v7', 'v8'].includes(run)) showRecurring(rows, other, run);
-    if (run === 'v8') showReuse(rows, other, run);
+    if (['v6', 'v7', 'v8', 'v9'].includes(run)) showClocks(rows, other);
+    if (['v7', 'v8', 'v9'].includes(run)) showRecurring(rows, other, run);
+    if (['v8', 'v9'].includes(run)) showReuse(rows, other, run);
+    if (run === 'v9') showMemory(rows, other, run);
     el('gaps').hidden = false;
     el('gapTitle').textContent = `Where did new Rust trail ${referenceName(other)}?`;
     el('gapReference').textContent = referenceName(other);
@@ -223,6 +224,8 @@ function showReuse(rows, other, run) {
   const batch = rows.filter(r => r.model !== 'online');
   const wins = (cases, n) => cases.filter(r => projection(r, other, n).qualifies).map(caseId);
   el('reuseTitle').textContent = `One fit, many batches: when does Rust beat ${referenceName(other)}?`;
+  el('reusePrior').textContent = prior;
+  el('reuseCurrent').textContent = run;
   el('reuseRows').replaceChildren();
   note.textContent = '';
   panel.hidden = false;
@@ -351,6 +354,65 @@ function showRecurring(rows, other, run) {
           tr.insertCell().textContent = number(data.get(id).cpu);
         }
       }
+      table.hidden = !repeated.length;
+    } catch (error) {
+      if (phase.onchange === compare) {
+        note.textContent = error.message;
+        panel.ontoggle = compare;
+      }
+    }
+  };
+  phase.onchange = panel.ontoggle = compare;
+  compare();
+}
+
+function showMemory(rows, other, run) {
+  const prior = comparisons[run].prior;
+  const panel = el('memory');
+  const note = el('memoryNote');
+  const phase = el('memoryPhase');
+  const table = el('memoryTable');
+  const body = el('memoryRows');
+  const peakGap = row => rss(row, 'rust') - rss(row, other);
+  el('memoryTitle').textContent = `Where did Rust use more memory than ${referenceName(other)} in both ${prior} and ${run}?`;
+  panel.hidden = false;
+  const compare = async () => {
+    if (!panel.open) return;
+    panel.ontoggle = null;
+    table.hidden = true;
+    body.replaceChildren();
+    note.textContent = `Checking ${prior}…`;
+    try {
+      const previous = await recording(prior);
+      if (phase.onchange !== compare) return;
+      const worker = phase.value === 'peak';
+      const gap = row => worker ? peakGap(row) :
+        typical(row, 'rust', phase.value, 'extra_mib') - typical(row, other, phase.value, 'extra_mib');
+      const larger = cases => cases.filter(r => (worker || r.model !== 'online') && gap(r) > 0);
+      const before = new Map(larger(previous.rows).map(r => [caseId(r), r]));
+      const now = larger(rows);
+      const repeated = now.filter(r => before.has(caseId(r))).sort((a, b) => gap(b) - gap(a));
+      let lower = 0;
+      for (const row of repeated) {
+        const old = before.get(caseId(row));
+        const label = `${datasets[row.name]} · ${variant(row)}`;
+        const tr = body.insertRow();
+        const th = element('th', label);
+        th.scope = 'row';
+        tr.append(th);
+        for (const [version, data] of [[prior, old], [run, row]]) {
+          const link = element('a', number(gap(data)));
+          link.href = caseURL(data, version);
+          link.setAttribute('aria-label', `${version}: ${label}, ${link.textContent} MiB more`);
+          tr.insertCell().append(link);
+        }
+        const peaks = [peakGap(old), peakGap(row)];
+        const smaller = Math.max(...peaks) < 0;
+        if (smaller) lower++;
+        tr.insertCell().textContent = smaller ? 'Lower' : Math.min(...peaks) > 0 ? 'Higher' : 'Mixed or tied';
+      }
+      note.textContent = `${before.size} cases used more in ${prior}, ${now.length} in ${run}. ${repeated.length} did so in both.` +
+        (worker ? '' : ` In ${lower} of those, Rust still had a lower worker peak both times.`);
       table.hidden = !repeated.length;
     } catch (error) {
       if (phase.onchange === compare) {
@@ -627,7 +689,7 @@ function display(row, host, updateURL) {
   el('source').href = `https://dmoliveira.github.io/bench-atlas/datasets/${row.name}/`;
   drawTable(row, host);
   const other = el('versus').value;
-  if (el('run').value === 'v8') showProjection(row, other);
+  if (['v8', 'v9'].includes(el('run').value)) showProjection(row, other);
   const delta = measure => change(measure(row, other), measure(row, 'rust'));
   el('comparison').textContent = `New Rust vs ${referenceName(other)}: fit time ${delta(fit)}, response time ${delta(response)}, peak RSS ${delta(rss)}.`;
   el('check').textContent = describe(row);
@@ -690,7 +752,8 @@ async function chooseRun(run, requested, reference) {
   el('counts').replaceChildren();
   el('legend').hidden = true;
   el('gapPhase').onchange = null;
-  for (const panel of [el('gaps'), el('joint'), el('clocks'), el('recurring'), el('reuse')]) {
+  el('memoryPhase').onchange = null;
+  for (const panel of [el('gaps'), el('joint'), el('clocks'), el('recurring'), el('reuse'), el('memory')]) {
     panel.ontoggle = null;
     panel.hidden = true;
     panel.open = false;
@@ -745,7 +808,7 @@ async function chooseRun(run, requested, reference) {
       }
     };
     el('jointCase').onchange = inspect;
-    if (run === 'v8') {
+    if (['v8', 'v9'].includes(run)) {
       const choices = rows.filter(r => r.model !== 'online')
         .map(r => new Option(`${datasets[r.name]} · ${variant(r)}`, caseId(r)))
         .sort((a, b) => a.text.localeCompare(b.text));
@@ -792,7 +855,7 @@ el('run').onchange = () => chooseRun(el('run').value);
 const initialRun = params.get('run') || (params.has('case') ? 'screen' : 'v8');
 function revealTable() {
   const panel = el(location.hash.slice(1));
-  if (panel?.matches('#reuse, #recurring') && !panel.hidden) {
+  if (panel?.matches('#reuse, #recurring, #memory') && !panel.hidden) {
     panel.open = true;
     panel.scrollIntoView();
   }
