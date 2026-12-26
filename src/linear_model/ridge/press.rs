@@ -295,6 +295,14 @@ pub(super) fn fit(
     })
 }
 
+fn multiply(left: ArrayView2<'_, f64>, right: ArrayView2<'_, f64>) -> Matrix {
+    #[cfg(target_os = "macos")]
+    if let Some(product) = accelerate::multiply(left, right) {
+        return product;
+    }
+    left.dot(&right)
+}
+
 // With Q = A V and D[j,a] = 1/(lambda[j] + penalty[a]), the fitted
 // responses are Q (D[:,a] * Z) and leverages are (Q * Q) D, plus the
 // intercept contribution. Compute all penalties together in row blocks.
@@ -319,17 +327,19 @@ fn blocked(
         return None;
     }
     // Keep the ordered computation for poorly conditioned systems.
-    let largest = 1. / inverse[[0, 0]];
-    if inverse
-        .iter()
-        .any(|&v| !v.is_normal() || v * largest > 1. / f64::EPSILON.sqrt())
-    {
+    // Eigenvalues are descending. Compare the extreme inverse factors
+    // within each system, independently of the order of the grid.
+    if inverse.rows().into_iter().any(|row| {
+        !row[0].is_normal() || !row[p - 1].is_normal() || row[p - 1] * f64::EPSILON.sqrt() > row[0]
+    }) {
         return None;
     }
+    // Adjacent columns vary the penalty for one response. This also
+    // matches the last (contiguous) axis of stored per-row errors.
     let weights = Matrix::from_shape_fn((p, width), |(j, col)| {
-        inverse[[col / k, j]] * z[[j, col % k]]
+        inverse[[col % count, j]] * z[[j, col / count]]
     });
-    let mut scores = Matrix::zeros((count, if opts.alpha_per_target { k } else { 1 }));
+    let mut scores = Matrix::zeros((if opts.alpha_per_target { k } else { 1 }, count));
     let mass = c.root.dot(&c.root);
     let rows = 512.min((1 << 18) / p.max(width));
     let mut block = Matrix::zeros((rows, p));
@@ -338,10 +348,10 @@ fn blocked(
         let roots = c.root.slice(s![start..start + size]);
         let mut a = block.slice_mut(s![..size, ..]);
         center_rows(a.view_mut(), x.view(), roots, &c.mx, start, None);
-        let mut q = a.dot(vectors);
-        let predictions = q.dot(&weights);
+        let mut q = multiply(a.view(), vectors.view());
+        let predictions = multiply(q.view(), weights.view());
         q.mapv_inplace(|v| v * v);
-        let leverage = q.dot(&inverse.t());
+        let mut leverage = multiply(q.view(), inverse.t());
         for (i, &root) in roots.iter().enumerate() {
             if root == 0. {
                 continue;
@@ -352,16 +362,21 @@ fn blocked(
             } else {
                 1.
             };
-            for a in 0..count {
-                let denom = base - leverage[[i, a]];
-                // Avoid amplifying differences in the product summation order.
-                if !denom.is_finite() || denom < 1e-4 {
-                    return None;
-                }
-                for t in 0..k {
-                    let residual = root * (y[t] - c.my[t]) - predictions[[i, a * k + t]];
-                    let loss = c.scale * (residual / denom).powi(2);
-                    scores[[a, if opts.alpha_per_target { t } else { 0 }]] -= loss;
+            let mut denom = leverage.row_mut(i);
+            denom.mapv_inplace(|h| base - h);
+            // Avoid amplifying differences in the product summation order.
+            if denom.iter().any(|&d| !d.is_finite() || d < 1e-4) {
+                return None;
+            }
+            let row = predictions.row(i);
+            for (t, fit) in row.as_slice()?.chunks_exact(count).enumerate() {
+                let target = root * (y[t] - c.my[t]);
+                let mut totals = scores.row_mut(if opts.alpha_per_target { t } else { 0 });
+                let totals = totals.as_slice_mut()?;
+                let denom = denom.as_slice()?;
+                for a in 0..count {
+                    let loss = c.scale * ((target - fit[a]) / denom[a]).powi(2);
+                    totals[a] -= loss;
                     if let Some(out) = errors {
                         out[[start + i, t, a]] = loss;
                     }
@@ -370,7 +385,7 @@ fn blocked(
         }
     }
     // If rounding could decide the winner, replay in the original order.
-    for column in scores.columns() {
+    for column in scores.rows() {
         let best = column.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         if column.iter().any(|s| !s.is_finite())
             || column
@@ -382,7 +397,7 @@ fn blocked(
             return None;
         }
     }
-    Some(scores)
+    Some(scores.reversed_axes().as_standard_layout().into_owned())
 }
 
 fn deleted(
