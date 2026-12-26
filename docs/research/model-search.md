@@ -1,18 +1,20 @@
 # How many model searches fit in a minute?
 
-The modified Rust wheel finished **39 and 42** Ridge searches in two
-60-second runs. Scikit-learn finished **4 and 12**. Both returned the
-same selected penalties on every shared split and the same first-refit
-image labels. The short, controlled comparison replicated on a second
-Mac; the minute counts come from one busy machine. More chances to
-check a result do not establish higher predictive quality.
+On an M1, modified Rust finished **168 Ridge searches in each of two
+minutes**. Scikit-learn finished **43 and 42**. On a busy M5 Pro the
+counts were 39 and 42 versus 4 and 12. Both engines selected the same
+penalty on every shared split and returned the same first-refit image
+labels. The extra searches let us measure how often a different fold
+partition changed the selected penalty. They do not establish higher
+predictive quality.
 
-![Paired CPU speedups on two Macs and cumulative counts for both one-minute runs.](model-search.svg)
+![Paired CPU speedups and searches completed in one minute on two Macs.](model-search.svg)
 
 **Figure 2.** Left: each point is the reference time divided by the
 modified Rust time in one round. Vertical bars mark medians. Right:
 the solid line shows round 1 (Rust first), the dashed line round 2
-(scikit-learn first). A step counts one dataset, three folds, five
+(scikit-learn first). The endpoint labels show both counts in that
+order. The panels have different vertical scales. A step counts one dataset, three folds, five
 penalties and the final refit. The released Rust wheel appears only in
 the short comparison.
 
@@ -129,7 +131,7 @@ with no independent implementation or new sample of datasets.
 
 ## One-minute pilot
 
-[Completion times, selected penalties and scores](search-minute.jsonl)
+[M5 Pro recording](search-minute.jsonl) · [M1 recording](search-minute-peer.jsonl)
 
 Each worker warmed up all three tasks at seed 41. It then cycled through
 Fashion-MNIST (60,000 / 10,000; 784 pixels), CIFAR-10 (50,000 / 10,000;
@@ -140,38 +142,63 @@ was scored only for the first finished model per task, after timing.
 Each additional search measures sensitivity to a new fold partition.
 Repeated searches share observations and the same five penalties.
 
-| Round / engine in execution order | Complete at 20 / 40 / 60 s | Fashion / CIFAR / regression | Last completion elapsed / CPU, s | Including overrun elapsed / CPU, s | Peak RSS MiB |
+| Host · round / engine in execution order | Complete at 20 / 40 / 60 s | Fashion / CIFAR / regression | Last completion elapsed / CPU, s | Including overrun elapsed / CPU, s | Peak RSS MiB |
 |---|---:|---:|---:|---:|---:|
-| 1 · modified Rust | 12 / 30 / 39 | 13 / 13 / 13 | 59.99 / 35.38 | 64.15 / 37.97 | 1,348 |
-| 1 · scikit-learn | 0 / 3 / 4 | 2 / 1 / 1 | 59.05 / 17.96 | 61.42 / 19.10 | 2,493 |
-| 2 · scikit-learn | 3 / 9 / 12 | 4 / 4 / 4 | 48.29 / 35.63 | 60.22 / 43.28 | 2,348 |
-| 2 · modified Rust | 9 / 24 / 42 | 14 / 14 / 14 | 58.02 / 34.80 | 60.61 / 37.06 | 1,278 |
+| M5 Pro · 1 Rust | 12 / 30 / 39 | 13 / 13 / 13 | 59.99 / 35.38 | 64.15 / 37.97 | 1,348 |
+| M5 Pro · 1 scikit-learn | 0 / 3 / 4 | 2 / 1 / 1 | 59.05 / 17.96 | 61.42 / 19.10 | 2,493 |
+| M5 Pro · 2 scikit-learn | 3 / 9 / 12 | 4 / 4 / 4 | 48.29 / 35.63 | 60.22 / 43.28 | 2,348 |
+| M5 Pro · 2 Rust | 9 / 24 / 42 | 14 / 14 / 14 | 58.02 / 34.80 | 60.61 / 37.06 | 1,278 |
+| M1 · 1 Rust | 54 / 111 / 168 | 56 / 56 / 56 | 59.64 / 59.53 | 60.62 / 60.51 | 1,330 |
+| M1 · 1 scikit-learn | 13 / 28 / 43 | 15 / 14 / 14 | 59.74 / 59.67 | 60.29 / 60.22 | 2,347 |
+| M1 · 2 scikit-learn | 13 / 28 / 42 | 14 / 14 / 14 | 56.55 / 56.49 | 60.01 / 59.95 | 2,395 |
+| M1 · 2 Rust | 54 / 111 / 168 | 56 / 56 / 56 | 59.74 / 59.63 | 60.68 / 60.56 | 1,345 |
 
 The process high-water mark here includes loading, warm-up and the last
 incomplete search. A search crossing 60 seconds earns no credit. Process
-CPU below elapsed time, especially during the first scikit-learn run,
-shows unequal access to CPU time. The pilot fixes elapsed time; it
-cannot estimate a throughput ratio under equal CPU allocation.
+CPU below elapsed time, especially during the first M5 Pro scikit-learn
+run, shows unequal access to CPU time. On the M1 the process and elapsed
+clocks differed by less than 0.13 seconds including overruns. We fixed
+elapsed time. Neither a CPU quota nor host load was controlled, so do
+not use the counts to rank the machines.
 
-| Task | Seed 42 penalty | Seed 42 validation | First-refit holdout | Highest validation in round 1, Rust / scikit-learn | Round 2 |
+| Task | Seed 42 penalty | Seed 42 validation | First-refit holdout | Highest M5 Pro validation in round 1, Rust / scikit-learn | Round 2 |
 |---|---:|---:|---:|---:|---:|
 | Fashion-MNIST | 10 | 0.821133 | 0.8112 accuracy | 0.822417 / 0.821550 | 0.822417 / 0.822017 |
 | CIFAR-10 | 10 | 0.408740 | 0.4082 accuracy | 0.409080 / 0.408740 | 0.409080 / 0.408940 |
 | Regression | 0.1 | 0.974950 | 0.996430 RMSE | 0.974983 / 0.974950 | 0.974983 / 0.974976 |
 
-Both engines agreed on all 20,000 first-refit image decisions. Across the
-four overlapping searches in round 1 and twelve in round 2, selected
-penalties were identical and validation scores agreed within `1e-9`.
+Both engines agreed on all 20,000 first-refit image decisions on both
+machines. In the overlapping searches (4 and 12 on the M5 Pro, 43 and 42
+on the M1), selected penalties were identical and validation scores
+agreed within `1e-9`. The M1 independently reconstructed both image
+datasets. All four input array hashes per task matched the M5 Pro.
+
+### What did the additional searches reveal?
+
+The two M1 Rust runs each completed the same 56 partitions per task,
+seeds 42–97. Count each seed once. On Fashion-MNIST, the winner at
+seed 42 won **32 of 56** times. Small changes in the validation score
+coincided with changes of several orders of magnitude in the chosen
+penalty. CIFAR selected the same value in 52 of 56 partitions.
+
+| Task | Selections at penalty 0.1 / 1 / 10 / 100 / 1000 | Winning validation score, min / median / max | Best scikit-learn validation, rounds 1 / 2 |
+|---|---:|---:|---:|
+| Fashion-MNIST | 11 / 8 / 32 / 5 / 0 | .820500 / .821867 / .822433 | .822417 / .822417 |
+| CIFAR-10 | 0 / 4 / 52 / 0 / 0 | .406580 / .408220 / .409440 | .409080 / .409080 |
+| Regression | 24 / 32 / 0 / 0 / 0 | .974927 / .974954 / .974983 | .974983 / .974983 |
+
 Larger maxima after more attempts can arise from partition noise alone.
-We did not select folds or a final model by those maxima.
+The holdout remained outside those searches. We did not select folds or
+a final model by the maxima.
 
 ## Reproduce
 
 Use the [wheel instructions](iteration-budget.md#reproduce) with the same
 software: Python 3.12.16, NumPy 2.3.5, SciPy 1.18.1, scikit-learn 1.10.0
 and psutil 7.2.2. `OLD` and `RIDGE` are separate checked-hash installs
-from `19ceb163` and `4d7cb7a8`. Run the first command on both hosts,
-using the second host's result as `search-peer.jsonl`. The hosts ran
+from `19ceb163` and `4d7cb7a8`. Run the first two commands on both hosts,
+using the second host's results as `search-peer.jsonl` and
+`search-minute-peer.jsonl`. The hosts ran
 macOS 26.4.1 (M5 Pro) and 27.3 (M1). The minute pilot needs the verified
 BenchAtlas checkout in `ATLAS`. Outputs must be fresh paths.
 

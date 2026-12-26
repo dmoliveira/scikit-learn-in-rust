@@ -1,4 +1,4 @@
-"""Check the three Ridge recordings, report paired ratios and draw Figure 2."""
+"""Check the four Ridge recordings, report paired ratios and draw Figure 2."""
 import argparse
 from hashlib import sha256
 import json
@@ -20,13 +20,13 @@ def read(path):
 
 
 def check(root):
-    files = [read(root / f"search-{s}.jsonl") for s in ("paired", "peer", "minute")]
+    files = [read(root / f"search-{s}.jsonl") for s in ("paired", "peer", "minute", "minute-peer")]
     first = files[0][0]
     if first["script"] != sha256(Path(__file__).with_name("benchatlas_search.py").read_bytes()).hexdigest():
         raise ValueError("different benchmark script")
     identities, scores, holdouts = {}, {}, {}
     for j, (header, rows) in enumerate(files):
-        minute = j == 2
+        minute = j >= 2
         names = ["fashion", "cifar", "regression"] if minute else ["digits", "regression"]
         rounds = 2 if minute else 6
         budget = 60_000_000_000 if minute else None
@@ -37,9 +37,12 @@ def check(root):
         for key in ("python", "numpy", "scipy", "sklearn", "script"):
             if header[key] != first[key]:
                 raise ValueError(f"changed {key}")
-        for name in set(names).intersection(first["shapes"]):
+        if minute and any(header[k] != files[j-2][0][k] for k in ("cpu", "host")):
+            raise ValueError("minute and paired hosts differ")
+        for name in names:
+            reference = first if name in first["shapes"] else files[2][0]
             for key in ("hashes", "shapes"):
-                if header[key][name] != first[key][name]:
+                if header[key][name] != reference[key][name]:
                     raise ValueError(f"different {name} inputs")
         expected = [(group, i) for group in ([names] if minute else [[n] for n in names])
                     for i in range(1, rounds + 1)]
@@ -55,14 +58,14 @@ def check(root):
                     raise ValueError("wheel mismatch")
                 if minute:
                     trials = result["completed"]
-                    if result["elapsed_ns"] < budget or not trials:
+                    if result["elapsed_ns"] < budget or not trials or result["peak_mib"] <= 0:
                         raise ValueError("incomplete deadline measurement")
-                    previous = 0
+                    previous = previous_cpu = 0
                     for index, (name, seed, elapsed, cpu, _, _) in enumerate(trials):
                         if ((name, seed) != (names[index % 3], 42 + index // 3)
-                                or not previous < elapsed < budget or not 0 < cpu <= result["cpu_ns"]):
+                                or not previous < elapsed < budget or not previous_cpu < cpu <= result["cpu_ns"]):
                             raise ValueError("invalid search sequence or deadline")
-                        previous = elapsed
+                        previous, previous_cpu = elapsed, cpu
                     holdout = result["holdout"]
                     if set(holdout) != {t[0] for t in trials}:
                         raise ValueError("missing first-refit holdout")
@@ -93,7 +96,9 @@ def check(root):
 
 
 def draw(files):
-    fig, (timing, count) = plt.subplots(1, 2, figsize=(8.3, 3.5), layout="constrained")
+    fig = plt.figure(figsize=(8.4, 4.2), layout="constrained")
+    grid = fig.add_gridspec(2, 2, width_ratios=(1.05, 1))
+    timing = fig.add_subplot(grid[:, 0])
     labels = []
     for h, rows in files[:2]:
         for name in h["shapes"]:
@@ -114,16 +119,27 @@ def draw(files):
     timing.invert_yaxis()
     timing.axvline(1, lw=.8, color=".4", ls=":")
     timing.grid(axis="x", alpha=.2)
-    for i, row in enumerate(files[2][1]):
-        for engine, result in row["results"].items():
-            ends = [t[2] / 1e9 for t in result["completed"]]
-            count.step([0, *ends, 60], [*range(len(ends)+1), len(ends)], where="post",
-                       lw=1.6, ls=("--" if i else "-"), color=COLORS[engine])
-            count.text(61, len(ends), str(len(ends)), color=COLORS[engine], va="center", fontsize=9)
-    count.set(title="b  ·  Searches completed on M5 Pro", xlim=(0, 66), ylim=(0, 45),
-              xlabel="Elapsed time (s)", xticks=[0, 15, 30, 45, 60], ylabel="Complete searches")
-    count.grid(alpha=.2)
-    for ax in (timing, count):
+    for j, (header, rows) in enumerate(files[2:]):
+        count = fig.add_subplot(grid[j, 1])
+        for engine in ("rust", "sklearn"):
+            totals = []
+            for i, row in enumerate(rows):
+                result = row["results"][engine]
+                ends = [t[2] / 1e9 for t in result["completed"]]
+                count.step([0, *ends, 60], [*range(len(ends)+1), len(ends)], where="post",
+                           lw=1.5, ls=("--" if i else "-"), color=COLORS[engine])
+                totals.append(len(ends))
+                print(header["cpu"], "round", i+1, engine, "completions", len(ends),
+                      "including overrun CPU s", round(result["cpu_ns"]/1e9, 2))
+            count.text(61, max(totals), " / ".join(map(str, totals)), color=COLORS[engine],
+                       va="center", fontsize=8)
+        cpu = header["cpu"].removeprefix("Apple ")
+        count.set(title=f"{'bc'[j]}  ·  Completed searches on {cpu}", xlim=(0, 78),
+                  ylim=(0, 48 if j == 0 else 185), xticks=[0, 15, 30, 45, 60], ylabel="Searches")
+        if j:
+            count.set_xlabel("Elapsed time (s)")
+        count.grid(alpha=.2)
+    for ax in fig.axes:
         ax.spines[["top", "right"]].set_visible(False)
         ax.set_axisbelow(True)
     labels = ("Rust v0.14.0", "scikit-learn 1.10.0", "Modified Rust")
@@ -142,7 +158,7 @@ def main():
     with plt.rc_context({"font.size": 9, "axes.titlesize": 10, "axes.titleweight": "bold",
                          "pdf.fonttype": 42, "svg.hashsalt": "benchatlas-search"}):
         fig = draw(files)
-        title = "Ridge model selection on two hosts and one-minute pilot"
+        title = "Ridge model selection and one-minute pilots on two hosts"
         fig.savefig(args.svg, metadata={"Title": title, "Date": None})
         args.svg.write_text("".join(s.rstrip() + "\n" for s in args.svg.read_text().splitlines()))
         fig.savefig(args.pdf, metadata={"Title": title, "CreationDate": None})
