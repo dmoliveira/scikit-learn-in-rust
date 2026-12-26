@@ -367,7 +367,10 @@ impl BinaryCalibration {
         self.bins.iter().map(|bin| ReliabilityBin {
             count: bin.count,
             mean_prediction: (bin.count > 0).then(|| bin.probability.mean(bin.count)),
-            observed_fraction: (bin.count > 0).then(|| bin.positives as f64 / bin.count as f64),
+            observed_fraction: match bin.count {
+                0 => None,
+                count => Some(bin.positives as f64 / count as f64),
+            },
         })
     }
 }
