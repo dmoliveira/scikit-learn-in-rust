@@ -81,6 +81,37 @@ fn only_unsmoothed_count_columns_can_have_infinite_idf() -> Test {
 }
 
 #[test]
+fn bm25_uses_raw_query_counts_and_keeps_corpus_order_after_reload() -> Test {
+    let docs = array![[1., 2.], [1., 2.], [0., 0.], [0., 3.]];
+    let fit = TfidfIndex::bm25(&docs)?;
+    let restored: TfidfIndex = from_slice(&to_vec(&fit)?)?;
+    let (scores, ids) = restored.top_k(&array![[3., 0.], [0., 0.]], 4)?;
+    assert_eq!(ids, array![[0, 1, 2, 3], [0, 1, 2, 3]]);
+    let expected = 3. * 2.2 * 2_f64.ln() / (1. + 1.2 * (0.25 + 0.75 * 3. / 2.25));
+    assert!((scores[[0, 0]] - expected).abs() < 1e-14);
+    assert_eq!(scores[[0, 0]], scores[[0, 1]]);
+    assert!(scores.row(1).iter().all(|&v| v == 0.));
+    assert!(TfidfIndex::bm25(&array![[-1., 1.]]).is_err());
+    assert!(TfidfIndex::bm25(&array![[f64::MAX, f64::MAX]]).is_err());
+    Ok(())
+}
+
+#[test]
+fn sublinear_counts_agree_at_the_cache_boundary_and_between_integers() -> Test {
+    let docs = array![[0., 0.1, 1., 2., 126.99, 127., 128., 1e100]];
+    let opts = TfidfOptions {
+        norm: None,
+        use_idf: false,
+        sublinear_tf: true,
+        ..Default::default()
+    };
+    let fit = TfidfTransformer::fit_with_options(&docs, opts)?;
+    let expected = docs.mapv(|x| if x == 0. { 0. } else { 1. + x.ln() });
+    assert_eq!(fit.transform(&docs)?, expected);
+    Ok(())
+}
+
+#[test]
 fn an_index_keeps_the_original_feature_ids_in_a_wide_hash_space() -> Test {
     let width = 100_000_000;
     let docs = CsrMatrix::new(

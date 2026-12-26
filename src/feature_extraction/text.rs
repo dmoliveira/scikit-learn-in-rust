@@ -4,6 +4,12 @@ use crate::{
     csr::{CsrMatrix, Features},
     preprocessing::Norm,
 };
+use std::sync::LazyLock;
+
+// Term counts are often small integers. Cache the same f64 calculation
+// used for fractional and large counts; stored zeros stay untouched.
+static LOG_TF: LazyLock<[f64; 128]> =
+    LazyLock::new(|| std::array::from_fn(|i| 1. + (i.max(1) as f64).ln()));
 
 #[cfg(feature = "serde")]
 mod checkpoint;
@@ -240,14 +246,20 @@ impl TfidfTransformer {
         {
             return self.smoothed_l2(x);
         }
+        let log_tf = opts.sublinear_tf.then(|| LazyLock::force(&LOG_TF));
         for i in 0..x.shape().0 {
             let (columns, row) = x.row_mut(i);
             if row.iter().any(|&v| v < 0.) {
                 return Err("negative term frequency");
             }
-            if opts.sublinear_tf {
+            if let Some(table) = log_tf {
                 for v in row.iter_mut().filter(|v| **v != 0.) {
-                    *v = 1. + v.ln();
+                    let i = *v as usize;
+                    *v = if i < table.len() && i as f64 == *v {
+                        table[i]
+                    } else {
+                        1. + v.ln()
+                    };
                 }
             }
             let Some(norm) = opts.norm else { continue };

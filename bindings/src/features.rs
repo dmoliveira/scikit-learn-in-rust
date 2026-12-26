@@ -226,6 +226,13 @@ pub struct TfidfPostings(TfidfIndex);
 
 #[pymethods]
 impl TfidfPostings {
+    #[staticmethod]
+    fn bm25(py: Python<'_>, x: &Input) -> PyResult<Self> {
+        py.detach(|| TfidfIndex::bm25(x.view()))
+            .map(Self)
+            .map_err(invalid)
+    }
+
     fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
         state::reduce(py, self)
     }

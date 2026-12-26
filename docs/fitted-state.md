@@ -362,6 +362,23 @@ The [Rust equivalent](../src/feature_extraction/retrieval.rs) is
 work independently of how the counts were fitted. [Restart checks](../tests/text_state.rs)
 include a 100-million-column hashed vocabulary with IDF disabled.
 
+For BM25, build the index directly from corpus counts. Keep the same
+fitted vocabulary for queries and pass their raw counts:
+
+```python
+from sklearn_rust.feature_extraction import BM25Index
+
+index = BM25Index([[3, 0], [1, 2], [0, 0]])
+scores, ids = index.top_k([[0, 1]], k=2)
+assert ids.tolist() == [[1, 0]]
+```
+
+`BM25Index` uses `k1=1.2`, `b=0.75` and `ln((n + 1)/(df + 0.5))`.
+Repeated query terms contribute proportionally. Empty documents count
+toward mean length. Both indexes break ties in corpus order. The Rust
+constructor is `TfidfIndex::bm25(&docs)`. The saved postings contain the
+document weights; restoring them requires no access to the original corpus.
+
 ### What crosses the process boundary?
 
 The [worker tests](../tests/test_text_restart.py) save a text projection

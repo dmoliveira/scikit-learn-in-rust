@@ -106,9 +106,7 @@ def _counts(X: _Rows) -> Any:
     return _features(X)
 
 
-class TfidfIndex:
-    """A snapshot of fitted term weights and document rows, built by ``fit_index`` or ``index``."""
-
+class _SearchIndex:
     def __init__(self, postings: Any) -> None:
         self._postings = postings
 
@@ -120,8 +118,7 @@ class TfidfIndex:
     def top_k(self, X: _Rows, k: int) -> tuple[NDArray[np.float64], NDArray[np.intp]]:
         """Return scores and row indices of shape (n_queries, k), best match first.
 
-        X contains query counts in the original feature order. Scores are
-        dot products (cosine similarities with L2 normalization). Ties,
+        X contains query counts in the original feature order. Ties,
         including zero scores, prefer earlier documents.
         """
         k = _integer(k, "k", 1)
@@ -129,6 +126,24 @@ class TfidfIndex:
             raise ValueError("k exceeds the number of indexed documents")
         scores, ids = self._postings.top_k(_counts(X), k)
         return scores, ids.view(np.intp)
+
+
+class TfidfIndex(_SearchIndex):
+    """Snapshot built by ``fit_index`` or ``index``. L2-normalized scores are cosines."""
+
+
+class BM25Index(_SearchIndex):
+    """Search nonnegative document counts with fixed BM25 weights.
+
+    Pass dense or sparse document rows in corpus order. Use the same
+    vocabulary for ``top_k``. Scores sum each query count times the
+    document's BM25 weight (k1=1.2, b=0.75, natural-log IDF with
+    numerator n_documents + 1 and denominator document_frequency + 0.5).
+    The index owns its data and includes empty rows in mean length.
+    """
+
+    def __init__(self, X: _Rows) -> None:
+        super().__init__(_native.TfidfPostings.bm25(_counts(X)))
 
 
 class TfidfTransformer(_Tfidf, _OneToOne):
