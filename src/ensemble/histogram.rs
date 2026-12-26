@@ -7,6 +7,8 @@ mod batch;
 mod bins;
 mod features;
 mod loss;
+#[cfg(test)]
+mod profile;
 mod tree;
 
 use crate::{
@@ -457,7 +459,11 @@ fn train(
         None => y.smooth_initial(&rows, weights)?,
     };
     // Release the sorting and resampling scratch before allocating scores.
+    #[cfg(test)]
+    let start_bins = std::time::Instant::now();
     let bins = bins::Bins::fit(x, weights, &rows, cfg.max_bins, seeds.split)?;
+    #[cfg(test)]
+    profile::BIN_TIME.set(start_bins.elapsed());
     let mut scores = start(x.nrows(), &init);
     let mut grad = Gradients {
         current: vec![(0., 0.); x.nrows()],
