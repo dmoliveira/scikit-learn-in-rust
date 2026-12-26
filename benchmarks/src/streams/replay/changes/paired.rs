@@ -34,7 +34,10 @@ impl Sum {
             until_minute,
             scored: self.n,
             changes: self.changes,
-            mean_brier_delta: (self.n > 0).then(|| self.difference / self.n as f64),
+            mean_brier_delta: match self.n {
+                0 => None,
+                n => Some(self.difference / n as f64),
+            },
         }
     }
 }
