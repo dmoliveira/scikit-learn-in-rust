@@ -4,7 +4,14 @@ from hashlib import sha256
 import json
 from math import isclose, isfinite
 from pathlib import Path
-from statistics import median, quantiles
+from statistics import quantiles
+
+
+DATASETS = {
+    "binary": ["bank", "fraud", "credit", "ieee", "adult", "santander", "porto", "olist"],
+    "cover": ["cover"],
+    "forests": ["housing", "bank", "fraud", "har", "ecg", "cancer", "concrete"],
+}
 
 
 def require(condition, what):
@@ -17,7 +24,8 @@ def validate(path, frozen, screen):
     require(h["screen"] == screen and h["threads"] == 1, "wrong screen or thread count")
     require(h["runner"] == sha256(Path(__file__).with_name("benchatlas_quality.py").read_bytes()).hexdigest(),
             "runner identity")
-    require(h["names"] == [r["name"] for r in rows], "missing or reordered datasets")
+    require(h["names"] == [r["name"] for r in rows] == DATASETS[h["study"]],
+            "missing or reordered datasets")
     trees = h["study"] == "forests"
     for r in rows:
         name = r["name"]
@@ -33,19 +41,36 @@ def validate(path, frozen, screen):
             require(list(p["engines"]) == (["sklearn", "rust"] if i % 2 else ["rust", "sklearn"]),
                     f"{name}: engine order")
             for e, rec in p["engines"].items():
-                require(isfinite(rec["quality"]["score"]) and min(rec["fit_ms"], rec["fit_cpu_ms"]) > 0,
+                q = rec["quality"]
+                require(isfinite(q["score"]) and min(rec["fit_ms"], rec["fit_cpu_ms"]) > 0,
                         f"{name}: score or clock")
+                if r["metric"] != "rmse":
+                    require(0 <= q["log_loss"] < float("inf"), f"{name}: log loss")
+                if name == "ecg":
+                    for key in ("recall", "adjusted_recall"):
+                        require(len(q[key]) == len(r["counts"]) == 5 and
+                                all(0 <= v <= 1 and abs(n*v - round(n*v)) < 1e-9
+                                    for n, v in zip(r["counts"], q[key], strict=True)), f"ecg: {key}")
                 if not i:
-                    require(rec["output"] == ref["quality"][e]["sha256"] and
-                            rec["quality"]["score"] == ref["quality"][e]["score"], f"{name}: v9 outputs")
+                    require(dict(q, sha256=rec["output"]) == ref["quality"][e], f"{name}: v9 outputs")
                     if not trees:
                         require(rec["steps"] == ref["trials"][0][e]["iterations"], f"{name}: v9 steps")
                 if not trees:
                     for key, field in (("objective", "loss"), ("gradient_inf", "gradient"), ("steps", "steps")):
                         require(isclose(rec[key], rec["optimizer"][field], rel_tol=0., abs_tol=1e-11),
                                 f"{name}: {key}")
-                    require(rec["steps"] <= p["options"]["max_iter"] and
-                            0 <= p["disagreements"] <= r["shape"][-1], f"{name}: steps or decisions")
+                    require(0 < rec["steps"] <= p["options"]["max_iter"] and
+                            0 <= p["disagreements"] <= r["shape"][-1] and
+                            0 <= p["mean_probability_gap"] <= p["max_probability_gap"] <= 1,
+                            f"{name}: steps or decisions")
+                    cover = name == "cover"
+                    require(rec["classes"] == (list(range(1, 8)) if cover else [0, 1]) and
+                            len(rec["intercept"]) == (7 if cover else 1) and
+                            all(map(isfinite, rec["intercept"])) and
+                            0 <= rec["brier"] <= (2 if cover else 1), f"{name}: classes or Brier")
+                    if not cover:
+                        require(0 <= rec["ties"] < r["shape"][-1] and
+                                0 <= rec["tails"][0] <= rec["tails"][1] <= 1, f"{name}: tails or ties")
     return h, rows
 
 
@@ -106,11 +131,11 @@ def main():
     screen = (args.root / "benchatlas-v9/screen.jsonl").read_bytes()
     frozen = {(r["name"], r["model"]): r for r in map(json.loads, screen.splitlines()[1:])}
     studies = {}
-    for study in ("binary", "cover", "forests"):
+    for study in DATASETS:
         h, rows = validate(args.root / f"quality-{study}.jsonl", frozen, sha256(screen).hexdigest())
         require(h["study"] == study, "study identity")
         if studies:
-            for k in ("python", "numpy", "scipy", "sklearn", "extension", "wrapper", "host"):
+            for k in ("python", "numpy", "scipy", "sklearn", "extension", "wrapper", "host", "cpu"):
                 require(h[k] == binary[k], f"different {k}")
         else:
             binary = h

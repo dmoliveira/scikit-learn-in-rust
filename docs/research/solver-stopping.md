@@ -2,7 +2,7 @@
 
 [Study #726](https://github.com/dmoliveira/scikit-learn-in-rust/issues/726)
 · [Protocol](model-search.md#protocol) · [Binary recordings](quality-binary.jsonl)
-· [Multiclass HAR](har-stopping.md)
+· [CoverType recording](quality-cover.jsonl) · [Multiclass HAR](har-stopping.md)
 
 **Keep the defaults.** Across eight binary splits the engines disagreed
 on 11 of 430,636 decisions at the archived settings. With either tighter
@@ -63,7 +63,12 @@ at the first two settings. At `1e-8` Rust met it on all eight; SciPy
 terminated on relative objective reduction for Bank, Home Credit,
 IEEE-CIS, Adult and Olist, with norms from `1.52e-8` to `5.78e-8`.
 The other three reached the gradient criterion. Equal tolerance
-parameters do not guarantee equal termination criteria.
+parameters do not guarantee equal termination criteria. All eight binary
+fits used class order `[0, 1]`. The largest absolute intercept differences
+were 0.133, 0.000343 and 0.0000181. For example, Fraud's intercepts went
+from −8.402381 / −8.535453 to −8.547157 / −8.547151. An intercept alone
+can change calibration and threshold decisions, but it cannot reverse
+the ordering of distinct logits.
 
 ## Probability quality
 
@@ -93,11 +98,43 @@ for both probability arrays, including tied ranks. The evidence is
 consistent with differences in where the solvers stopped. It does not
 identify one solver as more accurate on unseen data.
 
+## Multiclass control: CoverType
+
+We used the v9 stratified split (464,809 training rows, 116,203 held out,
+54 features), with class order 1–7. The independent [multinomial
+calculation](har-stopping.md) replaces the sigmoid with a softmax and
+penalizes all seven slope vectors. We checked the fitted probabilities
+against that softmax. Multiclass Brier here sums squared errors over
+classes before averaging over rows. Both engines reproduced their v9
+probability hashes at `1e-4`.
+
+| Measure · Rust / scikit-learn | `1e-4` | `1e-6` and `1e-8` (identical within each engine) |
+|---|---:|---:|
+| Steps | 188 / 227 | 2,000 / 2,000 |
+| Objective | .62836765 / .62829773 | .62821298 / .62821299 |
+| Gradient infinity norm | 9.74e-5 / 7.20e-5 | 1.05e-5 / 1.89e-6 |
+| Accuracy | .723579 / .723458 | .723518 / .723561 |
+| Macro F1 | .530213 / .531089 | .531353 / .531416 |
+| Log loss | .63127704 / .63117028 | .63109760 / .63109794 |
+| Brier | .38238793 / .38238241 | .38233123 / .38233159 |
+| Largest probability difference | .0738 | .00442 |
+| Different labels | 171 | 7 |
+
+Both engines met the gradient criterion at the original tolerance.
+Both exhausted the step limit and warned at each tighter setting.
+The largest difference between corresponding intercepts fell from
+0.510 to 0.0486 (both vectors sum to zero within `2e-11`). The tiny
+objective difference at the cap does not establish convergence. In
+particular, lowering the requested tolerance again provided no more
+steps. These seven residual disagreements and the small accuracy
+reversal are reasons to report the stopping status alongside scores.
+
 ## Reproduce
 
 Use the [release environment](iteration-budget.md#reproduce) with
 `pandas==2.2.3`. Use fresh output paths; each recorder requires its
 own file. The report checks the archived data without loading datasets.
+It also prints the intermediate gradients and scores for every tolerance.
 
 ```sh
 python -B benchmarks/benchatlas_quality.py "$ATLAS" --rust "$OLD" \
