@@ -2,6 +2,7 @@
 
 | Question | Where to start |
 |---|---|
+| How many experiments fit in a fixed budget? | [Working paper and evidence](docs/research/scientific-iteration.md) · [Ridge searches](docs/research/model-search.md) · [K-means trials](docs/research/iteration-budget.md) |
 | How does Rust compare with scikit-learn? | [Seven workloads](#seven-default-experiments) · [Fit, inference and memory](#what-this-early-run-shows) · [How to read the comparison](#how-the-comparison-works) |
 | Where does scikit-learn still lead? | [BenchAtlas report](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) · [Recorded measurements](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/#results) · [Edition guides and publishing instructions](docs/benchmarks/editions.md) |
 | What changes on larger inputs? | [Public datasets](#opt-in-public-datasets) · [Sparse rows](#a-million-rows-of-sparse-preprocessing) · [Streaming](#when-rows-outgrow-memory) |

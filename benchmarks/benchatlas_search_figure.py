@@ -2,13 +2,9 @@
 import argparse
 from hashlib import sha256
 import json
-from math import isclose
+from math import isclose, isfinite
 from pathlib import Path
 from statistics import median
-
-from matplotlib import pyplot as plt
-from matplotlib.lines import Line2D
-
 
 COLORS = {"rust": "#a64929", "sklearn": "#087873", "released": "#495c73"}
 CLOCKS = ("median_ms", "cpu_median_ms")
@@ -51,14 +47,18 @@ def check(root):
         for i, row in enumerate(rows):
             engines = {"rust", "sklearn"} if minute else set(COLORS)
             if set(row["results"]) != engines or (
-                    i % 2 and list(row["results"]) != list(reversed(rows[i-1]["results"]))):
+                    i % 2 and list(row["results"]) != list(reversed(rows[i-1]["results"]))) or (
+                    minute and not i and list(row["results"]) != ["rust", "sklearn"]):
                 raise ValueError("incorrect engine order")
             for engine, result in row["results"].items():
-                if identities.setdefault(engine, result["identity"]) != result["identity"]:
+                identity = result["identity"]
+                if (identities.setdefault(engine, identity) != identity or
+                        (engine == "sklearn" and identity != [header["sklearn"]])):
                     raise ValueError("wheel mismatch")
                 if minute:
                     trials = result["completed"]
-                    if result["elapsed_ns"] < budget or not trials or result["peak_mib"] <= 0:
+                    if (result["elapsed_ns"] < budget or not trials or
+                            not 0 < result["peak_mib"] < float("inf")):
                         raise ValueError("incomplete deadline measurement")
                     previous = previous_cpu = 0
                     for index, (name, seed, elapsed, cpu, _, _) in enumerate(trials):
@@ -72,15 +72,19 @@ def check(root):
                 else:
                     name, = row["names"]
                     timing = result["timing"]
+                    start, peak = timing["baseline_mib"], timing["peak_mib"]
+                    if not (0 < start <= peak < float("inf") and isclose(peak-start, timing["extra_mib"])):
+                        raise ValueError("inconsistent search RSS")
                     for key in CLOCKS:
                         calls = timing[key.replace("median", "trials")]
-                        if len(calls) != 2 or min(calls) <= 0 or median(calls) != timing[key]:
+                        if (len(calls) != 2 or not all(isfinite(v) and v > 0 for v in calls)
+                                or median(calls) != timing[key]):
                             raise ValueError("bad round median")
                     trials = [[name, 42, 0, 0, *result["selection"]]]
                     holdout = {name: result["holdout"]}
                 for name, seed, _, _, alpha, val in trials:
                     a, v = scores.setdefault((name, seed), (alpha, val))
-                    if (alpha not in header["alphas"] or a != alpha or
+                    if (alpha not in header["alphas"] or a != alpha or not isfinite(val) or
                             not isclose(v, val, rel_tol=0., abs_tol=1e-9)):
                         raise ValueError("inconsistent selection on a common seed")
                 for name, obs in holdout.items():
@@ -90,12 +94,15 @@ def check(root):
                             raise ValueError("regression holdout changed")
                     elif ref != obs:
                         raise ValueError("held-out decisions changed")
-    if identities["released"] == identities["rust"]:
+    if identities["released"][0] == identities["rust"][0]:
         raise ValueError("identical builds")
     return files
 
 
 def draw(files):
+    from matplotlib import pyplot as plt
+    from matplotlib.lines import Line2D
+
     fig = plt.figure(figsize=(8.4, 4.2), layout="constrained")
     grid = fig.add_gridspec(2, 2, width_ratios=(1.05, 1))
     timing = fig.add_subplot(grid[:, 0])
@@ -149,6 +156,8 @@ def draw(files):
 
 
 def main():
+    from matplotlib import pyplot as plt
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="directory containing search-*.jsonl")
     parser.add_argument("--svg", type=Path, required=True)

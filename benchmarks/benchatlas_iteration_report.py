@@ -13,7 +13,10 @@ CLUSTER = [("digits", "cluster", f"seed{n}") for n in (42, 43, 44)] + [
     ("mnist", "cluster", "pixels"), ("mnist", "cluster", "PCA32")]
 HIST = [(n, "hist", "") for n in ("fraud", "har", "cancer", "concrete", "bike", "housing", "bank")]
 DESIGNS = {
-    # The first two are partial recordings of the discarded prediction path.
+    # The initial bounded-copy build preceded its commit. Match its actual
+    # wheel to both the deadline and isolated call recordings below.
+    "kmeans-query-paired": (CLUSTER, 3, "19ceb163", None),
+    # Two partial recordings of the discarded prediction path.
     "prediction-products-interrupted": (CLUSTER[:3], 2, "4d7cb7a8", "386cd9ae"),
     "prediction-products-m1-pilot": (CLUSTER[:4], 5, "4d7cb7a8", "386cd9ae"),
     "prediction-products": (CLUSTER, 5, "4d7cb7a8", "ca9f09df"),
@@ -64,7 +67,9 @@ def report(path, frozen, screen_hash):
     require(h["threads"] == 1 and h["rounds"] == 6 and h["screen_sha256"] == screen_hash
             and h["repeats"] == calls and h["check_bytecode"] and h["seed"] == 42,
             "inconsistent phase protocol")
-    require(h["baseline_revision"].startswith(old) and h["candidate_revision"].startswith(new),
+    candidate = h["candidate_revision"]
+    require(h["baseline_revision"].startswith(old) and
+            (candidate is None if new is None else isinstance(candidate, str) and candidate.startswith(new)),
             "wrong revisions")
     require([key(r) for r in rows] == expected, "wrong cases or order")
     scripts = Path(__file__).parent
@@ -135,10 +140,16 @@ def responses(root, suffix, names):
 
 def stages(root, builds, frozen, screen_hash):
     inputs = {}
-    for wheel, engine in (("prior", "baseline"), ("revised", "rust")):
-        header, rows = read(root / f"prediction-stages-{wheel}.jsonl")
-        require((header["extension_sha256"], header["wrapper_sha256"]) == builds[engine]
-                and header["screen_sha256"] == screen_hash and header["threads"] == 1
+    for phase, wheel, engine in (
+        ("kmeans-query-paired", "kmeans-query-stages-released", "baseline"),
+        ("kmeans-query-paired", "kmeans-query-stages-candidate", "rust"),
+        ("prediction-products", "prediction-stages-prior", "baseline"),
+        ("prediction-products", "prediction-stages-revised", "rust"),
+    ):
+        header, rows = read(root / f"{wheel}.jsonl")
+        host, _ = read(root / f"{phase}.jsonl")
+        require((header["extension_sha256"], header["wrapper_sha256"]) == builds[phase][engine]
+                and header["cpu"] == host["cpu"] and header["screen_sha256"] == screen_hash and header["threads"] == 1
                 and header["repeats"] == 7 and [r["rows"] for r in rows] == [1, 32, 10000],
                 "stage protocol")
         for row in rows:
@@ -250,7 +261,7 @@ def main():
                 builds["histogram-sample"] == builds["histogram-sample-confirm"], "different wheels across studies")
         responses(args.root, "", ["bike", "concrete", "har", "fraud"])
         responses(args.root, "-confirm", ["bike", "concrete"])
-        stages(args.root, builds["prediction-products"], frozen, screen_hash)
+        stages(args.root, builds, frozen, screen_hash)
         budget(args.root, frozen, screen_hash, "kmeans-query-paired", "iteration-budget-paired")
         budget(args.root, frozen, screen_hash, "prediction-products", "prediction-budget-peer")
 

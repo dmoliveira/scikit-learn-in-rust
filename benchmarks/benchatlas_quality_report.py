@@ -12,6 +12,7 @@ DATASETS = {
     "cover": ["cover"],
     "forests": ["housing", "bank", "fraud", "har", "ecg", "cancer", "concrete"],
 }
+LADDER = [dict(tol=t, max_iter=m) for t, m in ((1e-4, 500), (1e-6, 2000), (1e-8, 2000))]
 
 
 def require(condition, what):
@@ -33,8 +34,7 @@ def validate(path, frozen, screen):
         require((r["shape"], r["metric"], r["inputs"], r["truth"], r["split"]) ==
                 (ref["shape"], ref["metric"], ref["sha256"], ref["truth_sha256"], ref["source"]["split"]),
                 f"{name}: input or split")
-        expected = ([dict(ref["options"], random_state=s) for s in range(42, 62)] if trees else
-                    [dict(tol=t, max_iter=m) for t, m in ((1e-4, 500), (1e-6, 2000), (1e-8, 2000))])
+        expected = [dict(ref["options"], random_state=s) for s in range(42, 62)] if trees else LADDER
         require([p["options"] for p in r["results"]] == expected and expected[0] == ref["options"],
                 f"{name}: incomplete or incorrect settings")
         for i, p in enumerate(r["results"]):
@@ -47,6 +47,8 @@ def validate(path, frozen, screen):
                 if r["metric"] != "rmse":
                     require(0 <= q["log_loss"] < float("inf"), f"{name}: log loss")
                 if name == "ecg":
+                    require(r["labels"] == [1, 2, 3, 4, 5] and min(r["counts"]) > 0
+                            and 0 <= q["adjusted_macro_f1"] <= 1, "ECG labels or adjusted F1")
                     for key in ("recall", "adjusted_recall"):
                         require(len(q[key]) == len(r["counts"]) == 5 and
                                 all(0 <= v <= 1 and abs(n*v - round(n*v)) < 1e-9
@@ -72,6 +74,47 @@ def validate(path, frozen, screen):
                         require(0 <= rec["ties"] < r["shape"][-1] and
                                 0 <= rec["tails"][0] <= rec["tails"][1] <= 1, f"{name}: tails or ties")
     return h, rows
+
+
+def validate_har(path, ref, release):
+    """Link the separate six-round HAR experiment to the same release and ladder."""
+    h, *rows = map(json.loads, path.read_bytes().splitlines())
+    runner = Path(__file__).with_name("benchatlas_har_stopping.py")
+    require(h["runner_sha256"] == sha256(runner.read_bytes()).hexdigest()
+            and h["frozen_sha256"] == release["screen"] and h["input_sha256"] == ref["sha256"]
+            and all(h[k] == ref[k] for k in ("truth_sha256", "shape", "source"))
+            and all(h[k] == release[k] for k in ("cpu", "host", "threads", "python", "numpy", "scipy", "sklearn"))
+            and h["rounds"] == 6 and h["certificate_fixture"] == "passed"
+            and [r["options"] for r in rows] == LADDER, "HAR inputs or protocol")
+    identities = {
+        "rust": dict(extension_sha256=release["extension"], wrapper_sha256=release["wrapper"]),
+        "sklearn": dict(sklearn=h["sklearn"], scipy=h["scipy"]),
+    }
+    for i, row in enumerate(rows):
+        trials, quality, gap = row["trials"], row["quality"], row["comparison"]
+        agree = quality["rust"]["decisions_sha256"] == quality["sklearn"]["decisions_sha256"]
+        require(len(trials) == 6 and 0 <= gap["decisions"] <= ref["shape"][-1]
+                and (gap["decisions"] == 0) == agree
+                and 0 <= gap["mean_probability"] <= gap["max_probability"] <= 1, "HAR comparison")
+        for j, trial in enumerate(trials):
+            require(set(trial) == set(identities) and
+                    (not j % 2 or list(trial) == list(reversed(trials[j-1]))), "HAR order")
+            for e, fit in trial.items():
+                opt = fit["optimizer"]
+                require(fit["identity"] == identities[e] and fit["classes"] == list(range(1, 7))
+                        and min(fit["cpu_ms"], fit["elapsed_ms"]) > 0
+                        and 0 < fit["iterations"] <= row["options"]["max_iter"]
+                        and all(v == trials[0][e][k] for k, v in fit.items() if k not in ("cpu_ms", "elapsed_ms"))
+                        and isclose(fit["objective"], opt["loss"], rel_tol=0., abs_tol=1e-11)
+                        and isclose(fit["gradient_inf"], opt["gradient_inf"], rel_tol=0., abs_tol=1e-11),
+                        f"HAR {e}: fit or identity")
+                if i == j == 0:
+                    q = quality[e]
+                    require(dict(sha256=q["probability_sha256"], score=q["macro_f1"], log_loss=q["log_loss"])
+                            == ref["quality"][e] and fit["iterations"] == ref["trials"][0][e]["iterations"],
+                            f"HAR {e}: v9 outputs")
+        print("HAR", row["options"]["tol"], "disagreements", gap["decisions"],
+              "iterations", *(trials[0][e]["iterations"] for e in identities))
 
 
 def logistic(rows):
@@ -140,6 +183,7 @@ def main():
         else:
             binary = h
         studies[study] = rows
+    validate_har(args.root / "har-stopping.jsonl", frozen["har", "linear"], binary)
     logistic(studies["binary"] + studies["cover"])
     print()
     forest(studies["forests"])
