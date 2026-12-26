@@ -1,6 +1,6 @@
 //! Fuse a block of certified assignments with its contribution to the next
 //! centers. Intermediate distances are only needed for empty-cluster repair.
-use super::{Batch, Features, Matrix, Tiles, shift};
+use super::{Batch, Distances, Features, Matrix, Tiles, shift};
 use crate::accelerate::gemm_scores;
 use ndarray::s;
 
@@ -11,6 +11,64 @@ fn max_norm(x: &Matrix) -> f64 {
         .into_iter()
         .map(|row| row.dot(&row))
         .fold(0., f64::max)
+}
+
+fn winner(scores: &[f64], norms: &[f64], gap: f64) -> Option<usize> {
+    let (mut j, mut best, mut second) = (0, f64::INFINITY, f64::INFINITY);
+    for (i, (&norm, &dot)) in norms.iter().zip(scores).enumerate() {
+        let value = norm - 2. * dot;
+        if value < best {
+            second = best;
+            best = value;
+            j = i;
+        } else {
+            second = second.min(value);
+        }
+    }
+    (second.is_finite() && second - best > gap).then_some(j)
+}
+
+/// Use the product only to identify a well-separated center. Recompute
+/// its distance in feature order for the ordinary inertia reduction.
+pub(super) fn predict(
+    rows: &Matrix,
+    metric: &Distances<'_>,
+    labels: &mut [usize],
+    distances: &mut [f64],
+) -> bool {
+    let centers = metric.centers;
+    let (k, p) = centers.dim();
+    if p < 256
+        || !(8..=64).contains(&k)
+        || centers.len() > Tiles::MAX_VALUES
+        || rows.nrows() < 256
+        || rayon::current_num_threads() != 1
+    {
+        return false;
+    }
+    let norms: Vec<_> = centers.rows().into_iter().map(|c| c.dot(&c)).collect();
+    let scale = max_norm(rows) + norms.iter().copied().fold(0., f64::max);
+    if !scale.is_finite() || scale > 1e200 {
+        return false;
+    }
+    let Some(products) = gemm_scores(rows.view(), centers) else {
+        return false;
+    };
+    let gap = 64. * (p + 4) as f64 * (f64::EPSILON * scale + f64::MIN_POSITIVE);
+    for (i, scores) in products.rows().into_iter().enumerate() {
+        if let Some(j) = winner(scores.as_slice().unwrap(), &norms, gap) {
+            labels[i] = j;
+            distances[i] = rows
+                .row(i)
+                .iter()
+                .zip(centers.row(j))
+                .map(|(&a, &b)| (a - b).powi(2))
+                .sum();
+        } else {
+            (labels[i], distances[i]) = metric.nearest(i);
+        }
+    }
+    true
 }
 
 fn step(x: &Matrix, centers: &Matrix, x_max: f64) -> Option<Matrix> {
@@ -43,20 +101,7 @@ fn step(x: &Matrix, centers: &Matrix, x_max: f64) -> Option<Matrix> {
         let rows = block.as_slice()?.chunks_exact(p);
         let products = scores.as_slice()?.chunks_exact(k);
         for (row, scores) in rows.zip(products) {
-            let (mut j, mut best, mut second) = (0, f64::INFINITY, f64::INFINITY);
-            for (i, (&norm, &dot)) in norms.iter().zip(scores).enumerate() {
-                let value = norm - 2. * dot;
-                if value < best {
-                    second = best;
-                    best = value;
-                    j = i;
-                } else {
-                    second = second.min(value);
-                }
-            }
-            if !second.is_finite() || second - best <= gap {
-                return None;
-            }
+            let j = winner(scores, &norms, gap)?;
             counts[j] += 1.;
             for (sum, value) in dest[j * p..(j + 1) * p].iter_mut().zip(row) {
                 *sum += value;

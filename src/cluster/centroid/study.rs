@@ -218,6 +218,50 @@ fn uncertain_late_block_discards_partial_sums_and_resumes_at_the_last_mean() -> 
 
 #[cfg(target_os = "macos")]
 #[test]
+fn prediction_product_keeps_feature_order_and_ambiguous_winners() -> Result<()> {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    pool.install(|| {
+        let (mut x, mut centers, _) = fixture(1025, 256, 8);
+        centers.row_mut(0).fill(0.);
+        centers.row_mut(1).fill(0.);
+        centers[[1, 0]] = 2.;
+        x.row_mut(0).fill(0.);
+        x[[0, 0]] = 1.;
+        x.row_mut(1).fill(0.);
+        x[[1, 0]] = 1. + f64::EPSILON;
+        let mut labels = vec![0; x.nrows()];
+        let mut distances = vec![0.; x.nrows()];
+        for offset in [0., 1e12] {
+            x += offset;
+            centers += offset;
+            let metric = Distances::for_search((&x).into(), &centers, x.nrows())?;
+            assert!(super::products::predict(
+                &x,
+                &metric,
+                &mut labels,
+                &mut distances
+            ));
+            for i in 0..x.nrows() {
+                assert_eq!((labels[i], distances[i]), metric.nearest(i));
+            }
+        }
+        x[[1024, 255]] = 1e154;
+        let metric = Distances::for_search((&x).into(), &centers, x.nrows())?;
+        assert!(!super::products::predict(
+            &x,
+            &metric,
+            &mut labels,
+            &mut distances
+        ));
+        Ok(())
+    })
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn product_screen_yields_to_repair_cancellation_and_extreme_scales() -> Result<()> {
     for (scale, offset) in [(1., 0.), (1., 1e12), (1e-160, 0.), (1e154, 0.)] {
         let x = Matrix::from_shape_fn((1024, 256), |(i, j)| {
