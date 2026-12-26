@@ -23,7 +23,10 @@ impl Total {
     }
 
     fn means(self) -> Scores {
-        let mean = |sum| (self.targets != 0).then(|| sum / self.targets as f64);
+        let mean = |sum| match self.targets {
+            0 => None,
+            n => Some(sum / n as f64),
+        };
         Scores {
             targets: self.targets,
             online: mean(self.online),

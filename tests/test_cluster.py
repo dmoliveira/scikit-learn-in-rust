@@ -219,6 +219,43 @@ def test_padded_lloyd_restores_full_centers_before_prediction(init):
     assert_array_equal(model.labels_, full.labels_)
 
 
+def test_lloyd_wide_prediction_checks_inertia_across_copies():
+    width = 512
+    model = rust.KMeans(n_clusters=1, n_init=1).fit(np.zeros((2, width)))
+    # Each 8 MiB input block has finite inertia, but together they overflow.
+    # The second large value is in the one-row tail and was zero in training.
+    q = np.zeros((4097, width))
+    q[0, 0] = q[-1, -1] = 1e154
+    for start in (0, 2048, 4096):
+        assert not model.predict(q[start:start + 2048]).any()
+    with pytest.raises(ValueError, match="inertia overflow"):
+        model.predict(q)
+
+    # A later nonfinite input takes precedence over an earlier finite-input
+    # overflow. Restoring a valid tail leaves the fitted model usable.
+    q[2048, 0] = 1e154
+    q[-1, -1] = np.nan
+    with pytest.raises(ValueError, match="without NaN"):
+        model.predict(q)
+    q[:, :] = 0.
+    assert not model.predict(q).any()
+
+
+def test_lloyd_wide_prediction_keeps_first_ties_and_layout_fallbacks():
+    x = np.zeros((8, 512))
+    x[:, 0] = [0., 2., 8., 16., 24., 32., 40., 48.]
+    fitted = rust.KMeans(n_clusters=len(x), init=x, n_init=1).fit(x)
+    model = pickle.loads(pickle.dumps(fitted))
+    q = np.zeros((4097, x.shape[1]))
+    q[:, 0] = np.resize([1., np.nextafter(1., 2.), 5., 7., 47.], len(q))
+    expected = np.resize([0, 1, 1, 2, 7], len(q))
+    assert_array_equal(model.predict(q), expected)
+    assert_array_equal(model.predict(q[::-1]), expected[::-1])
+    assert_array_equal(model.predict(sparse.csr_array(q)), expected)
+    for n in (1, 32):
+        assert_array_equal(model.predict(q[:n]), expected[:n])
+
+
 @pytest.mark.parametrize("name", ["KMeans", "MiniBatchKMeans"])
 @pytest.mark.parametrize("init", ["k-means++", "random", "explicit"])
 @pytest.mark.parametrize("compressed", [False, True])
