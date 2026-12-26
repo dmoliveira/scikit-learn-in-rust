@@ -58,8 +58,15 @@ class _Centroids(_Estimator):
         return self._train(X, sample_weight, False)
 
     def predict(self, X: _Rows) -> NDArray[np.intp]:
+        model = self._fitted()
+        # The binding can stream wide float64 rows without an owned copy of
+        # the whole query. Keep conversion and layout handling for other inputs.
+        wide = (type(X) is np.ndarray and X.ndim == 2 and X.dtype == np.float64
+                and X.shape[1] >= 256 and X.flags.c_contiguous and X.flags.aligned
+                and X.nbytes >= 16 << 20)
+        x = X if wide else _features(X)
         # Keep mixed lists of labels and NumPy argmin results usable as indices.
-        return self._fitted().predict(_features(X)).view(np.intp)
+        return model.predict(x).view(np.intp)
 
     def transform(self, X: _Rows) -> NDArray[np.float64]:
         return self._fitted().transform(_features(X))

@@ -7,6 +7,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+### Changed
+
+- Python `KMeans.predict` uses a bounded copy for wide contiguous `float64`
+  inputs while preserving label ties and whole-query inertia checks
+  ([#688](https://github.com/dmoliveira/scikit-learn-in-rust/issues/688)).
+
 ## 0.14.0 — 2026-12-21
 
 **Rust migration:** exhaustive matches on `DistanceMetric` need a

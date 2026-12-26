@@ -684,7 +684,7 @@ pub(super) fn nearest_labels(x: Features<'_>, centers: &Matrix) -> Result<Labels
     }
     let metric = Distances::for_search(x, centers, x.shape().0)?;
     let mut labels = vec![0; x.shape().0];
-    let size = 1024.max(labels.len().div_ceil(64));
+    let size = prediction_partition(labels.len());
     let sums: Vec<f64> = labels
         .par_chunks_mut(size)
         .enumerate()
@@ -703,6 +703,60 @@ pub(super) fn nearest_labels(x: Features<'_>, centers: &Matrix) -> Result<Labels
         return Err("inertia overflow; rescale X or weights");
     }
     Ok(Labels::from_vec(labels))
+}
+
+fn prediction_partition(rows: usize) -> usize {
+    1024.max(rows.div_ceil(64))
+}
+
+/// Predict from a succession of owned, row-major dense blocks. Copy sizes
+/// may vary; the distance sums still follow the full query's partitions.
+pub struct DenseKMeansPrediction<'a> {
+    centers: &'a Matrix,
+    labels: Vec<usize>,
+    sums: Vec<f64>,
+    filled: usize,
+    partition: usize,
+}
+
+impl DenseKMeansPrediction<'_> {
+    pub fn push(&mut self, rows: &Matrix) -> Result<()> {
+        let count = rows.nrows();
+        if rows.is_empty() || !rows.is_standard_layout() || count > self.labels.len() - self.filled
+        {
+            return Err("invalid dense prediction block");
+        }
+        let end = self.filled + count;
+        let x = Features::Dense(rows);
+        let metric = Distances::for_search(x, self.centers, self.labels.len())?;
+        let mut distances = vec![0.; count];
+        self.labels[self.filled..end]
+            .par_iter_mut()
+            .zip(&mut distances)
+            .with_min_len(64)
+            .enumerate()
+            .for_each(|(i, (label, distance))| (*label, *distance) = metric.nearest(i));
+        // A block can overflow on finite data. Keep checking later blocks
+        // for nonfinite inputs before returning a whole-query overflow.
+        if distances.iter().any(|d| !d.is_finite()) {
+            x.validate(|_| true)?;
+        }
+        for (i, distance) in distances.into_iter().enumerate() {
+            self.sums[(self.filled + i) / self.partition] += distance;
+        }
+        self.filled = end;
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<Labels> {
+        if self.filled != self.labels.len() {
+            return Err("incomplete dense prediction");
+        }
+        if !self.sums.into_iter().sum::<f64>().is_finite() {
+            return Err("inertia overflow; rescale X or weights");
+        }
+        Ok(Labels::from_vec(self.labels))
+    }
 }
 
 pub(super) fn transform(x: Features<'_>, centers: &Matrix) -> Result<Matrix> {
@@ -725,6 +779,21 @@ pub(super) fn transform(x: Features<'_>, centers: &Matrix) -> Result<Matrix> {
 impl Clusters {
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
         nearest_labels(x.into(), &self.centers)
+    }
+    /// Start a fixed-length dense prediction whose rows will be supplied in blocks.
+    #[doc(hidden)]
+    pub fn dense_prediction(&self, rows: usize) -> Result<DenseKMeansPrediction<'_>> {
+        if rows == 0 {
+            return Err("expected a nonempty matrix without NaN, infinity or out-of-domain values");
+        }
+        let partition = prediction_partition(rows);
+        Ok(DenseKMeansPrediction {
+            centers: &self.centers,
+            labels: vec![0; rows],
+            sums: vec![0.; rows.div_ceil(partition)],
+            filled: 0,
+            partition,
+        })
     }
     /// Distance to every center in cluster-ID order.
     pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
