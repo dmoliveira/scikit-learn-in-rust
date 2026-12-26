@@ -354,6 +354,28 @@ def test_bm25_sparse_zeros_invalid_counts_and_empty_documents():
             BM25Index([[1., 2.]]).top_k(bad, 1)
 
 
+def test_ranker_switches_between_common_and_rare_terms_without_carrying_scores():
+    docs = np.zeros((67, 4))
+    docs[:, 0] = 1.
+    docs[-1, 0] = 5.
+    docs[::4, 1] = 3.
+    docs[9, 2] = 2.
+    queries = np.eye(4)[[0, 1, 2, 3, 2, 0, 3]]
+    model = rust.TfidfTransformer(norm=None, use_idf=False)
+    index = model.fit_index(docs)
+    full = queries @ docs.T
+    for k in (1, 10, 33, 34, len(docs)):
+        scores, ids = index.top_k(queries, k)
+        expected = np.argsort(-full, axis=1, kind="stable")[:, :k]
+        assert_array_equal(ids, expected)
+        assert_array_equal(scores, np.take_along_axis(full, expected, axis=1))
+    # A losing block may contain a nonfinite product, even after k
+    # earlier documents have filled the list. It must still be rejected.
+    docs[-1, 0] = np.finfo(float).max
+    with pytest.raises(ValueError, match="overflow"):
+        model.index(docs).top_k([[2., 0., 0., 0.]], 1)
+
+
 def test_tfidf_failed_refit_keeps_weights_and_disabled_idf_uses_only_stored_columns():
     model = rust.TfidfVectorizer(norm="l1").fit(["red green", "red blue"])
     before = model.transform(["blue red"])

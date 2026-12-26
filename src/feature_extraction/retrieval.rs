@@ -117,9 +117,8 @@ impl TfidfIndex {
         self.postings.shape().1
     }
 
-    // Common terms can visit nearly every document several times. Once
-    // the postings cost at least a corpus pass, skip hit bookkeeping and
-    // prune against the running kth score in ascending document order.
+    // Common terms can visit nearly every document several times. Skip
+    // hit bookkeeping and prune against the running kth score in order.
     fn common_terms(
         &self,
         terms: &[(usize, f64)],
@@ -135,17 +134,26 @@ impl TfidfIndex {
         }
         best.clear();
         let mut cutoff = f64::INFINITY;
-        for (doc, sum) in sums.iter_mut().enumerate() {
-            // Minimize the negative score, canonicalizing signed zeros.
-            let cost = 0. - std::mem::replace(sum, f64::NAN);
-            if !cost.is_finite() {
-                return Err("TF-IDF dot product overflow");
-            }
-            // No later document can win a tie with the current cutoff.
-            if cost < cutoff
-                && let Some(limit) = push_neighbor(best, (doc, cost), k)
+        for (block, values) in sums.chunks(8).enumerate() {
+            // Most groups are below the cutoff. Check them together, even
+            // when a nonfinite value could otherwise lose the comparison.
+            if values
+                .iter()
+                .fold(true, |skip, &s| skip & (s <= -cutoff) & s.is_finite())
             {
-                cutoff = limit;
+                continue;
+            }
+            for (j, &sum) in values.iter().enumerate() {
+                let cost = 0. - sum;
+                if !cost.is_finite() {
+                    return Err("TF-IDF dot product overflow");
+                }
+                // No later document can win a tie with the current cutoff.
+                if cost < cutoff
+                    && let Some(limit) = push_neighbor(best, (8 * block + j, cost), k)
+                {
+                    cutoff = limit;
+                }
             }
         }
         finish_neighbors(best, k);
@@ -174,6 +182,7 @@ impl TfidfIndex {
         // A finite zero is a real score: signed sublinear terms can cancel.
         // NaN marks an untouched document. Clear only entries used this row.
         let mut sums = vec![f64::NAN; n];
+        let mut scanned = false;
         let mut hits = Vec::new();
         let mut terms = Vec::new();
         let mut best = Vec::new();
@@ -191,13 +200,20 @@ impl TfidfIndex {
                 visits += self.postings.row_indices(slot).len();
                 terms.push((slot, weight));
             }
-            if visits >= n && k <= n / 2 {
+            // Tracking hits and partitioning by indirect score reads can
+            // cost more than a sequential pass well before n visits.
+            if visits >= n.div_ceil(4) && k <= n / 2 {
                 self.common_terms(&terms, k, &mut sums, &mut best)?;
+                scanned = true;
                 for (rank, &(doc, cost)) in best.iter().enumerate() {
                     scores[[i, rank]] = 0. - cost;
                     indices[[i, rank]] = doc;
                 }
                 continue;
+            }
+            if scanned {
+                sums.fill(f64::NAN);
+                scanned = false;
             }
             for &(slot, weight) in &terms {
                 for (doc, value) in self.postings.row(slot) {
