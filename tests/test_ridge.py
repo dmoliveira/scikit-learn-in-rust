@@ -16,6 +16,47 @@ from sklearn.utils import get_tags
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("classification", [True, False])
+@pytest.mark.parametrize("intercept", [True, False])
+def test_tall_fold_products_use_only_weighted_training_rows(classification, intercept, restore):
+    # A different permutation in every fold, plus ignored rows, repeated
+    # columns and a final partial block. A tiny penalty needs the SVD.
+    rng = np.random.default_rng(113)
+    x = rng.normal(size=(917, 16))
+    x[:, -1] = x[:, 2]
+    y = x[:, :3] + rng.normal(size=(len(x), 3))
+    if classification:
+        y = np.array([7, 23, 56])[y.argmax(axis=1)]
+    w = rng.uniform(.25, 2, len(x))
+    w[::7] = 0
+    folds = [(rng.permutation(train), rng.permutation(test))
+             for train, test in KFold(3, shuffle=True, random_state=10).split(x)]
+    grid = (1., 1e-10, 25., 1., 500.)
+    cls = rust.RidgeClassifierCV if classification else rust.RidgeCV
+    fitted = restore(cls(alphas=grid, cv=folds, fit_intercept=intercept).fit(x, y, sample_weight=w))
+    # Independent SVD solutions at each penalty. Explicit weighting also
+    # covers versions of sklearn CV that do not route weights to scoring.
+    def reference(alpha, rows):
+        base = ref.RidgeClassifier if classification else ref.Ridge
+        return base(alpha=alpha, solver="svd", fit_intercept=intercept).fit(
+            x[rows], y[rows], sample_weight=w[rows])
+
+    scores = [np.mean([reference(a, i).score(x[j], y[j], sample_weight=w[j])
+                       for i, j in folds]) for a in grid]
+    assert_allclose(fitted.scores_.ravel(), scores, atol=1e-9, rtol=0)
+    assert fitted.alpha_ == grid[np.argmax(scores)]
+    oracle = reference(fitted.alpha_, slice(None))
+    assert_allclose(fitted.predict(x), oracle.predict(x), atol=1e-9, rtol=0)
+
+
+def test_tall_classifier_equal_scores_keep_first_penalty():
+    x = np.tile([[1., -1.], [-1., 1.]], (400, 1))
+    y = np.tile([13, 7], 400)
+    fit = rust.RidgeClassifierCV(alphas=[7., 3., 1.], cv=4).fit(x, y)
+    assert_array_equal(fit.scores_.ravel(), np.ones(3))
+    assert fit.alpha_ == 7.
+
+
 @pytest.mark.parametrize("rows", [np.asarray, sparse.csr_array])
 def test_ridge_balancing_counts_a_row_even_if_its_loss_has_zero_weight(rows, restore):
     # The same inputs as the native comparison, plus a query between two

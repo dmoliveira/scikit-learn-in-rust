@@ -16,12 +16,15 @@ fn center_rows(
     rows: ArrayView2<'_, f64>,
     roots: ArrayView1<'_, f64>,
     mean: &Vector,
+    start: usize,
+    indices: Option<&[usize]>,
 ) {
-    for ((mut dst, src), &root) in block.rows_mut().into_iter().zip(rows.rows()).zip(roots) {
+    for (i, (mut dst, &root)) in block.rows_mut().into_iter().zip(roots).enumerate() {
         if root == 0. {
             // Even a finite, ignored observation can overflow on subtraction.
             dst.fill(0.);
         } else {
+            let src = rows.row(indices.map_or(start + i, |ids| ids[start + i]));
             Zip::from(dst)
                 .and(src)
                 .and(mean)
@@ -32,7 +35,7 @@ fn center_rows(
 
 fn responses(data: &RegressionData<'_>, c: &Centering) -> Matrix {
     let mut b = Matrix::zeros(data.y.dim());
-    center_rows(b.view_mut(), data.y, c.root.view(), &c.my);
+    center_rows(b.view_mut(), data.y, c.root.view(), &c.my, 0, None);
     b
 }
 
@@ -44,27 +47,62 @@ pub(super) fn tall_ridge(
     intercept: bool,
     alpha: f64,
 ) -> Option<MultiLinearModel> {
-    let (n, p) = data.x.shape();
-    if !matches!(data.x, Features::Dense(_)) || p < 2 || n < 512 || n / p < 4 || alpha <= 0. {
+    if alpha <= 0. {
         return None;
     }
-    let c = data.center(&(0..n).collect::<Vec<_>>(), intercept).ok()?;
-    let penalty = alpha / c.scale;
-    if !penalty.is_normal() {
-        return None;
+    TallRidge::new(data, intercept, None)?.solve(alpha)
+}
+
+/// Training products belong to one fold. Only the diagonal shift and
+/// factorization depend on the penalty. Never subtract a held-out Gram
+/// matrix from a full-data product: that leaks rounding and can cancel.
+pub(super) struct TallRidge {
+    center: Centering,
+    gram: Matrix,
+    rhs: DMatrix<f64>,
+}
+
+impl TallRidge {
+    pub(super) fn new(
+        data: &RegressionData<'_>,
+        intercept: bool,
+        rows: Option<&[usize]>,
+    ) -> Option<Self> {
+        let (n, p) = data.x.shape();
+        let count = rows.map_or(n, <[usize]>::len);
+        if !matches!(data.x, Features::Dense(_)) || p < 2 || count < 512 || count / p < 4 {
+            return None;
+        }
+        let center = match rows {
+            Some(train) => data.center(train, intercept),
+            None => data.center(&(0..n).collect::<Vec<_>>(), intercept),
+        }
+        .ok()?;
+        let (gram, rhs) = products(data, &center, false, true, rows);
+        let rhs = DMatrix::from_row_slice(p, rhs.ncols(), rhs.as_slice()?);
+        Some(Self { center, gram, rhs })
     }
-    let (mut gram, rhs) = products(data, &c, false, true);
-    // λmax(AᵀA) ≤ trace(AᵀA); λmin(AᵀA + penalty I) ≥ penalty.
-    let trace = gram.diag().sum();
-    if !(trace + penalty).is_finite() || penalty < f64::EPSILON.sqrt() * trace {
-        return None;
+
+    pub(super) fn solve(&self, alpha: f64) -> Option<MultiLinearModel> {
+        let penalty = alpha / self.center.scale;
+        // λmax(AᵀA) ≤ trace(AᵀA); λmin(AᵀA + penalty I) ≥ penalty.
+        let trace = self.gram.diag().sum();
+        if !penalty.is_normal()
+            || !(trace + penalty).is_finite()
+            || penalty < f64::EPSILON.sqrt() * trace
+        {
+            return None;
+        }
+        let p = self.gram.nrows();
+        let mut shifted = DMatrix::from_row_slice(p, p, self.gram.as_slice()?);
+        for j in 0..p {
+            shifted[(j, j)] += penalty;
+        }
+        // Cholesky reads only the lower triangle.
+        let solution = shifted.cholesky()?.solve(&self.rhs);
+        let coef = Matrix::from_shape_fn((p, solution.ncols()), |ij| solution[ij]).reversed_axes();
+        MultiLinearModel::from_centered(coef, &self.center.mx, self.center.my.clone()).ok()
     }
-    gram.diag_mut().mapv_inplace(|v| v + penalty);
-    // Cholesky reads only the lower triangle.
-    let factor = DMatrix::from_row_slice(p, p, gram.as_slice()?).cholesky()?;
-    let solution = factor.solve(&DMatrix::from_row_slice(p, rhs.ncols(), rhs.as_slice()?));
-    let solution = Matrix::from_shape_fn(rhs.dim(), |ij| solution[ij]);
-    coefficients(data.x, &c, solution, false).ok()
 }
 
 // A = diag(root) (X - mx), B = diag(root) (Y - my).
@@ -74,9 +112,10 @@ fn products(
     c: &Centering,
     dual: bool,
     for_cholesky: bool,
+    rows: Option<&[usize]>,
 ) -> (Matrix, Matrix) {
     let x = data.x;
-    let (n, p) = x.shape();
+    let (n, p) = (c.root.len(), x.shape().1);
     let dim = n.min(p);
     let mut gram = Matrix::zeros((dim, dim));
     let mut rhs = Matrix::zeros((if dual { 0 } else { p }, data.y.ncols()));
@@ -104,19 +143,9 @@ fn products(
                     }
                 } else {
                     let roots = c.root.slice(s![start..start + size]);
-                    center_rows(
-                        a.view_mut(),
-                        x.slice(s![start..start + size, ..]),
-                        roots,
-                        &c.mx,
-                    );
+                    center_rows(a.view_mut(), x.view(), roots, &c.mx, start, rows);
                     let mut b = targets.slice_mut(s![..size, ..]);
-                    center_rows(
-                        b.view_mut(),
-                        data.y.slice(s![start..start + size, ..]),
-                        roots,
-                        &c.my,
-                    );
+                    center_rows(b.view_mut(), data.y, roots, &c.my, start, rows);
                     #[cfg(target_os = "macos")]
                     let accelerated = lower_only
                         && b.ncols() >= 8
@@ -230,7 +259,7 @@ pub(super) fn fit(
     if opts.fit_intercept && c.root.iter().filter(|&&v| v > 0.).count() < 2 {
         return Err("a deleted fit has zero weight");
     }
-    let (gram, rhs) = products(data, &c, dual, false);
+    let (gram, rhs) = products(data, &c, dual, false, None);
     let (mut values, mut vectors) = symmetric_eigen(&gram)?;
     drop(gram);
     values.mapv_inplace(|v| v.max(0.));
