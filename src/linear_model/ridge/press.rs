@@ -340,6 +340,11 @@ fn blocked(
         inverse[[col % count, j]] * z[[j, col / count]]
     });
     let mut scores = Matrix::zeros((if opts.alpha_per_target { k } else { 1 }, count));
+    let totals = scores.as_slice_mut()?;
+    let mut saved = match errors {
+        Some(e) => Some(e.as_slice_mut()?),
+        None => None,
+    };
     let mass = c.root.dot(&c.root);
     let rows = 512.min((1 << 18) / p.max(width));
     let mut block = Matrix::zeros((rows, p));
@@ -352,7 +357,9 @@ fn blocked(
         let predictions = multiply(q.view(), weights.view());
         q.mapv_inplace(|v| v * v);
         let mut leverage = multiply(q.view(), inverse.t());
-        for (i, &root) in roots.iter().enumerate() {
+        let fitted = predictions.as_slice()?.chunks_exact(width);
+        let diagonals = leverage.as_slice_mut()?.chunks_exact_mut(count);
+        for (i, ((row, denom), &root)) in fitted.zip(diagonals).zip(roots).enumerate() {
             if root == 0. {
                 continue;
             }
@@ -362,23 +369,30 @@ fn blocked(
             } else {
                 1.
             };
-            let mut denom = leverage.row_mut(i);
-            denom.mapv_inplace(|h| base - h);
-            // Avoid amplifying differences in the product summation order.
-            if denom.iter().any(|&d| !d.is_finite() || d < 1e-4) {
-                return None;
+            for h in denom.iter_mut() {
+                *h = base - *h;
+                // Avoid amplifying differences in the product summation order.
+                if !h.is_finite() || *h < 1e-4 {
+                    return None;
+                }
             }
-            let row = predictions.row(i);
-            for (t, fit) in row.as_slice()?.chunks_exact(count).enumerate() {
+            for (t, fit) in row.chunks_exact(count).enumerate() {
                 let target = root * (y[t] - c.my[t]);
-                let mut totals = scores.row_mut(if opts.alpha_per_target { t } else { 0 });
-                let totals = totals.as_slice_mut()?;
-                let denom = denom.as_slice()?;
-                for a in 0..count {
-                    let loss = c.scale * ((target - fit[a]) / denom[a]).powi(2);
-                    totals[a] -= loss;
-                    if let Some(out) = errors {
-                        out[[start + i, t, a]] = loss;
+                let offset = if opts.alpha_per_target { t * count } else { 0 };
+                let sums = &mut totals[offset..offset + count];
+                let losses = fit
+                    .iter()
+                    .zip(denom.iter())
+                    .map(|(&f, &d)| c.scale * ((target - f) / d).powi(2));
+                if let Some(out) = &mut saved {
+                    let first = (start + i) * width + t * count;
+                    for ((sum, slot), loss) in sums.iter_mut().zip(&mut out[first..]).zip(losses) {
+                        *slot = loss;
+                        *sum -= loss;
+                    }
+                } else {
+                    for (sum, loss) in sums.iter_mut().zip(losses) {
+                        *sum -= loss;
                     }
                 }
             }
