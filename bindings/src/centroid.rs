@@ -25,10 +25,34 @@ impl Fit {
 }
 
 fn predict_wide(py: Python<'_>, model: &Clusters, x: X<'_>) -> PyResult<Labels> {
+    let rows = x.shape()[0];
+    #[cfg(target_os = "macos")]
+    if model.can_bound_labels() {
+        let mut labels = vec![0; rows];
+        if prediction_blocks(&x, |start, block| {
+            let dst = &mut labels[start..start + block.nrows()];
+            Ok(py.detach(|| model.bounded_labels(block, dst)))
+        })? {
+            return Ok(Labels::from_vec(labels));
+        }
+        // An extreme or nonfinite block needs the original error ordering
+        // and global inertia reduction. Replay every row, including the prefix.
+    }
+    let mut prediction = model.dense_prediction(rows).map_err(invalid)?;
+    prediction_blocks(&x, |_, block| {
+        py.detach(|| prediction.push(block)).map_err(invalid)?;
+        Ok(true)
+    })?;
+    prediction.finish().map_err(invalid)
+}
+
+fn prediction_blocks(
+    x: &X<'_>,
+    mut push: impl FnMut(usize, &Matrix) -> PyResult<bool>,
+) -> PyResult<bool> {
     let (rows, width) = x.as_array().dim();
     let capacity = ((8 << 20) / size_of::<f64>() / width).max(1).min(rows);
     let mut owned = Vec::with_capacity(capacity * width);
-    let mut prediction = model.dense_prediction(rows).map_err(invalid)?;
     for start in (0..rows).step_by(capacity) {
         let end = (start + capacity).min(rows);
         let source = x
@@ -41,11 +65,13 @@ fn predict_wide(py: Python<'_>, model: &Clusters, x: X<'_>) -> PyResult<Labels> 
         // buffer for the next block after all distance workers have returned.
         let block = Matrix::from_shape_vec((end - start, width), owned)
             .map_err(|_| invalid("invalid dense prediction block"))?;
-        py.detach(|| prediction.push(&block)).map_err(invalid)?;
+        if !push(start, &block)? {
+            return Ok(false);
+        }
         owned = block.into_raw_vec_and_offset().0;
         owned.clear();
     }
-    prediction.finish().map_err(invalid)
+    Ok(true)
 }
 
 #[pyclass(module = "sklearn_rust._native")]

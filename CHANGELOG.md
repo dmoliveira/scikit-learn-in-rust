@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- `RidgeCV` and `RidgeClassifierCV` reuse centered training products across
+  penalties on eligible dense folds. Weak penalties keep the SVD solver.
+  See the [model selection study](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/model-search.md).
 - Python `KMeans.predict` uses a bounded copy for wide contiguous `float64`
   inputs while preserving label ties and whole-query inertia checks
   ([#688](https://github.com/dmoliveira/scikit-learn-in-rust/issues/688)).

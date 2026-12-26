@@ -218,6 +218,43 @@ fn uncertain_late_block_discards_partial_sums_and_resumes_at_the_last_mean() -> 
 
 #[cfg(target_os = "macos")]
 #[test]
+fn prediction_product_checks_bounds_and_ambiguous_winners() -> Result<()> {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    pool.install(|| {
+        let (mut x, mut centers, _) = fixture(1025, 256, 8);
+        centers.row_mut(0).fill(0.);
+        centers.row_mut(1).fill(0.);
+        centers[[1, 0]] = 2.;
+        x.row_mut(0).fill(0.);
+        x[[0, 0]] = 1.;
+        x.row_mut(1).fill(0.);
+        x[[1, 0]] = 1. + f64::EPSILON;
+        let mut labels = vec![0; x.nrows()];
+        let mut model = super::Clusters {
+            centers,
+            labels: crate::Labels::zeros(0),
+            inertia: 0.,
+            iterations: 1,
+        };
+        for offset in [0., 1e12] {
+            x += offset;
+            model.centers += offset;
+            assert!(model.bounded_labels(&x, &mut labels));
+            assert_eq!(labels, model.predict(&x)?.to_vec());
+        }
+        for value in [1e154, f64::NAN, f64::INFINITY] {
+            x[[1024, 255]] = value;
+            assert!(!model.bounded_labels(&x, &mut labels));
+        }
+        Ok(())
+    })
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn product_screen_yields_to_repair_cancellation_and_extreme_scales() -> Result<()> {
     for (scale, offset) in [(1., 0.), (1., 1e12), (1e-160, 0.), (1e154, 0.)] {
         let x = Matrix::from_shape_fn((1024, 256), |(i, j)| {

@@ -256,15 +256,29 @@ impl RidgeCV {
             let mut pred = Matrix::zeros(truth.dim());
             let column = labels
                 .and_then(|_| SignedColumn::new(data, self.fit_intercept, train.iter().copied()));
+            let products = self
+                .alphas
+                .iter()
+                .any(|&a| a > 0.)
+                .then(|| press::TallRidge::new(data, self.fit_intercept, Some(train)))
+                .flatten();
+            let mut validation = None;
             for (a, &alpha) in self.alphas.iter().enumerate() {
-                let fit = column
-                    .as_ref()
-                    .and_then(|c| c.solve(alpha))
-                    .map_or_else(|| solve(train, alpha), Ok)?;
-                for (&i, mut row) in test.iter().zip(pred.rows_mut()) {
-                    row.assign(&fit.intercept);
-                    data.x
-                        .visit(i, |j, v| row.scaled_add(v, &fit.coef.column(j)));
+                if let Features::Dense(x) = data.x
+                    && let Some(fit) = products.as_ref().and_then(|p| p.solve(alpha))
+                {
+                    let queries = validation.get_or_insert_with(|| x.select(Axis(0), test));
+                    pred = fit.predict(&*queries)?;
+                } else {
+                    let fit = column
+                        .as_ref()
+                        .and_then(|c| c.solve(alpha))
+                        .map_or_else(|| solve(train, alpha), Ok)?;
+                    for (&i, mut row) in test.iter().zip(pred.rows_mut()) {
+                        row.assign(&fit.intercept);
+                        data.x
+                            .visit(i, |j, v| row.scaled_add(v, &fit.coef.column(j)));
+                    }
                 }
                 let score = if labels.is_some() {
                     crate::check(&pred, truth.ncols())?;
@@ -286,6 +300,7 @@ impl RidgeCV {
         self.finish(scores, None, |alpha| {
             refit
                 .and_then(|c| c.solve(alpha[0]))
+                .or_else(|| press::tall_ridge(data, self.fit_intercept, alpha[0]))
                 .map_or_else(|| data.full_ridge(self.fit_intercept, alpha[0]), Ok)
         })
     }

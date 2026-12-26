@@ -1,0 +1,446 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,booktabs,graphicx}
+\usepackage[hidelinks,pdftitle={Learning Rust Through Machine Learning: An Experimental Study of Faster Scientific Iteration with Scikit-Learn-Compatible Estimators}]{hyperref}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{3pt}
+\setlength{\emergencystretch}{2em}
+\newcommand{\sk}{scikit-learn}
+\newcommand{\study}[2]{\href{https://github.com/dmoliveira/scikit-learn-in-rust/blob/ff7961cf4446b2a2b348980651f2920e1951eab3/docs/research/#1}{#2}}
+\title{\vspace{-2em}Learning Rust Through Machine Learning:\\
+An Experimental Study of Faster Scientific Iteration
+with Scikit-Learn-Compatible Estimators}
+\author{Working manuscript for author review}
+\date{December 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+How many times can a student change a data partition and check a result
+before a computing session ends? We study this question in an experimental
+Rust implementation of selected \sk{} estimators. We compare public Python
+calls, record process CPU time and memory, and count complete workflows
+before a deadline. Reusing centered products within Ridge cross-validation
+folds reduced median paired Digits search CPU time by factors of 24.7 and
+30.1 relative to the released Rust code on two Apple Silicon computers.
+All three implementations selected the same penalty and agreed on all 360
+holdout decisions. On the less contended host, modified Rust completed
+168 searches in each of two one-minute pilots; \sk{} completed 43 and
+42. Across 56 Fashion-MNIST partitions the most frequently selected
+penalty won 32 times. On the other host, reducing additional
+K-means query memory by 86.3\% left the median number of completed
+trials unchanged. Faster prediction subsequently allowed two trials
+instead of one in four seconds on the M1 when a fit served 100 batches.
+Logistic regression and randomized forest diagnostics show how agreement
+depends on stopping criteria and seeds. These measurements describe
+particular workflows; they provide no estimate of a
+general language advantage or an improvement in student learning.
+\end{abstract}
+
+\section{A question from implementation practice}
+Consider a lab in which a student fits a classifier, checks its score on
+three folds, then asks whether a different partition would change the
+selected penalty. Timing a single fit leaves the cost of that question
+unknown. We count a search only when the selected estimator has also
+been refitted. We use the same principle for clustering: a successful
+trial includes all requested predictions.
+
+The project began as a way to learn Rust by implementing algorithms
+behind familiar \sk{} interfaces \cite{sklearn}. This paper documents
+three decisions that other contributors can reproduce: which intermediate
+values a fold can own and reuse, how to bound a copy across the Python
+boundary, and how to distinguish an optimization error from a difference
+in stopping or random sampling. Compatibility here concerns the tested
+settings of specific estimators. The Rust package is experimental and
+independent of the upstream project.
+
+\section{Evidence and comparison units}
+The \study{benchatlas-v9/README.md}{BenchAtlas v9 screen} covers 71 cases
+on 36 datasets. A case can represent a feature variant, seed or fold.
+Using the screen's six-decimal primary-score rule, Rust matched or exceeded
+\sk{} on 58 cases. Of those, 31 also had lower elapsed fit and query
+times and a smaller sampled worker peak. These single-round comparisons
+motivated follow-up tests; counting related cases as independent datasets
+would overstate the evidence.
+
+We matched v1 and v9 by dataset, variant, estimator, settings, seed,
+dimensions, input and truth hashes, source revision, split and metric.
+Of 64 eligible cases on 33 datasets, 62 had identical Rust output hashes.
+The absolute score differences on Rossmann and M5 were below
+$3\times10^{-12}$. Six Isolation Forest cases changed recorded options,
+and Taxi appeared only in the later screen. The original screen used
+three calls per phase and lacked a process CPU clock. We make no
+cross-edition speed comparison.
+
+\paragraph{Measurement.}
+We used default-feature Rust release wheels, Python 3.12.16, NumPy 2.3.5,
+SciPy 1.18.1 and \sk{} 1.10.0. The Rust baseline uses the v0.14.0 estimator
+sources. We requested one thread for Rayon, OpenMP and numerical libraries.
+The primary host was an M5 Pro; an M1 ran the same Ridge wheels and rebuilt
+the short and minute-long search inputs independently. We verified loaded binary and
+wrapper digests, data hashes and output checks before comparing times.
+Shared input preparation, imports and holdout scoring were outside the
+timers. Public calls included input conversion.
+
+For the main paired timings, we used six fresh-process rounds and reversed
+engine order within consecutive pairs. We first took the median of
+timed calls in a worker. We then computed ratios or percentage savings
+within rounds and reported their median and range. Process CPU time
+bracketed the elapsed interval. We sampled resident set size (RSS)
+separately during warm-up; short-lived peaks can escape this sampling.
+The deadline studies use a process high-water mark, which also includes
+startup and work crossing the deadline. We report the spread across
+rounds as measurement variability. It does not quantify uncertainty on a
+new dataset.
+
+For the follow-up changes we flagged slowdowns exceeding 5\% on
+both paired medians when at least five of six rounds were slower on
+either clock. We used this rule to identify cases to repeat, without
+assigning a significance level to it.
+
+\section{Clustering: when does a faster query buy another trial?}
+The MNIST experiment \cite{mnist} uses 60,000 training images and 10,000 test images,
+each with 784 pixel intensities scaled by $1/255$. A trial starts Lloyd's
+algorithm \cite{lloyd} from ten shared rows selected by seed and allows up
+to 30 iterations. The fitted model serves either one or 100 whole test
+batches. We count only completed trials in four elapsed seconds. Test
+labels enter only the adjusted Rand index (ARI) after timing.
+
+The original binding made a full owned copy of a large query before
+releasing the Python interpreter. We instead copied contiguous blocks
+of up to 8 MiB, or one row if larger. Each block is owned while Rust
+workers read it. The accumulator retains the original global row
+partitions, so two individually finite blocks can still trigger an
+inertia overflow. Regression tests also cover a late NaN, equidistant
+centers and a short tail. This is a useful ownership exercise: a copy
+can have a shorter lifetime than the computation whose errors it must
+preserve.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{iteration-budget.pdf}
+\caption{MNIST, six paired rounds. Points count completed fit-and-query
+trials (left) or sampled RSS added above the start of a query (right).
+Bars show medians. The candidate here changes the size of the owned copy.}
+\label{fig:memory}
+\end{figure}
+
+Both Rust builds agreed on 25,391 assignments across the three Digits
+seeds and two MNIST representations. In the paired pixel comparison,
+median additional RSS fell from 60.05 to 8.23 MiB. At one batch per fit
+all engines completed a median of two trials. At 100 batches, both Rust
+builds completed one and \sk{} completed three (Fig.~\ref{fig:memory}).
+Outputs agreed at common seeds; seed 42 had ARI 0.403808. We imposed
+no physical memory limit.
+
+\subsection{Separating the cost of a query from the cost of a fit}
+We next compared the bounded copy to two alternatives for large
+single-threaded macOS queries. A matrix product gives scores
+$\lVert c\rVert^2-2x^\top c$ for each center $c$. The omitted term
+$\lVert x\rVert^2$ is constant within a row. Close scores still require
+direct differences in feature order. The first version recomputed every
+winning distance to check inertia and increased pixel prediction CPU time
+by 5.99\% on the M1. We discarded it.
+
+The revised version checks every row norm. If
+$\lVert x\rVert^2+\lVert c\rVert^2\le10^{200}$ throughout the query,
+the squared distance is bounded by twice that sum in exact arithmetic.
+Even summing over $2^{64}$ rows leaves a wide margin before overflow.
+An unsafe block causes the entire query to be evaluated again using the
+original ordered sums. On the M1, paired median elapsed and CPU savings
+were 61.49\% and 61.87\%. Median query CPU times were 11.605, 4.431 and
+4.973 ms for bounded copies, revised Rust and \sk{}, respectively.
+Median additional RSS rose from 8.20 to 11.55 MiB in Rust. The five
+cases retained the recorded assignments and Rust fit diagnostics. A
+locally generated PCA control failed its input hash; we transferred the
+verified projection from the first host for the comparison. The new
+route applies to large contiguous binary64 queries with at least 256
+features and 8--64 centers that fit the packing buffer. Other platforms
+continue to use bounded copies for wide queries.
+
+In a separate M1 deadline replay the additional prediction speed
+changed what could be completed in four seconds. With 100 batches
+per fit, the bounded copy, revised search and \sk{} completed one, two
+and two trials respectively in each of six rounds. With one batch per
+fit the counts were three, three and four. Assignments agreed on every
+shared seed. This comparison uses the bounded copy as its baseline;
+the two Rust wheels in Fig.~\ref{fig:memory} instead compare the
+released and bounded copies on the M5 Pro.
+
+\section{Ridge: reusing work within a fold}
+Ridge regression penalizes the squared norm of the slopes
+\cite{ridge}. Let $A$ and $B$ denote centered training features and
+responses multiplied row-wise by the square roots of the training
+weights. We compute $G=A^\top A$ and $H=A^\top B$ once per fold. Each
+eligible penalty requires solving
+\[
+       (G+\lambda I)W=H .
+\]
+The shift accounts for weight normalization. Centering uses only training
+rows. The old loop repeated an SVD at each penalty. A single owned pair
+of products can be borrowed for successive factorizations and dropped
+before the next fold. With $n$ rows, $p$ features and $k$ penalties, the
+leading design-matrix work changes from $O(knp^2)$ to
+$O(np^2+kp^3)$ for a tall design, excluding response and scoring costs.
+
+Normal equations can amplify numerical error. We require a dense fold
+with $n\ge512$, $p\ge2$ and $n\ge4p$. Since the largest eigenvalue
+of $G$ is bounded by its trace, a positive normal shift of at least
+$\sqrt{\epsilon}\,\mathrm{tr}(G)$ bounds the exact shifted condition
+number by $1+1/\sqrt{\epsilon}$. Here $\epsilon$ is binary64 machine
+epsilon. This screening rule is no forward-error guarantee. Weak
+penalties, nonfinite arithmetic and failed factorizations retain a
+fallback solver. Independent SVD tests exercise weights, repeated
+columns, reordered folds and ties. Leave-one-out evaluation is separate.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Search CPU times in ms (medians of six rounds, two calls per
+worker). The last column takes the median after dividing within rounds.}
+\begin{tabular}{llrrrr}
+\toprule
+Host & Task & Release & Modified & \sk{} & Release / modified\\
+\midrule
+M5 Pro & Digits & 107.92 & 4.41 & 63.99 & 24.73\\
+M1 & Digits & 66.02 & 2.20 & 25.61 & 30.10\\
+M5 Pro & Regression & 468.05 & 13.95 & 69.75 & 32.69\\
+M1 & Regression & 315.07 & 9.00 & 38.70 & 34.99\\
+\bottomrule
+\end{tabular}
+\label{tab:ridge}
+\end{table}
+
+We used three explicit shuffled folds and penalties
+$\{0.1,1,10,100,1000\}$. Digits \cite{digits} used a stratified split of 1,437
+training and 360 test examples, with 64 pixels scaled by $1/16$. We
+generated a two-output linear regression with 32 independent Gaussian
+features, independent Gaussian noise, 20,000 training and 4,000 test rows.
+Each timed call generated folds, evaluated the grid and refitted on the
+whole training partition.
+
+All engines chose 10 on Digits and 0.1 on regression. The mean validation
+scores were 0.937370 accuracy and 0.974950 $R^2$ respectively. All 360
+Digits decisions agreed (340 correct); pooled regression RMSE was
+0.996430. Median elapsed speedups over released Rust were 25.40 and
+30.20 on Digits and 39.90 and 35.04 on regression (M5 Pro and M1).
+The fivefold Digits target held on both clocks in every round
+(Table~\ref{tab:ridge}). Across
+these four comparisons \sk{} had the smaller median worker peak.
+With explicit folds, \sk{} delegates to \texttt{GridSearchCV}.
+The comparison includes estimator dispatch, solver choices and reuse of
+intermediate results. It cannot isolate a programming-language effect.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{model-search.pdf}
+\caption{Left: six paired CPU ratios per reference and workload. Right:
+one-minute searches with Rust first in round one (solid) and \sk{} first
+in round two (dashed). Endpoint labels give both counts in that order.
+The two panels use different vertical scales.}
+\label{fig:deadline}
+\end{figure}
+
+\subsection{One minute to check split sensitivity}
+After a warm-up at seed 41, each worker cycled through Fashion-MNIST
+\cite{fashion}, CIFAR-10 \cite{cifar} and the regression control,
+starting at seed 42 and incrementing after each cycle. A search crossing
+the deadline ran to completion but earned no credit.
+
+We used the official image splits and divided intensities by 255.
+Fashion-MNIST retained 784 pixels. For CIFAR-10 we used 192 channel-wise
+means over $4\times4$ patches. The folds varied, while observations
+and the penalty grid stayed fixed.
+
+The M5 Pro showed substantial differences in CPU access
+(Table~\ref{tab:minutes}). On the M1, CPU and elapsed time differed by
+less than 0.13 seconds per worker including overruns. Both hosts
+favored the modified Rust search (Fig.~\ref{fig:deadline}). On every
+shared search the selected penalties agreed and validation scores
+differed by at most $10^{-9}$. Scoring only the first completed refit
+per task gave identical image decisions (81.12\% and 40.82\% accuracy)
+and the same regression RMSE to six decimals.
+
+\begin{table}[htbp]
+\centering\small
+\caption{One minute per engine. Each cell gives round 1 / round 2.
+CPU time includes the uncounted final search. RSS includes startup.}
+\begin{tabular}{llrrr}
+\toprule
+Host & Engine & Searches & CPU seconds & Peak RSS (MiB)\\
+\midrule
+M5 Pro & Modified Rust & 39 / 42 & 37.97 / 37.06 & 1,348 / 1,278\\
+M5 Pro & \sk{} & 4 / 12 & 19.10 / 43.28 & 2,493 / 2,348\\
+M1 & Modified Rust & 168 / 168 & 60.51 / 60.56 & 1,330 / 1,345\\
+M1 & \sk{} & 43 / 42 & 60.22 / 59.95 & 2,347 / 2,395\\
+\bottomrule
+\end{tabular}
+\label{tab:minutes}
+\end{table}
+
+What did the extra partitions tell us? Each M1 Rust run completed the
+same 56 seeds per dataset. Counting each seed once, Fashion-MNIST
+selected penalties 0.1, 1, 10 and 100 on 11, 8, 32 and 5 partitions.
+Winning validation accuracy ranged from 0.820500 to 0.822433. In
+contrast, CIFAR-10 selected 10 on 52 partitions. On regression, 0.1
+won 24 times and 1 won 32 times. A single split hid this variability.
+We did not choose the final partition by its validation maximum:
+more opportunities to optimize a noisy criterion can introduce
+selection bias \cite{selection}.
+
+\section{Checking the rest of the workflow}
+\paragraph{Histogram boosting.}
+Preparing thresholds and assigning bins took a median 18.30\% of a
+native fit on credit card fraud (Fraud) \cite{fraud} and 1.71\% on
+human activity recognition (HAR) \cite{har}.
+Only the former exceeded the 200,000-row threshold for sampling.
+We kept the original draw, gathered values into a contiguous column
+and selected the required ranks without sorting all intervening values.
+Full fit CPU on Fraud fell in all six pairs (median 7.62\%, range
+1.28--16.36\%). Both Rust builds produced identical predictions on
+76,876 queries across seven tasks. However, Bike \cite{bike} prediction used
+13.21\% more CPU at the paired median and 11.34\% more in a follow-up
+with nine calls per phase. Bike did not execute the sampled path.
+The trials cannot establish the cause of that timing difference.
+We excluded the patch given the uncertainty about response costs.
+
+\paragraph{Logistic regression.}
+We recomputed the training objective and gradient from the fitted
+coefficients. For binary outcomes the objective is mean negative
+log likelihood plus $\lVert w\rVert_2^2/(2n)$, excluding the intercept.
+Both the intercept and slopes enter the gradient check. We verified
+the computation on a hand-calculated example and by finite differences.
+We retained the original splits, including later transactions for Fraud
+and IEEE-CIS, and used a common scoring implementation. An initial layout
+discrepancy on Fraud reproduced the scores but changed both probability
+hashes. Reconstructing the recorded row-major buffers resolved it.
+
+We allowed 500 steps at the archived setting and 2,000 at each tighter
+setting. Across eight binary holdouts (430,636 rows), decision disagreements
+fell from 11 at $10^{-4}$ to zero at both $10^{-6}$ and $10^{-8}$.
+The largest absolute difference in training objectives fell from
+$2.51\times10^{-5}$ to $1.35\times10^{-11}$. At the tightest setting
+five upstream fits stopped on relative objective change before reaching
+the requested gradient tolerance. Fraud average precision changed from
+0.737544 and 0.740412 to 0.736990 for both engines. On the separate
+HAR participant split, disagreements fell from 12 to one
+to zero, although both solvers hit 2,000 iterations at the final
+setting. On CoverType \cite{cover} the count fell from 171 to seven and stayed
+there: both tighter settings exhausted the 2,000 steps in both engines.
+We kept the published solver defaults.
+
+\paragraph{Extremely randomized trees.}
+We varied the seed from 42 to 61 for 32 trees of maximum depth 16
+\cite{extra}. We froze five holdouts on which Rust trailed at seed
+42 and two on which it led. Every primary score difference changed
+sign at least once. On Bank \cite{bank}, Rust achieved lower average precision
+in 16 of 20 pairs (median difference $-0.002475$). On Fraud, Rust
+trailed by 0.009974 at seed 42 but led in 13 of 20 pairs. The seed
+indexes the comparison; each library draws its own sequence of trees.
+
+On ECG5000 \cite{ecg}, both classifiers missed all 22 beats in the rarest class at
+every seed. Only two such beats were in training. Dividing the mean
+probability of each class by the square root of its training count
+before taking the maximum recovered four to nine of the 22 beats in
+each fit, but lowered median recall on the two largest classes. This
+rule had already been explored on the same beat split. Patient-level
+generalization remains unknown.
+
+\section{What the implementation teaches}
+Two exercises reproduce the design decisions with small inputs. Both
+start with a prediction about the code that a student can check before
+timing it.
+
+\paragraph{Which values may survive a fold?}
+For a $917\times16$ design, duplicate one column, ignore every seventh
+row by assigning zero weight and permute each fold's training indices.
+With three folds, each training subset is large enough to use the
+product cache. Compare penalties 1 and $10^{-10}$ against independent
+weighted SVD fits. The \texttt{TallRidge} object owns the training
+means and products. Each solve borrows them and shifts a private matrix;
+otherwise one penalty could affect the next. The weak penalty in the
+fixture takes the fallback. Repeating the first penalty later in the
+grid tests whether a previous solve changed the stored values.
+
+\paragraph{Which values must survive a block?}
+Fit a single center at zero in 512 dimensions. Make a zero query of
+4,097 rows, then put $10^{154}$ in one coordinate of the first row and
+one coordinate of the last. The first 2,048 rows and the final one-row
+block each contribute about $10^{308}$ to inertia. Each block can be
+predicted separately. The full sum exceeds the binary64 range. A loop
+concatenating successful block predictions silently changes the Rust
+estimator's error behavior. Its accumulator must outlive the input
+buffer. The \study{prediction-products.md}{clustering} and
+\study{model-search.md}{Ridge} protocols link to the executable tests.
+
+\section{Limitations and reuse}
+The workloads were chosen after observing weaknesses in an earlier
+screen. Neither six timing rounds nor variation of seeds on fixed
+holdouts gives a population-level estimate of performance. The two
+hosts share an architecture and software lineage. Local workloads were
+running concurrently, and under contention a wall-clock deadline gives
+the engines unequal process CPU budgets. Two minute-long rounds per
+host are exploratory. We did not measure energy, monetary cost, learning
+outcomes, or independent replication by another laboratory.
+
+For someone planning a lab session, the distinction between fit and
+reuse matters. In four seconds a faster batch paid for one more MNIST
+trial only at high reuse. With Ridge the extra time allowed a check
+that a single split could not supply: even with a narrow range of
+validation scores, the preferred penalty varied by a factor of 1,000.
+Whether lowering a memory peak admits a larger dataset under an imposed
+memory limit remains an open question.
+
+\paragraph{Materials and disclosure.}
+The project provides the \study{iteration-budget.md}{clustering trials},
+\study{prediction-products.md}{prediction follow-up},
+\study{model-search.md}{search recordings},
+\study{histogram-sample.md}{binning measurements},
+\study{har-stopping.md}{HAR convergence},
+\study{solver-stopping.md}{other solver diagnostics} and
+\study{forest-seeds.md}{forest scores}. Public records contain
+aggregate scores, timing samples and digests. Original data remain with
+their providers and some require separate access. An AI coding assistant
+helped implement, run and document these experiments and draft this
+manuscript. The draft requires author review before submission.
+
+\begin{thebibliography}{99}
+\bibitem{sklearn} F. Pedregosa et al. Scikit-learn: Machine learning in
+Python. \emph{Journal of Machine Learning Research}, 12:2825--2830, 2011.
+\bibitem{lloyd} S. P. Lloyd. Least squares quantization in PCM.
+\emph{IEEE Transactions on Information Theory}, 28(2):129--137, 1982.
+\bibitem{mnist} Y. LeCun, L. Bottou, Y. Bengio and P. Haffner.
+Gradient-based learning applied to document recognition.
+\emph{Proceedings of the IEEE}, 86(11):2278--2324, 1998.
+\bibitem{digits} E. Alpaydin and C. Kaynak. Optical Recognition of
+Handwritten Digits. UCI Machine Learning Repository, 1998.
+\href{https://doi.org/10.24432/C50P49}{doi:10.24432/C50P49}.
+\bibitem{ridge} A. E. Hoerl and R. W. Kennard. Ridge regression: Biased
+estimation for nonorthogonal problems. \emph{Technometrics}, 12(1):55--67, 1970.
+\bibitem{fashion} H. Xiao, K. Rasul and R. Vollgraf. Fashion-MNIST: A novel
+image dataset for benchmarking machine learning algorithms.
+arXiv:1708.07747, 2017.
+\bibitem{cifar} A. Krizhevsky. \emph{Learning Multiple Layers of Features
+from Tiny Images}. Technical report, University of Toronto, 2009.
+\bibitem{selection} G. C. Cawley and N. L. C. Talbot. On over-fitting in
+model selection and subsequent selection bias in performance evaluation.
+\emph{Journal of Machine Learning Research}, 11:2079--2107, 2010.
+\bibitem{fraud} Machine Learning Group, Universit\'e Libre de Bruxelles.
+\href{https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud}{Credit Card Fraud Detection}.
+European card transactions, September 2013. Kaggle.
+\bibitem{har} J. Reyes-Ortiz, D. Anguita, A. Ghio, L. Oneto and X. Parra.
+Human Activity Recognition Using Smartphones. UCI Machine Learning
+Repository, 2013. \href{https://doi.org/10.24432/C54S4K}{doi:10.24432/C54S4K}.
+\bibitem{bike} H. Fanaee-T. Bike Sharing. UCI Machine Learning Repository,
+2013. \href{https://doi.org/10.24432/C5W894}{doi:10.24432/C5W894}.
+\bibitem{cover} J. Blackard. Covertype. UCI Machine Learning Repository,
+1998. \href{https://doi.org/10.24432/C50K5N}{doi:10.24432/C50K5N}.
+\bibitem{extra} P. Geurts, D. Ernst and L. Wehenkel. Extremely randomized
+trees. \emph{Machine Learning}, 63:3--42, 2006.
+\bibitem{bank} S. Moro, P. Rita and P. Cortez. Bank Marketing. UCI Machine
+Learning Repository, 2014. \href{https://doi.org/10.24432/C5K306}{doi:10.24432/C5K306}.
+\bibitem{ecg} UCR Time Series Classification Archive.
+\href{https://www.timeseriesclassification.com/description.php?Dataset=ECG5000}{ECG5000}.
+Official training and test partitions.
+\end{thebibliography}
+\end{document}
