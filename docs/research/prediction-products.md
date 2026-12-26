@@ -85,6 +85,43 @@ one Rayon thread, 8–64 centers within the packing limit and a large
 row-major float64 Lloyd query (at least 16 MiB and 256 features).
 Other platforms retain the bounded-copy path.
 
+## Does faster prediction buy another completed trial?
+
+We reran the [four-second protocol](iteration-budget.md#protocol) on
+the M1 with the same two wheels as in the phase study. At 100 batches
+per fit, the revised search completed **two trials instead of one in
+all six rounds**, matching scikit-learn. With one batch per fit both
+Rust wheels completed three trials and scikit-learn completed four.
+Counts were identical across all six rounds in each cell.
+
+The [deadline recording](prediction-budget-peer.jsonl) retains the
+original runner's field names: here `released` denotes the bounded-copy
+baseline (`4d7cb7a8`), and `candidate` is the revised search (`ca9f09df`).
+The ordered triples use the same engine order as the phase tables.
+Times are median worker totals including a call crossing the deadline.
+RSS is the median process high-water mark from startup through that
+last call. Only trials entirely inside the four seconds count.
+
+| Batches per fit | Trials | Elapsed s | CPU s | Peak RSS MiB |
+|---|---:|---:|---:|---:|
+| 1 | 3 / 3 / 4 | 4.273 / 4.236 / 4.935 | 4.269 / 4.233 / 4.932 | 902.41 / 905.71 / 926.57 |
+| 100 | 1 / 2 / 2 | 4.011 / 4.079 / 4.001 | 4.025 / 4.077 / 3.997 | 902.55 / 905.70 / 926.88 |
+
+Assignments agreed for all shared seeds. Seeds 42–44 completed by
+all three engines in the one-batch study gave ARI .403808, .387261
+and .391197. Only scikit-learn reached seed 45 (.369834). This gain
+depends on reuse and the deadline. The one-batch result illustrates how
+fit time can still determine the count.
+
+The [prior](prediction-stages-prior.jsonl) and
+[revised](prediction-stages-revised.jsonl) seven-call profiles agreed on
+every label for 1, 32 and 10,000 rows. Median public CPU was .010, .042
+and 11.615 ms before and .010, .042 and 4.323 ms after. For 10,000
+rows the isolated copy took 2.071 / 2.073 ms and the finite scan took
+1.195 / 1.201 ms. The resident search on an already-owned native input
+bypasses the new binding path (10.196 / 10.402 ms). The isolated costs
+overlap and the profiles are diagnostics, separate from the paired rounds.
+
 ## Reproduce
 
 Use the [release environment](iteration-budget.md#reproduce) with
@@ -112,4 +149,10 @@ PYTHONPATH="$FAST" python -B benchmarks/benchatlas_projection.py "$ATLAS" \
   --rounds 6 --repeats 5 --output target/prediction-products.jsonl
 python -B benchmarks/benchatlas_iteration_report.py docs/research \
   docs/research/prediction-products.jsonl
+python -B benchmarks/benchatlas_iteration.py "$ATLAS" --baseline "$RIDGE" \
+  --candidate "$FAST" --output target/prediction-budget-peer.jsonl
+PYTHONPATH="$RIDGE" python -B benchmarks/benchatlas_kmeans_queries.py "$ATLAS" \
+  --output target/prediction-stages-prior.jsonl
+PYTHONPATH="$FAST" python -B benchmarks/benchatlas_kmeans_queries.py "$ATLAS" \
+  --output target/prediction-stages-revised.jsonl
 ```
