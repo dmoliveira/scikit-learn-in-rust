@@ -219,9 +219,12 @@ def test_padded_lloyd_restores_full_centers_before_prediction(init):
     assert_array_equal(model.labels_, full.labels_)
 
 
-def test_lloyd_wide_prediction_checks_inertia_across_copies():
+@pytest.mark.parametrize("clusters", [1, 8])
+def test_lloyd_wide_prediction_checks_inertia_across_copies(clusters):
     width = 512
-    model = rust.KMeans(n_clusters=1, n_init=1).fit(np.zeros((2, width)))
+    centers = np.zeros((clusters, width))
+    centers[:, 1] = np.arange(clusters)
+    model = rust.KMeans(n_clusters=clusters, init=centers, n_init=1).fit(centers)
     # Each 8 MiB input block has finite inertia, but together they overflow.
     # The second large value is in the one-row tail and was zero in training.
     q = np.zeros((4097, width))
@@ -239,6 +242,11 @@ def test_lloyd_wide_prediction_checks_inertia_across_copies():
         model.predict(q)
     q[:, :] = 0.
     assert not model.predict(q).any()
+    # An ordinary first copy may use the product screen. A later unsafe
+    # block must send the *entire* query through the normal reduction.
+    q[2048, 0] = q[-1, -1] = 1e154
+    with pytest.raises(ValueError, match="inertia overflow"):
+        model.predict(q)
 
 
 def test_lloyd_wide_prediction_keeps_first_ties_and_layout_fallbacks():

@@ -730,19 +730,12 @@ impl DenseKMeansPrediction<'_> {
         let x = Features::Dense(rows);
         let metric = Distances::for_search(x, self.centers, self.labels.len())?;
         let mut distances = vec![0.; count];
-        let labels = &mut self.labels[self.filled..end];
-        #[cfg(target_os = "macos")]
-        let predicted = products::predict(rows, &metric, labels, &mut distances);
-        #[cfg(not(target_os = "macos"))]
-        let predicted = false;
-        if !predicted {
-            labels
-                .par_iter_mut()
-                .zip(&mut distances)
-                .with_min_len(64)
-                .enumerate()
-                .for_each(|(i, (label, distance))| (*label, *distance) = metric.nearest(i));
-        }
+        self.labels[self.filled..end]
+            .par_iter_mut()
+            .zip(&mut distances)
+            .with_min_len(64)
+            .enumerate()
+            .for_each(|(i, (label, distance))| (*label, *distance) = metric.nearest(i));
         // A block can overflow on finite data. Keep checking later blocks
         // for nonfinite inputs before returning a whole-query overflow.
         if distances.iter().any(|d| !d.is_finite()) {

@@ -1,6 +1,6 @@
 //! Fuse a block of certified assignments with its contribution to the next
 //! centers. Intermediate distances are only needed for empty-cluster repair.
-use super::{Batch, Distances, Features, Matrix, Tiles, shift};
+use super::{Batch, Clusters, Distances, Features, Matrix, Tiles, shift};
 use crate::accelerate::gemm_scores;
 use ndarray::s;
 
@@ -28,47 +28,70 @@ fn winner(scores: &[f64], norms: &[f64], gap: f64) -> Option<usize> {
     (second.is_finite() && second - best > gap).then_some(j)
 }
 
-/// Use the product only to identify a well-separated center. Recompute
-/// its distance in feature order for the ordinary inertia reduction.
-pub(super) fn predict(
-    rows: &Matrix,
-    metric: &Distances<'_>,
-    labels: &mut [usize],
-    distances: &mut [f64],
-) -> bool {
-    let centers = metric.centers;
-    let (k, p) = centers.dim();
-    if p < 256
-        || !(8..=64).contains(&k)
-        || centers.len() > Tiles::MAX_VALUES
-        || rows.nrows() < 256
-        || rayon::current_num_threads() != 1
-    {
-        return false;
+impl Clusters {
+    #[doc(hidden)]
+    pub fn can_bound_labels(&self) -> bool {
+        let (k, p) = self.centers.dim();
+        p >= 256
+            && (8..=64).contains(&k)
+            && self.centers.len() <= Tiles::MAX_VALUES
+            && rayon::current_num_threads() == 1
     }
-    let norms: Vec<_> = centers.rows().into_iter().map(|c| c.dot(&c)).collect();
-    let scale = max_norm(rows) + norms.iter().copied().fold(0., f64::max);
-    if !scale.is_finite() || scale > 1e200 {
-        return false;
-    }
-    let Some(products) = gemm_scores(rows.view(), centers) else {
-        return false;
-    };
-    let gap = 64. * (p + 4) as f64 * (f64::EPSILON * scale + f64::MIN_POSITIVE);
-    for (i, scores) in products.rows().into_iter().enumerate() {
-        if let Some(j) = winner(scores.as_slice().unwrap(), &norms, gap) {
-            labels[i] = j;
-            distances[i] = rows
-                .row(i)
-                .iter()
-                .zip(centers.row(j))
-                .map(|(&a, &b)| (a - b).powi(2))
-                .sum();
-        } else {
-            (labels[i], distances[i]) = metric.nearest(i);
+
+    /// Only if every block succeeds is the whole query's inertia known
+    /// to be finite. Otherwise discard all labels and use the ordered sums.
+    #[doc(hidden)]
+    pub fn bounded_labels(&self, rows: &Matrix, labels: &mut [usize]) -> bool {
+        let centers = &self.centers;
+        let p = centers.ncols();
+        if !self.can_bound_labels()
+            || rows.ncols() != p
+            || rows.nrows() != labels.len()
+            || !rows.is_standard_layout()
+        {
+            return false;
         }
+        let Ok(metric) = Distances::for_search(rows.into(), centers, labels.len()) else {
+            return false;
+        };
+        // A NaN must invalidate the entire block, even if f64::max would
+        // discard it. Each squared distance is at most twice the scale
+        // (up to rounding), so even 2^64 rows cannot approach overflow.
+        let mut largest = 0_f64;
+        for row in rows.rows() {
+            let norm = row.dot(&row);
+            if !norm.is_finite() {
+                return false;
+            }
+            largest = largest.max(norm);
+        }
+        let norms: Vec<_> = centers.rows().into_iter().map(|c| c.dot(&c)).collect();
+        let scale = largest + norms.iter().copied().fold(0., f64::max);
+        if scale > 1e200 {
+            return false;
+        }
+        let gap = error_bound(p, scale);
+        if let Some(products) = gemm_scores(rows.view(), centers) {
+            for (i, scores) in products.rows().into_iter().enumerate() {
+                labels[i] = winner(scores.as_slice().unwrap(), &norms, gap)
+                    .unwrap_or_else(|| metric.nearest(i).0);
+            }
+        } else {
+            // A short tail can still satisfy the whole-query bound.
+            for (i, value) in labels.iter_mut().enumerate() {
+                *value = metric.nearest(i).0;
+            }
+        }
+        true
     }
-    true
+}
+
+fn error_bound(p: usize, scale: f64) -> f64 {
+    // ||x||² cancels between centers. The absolute dot-product terms sum
+    // to at most (||x||² + ||c||²)/2. Allow for p rounded additions in
+    // each dot, the ordered squared differences and both sides of the gap.
+    // Packing caps p at 2^17. Include underflow even when scale rounds to 0.
+    64. * (p + 4) as f64 * (f64::EPSILON * scale + f64::MIN_POSITIVE)
 }
 
 fn step(x: &Matrix, centers: &Matrix, x_max: f64) -> Option<Matrix> {
@@ -80,11 +103,7 @@ fn step(x: &Matrix, centers: &Matrix, x_max: f64) -> Option<Matrix> {
     if !scale.is_finite() || scale > 1e200 {
         return None;
     }
-    // ||x||² cancels between centers. The absolute dot-product terms sum
-    // to at most (||x||² + ||c||²)/2. Allow for p rounded additions in
-    // each dot, the ordered squared differences and both sides of the gap.
-    // Packing caps p at 2^17. Include underflow even when scale rounds to 0.
-    let gap = 64. * (p + 4) as f64 * (f64::EPSILON * scale + f64::MIN_POSITIVE);
+    let gap = error_bound(p, scale);
     let mut sums = Matrix::zeros((k, p));
     let mut counts = vec![0_f64; k];
     let dest = sums.as_slice_mut()?;

@@ -218,7 +218,7 @@ fn uncertain_late_block_discards_partial_sums_and_resumes_at_the_last_mean() -> 
 
 #[cfg(target_os = "macos")]
 #[test]
-fn prediction_product_keeps_feature_order_and_ambiguous_winners() -> Result<()> {
+fn prediction_product_checks_bounds_and_ambiguous_winners() -> Result<()> {
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(1)
         .build()
@@ -233,29 +233,22 @@ fn prediction_product_keeps_feature_order_and_ambiguous_winners() -> Result<()> 
         x.row_mut(1).fill(0.);
         x[[1, 0]] = 1. + f64::EPSILON;
         let mut labels = vec![0; x.nrows()];
-        let mut distances = vec![0.; x.nrows()];
+        let mut model = super::Clusters {
+            centers,
+            labels: crate::Labels::zeros(0),
+            inertia: 0.,
+            iterations: 1,
+        };
         for offset in [0., 1e12] {
             x += offset;
-            centers += offset;
-            let metric = Distances::for_search((&x).into(), &centers, x.nrows())?;
-            assert!(super::products::predict(
-                &x,
-                &metric,
-                &mut labels,
-                &mut distances
-            ));
-            for i in 0..x.nrows() {
-                assert_eq!((labels[i], distances[i]), metric.nearest(i));
-            }
+            model.centers += offset;
+            assert!(model.bounded_labels(&x, &mut labels));
+            assert_eq!(labels, model.predict(&x)?.to_vec());
         }
-        x[[1024, 255]] = 1e154;
-        let metric = Distances::for_search((&x).into(), &centers, x.nrows())?;
-        assert!(!super::products::predict(
-            &x,
-            &metric,
-            &mut labels,
-            &mut distances
-        ));
+        for value in [1e154, f64::NAN, f64::INFINITY] {
+            x[[1024, 255]] = value;
+            assert!(!model.bounded_labels(&x, &mut labels));
+        }
         Ok(())
     })
 }
