@@ -58,6 +58,39 @@ fn thresholds<T>(
     cuts
 }
 
+// Only unweighted draws use this path. A prefix with enough different
+// values proves that the full sample needs percentile cuts. Partition at
+// those ranks instead of sorting the intervals between them. Both neighbors
+// must be in place, including for the infinity rule in `percentile`.
+fn sampled_cuts(values: &mut [f64], limit: usize) -> Vec<f64> {
+    fn place(values: &mut [f64], base: usize, ranks: &[usize]) {
+        if ranks.is_empty() {
+            return;
+        }
+        let mid = ranks.len() / 2;
+        let rank = ranks[mid];
+        let (left, _, right) = values.select_nth_unstable_by(rank - base, f64::total_cmp);
+        place(left, base, &ranks[..mid]);
+        place(right, rank + 1, &ranks[mid + 1..]);
+    }
+    let mut prefix = values[..values.len().min(1024)].to_vec();
+    prefix.sort_unstable_by(f64::total_cmp);
+    prefix.dedup();
+    if prefix.len() <= limit {
+        values.sort_unstable_by(f64::total_cmp);
+        return thresholds(values, limit, |&v| v, |q| percentile(values, q));
+    }
+    let step = 100. / limit as f64;
+    let mut ranks = Vec::with_capacity(2 * limit);
+    for i in 1..limit {
+        let j = (i as f64 * step / 100. * values.len() as f64) as usize;
+        ranks.extend([j - 1, j]);
+    }
+    ranks.dedup();
+    place(values, 0, &ranks);
+    thresholds(&prefix, limit, |&v| v, |q| percentile(values, q))
+}
+
 pub(super) struct Bins {
     pub thresholds: Vec<Vec<f64>>,
     // Original row indices, so derivatives need no second copy of X.
@@ -92,8 +125,19 @@ impl Bins {
         let mut edges = Vec::with_capacity(x.ncols());
         let mut columns = Vec::with_capacity(x.ncols());
         let mut has_missing = Vec::with_capacity(x.ncols());
+        // Gather the sample from a contiguous column, then reuse that
+        // column to assign bins. Cap scratch even on much larger inputs.
+        let sampled = rows.len() > SAMPLE_LIMIT && x.nrows() <= 2 * SAMPLE_LIMIT;
+        let mut buffer = if sampled { vec![0.; x.nrows()] } else { vec![] };
         for col in x.columns() {
-            let cuts = if let Some(w) = weights {
+            let cuts = if sampled {
+                for &i in rows {
+                    buffer[i] = col[i];
+                }
+                values.clear();
+                values.extend(fit_rows.iter().map(|&i| buffer[i]).filter(|v| !v.is_nan()));
+                sampled_cuts(&mut values, limit)
+            } else if let Some(w) = weights {
                 pairs.clear();
                 pairs.extend(fit_rows.iter().filter_map(|&i| {
                     let v = col[i];
@@ -115,8 +159,13 @@ impl Bins {
             // Growth counts every row, including those with zero mass.
             let mut bins = vec![MISSING; x.nrows()];
             let mut missing = false;
+            let feature = if sampled {
+                ndarray::ArrayView1::from(&buffer)
+            } else {
+                col
+            };
             for &i in rows {
-                let v = col[i];
+                let v = feature[i];
                 if v.is_nan() {
                     missing = true;
                 } else {
@@ -132,5 +181,100 @@ impl Bins {
             columns,
             has_missing,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "local BenchAtlas matrices; run with benchatlas_bins.py"]
+    fn profile_training_bins() -> Result<()> {
+        use std::{hint::black_box, time::Instant};
+        let path = std::env::var("BENCHATLAS_MATRIX").unwrap();
+        let bytes = std::fs::read(path).unwrap();
+        let (chunks, tail) = bytes.as_chunks::<8>();
+        assert!(tail.is_empty());
+        let width: usize = std::env::var("BENCHATLAS_WIDTH").unwrap().parse().unwrap();
+        let values = chunks.iter().copied().map(f64::from_le_bytes).collect();
+        let x = Matrix::from_shape_vec((chunks.len() / width, width), values).unwrap();
+        let rows: Vec<_> = (0..x.nrows()).collect();
+        let seed = super::super::HistBoostingSeeds::from_seed(42).split;
+        let fit = || Bins::fit(&x, None, &rows, 64, seed);
+        let reference = fit()?;
+        for _ in 0..6 {
+            let start = Instant::now();
+            let bins = black_box(fit()?);
+            let elapsed = start.elapsed().as_secs_f64() * 1000.;
+            assert_eq!(bins.thresholds, reference.thresholds);
+            assert_eq!(bins.columns, reference.columns);
+            println!("bin_ms={elapsed}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn select_matches_sorted_percentiles_including_infinities() {
+        for n in [0, 257, 1021, 8191] {
+            let mut values: Vec<_> = (0..n)
+                .map(|i| match i % 71 {
+                    0 => f64::NEG_INFINITY,
+                    1 => f64::INFINITY,
+                    2 => -0.,
+                    3 => 0.,
+                    _ => ((i * 313) % 1901) as f64 - 500.,
+                })
+                .collect();
+            let mut sorted = values.clone();
+            sorted.sort_unstable_by(f64::total_cmp);
+            for limit in 2..=255 {
+                let expected = thresholds(&sorted, limit, |&v| v, |q| percentile(&sorted, q));
+                let actual = sampled_cuts(&mut values, limit);
+                assert_eq!(actual, expected);
+                values.rotate_left(n.min(317));
+            }
+        }
+    }
+
+    #[test]
+    fn sample_still_counts_zero_weights_but_excludes_validation_rows() -> Result<()> {
+        let n = SAMPLE_LIMIT + 15;
+        let x = Matrix::from_shape_fn((n, 2), |(i, j)| {
+            if i % 907 == 0 {
+                f64::NAN
+            } else {
+                ((i * (j + 1)) % 1021) as f64
+            }
+        });
+        let w = Vector::from_shape_fn(n, |i| (i % 4) as f64);
+        let rows: Vec<_> = (7..n).rev().collect();
+        let selected = Bins::fit(&x, Some(&w), &rows, 64, 42)?;
+        let picks = quantiles::resample(
+            rows.len(),
+            SAMPLE_LIMIT,
+            Some(rows.iter().map(|&i| w[i]).collect()),
+            &mut Mt19937::new(42),
+        )?;
+        for j in 0..2 {
+            let mut sorted: Vec<_> = picks
+                .iter()
+                .map(|&k| x[[rows[k], j]])
+                .filter(|v| !v.is_nan())
+                .collect();
+            sorted.sort_unstable_by(f64::total_cmp);
+            let expected = thresholds(&sorted, 64, |&v| v, |q| percentile(&sorted, q));
+            assert_eq!(selected.thresholds[j], expected);
+            for i in 0..n {
+                let v = x[[i, j]];
+                let bin = if i < 7 || v.is_nan() {
+                    MISSING
+                } else {
+                    expected.iter().filter(|&&c| c < v).count() as u8
+                };
+                assert_eq!(selected.columns[j][i], bin);
+            }
+        }
+        Ok(())
     }
 }
