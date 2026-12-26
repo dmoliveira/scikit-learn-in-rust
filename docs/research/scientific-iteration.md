@@ -22,6 +22,8 @@ learning outcomes or higher accuracy from making more attempts.
 | Does reducing a memory peak increase completions? | [K-means, four-second runs and Figure 1](iteration-budget.md) |
 | When does a faster batch buy another trial? | [K-means, revised query and M1 deadline](prediction-products.md) |
 | How many complete grid searches fit in a minute? | [Paired timings, replication, minute pilot and Figure 2](model-search.md) |
+| How many scored resamples fit in four seconds? | [Leave-one-out Ridge and independent replay of 309 seeds](leave-one-out-and-retrieval.md#four-seconds-for-resampling) |
+| Does the choice of retrieval method improve quality? | [SciFact: fixed BM25, TF-IDF and full-sort controls](leave-one-out-and-retrieval.md#scifact-the-cost-of-changing-ranking-methods) |
 | Where does histogram training spend time? | [Native phase profiles and a rejected optimization](histogram-sample.md) |
 | How sensitive is agreement to stopping? | [HAR](har-stopping.md) · [Binary ranking, probability scores and CoverType](solver-stopping.md) |
 | Does changing the forest seed change which score is higher? | [Extra Trees on 20 seeds, including ECG class recall](forest-seeds.md) |
@@ -69,10 +71,14 @@ for byte. The first Tectonic run can download TeX resources. Use
 python -B benchmarks/benchatlas_iteration_report.py docs/research
 python -B benchmarks/benchatlas_quality_report.py docs/research
 python -B benchmarks/test_benchatlas_iteration.py
+python -SB benchmarks/benchatlas_throughput_report.py docs/research
+python -SB benchmarks/test_benchatlas_throughput.py
 python -B benchmarks/benchatlas_paper.py target/paper
 ```
 
-The build writes `target/paper/scientific-iteration.pdf` and
+The leave-one-out and retrieval results are a follow-up to the manuscript.
+Their verification commands run independently. The paper build writes
+`target/paper/scientific-iteration.pdf` and
 `target/paper/manuscript-source.zip` into a new directory. The archive
 contains the LaTeX source and both PDF figures. The reports identify
 regressions in the discarded prediction and binning experiments. Those

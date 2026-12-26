@@ -16,6 +16,67 @@ from sklearn.utils import get_tags
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("intercept", [True, False])
+@pytest.mark.parametrize("mode", ["single", "shared", "per_target", "class"])
+def test_blocked_deleted_errors_and_holdout_match_independent_fits(intercept, mode, restore):
+    rng = np.random.default_rng(733)
+    x = rng.normal(size=(1031, 32))
+    x[:, -1] = x[:, 1]
+    y = x[:, :3] + rng.normal(size=(len(x), 3))
+    if mode == "single":
+        y = y[:, 0]
+    if mode == "class":
+        y = np.array([2, 4, 11])[y.argmax(axis=1)]
+    w = rng.uniform(.1, 2., len(x))
+    w[::11] = 0.
+    q = rng.normal(size=(97, x.shape[1]))
+    grid = np.logspace(-2, 3, 31)
+    args = dict(alphas=grid, fit_intercept=intercept, store_cv_results=True)
+    if mode == "class":
+        cls, baseline = rust.RidgeClassifierCV, ref.RidgeClassifierCV
+    else:
+        cls, baseline = rust.RidgeCV, ref.RidgeCV
+        args["alpha_per_target"] = mode == "per_target"
+    expected = baseline(**args).fit(x, y, sample_weight=w)
+    fit = restore(cls(**args).fit(np.asfortranarray(x), y, sample_weight=w))
+    assert_array_equal(fit.alpha_, expected.alpha_)
+    assert_allclose(fit.best_score_, expected.best_score_, rtol=0, atol=1e-9)
+    assert_allclose(fit.cv_results_, expected.cv_results_, rtol=0, atol=1e-8)
+    assert_array_equal(fit.cv_results_[::11], 0.)
+    assert_allclose(fit.predict(q), expected.predict(q), rtol=0, atol=1e-9)
+    # Delete actual observations on both sides of a block boundary.
+    for i in (1, 511, 512, len(x) - 1):
+        keep = np.arange(len(x)) != i
+        estimator = ref.RidgeClassifier if mode == "class" else ref.Ridge
+        oracle = estimator(alpha=grid[12], fit_intercept=intercept, solver="svd")
+        oracle.fit(x[keep], y[keep], sample_weight=w[keep])
+        if mode == "class":
+            residual = np.where(oracle.classes_ == y[i], 1., -1.) - oracle.decision_function(x[[i]])[0]
+        else:
+            residual = y[i] - oracle.predict(x[[i]])[0]
+        assert_allclose(fit.cv_results_[i, ..., 12], w[i] * residual**2, rtol=0, atol=1e-9)
+
+
+def test_deleted_ties_and_late_high_leverage_replay_all_errors():
+    rng = np.random.default_rng(319)
+    x = rng.normal(size=(1027, 18))
+    x[:, -1] = 0.
+    x[-1, -1] = 500.
+    y = rng.normal(size=len(x))
+    args = dict(alphas=[1., 3., 1.], store_cv_results=True)
+    fit = rust.RidgeCV(**args).fit(x, y)
+    assert_array_equal(fit.cv_results_[:, 0], fit.cv_results_[:, 2])
+    for i in (31, 513, len(x) - 1):
+        keep = np.arange(len(x)) != i
+        for j, alpha in enumerate(args["alphas"]):
+            model = ref.Ridge(alpha=alpha, solver="svd").fit(x[keep], y[keep])
+            expected = (y[i] - model.predict(x[[i]])[0])**2
+            assert_allclose(fit.cv_results_[i, j], expected, rtol=0, atol=1e-8)
+    tied = rust.RidgeCV(alphas=[5., 1., 5.]).fit(x, np.zeros(len(x)))
+    assert tied.alpha_ == 5.
+    assert_array_equal(tied.scores_, 0.)
+
+
 @pytest.mark.parametrize("classification", [True, False])
 @pytest.mark.parametrize("intercept", [True, False])
 def test_tall_fold_products_use_only_weighted_training_rows(classification, intercept, restore):

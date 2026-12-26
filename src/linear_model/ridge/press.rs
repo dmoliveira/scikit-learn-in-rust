@@ -277,14 +277,168 @@ pub(super) fn fit(
     let inverse = Matrix::from_shape_fn((count, dim), |(a, j)| {
         1. / (values[j] + opts.alphas[a] / c.scale)
     });
-    let mut scores = Matrix::zeros((count, if opts.alpha_per_target { k } else { 1 }));
     let mut errors = opts.store_cv_results.then(|| Array3::zeros((n, k, count)));
+    let mut scores = deleted(data, opts, &c, &vectors, &z, &inverse, &mut errors)?;
+    scores /= if opts.alpha_per_target {
+        n as f64
+    } else {
+        (n * k) as f64
+    };
+    opts.finish(scores, errors, |alpha| {
+        if let Some(fit) = refit.and_then(|c| c.solve(alpha[0])) {
+            return Ok(fit);
+        }
+        for ((j, t), v) in z.indexed_iter_mut() {
+            *v /= values[j] + alpha[t % alpha.len()] / c.scale;
+        }
+        coefficients(data.x, &c, vectors.dot(&z), dual)
+    })
+}
+
+fn multiply(left: ArrayView2<'_, f64>, right: ArrayView2<'_, f64>) -> Matrix {
+    #[cfg(target_os = "macos")]
+    if let Some(product) = accelerate::multiply(left, right) {
+        return product;
+    }
+    left.dot(&right)
+}
+
+// With Q = A V and D[j,a] = 1/(lambda[j] + penalty[a]), the fitted
+// responses are Q (D[:,a] * Z) and leverages are (Q * Q) D, plus the
+// intercept contribution. Compute all penalties together in row blocks.
+// Do not store a second training matrix or the n-by-n hat matrix.
+fn blocked(
+    data: &RegressionData<'_>,
+    opts: &RidgeCV,
+    c: &Centering,
+    vectors: &Matrix,
+    z: &Matrix,
+    inverse: &Matrix,
+    errors: &mut Option<Array3<f64>>,
+) -> Option<Matrix> {
+    let Features::Dense(x) = data.x else {
+        return None;
+    };
+    let (n, p) = x.dim();
+    let k = z.ncols();
+    let count = inverse.nrows();
+    let width = count.checked_mul(k)?;
+    if n < 512 || n / p < 4 || p < 16 || width > 1024 || p * width > 1 << 20 {
+        return None;
+    }
+    // Keep the ordered computation for poorly conditioned systems.
+    // Eigenvalues are descending. Compare the extreme inverse factors
+    // within each system, independently of the order of the grid.
+    if inverse.rows().into_iter().any(|row| {
+        !row[0].is_normal() || !row[p - 1].is_normal() || row[p - 1] * f64::EPSILON.sqrt() > row[0]
+    }) {
+        return None;
+    }
+    // Adjacent columns vary the penalty for one response. This also
+    // matches the last (contiguous) axis of stored per-row errors.
+    let weights = Matrix::from_shape_fn((p, width), |(j, col)| {
+        inverse[[col % count, j]] * z[[j, col / count]]
+    });
+    let mut scores = Matrix::zeros((if opts.alpha_per_target { k } else { 1 }, count));
+    let totals = scores.as_slice_mut()?;
+    let mut saved = match errors {
+        Some(e) => Some(e.as_slice_mut()?),
+        None => None,
+    };
+    let mass = c.root.dot(&c.root);
+    let rows = 512.min((1 << 18) / p.max(width));
+    let mut block = Matrix::zeros((rows, p));
+    for start in (0..n).step_by(rows) {
+        let size = rows.min(n - start);
+        let roots = c.root.slice(s![start..start + size]);
+        let mut a = block.slice_mut(s![..size, ..]);
+        center_rows(a.view_mut(), x.view(), roots, &c.mx, start, None);
+        let mut q = multiply(a.view(), vectors.view());
+        let predictions = multiply(q.view(), weights.view());
+        q.mapv_inplace(|v| v * v);
+        let mut leverage = multiply(q.view(), inverse.t());
+        let fitted = predictions.as_slice()?.chunks_exact(width);
+        let diagonals = leverage.as_slice_mut()?.chunks_exact_mut(count);
+        for (i, ((row, denom), &root)) in fitted.zip(diagonals).zip(roots).enumerate() {
+            if root == 0. {
+                continue;
+            }
+            let y = data.y.row(start + i);
+            let base = if opts.fit_intercept {
+                1. - root * root / mass
+            } else {
+                1.
+            };
+            for h in denom.iter_mut() {
+                *h = base - *h;
+                // Avoid amplifying differences in the product summation order.
+                if !h.is_finite() || *h < 1e-4 {
+                    return None;
+                }
+            }
+            for (t, fit) in row.chunks_exact(count).enumerate() {
+                let target = root * (y[t] - c.my[t]);
+                let offset = if opts.alpha_per_target { t * count } else { 0 };
+                let sums = &mut totals[offset..offset + count];
+                let losses = fit
+                    .iter()
+                    .zip(denom.iter())
+                    .map(|(&f, &d)| c.scale * ((target - f) / d).powi(2));
+                if let Some(out) = &mut saved {
+                    let first = (start + i) * width + t * count;
+                    for ((sum, slot), loss) in sums.iter_mut().zip(&mut out[first..]).zip(losses) {
+                        *slot = loss;
+                        *sum -= loss;
+                    }
+                } else {
+                    for (sum, loss) in sums.iter_mut().zip(losses) {
+                        *sum -= loss;
+                    }
+                }
+            }
+        }
+    }
+    // If rounding could decide the winner, replay in the original order.
+    for column in scores.rows() {
+        let best = column.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if column.iter().any(|s| !s.is_finite())
+            || column
+                .iter()
+                .filter(|&&s| best - s <= 1e-11 * best.abs())
+                .count()
+                > 1
+        {
+            return None;
+        }
+    }
+    Some(scores.reversed_axes().as_standard_layout().into_owned())
+}
+
+fn deleted(
+    data: &RegressionData<'_>,
+    opts: &RidgeCV,
+    c: &Centering,
+    vectors: &Matrix,
+    z: &Matrix,
+    inverse: &Matrix,
+    errors: &mut Option<Array3<f64>>,
+) -> Result<Matrix> {
+    if let Some(scores) = blocked(data, opts, c, vectors, z, inverse, errors) {
+        return Ok(scores);
+    }
+    // Overwrite every nonzero-weight row, including any partial block.
+    let (n, p) = data.x.shape();
+    let dual = n <= p;
+    let dim = n.min(p);
+    let k = z.ncols();
+    let mass = c.root.dot(&c.root);
+    let mut scores = Matrix::zeros((inverse.nrows(), if opts.alpha_per_target { k } else { 1 }));
     let mut q = Vector::zeros(dim);
     let mut residual = Vector::zeros(k);
     let mean = if dual {
         Vector::zeros(dim)
     } else {
-        c.mx.dot(&vectors)
+        c.mx.dot(vectors)
     };
     for (i, &r) in c.root.iter().enumerate() {
         if r == 0. {
@@ -338,24 +492,11 @@ pub(super) fn fit(
             for (t, &v) in residual.iter().enumerate() {
                 let loss = c.scale * (v / denom).powi(2);
                 scores[[a, if opts.alpha_per_target { t } else { 0 }]] -= loss;
-                if let Some(out) = &mut errors {
+                if let Some(out) = errors {
                     out[[i, t, a]] = loss;
                 }
             }
         }
     }
-    scores /= if opts.alpha_per_target {
-        n as f64
-    } else {
-        (n * k) as f64
-    };
-    opts.finish(scores, errors, |alpha| {
-        if let Some(fit) = refit.and_then(|c| c.solve(alpha[0])) {
-            return Ok(fit);
-        }
-        for ((j, t), v) in z.indexed_iter_mut() {
-            *v /= values[j] + alpha[t % alpha.len()] / c.scale;
-        }
-        coefficients(data.x, &c, vectors.dot(&z), dual)
-    })
+    Ok(scores)
 }

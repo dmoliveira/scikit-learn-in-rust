@@ -308,6 +308,74 @@ def test_indexed_empty_hashed_rows_and_nonfinite_unsmoothed_terms():
         model.index([[1., 0.]]).top_k([[0., 1.]], k=1)
 
 
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_matrix, sparse.csc_array])
+def test_bm25_index_matches_full_sort_and_preserves_query_counts(rows):
+    from sklearn_rust.feature_extraction import BM25Index
+    docs = np.array([[3., 1., 0.], [0., 2., 0.], [0., 2., 0.], [0., 0., 0.], [4., 3., 0.]])
+    q = np.array([[1., 2., 0.], [0., 0., 1.], [0., 1., 0.], [0., 0., 0.]])
+    # Independent dense formula, including the empty document in mean length.
+    lengths = docs.sum(axis=1, keepdims=True)
+    df = (docs > 0).sum(axis=0)
+    idf = np.log1p((len(docs) - df + .5) / (df + .5))
+    product = q @ (idf * 2.2 * docs / (docs + .3 + .9 * lengths / lengths.mean())).T
+    corpus = rows(docs.copy())
+    index = BM25Index(corpus)
+    assert index.n_documents == len(docs)
+    if sparse.issparse(corpus):
+        corpus.data.fill(0)
+    else:
+        corpus.fill(0)
+    for saved in (index, pickle.loads(pickle.dumps(index))):
+        for k in (1, 2, len(docs)):
+            scores, ids = saved.top_k(rows(q), k)
+            assert_array_equal(ids, np.argsort(-product, axis=1, kind="stable")[:, :k])
+            assert_allclose(scores, np.take_along_axis(product, ids, axis=1), rtol=2e-15)
+
+
+def test_bm25_sparse_zeros_invalid_counts_and_empty_documents():
+    from sklearn_rust.feature_extraction import BM25Index
+    width = 100_000_000
+    docs = sparse.csr_array(([0., 1., 1., 2.], ([0, 1, 1, 2], [4, 4, 4, 4])), shape=(3, width))
+    q = sparse.csr_array(([1.], ([0], [4])), shape=(1, width))
+    index = BM25Index(docs)
+    assert len(pickle.dumps(index)) < 1024
+    scores, ids = index.top_k(q, 3)
+    assert_array_equal(ids, [[1, 2, 0]])
+    assert_allclose(scores, [[np.log(4 / 2.5) * 4.4 / 3.65] * 2 + [0.]])
+    empty = BM25Index(sparse.csr_array((3, width)))
+    scores, ids = empty.top_k(q, 2)
+    assert_array_equal(scores, [[0., 0.]])
+    assert_array_equal(ids, [[0, 1]])
+    for bad in ([[1., -1.]], [[1., np.nan]], [[1., np.inf]], [[1e308, 1e308]]):
+        with pytest.raises(ValueError):
+            BM25Index(bad)
+    for bad in ([[1.]], [[1., -1.]], [[np.inf, 1.]]):
+        with pytest.raises(ValueError):
+            BM25Index([[1., 2.]]).top_k(bad, 1)
+
+
+def test_ranker_switches_between_common_and_rare_terms_without_carrying_scores():
+    docs = np.zeros((67, 4))
+    docs[:, 0] = 1.
+    docs[-1, 0] = 5.
+    docs[::4, 1] = 3.
+    docs[9, 2] = 2.
+    queries = np.eye(4)[[0, 1, 2, 3, 2, 0, 3]]
+    model = rust.TfidfTransformer(norm=None, use_idf=False)
+    index = model.fit_index(docs)
+    full = queries @ docs.T
+    for k in (1, 10, 33, 34, len(docs)):
+        scores, ids = index.top_k(queries, k)
+        expected = np.argsort(-full, axis=1, kind="stable")[:, :k]
+        assert_array_equal(ids, expected)
+        assert_array_equal(scores, np.take_along_axis(full, expected, axis=1))
+    # A losing block may contain a nonfinite product, even after k
+    # earlier documents have filled the list. It must still be rejected.
+    docs[-1, 0] = np.finfo(float).max
+    with pytest.raises(ValueError, match="overflow"):
+        model.index(docs).top_k([[2., 0., 0., 0.]], 1)
+
+
 def test_tfidf_failed_refit_keeps_weights_and_disabled_idf_uses_only_stored_columns():
     model = rust.TfidfVectorizer(norm="l1").fit(["red green", "red blue"])
     before = model.transform(["blue red"])

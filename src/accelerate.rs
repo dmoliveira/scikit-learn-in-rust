@@ -130,24 +130,33 @@ pub(super) fn score_product(query: &Matrix, weights: &Matrix) -> Matrix {
 
 /// Row products for a contiguous block, without copying the input rows.
 pub(super) fn gemm_scores(query: ArrayView2<'_, f64>, weights: &Matrix) -> Option<Matrix> {
-    let (rows, width) = query.dim();
     let targets = weights.nrows();
-    if rows < 256
-        || targets < 2
-        || weights.ncols() != width
-        || query.len().saturating_mul(targets) < (1 << 21)
+    if query.nrows() < 256 || targets < 2 || query.len().saturating_mul(targets) < (1 << 21) {
+        return None;
+    }
+    multiply(query, weights.t())
+}
+
+/// Product of a contiguous row block and a contiguous matrix in either
+/// layout. Callers choose the minimum useful workload for their kernels.
+pub(super) fn multiply(query: ArrayView2<'_, f64>, rhs: ArrayView2<'_, f64>) -> Option<Matrix> {
+    let (rows, width) = query.dim();
+    let targets = rhs.ncols();
+    if query.is_empty()
+        || rhs.is_empty()
+        || rhs.nrows() != width
         || query.len() > c_int::MAX as usize
-        || weights.len() > c_int::MAX as usize
+        || rhs.len() > c_int::MAX as usize
         || rows.checked_mul(targets)? > c_int::MAX as usize
     {
         return None;
     }
     let query = query.as_slice()?;
-    let transposed = weights.t();
-    let (weights, transpose, stride) = if let Some(slice) = transposed.as_slice() {
+    let transposed = rhs.t();
+    let (weights, transpose, stride) = if let Some(slice) = rhs.as_slice() {
         (slice, NO_TRANSPOSE, targets)
     } else {
-        (weights.as_slice()?, TRANSPOSE, width)
+        (transposed.as_slice()?, TRANSPOSE, width)
     };
     let mut scores = Matrix::zeros((rows, targets));
     // SAFETY: the contiguous query has rows*width entries; the right
@@ -209,6 +218,18 @@ mod tests {
             &mut rhs
         ));
         assert_eq!(rhs, want);
+    }
+
+    #[test]
+    fn multiply_handles_short_tails_and_declines_invalid_layouts() {
+        let a = array![[1., 2., 3.], [-1., 4., 2.]];
+        let b = array![[3., 4.], [1., 2.], [2., 1.]];
+        assert_eq!(multiply(a.view(), b.view()).unwrap(), a.dot(&b));
+        let tail = a.slice(s![1.., ..]);
+        assert_eq!(multiply(tail, a.t()).unwrap(), tail.dot(&a.t()));
+        assert!(multiply(a.view(), a.view()).is_none());
+        assert!(multiply(a.view(), b.slice(s![..;-1, ..])).is_none());
+        assert!(multiply(a.slice(s![..0, ..]), b.view()).is_none());
     }
 
     #[test]

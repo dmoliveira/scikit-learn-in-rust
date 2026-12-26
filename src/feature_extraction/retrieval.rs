@@ -1,14 +1,15 @@
 //! Exact retrieval over sparse document vectors. Accumulate only documents
 //! reached by query terms, in the same term order as a CSR dot product.
-use super::TfidfTransformer;
+use super::{TfidfOptions, TfidfTransformer};
 use crate::{
-    Array2, Matrix, Result,
+    Array2, Matrix, Result, Vector,
     csr::{CsrMatrix, Features},
     neighbors::{finish_neighbors, push_neighbor},
 };
+use std::borrow::Cow;
 
 /// A snapshot of the document weights and the postings for each term.
-/// Build it with [`TfidfTransformer::index`].
+/// Build it with [`TfidfTransformer::index`] or [`Self::bm25`].
 #[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct TfidfIndex {
@@ -30,39 +31,94 @@ impl TfidfTransformer {
     /// # Ok::<_, sklearn_rust::Error>(())
     /// ```
     pub fn index<'a>(&self, documents: impl Into<Features<'a>>) -> Result<TfidfIndex> {
-        let mut docs = self.transform_sparse(documents)?;
+        TfidfIndex::build(self.clone(), Cow::Owned(self.transform_sparse(documents)?))
+    }
+}
+
+impl TfidfIndex {
+    fn build(weighting: TfidfTransformer, docs: Cow<'_, CsrMatrix>) -> Result<Self> {
         let (rows, width) = docs.shape();
         // With IDF disabled a hashed vocabulary can be much wider than
         // its stored counts. Avoid allocating an offset for every bucket.
-        let mut terms = None;
-        if width > 4096 && width / 4 > docs.nnz() {
-            let (offsets, mut columns, values) = docs.into_parts();
+        let (postings, terms) = if width > 4096 && width / 4 > docs.nnz() {
+            let (offsets, mut columns, values) = docs.into_owned().into_parts();
             let mut keys = columns.clone();
             keys.sort_unstable();
             keys.dedup();
             for j in &mut columns {
                 *j = keys.binary_search(j).unwrap();
             }
-            docs = CsrMatrix::new((rows, keys.len().max(1)), offsets, columns, values)?;
-            terms = Some(keys);
-        }
-        Ok(TfidfIndex {
-            weighting: self.clone(),
-            postings: docs.transpose(),
+            let compact = CsrMatrix::new((rows, keys.len().max(1)), offsets, columns, values)?;
+            (compact.transpose(), Some(keys))
+        } else {
+            (docs.transpose(), None)
+        };
+        Ok(Self {
+            weighting,
+            postings,
             terms,
         })
     }
-}
 
-impl TfidfIndex {
+    /// BM25 document weights with k1 = 1.2, b = 0.75 and unmodified query
+    /// counts. IDF is `ln((n + 1) / (df + 0.5))`. Empty documents contribute
+    /// to n and mean length. A corpus of empty documents scores zero.
+    pub fn bm25<'a>(documents: impl Into<Features<'a>>) -> Result<Self> {
+        let docs = match documents.into() {
+            Features::Sparse(x) => Cow::Borrowed(x),
+            input => Cow::Owned(input.to_csr()?),
+        };
+        let (n, width) = docs.shape();
+        let mut offsets = Vec::with_capacity(n);
+        for i in 0..n {
+            let mut length = 0.;
+            for (_, count) in docs.row(i) {
+                if count < 0. {
+                    return Err("negative term frequency");
+                }
+                length += count;
+            }
+            offsets.push(length);
+        }
+        let total: f64 = offsets.iter().sum();
+        let mean = total / n as f64;
+        if !total.is_finite() || (total > 0. && mean == 0.) {
+            return Err("BM25 document length out of range");
+        }
+        // All corpus statistics live in the postings, so the existing
+        // raw-count query transform and serialized index suffice.
+        let options = TfidfOptions {
+            norm: None,
+            use_idf: false,
+            ..Default::default()
+        };
+        let raw = TfidfTransformer::from_idf(width, options, Vector::zeros(0))?;
+        let mut index = Self::build(raw, docs)?;
+        if total == 0. {
+            return Ok(index);
+        }
+        for length in &mut offsets {
+            *length = 1.2 * (0.25 + 0.75 * *length / mean);
+        }
+        for j in 0..index.postings.shape().0 {
+            let (documents, counts) = index.postings.row_mut(j);
+            let df = counts.iter().filter(|&&v| v != 0.).count();
+            let idf = ((n as f64 + 1.) / (df as f64 + 0.5)).ln();
+            for (&doc, value) in documents.iter().zip(counts) {
+                *value *= 2.2 / (*value + offsets[doc]);
+                *value *= idf;
+            }
+        }
+        Ok(index)
+    }
+
     /// Number of indexed documents, including empty rows.
     pub fn n_documents(&self) -> usize {
         self.postings.shape().1
     }
 
-    // Common terms can visit nearly every document several times. Once
-    // the postings cost at least a corpus pass, skip hit bookkeeping and
-    // prune against the running kth score in ascending document order.
+    // Common terms can visit nearly every document several times. Skip
+    // hit bookkeeping and prune against the running kth score in order.
     fn common_terms(
         &self,
         terms: &[(usize, f64)],
@@ -78,17 +134,26 @@ impl TfidfIndex {
         }
         best.clear();
         let mut cutoff = f64::INFINITY;
-        for (doc, sum) in sums.iter_mut().enumerate() {
-            // Minimize the negative score, canonicalizing signed zeros.
-            let cost = 0. - std::mem::replace(sum, f64::NAN);
-            if !cost.is_finite() {
-                return Err("TF-IDF dot product overflow");
-            }
-            // No later document can win a tie with the current cutoff.
-            if cost < cutoff
-                && let Some(limit) = push_neighbor(best, (doc, cost), k)
+        for (block, values) in sums.chunks(8).enumerate() {
+            // Most groups are below the cutoff. Check them together, even
+            // when a nonfinite value could otherwise lose the comparison.
+            if values
+                .iter()
+                .fold(true, |skip, &s| skip & (s <= -cutoff) & s.is_finite())
             {
-                cutoff = limit;
+                continue;
+            }
+            for (j, &sum) in values.iter().enumerate() {
+                let cost = 0. - sum;
+                if !cost.is_finite() {
+                    return Err("TF-IDF dot product overflow");
+                }
+                // No later document can win a tie with the current cutoff.
+                if cost < cutoff
+                    && let Some(limit) = push_neighbor(best, (8 * block + j, cost), k)
+                {
+                    cutoff = limit;
+                }
             }
         }
         finish_neighbors(best, k);
@@ -117,6 +182,7 @@ impl TfidfIndex {
         // A finite zero is a real score: signed sublinear terms can cancel.
         // NaN marks an untouched document. Clear only entries used this row.
         let mut sums = vec![f64::NAN; n];
+        let mut scanned = false;
         let mut hits = Vec::new();
         let mut terms = Vec::new();
         let mut best = Vec::new();
@@ -134,13 +200,20 @@ impl TfidfIndex {
                 visits += self.postings.row_indices(slot).len();
                 terms.push((slot, weight));
             }
-            if visits >= n && k <= n / 2 {
+            // Tracking hits and partitioning by indirect score reads can
+            // cost more than a sequential pass well before n visits.
+            if visits >= n.div_ceil(4) && k <= n / 2 {
                 self.common_terms(&terms, k, &mut sums, &mut best)?;
+                scanned = true;
                 for (rank, &(doc, cost)) in best.iter().enumerate() {
                     scores[[i, rank]] = 0. - cost;
                     indices[[i, rank]] = doc;
                 }
                 continue;
+            }
+            if scanned {
+                sums.fill(f64::NAN);
+                scanned = false;
             }
             for &(slot, weight) in &terms {
                 for (doc, value) in self.postings.row(slot) {
