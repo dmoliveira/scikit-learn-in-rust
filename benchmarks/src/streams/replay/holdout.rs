@@ -79,7 +79,10 @@ fn group(rows: &[Point], include: impl Fn(&Point) -> bool) -> Group {
         }
     }
     let [online, frozen, persistence] = absolute.map(|sum| Cost {
-        mae: (targets > 0).then(|| sum / targets as f64),
+        mae: match targets {
+            0 => None,
+            n => Some(sum / n as f64),
+        },
         contribution: sum / rows.len() as f64,
     });
     Group {
