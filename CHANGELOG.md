@@ -221,6 +221,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `TargetEncoder` returns the fitted prior for unseen strings,
   `None` and adjacent integer keys after a numeric fit
   ([#838](https://github.com/dmoliveira/scikit-learn-in-rust/issues/838)).
+- Python `OrdinalEncoder` preserves wide integer missing and unknown
+  codes through inverse transformation. It rejects codes that would
+  wrap or lose precision in the chosen dtype during fit
+  ([#837](https://github.com/dmoliveira/scikit-learn-in-rust/issues/837)).
 - Python type checkers retain the `Ridge` subclass through `fit` and `partial_fit`
   and infer NumPy `float64` predictions for single and multiple targets
   ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).

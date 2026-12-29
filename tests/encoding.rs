@@ -389,6 +389,7 @@ fn ordinal_observed_missing_is_feature_local_and_not_an_unknown() -> Result<()> 
     let x = array![[nan, 2., nan], [4., 3., nan], [4., 7., nan]];
     let query = array![[nan, nan, nan], [4., 3., 42.]];
     let fit = OrdinalEncoder::fit_with_missing(&x, |v| v.is_nan(), 1.)?;
+    assert_eq!(fit.code_counts().collect::<Vec<_>>(), [1, 3, 0]);
     let values: Vec<_> = fit.categories().collect();
     assert_eq!(values[0][0], 4.);
     assert!(values[0][1].is_nan());

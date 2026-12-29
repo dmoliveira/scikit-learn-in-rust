@@ -571,6 +571,14 @@ impl OrdinalEnc {
         Ok(Self(model))
     }
 
+    fn max_code_count(&self) -> usize {
+        match &self.0 {
+            OrdinalModel::Numeric(m) => m.code_counts().max(),
+            OrdinalModel::Mixed(m) | OrdinalModel::Declared(m) => m.code_counts().max(),
+        }
+        .unwrap_or(0)
+    }
+
     fn has_missing(&self) -> bool {
         match &self.0 {
             OrdinalModel::Numeric(m) => m.has_missing(),
