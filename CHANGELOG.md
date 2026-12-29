@@ -228,6 +228,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- The Rust library archive omits three [traffic profiling examples](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/online.md#reproduce-the-measurements)
+  that need a CSV from the separate CLI package. Run them from a checkout
+  ([#959](https://github.com/dmoliveira/scikit-learn-in-rust/issues/959)).
 - `GaussianProcessRegressor` with `normalize_y` preserves uncertainty
   when closely spaced readings share a large offset. The
   [repeated sensor example](https://github.com/dmoliveira/scikit-learn-in-rust/issues/955)
