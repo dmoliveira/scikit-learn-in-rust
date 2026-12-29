@@ -472,6 +472,11 @@ macro_rules! builders {
                 self.options.tree.max_depth = v;
                 self
             }
+            /// Grow each residual tree best-first up to this many leaves.
+            pub fn with_max_leaf_nodes(mut self, limit: Option<usize>) -> Self {
+                self.options.tree.max_leaf_nodes = limit;
+                self
+            }
             pub fn with_max_features(mut self, v: MaxFeatures) -> Self {
                 self.options.tree.max_features = v;
                 self

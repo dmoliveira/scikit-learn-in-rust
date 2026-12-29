@@ -28,7 +28,17 @@ pub(super) fn probabilities(py: Python<'_>, blocks: Vec<Matrix>) -> PyResult<Bou
     Ok(PyList::new(py, blocks.into_iter().map(|p| p.into_pyarray(py)))?.into_any())
 }
 
-pub(super) type Settings = (Option<usize>, usize, usize, f64, usize, u64, f64, f64);
+pub(super) type Settings = (
+    Option<usize>,
+    usize,
+    usize,
+    f64,
+    usize,
+    u64,
+    f64,
+    f64,
+    Option<usize>,
+);
 
 pub(super) fn options(s: Settings) -> TreeOptions {
     let (
@@ -40,9 +50,11 @@ pub(super) fn options(s: Settings) -> TreeOptions {
         random_state,
         min_weight_fraction_leaf,
         ccp_alpha,
+        max_leaf_nodes,
     ) = s;
     TreeOptions {
         max_depth,
+        max_leaf_nodes,
         min_samples_split,
         min_samples_leaf,
         min_weight_fraction_leaf,

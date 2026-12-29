@@ -11,6 +11,7 @@ use crate::{
 };
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
+mod best_first;
 mod multiple;
 mod pruning;
 pub(super) use multiple::{ClassTargets, Multiple};
@@ -248,6 +249,7 @@ struct Search<'a, Y> {
     scratch: Vec<f64>,
     y: Y,
     weights: &'a Vector,
+    mass: f64,
     options: TreeOptions,
     min_weight: f64,
     random: bool,
@@ -525,6 +527,9 @@ pub(crate) fn validate(
         return Err("expected one target per row");
     }
     let mass = sample_weight::check(Some(weights), n, rules)?;
+    if options.max_leaf_nodes.is_some_and(|limit| limit < 2) {
+        return Err("max_leaf_nodes must be at least 2");
+    }
     if !(0. ..=0.5).contains(&options.min_weight_fraction_leaf) {
         return Err("min_weight_fraction_leaf must be in [0, 0.5]");
     }
@@ -632,6 +637,7 @@ fn grow_rows(
         ],
         y,
         weights,
+        mass,
         options,
         min_weight: min_weight.max(0.0_f64.next_up()),
         random,
@@ -642,23 +648,132 @@ fn grow_rows(
         features: (0..p).collect(),
         sorted: Vec::with_capacity(if random { 0 } else { n }),
     };
-    let mut tree = Tree {
-        nodes: Vec::new(),
-        importance: Vector::zeros(p),
-        impurity_decrease: 0.,
-        depth: 0,
+    let mut builder = Builder {
+        tree: Tree {
+            nodes: Vec::new(),
+            importance: Vector::zeros(p),
+            impurity_decrease: 0.,
+            depth: 0,
+        },
+        pruning: (options.ccp_alpha > 0.).then(|| pruning::Pruner::new(options.ccp_alpha, mass)),
     };
-    let mut pruning =
-        (options.ccp_alpha > 0.).then(|| pruning::Pruner::new(options.ccp_alpha, mass));
-    // Partition one array of row IDs in place. Even a very deep, unbalanced
-    // tree uses no recursion and never copies the feature matrix at a split.
-    let mut stack = vec![(ids.as_mut_slice(), 0, None::<usize>, 0)];
-    while let Some((rows, depth, parent, inherited)) = stack.pop() {
-        // A constant stays constant in both children, but a discovery
-        // below the left child must not leak into its right sibling.
-        for feature in search.marked.drain(inherited..) {
-            search.constant[feature] = false;
+    if let Some(limit) = options.max_leaf_nodes {
+        best_first::grow(&mut search, &mut builder, &mut ids, limit)?;
+    } else {
+        search.depth_first(&mut builder, &mut ids)?;
+    }
+    let Builder { mut tree, pruning } = builder;
+    if let Some(pruner) = pruning {
+        pruner.finish(&mut tree);
+    }
+    let total = tree.importance.sum();
+    tree.impurity_decrease = total / mass;
+    if total > 0. {
+        tree.importance /= total;
+    }
+    Ok(tree)
+}
+
+impl<Y: Objective> Search<'_, Y> {
+    fn evaluate(
+        &mut self,
+        rows: &[usize],
+        depth: usize,
+        inherited: usize,
+        may_split: bool,
+    ) -> Result<(Stats, Option<Split>)> {
+        // Constants discovered in one branch must not leak into another.
+        // Depth-first growth can reuse the parent's prefix. Best-first
+        // candidates can come from unrelated branches and start fresh.
+        for feature in self.marked.drain(inherited..) {
+            self.constant[feature] = false;
         }
+        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+        let started = std::time::Instant::now();
+        let mut stats = self.y.empty(rows[0]);
+        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+        trees::stats(started);
+        if let Some(codes) = self.unit_gini {
+            unit_stats(codes, rows, &mut stats);
+        } else {
+            for &i in rows {
+                self.y.add(&mut stats, i, self.weights[i]);
+            }
+        }
+        let loss = self.y.loss(&stats);
+        if !loss.is_finite() {
+            return Err("tree impurity overflow; rescale targets or weights");
+        }
+        let options = self.options;
+        let eligible = may_split
+            && depth < options.max_depth.unwrap_or(usize::MAX)
+            && rows.len() >= options.min_samples_split
+            && rows.len() / 2 >= options.min_samples_leaf
+            && stats.mass >= 2. * self.min_weight
+            && loss > stats.mass * f64::EPSILON
+            && !self.y.pure(&stats);
+        let split = eligible
+            .then(|| self.best_split(rows, &stats, loss))
+            .flatten()
+            .filter(|s| s.gain / self.mass + f64::EPSILON >= options.min_impurity_decrease);
+        Ok((stats, split))
+    }
+
+    fn partition<'a>(
+        &mut self,
+        rows: &'a mut [usize],
+        split: &Split,
+    ) -> Result<(&'a mut [usize], &'a mut [usize])> {
+        let feature = split.feature;
+        let source = self.columns.map_or(feature, |ids| ids[feature]);
+        let column = self
+            .x
+            .column(source, rows, &mut self.scratch)
+            .ok_or("cannot split on an empty feature")?;
+        let mut cut = 0;
+        for j in 0..rows.len() {
+            let v = column[rows[j]] as f32 as f64;
+            if goes_left(v, split.threshold, split.missing_left) {
+                rows.swap(cut, j);
+                cut += 1;
+            }
+        }
+        Ok(rows.split_at_mut(cut))
+    }
+
+    fn depth_first(&mut self, builder: &mut Builder, ids: &mut [usize]) -> Result<()> {
+        // Partition one array of row IDs in place, even in very deep trees.
+        let mut stack = vec![(ids, 0, None, 0)];
+        while let Some((rows, depth, parent, inherited)) = stack.pop() {
+            let (stats, split) = self.evaluate(rows, depth, inherited, true)?;
+            let id = builder.push(parent, depth, split.as_ref(), || self.y.prediction(stats));
+            if let Some(split) = split {
+                let (left, right) = self.partition(rows, &split)?;
+                let known = self.marked.len();
+                stack.push((right, depth + 1, Some(id), known));
+                stack.push((left, depth + 1, None, known));
+            }
+        }
+        Ok(())
+    }
+}
+
+// Both growth orders emit the same depth-first layout. The right child
+// starts just after the (possibly pruned) left subtree.
+struct Builder {
+    tree: Tree,
+    pruning: Option<pruning::Pruner>,
+}
+
+impl Builder {
+    fn push(
+        &mut self,
+        parent: Option<usize>,
+        depth: usize,
+        split: Option<&Split>,
+        prediction: impl FnOnce() -> Vector,
+    ) -> usize {
+        let tree = &mut self.tree;
         let id = tree.nodes.len();
         if let Some(parent) = parent
             && let Node::Split { right, .. } = &mut tree.nodes[parent]
@@ -667,50 +782,24 @@ fn grow_rows(
         }
         tree.depth = tree.depth.max(depth);
         #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-        let started = std::time::Instant::now();
-        let mut stats = y.empty(rows[0]);
-        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-        trees::stats(started);
-        if let Some(codes) = search.unit_gini {
-            unit_stats(codes, rows, &mut stats);
-        } else {
-            for &i in rows.iter() {
-                y.add(&mut stats, i, weights[i]);
-            }
-        }
-        let loss = y.loss(&stats);
-        if !loss.is_finite() {
-            return Err("tree impurity overflow; rescale targets or weights");
-        }
-        let eligible = depth < options.max_depth.unwrap_or(usize::MAX)
-            && rows.len() >= options.min_samples_split
-            && rows.len() / 2 >= options.min_samples_leaf
-            && stats.mass >= 2. * min_weight
-            && loss > stats.mass * f64::EPSILON
-            && !y.pure(&stats);
-        let split = eligible
-            .then(|| search.best_split(rows, &stats, loss))
-            .flatten()
-            .filter(|s| s.gain / mass + f64::EPSILON >= options.min_impurity_decrease);
-        #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         let storage = trees::Storage::start(tree.nodes.capacity());
-        let Some(Split {
+        let Some(&Split {
             feature,
             threshold,
             missing_left,
             gain,
         }) = split
         else {
-            tree.nodes.push(Node::Leaf(y.prediction(stats)));
+            tree.nodes.push(Node::Leaf(prediction()));
             #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
             storage.record(tree.nodes.capacity());
-            if let Some(pruner) = &mut pruning {
-                pruner.finish_leaf(&mut tree);
+            if let Some(pruner) = &mut self.pruning {
+                pruner.finish_leaf(tree);
             }
-            continue;
+            return id;
         };
-        if let Some(pruner) = &mut pruning {
-            pruner.split(id, y.prediction(stats), feature, gain);
+        if let Some(pruner) = &mut self.pruning {
+            pruner.split(id, prediction(), feature, gain);
         } else {
             tree.importance[feature] += gain.max(0.);
         }
@@ -722,30 +811,6 @@ fn grow_rows(
         });
         #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         storage.record(tree.nodes.capacity());
-        let source = columns.map_or(feature, |ids| ids[feature]);
-        let column = x
-            .column(source, rows, &mut search.scratch)
-            .ok_or("cannot split on an empty feature")?;
-        let mut cut = 0;
-        for j in 0..rows.len() {
-            let v = column[rows[j]] as f32 as f64;
-            if goes_left(v, threshold, missing_left) {
-                rows.swap(cut, j);
-                cut += 1;
-            }
-        }
-        let (left, right) = rows.split_at_mut(cut);
-        let known = search.marked.len();
-        stack.push((right, depth + 1, Some(id), known));
-        stack.push((left, depth + 1, None, known));
+        id
     }
-    if let Some(pruner) = pruning {
-        pruner.finish(&mut tree);
-    }
-    let total = tree.importance.sum();
-    tree.impurity_decrease = total / mass;
-    if total > 0. {
-        tree.importance /= total;
-    }
-    Ok(tree)
 }

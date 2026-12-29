@@ -43,17 +43,17 @@ class Ada(AdaBoostClassifier):
 
 
 def sparse_check(x: _SparseRows, labels: NDArray[np.int64], weights: NDArray[np.float64]) -> None:
-    tree = assert_type(ClassTree(ccp_alpha=.01).fit(x, labels, weights), ClassTree)
+    tree = assert_type(ClassTree(max_leaf_nodes=3, ccp_alpha=.01).fit(x, labels, weights), ClassTree)
     assert_type(tree.ccp_alpha, float)
     assert_type(tree.apply(x), NDArray[np.intp])
     assert_type(tree.predict(x), NDArray[Any])
     assert_type(tree.predict_log_proba(x), Probabilities)
     assert_type(tree.score(x, labels), float)
-    forest = assert_type(Regressor(ccp_alpha=.01).fit(x, weights), Regressor)
+    forest = assert_type(Regressor(max_leaf_nodes=3, ccp_alpha=.01).fit(x, weights), Regressor)
     assert_type(forest.predict(x), NDArray[np.float64])
     assert_type(forest.apply(x), NDArray[np.intp])
     assert_type(forest.score(x, weights), float)
-    boost = assert_type(Boost(ccp_alpha=.01).fit(x, labels, weights), Boost)
+    boost = assert_type(Boost(max_leaf_nodes=3, ccp_alpha=.01).fit(x, labels, weights), Boost)
     assert_type(boost.apply(x), NDArray[np.intp])
     assert_type(boost.score(x, labels), float)
     assert_type(boost.predict_log_proba(x), NDArray[np.float64])

@@ -74,6 +74,9 @@ impl MaxFeatures {
 #[derive(Clone, Copy, Debug)]
 pub struct TreeOptions {
     pub max_depth: Option<usize>,
+    /// Grow the highest-gain leaf first, stopping at this many leaves.
+    /// `Some(n)` requires `n >= 2`. `None` keeps depth-first growth.
+    pub max_leaf_nodes: Option<usize>,
     pub min_samples_split: usize,
     pub min_samples_leaf: usize,
     /// Minimum fraction of the tree's total training weight in each leaf,
@@ -92,6 +95,7 @@ impl Default for TreeOptions {
     fn default() -> Self {
         Self {
             max_depth: None,
+            max_leaf_nodes: None,
             min_samples_split: 2,
             min_samples_leaf: 1,
             min_weight_fraction_leaf: 0.,
@@ -362,6 +366,11 @@ macro_rules! options {
             }
             pub fn with_max_depth(mut self, v: Option<usize>) -> Self {
                 self.options.max_depth = v;
+                self
+            }
+            /// Limit leaves by best-first growth, before optional pruning.
+            pub fn with_max_leaf_nodes(mut self, limit: Option<usize>) -> Self {
+                self.options.max_leaf_nodes = limit;
                 self
             }
             pub fn with_min_samples_split(mut self, v: usize) -> Self {
