@@ -10,6 +10,17 @@ from sklearn.model_selection import train_test_split
 import sklearn_rust as rust
 
 
+def test_bayesian_null_contrast_does_not_depend_on_training_order():
+    x = np.array([[0., 1., -1., 1.], [0., 1., 1., 0.], [1., -1., -1., 0.]])
+    y = np.arange(3.)
+    v = np.array([2., 1., 0., 0.])
+    q = np.stack([np.zeros(4), v])
+    fits = [rust.BayesianRidge().fit(x[ids], y[ids]) for ids in ([0, 1, 2], [1, 0, 2])]
+    for model in fits:
+        assert_allclose(model.predict(q), fits[0].intercept_, rtol=0, atol=1e-10)
+        assert_allclose(model.sigma_ @ v, v / model.lambda_, rtol=0, atol=1e-10)
+
+
 def test_large_finite_masked_target_matches_deleting_the_row():
     ref = rust.BayesianRidge().fit([[0.], [1.]], [1., 2.])
     fit = rust.BayesianRidge().fit([[-1e308], [0.], [1.]], [1e158, 1., 2.], sample_weight=[0., 1., 1.])

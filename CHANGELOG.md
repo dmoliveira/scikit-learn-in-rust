@@ -262,6 +262,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   validated and excluded before computing the initial target variance
   ([#899](https://github.com/dmoliveira/scikit-learn-in-rust/issues/899),
   [#903](https://github.com/dmoliveira/scikit-learn-in-rust/issues/903)).
+- `BayesianRidge` checks the fitted directions of a rank-deficient
+  design and retries an inaccurate decomposition. Reordering the
+  [three example rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/907)
+  now changes predictions only by rounding.
 - Linear predictions retry nonfinite results with exact products and
   sums, including the intercept. Borrowed rows, dense and CSR batches,
   and multiple responses report an overflow error if the result still

@@ -6,7 +6,7 @@ use crate::{
     sample_weight::{self, Rules},
     supervised,
 };
-use nalgebra::{DMatrix, DVector};
+use nalgebra::{DMatrix, DVector, Dyn, linalg::SVD};
 use rayon::prelude::*;
 
 mod ard;
@@ -41,8 +41,8 @@ impl Default for BayesianOptions {
     }
 }
 
-/// Learn one shared shrinkage strength. A single thin SVD serves every
-/// update. Fitting does not allocate a square feature matrix for wide data.
+/// Learn one shared shrinkage strength. All updates reuse a thin SVD.
+/// Fitting does not allocate a square feature matrix for wide data.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BayesianRidge {
     pub options: BayesianOptions,
@@ -216,7 +216,7 @@ impl BayesianOptions {
             return Err("expected positive max_iter and finite nonnegative tolerance and priors");
         }
         let (n, p) = x.dim();
-        let mass = sample_weight::check(weights, n, Rules::FINITE_MASS)?;
+        let mut mass = sample_weight::check(weights, n, Rules::FINITE_MASS)?;
         // Validate even excluded rows above. Remove them before computing
         // any moments, centered differences or the shape of the thin SVD.
         let (kept_x, kept_y);
@@ -226,7 +226,10 @@ impl BayesianOptions {
             let rows: Vec<_> = (0..n).filter(|&i| weights[i] > 0.).collect();
             kept_x = x.select(Axis(0), &rows);
             kept_y = y.select(Axis(0), &rows);
-            (&kept_x, &kept_y, weights.select(Axis(0), &rows))
+            let kept_w = weights.select(Axis(0), &rows);
+            // Use the same summation order as fitting the active rows alone.
+            mass = sample_weight::check(Some(&kept_w), rows.len(), Rules::FINITE_MASS)?;
+            (&kept_x, &kept_y, kept_w)
         } else {
             (x, y, weights.cloned().unwrap_or_else(|| Vector::ones(n)))
         };
@@ -265,6 +268,60 @@ fn change(a: &DVector<f64>, b: &DVector<f64>) -> f64 {
     a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum()
 }
 
+type ThinSvd = SVD<f64, Dyn, Dyn>;
+
+// Check the original design, including directions absent from the response.
+// Reconstruct in blocks so a wide fit needs only a small scratch matrix.
+fn reconstructs(x: &DMatrix<f64>, svd: &ThinSvd, tolerance: f64) -> bool {
+    let u = svd.u.as_ref().unwrap();
+    let vt = svd.v_t.as_ref().unwrap();
+    for start in (0..x.ncols()).step_by(32) {
+        let width = 32.min(x.ncols() - start);
+        let mut block = vt.columns(start, width).into_owned();
+        for (mut row, &s) in block.row_iter_mut().zip(&svd.singular_values) {
+            row.scale_mut(s);
+        }
+        let difference = u * block - x.columns(start, width);
+        if !difference.iter().all(|v| v.abs() <= tolerance) {
+            return false;
+        }
+    }
+    true
+}
+
+// Bidiagonal deflation near a zero can corrupt even the large singular
+// directions. Keep an accurate decomposition, including any tiny values:
+// shrinkage can still give those directions substantial weight.
+fn ridge_svd(x: DMatrix<f64>) -> Result<ThinSvd> {
+    let factor = |a: DMatrix<f64>| {
+        a.try_svd(true, true, 5. * f64::EPSILON, 10_000)
+            .ok_or("SVD did not converge")
+    };
+    let svd = factor(x.clone())?;
+    let scale = svd.singular_values.max();
+    let roundoff = f64::EPSILON * x.nrows().max(x.ncols()) as f64 * scale;
+    if scale == 0. || svd.singular_values.min() > roundoff || reconstructs(&x, &svd, 16. * roundoff)
+    {
+        return Ok(svd);
+    }
+    drop(svd);
+    // As in dense least squares, isolate the numerical null space with
+    // pivoted QR before retrying. Reintroduce the omitted directions at
+    // their prior variance, including for a square or tall input.
+    let (q, mut r, permutation) = x.col_piv_qr().unpack();
+    let last = (0..r.nrows())
+        .rfind(|&i| r.row(i).amax() > roundoff)
+        .ok_or("unresolved Bayesian design rank")?;
+    r.resize_vertically_mut(last + 1, 0.);
+    permutation.inv_permute_columns(&mut r);
+    let mut reduced = factor(r.clone())?;
+    if !reconstructs(&r, &reduced, 16. * roundoff) {
+        return Err("inaccurate Bayesian design SVD");
+    }
+    reduced.u = Some(q.columns(0, r.nrows()) * reduced.u.take().unwrap());
+    Ok(reduced)
+}
+
 impl BayesianRidge {
     pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<BayesianFit> {
         self.train(self.options.prepare(x, y, None)?)
@@ -287,12 +344,10 @@ impl BayesianRidge {
             alpha,
         } = data;
         let cfg = self.options;
-        let (n, p) = x.shape();
+        let p = x.ncols();
         let mut alpha = precision(self.alpha_init.unwrap_or(alpha))?;
         let mut lambda = precision(self.lambda_init.unwrap_or(1.))?;
-        let svd = x
-            .try_svd(true, true, 5. * f64::EPSILON, 10_000)
-            .ok_or("SVD did not converge")?;
+        let svd = ridge_svd(x)?;
         let (u, vt, s) = (svd.u.unwrap(), svd.v_t.unwrap(), svd.singular_values);
         let response = u.tr_mul(&y);
         // The part of y outside the column space is unaffected by shrinkage.
@@ -348,7 +403,7 @@ impl BayesianRidge {
             previous = coef;
         };
         let mut root = vt;
-        let prior = if n < p {
+        let prior = if root.nrows() < p {
             Some(WidePrior::Ridge {
                 along: denom.map(|d| d.sqrt().recip()),
                 outside: lambda.sqrt().recip(),

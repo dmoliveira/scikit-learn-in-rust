@@ -1,7 +1,73 @@
 use sklearn_rust::{
-    Matrix, Result, Vector, array,
+    Axis, Matrix, Result, Vector, array,
     linear_model::{ARDRegression, BayesianOptions, BayesianRidge, Ridge},
 };
+
+#[test]
+fn permuting_rows_cannot_create_a_slope_in_a_centered_null_direction() -> Result<()> {
+    // 2*x0 + x1 is one in every observation. Centering makes v a null
+    // direction, so the posterior must retain its zero mean and prior variance.
+    let x = array![[0., 1., -1., 1.], [0., 1., 1., 0.], [1., -1., -1., 0.]];
+    let y = array![0., 1., 2.];
+    for width in [3, 4] {
+        let mut v = Vector::zeros(width);
+        v[0] = 2.;
+        v[1] = 1.;
+        let mut query = Matrix::zeros((2, width));
+        query.row_mut(1).assign(&v);
+        let x = x.slice(ndarray::s![.., ..width]).to_owned();
+        for weights in [Vector::ones(3), array![1.25, 2., 1.5]] {
+            let mut first = None;
+            for order in [
+                [0, 1, 2],
+                [0, 2, 1],
+                [1, 0, 2],
+                [1, 2, 0],
+                [2, 0, 1],
+                [2, 1, 0],
+            ] {
+                let fit = BayesianRidge::default().fit_with_sample_weight(
+                    &x.select(Axis(0), &order),
+                    &y.select(Axis(0), &order),
+                    &weights.select(Axis(0), &order),
+                )?;
+                let contrast = v.dot(&fit.coef);
+                assert!(contrast.abs() < 1e-10, "{width}, {order:?}: {contrast}");
+                let means = fit.predict(&query)?;
+                let expected = *first.get_or_insert(means[0]);
+                assert!(means.iter().all(|m| (m - expected).abs() < 1e-10));
+                let covariance = fit.covariance();
+                let prior = v.dot(&covariance.dot(&v));
+                assert!((prior * fit.lambda[0] - 5.).abs() < 1e-10);
+                let residual = (fit.predict(&x)? - &y) * &weights;
+                let normal = x.t().dot(&residual) + &fit.coef * (fit.lambda[0] / fit.alpha);
+                assert!(normal.iter().all(|v| v.abs() < 1e-10));
+                assert!(residual.sum().abs() < 1e-10);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_resolved_small_singular_value_can_still_affect_a_regularized_fit() -> Result<()> {
+    let cfg = BayesianRidge {
+        options: BayesianOptions {
+            fit_intercept: false,
+            max_iter: 1,
+            ..Default::default()
+        },
+        alpha_init: Some(1.),
+        lambda_init: Some(1e-32),
+    };
+    let b = 1e-16;
+    let x = array![[1., 0.], [0., b]];
+    let fit = cfg.fit(&x, &array![0., 1.])?;
+    let expected = b * b / (b * b + fit.lambda[0] / fit.alpha);
+    assert!(expected > 0.01);
+    assert!((fit.predict(&x)?[1] - expected).abs() < 1e-12);
+    Ok(())
+}
 
 #[test]
 fn zero_weight_rows_are_validated_then_excluded_before_taking_moments() -> Result<()> {
