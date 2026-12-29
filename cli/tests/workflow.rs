@@ -978,6 +978,53 @@ fn ridge_tutorial_scores_held_out_rows_and_resumes_across_processes() {
 }
 
 #[test]
+fn gaussian_nb_keeps_class_odds_for_a_shared_varying_feature() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("train"),
+        "v,label\n-1e-9,A\n1e-9,A\n-1e-9,B\n1e-9,B\n-1e-9,B\n1e-9,B\n",
+    )
+    .unwrap();
+    fs::write(dir.join("test"), "v,label\n0,B\n1,B\n").unwrap();
+    for size in ["2", "8192"] {
+        run(
+            dir,
+            &[
+                "fit",
+                "gaussian-nb",
+                "train",
+                size,
+                "--target",
+                "label",
+                "--batch-size",
+                size,
+            ],
+            true,
+        );
+        let csv = run(dir, &["predict", size, "test", "--proba"], true);
+        let mut reader = csv::Reader::from_reader(csv.as_bytes());
+        assert_eq!(
+            reader.headers().unwrap().iter().collect::<Vec<_>>(),
+            ["p:A", "p:B"]
+        );
+        let rows: Vec<[f64; 2]> = reader.deserialize().map(Result::unwrap).collect();
+        assert_eq!(rows.len(), 2);
+        for [a, b] in rows {
+            assert!((a - 1. / 3.).abs() < 1e-12 && (b - 2. / 3.).abs() < 1e-12);
+        }
+        assert_eq!(
+            run(dir, &["predict", size, "test"], true),
+            "prediction\nB\nB\n"
+        );
+        assert_eq!(
+            report(dir, &["score", size, "test"]),
+            json!({"rows":2,"accuracy":1.})
+        );
+    }
+}
+
+#[test]
 fn gaussian_nb_keeps_quoted_labels_and_appends_new_probability_columns() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path();

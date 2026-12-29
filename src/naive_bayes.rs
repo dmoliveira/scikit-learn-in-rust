@@ -114,14 +114,49 @@ fn normalize_log(mut scores: ArrayViewMut1<'_, f64>) -> Result<()> {
 /// The global variance includes **all** rows seen so far. In contrast,
 /// scikit-learn's `GaussianNB.partial_fit` computes its smoothing term from
 /// the incoming batch, whose variance is zero for a single row.
+/// Features with identical means and smoothed variances across all classes
+/// contribute to smoothing but cancel from the posterior odds.
 #[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct GaussianNB {
     all: StandardScaler,
     groups: BTreeMap<usize, StandardScaler>,
+    // Derived from the moments after each successful update and on reload.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    epsilon: f64,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    shared: Box<[bool]>,
 }
 
 impl GaussianNB {
+    fn from_moments(all: StandardScaler, groups: BTreeMap<usize, StandardScaler>) -> Self {
+        let mut model = Self {
+            shared: vec![false; all.mean().len()].into_boxed_slice(),
+            epsilon: 0.,
+            all,
+            groups,
+        };
+        model.refresh_likelihoods();
+        model
+    }
+
+    fn refresh_likelihoods(&mut self) {
+        // All columns share a count, so divide only the largest scatter.
+        let largest = self.all.scatter().iter().copied().fold(0., f64::max);
+        self.epsilon = (1e-9 * (largest / self.count() as f64)).max(f64::MIN_POSITIVE);
+        // The global scatter can be positive for an uninformative sensor,
+        // or round to zero despite distinct class means. Compare the actual
+        // Gaussian parameters and reuse the mask across queries.
+        let mut groups = self.groups.values();
+        let first = groups.next().unwrap();
+        for (j, shared) in self.shared.iter_mut().enumerate() {
+            let variance = |g: &StandardScaler| g.scatter()[j] / g.count() as f64 + self.epsilon;
+            *shared = groups
+                .clone()
+                .all(|g| g.mean()[j] == first.mean()[j] && variance(g) == variance(first));
+        }
+    }
+
     pub fn count(&self) -> usize {
         self.all.count()
     }
@@ -134,7 +169,7 @@ impl GaussianNB {
     pub fn fit_one<'a>(x: impl Into<ArrayView1<'a, f64>>, y: usize) -> Result<Self> {
         let all = StandardScaler::fit_one(x)?;
         let groups = BTreeMap::from([(y, all.clone())]);
-        Ok(Self { all, groups })
+        Ok(Self::from_moments(all, groups))
     }
 
     pub fn fit(x: &Matrix, y: &Labels) -> Result<Self> {
@@ -166,7 +201,7 @@ impl GaussianNB {
                 }
             }
         }
-        Ok(Self { all, groups })
+        Ok(Self::from_moments(all, groups))
     }
 
     /// Learn one borrowed row, including a strided view. Updating a known
@@ -186,6 +221,7 @@ impl GaussianNB {
             self.groups.insert(y, StandardScaler::fit_one(x)?);
         }
         commit_all();
+        self.refresh_likelihoods();
         Ok(())
     }
 
@@ -203,6 +239,7 @@ impl GaussianNB {
         }
         self.all.merge(&batch.all)?;
         self.groups.extend(batch.groups);
+        self.refresh_likelihoods();
         Ok(())
     }
 
@@ -216,35 +253,6 @@ impl GaussianNB {
         self.groups.get(&label).map_or(0, StandardScaler::count)
     }
 
-    #[inline]
-    fn smoothing(&self) -> (f64, bool) {
-        // All columns share a count, so only divide the largest scatter.
-        let scatter = self.all.scatter();
-        let mut has_zero = false;
-        let largest = scatter.iter().fold(0_f64, |largest, &s| {
-            has_zero |= s == 0.;
-            largest.max(s)
-        });
-        let epsilon = (1e-9 * (largest / self.count() as f64)).max(f64::MIN_POSITIVE);
-        (epsilon, has_zero)
-    }
-
-    fn constant_columns(&self) -> impl Fn(usize) -> bool {
-        // Squaring tiny differences can underflow. Check all candidate
-        // columns once; only recheck individually if some disagree.
-        let scatter = self.all.scatter();
-        let shared = |j| {
-            self.groups
-                .values()
-                .all(|g| g.scatter()[j] == 0. && g.mean()[j] == self.all.mean()[j])
-        };
-        let all_shared = scatter
-            .iter()
-            .enumerate()
-            .all(|(j, &s)| s != 0. || shared(j));
-        move |j| scatter[j] == 0. && (all_shared || shared(j))
-    }
-
     // Borrowed predictions accumulate log variances here; batches precompute
     // them once per class. Keep the ordinary distance loop branch-free.
     #[inline]
@@ -252,12 +260,12 @@ impl GaussianNB {
         x: ArrayView1<'_, f64>,
         mean: ArrayView1<'_, f64>,
         variance: impl Iterator<Item = f64>,
-        constant: Option<&impl Fn(usize) -> bool>,
+        shared: Option<&[bool]>,
         mut include_variance: impl FnMut(f64),
     ) -> f64 {
         let terms = x.iter().zip(mean).zip(variance);
         let mut d = 0.;
-        let Some(constant) = constant else {
+        let Some(shared) = shared else {
             for ((&a, &b), v) in terms {
                 include_variance(v);
                 d += (a - b).powi(2) / v;
@@ -270,7 +278,7 @@ impl GaussianNB {
         for (j, ((&a, &b), v)) in terms.enumerate() {
             let penalty = (a - b).powi(2) / v;
             full += penalty;
-            if !constant(j) {
+            if !shared[j] {
                 include_variance(v);
                 d += penalty;
             }
@@ -305,16 +313,15 @@ impl GaussianNB {
             return Err("X must be finite");
         }
         // Choose the likelihood loop once per row, before walking the classes.
-        let (epsilon, has_zero) = self.smoothing();
-        if has_zero {
-            let constant = self.constant_columns();
+        let epsilon = self.epsilon;
+        if self.shared.contains(&true) {
             return self.score_row(out, |g| {
                 let mut log_var = 0.;
                 let d = Self::distance(
                     x,
                     g.mean().view(),
                     g.variances().map(|v| v + epsilon),
-                    Some(&constant),
+                    Some(&self.shared),
                     |v| log_var += v.ln(),
                 );
                 (log_var, d)
@@ -367,18 +374,16 @@ impl GaussianNB {
 
     pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.all.mean().len())?;
-        let (epsilon, has_zero) = self.smoothing();
-        let constant = has_zero.then(|| self.constant_columns());
-        let constant = constant.as_ref();
+        let shared = self.shared.contains(&true).then_some(self.shared.as_ref());
         let params: Vec<_> = self
             .groups
             .values()
             .map(|g| {
-                let var = g.variance() + epsilon;
-                let log_var = if let Some(constant) = constant {
+                let var = g.variance() + self.epsilon;
+                let log_var = if let Some(shared) = shared {
                     var.iter()
                         .enumerate()
-                        .filter(|(j, _)| !constant(*j))
+                        .filter(|(j, _)| !shared[*j])
                         .map(|(_, v)| v.ln())
                         .sum()
                 } else {
@@ -396,7 +401,7 @@ impl GaussianNB {
             .try_for_each(|(i, mut scores)| {
                 let row = x.row(i);
                 for (j, (mu, var, base)) in params.iter().enumerate() {
-                    let d = Self::distance(row, mu.view(), var.iter().copied(), constant, |_| {});
+                    let d = Self::distance(row, mu.view(), var.iter().copied(), shared, |_| {});
                     scores[j] = base - 0.5 * d;
                     if !scores[j].is_finite() {
                         return Err("likelihood overflow; scale X");
@@ -436,6 +441,6 @@ impl<'de> serde::Deserialize<'de> for GaussianNB {
                 "invalid Gaussian class statistics",
             ));
         }
-        Ok(Self { all, groups })
+        Ok(Self::from_moments(all, groups))
     }
 }

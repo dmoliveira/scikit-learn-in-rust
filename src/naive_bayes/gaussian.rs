@@ -26,7 +26,7 @@ impl GaussianBatch {
         if stream.groups.keys().any(|&c| c >= classes) {
             return Err("expected one declared class per observed label");
         }
-        let epsilon = stream.smoothing().0;
+        let epsilon = stream.epsilon;
         let mut count = Vector::zeros(classes);
         let mut mean = Matrix::zeros((classes, stream.n_features()));
         let mut variance = Matrix::from_elem(mean.dim(), epsilon);
@@ -237,8 +237,7 @@ impl GaussianBatch {
                     })
             })
             .collect();
-        let skip = |j: usize| shared[j];
-        let constant = shared.contains(&true).then_some(&skip);
+        let skip = shared.contains(&true).then_some(shared.as_slice());
         let positive = |&v: &f64| v.max(f64::MIN_POSITIVE);
         let base: Vec<_> = priors
             .iter()
@@ -271,7 +270,7 @@ impl GaussianBatch {
                         x.row(i),
                         self.mean.row(c),
                         self.variance.row(c).iter().map(positive),
-                        constant,
+                        skip,
                         |_| {},
                     );
                     *score = base[c] - 0.5 * d;
