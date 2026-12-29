@@ -265,6 +265,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `ColumnTransformer` keeps wide integer keys from mixed Python rows
   intact when selecting, transforming and recovering columns
   ([#849](https://github.com/dmoliveira/scikit-learn-in-rust/issues/849)).
+- `ColumnTransformer` rejects ambiguous branch names and invalid positions
+  before fitting, including mixed Boolean and integer selectors
+  ([#856](https://github.com/dmoliveira/scikit-learn-in-rust/issues/856),
+  [#857](https://github.com/dmoliveira/scikit-learn-in-rust/issues/857)).
 - Continuous `TargetEncoder` keeps empirical Bayes smoothing finite for
   small responses, using only each training complement for its scale (#761).
 - Dense positive-penalty Ridge and `RidgeStats` retain fractional feature and
