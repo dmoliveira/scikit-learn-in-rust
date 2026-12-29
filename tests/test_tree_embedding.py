@@ -17,6 +17,17 @@ TRAIN = [[0.], [1.], [2.], [3.]]
 HELD = [[-.5], [1.25], [4.]]
 
 
+def test_unsupervised_sparse_fit_ignores_multiple_targets():
+    x = sp.csr_matrix(TRAIN)
+    y = np.array([[0, 1], [1, 1], [2, 0], [1, 0]])
+    for cls in (RandomTreesEmbedding, Reference):
+        model = cls(n_estimators=3, random_state=4)
+        assert get_tags(model).target_tags.multi_output
+        expected = model.fit_transform(x)
+        assert_array_equal(model.fit_transform(x, y).toarray(), expected.toarray())
+        assert model.n_outputs_ == 1
+
+
 @pytest.mark.parametrize("seed,leaves,train,held", [
     (4, [[2, 3, 5, 6], [1, 3, 4]], [[0, 4], [1, 5], [2, 6], [3, 6]], [[0, 4], [1, 5], [3, 6]]),
     (5, [[1, 3, 4], [2, 3, 5, 6]], [[0, 3], [1, 4], [1, 5], [2, 6]], [[0, 3], [1, 5], [2, 6]]),

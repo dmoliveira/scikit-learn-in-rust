@@ -582,9 +582,11 @@ class RandomTreesEmbedding(_Estimator):
 
     Dense NaNs follow the right branch. Sparse inputs must be finite;
     absent entries are zeros. Training and query layouts may differ.
+    As an unsupervised transformer, it ignores both vector and matrix targets.
     """
     _allow_nan = True
     _sparse_input = True
+    _target_multi_output = True
     _params = ("n_estimators", "max_depth", "min_samples_split", "sparse_output", "random_state")
     n_outputs_: int
     n_features_out_: int
