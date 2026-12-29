@@ -171,7 +171,6 @@ def test_import_does_not_load_sklearn():
 PORT_GAPS = {
     "sparse": frozenset("""
         AdaBoostClassifier AdaBoostRegressor BaggingClassifier BaggingRegressor
-        GradientBoostingClassifier GradientBoostingRegressor
     """.split()),
 }
 

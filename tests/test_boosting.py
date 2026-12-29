@@ -3,7 +3,9 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import ensemble
-from sklearn.base import clone
+from scipy import sparse
+from sklearn.base import clone, get_tags
+from sklearn.exceptions import NotFittedError
 
 import sklearn_rust as rust
 
@@ -70,3 +72,93 @@ def test_zero_init_and_stable_binary_log_probabilities():
     assert_array_equal(model.predict(x), y)
     with pytest.raises(ValueError):
         rust.GradientBoostingRegressor(subsample=0.).fit(x, y)
+
+
+@pytest.mark.parametrize("classes", [0, 2, 3])
+@pytest.mark.parametrize("layout", [sparse.csr_array, sparse.csc_matrix, sparse.coo_array])
+def test_sparse_stages_hold_their_query_and_original_fit(classes, layout):
+    rng = np.random.default_rng(162)
+    x = rng.integers(-5, 6, (137, 19)).astype(float)
+    x[rng.random(x.shape) < .85] = 0.
+    x[::9] = 0.
+    x[:, [3, 7]] = 0.
+    w = rng.integers(0, 10, len(x)) * .25
+    y = 2**53 + np.arange(len(x)) % classes if classes else x[:, 0] - x[:, 9] / 3
+    q = x[::4] * 1.25
+    cls = rust.GradientBoostingClassifier if classes else rust.GradientBoostingRegressor
+    model = cls(n_estimators=9, subsample=.75, max_features=.4, min_samples_leaf=.04,
+                max_depth=4, random_state=6)
+    assert get_tags(model).input_tags.sparse
+    rows = layout(x)
+    with pytest.raises(NotFittedError):
+        model.staged_predict(rows)
+    dense = clone(model).fit(x, y, sample_weight=w)
+    model.fit(rows, y, sample_weight=w)
+    rows.data[:] = 0.
+    for attr in ("train_score_", "feature_importances_", "oob_improvement_", "oob_scores_"):
+        assert_array_equal(getattr(model, attr), getattr(dense, attr))
+    assert model.oob_score_ == dense.oob_score_
+    assert model.score(layout(x), y, w) == dense.score(x, y, w)
+    query = layout(q)
+    methods = ["apply", "predict"]
+    stages = ["staged_predict"]
+    if classes:
+        methods += ["decision_function", "predict_proba", "predict_log_proba"]
+        stages += ["staged_decision_function", "staged_predict_proba"]
+    for method in methods:
+        assert_array_equal(getattr(model, method)(query), getattr(dense, method)(q), strict=True)
+        assert_array_equal(getattr(model, method)(q), getattr(dense, method)(query), strict=True)
+    for bad in [np.inf, np.nan, np.finfo(float).max, 1j]:
+        broken = layout(([bad], ([5], [2])), shape=x.shape)
+        with pytest.raises(ValueError):
+            model.fit(broken, y)
+        for method in methods + stages:
+            with pytest.raises(ValueError):
+                getattr(model, method)(broken)
+    for method in methods + stages:
+        with pytest.raises(ValueError, match="features"):
+            getattr(model, method)(layout(q[:, :-1]))
+    # Before consuming even the first item, replace both query and model.
+    streams = {method: getattr(model, method)(query) for method in stages}
+    query.data[:] = 42.
+    model.set_params(n_estimators=2, subsample=1.).fit(x, np.arange(len(x)) % 4)
+    assert not hasattr(model, "oob_scores_")
+    for method, stream in streams.items():
+        for actual, expected in zip(stream, getattr(dense, method)(q), strict=True):
+            assert_array_equal(actual, expected, strict=True)
+            actual[:] = 0
+
+
+@pytest.mark.parametrize("name", ["GradientBoostingClassifier", "GradientBoostingRegressor"])
+def test_observed_zero_matches_reference_at_each_stage(name):
+    x = sparse.csr_matrix([[-3.], [0.], [0.], [2.]])
+    y = [4, 4, 4, 9]
+    fit = getattr(rust, name)(n_estimators=3, random_state=0).fit(x, y)
+    ref = getattr(ensemble, name)(n_estimators=3, random_state=0).fit(x, y)
+    assert_array_equal(fit.apply(x), ref.apply(x))
+    assert_allclose(fit.predict(x), ref.predict(x), atol=1e-13, rtol=0.)
+    for actual, expected in zip(fit.staged_predict(x), ref.staged_predict(x), strict=True):
+        assert_allclose(actual, expected, atol=1e-13, rtol=0.)
+    if name.endswith("Classifier"):
+        for actual, expected in zip(fit.staged_predict_proba(x), ref.staged_predict_proba(x), strict=True):
+            assert_allclose(actual, expected, atol=1e-13, rtol=0.)
+    else:
+        assert_allclose(fit.predict(x), [4.91125, 4.91125, 4.91125, 6.26625], atol=1e-13, rtol=0.)
+
+
+def test_duplicate_entries_are_summed_in_float_without_expanding_rows(monkeypatch):
+    x = sparse.coo_matrix((np.array([150, 150, 100], dtype=np.uint8),
+                           ([1, 1, 0], [0, 0, 0])), shape=(4, 1))
+
+    def fail(*args, **kwargs):
+        raise AssertionError("expanded the query")
+
+    monkeypatch.setattr(sparse.coo_matrix, "toarray", fail)
+    monkeypatch.setattr(sparse.csr_matrix, "toarray", fail)
+    fit = rust.GradientBoostingRegressor(n_estimators=2, learning_rate=.5,
+                                         init="zero", random_state=0).fit(x, [1., 3., 0., 0.])
+    stages = list(fit.staged_predict(x))
+    assert_array_equal(stages[0], [.5, 1.5, 0., 0.])
+    assert_array_equal(stages[1], [.75, 2.25, 0., 0.])
+    assert_array_equal(fit.predict([[100.], [300.], [0.], [0.]]), stages[1])
+    assert_array_equal(x.data, [150, 150, 100])

@@ -770,8 +770,11 @@ See the [wide sparse example and dense comparisons](tests/sparse_tree.rs).
 
 `GradientBoostingRegressor` fits successive residuals under squared loss.
 `GradientBoostingClassifier` supports binary and multiclass log loss. Both
-accept sample weights and row subsampling. Use `staged_predict` to evaluate
-each stage on validation rows after a single fit. [Compare every stage to
+accept dense or finite CSR inputs, sample weights and row subsampling.
+The split search builds one column index per sparse fit and shares it
+across stages and classes. Use `staged_predict` to evaluate each stage on
+validation rows after a single fit. The iterator keeps the query in its
+original dense or CSR form and shares the fitted trees. [Compare every stage to
 scikit-learn](tests/test_boosting.py) or [explore the same grid as the forest](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting).
 
 ## 🗃️ Cluster a stream

@@ -1,6 +1,6 @@
 """Parallel forests with deterministic prediction order and optional out-of-bag scores."""
 import warnings
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, Iterator, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -14,10 +14,10 @@ from ._members import _EnsembleMembers
 from ._row_types import _DenseOrCSR, _Rows
 from ._voting import VotingClassifier, VotingRegressor
 from .tree import (_class_weights, _Count, _CountOrFraction, _Features, _minimum, _Seed,
-                   _TreeClassification, _TreeRegression, _TreeRows, _TreeSettings)
+                   _TreeClassification, _TreeRegression, _TreeSettings)
 
 
-class _Forest(_TreeRows):
+class _Forest(_TreeSettings):
     n_outputs_: int
     _factory = _native.Grove
     _params = ("n_estimators", "bootstrap", "oob_score", "max_samples") + tuple(
@@ -150,15 +150,29 @@ class ExtraTreesRegressor(RandomForestRegressor):
                          max_samples=max_samples)
 
 
+_BoostT = TypeVar("_BoostT", bound="_Boosting")
+
+
 class _Boosting(_TreeSettings):
+    _allow_nan = False
     _criterion = "squared_error"
+    _loss: str
+    n_trees_per_iteration_: int
+    n_estimators_: int
+    max_features_: int
+    train_score_: NDArray[np.float64]
+    oob_score_: float
+    oob_scores_: NDArray[np.float64]
+    oob_improvement_: NDArray[np.float64]
     _params = ("loss", "learning_rate", "n_estimators", "subsample", "init") + tuple(
         p for p in _TreeSettings._params if p not in ("splitter", "criterion")
     )
 
-    def __init__(self, *, loss="squared_error", learning_rate=.1, n_estimators=100, subsample=1.,
-                 min_samples_split=2, min_samples_leaf=1, max_depth=3, min_impurity_decrease=0.0,
-                 init=None, random_state=None, max_features=None):
+    def __init__(self, *, loss: str | None = "squared_error", learning_rate: float = .1,
+                 n_estimators: _Count = 100, subsample: float = 1.,
+                 min_samples_split: _CountOrFraction = 2, min_samples_leaf: _CountOrFraction = 1,
+                 max_depth: _Count | None = 3, min_impurity_decrease: float = 0.0,
+                 init: str | None = None, random_state: _Seed = None, max_features: _Features = None) -> None:
         super().__init__(max_depth=max_depth, min_samples_split=min_samples_split,
                          min_samples_leaf=min_samples_leaf, min_impurity_decrease=min_impurity_decrease,
                          random_state=random_state, max_features=max_features)
@@ -168,15 +182,15 @@ class _Boosting(_TreeSettings):
         self.subsample = subsample
         self.init = init
 
-    def fit(self, X, y, sample_weight=None):
+    def fit(self: _BoostT, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _BoostT:
         if self.loss != self._loss or self.init not in (None, "zero"):
             raise ValueError(f"Expected loss='{self._loss}' and init=None or 'zero'")
         x = self._training_matrix(X)
-        w = _weight_vector(sample_weight, len(x))
+        w = _weight_vector(sample_weight, x.shape[0])
         base = self._settings(x)
         settings = (base, _integer(self.n_estimators, "n_estimators", 1), self.learning_rate,
                     self.subsample, self.init == "zero")
-        if isinstance(self, _Classifier):
+        if isinstance(self, GradientBoostingClassifier):
             classes, codes = self._labels(y)
             model = _native.Boost.classifier(x, codes, settings, w)
             self.classes_, self.n_classes_ = classes, len(classes)
@@ -196,64 +210,73 @@ class _Boosting(_TreeSettings):
 
 
 class GradientBoostingRegressor(_Regressor, _Boosting):
-    """Fit shallow regression trees to successive residuals."""
+    """Fit shallow trees to successive residuals on dense or finite sparse features."""
     _loss = "squared_error"
 
-    def predict(self, X):
-        return self._fitted().raw(_array(X))[:, 0]
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
-    def staged_predict(self, X):
-        for raw in self._fitted().stages(_array(X), False):
-            yield raw[:, 0]
+    def predict(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().raw(self._query(X))[:, 0]
+
+    def staged_predict(self, X: _Rows) -> Iterator[NDArray[np.float64]]:
+        stages = self._fitted().stages(self._query(X), False)
+        return (raw[:, 0] for raw in stages)
 
 
 class GradientBoostingClassifier(_Classifier, _Boosting):
-    """Learn binary or multiclass log odds with Newton updates in each leaf."""
+    """Learn binary or multiclass log odds on dense or finite sparse features."""
     _loss = "log_loss"
+    classes_: NDArray[Any]
+    n_classes_: int
 
-    def __init__(self, *, loss="log_loss", learning_rate=.1, n_estimators=100, subsample=1.,
-                 min_samples_split=2, min_samples_leaf=1, max_depth=3, min_impurity_decrease=0.0,
-                 init=None, random_state=None, max_features=None):
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
+    def __init__(self, *, loss: str | None = "log_loss", learning_rate: float = .1,
+                 n_estimators: _Count = 100, subsample: float = 1.,
+                 min_samples_split: _CountOrFraction = 2, min_samples_leaf: _CountOrFraction = 1,
+                 max_depth: _Count | None = 3, min_impurity_decrease: float = 0.0,
+                 init: str | None = None, random_state: _Seed = None, max_features: _Features = None) -> None:
         super().__init__(loss=loss, learning_rate=learning_rate, n_estimators=n_estimators,
                          subsample=subsample, min_samples_split=min_samples_split,
                          min_samples_leaf=min_samples_leaf, max_depth=max_depth,
                          min_impurity_decrease=min_impurity_decrease, init=init,
                          random_state=random_state, max_features=max_features)
 
-    def apply(self, X):
+    def apply(self, X: _Rows) -> NDArray[np.intp]:
         leaves = super().apply(X)
         return leaves.reshape(len(leaves), self.n_estimators_, self.n_trees_per_iteration_)
 
-    def decision_function(self, X):
-        scores = self._fitted().raw(_array(X))
+    def decision_function(self, X: _Rows) -> NDArray[np.float64]:
+        scores = self._fitted().raw(self._query(X))
         return scores[:, 0] if self.n_classes_ == 2 else scores
 
-    def predict(self, X):
-        scores = self._fitted().raw(_array(X))
+    def predict(self, X: _Rows) -> NDArray[Any]:
+        scores = self._fitted().raw(self._query(X))
         return self._decode(scores, self.classes_)
 
     @staticmethod
-    def _decode(scores, classes):
+    def _decode(scores: NDArray[np.float64], classes: NDArray[Any]) -> NDArray[Any]:
         codes = (scores[:, 0] >= 0).astype(np.intp) if len(classes) == 2 else scores.argmax(1)
         return classes[codes]
 
-    def predict_proba(self, X):
-        return self._fitted().probabilities(_array(X), False)
+    def predict_proba(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().probabilities(self._query(X), False)
 
-    def predict_log_proba(self, X):
-        return self._fitted().probabilities(_array(X), True)
+    def predict_log_proba(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().probabilities(self._query(X), True)
 
-    def staged_decision_function(self, X):
-        return self._fitted().stages(_array(X), False)
+    def staged_decision_function(self, X: _Rows) -> Iterator[NDArray[np.float64]]:
+        return self._fitted().stages(self._query(X), False)
 
-    def staged_predict_proba(self, X):
-        return self._fitted().stages(_array(X), True)
+    def staged_predict_proba(self, X: _Rows) -> Iterator[NDArray[np.float64]]:
+        return self._fitted().stages(self._query(X), True)
 
-    def staged_predict(self, X):
+    def staged_predict(self, X: _Rows) -> Iterator[NDArray[Any]]:
         stages = self.staged_decision_function(X)
         classes = self.classes_
-        for scores in stages:
-            yield self._decode(scores, classes)
+        return (self._decode(scores, classes) for scores in stages)
 
 
 def _stack_partition(splits, n):

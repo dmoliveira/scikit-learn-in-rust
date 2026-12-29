@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{
     Array2, Axis, Labels, Matrix, Result, Vector, argmax,
+    csr::Features,
     logit::{likelihood, log_probabilities},
 };
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::index};
@@ -80,7 +81,7 @@ pub struct BoostedTrees {
     pub oob: Option<(Vector, Vector)>,
 }
 
-fn update(x: &Matrix, scores: &mut Matrix, trees: &[Tree], rate: f64) {
+fn update(x: Features<'_>, scores: &mut Matrix, trees: &[Tree], rate: f64) {
     scores
         .axis_iter_mut(Axis(0))
         .into_par_iter()
@@ -90,7 +91,7 @@ fn update(x: &Matrix, scores: &mut Matrix, trees: &[Tree], rate: f64) {
             let width = row.len();
             for stage in trees.chunks_exact(width) {
                 for (v, t) in row.iter_mut().zip(stage) {
-                    *v += rate * t.leaf(x.row(i)).1[0];
+                    *v += rate * t.leaf_at(x, i).1[0];
                 }
             }
         });
@@ -98,19 +99,22 @@ fn update(x: &Matrix, scores: &mut Matrix, trees: &[Tree], rate: f64) {
 
 /// Incremental inference keeps one running score matrix, shared trees and
 /// the query rows. Snapshots are independent, even after the iterator advances.
-pub struct BoostingStages {
-    x: Matrix,
+pub struct BoostingStages<X = Matrix> {
+    x: X,
     raw: Matrix,
     trees: Arc<[Tree]>,
     offset: usize,
     rate: f64,
 }
-impl Iterator for BoostingStages {
+impl<X> Iterator for BoostingStages<X>
+where
+    for<'a> &'a X: Into<Features<'a>>,
+{
     type Item = Matrix;
     fn next(&mut self) -> Option<Matrix> {
         let end = self.offset + self.raw.ncols();
         let stage = self.trees.get(self.offset..end)?;
-        update(&self.x, &mut self.raw, stage, self.rate);
+        update((&self.x).into(), &mut self.raw, stage, self.rate);
         self.offset = end;
         Some(self.raw.clone())
     }
@@ -133,22 +137,40 @@ impl BoostedTrees {
         &self.importance
     }
     /// One column per tree, ordered first by stage and then by class.
-    pub fn apply(&self, x: &Matrix) -> Result<Array2<usize>> {
+    pub fn apply<'a>(&self, x: impl Into<Features<'a>>) -> Result<Array2<usize>> {
         apply_trees(&self.trees, x.into())
     }
-    fn start(&self, x: &Matrix) -> Result<Matrix> {
-        check_features(x.into(), self.importance.len())?;
-        Ok(starting_scores(x.nrows(), &self.init))
+    fn start(&self, x: Features<'_>) -> Result<Matrix> {
+        check_features(x, self.importance.len())?;
+        Ok(starting_scores(x.shape().0, &self.init))
     }
-    fn scores(&self, x: &Matrix) -> Result<Matrix> {
+    fn scores(&self, x: Features<'_>) -> Result<Matrix> {
         let mut raw = self.start(x)?;
         update(x, &mut raw, &self.trees, self.rate);
         Ok(raw)
     }
     /// Regression predictions, binary log odds, or multiclass logits.
-    pub fn staged_raw_predict(&self, x: Matrix) -> Result<BoostingStages> {
+    /// The iterator owns the dense or CSR query and shares the fitted trees.
+    /// It can outlive the model.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, csr::CsrMatrix, ensemble::GradientBoostingRegressor};
+    /// let x = CsrMatrix::new((3, 1), vec![0, 0, 0, 1], vec![0], vec![2.])?;
+    /// let fit = GradientBoostingRegressor::new()
+    ///     .with_n_estimators(2).with_learning_rate(0.5)
+    ///     .fit(&x, &array![0., 0., 3.])?;
+    /// let mut stages = fit.staged_raw_predict(x)?;
+    /// drop(fit);
+    /// assert_eq!(stages.next().unwrap(), array![[0.5], [0.5], [2.]]);
+    /// assert_eq!(stages.next().unwrap(), array![[0.25], [0.25], [2.5]]);
+    /// # Ok::<(), sklearn_rust::Error>(())
+    /// ```
+    pub fn staged_raw_predict<X>(&self, x: X) -> Result<BoostingStages<X>>
+    where
+        for<'a> &'a X: Into<Features<'a>>,
+    {
         Ok(BoostingStages {
-            raw: self.start(&x)?,
+            raw: self.start((&x).into())?,
             x,
             trees: self.trees.clone(),
             offset: 0,
@@ -161,17 +183,17 @@ impl FittedGradientBoostingClassifier {
     pub fn classes(&self) -> &[usize] {
         &self.classes
     }
-    pub fn decision_function(&self, x: &Matrix) -> Result<Matrix> {
-        self.scores(x)
+    pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        self.scores(x.into())
     }
-    pub fn predict_log_proba(&self, x: &Matrix) -> Result<Matrix> {
-        Ok(log_probabilities(self.scores(x)?))
+    pub fn predict_log_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        Ok(log_probabilities(self.scores(x.into())?))
     }
-    pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
+    pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         Ok(self.predict_log_proba(x)?.mapv_into(f64::exp))
     }
-    pub fn predict(&self, x: &Matrix) -> Result<Labels> {
-        Ok(self.scores(x)?.map_axis(Axis(1), |r| {
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
+        Ok(self.scores(x.into())?.map_axis(Axis(1), |r| {
             self.classes[if r.len() == 1 {
                 usize::from(r[0] >= 0.)
             } else {
@@ -179,7 +201,10 @@ impl FittedGradientBoostingClassifier {
             }]
         }))
     }
-    pub fn staged_predict_proba(&self, x: Matrix) -> Result<impl Iterator<Item = Matrix> + use<>> {
+    pub fn staged_predict_proba<X>(&self, x: X) -> Result<impl Iterator<Item = Matrix> + use<X>>
+    where
+        for<'a> &'a X: Into<Features<'a>>,
+    {
         Ok(self
             .staged_raw_predict(x)?
             .map(|raw| log_probabilities(raw).mapv_into(f64::exp)))
@@ -187,10 +212,13 @@ impl FittedGradientBoostingClassifier {
 }
 
 impl FittedGradientBoostingRegressor {
-    pub fn predict(&self, x: &Matrix) -> Result<Vector> {
-        Ok(self.scores(x)?.remove_axis(Axis(1)))
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        Ok(self.scores(x.into())?.remove_axis(Axis(1)))
     }
-    pub fn staged_predict(&self, x: Matrix) -> Result<impl Iterator<Item = Vector> + use<>> {
+    pub fn staged_predict<X>(&self, x: X) -> Result<impl Iterator<Item = Vector> + use<X>>
+    where
+        for<'a> &'a X: Into<Features<'a>>,
+    {
         Ok(self
             .staged_raw_predict(x)?
             .map(|raw| raw.remove_axis(Axis(1))))
@@ -253,14 +281,14 @@ fn residuals(y: Target<'_>, raw: &Matrix, grad: &mut Matrix, loss: &mut Vector) 
     Ok(())
 }
 
-fn newton_leaves(tree: &mut Tree, x: &Matrix, gradient: &Vector, w: &Vector, k: usize) {
+fn newton_leaves(tree: &mut Tree, x: Features<'_>, gradient: &Vector, w: &Vector, k: usize) {
     let mut sums = vec![(0., 0.); tree.nodes.len()];
     for (i, &weight) in w.iter().enumerate() {
         if weight == 0. {
             continue;
         }
         let g = gradient[i];
-        let (num, den) = &mut sums[tree.leaf(x.row(i)).0];
+        let (num, den) = &mut sums[tree.leaf_at(x, i).0];
         *num += weight * g;
         // g = indicator - p, hence |g|(1-|g|) = p(1-p) for either label.
         *den += weight * g.abs() * (1. - g.abs());
@@ -277,9 +305,14 @@ fn newton_leaves(tree: &mut Tree, x: &Matrix, gradient: &Vector, w: &Vector, k: 
     }
 }
 
-fn train(x: &Matrix, y: Target<'_>, w: &Vector, options: BoostingOptions) -> Result<BoostedTrees> {
+fn train(
+    x: Features<'_>,
+    y: Target<'_>,
+    w: &Vector,
+    options: BoostingOptions,
+) -> Result<BoostedTrees> {
     split::validate(
-        x.into(),
+        x,
         y,
         w,
         options.tree,
@@ -295,7 +328,7 @@ fn train(x: &Matrix, y: Target<'_>, w: &Vector, options: BoostingOptions) -> Res
     {
         return Err("require positive n_estimators and learning_rate, and 0 < subsample <= 1");
     }
-    let n = x.nrows();
+    let (n, p) = x.shape();
     let mut init = initial(y, w)?;
     if options.init_zero {
         init.fill(0.);
@@ -309,10 +342,13 @@ fn train(x: &Matrix, y: Target<'_>, w: &Vector, options: BoostingOptions) -> Res
         (subsample < 1.).then(|| (Vector::zeros(n_estimators), Vector::zeros(n_estimators)));
     let mut rng = StdRng::seed_from_u64(options.tree.random_state);
     let mut trees = Vec::new();
-    let mut importance = Vector::zeros(x.ncols());
+    let mut importance = Vector::zeros(p);
     let mut inbag = w.clone();
     let mut held = Vector::zeros(n);
     let mut previous = 0.;
+    // Reuse the CSR column index across stages and classes. Newton steps
+    // and raw score updates still traverse the original rows.
+    let training = split::Training::new(x);
     for stage in 0..n_estimators {
         if oob.is_some() {
             inbag.fill(0.);
@@ -336,13 +372,8 @@ fn train(x: &Matrix, y: Target<'_>, w: &Vector, options: BoostingOptions) -> Res
                 random_state: rng.random(),
                 ..options.tree
             };
-            let mut tree = split::grow(
-                &split::Training::Dense(x),
-                Target::Numbers(&gradient),
-                &inbag,
-                config,
-                false,
-            )?;
+            let mut tree =
+                split::grow(&training, Target::Numbers(&gradient), &inbag, config, false)?;
             if let Target::Classes(_, k, _) = y {
                 newton_leaves(&mut tree, x, &gradient, &inbag, k);
             }
@@ -410,7 +441,8 @@ macro_rules! builders {
                 self.options.tree.random_state = v;
                 self
             }
-            pub fn fit(&self, x: &Matrix, y: &$target) -> Result<$fit> {
+            /// Fit on dense or finite CSR features. Implicit entries are observed zeros.
+            pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &$target) -> Result<$fit> {
                 self.fit_with_sample_weight(x, y, &Vector::ones(y.len()))
             }
         }
@@ -428,9 +460,9 @@ builders!(
 );
 
 impl GradientBoostingClassifier {
-    pub fn fit_with_sample_weight(
+    pub fn fit_with_sample_weight<'a>(
         &self,
-        x: &Matrix,
+        x: impl Into<Features<'a>>,
         y: &Labels,
         w: &Vector,
     ) -> Result<FittedGradientBoostingClassifier> {
@@ -440,17 +472,17 @@ impl GradientBoostingClassifier {
             classes.len(),
             super::ClassificationCriterion::LogLoss,
         );
-        let model = train(x, target, w, self.options)?;
+        let model = train(x.into(), target, w, self.options)?;
         Ok(FittedGradientBoostingClassifier { model, classes })
     }
 }
 impl GradientBoostingRegressor {
-    pub fn fit_with_sample_weight(
+    pub fn fit_with_sample_weight<'a>(
         &self,
-        x: &Matrix,
+        x: impl Into<Features<'a>>,
         y: &Vector,
         w: &Vector,
     ) -> Result<FittedGradientBoostingRegressor> {
-        train(x, Target::Numbers(y), w, self.options).map(FittedGradientBoostingRegressor)
+        train(x.into(), Target::Numbers(y), w, self.options).map(FittedGradientBoostingRegressor)
     }
 }

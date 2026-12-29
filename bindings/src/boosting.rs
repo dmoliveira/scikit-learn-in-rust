@@ -1,10 +1,20 @@
-use super::{Classes, X, Y, invalid, tree};
+use super::{Classes, Y, features::Input, invalid, tree};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
-use sklearn_rust::{Axis, Matrix, ensemble::*};
+use sklearn_rust::{Axis, Matrix, csr::Features, ensemble::*};
 
 type Settings = (tree::Settings, usize, f64, f64, bool);
 type Stats = (usize, Vec<f64>, Vec<f64>, Option<(Vec<f64>, Vec<f64>)>);
+
+// Keep the frozen input owned by each iterator, without a second copy
+// of its dense or CSR buffers. Access needs no interpreter lock.
+struct Query(Py<Input>);
+impl<'a> From<&'a Query> for Features<'a> {
+    fn from(query: &'a Query) -> Self {
+        query.0.get().view()
+    }
+}
+
 fn options((base, n_estimators, learning_rate, subsample, init_zero): Settings) -> BoostingOptions {
     BoostingOptions {
         tree: tree::options(base),
@@ -49,7 +59,7 @@ impl Boost {
     #[staticmethod]
     fn classifier(
         py: Python<'_>,
-        x: X<'_>,
+        x: &Input,
         y: Classes<'_>,
         settings: Settings,
         w: Option<Y<'_>>,
@@ -57,17 +67,16 @@ impl Boost {
         let cfg = GradientBoostingClassifier {
             options: options(settings),
         };
-        let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let w = tree::weights(w, y.len());
-        py.detach(|| cfg.fit_with_sample_weight(&x, &y, &w))
+        py.detach(|| cfg.fit_with_sample_weight(x.view(), &y, &w))
             .map(|m| Self(Model::Class(m)))
             .map_err(invalid)
     }
     #[staticmethod]
     fn regressor(
         py: Python<'_>,
-        x: X<'_>,
+        x: &Input,
         y: Y<'_>,
         settings: Settings,
         w: Option<Y<'_>>,
@@ -75,10 +84,9 @@ impl Boost {
         let cfg = GradientBoostingRegressor {
             options: options(settings),
         };
-        let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         let w = tree::weights(w, y.len());
-        py.detach(|| cfg.fit_with_sample_weight(&x, &y, &w))
+        py.detach(|| cfg.fit_with_sample_weight(x.view(), &y, &w))
             .map(|m| Self(Model::Number(m)))
             .map_err(invalid)
     }
@@ -91,19 +99,17 @@ impl Boost {
             model.oob.as_ref().map(|(v, d)| (v.to_vec(), d.to_vec())),
         )
     }
-    fn apply<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<usize>>> {
-        let x = x.as_array().to_owned();
+    fn apply<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<usize>>> {
         Ok(py
-            .detach(|| self.model().apply(&x))
+            .detach(|| self.model().apply(x.view()))
             .map_err(invalid)?
             .into_pyarray(py))
     }
-    fn raw<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let x = x.as_array().to_owned();
+    fn raw<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<f64>>> {
         Ok(py
             .detach(|| match &self.0 {
-                Model::Class(m) => m.decision_function(&x),
-                Model::Number(m) => m.predict(&x).map(|v| v.insert_axis(Axis(1))),
+                Model::Class(m) => m.decision_function(x.view()),
+                Model::Number(m) => m.predict(x.view()).map(|v| v.insert_axis(Axis(1))),
             })
             .map_err(invalid)?
             .into_pyarray(py))
@@ -111,26 +117,25 @@ impl Boost {
     fn probabilities<'py>(
         &self,
         py: Python<'py>,
-        x: X<'_>,
+        x: &Input,
         log: bool,
     ) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let Model::Class(m) = &self.0 else {
             return Err(invalid("expected a classifier"));
         };
-        let x = x.as_array().to_owned();
         Ok(py
             .detach(|| {
                 if log {
-                    m.predict_log_proba(&x)
+                    m.predict_log_proba(x.view())
                 } else {
-                    m.predict_proba(&x)
+                    m.predict_proba(x.view())
                 }
             })
             .map_err(invalid)?
             .into_pyarray(py))
     }
-    fn stages(&self, py: Python<'_>, x: X<'_>, probabilities: bool) -> PyResult<Steps> {
-        let x = x.as_array().to_owned();
+    fn stages(&self, py: Python<'_>, x: Py<Input>, probabilities: bool) -> PyResult<Steps> {
+        let x = Query(x);
         py.detach(|| {
             if probabilities {
                 let Model::Class(m) = &self.0 else {

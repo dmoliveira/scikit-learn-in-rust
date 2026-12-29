@@ -47,6 +47,8 @@ def _class_weights(classes, codes, class_weight, sample_weight):
 
 
 class _TreeSettings(_Estimator):
+    _allow_nan = True
+    _sparse_input = True
     _criterion: str
     _params: tuple[str, ...] = (
         "criterion", "splitter", "max_depth", "min_samples_split", "min_samples_leaf",
@@ -69,12 +71,8 @@ class _TreeSettings(_Estimator):
         self.random_state = random_state
         self.min_impurity_decrease = min_impurity_decrease
 
-    @staticmethod
-    def _training_matrix(X):
-        x = _array(X)
-        if x.ndim != 2 or not x.size:
-            raise ValueError("Expected a nonempty dense matrix")
-        return x
+    def _training_matrix(self, X):
+        return _features(self._checked_matrix(X))
 
     def _settings(self, x):
         if self.splitter not in ("best", "random"):
@@ -85,22 +83,14 @@ class _TreeSettings(_Estimator):
                 self.min_impurity_decrease, _feature_count(self.max_features, x.shape[1]),
                 _seed(self.random_state))
 
-    def apply(self, X: ArrayLike) -> NDArray[np.intp]:
-        return self._fitted().apply(_array(X)).astype(np.intp, copy=False)
-
-
-class _TreeRows(_TreeSettings):
-    _allow_nan = True
-    _sparse_input = True
-
-    def _training_matrix(self, X):
-        return _features(self._checked_matrix(X))
+    def _query(self, X: _Rows) -> Any:
+        return _features(self._checked_matrix(X, self.n_features_in_))
 
     def apply(self, X: _Rows) -> NDArray[np.intp]:
-        return self._fitted().apply(_features(self._checked_matrix(X, self.n_features_in_))).view(np.intp)
+        return self._fitted().apply(self._query(X)).view(np.intp)
 
 
-class _Tree(_TreeRows):
+class _Tree(_TreeSettings):
     _factory = _native.Branches
     _depth: int
     _leaves: int
