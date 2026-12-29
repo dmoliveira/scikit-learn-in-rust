@@ -161,6 +161,28 @@ fn almost_unit_leverage_matches_refitting_without_the_observation() -> Result<()
 }
 
 #[test]
+fn a_small_deleted_residual_survives_even_when_one_minus_leverage_exceeds_sqrt_eps() -> Result<()> {
+    let b = 2f64.powi(13);
+    let x = array![[0.], [1.], [b]];
+    let y = array![0., 1., b / 2.];
+    let csr = Features::from(&x).to_csr()?;
+    for w in [array![1., 1., 1.], array![1., 3., 2.]] {
+        // Match the penalty to the centered sum of squares on the two
+        // retained rows. Their slope is 1/2, so only the intercept remains.
+        let alpha = w[0] * w[1] / (w[0] + w[1]);
+        let intercept: f64 = 0.5 * w[1] / (w[0] + w[1]);
+        let mut grid = RidgeCV::new([alpha]);
+        grid.store_cv_results = true;
+        for data in [Features::from(&x), Features::from(&csr)] {
+            let fit = grid.fit_with_sample_weight(data, &y, &w)?;
+            let error = fit.cv_results.unwrap()[[2, 0, 0]];
+            assert!((error - w[2] * intercept.powi(2)).abs() < 1e-10, "{error}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn centered_products_match_for_complete_and_implicit_csr_columns() -> Result<()> {
     // Exercise both sample and feature eigensystems and the blocked path.
     for (n, p) in [(8, 13), (22, 4), (529, 17)] {

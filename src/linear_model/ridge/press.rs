@@ -334,6 +334,11 @@ fn multiply(left: ArrayView2<'_, f64>, right: ArrayView2<'_, f64>) -> Matrix {
     left.dot(&right)
 }
 
+// Limit amplification of rounding in the fitted response and leverage
+// to 10,000 in both primal paths. Even 1-h just above sqrt(eps) can turn
+// a small error in a large prediction into a very different deleted loss.
+const MIN_RELIABLE_COMPLEMENT: f64 = 1e-4;
+
 // With Q = A V and D[j,a] = 1/(lambda[j] + penalty[a]), the fitted
 // responses are Q (D[:,a] * Z) and leverages are (Q * Q) D, plus the
 // intercept contribution. Compute all penalties together in row blocks.
@@ -403,7 +408,7 @@ fn blocked(
             for h in denom.iter_mut() {
                 *h = base - *h;
                 // Avoid amplifying differences in the product summation order.
-                if !h.is_finite() || *h < 1e-4 {
+                if !h.is_finite() || *h < MIN_RELIABLE_COMPLEMENT {
                     return None;
                 }
             }
@@ -515,10 +520,9 @@ fn deleted(
                 residual.scaled_add(f, &z.row(j));
             }
             // Both the residual and 1 - h lose significant digits near
-            // unit leverage. Once at least half the precision is at risk,
-            // evaluate the held-out row from its own training subset.
+            // unit leverage. Refit without the held-out observation.
             // The dual denominator is an inverse diagonal, not 1 - h.
-            if !dual && denom < f64::EPSILON.sqrt() {
+            if !dual && denom < MIN_RELIABLE_COMPLEMENT {
                 let train: Vec<_> = (0..n).filter(|&j| j != i).collect();
                 let fit = data.ridge(
                     &train,
