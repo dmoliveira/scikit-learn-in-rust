@@ -90,6 +90,17 @@ def _nearest(model, scores):
     return model.classes_[[np.sum((model.code_book_ - row)**2, axis=1).argmin() for row in scores]]
 
 
+def test_shared_large_margin_leaves_the_other_bit_decisive():
+    model = sr.OutputCodeClassifier(sr.RidgeClassifier(), code_size=.75, random_state=14)
+    model.fit(np.eye(3), [10, 20, 30])
+    assert_array_equal(model.code_book_, [[1, 1], [1, -1], [-1, 1]])
+    q = np.array([[2e9 - 4., 1e9, 0.]])
+    first, second = _bit_scores(model, q)[0]
+    assert first > 1e8 and second < 0.
+    # The second word wins on the only bit that differs from each rival.
+    assert_array_equal(model.predict(q), [20])
+
+
 def test_nearest_word_uses_continuous_margins_of_the_actual_book():
     model = sr.OutputCodeClassifier(sr.RidgeClassifier(), random_state=0).fit(X, Y)
     q = [[4., 0.], [0., 0.], [-2., 1.]]

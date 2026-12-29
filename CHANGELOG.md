@@ -209,6 +209,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Rust `paired_sites` preserves small differences between the two scores
   when gains and losses cancel, regardless of site order
   ([#852](https://github.com/dmoliveira/scikit-learn-in-rust/issues/852)).
+- `OutputCodeClassifier` can distinguish the nearest code word even when
+  a large shared margin hides a difference in the other bits
+  ([#853](https://github.com/dmoliveira/scikit-learn-in-rust/issues/853)).
 
 **Checkpoint migration:** Older JSON summaries load directly. For binary
 `RegressionStats` and positional binary `RidgeStats` saved with 0.14.0,

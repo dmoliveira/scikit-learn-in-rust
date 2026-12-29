@@ -159,6 +159,39 @@ fn random_state_zero_codes_constant_bits_and_euclidean_ties() -> Result<()> {
 }
 
 #[test]
+fn shared_margins_cannot_hide_a_closer_word_or_break_exact_ties() -> Result<()> {
+    // Compute the independent oracle with integer squared distances.
+    for low in [-1_i64, 0] {
+        let words = [[1, 1], [1, low], [low, 1], [1, low]];
+        let book = Matrix::from_shape_fn((4, 2), |(i, j)| words[i][j] as f64);
+        for high in [1_i64, 1_000_000_000, 1_i64 << 60] {
+            for a in [high, -high] {
+                for b in [low, 0, 1] {
+                    let expected = words
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, [u, v])| {
+                            (i128::from(a) - i128::from(*u)).pow(2)
+                                + (i128::from(b) - i128::from(*v)).pow(2)
+                        })
+                        .unwrap()
+                        .0;
+                    let scores = array![[a as f64, b as f64]];
+                    assert_eq!(decode_output_codes(&scores, &book)?[0], expected);
+                }
+            }
+        }
+        let scores = array![[f64::MAX, low as f64], [f64::MAX, (1. + low as f64) / 2.]];
+        assert_eq!(decode_output_codes(&scores, &book)?, array![1, 0]);
+    }
+    // In probability space, even the next float above a tie can matter.
+    let book = array![[0., 0.], [0., 1.], [0., 1.]];
+    let scores = array![[1., 0.5], [1., 0.5_f64.next_up()]];
+    assert_eq!(decode_output_codes(&scores, &book)?, array![0, 1]);
+    Ok(())
+}
+
+#[test]
 fn nearest_words_keep_continuous_magnitudes_and_reject_invalid_tables() -> Result<()> {
     // Both signs are positive on the first two rows. Discarding the
     // magnitudes makes them indistinguishable and creates a false tie.
