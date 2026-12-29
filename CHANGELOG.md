@@ -192,6 +192,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `SplineTransformer` uses the last nonempty interval at a repeated maximum
   quantile. The endpoint keeps its basis values in dense and sparse output,
   unlike scikit-learn 1.10.0 ([#841](https://github.com/dmoliveira/scikit-learn-in-rust/issues/841)).
+- Rust `GroupKernelCenterer` preserves fractional training, query and target
+  contrasts after a large shared offset. Refit older JSON checkpoints to
+  store the more precise query reference
+  ([#840](https://github.com/dmoliveira/scikit-learn-in-rust/issues/840)).
 - Python type checkers retain the `Ridge` subclass through `fit` and `partial_fit`
   and infer NumPy `float64` predictions for single and multiple targets
   ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).
