@@ -35,7 +35,7 @@ impl Sum {
     }
 }
 
-fn squared_error(actual: usize, probability: f64) -> Result<f64> {
+pub(super) fn squared_error(actual: usize, probability: f64) -> Result<f64> {
     if actual > 1 {
         return Err("expected binary labels 0 or 1");
     }

@@ -8,6 +8,7 @@ mod balanced_bootstrap;
 mod batch_errors;
 mod binary_calibration;
 mod binary_log_loss;
+mod binary_loss_bootstrap;
 mod binary_ranking;
 mod class_scores;
 mod classification_stats;
@@ -48,6 +49,9 @@ pub mod native {
         expected_calibration_error,
     };
     pub use super::binary_log_loss::{BinaryLogLoss, binary_log_loss};
+    pub use super::binary_loss_bootstrap::{
+        BinaryLossBootstrapReport, BinaryLossChange, PairedBinaryLossBootstrap,
+    };
     pub use super::binary_ranking::{BinaryThreshold, DiscreteBinaryRanking};
     pub use super::class_scores::{ClassScore, precision_recall_fscore_support};
     pub use super::classification_stats::ClassificationStats;

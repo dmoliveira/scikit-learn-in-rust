@@ -13,6 +13,25 @@ pub(super) fn validate_counts(counts: &[usize], groups: usize) -> Result<()> {
     Ok(())
 }
 
+/// Zero-based marginal quantile index for a nonempty set of draws.
+pub(super) fn empirical_index(n: usize, p: f64) -> Result<usize> {
+    if !(0.0..=1.0).contains(&p) {
+        return Err("expected a quantile probability in [0, 1]");
+    }
+    // Find the first step reaching p. Multiplication can move a jump
+    // one rank to the right, e.g. 0.14 * 100 = 14.000000000000002.
+    let (mut lo, mut hi) = (1, n);
+    while lo < hi {
+        let mid = usize::midpoint(lo, hi);
+        if mid as f64 / (n as f64) < p {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    Ok(lo - 1)
+}
+
 pub(super) fn sampled<T>(
     groups: usize,
     draws: usize,

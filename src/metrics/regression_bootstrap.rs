@@ -1,5 +1,5 @@
 //! Pool fixed forecast errors by item, then resample the items together.
-use super::cluster_bootstrap::{sampled, validate_counts};
+use super::cluster_bootstrap::{empirical_index, sampled, validate_counts};
 use crate::binary_units::{common_unit, integer, mean, scaled};
 use crate::{Result, Vector};
 use libm::scalbn;
@@ -47,22 +47,7 @@ impl RegressionBootstrapReport {
     /// with the empirical CDF steps `rank / defined` in `f64`. The two
     /// quantiles can come from different draws.
     pub fn quantile(&self, p: f64) -> Result<RegressionChange> {
-        if !(0.0..=1.0).contains(&p) {
-            return Err("expected a quantile probability in [0, 1]");
-        }
-        // Find the first step reaching p. Multiplication can move a jump
-        // one rank to the right, e.g. 0.14 * 100 = 14.000000000000002.
-        let n = self.draws.len();
-        let (mut lo, mut hi) = (1, n);
-        while lo < hi {
-            let mid = usize::midpoint(lo, hi);
-            if mid as f64 / (n as f64) < p {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        let index = lo - 1;
+        let index = empirical_index(self.draws.len(), p)?;
         let mut values = self.draws.clone();
         let mae = values
             .select_nth_unstable_by(index, |a, b| a.mae.total_cmp(&b.mae))

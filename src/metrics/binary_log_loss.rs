@@ -1,6 +1,6 @@
 use crate::{Labels, Result, Vector};
 
-fn loss(actual: usize, probability: f64) -> Result<f64> {
+pub(super) fn loss(actual: usize, probability: f64) -> Result<f64> {
     if !(0.0..=1.0).contains(&probability) {
         return Err("expected finite probabilities in [0, 1]");
     }
