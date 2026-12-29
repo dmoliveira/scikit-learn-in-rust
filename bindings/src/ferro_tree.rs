@@ -1,9 +1,8 @@
 use super::{Classes, X, Y, invalid};
 use ferrolearn_core::{Fit, Predict};
 use ferrolearn_tree::{
-    AdaBoostAlgorithm, AdaBoostClassifier, AdaBoostLoss, AdaBoostRegressor, BaggingClassifier,
-    BaggingRegressor, FittedAdaBoostClassifier, FittedAdaBoostRegressor, FittedBaggingClassifier,
-    FittedBaggingRegressor,
+    AdaBoostAlgorithm, AdaBoostClassifier, AdaBoostLoss, AdaBoostRegressor,
+    FittedAdaBoostClassifier, FittedAdaBoostRegressor,
 };
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
@@ -93,92 +92,6 @@ impl FerroAdaBoostRegressor {
                 .with_n_estimators(n_estimators)
                 .with_learning_rate(learning_rate)
                 .with_loss(loss)
-                .with_random_state(seed)
-                .fit(&x, &y)
-        })
-        .map(Self)
-        .map_err(ferro)
-    }
-
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.predict(&x))
-            .map_err(ferro)?
-            .into_pyarray(py))
-    }
-}
-
-#[pyclass(frozen)]
-pub struct FerroBaggingClassifier(FittedBaggingClassifier<f64>);
-
-#[pymethods]
-impl FerroBaggingClassifier {
-    #[new]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        py: Python<'_>,
-        x: X<'_>,
-        y: Classes<'_>,
-        n_estimators: usize,
-        max_samples: f64,
-        max_features: f64,
-        bootstrap: bool,
-        bootstrap_features: bool,
-        seed: u64,
-    ) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
-        let y = y.as_array().to_owned();
-        py.detach(|| {
-            BaggingClassifier::new()
-                .with_n_estimators(n_estimators)
-                .with_max_samples(max_samples)
-                .with_max_features(max_features)
-                .with_bootstrap(bootstrap)
-                .with_bootstrap_features(bootstrap_features)
-                .with_random_state(seed)
-                .fit(&x, &y)
-        })
-        .map(Self)
-        .map_err(ferro)
-    }
-
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.predict(&x))
-            .map_err(ferro)?
-            .into_pyarray(py))
-    }
-}
-
-#[pyclass(frozen)]
-pub struct FerroBaggingRegressor(FittedBaggingRegressor<f64>);
-
-#[pymethods]
-impl FerroBaggingRegressor {
-    #[new]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        py: Python<'_>,
-        x: X<'_>,
-        y: Y<'_>,
-        n_estimators: usize,
-        max_samples: f64,
-        max_features: f64,
-        bootstrap: bool,
-        bootstrap_features: bool,
-        seed: u64,
-    ) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
-        let y = y.as_array().to_owned();
-        py.detach(|| {
-            BaggingRegressor::new()
-                .with_n_estimators(n_estimators)
-                .with_max_samples(max_samples)
-                .with_max_features(max_features)
-                .with_bootstrap(bootstrap)
-                .with_bootstrap_features(bootstrap_features)
                 .with_random_state(seed)
                 .fit(&x, &y)
         })

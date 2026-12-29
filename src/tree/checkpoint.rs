@@ -3,7 +3,7 @@ use super::{FittedDecisionTreeClassifier, FittedDecisionTreeRegressor, Node, Tre
 use crate::Vector;
 use serde::{Deserialize, Deserializer, de::Error};
 
-pub(super) fn class_count(classes: &[usize]) -> crate::Result<usize> {
+pub(crate) fn class_count(classes: &[usize]) -> crate::Result<usize> {
     if classes.is_empty() || !classes.is_sorted_by(|a, b| a < b) {
         return Err("expected distinct sorted tree classes");
     }
@@ -23,7 +23,7 @@ pub(super) fn valid_prediction(row: ndarray::ArrayView1<'_, f64>, classes: Optio
 
 #[derive(Deserialize)]
 #[serde(rename = "Tree", deny_unknown_fields)]
-pub(super) struct TreeState {
+pub(crate) struct TreeState {
     nodes: Vec<Node>,
     importance: Vector,
     impurity_decrease: f64,
@@ -31,7 +31,7 @@ pub(super) struct TreeState {
 }
 
 impl TreeState {
-    pub(super) fn restore(self, classes: Option<usize>) -> crate::Result<Tree> {
+    pub(crate) fn restore(self, classes: Option<usize>) -> crate::Result<Tree> {
         let Self {
             nodes,
             importance,

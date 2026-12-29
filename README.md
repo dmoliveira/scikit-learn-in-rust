@@ -303,8 +303,8 @@ kernel column](docs/svm.md#which-column-casts-the-deciding-vote), [predict which
 wins a tie](docs/svm.md#which-class-wins-a-tie) or [move a zero-weight
 row](docs/svm.md#can-moving-an-unused-row-change-a-prediction).
 
-To enable the 6 optional FerroLearn-backed estimators (Gaussian
-mixtures, `AdaBoost*`, `Bagging*`), `SVC` and `NuSVC` probability calibration and L1 or Crammer–Singer `LinearSVC`
+To enable the 4 optional FerroLearn-backed estimators (Gaussian
+mixtures, `AdaBoost*`), `SVC` and `NuSVC` probability calibration and L1 or Crammer–Singer `LinearSVC`
 training, install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and build with
 `maturin develop --release --features full`.
@@ -767,6 +767,22 @@ stored entries by column once per fit. Each active tree reuses one column
 of scratch space. Prediction reads the CSR rows directly. The feature
 shuffle and the importance vector still scale with the number of columns.
 See the [wide sparse example and dense comparisons](tests/sparse_tree.rs).
+
+`BaggingClassifier` and `BaggingRegressor` fit CART trees in the default
+build. Each tree can draw a different set of columns. With
+`bootstrap_features=True`, two positions can refer to the same column.
+Inspect the draws with `estimators_features_` in Python or
+`feature_subsets()` in Rust. The splitter reads the original dense or
+finite CSR matrix through this mapping, avoiding a separate matrix per
+tree. Dense NaNs follow each tree's learned route.
+
+Sample weights set draw probabilities. Each tree trains on the number of
+times each row was drawn. For weights `[2, 0, 5, 1]`, `max_samples=None`
+draws four rows and `max_samples=1.0` draws eight. An integer gives the
+exact count. The Rust method `fit_with_sampling` returns the fit and
+count. [Reproduce the seeded draws](tests/sparse_bagging.rs) or
+[compare with scikit-learn](tests/test_bagging.py). Tree split ties can
+differ across libraries.
 
 `GradientBoostingRegressor` fits successive residuals under squared loss.
 `GradientBoostingClassifier` supports binary and multiclass log loss. Both
@@ -1393,8 +1409,8 @@ the same Rust summaries.
 The default Rust build compiles imports for **all 207 paths** in scikit-learn
 1.10.0's [`all_estimators()` snapshot](docs/estimators.json). This includes
 transformers, selectors and meta-estimators. Python bindings export all
-**207 paths** (201 core and pure-Python estimators out of the box, plus
-6 optional FerroLearn-backed estimators when built with `--features full`
+**207 paths** (203 core and pure-Python estimators out of the box, plus
+4 optional FerroLearn-backed estimators when built with `--features full`
 and OpenBLAS).
 
 > [!IMPORTANT]
