@@ -12,12 +12,11 @@ from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegr
 from ._members import _EnsembleMembers
 from ._voting import VotingClassifier, VotingRegressor
 from .tree import (_class_weights, _Count, _CountOrFraction, _Features, _minimum, _Seed,
-                   _TreeClassification, _TreeRegression, _TreeSettings)
+                   _TreeClassification, _TreeRegression, _TreeRows, _TreeSettings)
 
 
-class _Forest(_TreeSettings):
+class _Forest(_TreeRows):
     n_outputs_: int
-    _allow_nan = True
     _factory = _native.Grove
     _params = ("n_estimators", "bootstrap", "oob_score", "max_samples") + tuple(
         p for p in _TreeSettings._params if p != "splitter"
@@ -38,6 +37,11 @@ class _Forest(_TreeSettings):
         self.oob_score = oob_score
         self.max_samples = max_samples
 
+    def _training_matrix(self, X):
+        if hasattr(X, "tocsr"):
+            return super()._training_matrix(X)
+        return self._factory.columns(_array(self._checked_matrix(X)))
+
     def _settings(self, x):
         base = super()._settings(x)
         draws = self.max_samples
@@ -52,7 +56,7 @@ class _Forest(_TreeSettings):
 
     def _finish(self, result, x, settings):
         model, draws = result
-        if isinstance(self.max_samples, (float, np.floating)) and draws < max(10, len(x) ** (1 / 3)):
+        if isinstance(self.max_samples, (float, np.floating)) and draws < max(10, x.shape[0] ** (1 / 3)):
             warnings.warn(f"Using max_samples={self.max_samples} results in a low number "
                           f"({draws}) of bootstrap samples. Consider an integer max_samples.",
                           UserWarning, stacklevel=3)

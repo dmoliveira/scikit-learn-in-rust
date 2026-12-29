@@ -1,4 +1,4 @@
-"""Weighted dense decision trees. Missing feature values follow learned branches."""
+"""Weighted trees. Dense NaNs follow learned branches; absent sparse values are zero."""
 import math
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
@@ -6,8 +6,9 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _class_multipliers, _Classifier, _Estimator, _integer, _Regressor,
+from ._base import (_array, _class_multipliers, _Classifier, _Estimator, _features, _integer, _Regressor,
                     _seed, _weight_vector)
+from ._row_types import _Rows
 
 _Count = int | np.integer[Any]
 _CountOrFraction = _Count | float | np.floating[Any]
@@ -79,8 +80,8 @@ class _TreeSettings(_Estimator):
         if self.splitter not in ("best", "random"):
             raise ValueError("splitter must be 'best' or 'random'")
         depth = None if self.max_depth is None else _integer(self.max_depth, "max_depth", 1)
-        return (depth, _minimum(self.min_samples_split, "min_samples_split", 2, len(x)),
-                _minimum(self.min_samples_leaf, "min_samples_leaf", 1, len(x)),
+        return (depth, _minimum(self.min_samples_split, "min_samples_split", 2, x.shape[0]),
+                _minimum(self.min_samples_leaf, "min_samples_leaf", 1, x.shape[0]),
                 self.min_impurity_decrease, _feature_count(self.max_features, x.shape[1]),
                 _seed(self.random_state))
 
@@ -88,8 +89,18 @@ class _TreeSettings(_Estimator):
         return self._fitted().apply(_array(X)).astype(np.intp, copy=False)
 
 
-class _Tree(_TreeSettings):
+class _TreeRows(_TreeSettings):
     _allow_nan = True
+    _sparse_input = True
+
+    def _training_matrix(self, X):
+        return _features(self._checked_matrix(X))
+
+    def apply(self, X: _Rows) -> NDArray[np.intp]:
+        return self._fitted().apply(_features(self._checked_matrix(X, self.n_features_in_))).view(np.intp)
+
+
+class _Tree(_TreeRows):
     _factory = _native.Branches
     _depth: int
     _leaves: int
@@ -121,15 +132,16 @@ class _TreeClassification(_Classifier):
         splitter: str
         criterion: str
         _factory: Any
-        def _training_matrix(self, X: ArrayLike) -> NDArray[np.float64]: ...
-        def _settings(self, x: NDArray[np.float64]) -> Any: ...
-        def _finish(self, model: Any, x: NDArray[np.float64], settings: Any) -> Any: ...
+        def _training_matrix(self, X: _Rows) -> Any: ...
+        def _settings(self, x: Any) -> Any: ...
+        def _finish(self, model: Any, x: Any, settings: Any) -> Any: ...
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
     def _training_settings(self, x, classes, codes, sample_weight):
         w = _class_weights(classes, codes, self.class_weight, sample_weight)
         return self._settings(x), w
 
-    def fit(self: _TreeClassT, X: ArrayLike, y: ArrayLike,
+    def fit(self: _TreeClassT, X: _Rows, y: ArrayLike,
             sample_weight: ArrayLike | None = None) -> _TreeClassT:
         x = self._training_matrix(X)
         classes, codes = self._labels(y)
@@ -140,11 +152,15 @@ class _TreeClassification(_Classifier):
         self.classes_, self.n_classes_ = classes, len(classes)
         return self
 
-    def predict_proba(self, X: ArrayLike) -> NDArray[np.float64]:
-        return self._fitted().probabilities(_array(X), False)
+    def predict(self, X: _Rows) -> NDArray[Any]:
+        codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
+        return self.classes_[codes]
 
-    def predict_log_proba(self, X: ArrayLike) -> NDArray[np.float64]:
-        return self._fitted().probabilities(_array(X), True)
+    def predict_proba(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().probabilities(_features(self._checked_matrix(X, self.n_features_in_)), False)
+
+    def predict_log_proba(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().probabilities(_features(self._checked_matrix(X, self.n_features_in_)), True)
 
 
 class _TreeRegression(_Regressor):
@@ -154,19 +170,23 @@ class _TreeRegression(_Regressor):
         criterion: str
         splitter: str
         _factory: Any
-        def _training_matrix(self, X: ArrayLike) -> NDArray[np.float64]: ...
-        def _settings(self, x: NDArray[np.float64]) -> Any: ...
-        def _finish(self, model: Any, x: NDArray[np.float64], settings: Any) -> Any: ...
+        def _training_matrix(self, X: _Rows) -> Any: ...
+        def _settings(self, x: Any) -> Any: ...
+        def _finish(self, model: Any, x: Any, settings: Any) -> Any: ...
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
-    def fit(self: _TreeRegT, X: ArrayLike, y: ArrayLike,
+    def fit(self: _TreeRegT, X: _Rows, y: ArrayLike,
             sample_weight: ArrayLike | None = None) -> _TreeRegT:
         if self.criterion != "squared_error":
             raise ValueError("Expected criterion='squared_error'")
         x = self._training_matrix(X)
-        w = _weight_vector(sample_weight, len(x))
+        w = _weight_vector(sample_weight, x.shape[0])
         settings = self._settings(x)
         model = self._factory.regressor(x, _array(y), settings, self.splitter == "random", w)
         return cast(_TreeRegT, self._finish(model, x, settings))
+
+    def predict(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
 
 
 class DecisionTreeClassifier(_TreeClassification, _Tree):

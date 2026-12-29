@@ -171,9 +171,7 @@ def test_import_does_not_load_sklearn():
 PORT_GAPS = {
     "sparse": frozenset("""
         AdaBoostClassifier AdaBoostRegressor BaggingClassifier BaggingRegressor
-        DecisionTreeClassifier DecisionTreeRegressor ExtraTreeClassifier ExtraTreeRegressor
-        ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
-        RandomForestClassifier RandomForestRegressor RandomTreesEmbedding
+        GradientBoostingClassifier GradientBoostingRegressor RandomTreesEmbedding
     """.split()),
 }
 
@@ -282,7 +280,8 @@ def test_glm_positive_target_tags_allow_negative_features(name, minimum):
         "CalibratedClassifierCV"])
 def test_meta_estimators_report_inner_sparse_support(wrap):
     assert get_tags(wrap(rust.LogisticRegression())).input_tags.sparse
-    assert not get_tags(wrap(rust.DecisionTreeClassifier())).input_tags.sparse
+    assert get_tags(wrap(rust.DecisionTreeClassifier())).input_tags.sparse
+    assert not get_tags(wrap(rust.HistGradientBoostingClassifier())).input_tags.sparse
 
 
 @pytest.mark.parametrize("wrap", [rust.FixedThresholdClassifier, rust.TunedThresholdClassifierCV])

@@ -744,8 +744,8 @@ kernels, `KernelCenterer` and held-out predictions against scikit-learn.
 
 ## 🌳 Decision trees
 
-`DecisionTreeClassifier` and `DecisionTreeRegressor` fit dense inputs with
-sample weights and missing features. Inspect leaf IDs with `apply`, or
+`DecisionTreeClassifier` and `DecisionTreeRegressor` fit weighted examples.
+Inspect leaf IDs with `apply`, or
 compare `feature_importances_` in Python. The classifier supports Gini and
 entropy; the regressor uses squared error. `ExtraTreeClassifier` and
 `ExtraTreeRegressor` draw randomized thresholds. Matching random seeds across
@@ -757,6 +757,15 @@ in a fixed order. With `bootstrap=True, oob_score=True`, each training row
 gets a prediction using only trees that skipped it. Check `oob_counts_` for
 rows without votes. The [forest lab](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest)
 uses [32 trees trained in Rust](examples/forest_surface.rs) when the site is built.
+
+These eight estimators accept dense or CSR inputs in Rust, and dense or
+SciPy sparse inputs in Python. You can train on one layout and query with
+the other. Dense NaNs follow learned branches. Sparse values must be
+finite, and an absent entry is an observed zero. The splitter indexes the
+stored entries by column once per fit. Each active tree reuses one column
+of scratch space. Prediction reads the CSR rows directly. The feature
+shuffle and the importance vector still scale with the number of columns.
+See the [wide sparse example and dense comparisons](tests/sparse_tree.rs).
 
 `GradientBoostingRegressor` fits successive residuals under squared loss.
 `GradientBoostingClassifier` supports binary and multiclass log loss. Both
