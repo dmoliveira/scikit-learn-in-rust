@@ -26,6 +26,8 @@ pub struct MiniBatchKMeans {
     pub tol: f64,
     /// Patience in steps for exponentially smoothed inertia. `None` disables.
     pub max_no_improvement: Option<usize>,
+    /// Sample size for initialization. If a draw contains too few rows
+    /// with positive weight, initialize that run from the full batch.
     pub init_size: Option<usize>,
     pub n_init: Option<usize>,
     /// Replace centers below this fraction of the largest cluster weight.
@@ -188,13 +190,27 @@ impl MiniBatchKMeans {
         // All restarts are compared on one validation sample. Even a single
         // run draws its IDs to keep subsequent seeded batches reproducible.
         let validation = if online { vec![] } else { sample(&mut rng) };
+        let required = match self.init {
+            CentroidInit::KMeansPlusPlus => 1,
+            CentroidInit::Random => k,
+            CentroidInit::Centers(_) => 0,
+        };
         let mut best = None;
         let mut lowest = f64::INFINITY;
         for _ in 0..if online { 1 } else { runs } {
             let ids;
             let batch = if init_size < n {
                 ids = sample(&mut rng);
-                data.subset(&ids, false)
+                // Preserve the RNG stream for usable draws. A masked
+                // subset says nothing about the mass of the whole input;
+                // use it directly once instead of retrying random draws.
+                if data.weights.is_some_and(|w| {
+                    ids.iter().filter(|&&i| w[i] > 0.).take(required).count() < required
+                }) {
+                    data
+                } else {
+                    data.subset(&ids, false)
+                }
             } else {
                 data
             };

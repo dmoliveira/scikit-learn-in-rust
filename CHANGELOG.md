@@ -228,6 +228,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- KMeans preserves small distances to implicit zeros in CSR queries and
+  copies weighted singleton centers exactly. MiniBatchKMeans falls back to
+  the full batch when an initialization draw has too few positive weights
+  ([#917](https://github.com/dmoliveira/scikit-learn-in-rust/issues/917),
+  [#918](https://github.com/dmoliveira/scikit-learn-in-rust/issues/918),
+  [#919](https://github.com/dmoliveira/scikit-learn-in-rust/issues/919)).
 - MeanShift keeps coincident seeds fixed, BIRCH retains the low part of
   each updated mean for radius checks, and average linkage preserves equal
   heights across strict cuts
