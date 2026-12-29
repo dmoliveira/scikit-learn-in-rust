@@ -54,6 +54,20 @@ def test_graph_fit_and_mixed_queries(name, kernel, sparse):
         assert_array_equal(model.predict(query), expected.predict(q))
 
 
+@pytest.mark.parametrize("name", ["LabelPropagation", "LabelSpreading"])
+def test_radial_probabilities_ignore_a_constant_feature(name):
+    train = np.array([[0., 0.], [.0625, 0.], [.125, 0.]])
+    query = np.array([[.125, 0.], [.125, 6.1], [.125, -7.], [.125, 1e200]])
+    # Only the varying coordinate contributes to the normalized ratios.
+    w = np.exp(-20 * (.125 - train[:, 0]) ** 2)
+    for x in (train, csr_matrix(train)):
+        model = getattr(rust, name)().fit(x, [2, -1, 9])
+        expected = w @ model.label_distributions_ / w.sum()
+        for q in (query, csr_matrix(query)):
+            assert_array_equal(model.predict(q), [9] * len(query))
+            assert_allclose(model.predict_proba(q), np.tile(expected, (len(query), 1)), atol=1e-12, rtol=0)
+
+
 def test_unreachable_and_early_stop():
     x = [[0], [.1], [2], [2.1]]
     y = [9, 3, -1, -1]

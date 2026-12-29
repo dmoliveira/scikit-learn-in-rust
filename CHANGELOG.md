@@ -228,6 +228,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `KNeighborsClassifier` and `RadiusNeighborsClassifier` keep the smaller
+  class ID when different inverse distances give both labels the same vote
+  ([#931](https://github.com/dmoliveira/scikit-learn-in-rust/issues/931)).
+- `LabelPropagation` and `LabelSpreading` preserve class probabilities on
+  distant queries when RBF weights underflow
+  ([#932](https://github.com/dmoliveira/scikit-learn-in-rust/issues/932)).
 - Classification trees keep zero-gain splits that enable later predictions,
   such as the first split in XOR with equal sample weights. These splits
   contribute zero feature importance

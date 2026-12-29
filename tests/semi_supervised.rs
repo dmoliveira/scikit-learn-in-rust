@@ -65,6 +65,51 @@ fn knn_ties_compare_rounded_lengths_then_row_ids() -> Result<()> {
 }
 
 #[test]
+fn radial_queries_cancel_a_common_distance_before_normalization() -> Result<()> {
+    let y = array![2, UNLABELED, 9];
+    for constant in [0., 3.] {
+        let x = array![[0., constant], [0.0625, constant], [0.125, constant]];
+        let q = array![
+            [0.125, constant],
+            [0.125, constant + 6.1],
+            [0.125, constant - 7.],
+            [0.125, 1e200],
+        ];
+        let xs = Features::from(&x).to_csr()?;
+        let qs = Features::from(&q).to_csr()?;
+        for train in [Features::from(&x), Features::from(&xs)] {
+            let hard = LabelPropagation::default().fit(train, &y)?;
+            let soft = LabelSpreading::default().fit(train, &y)?;
+            for (fit, expected) in [(hard, 0.5505153328600259), (soft, 0.541278779487878)] {
+                for input in [Features::from(&q), Features::from(&qs)] {
+                    assert_eq!(fit.predict(input)?, array![9, 9, 9, 9]);
+                    for row in fit.predict_proba(input)?.rows() {
+                        assert!((row.sum() - 1.).abs() < 1e-14);
+                        assert!((row[1] - expected).abs() < 1e-12);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_nearest_graph_row_can_have_no_label_mass() -> Result<()> {
+    let x = array![[0.], [0.125], [100.]];
+    let y = array![2, 9, UNLABELED];
+    for fit in [
+        LabelPropagation::default().fit(&x, &y)?,
+        LabelSpreading::default().fit(&x, &y)?,
+    ] {
+        assert_eq!(fit.label_distributions().row(2).sum(), 0.);
+        let p = fit.predict_proba(&array![[100.]])?;
+        assert!((p[[0, 1]] - fit.label_distributions()[[1, 1]]).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
 fn radial_diffusion_matches_reference_distributions() -> Result<()> {
     // scikit-learn 1.10: fit on all six observations, labeling only the ends.
     let x = array![[0.], [0.15], [0.4], [0.6], [0.7], [1.]];
