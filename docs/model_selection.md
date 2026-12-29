@@ -628,11 +628,15 @@ from the confusion counts or precision–recall curve. ROC and DET convert
 cutoffs to float64 to include infinity, so distinct scores can print as
 the same cutoff.
 
-Each function groups finite scores in a single sorted sweep, omitting
+Each function sorts finite scores once and groups ties, omitting
 zero-weight rows. Weights must be nonnegative with finite, positive
 total mass. Specify `pos_label` for strings. In Rust,
 `metrics::native::binary_threshold_counts` takes 0/1 labels and returns
 the observed thresholds and cumulative false and true positives.
+`metrics::native::binary_confusion_at_thresholds` also counts the rows
+below each cutoff in reverse order. This keeps a single missed positive
+visible even after a selected weight of `2^53`. Python keeps half-precision
+cutoffs in their original dtype and uses float64 for their counts.
 
 ### Can the lower AUC model catch more alerts early?
 

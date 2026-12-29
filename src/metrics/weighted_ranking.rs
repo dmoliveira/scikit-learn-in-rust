@@ -14,6 +14,58 @@ pub struct BinaryThresholdCounts {
     pub true_positives: Vector,
 }
 
+/// Confusion counts at all observed cutoffs. `selected` contains the
+/// thresholds, false positives and true positives in descending score order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BinaryConfusionCounts {
+    pub selected: BinaryThresholdCounts,
+    pub true_negatives: Vector,
+    pub false_negatives: Vector,
+}
+
+/// Count the rows on both sides of each binary threshold, with the input
+/// rules of [`binary_threshold_counts`]. Accumulating the rejected rows in
+/// reverse order preserves a small miss even when two large selected masses
+/// round to the same value. This requires one sort and O(n) space.
+///
+/// ```
+/// use sklearn_rust::{array, metrics::binary_confusion_at_thresholds};
+/// let counts = binary_confusion_at_thresholds(
+///     &array![0, 1, 1], &array![1., 3., 2.], Some(&array![1., 2f64.powi(53), 1.]),
+/// )?;
+/// assert_eq!(counts.selected.thresholds, array![3., 2., 1.]);
+/// assert_eq!(counts.false_negatives, array![1., 0., 0.]);
+/// # Ok::<_, sklearn_rust::Error>(())
+/// ```
+pub fn binary_confusion_at_thresholds(
+    actual: &Labels,
+    scores: &Vector,
+    weights: Option<&Vector>,
+) -> Result<BinaryConfusionCounts> {
+    let (selected, order) = sweep(actual, scores, weights)?;
+    let n = selected.thresholds.len();
+    let mut tn = Vector::zeros(n);
+    let mut misses = Vector::zeros(n);
+    let mut count = [0.; 2];
+    let groups = order.chunk_by(|&i, &j| scores[i] == scores[j]);
+    for (j, group) in (0..n).rev().zip(groups.rev()) {
+        // At this cutoff the entire tie is selected, so copy first.
+        tn[j] = count[0];
+        misses[j] = count[1];
+        for &i in group {
+            count[actual[i]] += weights.map_or(1., |w| w[i]);
+        }
+    }
+    if tn.iter().chain(&misses).any(|v| !v.is_finite()) {
+        return Err("threshold count overflow");
+    }
+    Ok(BinaryConfusionCounts {
+        selected,
+        true_negatives: tn,
+        false_negatives: misses,
+    })
+}
+
 /// Sweep finite scores for 0/1 labels in O(n log n) time and O(n) space.
 /// Weights must be nonnegative with positive, finite total mass. Unlike
 /// ROC AUC, the counts are defined even if only one class has mass.
@@ -22,6 +74,14 @@ pub fn binary_threshold_counts(
     scores: &Vector,
     weights: Option<&Vector>,
 ) -> Result<BinaryThresholdCounts> {
+    Ok(sweep(actual, scores, weights)?.0)
+}
+
+fn sweep(
+    actual: &Labels,
+    scores: &Vector,
+    weights: Option<&Vector>,
+) -> Result<(BinaryThresholdCounts, Vec<usize>)> {
     super::average_precision::validate(actual, scores)?;
     sample_weight::check(weights, actual.len(), Rules::FINITE_MASS)?;
     let weight = |i: usize| weights.map_or(1., |w| w[i]);
@@ -42,11 +102,12 @@ pub fn binary_threshold_counts(
     if !count[0].is_finite() || !count[1].is_finite() {
         return Err("threshold count overflow");
     }
-    Ok(BinaryThresholdCounts {
+    let selected = BinaryThresholdCounts {
         thresholds: thresholds.into(),
         false_positives: fp.into(),
         true_positives: tp.into(),
-    })
+    };
+    Ok((selected, order))
 }
 
 struct Ranking {

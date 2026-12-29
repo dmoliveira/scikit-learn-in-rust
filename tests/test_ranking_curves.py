@@ -7,6 +7,45 @@ from sklearn.exceptions import UndefinedMetricWarning
 from sklearn_rust import metrics as rust
 
 
+@pytest.mark.parametrize("n", [2049, 32760, 65536])
+def test_half_precision_cutoffs_do_not_limit_count_precision(n):
+    y = np.repeat([0, 1], n)
+    scores = y.astype(np.float16)
+    with np.errstate(over="raise", invalid="raise"):
+        tn, fp, fn, tp, cuts = rust.confusion_matrix_at_thresholds(y, scores)
+        np.testing.assert_array_equal(cuts, np.array([1., 0.], dtype=np.float16), strict=True)
+        np.testing.assert_array_equal([tn, fp, fn, tp], [[n, 0], [0, n], [0, 0], [n, n]])
+        for curve in [rust.roc_curve, rust.det_curve]:
+            for drop in (False, True):
+                values = curve(y, scores, drop_intermediate=drop)
+                assert np.isfinite(values[:2]).all()
+        scores[::2], scores[1::2] = -0., 0.
+        for w in [None, np.ones(len(y))]:
+            precision, recall, cuts = rust.precision_recall_curve(y, scores, sample_weight=w)
+            assert len(cuts) == 1 and cuts[0] == 0.
+            np.testing.assert_array_equal(precision, [.5, 1.])
+            np.testing.assert_array_equal(recall, [1., 0.])
+            assert -np.diff(recall) @ precision[:-1] == rust.average_precision_score(
+                y, scores, sample_weight=w,
+            )
+
+
+@pytest.mark.parametrize("step", [1, -1])
+def test_selected_mass_does_not_erase_a_single_missed_positive(step):
+    y = np.array([0, 1, 1, 1, 1])[::step]
+    scores = np.array([1., 3., 2., 2., 4.])[::step]
+    w = np.array([1., 2.**53, .25, .75, 0.])[::step]
+    for labels in [y, 1 - y]:
+        *counts, cuts = rust.confusion_matrix_at_thresholds(labels, scores, sample_weight=w)
+        np.testing.assert_array_equal(cuts, [3., 2., 1.])
+        for actual, label, selected in zip(counts, [0, 0, 1, 1], [False, True, False, True]):
+            expected = [w[(labels == label) & ((scores >= t) == selected)].sum() for t in cuts]
+            np.testing.assert_array_equal(actual, expected)
+    for drop in (False, True):
+        curve = rust.det_curve(y, scores, sample_weight=w, drop_intermediate=drop)
+        np.testing.assert_array_equal(curve, [[0.], [0.], [2.]])
+
+
 @pytest.mark.parametrize("weighted", [False, True])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_curves_keep_ties_and_prune_only_redundant_points(dtype, weighted):
@@ -18,7 +57,18 @@ def test_curves_keep_ties_and_prune_only_redundant_points(dtype, weighted):
         def compare(name, **kw):
             expected = getattr(metrics, name)(labels, scores, **opts, **kw)
             got = getattr(rust, name)(labels[:, None], scores[:, None], **opts, **kw)
-            for actual, ref in zip(got, expected, strict=True):
+            for index, (actual, ref) in enumerate(zip(got, expected, strict=True)):
+                # The reference obtains rejected counts by subtraction.
+                # Compare these fields directly to the below-cutoff mass.
+                if weighted and name == "confusion_matrix_at_thresholds" and index in (0, 2):
+                    truth = (labels == positive) == (index == 2)
+                    ref = np.array([weights[truth & (scores < t)].sum() for t in expected[-1]])
+                    np.testing.assert_allclose(actual, expected[index], rtol=2e-15, atol=0.)
+                if weighted and name == "det_curve" and index == 1:
+                    truth = labels == positive
+                    ref = np.array([weights[truth & (scores < t)].sum() for t in expected[-1]])
+                    ref /= weights[truth].sum()
+                    np.testing.assert_allclose(actual, expected[index], rtol=2e-15, atol=0.)
                 np.testing.assert_array_equal(actual, ref, strict=True)
 
         compare("confusion_matrix_at_thresholds")

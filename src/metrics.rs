@@ -85,8 +85,9 @@ pub mod native {
     pub use super::sign_flip::SignFlipReport;
     pub use super::top_k::top_k_accuracy_score;
     pub use super::weighted_ranking::{
-        BinaryThresholdCounts, average_precision_score_with_sample_weight, binary_threshold_counts,
-        partial_roc_auc_score, roc_auc_score_with_sample_weight,
+        BinaryConfusionCounts, BinaryThresholdCounts, average_precision_score_with_sample_weight,
+        binary_confusion_at_thresholds, binary_threshold_counts, partial_roc_auc_score,
+        roc_auc_score_with_sample_weight,
     };
     use crate::{Labels, Result, Vector};
     use std::collections::BTreeMap;

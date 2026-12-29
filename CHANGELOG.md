@@ -205,6 +205,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   contrasts after a large shared offset. Refit older JSON checkpoints to
   store the more precise query reference
   ([#840](https://github.com/dmoliveira/scikit-learn-in-rust/issues/840)).
+- Rust `binary_confusion_at_thresholds` and Python confusion and DET
+  curves count missed samples directly. Half-precision cutoffs keep
+  full-precision counts
+  ([#862](https://github.com/dmoliveira/scikit-learn-in-rust/issues/862),
+  [#865](https://github.com/dmoliveira/scikit-learn-in-rust/issues/865)).
 - Python type checkers retain the `Ridge` subclass through `fit` and `partial_fit`
   and infer NumPy `float64` predictions for single and multiple targets
   ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).
