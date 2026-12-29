@@ -1101,6 +1101,14 @@ logistic regression at `C=1` predicts like the single-column fit at `C=2`.
 Multiclass members keep all their probabilities, in fitted class order.
 See [how each member gets its training rows](bounded-folds.md#python-job-limits).
 
+For Python stacking classifiers and regressors, each row must appear in
+exactly one validation fold. A custom split that also trains on a validation
+row raises `ValueError` before any member fits. The error gives the fold
+number (starting at 1) and the row position (starting at 0). This check is
+stricter than scikit-learn 1.10.0. Training sets can omit rows and can
+reuse rows across folds. `cv="prefit"` uses the supplied fitted models
+without creating folds.
+
 ## Can reversing a threshold list change the winner?
 
 The Rust tuner's `fit` gives each fold equal weight. Pass

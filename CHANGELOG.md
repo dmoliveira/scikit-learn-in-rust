@@ -215,6 +215,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `MultiOutputClassifier` and `ClassifierChain` require a matching target
   matrix before scoring subset accuracy
   ([#855](https://github.com/dmoliveira/scikit-learn-in-rust/issues/855)).
+- Python stacking now rejects a custom fold that trains on any of its own
+  validation rows, reporting the fold and an overlapping row before fitting
+  ([#858](https://github.com/dmoliveira/scikit-learn-in-rust/issues/858)).
 - Rust `TargetEncoder` uses exact fold totals for continuous targets with
   fixed smoothing. Reordering cancelling targets now preserves the prior and
   held-out means ([#839](https://github.com/dmoliveira/scikit-learn-in-rust/issues/839)).

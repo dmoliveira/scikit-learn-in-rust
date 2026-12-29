@@ -254,19 +254,27 @@ def _stack_partition(splits, n):
     """The final estimator needs exactly one held-out prediction per row."""
     if isinstance(splits, _native.PlainFolds):
         return splits  # Already a partition; each member can replay the compact plan.
-    visits = np.zeros(n, dtype=np.intp)
+    fold_of = np.zeros(n, dtype=np.intp)
+    visits = 0
     checked = []
-    for train, test in splits:
+    for fold, (train, test) in enumerate(splits, start=1):
         rows = np.asarray(test)
         if rows.dtype == bool and rows.shape == (n,):
             rows = np.flatnonzero(rows)
         if (rows.ndim != 1 or rows.dtype.kind not in "iu" or not rows.size
                 or rows.min() < 0 or rows.max() >= n):
             raise ValueError("Expected a partition of valid row indices")
-        np.add.at(visits, rows, 1)
+        fold_of[rows] = fold
+        visits += len(rows)
         checked.append((np.asarray(train), rows))
-    if not checked or np.any(visits != 1):
+    if visits != n or not fold_of.all():
         raise ValueError("Stacking requires validation folds to form a partition")
+    # Each position belongs to exactly one validation fold. A training set
+    # may omit other rows or reuse them across different folds.
+    for fold, (train, rows) in enumerate(checked, start=1):
+        overlap = rows[train[rows]] if train.dtype == bool else train[fold_of[train] == fold]
+        if overlap.size:
+            raise ValueError(f"Stacking fold {fold} uses row {overlap[0]} for both training and validation")
     return checked
 
 
