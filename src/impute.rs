@@ -1,5 +1,5 @@
-//! Impute NaNs using training statistics, neighboring observations or chained regressions.
-//! Simple imputers and standalone indicators also accept finite missing markers.
+//! Impute NaNs or a finite marker using training statistics, neighboring
+//! observations or chained regressions.
 use crate::{
     Matrix, Result, Vector, array_all,
     binary_units::{integer, rounded_ratio},
@@ -59,6 +59,10 @@ impl Marker {
     #[cfg(feature = "serde")]
     fn is_nan(&self) -> bool {
         self.0.is_none()
+    }
+
+    fn value(self) -> f64 {
+        self.0.unwrap_or(f64::NAN)
     }
 
     fn check_dense(self, x: &Matrix, width: usize) -> Result<()> {
@@ -297,7 +301,7 @@ impl SimpleImputer {
 impl Imputation {
     /// The fitted finite marker, or NaN for the default convention.
     pub fn missing_value(&self) -> f64 {
-        self.marker.0.unwrap_or(f64::NAN)
+        self.marker.value()
     }
 
     /// Input column indices of the imputed values, before any indicators.
@@ -394,7 +398,7 @@ impl MissingIndicator {
     }
     /// The fitted finite marker, or NaN for the default indicator.
     pub fn missing_value(&self) -> f64 {
-        self.marker.0.unwrap_or(f64::NAN)
+        self.marker.value()
     }
     pub fn features(&self) -> &[usize] {
         &self.columns

@@ -1,7 +1,7 @@
-use super::{MissingIndicator, SimpleImputer, Strategy, validate};
+use super::{Marker, MissingIndicator, SimpleImputer, Strategy};
 use crate::{
     Axis, Matrix, Result, Vector,
-    metrics::pairwise::nan_distance,
+    metrics::pairwise::observed_distance,
     neighbors::{Weights, finish_neighbors, neighbor_mean, push_neighbor},
 };
 use rayon::prelude::*;
@@ -34,6 +34,7 @@ impl Default for KNNImputer {
 #[derive(Clone)]
 pub struct NeighborImputation {
     config: KNNImputer,
+    marker: Marker,
     train: Matrix,
     means: Vector,
     columns: Vec<usize>,
@@ -51,11 +52,35 @@ impl KNNImputer {
         self.fit_owned(x.clone())
     }
     pub fn fit_owned(&self, train: Matrix) -> Result<NeighborImputation> {
+        self.fit_owned_with_marker(train, f64::NAN)
+    }
+
+    /// Ignore the marker when choosing donors, computing distances and
+    /// averaging a column for a query with no overlap. A finite marker
+    /// requires finite training and query rows.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, impute::KNNImputer};
+    /// let x = array![[1., -9.], [2., 3.], [3., 7.]];
+    /// let fit = KNNImputer::new(1).fit_with_marker(&x, -9.)?;
+    /// let q = array![[3., -9.], [-9., -9.]];
+    /// assert_eq!(fit.transform(&q)?, array![[3., 7.], [2., 5.]]);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_with_marker(&self, x: &Matrix, marker: f64) -> Result<NeighborImputation> {
+        self.fit_owned_with_marker(x.clone(), marker)
+    }
+
+    /// Take ownership of the donor rows without copying them.
+    pub fn fit_owned_with_marker(&self, train: Matrix, marker: f64) -> Result<NeighborImputation> {
         if self.n_neighbors == 0 {
             return Err("expected a positive number of neighbors");
         }
-        let stats =
-            SimpleImputer::new(Strategy::Mean).fit_with_options(&train, self.add_indicator)?;
+        let stats = SimpleImputer::new(Strategy::Mean).fit_with_marker(
+            &train,
+            marker,
+            self.add_indicator,
+        )?;
         let columns = if self.keep_empty_features {
             (0..train.ncols()).collect()
         } else {
@@ -63,6 +88,7 @@ impl KNNImputer {
         };
         Ok(NeighborImputation {
             config: *self,
+            marker: stats.marker,
             train,
             means: stats.statistics,
             columns,
@@ -78,6 +104,11 @@ struct Scratch {
 }
 
 impl NeighborImputation {
+    /// The fitted finite marker, or NaN for the default convention.
+    pub fn missing_value(&self) -> f64 {
+        self.marker.value()
+    }
+
     pub fn retained_features(&self) -> &[usize] {
         &self.columns
     }
@@ -91,11 +122,9 @@ impl NeighborImputation {
     /// One pass over the training rows per incomplete query. Each worker
     /// retains at most 2k candidates per missing column, not a distance matrix.
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        validate(x)?;
-        let (n, p) = x.dim();
-        if p != self.train.ncols() {
-            return Err("feature count mismatch");
-        }
+        let marker = self.marker;
+        marker.check_dense(x, self.train.ncols())?;
+        let n = x.nrows();
         let k = self.config.n_neighbors;
         let width = self.columns.len();
         let flags = self.indicator_features();
@@ -111,7 +140,7 @@ impl NeighborImputation {
                     if self.means[col].is_nan() {
                         continue;
                     }
-                    if query[col].is_nan() {
+                    if marker.missing(query[col]) {
                         row[j] = self.means[col];
                         scratch.missing.push((j, col));
                     } else {
@@ -119,9 +148,9 @@ impl NeighborImputation {
                     }
                 }
                 for (j, &col) in flags.iter().enumerate() {
-                    row[width + j] = f64::from(query[col].is_nan());
+                    row[width + j] = f64::from(marker.missing(query[col]));
                 }
-                if scratch.missing.is_empty() || query.iter().all(|v| v.is_nan()) {
+                if scratch.missing.is_empty() || query.iter().all(|&v| marker.missing(v)) {
                     return Ok(());
                 }
                 let count = scratch.missing.len();
@@ -133,11 +162,11 @@ impl NeighborImputation {
                     list.clear();
                 }
                 for (r, donor) in self.train.rows().into_iter().enumerate() {
-                    let Some(d) = nan_distance(query, donor)? else {
+                    let Some(d) = observed_distance(query, donor, |v| marker.missing(v))? else {
                         continue;
                     };
                     for (&(_, col), list) in scratch.missing.iter().zip(&mut *lists) {
-                        if !donor[col].is_nan() {
+                        if !marker.missing(donor[col]) {
                             push_neighbor(list, (r, d), k);
                         }
                     }

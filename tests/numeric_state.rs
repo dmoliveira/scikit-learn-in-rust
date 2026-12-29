@@ -262,11 +262,49 @@ fn simple_indicators_survive_reload_in_the_original_feature_space() -> Result {
 }
 
 #[test]
+fn dense_imputers_restore_finite_markers_even_without_flags() -> Result {
+    let x = array![[1., -9.], [2., 3.], [3., 7.]];
+    let q = array![[3., -9.], [-9., -9.]];
+    for add_indicator in [false, true] {
+        let donors = KNNImputer {
+            add_indicator,
+            ..KNNImputer::new(1)
+        }
+        .fit_with_marker(&x, -9.)?;
+        let mut state = to_value(&donors)?;
+        assert_eq!(state["marker"], json!(-9.));
+        let loaded: NeighborImputation = from_value(state.clone())?;
+        assert_eq!(loaded.missing_value(), -9.);
+        assert_eq!(loaded.transform(&q)?, donors.transform(&q)?);
+        state["train"][1] = json!(null);
+        assert!(from_value::<NeighborImputation>(state).is_err());
+
+        let chain = IterativeImputer {
+            add_indicator,
+            max_iter: 2,
+            ..Default::default()
+        }
+        .fit_with_marker(&x, -9.)?;
+        let mut state = to_value(&chain)?;
+        let loaded: ChainedImputation = from_value(state.clone())?;
+        assert_eq!(loaded.missing_value(), -9.);
+        assert_eq!(loaded.transform(&q)?, chain.transform(&q)?);
+        if add_indicator {
+            state["indicators"]["marker"] = json!(0.);
+            assert!(from_value::<ChainedImputation>(state).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn reload_donors_in_logical_order_with_ties_and_no_overlap() -> Result {
     // Fortran layout: a raw memory dump would interleave the donors' features.
     let x = array![[0., 2., 9.], [1., 5., 12.], [NA, NA, NA]].reversed_axes();
     let mut state = to_value(KNNImputer::new(1).fit_owned(x)?)?;
+    assert!(state.get("marker").is_none());
     let model: NeighborImputation = from_value(state.clone())?;
+    assert!(model.missing_value().is_nan());
     let held = array![[1., NA, 7.], [NA, NA, NA]];
     let z = model.transform(&held)?;
     assert_eq!(z.row(0), array![1., 1.]);
@@ -297,6 +335,8 @@ fn check_every_step_on_the_retained_axis() -> Result {
     .fit(&x)?;
     let state = to_value(&fit)?;
     let resumed: ChainedImputation = from_value(state.clone())?;
+    assert!(state["initial"].get("marker").is_none());
+    assert!(resumed.missing_value().is_nan());
     assert_eq!(resumed.retained_features(), &[0, 2, 3]);
     assert_eq!(resumed.transform(&x)?, fit.transform(&x)?);
     for (path, value) in [
