@@ -212,6 +212,13 @@ pub fn probability_score(
         .map_err(invalid)
 }
 
+#[pyfunction]
+pub fn curve_area(py: Python<'_>, x: Y<'_>, y: Y<'_>) -> PyResult<f64> {
+    let x = x.as_array().to_owned();
+    let y = y.as_array().to_owned();
+    py.detach(|| auc(&x, &y)).map_err(invalid)
+}
+
 type Column<'py> = Bound<'py, PyArray1<f64>>;
 type Counts<'py> = (
     Column<'py>,

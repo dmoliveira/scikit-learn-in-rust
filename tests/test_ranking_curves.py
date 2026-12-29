@@ -96,6 +96,17 @@ def test_only_complete_tie_groups_contribute_to_precision_and_roc_area():
 
 
 @pytest.mark.parametrize("step", [1, -1])
+def test_signed_curve_keeps_small_area_when_large_rectangles_cancel(step):
+    x = np.array([0., 1., 1., 2., 2., 3.])[::step]
+    for scale in [1., -1., 2.**-200, 2.**200]:
+        for last in [0., 1.]:
+            a = 2.**54
+            y = np.array([a, a, -a, -a, last, last])[::step] * scale
+            assert rust.auc(x, y) == last * scale
+            assert rust.auc(np.insert(x, 2, x[2]), np.insert(y, 2, y[2])) == last * scale
+
+
+@pytest.mark.parametrize("step", [1, -1])
 def test_curve_area_preserves_vertical_steps_and_signed_heights(step):
     x = np.array([0, .25, .25, 1.])[::step, None]
     y = np.array([0, 2, -4, -2])[::step]

@@ -484,8 +484,8 @@ def _curve_axis(values):
     return _real_array(axis)
 
 
-def _area_at_float_limits(x, y):
-    """A finite area can have an overflowing width or an underflowing half-height."""
+def _wide_integer_area(x, y):
+    """Preserve integer differences that would disappear in a float64 cast."""
     from fractions import Fraction
     from itertools import pairwise
 
@@ -508,15 +508,11 @@ def auc(x, y):
     x, y = _vectors(_curve_axis(x), _curve_axis(y))
     if x.size < 2:
         raise ValueError("At least 2 points are needed to compute area under curve")
+    if x.dtype.kind == y.dtype.kind == "f" and np.isfinite(x).all() and np.isfinite(y).all():
+        return _native.curve_area(x, y)
     if (x[1:] < x[:-1]).any() and (x[1:] > x[:-1]).any():
         raise ValueError("x is neither increasing nor decreasing")
-    try:
-        with np.errstate(over="raise", under="raise"):
-            widths = np.abs(np.diff(x).astype(float, copy=False))
-            heights = (y[:-1] + y[1:]).astype(float, copy=False) * 0.5
-            return float(np.sum(widths * heights))
-    except (FloatingPointError, OverflowError):
-        return _area_at_float_limits(x, y)
+    return _wide_integer_area(x, y)
 
 
 def _rank_values(raw):

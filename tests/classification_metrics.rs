@@ -266,6 +266,29 @@ fn auc_matches_all_pairs_including_ties_signed_zeros_and_reversed_rankings() {
 }
 
 #[test]
+fn trapezoidal_area_keeps_signed_contrasts_in_either_direction() {
+    use native::auc;
+    for step in [1., -1.] {
+        let x = array![0., 1., 1., 2., 2., 3.] * step;
+        for large in [2f64.powi(54), 2f64.powi(600), f64::MAX] {
+            for value in [1., -1., 0., 2f64.powi(-500)] {
+                let mut y = array![large, large, -large, -large, value, value];
+                assert_eq!(auc(&x, &y), Ok(value));
+                y.invert_axis(sklearn_rust::Axis(0));
+                assert_eq!(auc(&x, &y), Ok(value));
+            }
+        }
+    }
+    let tiny = f64::from_bits(1);
+    assert_eq!(auc(&array![0., 2.], &array![tiny, 0.]), Ok(tiny));
+    assert_eq!(auc(&array![0., 1., 2.], &array![0., 1., 1.]), Ok(1.5));
+    assert!(auc(&array![0., 1., 0.], &Vector::ones(3)).is_err());
+    assert!(auc(&array![1.], &array![1.]).is_err());
+    assert!(auc(&array![0., 1.], &array![1., f64::NAN]).is_err());
+    assert!(auc(&array![0., 1.], &array![1.]).is_err());
+}
+
+#[test]
 fn threshold_tails_keep_small_misses_and_true_negatives() {
     use native::{binary_confusion_at_thresholds, binary_threshold_counts};
     for class in [0, 1] {

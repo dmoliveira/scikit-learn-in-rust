@@ -210,6 +210,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   full-precision counts
   ([#862](https://github.com/dmoliveira/scikit-learn-in-rust/issues/862),
   [#865](https://github.com/dmoliveira/scikit-learn-in-rust/issues/865)).
+- Rust `metrics::auc` and Python `auc` retain a small area after large
+  signed trapezoids cancel, in either direction
+  ([#872](https://github.com/dmoliveira/scikit-learn-in-rust/issues/872)).
 - Python type checkers retain the `Ridge` subclass through `fit` and `partial_fit`
   and infer NumPy `float64` predictions for single and multiple targets
   ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).

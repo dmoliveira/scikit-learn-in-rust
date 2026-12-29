@@ -617,6 +617,9 @@ it uses mean precision `(1 + 0.5) / 2 = 0.75`. Average precision uses
 the precision at the newly admitted threshold, `0.5`. Pass recall first
 even though it decreases. The x coordinates can run in either direction
 but cannot change direction. Repeated x coordinates add no area.
+Rust `metrics::auc` accepts two finite vectors. When the trapezoids
+have opposite signs, Rust sums their areas in exact binary units before
+rounding. Python keeps a separate path for wide integer coordinates.
 
 `roc_curve` starts at infinity and returns false and true positive
 rates. Missing class mass gives a warning and NaNs for that rate.
