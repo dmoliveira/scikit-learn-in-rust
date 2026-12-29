@@ -122,6 +122,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   fitted thresholds, predictions and transforms are typed, and `fit`
   preserves subclasses. The [downstream caller](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/isotonic_types.py)
   checks Python 3.10 and 3.12 types.
+- `BaggingClassifier` and `BaggingRegressor` save each tree's column
+  selection in draw order. A repeated column is valid. The reader checks
+  every index against the original width and each tree against the width
+  of its selection. [Try a corrupted selection](../tests/sparse_bagging.rs).
 - The classifier and regressor versions of `DecisionTree`, `ExtraTree`,
   `RandomForest` and `ExtraTrees` keep their leaf IDs, feature importances
   and [out-of-bag votes](#when-does-zero-mean-no-votes). A model trained

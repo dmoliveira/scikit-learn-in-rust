@@ -58,6 +58,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   entries count as zeros, including during weighted and out-of-bag scoring
   ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162),
   [examples](tests/sparse_tree.rs)).
+- `BaggingClassifier` and `BaggingRegressor` now use native Rust CART in
+  both Python builds. They accept finite CSR rows, dense NaNs and weighted
+  sampling. The change from FerroLearn can change seeded predictions.
+  [Inspect repeated columns and row counts](tests/test_bagging.py) (#162, #166).
 - Rust `CrossedPairedRegressionBootstrap` compares fixed forecasts while
   independently resampling two group axes over observed intersections. See
   the [method and limits](https://dmoliveira.github.io/scikit-learn-in-rust/research/crossed-regression-bootstrap.md)

@@ -7,7 +7,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import (_array, _Classifier, _csr_rows, _Estimator, _estimator_type_of, _features, _fresh_estimator,
-                    _input_names, _integer, _label_array, _not_fitted, _Regressor, _require_full, _seed,
+                    _input_names, _integer, _label_array, _not_fitted, _real_array, _Regressor, _require_full, _seed,
                     _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._members import _EnsembleMembers
@@ -699,43 +699,99 @@ class AdaBoostRegressor(_Regressor, _Estimator):
         return self._store(model, x)
 
 
-class BaggingClassifier(_Classifier, _Estimator):
-    """A Bagging classifier."""
+_BagT = TypeVar("_BagT", bound="_Bagging")
+
+
+class _Bagging(_Estimator):
+    _sparse_input = True
+    _allow_nan = True
     _params = ("n_estimators", "max_samples", "max_features", "bootstrap", "bootstrap_features", "random_state")
 
-    def __init__(self, *, n_estimators=10, max_samples=None, max_features=1.0,
-                 bootstrap=True, bootstrap_features=False, random_state=None):
+    def __init__(self, n_estimators: _Count = 10, *, max_samples: _CountOrFraction | None = None,
+                 max_features: _CountOrFraction = 1.0, bootstrap: bool | np.bool_ = True,
+                 bootstrap_features: bool | np.bool_ = False, random_state: _Seed = None) -> None:
         self.n_estimators, self.max_samples, self.max_features = n_estimators, max_samples, max_features
         self.bootstrap, self.bootstrap_features, self.random_state = bootstrap, bootstrap_features, random_state
 
-    def fit(self, X, y):
-        _require_full("BaggingClassifier")
-        x = _array(X)
-        classes, codes = self._labels(y)
-        model = _native.FerroBaggingClassifier(
-            x, codes, _integer(self.n_estimators, "n_estimators", 1),
-            1.0 if self.max_samples is None else float(self.max_samples), float(self.max_features),
-            bool(self.bootstrap), bool(self.bootstrap_features), _seed(self.random_state),
-        )
-        self.classes_ = classes
+    @staticmethod
+    def _column_count(value: _CountOrFraction, size: int) -> int:
+        if isinstance(value, (float, np.floating)):
+            if not 0 < value <= 1:
+                raise ValueError("Fractional max_features must be in (0, 1]")
+            return max(1, int(value * size))
+        return _integer(value, "max_features", 1)
+
+    def fit(self: _BagT, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _BagT:
+        """Use sample weights as draw probabilities; train on the resulting row counts."""
+        for name in ("bootstrap", "bootstrap_features"):
+            if not isinstance(getattr(self, name), (bool, np.bool_)):
+                raise ValueError(f"{name} must be a boolean")
+        x = _features(self._checked_matrix(X))
+        n, p = x.shape
+        cols = self._column_count(self.max_features, p)
+        if cols > p:
+            raise ValueError("max_features exceeds width")
+        rows, fraction = None, None
+        if isinstance(self.max_samples, (float, np.floating)):
+            fraction = float(self.max_samples)
+        elif self.max_samples is not None:
+            rows = _integer(self.max_samples, "max_samples", 1)
+        if sample_weight is not None and np.iscomplexobj(sample_weight):
+            raise ValueError("Expected real sample weights")
+        w = _weight_vector(sample_weight, n, preserve_unit=True)
+        settings = (_integer(self.n_estimators, "n_estimators", 1), rows, cols,
+                    bool(self.bootstrap), bool(self.bootstrap_features), _seed(self.random_state), fraction)
+        if isinstance(self, BaggingClassifier):
+            classes, codes = self._labels(y)
+            model, draws = _native.Bagging.classifier(x, codes, settings, w)
+        else:
+            target = _real_array(y)
+            if target.ndim != 1:
+                raise ValueError("Expected a single target per row")
+            model, draws = _native.Bagging.regressor(x, target, settings, w)
+        if fraction is not None and draws < max(10, n ** (1 / 3)):
+            warnings.warn(f"Using max_samples={fraction} results in a low number "
+                          f"({draws}) of bootstrap samples. Consider an integer max_samples.",
+                          UserWarning, stacklevel=2)
+        if isinstance(self, BaggingClassifier):
+            self.classes_, self.n_classes_ = classes, len(classes)
         return self._store(model, x)
 
+    @property
+    def estimators_features_(self) -> list[NDArray[np.intp]]:
+        """Original column IDs for each tree in draw order, including duplicates."""
+        return [np.arange(self.n_features_in_, dtype=np.intp) if ids is None else ids.view(np.intp)
+                for ids in self._fitted().subsets()]
 
-class BaggingRegressor(_Regressor, _Estimator):
-    """A Bagging regressor."""
-    _params = ("n_estimators", "max_samples", "max_features", "bootstrap", "bootstrap_features", "random_state")
+    def _query(self, X: _Rows) -> Any:
+        return _features(self._checked_matrix(X, self.n_features_in_))
 
-    def __init__(self, *, n_estimators=10, max_samples=None, max_features=1.0,
-                 bootstrap=True, bootstrap_features=False, random_state=None):
-        self.n_estimators, self.max_samples, self.max_features = n_estimators, max_samples, max_features
-        self.bootstrap, self.bootstrap_features, self.random_state = bootstrap, bootstrap_features, random_state
 
-    def fit(self, X, y):
-        _require_full("BaggingRegressor")
-        x = _array(X)
-        model = _native.FerroBaggingRegressor(
-            x, _array(y), _integer(self.n_estimators, "n_estimators", 1),
-            1.0 if self.max_samples is None else float(self.max_samples), float(self.max_features),
-            bool(self.bootstrap), bool(self.bootstrap_features), _seed(self.random_state),
-        )
-        return self._store(model, x)
+class BaggingClassifier(_Classifier, _Bagging):
+    """Average CART leaf probabilities on dense or finite sparse rows."""
+    classes_: NDArray[Any]
+    n_classes_: int
+
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
+    def predict(self, X: _Rows) -> NDArray[Any]:
+        codes = self._fitted().predict(self._query(X))
+        return self.classes_[codes]
+
+    def predict_proba(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().predict_proba(self._query(X))
+
+    def predict_log_proba(self, X: _Rows) -> NDArray[np.float64]:
+        with np.errstate(divide="ignore"):
+            return np.log(self.predict_proba(X))
+
+
+class BaggingRegressor(_Regressor, _Bagging):
+    """Average bagged least-squares CART predictions on dense or finite sparse rows."""
+
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
+    def predict(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().predict(self._query(X))
