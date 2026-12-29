@@ -8,7 +8,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import (_array, _Classifier, _Estimator, _features, _integer, _label_array, _label_pair,
-                    _real_array, _Regressor, _seed, _Transformer, _valid_label_numbers)
+                    _real_array, _Regressor, _seed, _Transformer)
 
 from ._row_types import _Rows, _SparseRows
 
@@ -424,22 +424,7 @@ class _Votes(_Classifier):
 
     def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
         """Accuracy for one target or exact row matches for multilabel indicators."""
-        from .metrics import accuracy_score
-        target = _label_array(y)
-        actual = self.predict(X)
-        if actual.ndim == 1:
-            if target.ndim == 2 and target.shape[1] == 1:
-                target = target[:, 0]
-            return accuracy_score(target, actual, sample_weight=sample_weight)
-        if target.shape != actual.shape:
-            raise ValueError("Expected one label per sample and output")
-        for values in (target, actual):
-            if (values.dtype.kind not in "biuf" or not _valid_label_numbers(values, discrete=True)
-                    or np.unique(values).size > 2):
-                raise ValueError("multiclass-multioutput is not supported")
-        target, actual = _label_pair(target, actual)
-        matches = np.all(target == actual, axis=1)
-        return accuracy_score(np.ones_like(matches), matches, sample_weight=sample_weight)
+        return self._score_outputs(y, self.predict(X), sample_weight)
 
     if TYPE_CHECKING:
         weights: str
