@@ -202,6 +202,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `RegressionStats` keeps tiny squared errors and variances through weighted
   updates, merges and checkpoints. RMSE and R² can remain meaningful even
   when MSE rounds to zero (#756).
+- `RegressionStats` keeps differences between targets after a distant,
+  low-weight first row and between residuals under a large prediction bias
+  ([#863](https://github.com/dmoliveira/scikit-learn-in-rust/issues/863),
+  [#869](https://github.com/dmoliveira/scikit-learn-in-rust/issues/869)).
 - Continuous `TargetEncoder` keeps empirical Bayes smoothing finite for
   small responses, using only each training complement for its scale (#761).
 - Dense positive-penalty Ridge and `RidgeStats` retain fractional feature and

@@ -7,6 +7,23 @@ from sklearn import metrics
 from sklearn_rust import metrics as rust
 
 
+def test_low_weight_outlier_preserves_the_heavier_pair():
+    big, w = 2.**56, 2.**-120
+    y, p = np.array([big, 1., 2.]), np.array([big, 1., 1.])
+    weights = np.array([w, 1., 1.])
+    scatter = .5 + 2 * w / (2 + w) * (big - 1.5)**2
+    for order in [[0, 1, 2], [2, 1, 0]]:
+        for metric, loss in [(rust.r2_score, 1.), (rust.explained_variance_score, .5)]:
+            value = metric(y[order], p[order], sample_weight=weights[order])
+            assert_allclose(value, 1 - loss / scatter, rtol=0, atol=2e-13)
+
+
+@pytest.mark.parametrize("bias", [2.**56, -2.**56])
+def test_constant_prediction_has_zero_explained_variance(bias):
+    assert rust.explained_variance_score([1., 2.], [bias, bias]) == 0.
+    assert rust.explained_variance_score([1., 2.], [4., 5.]) == 1.
+
+
 def test_reversed_tiny_targets_do_not_score_as_perfect():
     s = 2.**-600
     y = np.array([-s, s, -s, s])
