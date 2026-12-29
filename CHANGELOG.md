@@ -218,6 +218,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   ([#872](https://github.com/dmoliveira/scikit-learn-in-rust/issues/872)).
 - Python `log_loss` clips probabilities at the input precision in either
   byte order ([#871](https://github.com/dmoliveira/scikit-learn-in-rust/issues/871)).
+- Python `TargetEncoder` returns the fitted prior for unseen strings,
+  `None` and adjacent integer keys after a numeric fit
+  ([#838](https://github.com/dmoliveira/scikit-learn-in-rust/issues/838)).
 - Python type checkers retain the `Ridge` subclass through `fit` and `partial_fit`
   and infer NumPy `float64` predictions for single and multiple targets
   ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).

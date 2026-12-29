@@ -89,8 +89,15 @@ impl TargetMeans {
         Ok(out)
     }
 
-    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let x = x.as_array().to_owned();
+    fn transform<'py>(
+        &self,
+        py: Python<'py>,
+        x: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let x = match x.extract::<X<'_>>() {
+            Ok(array) => array.as_array().to_owned(),
+            Err(_) => super::encoders::numeric_object_query(x)?,
+        };
         let z = py.detach(|| self.0.transform(&x)).map_err(invalid)?;
         Ok(z.into_pyarray(py))
     }

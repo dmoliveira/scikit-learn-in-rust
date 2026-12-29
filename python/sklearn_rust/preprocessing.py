@@ -733,7 +733,11 @@ class TargetEncoder(_Transformer):
         model = self._fitted()
         if self._lookups is not None:
             return model.transform(_category_codes(np.asarray(X, dtype=object), self._lookups))
-        return model.transform(_array(X))
+        # Preserve text, None and nonrepresentable integers until the Rust
+        # binding can distinguish unseen keys from numbers and learned NaNs.
+        if isinstance(X, np.ndarray) and X.dtype.kind in "biuf" and not _wide_ids(X):
+            return model.transform(_array(X))
+        return model.transform(_to_table_list(X))
 
     def get_feature_names_out(self, input_features=None):
         names = _names(self, input_features)

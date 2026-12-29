@@ -9,6 +9,34 @@ from sklearn.preprocessing import TargetEncoder as Reference
 from sklearn_rust import TargetEncoder
 
 
+@pytest.mark.parametrize("method", ["fit", "fit_transform"])
+@pytest.mark.parametrize("target,values", [
+    ("continuous", [2., 7., 12.]), ("binary", [0, 1, 1]), ("multiclass", [0, 1, 2]),
+])
+def test_numeric_fit_keeps_string_and_none_queries_distinct_from_numbers_and_nan(method, target, values):
+    x = np.array([[1.], [0.], [np.nan]] * 2)
+    model = TargetEncoder(target_type=target, smooth=0., cv=KFold(2))
+    getattr(model, method)(x, np.tile(values, 2))
+    keys = [[1], ["1"], [np.nan], [None], ["new"], [42], [b"1"]]
+    known = np.eye(3) if target == "multiclass" else np.array(values)[:, None]
+    prior = known.mean(axis=0)
+    expected = np.array([known[0], prior, known[2], prior, prior, prior, prior])
+    for query in (keys, np.array(keys, dtype=object)):
+        assert_allclose(model.transform(query), expected)
+        for row, value in zip(query, expected, strict=True):
+            assert_allclose(model.transform([row])[0], value)
+    assert_allclose(model.transform(x[::-1]), np.tile(known[::-1], (2, 1)))
+
+
+def test_numeric_target_fit_does_not_round_an_unseen_integer_into_a_float_key():
+    key = 2**63
+    model = TargetEncoder(target_type="continuous", smooth=0.).fit(
+        np.array([[float(key)], [1.]]), [3., 7.],
+    )
+    for query in ([[key], [key + 1]], np.array([[key], [key + 1]], dtype=np.uint64)):
+        assert_array_equal(model.transform(query), [[3.], [5.]])
+
+
 @pytest.mark.parametrize("k", [-537, -538, -900])
 def test_empirical_bayes_preserves_small_units(k):
     x = np.array([0, 0, 1, 1] * 2)[:, None]

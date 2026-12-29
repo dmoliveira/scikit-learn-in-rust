@@ -504,6 +504,12 @@ fn numeric_key(value: CatVal) -> f64 {
     }
 }
 
+// Keep Python keys typed until we know they can match a numeric category.
+// Both numeric encoders exclude infinity from their training observations.
+pub(super) fn numeric_object_query(x: &Bound<'_, PyAny>) -> PyResult<Matrix> {
+    Ok(extract_table(x)?.mapv_into_any(numeric_key))
+}
+
 #[pymethods]
 impl OrdinalEnc {
     fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
@@ -622,7 +628,7 @@ impl OrdinalEnc {
             OrdinalModel::Numeric(m) => {
                 let table = match x.extract::<X<'_>>() {
                     Ok(array) => numbers(array)?,
-                    Err(_) => extract_table(x)?.mapv_into_any(numeric_key),
+                    Err(_) => numeric_object_query(x)?,
                 };
                 py.detach(|| m.transform_owned(table))
             }
