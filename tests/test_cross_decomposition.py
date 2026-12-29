@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import cross_decomposition as reference
-from sklearn.base import clone
+from sklearn.base import clone, get_tags
 from sklearn.datasets import load_diabetes
 
 import sklearn_rust as rust
@@ -97,3 +97,86 @@ def test_stopping_and_validation():
         rust.CCA(2).fit(x, x[:, 0])
     with pytest.raises(ValueError):
         rust.PLSSVD(1).fit(x, np.full(7, np.nan))
+
+
+@pytest.mark.parametrize("name,params", [
+    ("PLSSVD", {}), ("PLSRegression", {}), ("CCA", {}),
+    ("PLSCanonical", {}), ("PLSCanonical", {"algorithm": "svd"}),
+])
+def test_saved_projections_keep_two_blocks_and_deferred_attributes(restore, name, params):
+    rng = np.random.default_rng(161)
+    x = rng.normal(size=(87, 5))
+    y = x @ rng.normal(size=(5, 3)) + rng.normal(size=(87, 3))
+    w = np.arange(17.) % 5
+    model = getattr(rust, name)(2, **params).fit(x[:70], y[:70])
+    expected = getattr(reference, name)(2, **params).fit(x[:70], y[:70])
+    tags = get_tags(model)
+    assert tags.target_tags.multi_output == get_tags(expected).target_tags.multi_output
+    assert tags.regressor_tags == get_tags(expected).regressor_tags
+    query, target = x[70:], y[70:]
+    a, b = model.transform(query, target)
+    saved = restore(model.set_params(n_components=1, scale=False))
+    assert "coef_" not in vars(saved)
+    assert "x_scores_" not in vars(saved)
+    assert not np.shares_memory(model.x_weights_, saved.x_weights_)
+    assert_array_equal(saved.get_feature_names_out(), expected.get_feature_names_out())
+    assert_array_equal(saved.transform(query), a)
+    assert_array_equal(saved.transform(query, target)[1], b)
+    with pytest.raises(ValueError):
+        saved.get_feature_names_out(["wrong"])
+    with pytest.raises(ValueError):
+        saved.transform(query[:, :-1])
+    with pytest.raises(ValueError):
+        saved.transform(query, target[:, 1:])
+    if name != "PLSSVD":
+        assert_array_equal(saved.predict(query), model.predict(query))
+        assert saved.n_iter_ == expected.n_iter_
+        assert_allclose(saved.score(query, target, sample_weight=w),
+                        expected.score(query, target, sample_weight=w), atol=1e-10, rtol=1e-10)
+        assert "coef_" not in vars(saved)
+        assert_array_equal(saved.coef_, model.coef_)
+        for u, v in zip(saved.inverse_transform(a, b), model.inverse_transform(a, b)):
+            assert_array_equal(u, v)
+        if name == "PLSRegression":
+            assert_array_equal(saved.x_scores_, model.x_scores_)
+            assert_array_equal(saved.y_scores_, model.y_scores_)
+            # PLSRegression deflates both blocks along X. Projecting Y
+            # through its rotations cannot in general recover these scores.
+            assert not np.allclose(saved.y_scores_, saved.transform(x[:70], y[:70])[1])
+    saved.fit(x, y)
+    assert saved.transform(query).shape == (17, 1)
+    assert "coef_" not in vars(saved)
+    assert_array_equal(model.transform(query), a)
+
+
+def test_cached_vector_responses_keep_their_shape_after_reload_and_refit(restore):
+    x = np.arange(4.)[:, None]
+    y = 2. * x[:, 0] + 1.
+    model = rust.PLSRegression(1).fit(x, y)
+    coef, scores = model.coef_, model.x_scores_
+    saved = restore(model)
+    assert_array_equal(saved.coef_, coef)
+    assert_array_equal(saved.x_scores_, scores)
+    assert saved.predict(x).shape == (4,)
+    saved.fit(x, y[:, None])
+    assert saved.predict(x).shape == (4, 1)
+    assert model.predict(x).shape == (4,)
+    assert_allclose(model.predict([[4.]]), [9.])
+
+
+def test_weighted_r2_and_invalid_inputs_leave_the_fitted_projections_intact():
+    x = np.arange(4.)[:, None]
+    y = np.column_stack([2. * x + 1., -x])
+    model = rust.PLSRegression(1).fit(x, y)
+    truth = [[1., 0.], [3., -1.], [5., 0.], [100., 11.]]
+    assert_allclose(model.score(x, truth, [1., 2., 1., 0.]), -1., atol=1e-12)
+    for bad in ([0.] * 4, [1.] * 3, [1., 0., -1., 1.], [np.inf] * 4,
+                [np.nan] * 4, [1j] * 4, np.ones((4, 1))):
+        with pytest.raises(ValueError):
+            model.score(x, y, sample_weight=bad)
+    for design, response in [(x + 1j, y), (x, y + 1j)]:
+        with pytest.raises(ValueError, match="Complex"):
+            model.fit(design, response)
+        with pytest.raises(ValueError, match="Complex"):
+            model.transform(design, response)
+    assert_allclose(model.predict([[4.]]), [[9., -4.]])
