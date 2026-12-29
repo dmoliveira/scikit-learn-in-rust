@@ -192,6 +192,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   ([#864](https://github.com/dmoliveira/scikit-learn-in-rust/issues/864),
   [#867](https://github.com/dmoliveira/scikit-learn-in-rust/issues/867),
   [#873](https://github.com/dmoliveira/scikit-learn-in-rust/issues/873)).
+- Python `OneVsRestClassifier` fits a single binary member, returns complementary
+  probabilities, and exposes margins and probabilities to ranking scorers when
+  supported by its members
+  ([#850](https://github.com/dmoliveira/scikit-learn-in-rust/issues/850),
+  [#851](https://github.com/dmoliveira/scikit-learn-in-rust/issues/851)).
+- Python `OneVsOneClassifier` selects the same training columns for each
+  precomputed pair kernel and its queries, including during cross-validation
+  ([#854](https://github.com/dmoliveira/scikit-learn-in-rust/issues/854)).
 - Python `TunedThresholdClassifierCV` and `FixedThresholdClassifier` keep the
   cutoff precise when comparing `float16` or `float32` probabilities and margins
   ([#845](https://github.com/dmoliveira/scikit-learn-in-rust/issues/845)).
