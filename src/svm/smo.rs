@@ -29,14 +29,22 @@ impl Variable {
 // Fill a feasible capped simplex, starting at a vertex. Use the exact
 // bounds for a saturated simplex rather than subtracting rounded weights.
 pub(super) fn fill(vars: &mut [Variable], mass: f64) -> Result<()> {
-    let capacity: f64 = vars.iter().map(|v| v.upper - v.lower).sum();
+    fill_group(vars, mass, |_| true)
+}
+
+fn fill_group(vars: &mut [Variable], mass: f64, include: impl Fn(&Variable) -> bool) -> Result<()> {
+    let capacity: f64 = vars
+        .iter()
+        .filter(|v| include(v))
+        .map(|v| v.upper - v.lower)
+        .sum();
     // A feasible boundary such as 0.14 * 100 / 2 can round above 7.
     let saturated = (mass - capacity).abs() <= 8. * f64::EPSILON * capacity;
     if !mass.is_finite() || mass <= 0. || !capacity.is_finite() || (mass > capacity && !saturated) {
         return Err("infeasible dual mass; check nu and weights");
     }
     let mut remaining = mass;
-    for v in vars {
+    for v in vars.iter_mut().filter(|v| include(v)) {
         let cap = v.upper - v.lower;
         let amount = if saturated { cap } else { remaining.min(cap) };
         v.u = if v.lower < 0. { -amount } else { amount };
@@ -187,6 +195,14 @@ pub(super) fn solve_reference(
     reference::solve::<1>(&mut rows, &mut vars, options, shrinking, diagonal)
 }
 
+pub(super) enum NuProblem<'a> {
+    Classification {
+        mass: f64,
+        diagonal: Option<&'a Vector>,
+    },
+    Regression(f64),
+}
+
 pub(super) fn solve_nu_reference(
     x: Features<'_>,
     ids: &[usize],
@@ -194,16 +210,27 @@ pub(super) fn solve_nu_reference(
     options: KernelOptions,
     mut vars: Vec<Variable>,
     shrinking: bool,
-    nu: f64,
+    problem: NuProblem<'_>,
 ) -> Result<Solution> {
-    // The two blocks must start with the same mass on the same rows.
-    // They share the kernel cache but cannot trade mass with each other.
-    let (positive, negative) = vars.split_at_mut(ids.len());
-    let mass = reference::nu_mass(positive, nu);
-    fill(positive, mass)?;
-    fill(negative, mass)?;
+    let diagonal = match problem {
+        NuProblem::Classification { mass, diagonal } => {
+            // Each row belongs to exactly one class. Preserve original
+            // row order for kernel lookup and the support expansion.
+            fill_group(&mut vars, mass, |v| v.lower == 0.)?;
+            fill_group(&mut vars, mass, |v| v.lower < 0.)?;
+            diagonal
+        }
+        NuProblem::Regression(nu) => {
+            // The two sides start with the same mass on the same rows.
+            let (positive, negative) = vars.split_at_mut(ids.len());
+            let mass = reference::nu_mass(positive, nu);
+            fill(positive, mass)?;
+            fill(negative, mass)?;
+            None
+        }
+    };
     let mut rows = Rows::new(x, ids, kernel, options.cache_bytes);
-    reference::solve::<2>(&mut rows, &mut vars, options, shrinking, None)
+    reference::solve::<2>(&mut rows, &mut vars, options, shrinking, diagonal)
 }
 
 pub(super) fn solve(

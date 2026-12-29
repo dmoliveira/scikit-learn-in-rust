@@ -1,6 +1,6 @@
-//! LIBSVM-style second-order pair selection. C-SVC and OneClassSVM use
+//! LIBSVM-style second-order pair selection. Both classifiers and OneClassSVM use
 //! one variable per row. Both regressors share a training kernel row
-//! between the two sides of the tube. Only NuSVR fixes each side's mass.
+//! between the two sides of the tube. Each nu problem fixes two masses.
 use super::{KernelOptions, Result, Rows, Solution, SolverStatus, Variable, Vector, coefficients};
 
 // Match LIBSVM's training precision, including when streaming. Diagonal
@@ -153,6 +153,8 @@ impl Interval {
     fn level(&self) -> f64 {
         if self.free > 0 {
             self.sum / self.free as f64
+        } else if !self.high.is_finite() {
+            self.low // All negative coefficients at their lower bounds.
         } else if self.low.is_finite() {
             self.low.midpoint(self.high)
         } else {
@@ -193,9 +195,23 @@ pub(super) fn solve<const BLOCKS: usize>(
         .map(|i| diagonal.map_or_else(|| rows.entry(i, i), |d| d[rows.ids[i]]))
         .collect();
     debug_assert!(vars.iter().enumerate().all(|(i, v)| v.row == i % samples));
-    let block = |i: usize| usize::from(BLOCKS == 2 && i >= samples);
+    let block = |v: &Variable| usize::from(BLOCKS == 2 && v.lower < 0.);
     let mut order: Vec<_> = (0..n).collect();
-    let mut scores = if BLOCKS == 2 {
+    let mut scores = if BLOCKS == 2 && samples == n {
+        // Unlike the regression tube, the initial coefficients of the two
+        // classes are on different rows. Accumulate both signed prefixes
+        // in class order, including for an explicit zero-update budget.
+        order.sort_by_key(|&i| block(&vars[i]));
+        let mut scores = vec![0.; n];
+        for &i in &order {
+            if vars[i].u != 0. {
+                rows.visit(i, pack, |j, k| {
+                    scores[j] = accumulate(k, vars[i].u, scores[j])
+                });
+            }
+        }
+        scores
+    } else if BLOCKS == 2 {
         nu_scores(rows, vars, options)
     } else if samples == n && vars[0].u > 0. {
         // Only OneClassSVM starts with nonzero sample coefficients.
@@ -220,7 +236,7 @@ pub(super) fn solve<const BLOCKS: usize>(
             if !score.is_finite() {
                 return Err("nonfinite kernel gradient; rescale inputs");
             }
-            intervals[block(k)].include(k, v, score);
+            intervals[block(v)].include(k, v, score);
         }
         let violation = intervals.iter().map(|b| b.high - b.low).fold(0., f64::max);
         if !violation.is_finite() {
@@ -233,7 +249,7 @@ pub(super) fn solve<const BLOCKS: usize>(
             }
             active = shrink(&mut order[..active], |i| {
                 let v = &vars[i];
-                let b = &intervals[block(i)];
+                let b = &intervals[block(v)];
                 (v.u >= v.upper && scores[i] < b.low) || (v.u <= v.lower && scores[i] > b.high)
             });
             next_shrink = n_iter.saturating_add(n.min(1000));
@@ -284,13 +300,13 @@ pub(super) fn solve<const BLOCKS: usize>(
         let mut gain = -1.;
         for &j in &order[..active] {
             let v = &vars[j];
-            let bounds = &intervals[block(j)];
+            let bounds = &intervals[block(v)];
             let gap = scores[j] - bounds.low;
             if v.u <= v.lower || gap <= 0. {
                 continue;
             }
             let first = vars[bounds.first].row;
-            let cross = f64::from(candidates[block(j)][v.row]);
+            let cross = f64::from(candidates[block(v)][v.row]);
             let curvature = diagonal[first] + diagonal[v.row] - 2. * cross;
             if !curvature.is_finite() {
                 return Err("kernel curvature overflow; rescale inputs");
@@ -304,8 +320,9 @@ pub(super) fn solve<const BLOCKS: usize>(
             }
         }
         let (j, gap, curvature) = best.ok_or("no improving kernel pair")?;
-        let i = intervals[block(j)].first;
-        let row = &candidates[block(j)];
+        let side = block(&vars[j]);
+        let i = intervals[side].first;
+        let row = &candidates[side];
         let (a, b) = (vars[i].u, vars[j].u);
         let (cap, floor) = (vars[i].upper, vars[j].lower);
         // Clip against the rounded pair sum, as in LIBSVM. Even a single
