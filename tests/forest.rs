@@ -55,6 +55,68 @@ fn a_constant_in_the_left_subtree_can_split_the_right_subtree() -> Result<()> {
 }
 
 #[test]
+fn finite_tree_means_survive_overflow_in_full_and_partial_blocks() -> Result<()> {
+    use csr::Features;
+    let x = Matrix::zeros((8, 2));
+    let rows = Features::from(&x).to_csr()?;
+    let q = Matrix::zeros((1027, 2));
+    let columns = q.t().as_standard_layout().into_owned().reversed_axes();
+    let sparse = Features::from(&q).to_csr()?;
+    for value in [1e308, -1e308, f64::MAX, -f64::MAX] {
+        let y = Vector::from_elem(8, value);
+        let expected = Vector::from_elem(q.nrows(), value);
+        let forest = RandomForestRegressor::new()
+            .with_n_estimators(2)
+            .fit(&rows, &y)?;
+        let extra = ExtraTreesRegressor::new()
+            .with_n_estimators(11)
+            .fit(&x, &y)?;
+        for model in [forest, extra] {
+            assert_eq!(model.predict(&q)?, expected);
+            assert_eq!(model.predict(&columns)?, expected);
+            assert_eq!(model.predict(&sparse)?, expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn overflowing_held_votes_keep_their_own_membership_and_divisor() -> Result<()> {
+    let x = Matrix::zeros((8, 1));
+    let csr = csr::Features::from(&x).to_csr()?;
+    let cfg = RandomForestRegressor::new()
+        .with_n_estimators(64)
+        .with_random_state(0)
+        .with_oob_score(true);
+    let control = cfg.fit(&x, &Vector::from_elem(8, 4.))?;
+    let counts = &control.out_of_bag.as_ref().unwrap().counts;
+    assert!(counts.iter().all(|&v| v > 1 && v < 64));
+    for value in [1e308, -f64::MAX] {
+        let y = Vector::from_elem(8, value);
+        let fit = cfg.fit(&csr, &y)?;
+        let held = fit.out_of_bag.as_ref().unwrap();
+        assert_eq!(&held.counts, counts);
+        assert_eq!(held.predictions.column(0), y);
+        assert_eq!(held.score, 1.);
+    }
+    // A zero prediction for a row with no votes still enters the score.
+    // A genuine overflow in the residual sum of squares remains an error.
+    let mut weights = Vector::zeros(8);
+    weights[0] = 1.;
+    let fit = cfg.fit_with_sample_weight(&x, &Vector::from_elem(8, 4.), &weights)?;
+    let held = fit.out_of_bag.as_ref().unwrap();
+    assert_eq!(held.counts, array![0, 64, 64, 64, 64, 64, 64, 64]);
+    assert_eq!(
+        held.predictions.column(0),
+        array![0., 4., 4., 4., 4., 4., 4., 4.]
+    );
+    assert_eq!(held.score, 0.);
+    let err = cfg.fit_with_sample_weight(&x, &Vector::from_elem(8, 1e308), &weights);
+    assert!(err.err().unwrap().contains("regression summary overflow"));
+    Ok(())
+}
+
+#[test]
 fn regression_votes_match_the_scalar_walk_through_partial_blocks() -> Result<()> {
     let x = Matrix::from_shape_fn((1027, 4), |(i, j)| {
         if i % 19 == j {

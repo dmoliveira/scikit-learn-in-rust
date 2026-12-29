@@ -5,6 +5,7 @@ use super::{
 use crate::{
     Array2, Axis, Labels, Matrix, Result, Vector, argmax,
     csr::Features,
+    impute::Mean,
     metrics::native::{accuracy_score, r2_score},
     reduction::column_sums,
     sample_weight::{self, Rules},
@@ -123,6 +124,18 @@ impl Deref for FittedForestRegressor {
     }
 }
 
+// A finite leaf mean can have an unrepresentable sum. Revisit only the
+// affected output, keeping ordinary predictions in their original order.
+#[cold]
+pub(crate) fn exact_leaf_mean(values: impl ExactSizeIterator<Item = f64>) -> f64 {
+    let n = values.len();
+    let mut mean = Mean::EMPTY;
+    for v in values {
+        mean.observe(v);
+    }
+    mean.finish(n)
+}
+
 // Keep independent paths in flight even when the first row reaches a leaf.
 // A finished lane keeps its leaf id until the whole group is ready to vote.
 fn add_votes(tree: &Tree, queries: &[f64], p: usize, scores: &mut [f64], outputs: usize) {
@@ -211,8 +224,14 @@ impl Forest {
                         }
                     }
                 }
-                for v in scores {
-                    *v /= self.trees.len() as f64;
+                for (k, v) in scores.iter_mut().enumerate() {
+                    if v.is_finite() {
+                        *v /= self.trees.len() as f64;
+                    } else {
+                        let i = block * BLOCK + k / outputs;
+                        let j = k % outputs;
+                        *v = exact_leaf_mean(self.trees.iter().map(|t| t.leaf_at(x, i).1[j]));
+                    }
                 }
             });
         Ok(result)
@@ -306,8 +325,29 @@ impl Bootstrap {
                 }
             }
         }
-        for (mut row, &n) in predictions.rows_mut().into_iter().zip(&counts) {
-            row /= n.max(1) as f64;
+        let mut overflow = Vec::new();
+        for ((i, j), v) in predictions.indexed_iter_mut() {
+            if v.is_finite() {
+                *v /= counts[i].max(1) as f64;
+            } else {
+                overflow.push(((i, j), Mean::EMPTY));
+            }
+        }
+        if !overflow.is_empty() {
+            // Replay each draw just once more, even when many rows overflow.
+            // A row must use only the trees that left it out of their sample.
+            for (tree, &(seed, _)) in trees.iter().zip(seeds) {
+                let drawn = self.counts(seed);
+                for (index, mean) in &mut overflow {
+                    let (i, j) = *index;
+                    if drawn[i] == 0. {
+                        mean.observe(tree.leaf_at(x, i).1[j]);
+                    }
+                }
+            }
+            for ((i, j), mean) in overflow {
+                predictions[[i, j]] = mean.finish(counts[i]);
+            }
         }
         let score = match y {
             Target::Numbers(values) => r2_score(values, &predictions.column(0).to_owned())?,
