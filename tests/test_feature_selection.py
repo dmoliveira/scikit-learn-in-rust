@@ -284,6 +284,30 @@ def _check_rfecv(actual, expected):
             assert_array_equal(actual.cv_results_[key], values)
 
 
+def test_permuted_fold_scores_keep_the_first_candidate_and_narrowest_width():
+    class FirstColumn(Ridge):
+        def fit(self, X, y):
+            self.coef_ = np.ones(X.shape[1])
+            return self
+
+        def score(self, X, y):
+            return X[0, 0]
+
+    scores = np.array([[.8, .2], [.2, .2], [.2, .8]])
+    y = np.zeros(3)
+    for x in [scores, scores[::-1]]:
+        for direction in ["forward", "backward"]:
+            rule = rust.SequentialFeatureSelector(FirstColumn(), direction=direction, cv=3)
+            assert_array_equal(rule.fit(x, y).get_support(True), [int(direction == "backward")])
+        best = rust.RFECV(FirstColumn(), cv=3).fit(x, y)
+        assert_array_equal(best.get_support(True), [1])
+        assert_array_equal(best.cv_results_["mean_test_score"], [.4, .4])
+
+    close = np.array([[1., 1.], [1., 1.], [0., 2.**-54]])
+    assert_array_equal(rust.SequentialFeatureSelector(FirstColumn(), cv=3).fit(close, y).get_support(True), [1])
+    assert_array_equal(rust.RFECV(FirstColumn(), cv=3).fit(close[:, ::-1], y).get_support(True), [0, 1])
+
+
 def test_rfecv_step_does_not_score_skipped_subsets():
     # The third feature's slope flips between folds. Two columns would win,
     # but step=2 can visit only three columns and one column.

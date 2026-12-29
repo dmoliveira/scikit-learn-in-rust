@@ -1,8 +1,12 @@
 use super::{RFE, RFECV, SelectFromModel, SequentialFeatureSelector};
 use crate::{
-    Array1, Axis, Labels, Matrix, Result, Vector, check, folds::Folds, kfold, stratified_kfold,
-    supervised,
+    Array1, Axis, Labels, Matrix, Result, Vector,
+    binary_units::{integer, rounded_ratio},
+    check,
+    folds::Folds,
+    kfold, stratified_kfold, supervised,
 };
+use num_bigint::BigInt;
 
 /// A fitted selection. Indices are in original column order; rank 1 is selected.
 pub struct FeatureSelection {
@@ -156,6 +160,32 @@ fn classification_folds(x: &Matrix, y: &Labels, folds: usize) -> Result<Folds> {
     stratified_kfold(y, folds)
 }
 
+// Candidates share the same folds. Compare exact sums of the callback
+// results so permuting folds preserves ties and a one-bit lead still wins.
+#[derive(Clone, Default, PartialEq, PartialOrd)]
+struct FoldTotal(BigInt);
+
+impl FoldTotal {
+    const UNIT: i32 = -1074;
+    const ERROR: &'static str = "validation score must be finite";
+
+    fn add(&mut self, value: f64) -> Result<()> {
+        if !value.is_finite() {
+            return Err(Self::ERROR);
+        }
+        self.0 += integer(value, Self::UNIT);
+        Ok(())
+    }
+
+    fn mean(&self, folds: usize) -> Result<f64> {
+        // Keep the finite-total contract, including for a sum of MAX scores.
+        if self.0.bits() >= (1024 - Self::UNIT) as u64 {
+            rounded_ratio(self.0.clone(), 1.into(), Self::UNIT).ok_or(Self::ERROR)?;
+        }
+        rounded_ratio(self.0.clone(), folds.into(), Self::UNIT).ok_or(Self::ERROR)
+    }
+}
+
 fn cv_score<T: Clone, M>(
     x: &Matrix,
     y: &Array1<T>,
@@ -163,19 +193,15 @@ fn cv_score<T: Clone, M>(
     splits: &Folds,
     fit: &impl Fn(&Matrix, &Array1<T>) -> Result<M>,
     score: &impl Fn(&M, &Matrix, &Array1<T>) -> Result<f64>,
-) -> Result<f64> {
+) -> Result<FoldTotal> {
     let subset = x.select(Axis(1), columns);
-    let mut sum = 0.;
+    let mut sum = FoldTotal::default();
     splits.visit(&subset, y, |fold| {
         let model = fit(&fold.train, &fold.targets)?;
         let value = score(&model, &fold.test, &y.select(Axis(0), &fold.indices))?;
-        sum += value;
-        if !sum.is_finite() {
-            return Err("validation score must be finite");
-        }
-        Ok(())
+        sum.add(value)
     })?;
-    Ok(sum / splits.len() as f64)
+    Ok(sum)
 }
 
 impl Default for RFECV {
@@ -236,7 +262,7 @@ impl RFECV {
             counts.push(counts.last().unwrap().saturating_sub(self.step).max(min));
         }
         counts.reverse();
-        let mut scores = vec![0.; counts.len()];
+        let mut totals = vec![FoldTotal::default(); counts.len()];
         splits.visit(x, y, |fold| {
             let yv = y.select(Axis(0), &fold.indices);
             let mut indices: Vec<_> = (0..x.ncols()).collect();
@@ -244,10 +270,7 @@ impl RFECV {
             for i in (0..counts.len()).rev() {
                 let model = fit(&fold.train.select(Axis(1), &indices), &fold.targets)?;
                 let value = score(&model, &fold.test.select(Axis(1), &indices), &yv)?;
-                scores[i] += value;
-                if !scores[i].is_finite() {
-                    return Err("validation score must be finite");
-                }
+                totals[i].add(value)?;
                 if i > 0 {
                     let weights = importance(&model)?;
                     let remove = indices.len() - counts[i - 1];
@@ -256,17 +279,17 @@ impl RFECV {
             }
             Ok(())
         })?;
-        // Compare totals before division, as in RFECV. Rounding each
-        // fold's contribution separately can break an exact accuracy tie.
+        // Widths are in ascending order, so a tie keeps the narrower model.
         let mut best = 0;
-        for i in 1..scores.len() {
-            if scores[i] > scores[best] {
+        for i in 1..totals.len() {
+            if totals[i] > totals[best] {
                 best = i;
             }
         }
-        for value in &mut scores {
-            *value /= splits.len() as f64;
-        }
+        let scores = totals
+            .iter()
+            .map(|total| total.mean(splits.len()))
+            .collect::<Result<_>>()?;
         let mut result = eliminate(x, y, counts[best], self.step, &fit, &importance)?;
         result.cv_scores = scores;
         Ok(result)
@@ -332,13 +355,14 @@ impl SequentialFeatureSelector {
                 }
                 mask[candidate] = !self.backward;
                 let columns: Vec<_> = (0..p).filter(|&j| mask[j]).collect();
-                let value = cv_score(x, y, &columns, &splits, &fit, &score)?;
+                let total = cv_score(x, y, &columns, &splits, &fit, &score)?;
+                let mean = total.mean(splits.len())?;
                 mask[candidate] = self.backward;
-                if best.is_none_or(|(_, old)| value > old) {
-                    best = Some((candidate, value));
+                if best.as_ref().is_none_or(|(_, old, _)| total > *old) {
+                    best = Some((candidate, total, mean));
                 }
             }
-            let (chosen, value) = best.ok_or("no candidate features")?;
+            let (chosen, _, value) = best.ok_or("no candidate features")?;
             mask[chosen] = !self.backward;
             if self.backward {
                 count -= 1;
