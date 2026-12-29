@@ -5,6 +5,7 @@ use crate::{
     sample_weight::Rules,
     tree::{
         DecisionTreeClassifier, DecisionTreeRegressor, Tree, TreeOptions, check_features, encode,
+        forest::exact_leaf_mean,
         split::{self, Target},
     },
 };
@@ -329,8 +330,16 @@ impl FittedBaggingRegressor {
             .with_min_len(256)
             .enumerate()
             .for_each(|(i, value)| {
-                for m in &self.members {
-                    *value += scale * m.leaf(x, i)[0];
+                let leaves = self.members.iter().map(|m| m.leaf(x, i)[0]);
+                for v in leaves.clone() {
+                    let term = scale * v;
+                    // Scaling first can erase subnormal contributions. Near
+                    // MAX even a sum of scaled leaves can round to infinity.
+                    if (v != 0. && term.abs() <= f64::MIN_POSITIVE) || v.abs() > f64::MAX / 2. {
+                        *value = exact_leaf_mean(leaves);
+                        return;
+                    }
+                    *value += term;
                 }
             });
         Ok(out)

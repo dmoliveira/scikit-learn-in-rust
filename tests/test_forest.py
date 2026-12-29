@@ -11,6 +11,31 @@ from sklearn.model_selection import train_test_split
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("name", ["RandomForestRegressor", "ExtraTreesRegressor", "BaggingRegressor"])
+def test_extreme_leaf_averages_survive_reload(restore, name):
+    from scipy.sparse import csr_matrix
+
+    x = np.zeros((8, 2))
+    for value in (np.finfo(float).max, -1e308, np.nextafter(0., 1.)):
+        y = np.full(len(x), value)
+        fit = getattr(rust, name)(n_estimators=11, random_state=0).fit(csr_matrix(x), y)
+        assert_array_equal(fit.predict(x), y)
+        assert_array_equal(restore(fit).predict(csr_matrix(x)), y)
+
+
+@pytest.mark.parametrize("name", ["RandomForestRegressor", "ExtraTreesRegressor"])
+def test_extreme_out_of_bag_means_match_the_constant_target(restore, name):
+    x = np.zeros((8, 2))
+    y = np.full(len(x), 1e308)
+    cfg = getattr(rust, name)(n_estimators=64, random_state=0, bootstrap=True, oob_score=True)
+    counts = clone(cfg).fit(x, np.ones(len(x))).oob_counts_
+    assert np.all(counts > 1)
+    for model in (cfg.fit(x, y), restore(cfg)):
+        assert_array_equal(model.oob_counts_, counts)
+        assert_array_equal(model.oob_prediction_, y)
+        assert model.oob_score_ == 1.
+
+
 @pytest.mark.parametrize("name", ["RandomForestClassifier", "ExtraTreesClassifier"])
 def test_balanced_forest_changes_the_winner_in_a_single_leaf(name):
     x = np.ones((4, 1))

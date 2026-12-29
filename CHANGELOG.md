@@ -243,6 +243,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   multiplying row losses by very large or small weights would overflow
   or round away the error
   ([#969](https://github.com/dmoliveira/scikit-learn-in-rust/issues/969)).
+- `RandomForestRegressor` and `ExtraTreesRegressor` keep finite predictions
+  when the sum of the tree responses overflows, including out-of-bag
+  predictions. `BaggingRegressor` also preserves tiny contributions that
+  would round to zero before addition
+  ([#973](https://github.com/dmoliveira/scikit-learn-in-rust/issues/973)).
 - `GaussianProcessRegressor` with `normalize_y` preserves uncertainty
   when closely spaced readings share a large offset. The
   [repeated sensor example](https://github.com/dmoliveira/scikit-learn-in-rust/issues/955)

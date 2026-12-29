@@ -132,6 +132,31 @@ fn sparse_bags_support_subsets_and_reject_invalid_shapes() -> Result<()> {
 }
 
 #[test]
+fn bagging_averages_before_rounding_at_the_limits() -> Result<()> {
+    let x = Matrix::zeros((4, 2));
+    let csr = Features::from(&x).to_csr()?;
+    for value in [f64::from_bits(1), -f64::from_bits(3), f64::MAX, -f64::MAX] {
+        let y = Vector::from_elem(4, value);
+        for n in [2, 11] {
+            let fit = BaggingRegressor::new().with_n_estimators(n).fit(&csr, &y)?;
+            assert_eq!(fit.predict(&x)?, y);
+            assert_eq!(fit.predict(&csr)?, y);
+        }
+    }
+    // Two single-row draws from different rows: 1/2 + 5/2 in units
+    // of the smallest subnormal rounds to 3 only after combining them.
+    let fit = BaggingRegressor::new()
+        .with_n_estimators(2)
+        .with_max_samples(Some(1))
+        .fit(
+            &array![[0.], [1.]],
+            &array![f64::from_bits(1), f64::from_bits(5)],
+        )?;
+    assert_eq!(fit.predict(&array![[0.]])?[0].to_bits(), 3);
+    Ok(())
+}
+
+#[test]
 fn sample_probabilities_control_draws_and_fractional_counts() -> Result<()> {
     // A distinct label per row makes the single stump's predictions a
     // normalized histogram of the row draws from RandomState(0)'s first bag.
