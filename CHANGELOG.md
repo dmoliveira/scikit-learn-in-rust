@@ -228,6 +228,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `SimpleImputer`, the `KNNImputer` fallback and `NearestCentroid` keep
+  small readings when large values cancel at multiple scales. Refit to
+  update stored means and class centers
+  ([#927](https://github.com/dmoliveira/scikit-learn-in-rust/issues/927)).
 - Neighbor regressors and `KNNImputer` preserve finite means when large
   responses cancel, constant donors approach the limits of `f64`, or a
   small inverse distance still contributes to the answer

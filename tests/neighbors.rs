@@ -269,6 +269,29 @@ fn centroid_counts_omitted_zeros_and_preserves_a_small_residual() -> Result<()> 
 }
 
 #[test]
+fn two_canceling_pairs_preserve_the_nearest_class_in_both_row_orders() -> Result<()> {
+    let (a, b) = (2f64.powi(200), 2f64.powi(60));
+    let labels = array![0, 0, 0, 0, 0, 1];
+    let q = array![[1.], [0.5]];
+    let sq = csr::Features::from(&q).to_csr()?;
+    for x in [
+        array![[a], [b], [5.], [-b], [-a], [0.5]],
+        array![[a], [-a], [b], [-b], [5.], [0.5]],
+    ] {
+        let sx = csr::Features::from(&x).to_csr()?;
+        for model in [
+            NearestCentroid::fit(&x, &labels)?,
+            NearestCentroid::fit_sparse(&sx, &labels)?,
+        ] {
+            assert_eq!(model.centroids(), &array![[1.], [0.5]]);
+            assert_eq!(model.predict(&q)?, array![0, 1]);
+            assert_eq!(model.predict_sparse(&sq)?, array![0, 1]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn centroid_mean_survives_both_subtraction_and_sum_overflow() -> Result<()> {
     let m = f64::MAX;
     let x = array![[m, -m, m, m], [m, m, -m, -m]].reversed_axes();
