@@ -5,7 +5,8 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _fresh_estimator, _not_fitted, _tags_of
+from ._base import (_array, _Classifier, _Estimator, _fresh_estimator, _label_array, _label_pair,
+                    _not_fitted, _tags_of)
 from ._members import _ordered_map, _workers
 from ._row_types import _Rows
 from .frozen import FrozenEstimator
@@ -30,7 +31,7 @@ def _use_ensemble(option, base):
 
 
 def _class_order(model, classes):
-    labels = np.asarray(model.classes_)
+    labels, classes = _label_pair(_label_array(model.classes_), classes)
     if np.array_equal(labels, classes):
         return None
     order = np.argsort(labels)
@@ -103,7 +104,7 @@ class CalibratedClassifierCV(_Classifier):
         ensemble = _use_ensemble(self.ensemble, base)
         x = self._numeric_rows(X)
         n = x.shape[0]
-        y_arr = np.asarray(y)
+        y_arr = _label_array(y)
         classes, codes = self._labels(y_arr)
         if n != len(codes) or len(classes) < 2:
             raise ValueError("Expected aligned features and at least two classes")

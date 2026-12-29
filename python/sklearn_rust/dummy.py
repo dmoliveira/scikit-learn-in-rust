@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import _Classifier, _Regressor, _responses, _seed, _weight_vector
+from ._base import _Classifier, _label_array, _label_pair, _Regressor, _responses, _seed, _weight_vector
 
 
 def _shape(X):
@@ -34,7 +34,8 @@ class _Dummy:
         if self.strategy == "constant":
             if self.constant is None:
                 raise ValueError("Specify a constant target")
-            constants = np.asarray(self.constant).ravel()
+            constants = (_label_array(self.constant) if isinstance(self, _Classifier)
+                         else np.asarray(self.constant)).ravel()
             if len(constants) != targets.shape[1]:
                 raise ValueError("Expected one constant per output")
         return shape, weights, constants
@@ -62,7 +63,7 @@ class DummyClassifier(_Dummy, _Classifier):
         if self.random_state is not None and not isinstance(self.random_state, np.random.RandomState):
             _seed(self.random_state)
         sparse = hasattr(y, "tocsc")
-        targets = y.tocsc() if sparse else np.asarray(y)
+        targets = y.tocsc() if sparse else _label_array(y)
         if targets.ndim == 1:
             targets = targets.reshape(-1, 1)
         if targets.ndim != 2:
@@ -163,7 +164,8 @@ class DummyClassifier(_Dummy, _Classifier):
     def score(self, X, y, sample_weight=None):
         actual = self.predict(np.empty((_shape(y)[0], 0)) if X is None else X)
         actual = actual.toarray() if hasattr(actual, "toarray") else actual
-        expected = y.toarray() if hasattr(y, "toarray") else np.asarray(y)
+        expected = y.toarray() if hasattr(y, "toarray") else _label_array(y)
+        actual, expected = _label_pair(actual, expected)
         if self.n_outputs_ == 1:
             actual, expected = actual.ravel(), expected.ravel()
         if actual.shape != expected.shape:

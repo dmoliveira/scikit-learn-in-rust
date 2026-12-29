@@ -128,18 +128,52 @@ def test_splitter_and_pairwise_estimator_receive_distinct_arguments_without_a_ta
 
 
 @pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
-def test_perfect_weighted_score_does_not_hide_rounded_class_ids(kind):
-    labels = [0, 2**63, 2**63 + 1]
+@pytest.mark.parametrize("vote", [True, False])
+@pytest.mark.parametrize("first", [0, -1])
+def test_perfect_weighted_score_does_not_hide_rounded_class_ids(kind, vote, first):
+    labels = [first, 2**63, 2**63 + 1]
     # With adjacent classes in blocks, stratifying on rounded keys would
     # omit one of the two large labels from each training fold.
     x = np.repeat(np.eye(3), 4, axis=0)
     y = [v for v in labels for _ in range(4)]
     opts = dict(n_iter=2, random_state=1) if kind == "RandomizedSearchCV" else {}
-    model = getattr(rust, kind)(rust.RidgeClassifier(), {"alpha": [.1, 1.]}, cv=2, **opts)
+    base = rust.RidgeClassifier()
+    member = rust.VotingClassifier([("one", base)]) if vote else base
+    key = "one__alpha" if vote else "alpha"
+    model = getattr(rust, kind)(member, {key: [.1, 1.]}, cv=2, **opts)
     model.fit(x, y, sample_weight=[1, 2, 4] * 4)
     assert model.best_score_ == 1.
     # Comparing an ndarray to the original list can itself promote both to float.
     assert model.classes_.tolist() == model.predict(np.eye(3)).tolist() == labels
+
+
+@pytest.mark.parametrize("first", [0, -1])
+@pytest.mark.parametrize("typed", [False, True])
+def test_wrappers_preserve_class_ids_before_splitting_or_slicing_outputs(first, typed):
+    x = np.repeat(np.eye(3), 2, axis=0)
+    labels = [first, 2**63, 2**63 + 1]
+    y = [v for v in labels for _ in range(2)]
+    targets = [[v, v] for v in y]
+    if typed:
+        dtype = object if first < 0 else np.uint64
+        y = np.array(y, dtype=dtype)
+        targets = np.array(targets, dtype=dtype)
+    near = rust.KNeighborsClassifier(1)
+    for estimator in (rust.StackingClassifier([("one", near)], cv=2),
+                      rust.CalibratedClassifierCV(near, cv=2),
+                      rust.DummyClassifier()):
+        fitted = estimator.fit(x, y)
+        assert fitted.classes_.tolist() == labels
+        assert fitted.predict_proba(x).shape == (6, 3)
+    with pytest.raises(ValueError, match="binary"):
+        rust.TunedThresholdClassifierCV(near, cv=2, thresholds=[.25, .75]).fit(x, y)
+    multi = rust.MultiOutputClassifier(near, n_jobs=2).fit(x, targets)
+    assert [c.tolist() for c in multi.classes_] == [labels, labels]
+    assert multi.predict(np.eye(3)).tolist() == [[v, v] for v in labels]
+    assert multi.score(x, targets) == 1.
+    constant = rust.DummyClassifier(strategy="constant", constant=labels[1:]).fit(x, targets)
+    assert constant.predict(x[:1]).tolist() == [labels[1:]]
+    assert constant.score(x, targets) == 0.
 
 
 @pytest.mark.parametrize("suffix", [[], ["sale"]])

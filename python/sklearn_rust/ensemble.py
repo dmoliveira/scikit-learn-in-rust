@@ -5,8 +5,8 @@ from typing import Any
 import numpy as np
 
 from . import _native
-from ._base import (_array, _Classifier, _Estimator, _estimator_type_of, _features, _fresh_estimator,
-                    _input_names, _integer, _not_fitted, _Regressor, _require_full, _seed,
+from ._base import (_array, _Classifier, _csr_rows, _Estimator, _estimator_type_of, _features, _fresh_estimator,
+                    _input_names, _integer, _label_array, _not_fitted, _Regressor, _require_full, _seed,
                     _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._members import _EnsembleMembers
@@ -254,19 +254,27 @@ def _stack_partition(splits, n):
     """The final estimator needs exactly one held-out prediction per row."""
     if isinstance(splits, _native.PlainFolds):
         return splits  # Already a partition; each member can replay the compact plan.
-    visits = np.zeros(n, dtype=np.intp)
+    fold_of = np.zeros(n, dtype=np.intp)
+    visits = 0
     checked = []
-    for train, test in splits:
+    for fold, (train, test) in enumerate(splits, start=1):
         rows = np.asarray(test)
         if rows.dtype == bool and rows.shape == (n,):
             rows = np.flatnonzero(rows)
         if (rows.ndim != 1 or rows.dtype.kind not in "iu" or not rows.size
                 or rows.min() < 0 or rows.max() >= n):
             raise ValueError("Expected a partition of valid row indices")
-        np.add.at(visits, rows, 1)
+        fold_of[rows] = fold
+        visits += len(rows)
         checked.append((np.asarray(train), rows))
-    if not checked or np.any(visits != 1):
+    if visits != n or not fold_of.all():
         raise ValueError("Stacking requires validation folds to form a partition")
+    # Each position belongs to exactly one validation fold. A training set
+    # may omit other rows or reuse them across different folds.
+    for fold, (train, rows) in enumerate(checked, start=1):
+        overlap = rows[train[rows]] if train.dtype == bool else train[fold_of[train] == fold]
+        if overlap.size:
+            raise ValueError(f"Stacking fold {fold} uses row {overlap[0]} for both training and validation")
     return checked
 
 
@@ -360,7 +368,7 @@ class _Stacking(_EnsembleMembers):
         else:
             splits = _cv_splits(self.cv, x, y, classifier=classifier, groups=groups)
             splits = _stack_partition(splits, n)
-            rows = x.tocsr() if hasattr(x, "tocsr") else x
+            rows = _csr_rows(x) if hasattr(x, "tocsr") else x
 
         classes = None
         if classifier:
@@ -455,7 +463,7 @@ class StackingClassifier(_Stacking, _Classifier):
         self.stack_method = stack_method
 
     def fit(self, X, y, *, groups=None, sample_weight=None):
-        return self._fit_stack(X, np.asarray(y), groups, sample_weight)
+        return self._fit_stack(X, _label_array(y), groups, sample_weight)
 
     def predict(self, X):
         features = self.transform(X)

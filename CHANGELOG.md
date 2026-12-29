@@ -206,6 +206,18 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `GridSearchCV` and `RandomizedSearchCV` score fresh training rows when
   `return_train_score=True`, so an in-place scaler runs once per prediction
   ([#847](https://github.com/dmoliveira/scikit-learn-in-rust/issues/847)).
+- Python stacking preserves duplicate sparse readings when slicing training
+  and held-out rows, even when their sum exceeds the input dtype
+  ([#846](https://github.com/dmoliveira/scikit-learn-in-rust/issues/846)).
+- Python voting, stacking, calibration, threshold tuning, dummy and multi-output
+  classifiers keep adjacent wide integer labels distinct when fitting from lists
+  ([#848](https://github.com/dmoliveira/scikit-learn-in-rust/issues/848)).
+- `MultiOutputClassifier` and `ClassifierChain` require a matching target
+  matrix before scoring subset accuracy
+  ([#855](https://github.com/dmoliveira/scikit-learn-in-rust/issues/855)).
+- Python stacking now rejects a custom fold that trains on any of its own
+  validation rows, reporting the fold and an overlapping row before fitting
+  ([#858](https://github.com/dmoliveira/scikit-learn-in-rust/issues/858)).
 - Rust `TargetEncoder` uses exact fold totals for continuous targets with
   fixed smoothing. Reordering cancelling targets now preserves the prior and
   held-out means ([#839](https://github.com/dmoliveira/scikit-learn-in-rust/issues/839)).

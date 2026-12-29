@@ -14,6 +14,71 @@ from sklearn.model_selection import KFold
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("storage", [sparse.coo_array, sparse.coo_matrix])
+@pytest.mark.parametrize("classifier", [False, True])
+def test_stacking_widens_duplicate_readings_before_selecting_folds(storage, classifier):
+    rows = np.arange(4).repeat(2)
+    data = np.array([30, 150, 30, 100], dtype=np.uint8).repeat(2)
+    x = storage((data, (rows, rows * 0)), shape=(4, 1))
+    before = x.copy()
+    dense = np.array([[60.], [300.], [60.], [200.]])
+    y = np.array([0, 1, 0, 1])
+    for design in [x, x.astype(float), storage(dense), dense]:
+        if classifier:
+            model = rust.StackingClassifier([("near", rust.KNeighborsClassifier(1))],
+                                             final_estimator=rust.KNeighborsClassifier(1), cv=2)
+        else:
+            model = rust.StackingRegressor([("near", rust.KNeighborsRegressor(1))],
+                                            final_estimator=rust.KernelRidge(), cv=2)
+        model.fit(design, y)
+        assert_array_equal(model.transform(dense)[:, 0], y)
+        if classifier:
+            assert_array_equal(model.predict(dense), y)
+        else:
+            assert_allclose(model.final_estimator_.X_fit_[:, 0], y, rtol=0., atol=1e-12)
+            assert_allclose(model.predict([[300.]]), [2/3], rtol=0., atol=1e-12)
+    for field in ("data", "row", "col"):
+        assert_array_equal(getattr(x, field), getattr(before, field), strict=True)
+
+
+@pytest.mark.parametrize("classifier", [False, True])
+@pytest.mark.parametrize("mask_train", [False, True])
+@pytest.mark.parametrize("mask_test", [False, True])
+def test_stacking_rejects_overlap_in_last_fold_before_any_fit(classifier, mask_train, mask_test):
+    def select(rows, mask):
+        return np.isin(np.arange(6), rows) if mask else np.array(rows, dtype=np.uint8)
+
+    def plan(last):
+        return [(select(a, mask_train), select(b, mask_test)) for a, b in [
+            ([2, 3], [0, 1]), ([0, 1], [2, 3]), (last, [4, 5]),
+        ]]
+
+    x = np.arange(6.)[:, None]
+    y = [0, 1] * 3
+    wrapper = rust.StackingClassifier if classifier else rust.StackingRegressor
+    near = rust.KNeighborsClassifier if classifier else rust.KNeighborsRegressor
+    model = wrapper([("near", near(1))], cv=plan([0, 1, 2, 3])).fit(x, y)
+    before = model.predict(x)
+
+    class MustNotFit:
+        def fit(self, x, y):
+            pytest.fail("member fit ran before the last fold was validated")
+
+    model.set_params(estimators=[("trap", MustNotFit())], cv=plan([0, 1, 5]))
+    with pytest.raises(ValueError, match=r"fold 3 .*row 5"):
+        model.fit(x, y)
+    assert_array_equal(model.predict(x), before)
+
+
+def test_stacking_disjoint_predictions_stay_out_of_sample():
+    x = np.arange(4.)[:, None]
+    plan = [([2, 3], [0, 1]), ([0, 1], [2, 3])]
+    model = rust.StackingRegressor([("near", rust.KNeighborsRegressor(1))],
+                                   final_estimator=rust.KernelRidge(), cv=plan)
+    model.fit(x, [0., 0., 1., 1.])
+    assert_array_equal(model.final_estimator_.X_fit_[:, 0], [1., 1., 0., 0.])
+
+
 @pytest.mark.parametrize("classes", [2, 3])
 @pytest.mark.parametrize("passthrough", [False, True])
 def test_classifier_matches_mixed_member_scores_after_reload(classes, passthrough):

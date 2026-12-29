@@ -5,7 +5,7 @@ from typing import Any, Literal, TypeVar
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ._base import (_array, _Estimator, _fresh_estimator, _not_fitted, _Regressor,
+from ._base import (_array, _Estimator, _fresh_estimator, _label_array, _label_pair, _not_fitted, _Regressor,
                     _seed, _stack_blocks, _tags_of)
 from ._members import _ordered_map, _workers
 from ._row_types import _Rows
@@ -66,7 +66,10 @@ class MultiOutputRegressor(_IndependentOutputs, _Regressor):
 
 
 def _subset_accuracy(pred, y):
-    return float(np.mean(np.all(pred == np.asarray(y), axis=1)))
+    pred, targets = _label_pair(pred, _label_array(y))
+    if targets.shape != pred.shape:
+        raise ValueError(f"Expected one target per sample and output: {pred.shape}, got {targets.shape}")
+    return float(np.mean(np.all(pred == targets, axis=1)))
 
 
 class MultiOutputClassifier(_IndependentOutputs):
@@ -79,7 +82,7 @@ class MultiOutputClassifier(_IndependentOutputs):
 
     def fit(self: _Classification, X: _Rows, Y: ArrayLike) -> _Classification:
         x = self._numeric_rows(X)
-        estimators = self._fit_outputs(x, np.asarray(Y))
+        estimators = self._fit_outputs(x, _label_array(Y))
         self.classes_ = [m.classes_ for m in estimators]
         self.estimators_ = estimators
         self.n_features_in_ = x.shape[1]
