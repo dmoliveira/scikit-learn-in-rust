@@ -294,6 +294,9 @@ fn check_every_step_on_the_retained_axis() -> Result {
     invalid["initial"]["indicator"] = state["indicators"].clone();
     assert!(from_value::<ChainedImputation>(invalid).is_err());
     let mut invalid = state.clone();
+    invalid["indicators"]["marker"] = json!(-9.);
+    assert!(from_value::<ChainedImputation>(invalid).is_err());
+    let mut invalid = state.clone();
     invalid.as_object_mut().unwrap().remove("max_value");
     assert!(from_value::<ChainedImputation>(invalid).is_err());
     let mut invalid = state;
