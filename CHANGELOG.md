@@ -228,6 +228,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `r_regression`, `f_regression` and `f_classif` preserve small differences
+  on top of large timestamps in dense and CSR data
+  ([#940](https://github.com/dmoliveira/scikit-learn-in-rust/issues/940)).
 - `PLSRegression` and `PLSCanonical` try another response when the first
   has zero projection onto the predictors
   ([#938](https://github.com/dmoliveira/scikit-learn-in-rust/issues/938)).

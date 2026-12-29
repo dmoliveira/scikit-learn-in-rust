@@ -38,19 +38,33 @@ impl<'a> Columns<'a> {
 #[derive(Default, Clone, Copy)]
 struct Moment {
     n: usize,
+    // Keep the running mean relative to the first reading. The absolute
+    // mean of nearby timestamps may round back to one of the readings.
+    origin: f64,
     mean: f64,
     m2: f64,
 }
 
 impl Moment {
-    fn push(&mut self, x: f64) {
+    fn push(&mut self, x: f64) -> f64 {
+        if self.n == 0 {
+            self.origin = x;
+        }
+        let x = x - self.origin;
         self.n += 1;
         let d = x - self.mean;
         self.mean += d / self.n as f64;
         self.m2 += d * (x - self.mean);
+        d
+    }
+    fn difference(&self, other: &Self) -> f64 {
+        (self.origin - other.origin) + (self.mean - other.mean)
     }
     fn pad(&mut self, total: usize) {
         if self.n != total {
+            // Merge the group of implicit zeros in original coordinates.
+            self.mean += self.origin;
+            self.origin = 0.;
             let fraction = self.n as f64 / total as f64;
             self.m2 += self.mean.powi(2) * fraction * (total - self.n) as f64;
             self.mean *= fraction;
@@ -96,14 +110,17 @@ pub fn r_regression<'a>(x: impl Into<Features<'a>>, y: &Vector) -> Result<Vector
             let mut cross = 0.;
             let mut mean_y = 0.;
             columns.visit(j, |i, v| {
-                let dx = v - feature.mean;
-                feature.push(v);
-                mean_y += (y[i] - mean_y) / feature.n as f64;
-                cross += dx * (y[i] - mean_y);
+                let dx = feature.push(v);
+                let dy = y[i] - target.origin;
+                mean_y += (dy - mean_y) / feature.n as f64;
+                cross += dx * (dy - mean_y);
             });
             // Among omitted rows x is zero; only the shift of the target
             // mean between the stored subset and all rows affects covariance.
-            cross += feature.n as f64 * feature.mean * (mean_y - target.mean);
+            if feature.n < n {
+                cross +=
+                    feature.n as f64 * (feature.origin + feature.mean) * (mean_y - target.mean);
+            }
             feature.pad(n);
             if feature.m2 == 0. {
                 return Ok(0.);
@@ -209,19 +226,21 @@ fn class_scores(x: Features<'_>, y: &Labels, chi: bool) -> Result<(Vector, Vecto
                 || vec![Moment::default(); k],
                 |groups, j| {
                     groups.fill(Moment::default());
-                    columns.visit(j, |i, v| groups[ids[i]].push(v));
+                    columns.visit(j, |i, v| {
+                        groups[ids[i]].push(v);
+                    });
                     for (g, &m) in groups.iter_mut().zip(&counts) {
                         g.pad(m);
                     }
-                    let origin = groups[0].mean;
+                    let origin = &groups[0];
                     let mean = groups
                         .iter()
-                        .map(|g| g.n as f64 * (g.mean - origin))
+                        .map(|g| g.n as f64 * g.difference(origin))
                         .sum::<f64>()
                         / n as f64;
                     let between = groups
                         .iter()
-                        .map(|g| g.n as f64 * ((g.mean - origin) - mean).powi(2))
+                        .map(|g| g.n as f64 * (g.difference(origin) - mean).powi(2))
                         .sum::<f64>();
                     let within = groups.iter().map(|g| g.m2).sum::<f64>();
                     if !between.is_finite() || !within.is_finite() {
