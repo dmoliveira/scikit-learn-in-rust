@@ -1,6 +1,10 @@
 //! Check the flat, depth-first layout before prediction can follow any indices.
-use super::{FittedDecisionTreeClassifier, FittedDecisionTreeRegressor, Node, Tree};
+use super::{
+    FittedDecisionTreeClassifier, FittedDecisionTreeRegressor, MultiTreeClassifier,
+    MultiTreeRegressor, Node, Tree,
+};
 use crate::Vector;
+use ndarray::{ArrayView1, Axis, Slice};
 use serde::{Deserialize, Deserializer, de::Error};
 
 pub(crate) fn class_count(classes: &[usize]) -> crate::Result<usize> {
@@ -32,6 +36,12 @@ pub(crate) struct TreeState {
 
 impl TreeState {
     pub(crate) fn restore(self, classes: Option<usize>) -> crate::Result<Tree> {
+        self.restore_with(|row| valid_prediction(row, classes))
+    }
+    pub(super) fn restore_with(
+        self,
+        valid: impl Fn(ArrayView1<'_, f64>) -> bool,
+    ) -> crate::Result<Tree> {
         let Self {
             nodes,
             importance,
@@ -71,7 +81,7 @@ impl TreeState {
                     pending.push((i + 1, right, level + 1));
                 }
                 Node::Leaf(values) => {
-                    if i + 1 != end || !valid_prediction(values.view(), classes) {
+                    if i + 1 != end || !valid(values.view()) {
                         return Err("invalid tree leaf");
                     }
                 }
@@ -86,6 +96,63 @@ impl TreeState {
             impurity_decrease,
             depth,
         })
+    }
+}
+
+pub(super) fn class_width(classes: &[Vec<usize>]) -> crate::Result<usize> {
+    if classes.is_empty() {
+        return Err("expected at least one output");
+    }
+    classes.iter().try_fold(0usize, |width, names| {
+        width
+            .checked_add(class_count(names)?)
+            .ok_or("too many tree classes")
+    })
+}
+
+pub(super) fn valid_votes(row: ArrayView1<'_, f64>, classes: &[Vec<usize>], width: usize) -> bool {
+    let mut start = 0;
+    row.len() == width
+        && classes.iter().all(|names| {
+            let end = start + names.len();
+            let votes = row.slice_axis(Axis(0), Slice::from(start..end));
+            start = end;
+            valid_prediction(votes, Some(names.len()))
+        })
+}
+
+impl<'de> Deserialize<'de> for MultiTreeClassifier {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename = "MultiTreeClassifier", deny_unknown_fields)]
+        struct State {
+            tree: TreeState,
+            classes: Vec<Vec<usize>>,
+        }
+        let State { tree, classes } = State::deserialize(d)?;
+        let width = class_width(&classes).map_err(D::Error::custom)?;
+        let tree = tree
+            .restore_with(|row| valid_votes(row, &classes, width))
+            .map_err(D::Error::custom)?;
+        Ok(Self { tree, classes })
+    }
+}
+
+impl<'de> Deserialize<'de> for MultiTreeRegressor {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename = "MultiTreeRegressor", deny_unknown_fields)]
+        struct State {
+            tree: TreeState,
+            outputs: usize,
+        }
+        let State { tree, outputs } = State::deserialize(d)?;
+        let tree = tree
+            .restore_with(|row| {
+                outputs > 0 && row.len() == outputs && row.iter().all(|v| v.is_finite())
+            })
+            .map_err(D::Error::custom)?;
+        Ok(Self { tree, outputs })
     }
 }
 

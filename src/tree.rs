@@ -1,4 +1,4 @@
-//! Single-output CART and randomized trees with weighted leaves and NaN routing.
+//! CART and randomized trees with weighted leaves and NaN routing.
 //! Features are compared at `f32` precision, targets and statistics use `f64`.
 //! Dense rows may contain NaNs. In finite CSR rows an absent entry is zero.
 //!
@@ -20,6 +20,8 @@ pub(crate) mod boosting;
 #[cfg(feature = "serde")]
 pub(crate) mod checkpoint;
 pub(crate) mod forest;
+mod multiple;
+pub use multiple::{MultiTreeClassifier, MultiTreeRegressor};
 pub(crate) mod split;
 use split::Target;
 
@@ -132,6 +134,17 @@ fn raw_left(v: f64, threshold: f64, missing_left: bool) -> bool {
 }
 
 impl Tree {
+    fn responses(&self, x: Features<'_>, width: usize) -> Result<Matrix> {
+        check_features(x, self.n_features())?;
+        let mut out = Matrix::zeros((x.shape().0, width));
+        out.axis_iter_mut(Axis(0))
+            .into_par_iter()
+            .with_min_len(256)
+            .enumerate()
+            .for_each(|(i, mut row)| row.assign(self.leaf_at(x, i).1));
+        Ok(out)
+    }
+
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
     }
@@ -286,15 +299,7 @@ impl FittedDecisionTreeClassifier {
             .map(Labels::from_vec)
     }
     pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
-        let x = x.into();
-        check_features(x, self.n_features())?;
-        let mut out = Matrix::zeros((x.shape().0, self.classes.len()));
-        out.axis_iter_mut(Axis(0))
-            .into_par_iter()
-            .with_min_len(256)
-            .enumerate()
-            .for_each(|(i, mut row)| row.assign(self.leaf_at(x, i).1));
-        Ok(out)
+        self.responses(x.into(), self.classes.len())
     }
     pub fn predict_log_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         Ok(self.predict_proba(x)?.mapv_into(f64::ln))
@@ -359,6 +364,22 @@ macro_rules! classifier {
                 self.criterion = v;
                 self
             }
+            /// One shared partition with a sorted class vocabulary per target column.
+            pub fn fit_multiple<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &crate::Array2<usize>,
+                weights: Option<&Vector>,
+            ) -> Result<MultiTreeClassifier> {
+                let labels = split::ClassTargets::encode(y)?;
+                let target = split::Multiple::Classes(&labels, self.criterion);
+                let w = multiple::row_weights(y.nrows(), weights);
+                let tree = split::build(x.into(), target, &w, self.options, $random)?;
+                Ok(MultiTreeClassifier {
+                    tree,
+                    classes: labels.classes,
+                })
+            }
             pub fn fit_with_sample_weight<'a>(
                 &self,
                 x: impl Into<Features<'a>>,
@@ -378,6 +399,26 @@ macro_rules! regressor {
     ($name:ident,$random:expr) => {
         options!($name, Vector, FittedDecisionTreeRegressor);
         impl $name {
+            /// Choose splits by mean squared error averaged over the targets.
+            pub fn fit_multiple<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &Matrix,
+                weights: Option<&Vector>,
+            ) -> Result<MultiTreeRegressor> {
+                let w = multiple::row_weights(y.nrows(), weights);
+                let tree = split::build(
+                    x.into(),
+                    split::Multiple::Numbers(y),
+                    &w,
+                    self.options,
+                    $random,
+                )?;
+                Ok(MultiTreeRegressor {
+                    tree,
+                    outputs: y.ncols(),
+                })
+            }
             pub fn fit_with_sample_weight<'a>(
                 &self,
                 x: impl Into<Features<'a>>,
