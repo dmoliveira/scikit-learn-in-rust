@@ -1,5 +1,5 @@
 use super::{LinearModel, MultiLinearModel};
-use crate::{Axis, Matrix, Result, Vector, csr::Features};
+use crate::{Axis, Matrix, Result, Vector, csr::Features, mt19937::Mt19937};
 use std::ops::Deref;
 
 mod cv;
@@ -11,7 +11,45 @@ pub use cv::{
 };
 use solver::Solver;
 
-/// Cyclic coordinate descent for
+/// Feature visits in one sweep of Lasso or ElasticNet, including joint fits.
+///
+/// ```
+/// use sklearn_rust::{Matrix, array, linear_model::{CoordinateOrder, Lasso}};
+/// let x = Matrix::eye(4);
+/// let y = array![1., 2., 3., 4.];
+/// let cfg = Lasso::new().with_fit_intercept(false).with_alpha(0.0625).with_max_iter(1);
+/// let fit = cfg.fit_with_order(&x, &y, None, CoordinateOrder::Random(0))?;
+/// // One sweep visits features 1, 2, 2, 3. Feature 0 still needs an update.
+/// assert_eq!(fit.coef, array![0., 1.75, 2.75, 3.75]);
+/// assert!(!fit.converged);
+/// # Ok::<_, sklearn_rust::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CoordinateOrder {
+    /// Visit every column in order. This is the default for `fit`.
+    #[default]
+    Cyclic,
+    /// Draw as many columns as there are features, with replacement.
+    /// A joint fit updates every response for the chosen feature at once.
+    Random(u32),
+}
+
+impl CoordinateOrder {
+    // Each penalty gets a fresh stream, so a change in its iteration count
+    // cannot change the draws for the next penalty on the path.
+    fn seeds(self) -> impl Iterator<Item = u32> {
+        let mut rng = match self {
+            Self::Cyclic => None,
+            Self::Random(seed) => Some(Mt19937::new(seed)),
+        };
+        std::iter::from_fn(move || {
+            rng.as_mut()
+                .map(|r| (r.interval(i32::MAX as usize - 1) as u32).max(1))
+        })
+    }
+}
+
+/// Coordinate descent for
 /// `||y-Xw||²/(2n) + alpha * (l1_ratio * ||w||₁ + (1-l1_ratio) * ||w||²/2)`.
 ///
 /// Lasso and ElasticNet, including joint fits and cross-validation, normalize
@@ -192,6 +230,17 @@ impl Lasso {
         self.0.fit_with_sample_weight(x, y, w)
     }
 
+    /// Choose a feature order and optional sample weights.
+    pub fn fit_with_order<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        weights: Option<&Vector>,
+        order: CoordinateOrder,
+    ) -> Result<CoordinateFit> {
+        self.0.fit_with_order(x, y, weights, order)
+    }
+
     /// Fit each target separately with the same L1 penalty and optional row weights.
     /// Use [`MultiTaskLasso`] for a penalty that couples the targets.
     pub fn fit_multiple<'a>(
@@ -201,6 +250,17 @@ impl Lasso {
         weights: Option<&Vector>,
     ) -> Result<MultiCoordinateFit> {
         self.0.fit_multiple(x, y, weights)
+    }
+
+    /// Fit each response independently, restarting the chosen order for each.
+    pub fn fit_multiple_with_order<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Matrix,
+        weights: Option<&Vector>,
+        order: CoordinateOrder,
+    ) -> Result<MultiCoordinateFit> {
+        self.0.fit_multiple_with_order(x, y, weights, order)
     }
 }
 
@@ -216,7 +276,7 @@ impl ElasticNet {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<CoordinateFit> {
-        self.single(x.into(), y, None)
+        self.fit_with_order(x, y, None, CoordinateOrder::Cyclic)
     }
     /// A common nonzero factor, including −1, cancels during normalization.
     pub fn fit_with_sample_weight<'a>(
@@ -225,7 +285,7 @@ impl ElasticNet {
         y: &Vector,
         w: &Vector,
     ) -> Result<CoordinateFit> {
-        self.single(x.into(), y, Some(w))
+        self.fit_with_order(x, y, Some(w), CoordinateOrder::Cyclic)
     }
 
     /// Fit a matrix of targets with independent penalties and stopping tests.
@@ -237,15 +297,36 @@ impl ElasticNet {
         y: &Matrix,
         weights: Option<&Vector>,
     ) -> Result<MultiCoordinateFit> {
-        Solver::independent(x.into(), y, weights, *self)
+        self.fit_multiple_with_order(x, y, weights, CoordinateOrder::Cyclic)
     }
 
-    fn single(&self, x: Features<'_>, y: &Vector, w: Option<&Vector>) -> Result<CoordinateFit> {
-        Ok(
-            Solver::new(x, y.view().insert_axis(Axis(1)), w, self.fit_intercept)?
-                .fit(*self)?
-                .single(),
-        )
+    /// Fit each response independently, restarting the chosen order for each.
+    pub fn fit_multiple_with_order<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Matrix,
+        weights: Option<&Vector>,
+        order: CoordinateOrder,
+    ) -> Result<MultiCoordinateFit> {
+        Solver::independent(x.into(), y, weights, *self, order)
+    }
+
+    /// Choose a feature order and optional sample weights.
+    pub fn fit_with_order<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        weights: Option<&Vector>,
+        order: CoordinateOrder,
+    ) -> Result<CoordinateFit> {
+        Ok(Solver::new(
+            x.into(),
+            y.view().insert_axis(Axis(1)),
+            weights,
+            self.fit_intercept,
+        )?
+        .fit(*self, order)?
+        .single())
     }
 }
 
@@ -260,7 +341,7 @@ macro_rules! joint {
     ($name:ident) => {
         impl $name {
             pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Matrix) -> Result<MultiTaskFit> {
-                Solver::new(x.into(), y.view(), None, self.0.fit_intercept)?.fit(self.0)
+                self.fit_with_order(x, y, None, CoordinateOrder::Cyclic)
             }
             pub fn fit_with_sample_weight<'a>(
                 &self,
@@ -268,7 +349,17 @@ macro_rules! joint {
                 y: &Matrix,
                 w: &Vector,
             ) -> Result<MultiTaskFit> {
-                Solver::new(x.into(), y.view(), Some(w), self.0.fit_intercept)?.fit(self.0)
+                self.fit_with_order(x, y, Some(w), CoordinateOrder::Cyclic)
+            }
+            /// Choose the order of feature blocks and optional sample weights.
+            pub fn fit_with_order<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &Matrix,
+                weights: Option<&Vector>,
+                order: CoordinateOrder,
+            ) -> Result<MultiTaskFit> {
+                Solver::new(x.into(), y.view(), weights, self.0.fit_intercept)?.fit(self.0, order)
             }
         }
     };

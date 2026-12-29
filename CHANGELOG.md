@@ -13,6 +13,11 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Choose [random coordinate updates](docs/bounded-folds.md#which-features-does-a-random-sweep-visit)
+  in Lasso, ElasticNet and their multitask and cross-validation variants.
+  Use `CoordinateOrder::Random(seed)` in Rust or `selection="random"`
+  with `random_state` in Python. The default remains cyclic
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Fit [weighted kernel densities](docs/sample-weights.md#what-changes-when-a-kernel-has-more-weight)
   with Gaussian, exponential, top-hat, Epanechnikov, linear or cosine
   kernels. Rust and Python support fixed, Scott and Silverman bandwidths

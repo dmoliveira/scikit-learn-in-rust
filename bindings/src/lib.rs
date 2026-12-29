@@ -161,8 +161,10 @@ impl Linear {
         y: &Bound<'py, PyAny>,
         settings: (f64, f64, bool, usize, f64, bool),
         weights: Option<Y<'_>>,
+        seed: Option<u32>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let (alpha, l1_ratio, fit_intercept, max_iter, tol, positive) = settings;
+        let order = coordinate::order(seed);
         let cfg = ElasticNet {
             alpha,
             l1_ratio,
@@ -175,7 +177,7 @@ impl Linear {
         if let Ok(targets) = y.extract::<X<'_>>() {
             let targets = targets.as_array().to_owned();
             let fit = py
-                .detach(|| cfg.fit_multiple(x.view(), &targets, w.as_ref()))
+                .detach(|| cfg.fit_multiple_with_order(x.view(), &targets, w.as_ref(), order))
                 .map_err(invalid)?;
             return Ok((
                 robust::Responses(fit.model),
@@ -188,10 +190,7 @@ impl Linear {
         }
         let y = y.extract::<Y<'_>>()?.as_array().to_owned();
         let fit = py
-            .detach(|| match w {
-                Some(w) => cfg.fit_with_sample_weight(x.view(), &y, &w),
-                None => cfg.fit(x.view(), &y),
-            })
+            .detach(|| cfg.fit_with_order(x.view(), &y, w.as_ref(), order))
             .map_err(invalid)?;
         Ok((Self(fit.model), fit.n_iter, fit.dual_gap, fit.converged)
             .into_pyobject(py)?

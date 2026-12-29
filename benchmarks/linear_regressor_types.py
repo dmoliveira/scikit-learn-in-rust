@@ -75,7 +75,8 @@ def check(return_std: bool) -> None:
     assert_type(glm.score(x, y + 10., sample_weight=weights), float)
     assert_type(ElasticNet().fit(x, y), ElasticNet)
     assert_type(Lasso().fit(x, y, weights), Lasso)
-    independent = assert_type(ElasticNet().fit(x, targets, weights), ElasticNet)
+    independent = assert_type(ElasticNet(selection="random", random_state=np.uint32(12))
+                              .fit(x, targets, weights), ElasticNet)
     assert_type(independent.n_iter_, int | list[int])
     assert_type(independent.dual_gap_, float | NDArray[np.float64])
     assert_type(independent.converged_, bool)
@@ -87,7 +88,8 @@ def check(return_std: bool) -> None:
     assert_type(ElasticNetCV(alphas=[.1, 1.]).fit(x, y), ElasticNetCV)
     assert_type(LassoCV(alphas=8).fit(x, y), LassoCV)
     assert_type(MultiTaskElasticNetCV(alphas=8).fit(x, targets), MultiTaskElasticNetCV)
-    path = assert_type(SharedPath(alphas=8).fit(x, targets, weights), SharedPath)
+    path = assert_type(SharedPath(alphas=8, selection="random", random_state=np.random.RandomState(7))
+                       .fit(x, targets, weights), SharedPath)
     assert_type(path.predict(q), NDArray[np.float64])
     assert_type(path.dual_gap_, float)
     assert_type(OrthogonalMatchingPursuit().fit(x, targets), OrthogonalMatchingPursuit)
@@ -107,6 +109,8 @@ def check(return_std: bool) -> None:
     assert_type(OrthogonalMatchingPursuitCV(cv=cv).fit(x, y, groups=groups), OrthogonalMatchingPursuitCV)
 
     if TYPE_CHECKING:
+        Lasso(selection="shuffle")  # type: ignore[arg-type]
+        ElasticNetCV(random_state="42")  # type: ignore[arg-type]
         Trend().fit(x)  # type: ignore[call-arg]
         path.fit(x, targets, weights, groups)  # type: ignore[call-arg]
         model.predict(q, return_std="yes")  # type: ignore[call-overload]

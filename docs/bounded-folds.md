@@ -83,6 +83,32 @@ also have their own pools. Each member needs space for inputs and fitted
 state beyond its temporary fold buffers. Compare the [measured fit widths](#does-fitting-more-members-at-once-help)
 before increasing both levels of concurrency.
 
+## Which features does a random sweep visit?
+
+Lasso and ElasticNet visit columns in order by default. With
+`CoordinateOrder::Random(0)` in Rust or `selection="random", random_state=0`
+in Python, the first four draws for a four-column design are `1, 2, 2, 3`.
+Column 2 gets two updates and column 0 waits for a later sweep. The solver
+checks the dual gap over **all** columns before declaring convergence.
+
+For the identity matrix, no intercept and `alpha=1/16`, each visited
+coefficient shrinks from its target by `4 × alpha = 0.25`. The first
+coefficient remains zero after one sweep. See the
+[one-sweep calculation and fold errors](../tests/coordinate_order.rs).
+
+Use `fit_with_order` in Rust, or `fit_multiple_with_order` for independent
+responses. A joint fit updates a whole feature block at once. Independent
+fits restart the seed for each response. In cross-validation, each fold
+and L1 ratio gets the same initial seed. The seed advances once per penalty
+on the descending path. The final fit restarts from the original seed, so
+changing the fold limit leaves the results unchanged.
+
+In Python, `random_state` can also be a NumPy `RandomState` or `None` for
+the global stream. Random selection takes one seed per fit from that stream.
+Cyclic selection consumes no draws. Rust samples from all columns, including
+zeros. Solvers that screen out features can take different steps and stop
+at different iterations, even with the same integer seed.
+
 ## How many copies does a fold need?
 
 Suppose the training rows are `[4, 0, 2]`. The solver wants a feature

@@ -109,10 +109,7 @@ pub(super) fn seed(rng: &mut Mt19937) -> u32 {
 fn shuffle(order: &mut [usize], seed: u32) {
     let mut s = seed.max(1);
     for i in 0..order.len() - 1 {
-        s ^= s << 13;
-        s ^= s >> 17;
-        s ^= s << 5;
-        let j = i + (s & 0x7fff_ffff) as usize % (order.len() - i);
+        let j = i + super::super::random_index(&mut s, order.len() - i);
         order.swap(i, j);
     }
 }

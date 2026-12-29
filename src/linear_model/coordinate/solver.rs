@@ -1,7 +1,7 @@
-//! Cyclic block coordinate descent. The one-target case reduces to soft
+//! Block coordinate descent. The one-target case reduces to soft
 //! thresholding. The same workspace can follow a descending penalty path.
 use super::{
-    ElasticNet, MultiCoordinateFit, MultiLinearModel, MultiTaskFit,
+    CoordinateOrder, ElasticNet, MultiCoordinateFit, MultiLinearModel, MultiTaskFit,
     design::{self, Center},
 };
 use crate::{
@@ -136,6 +136,7 @@ impl Solver {
         y: &Matrix,
         weights: Option<&Vector>,
         options: ElasticNet,
+        order: CoordinateOrder,
     ) -> Result<MultiCoordinateFit> {
         Self::check_data(x, y.view())?;
         let (p, q) = (x.shape().1, y.ncols());
@@ -155,6 +156,7 @@ impl Solver {
             dual_gap: Vector::zeros(q),
             converged: Vec::with_capacity(q),
         };
+        let seed = order.seeds().next();
         for (t, target) in y.columns().into_iter().enumerate() {
             if t > 0 {
                 solver.coef.fill(0.);
@@ -166,7 +168,7 @@ impl Solver {
                     return Err("coordinate descent overflow; rescale training data");
                 }
             }
-            let (steps, gap, ok) = solver.solve(options)?;
+            let (steps, gap, ok) = solver.solve(options, seed)?;
             result.model.intercept[t] = solver.intercept()?[0];
             result.model.coef.row_mut(t).assign(&solver.coef.column(0));
             result.n_iter.push(steps);
@@ -238,8 +240,12 @@ impl Solver {
         Ok(b)
     }
 
-    pub(super) fn fit(mut self, options: ElasticNet) -> Result<MultiTaskFit> {
-        let (n_iter, dual_gap, converged) = self.solve(options)?;
+    pub(super) fn fit(
+        mut self,
+        options: ElasticNet,
+        order: CoordinateOrder,
+    ) -> Result<MultiTaskFit> {
+        let (n_iter, dual_gap, converged) = self.solve(options, order.seeds().next())?;
         let intercept = self.intercept()?;
         Ok(MultiTaskFit {
             coef: self.coef.reversed_axes(),
@@ -250,9 +256,16 @@ impl Solver {
         })
     }
 
-    pub(super) fn solve(&mut self, options: ElasticNet) -> Result<(usize, f64, bool)> {
+    pub(super) fn solve(
+        &mut self,
+        options: ElasticNet,
+        mut seed: Option<u32>,
+    ) -> Result<(usize, f64, bool)> {
         let n = self.residual.ncols() as f64;
         let (p, q) = self.coef.dim();
+        if seed.is_some() && p > 1 << 31 {
+            return Err("random coordinate selection supports at most 2^31 features");
+        }
         let ElasticNet {
             alpha,
             l1_ratio,
@@ -288,7 +301,10 @@ impl Solver {
         }
         for it in 1..=max_iter {
             let (mut change, mut largest) = (0_f64, 0_f64);
-            for j in 0..p {
+            for step in 0..p {
+                let j = seed
+                    .as_mut()
+                    .map_or(step, |s| super::super::random_index(s, p));
                 let d = self.norms[j];
                 if d == 0. {
                     continue;
@@ -328,6 +344,8 @@ impl Solver {
                     *sum = r.dot(&c.root);
                 }
             }
+            // In a random sweep even zero change may mean we missed a
+            // useful feature. The dual gap checks every column.
             if change <= tol * largest || it == max_iter {
                 let gap = self.gap(&sums, l1, l2, positive)?;
                 if gap <= threshold || it == max_iter {

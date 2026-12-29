@@ -12,9 +12,9 @@ pub use pursuit::{
 };
 mod coordinate;
 pub use coordinate::{
-    AlphaGrid, CoordinateFit, CoordinateSelection, ElasticNet, ElasticNetCV, Lasso, LassoCV,
-    MultiCoordinateFit, MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskFit, MultiTaskLasso,
-    MultiTaskLassoCV, PathOptions, PenaltyPath,
+    AlphaGrid, CoordinateFit, CoordinateOrder, CoordinateSelection, ElasticNet, ElasticNetCV,
+    Lasso, LassoCV, MultiCoordinateFit, MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskFit,
+    MultiTaskLasso, MultiTaskLassoCV, PathOptions, PenaltyPath,
 };
 mod bayesian;
 pub use bayesian::{ARDRegression, BayesianFit, BayesianOptions, BayesianRidge};
@@ -55,6 +55,15 @@ pub use stochastic::{
 pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_linear::sgd;
+
+// The same 31-bit xorshift draws drive SGD row permutations and random
+// coordinate updates. Keep all 32 state bits between draws.
+fn random_index(state: &mut u32, width: usize) -> usize {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    (*state & 0x7fff_ffff) as usize % width
+}
 
 /// Why an iterative solver returned a model. Invalid inputs return `Err`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
