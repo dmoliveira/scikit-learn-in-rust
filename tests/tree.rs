@@ -25,14 +25,82 @@ fn weighted_classifier_routes_missing_and_keeps_class_order() -> Result<()> {
 fn zero_gain_root_unlocks_xor_and_respects_leaf_limits() -> Result<()> {
     let x = array![[0., 0.], [0., 1.], [1., 0.], [1., 1.]];
     let y = array![40, 10, 10, 40];
-    let cfg = DecisionTreeClassifier::new().with_criterion(ClassificationCriterion::Entropy);
-    let model = cfg.fit(&x, &y)?;
-    assert_eq!(model.predict(&x)?, y);
-    assert_eq!(model.n_leaves(), 4);
-    assert_eq!(model.feature_importances().sum(), 1.);
-    assert_eq!(cfg.with_min_samples_leaf(2).fit(&x, &y)?.depth(), 1);
-    assert_eq!(cfg.with_min_impurity_decrease(0.01).fit(&x, &y)?.depth(), 0);
-    assert!(cfg.with_min_samples_split(1).fit(&x, &y).is_err());
+    let csr = csr::Features::from(&x).to_csr()?;
+    let repeated = Matrix::from_shape_fn((20, 2), |(i, j)| x[[i % 4, j]]);
+    let labels = Labels::from_shape_fn(20, |i| y[i % 4]);
+    let weights = Vector::from_elem(4, 5.);
+    for criterion in [
+        ClassificationCriterion::Entropy,
+        ClassificationCriterion::LogLoss,
+        ClassificationCriterion::Gini,
+    ] {
+        let cfg = DecisionTreeClassifier::new().with_criterion(criterion);
+        for model in [
+            cfg.fit(&x, &y)?,
+            cfg.fit(&repeated, &labels)?,
+            cfg.fit_with_sample_weight(&x, &y, &weights)?,
+            cfg.fit_with_sample_weight(&csr, &y, &weights)?,
+        ] {
+            assert_eq!(model.predict(&x)?, y, "{criterion:?}");
+            assert_eq!(model.predict(&csr)?, y);
+            assert_eq!(model.n_leaves(), 4);
+            assert_eq!(model.feature_importances().sum(), 1.);
+        }
+        let limited = cfg.with_min_samples_leaf(2);
+        assert_eq!(limited.fit(&x, &y)?.depth(), 1);
+        let root = limited.fit_with_sample_weight(&x, &y, &weights)?;
+        assert_eq!(root.depth(), 1);
+        assert_eq!(root.impurity_decrease(), 0.);
+        assert_eq!(root.feature_importances(), &array![0., 0.]);
+        let blocked = cfg.with_min_impurity_decrease(0.01);
+        assert_eq!(blocked.fit(&x, &y)?.depth(), 0);
+        assert_eq!(
+            blocked.fit_with_sample_weight(&csr, &y, &weights)?.depth(),
+            0
+        );
+        assert!(cfg.with_min_samples_split(1).fit(&x, &y).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_small_positive_class_gain_still_counts_towards_the_threshold() -> Result<()> {
+    // The two children have probabilities (1 ± d) / 2. The Gini reduction
+    // is d² / 2; the entropy reduction is d² / (2 ln 2) + O(d^4).
+    let d = 2f64.powi(-18);
+    let x = array![[0.], [0.], [1.], [1.]];
+    let y = array![0, 1, 1, 0];
+    let w = array![1. + d, 1. - d, 1. + d, 1. - d];
+    for (criterion, factor) in [
+        (ClassificationCriterion::Gini, 1.),
+        (ClassificationCriterion::Entropy, std::f64::consts::LOG2_E),
+    ] {
+        let expected = d * d * factor / 2.;
+        let cfg = DecisionTreeClassifier::new().with_criterion(criterion);
+        let model = cfg
+            .with_min_impurity_decrease(expected * 0.9)
+            .fit_with_sample_weight(&x, &y, &w)?;
+        assert_eq!(model.n_leaves(), 2);
+        assert!((model.impurity_decrease() / expected - 1.).abs() < 1e-9);
+        let blocked = cfg
+            .with_min_impurity_decrease(expected * 1.1)
+            .fit_with_sample_weight(&x, &y, &w)?;
+        assert_eq!(blocked.n_leaves(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_class_mass_keeps_the_entropy_split_finite() -> Result<()> {
+    let x = array![[0.], [1.], [1.]];
+    let y = array![1, 2, 3];
+    let weights = array![1e-300, 1e40, 1e40];
+    let fit = DecisionTreeClassifier::new()
+        .with_criterion(ClassificationCriterion::Entropy)
+        .fit_with_sample_weight(&x, &y, &weights)?;
+    assert_eq!(fit.n_leaves(), 2);
+    assert_eq!(fit.feature_importances(), &array![1.]);
+    assert!(fit.impurity_decrease().is_finite());
     Ok(())
 }
 
