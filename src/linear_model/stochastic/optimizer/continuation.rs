@@ -20,9 +20,19 @@ pub(super) enum Saved {
         intercept: f64,
         standard: LinearModel,
     },
+    /// Nonzero-norm PA-I rows seen before the first averaged iterate.
+    /// Only needed after a skip, while `averaged` is still zero.
+    Pa1Pending(usize),
 }
 
 impl State {
+    pub(in crate::linear_model::stochastic) fn pending_pa(&self) -> Option<usize> {
+        match self.saved.as_deref() {
+            Some(Saved::Pa1Pending(active)) => Some(*active),
+            _ => None,
+        }
+    }
+
     pub(super) fn standard(&self) -> Iterate<'_> {
         match self.saved.as_deref() {
             Some(Saved::Standard { intercept, .. }) => (&self.last.coef, *intercept),
@@ -36,7 +46,7 @@ impl State {
             Some(Saved::Average { intercept, .. }) => return Some((&self.last.coef, *intercept)),
             Some(Saved::Standard { mean, .. }) => mean.as_ref()?,
             Some(Saved::Deferred(mean)) => mean,
-            None => self.mean.as_ref()?,
+            Some(Saved::Pa1Pending(_)) | None => self.mean.as_ref()?,
         };
         Some((&mean.coef, mean.intercept))
     }
@@ -87,8 +97,16 @@ impl State {
         let Some(saved) = self.saved.as_deref() else {
             return true;
         };
-        if self.stop_reason != super::SolverStop::PartialFit || self.seen < 2 || self.mean.is_some()
-        {
+        if self.mean.is_some() {
+            return false;
+        }
+        if let Saved::Pa1Pending(active) = *saved {
+            return matches!(cfg.learning_rate, SgdRate::Pa1(_))
+                && active < self.seen
+                && active.is_multiple_of(self.iterations)
+                && cfg.average.is_some_and(|start| active < start);
+        }
+        if self.stop_reason != super::SolverStop::PartialFit || self.seen < 2 {
             return false;
         }
         let valid = |m: &LinearModel| {
@@ -107,6 +125,7 @@ impl State {
             Saved::Standard { intercept, mean } => {
                 cfg.average.is_none() && intercept.is_finite() && mean.as_ref().is_none_or(valid)
             }
+            Saved::Pa1Pending(_) => unreachable!(),
         }
     }
 }

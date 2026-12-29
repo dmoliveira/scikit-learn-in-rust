@@ -586,7 +586,14 @@ impl Solver {
         } else {
             SolverStop::IterationLimit
         };
-        let mut t = seen;
+        // Before averaging starts, the number of eligible PA-I rows cannot
+        // be inferred from either the sample count or the empty average.
+        let pa_average = matches!(cfg.learning_rate, SgdRate::Pa1(_)) && cfg.average.is_some();
+        let mut t = if pa_average {
+            previous.and_then(State::pending_pa).unwrap_or(seen)
+        } else {
+            seen
+        };
         for epoch in 1..=epochs {
             if let Some((seed, ids)) = &mut order {
                 shuffle(ids, *seed);
@@ -682,6 +689,10 @@ impl Solver {
         {
             saved = Some(Box::new(Saved::Deferred(deferred)));
         }
+        let seen = seen + iterations * n;
+        if pa_average && count == 0 && t < seen {
+            saved = Some(Box::new(Saved::Pa1Pending(t)));
+        }
         Ok(State {
             last: LinearModel {
                 coef: w.raw,
@@ -696,7 +707,7 @@ impl Solver {
             mean,
             saved,
             averaged: count,
-            seen: seen + iterations * n,
+            seen,
             iterations,
             stop_reason,
         })

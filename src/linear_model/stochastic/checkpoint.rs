@@ -139,16 +139,18 @@ fn compatible_clocks(
     if rows == 0 {
         let first = &states[0];
         return partial
-            && states
-                .iter()
-                .all(|s| s.seen == first.seen && s.averaged == first.averaged);
+            && states.iter().all(|s| {
+                s.seen == first.seen
+                    && s.averaged == first.averaged
+                    && s.pending_pa() == first.pending_pa()
+            });
     }
     let (first, last) = historical.unwrap_or_else(|| limits(cfg));
     if rows < k || first == 0 || first > last || last.checked_mul(rows).is_none() {
         return false;
     }
     if partial {
-        return continued_fit(states, rows, first, last);
+        return continued_fit(states, rows, first, last, cfg.average);
     }
 
     // Early stopping is independent per class, but each epoch visits the
@@ -161,7 +163,23 @@ fn compatible_clocks(
         return false;
     }
     // PA-I skips zero-norm rows in every class, regardless of shuffle order.
-    // Recover the common number of non-skipped rows per epoch if observable.
+    // The delayed start can span several epochs. Check the pre-start
+    // clock as well as the visible mean when that clock was saved.
+    if let Some(active) = states
+        .iter()
+        .find_map(|s| s.pending_pa().map(|n| n / s.iterations))
+    {
+        let before = cfg.average.unwrap() - 1;
+        return states.iter().all(|s| {
+            let updates = active * s.iterations;
+            if updates > before {
+                s.averaged == updates - before
+            } else {
+                s.pending_pa() == Some(updates)
+            }
+        });
+    }
+    // Older records only identify non-skipped rows once averaging starts.
     if let (SgdRate::Pa1(_), Some(start), Some(s)) = (
         cfg.learning_rate,
         cfg.average,
@@ -180,8 +198,29 @@ fn compatible_clocks(
 // A partial_fit following an early-stopped fit resets iterations to one
 // but adds the same positive number of rows to every previous sample clock.
 // Thus seen[j] = rows * epochs[j] + online, with a common original row count.
-fn continued_fit(states: &[State], rows: usize, earliest: usize, latest: usize) -> bool {
-    let mut clocks: Vec<_> = states.iter().map(|s| (s.seen, s.averaged)).collect();
+fn continued_fit(
+    states: &[State],
+    rows: usize,
+    earliest: usize,
+    latest: usize,
+    average: Option<usize>,
+) -> bool {
+    // Once we have a pre-start PA-I clock, compare eligible row counts
+    // even if only some classes have crossed the averaging threshold.
+    let pending = states.iter().any(|s| s.pending_pa().is_some());
+    let mut clocks: Vec<_> = states
+        .iter()
+        .map(|s| {
+            let updates = if !pending {
+                s.averaged
+            } else if s.averaged > 0 {
+                s.averaged + (average.unwrap() - 1)
+            } else {
+                s.pending_pa().unwrap_or(s.seen)
+            };
+            (s.seen, updates)
+        })
+        .collect();
     clocks.sort_unstable();
     let first = clocks[0].0;
     let span = clocks.last().unwrap().0 - first;

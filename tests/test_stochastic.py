@@ -11,6 +11,18 @@ from sklearn.base import clone
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_array])
+def test_pa1_zero_row_before_delayed_average_survives_restart(rows, restore):
+    model = rust.SGDRegressor(loss="epsilon_insensitive", epsilon=0., learning_rate="pa1",
+                              eta0=1., penalty=None, fit_intercept=False, shuffle=False,
+                              average=2, random_state=11)
+    model.partial_fit(rows([[0.]]), [0.])
+    resumed = restore(model)
+    resumed.partial_fit(rows([[1.], [2.]]), [1., -1.])
+    assert_array_equal(resumed.predict([[1.]]), [-.5])
+    assert resumed.t_ == 4.
+
+
 @pytest.fixture(params=[False, True], ids=["dense", "csr"])
 def samples(request):
     rng = np.random.default_rng(732)

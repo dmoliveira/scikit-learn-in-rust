@@ -400,8 +400,13 @@ sample clock. It cannot recover earlier individual steps. If averaging
 was initialized, pausing it updates the visible slopes. Resuming uses
 the saved standard and average intercepts, which did not move during the
 pause. A model initialized without averaging needs a new fit to enable it.
-PA-I skips zero-norm rows, so its averaging clock cannot be switched
-or restarted this way. The [checkpoint tests](../../tests/checkpoints.rs)
+PA-I counts every row in `samples_seen()`, but only nonzero-norm rows
+advance its averaging start. With `average = Some(2)` and feature rows
+`[0], [1], [2]`, only the final iterate enters the average, even across
+three calls to `partial_fit`. PA-II includes the zero row. PA-I's averaging
+clock cannot be switched or restarted this way. Older snapshots taken
+before the first averaged step did not record skipped rows; replay that
+prefix to recover the exact start. The [checkpoint tests](../../tests/checkpoints.rs)
 exercise both sides of the start and rejected updates.
 
 Run `cargo xtask reference continuation_reference` for the
