@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._base import (_csr_rows, _Estimator, _feature_block, _fit_transform, _fresh_estimator, _input_names,
-                    _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
+                    _label_array, _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
                     _transform_names)
 from ._members import _ordered_map, _workers
 from ._row_types import _DenseOrCSR, _Rows
@@ -103,7 +103,10 @@ class ColumnTransformer(_ColumnInverse, _Estimator):
     @staticmethod
     def _col_indices(arr, cols):
         n_cols = arr.shape[1]
+
         def _norm(c):
+            if not isinstance(c, numbers.Integral) or isinstance(c, (bool, np.bool_)):
+                raise ValueError("Column positions must be integers or a Boolean mask")
             idx = int(c)
             if idx < 0:
                 idx += n_cols
@@ -115,10 +118,13 @@ class ColumnTransformer(_ColumnInverse, _Estimator):
             cols = cols(arr)
         if isinstance(cols, slice):
             return list(range(n_cols))[cols]
-        if isinstance(cols, (int, np.integer)) and not isinstance(cols, bool):
+        if isinstance(cols, numbers.Integral):
             return [_norm(cols)]
-        seq = np.asarray(cols)
-        if seq.dtype == bool:
+        # Preserve bools in mixed sequences until we know this is a mask.
+        seq = cols if isinstance(cols, np.ndarray) else np.asarray(cols, dtype=object)
+        if seq.ndim != 1:
+            raise ValueError("Expected a one-dimensional column selection")
+        if seq.dtype == bool or (seq.size and all(isinstance(c, (bool, np.bool_)) for c in seq)):
             if seq.shape != (n_cols,):
                 raise ValueError("Boolean mask length must match n_features_in_")
             return np.flatnonzero(seq).tolist()
@@ -135,7 +141,11 @@ class ColumnTransformer(_ColumnInverse, _Estimator):
         if not valid:
             raise ValueError("remainder must be 'drop', 'passthrough' or a transformer")
         used = set()
+        names = set()
         for name, trans, cols in self.transformers:
+            if not isinstance(name, str) or not name or "__" in name or name in names or name in self._params:
+                raise ValueError(f"Duplicate or invalid transformer name: {name!r}")
+            names.add(name)
             idx = self._col_indices(arr, cols)
             used.update(idx)
             yield name, trans, idx
@@ -156,7 +166,9 @@ class ColumnTransformer(_ColumnInverse, _Estimator):
         verbose = self.verbose_feature_names_out
         if not isinstance(verbose, (bool, np.bool_, str)) and not callable(verbose):
             raise ValueError("verbose_feature_names_out must be a Boolean, format string or callable")
-        arr = _csr_rows(X) if hasattr(X, "tocsr") else np.asarray(X)
+        # The dtype of an unrelated (even dropped) feature must not round
+        # integer keys before a categorical branch sees its selected columns.
+        arr = _csr_rows(X) if hasattr(X, "tocsr") else _label_array(X)
         if arr.ndim != 2:
             raise ValueError("Expected a feature matrix")
         fitted = list(self._branches(arr))
@@ -217,7 +229,7 @@ class ColumnTransformer(_ColumnInverse, _Estimator):
 
     def transform(self, X: _Rows) -> _DenseOrCSR:
         branches = list(self._active_branches())
-        arr = _csr_rows(X) if hasattr(X, "tocsr") else np.asarray(X)
+        arr = _csr_rows(X) if hasattr(X, "tocsr") else _label_array(X)
         if arr.ndim != 2 or arr.shape[1] != self.n_features_in_:
             raise ValueError("Expected a matrix with matching feature count")
 

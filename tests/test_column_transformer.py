@@ -16,6 +16,44 @@ from sklearn.utils import get_tags
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("storage", [np.asarray, sparse.csr_matrix])
+@pytest.mark.parametrize("indirect", [False, True])
+def test_column_selectors_keep_position_and_boolean_types(storage, indirect):
+    x = storage([[10, 20, 30]])
+
+    def select(cols):
+        selector = (lambda _: cols) if indirect else cols
+        return rust.ColumnTransformer([("pick", "passthrough", selector)]).fit_transform(x)
+
+    for wrong in ([1.9], [-.1], ["1"], [True, 0], [0, np.bool_(False)], 1.5, True, [[1]], [False],
+                  np.array([], dtype=bool)):
+        with pytest.raises(ValueError):
+            select(wrong)
+    for cols, expected in [(np.int32(-1), [30]), ([-1, 0], [30, 10]), (np.array([2, 1]), [30, 20]),
+                           (slice(None, None, -1), [30, 20, 10]), ([], []),
+                           ([True, False, True], [10, 30]), (np.array([False, True, False]), [20])]:
+        z = select(cols)
+        assert_array_equal(z.toarray() if sparse.issparse(z) else z, [expected])
+
+
+@pytest.mark.parametrize("name", ["remainder", "n_jobs", "left", "bad__step", "transformer_weights"])
+def test_ambiguous_names_fail_before_fitting_and_keep_previous_lineage(name):
+    class MustNotFit:
+        def fit(self, x, y):
+            pytest.fail("branch fit ran before name validation")
+
+    x = [[3, 7]]
+    model = rust.ColumnTransformer([("left", "passthrough", [0])], remainder="passthrough",
+                                   transformer_weights={"remainder": 0.})
+    assert_array_equal(model.fit_transform(x), [[3, 0]])
+    lineage = model.lineage_
+    model.set_params(transformers=[("left", MustNotFit(), [0]), (name, "passthrough", [1])])
+    with pytest.raises(ValueError, match=name):
+        model.fit(x)
+    assert model.lineage_ is lineage
+    assert_array_equal(model.transform(x), [[3, 0]])
+
+
 @pytest.mark.parametrize("method", ["fit", "fit_transform"])
 def test_remainder_fits_remaining_columns_in_input_order(method):
     x = np.array([[1., 5., 7., 4.], [2., 7., 3., 8.], [3., 9., 5., 12.]])
