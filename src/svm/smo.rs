@@ -1,7 +1,7 @@
 //! Pair coordinate descent with a conserved signed sum. Each variable
 //! contributes u to its sample's coefficient and -target*u to the objective.
 use super::{Kernel, KernelOptions, SolverStatus, kernel::value};
-use crate::{Result, Vector, csr::Features};
+use crate::{Result, Vector, csr::Features, reduction::roundoff};
 use std::collections::VecDeque;
 
 mod reference;
@@ -26,6 +26,19 @@ impl Variable {
     }
 }
 
+// The requested mass and the two class capacities can visit the same
+// caps in different orders. Keep the rounding residuals in all three
+// sums so a saturated class stays feasible without loosening the bound.
+pub(super) fn cap_sum(caps: impl Iterator<Item = f64>) -> f64 {
+    let (mut sum, mut residual) = (0., 0.);
+    for cap in caps {
+        let next = sum + cap;
+        residual += roundoff(sum, cap, next);
+        sum = next;
+    }
+    sum + residual
+}
+
 // Fill a feasible capped simplex, starting at a vertex. Use the exact
 // bounds for a saturated simplex rather than subtracting rounded weights.
 pub(super) fn fill(vars: &mut [Variable], mass: f64) -> Result<()> {
@@ -33,11 +46,11 @@ pub(super) fn fill(vars: &mut [Variable], mass: f64) -> Result<()> {
 }
 
 fn fill_group(vars: &mut [Variable], mass: f64, include: impl Fn(&Variable) -> bool) -> Result<()> {
-    let capacity: f64 = vars
-        .iter()
-        .filter(|v| include(v))
-        .map(|v| v.upper - v.lower)
-        .sum();
+    let capacity = cap_sum(
+        vars.iter()
+            .filter(|v| include(v))
+            .map(|v| v.upper - v.lower),
+    );
     // A feasible boundary such as 0.14 * 100 / 2 can round above 7.
     let saturated = (mass - capacity).abs() <= 8. * f64::EPSILON * capacity;
     if !mass.is_finite() || mass <= 0. || !capacity.is_finite() || (mass > capacity && !saturated) {

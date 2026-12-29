@@ -1,6 +1,8 @@
 use super::{
     ClassWeight, Kernel, SolverStatus, classification, penalties, regression,
-    smo::{NuProblem, Solution, Variable, fill, solve, solve_nu_reference, solve_reference},
+    smo::{
+        NuProblem, Solution, Variable, cap_sum, fill, solve, solve_nu_reference, solve_reference,
+    },
     stopping,
 };
 use crate::{
@@ -474,7 +476,7 @@ impl SVC {
                         Variable::new(row, target, sign, costs[i])
                     })
                     .collect();
-                let mass = nu.map(|v| v * ids.iter().map(|&i| costs[i]).sum::<f64>() / 2.);
+                let mass = nu.map(|v| v * cap_sum(ids.iter().map(|&i| costs[i])) / 2.);
                 let solution = if let Classification::Reference {
                     shrinking,
                     diagonal,
@@ -716,7 +718,7 @@ impl SVR {
                 vars.push(variable(row, i, -1.));
             }
             let mass = match problem {
-                Regression::Nu(nu) => Some(nu * costs.iter().sum::<f64>() / 2.),
+                Regression::Nu(nu) => Some(nu * cap_sum(costs.iter().copied()) / 2.),
                 _ => None,
             };
             solve(x, &ids, kernel, self.options, vars, mass)?
@@ -848,7 +850,7 @@ impl OneClassSVM {
             .enumerate()
             .map(|(row, &i)| Variable::new(row, 0., 1., weights[i]))
             .collect();
-        fill(&mut vars, self.nu * weights.iter().sum::<f64>())?;
+        fill(&mut vars, self.nu * cap_sum(weights.iter().copied()))?;
         let solution = if let Some(shrinking) = reference {
             solve_reference(x, &ids, kernel, self.options, vars, shrinking, None)?
         } else {

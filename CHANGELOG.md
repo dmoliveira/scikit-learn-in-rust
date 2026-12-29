@@ -228,6 +228,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Balanced `NuSVC` fits at `nu=1` keep feasible class weights when the
+  minority row comes first
+  ([#933](https://github.com/dmoliveira/scikit-learn-in-rust/issues/933)).
 - `KNeighborsClassifier` and `RadiusNeighborsClassifier` keep the smaller
   class ID when different inverse distances give both labels the same vote
   ([#931](https://github.com/dmoliveira/scikit-learn-in-rust/issues/931)).
